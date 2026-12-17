@@ -100,14 +100,35 @@ class ReleaseManifestTest {
     @Test
     fun `writes versioned apk site page and notes into the distribution directory`() {
         val apk = temporaryFolder.newFile("app-release.apk").apply { writeText("apk-bytes") }
-        val sitePage = temporaryFolder.newFile("index.html").apply { writeText("<html>site</html>") }
+        val siteRoot = temporaryFolder.newFolder("site")
+        val sitePage = File(siteRoot, "index.html").apply { writeText("<html><img src=\"./assets/icons/hero.svg\"></html>") }
+        val sourceAsset = File(siteRoot, "assets/icons/hero.svg").apply {
+            parentFile.mkdirs()
+            writeText("<svg>hero</svg>")
+        }
         val output = File(temporaryFolder.root, "dist")
 
         val distribution = DistributionBuilder(output, sitePage.toPath()).write(version, entries, apk)
 
         assertThat(distribution.manifest.isFile).isTrue()
-        assertThat(File(output, "index.html").readText()).isEqualTo("<html>site</html>")
+        assertThat(File(output, "index.html").readText()).isEqualTo(sitePage.readText())
+        assertThat(File(output, "assets/icons/hero.svg").readBytes()).isEqualTo(sourceAsset.readBytes())
         assertThat(File(output, "apk/jinchi-v0.3.0.apk").readBytes()).isEqualTo(apk.readBytes())
         assertThat(File(output, "release-notes.md").readText().trim()).isEqualTo("- 应用内更新。")
+    }
+
+    @Test
+    fun `a failed republish cannot replace a cached version or advertise a broken release`() {
+        val apk = temporaryFolder.newFile("app-release.apk").apply { writeText("known good") }
+        val page = temporaryFolder.newFile("index.html").apply { writeText("original") }
+        val builder = DistributionBuilder(temporaryFolder.newFolder("dist"), page.toPath())
+        val deployed = builder.write(version, entries, apk)
+        val originalManifest = deployed.manifest.readText()
+        apk.writeText("different")
+        page.writeText("replacement")
+        assertThrows(IllegalArgumentException::class.java) { builder.write(version, entries, apk) }
+        assertThat(deployed.apk.readText()).isEqualTo("known good")
+        assertThat(deployed.sitePage.readText()).isEqualTo("original")
+        assertThat(deployed.manifest.readText()).isEqualTo(originalManifest)
     }
 }

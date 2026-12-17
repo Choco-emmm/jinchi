@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 210" fill="none">
+  <defs>
+    <radialGradient id="avoFlesh" cx="45%" cy="48%" r="58%">
+      <stop offset="0%" stop-color="#EEFAAD"/>
+      <stop offset="58%" stop-color="#B9D978"/>
+      <stop offset="100%" stop-color="#6F9A3A"/>
+    </radialGradient>
+    <radialGradient id="avoPit" cx="35%" cy="32%" r="65%">
+      <stop offset="0%" stop-color="#C98A55"/>
+      <stop offset="55%" stop-color="#8A4B23"/>
+      <stop offset="100%" stop-color="#582B10"/>
+    </radialGradient>
+    <radialGradient id="tomatoRed" cx="34%" cy="28%" r="68%">
+      <stop offset="0%" stop-color="#FF8C66"/>
+      <stop offset="45%" stop-color="#FF4B2B"/>
+      <stop offset="100%" stop-color="#B9220F"/>
+    </radialGradient>
+    <filter id="avoShadow" x="-12%" y="-12%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#29231E" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+  <g filter="url(#avoShadow)">
+    <!-- White die-cut sticker silhouette -->
+    <path d="M52 40C74 20 112 24 128 52C146 46 176 52 192 74C212 100 206 144 176 164C152 180 122 180 96 176C58 178 24 148 24 108C24 78 34 56 52 40Z"
+          fill="#FFFFFF" stroke="#FFFFFF" stroke-width="14" stroke-linejoin="round"/>
+    <!-- Avocado outer dark skin -->
+    <g transform="rotate(-14 88 106)">
+      <path d="M88 32C112 32 134 72 136 112C138 148 116 172 88 172C60 172 38 148 40 112C42 72 64 32 88 32Z"
+            fill="#3B5324" stroke="#293A18" stroke-width="2"/>
+      <!-- Avocado flesh -->
+      <path d="M88 40C108 40 127 76 129 112C131 142 112 164 88 164C64 164 45 142 47 112C49 76 68 40 88 40Z"
+            fill="url(#avoFlesh)"/>
+      <!-- Inner creamy core -->
+      <ellipse cx="88" cy="118" rx="28" ry="34" fill="#F2F8BD" opacity="0.6"/>
+      <!-- Pit shadow -->
+      <ellipse cx="90" cy="122" rx="22" ry="26" fill="#7D9844" opacity="0.4"/>
+      <!-- Avocado pit -->
+      <ellipse cx="88" cy="118" rx="20" ry="24" fill="url(#avoPit)"/>
+      <ellipse cx="81" cy="108" rx="6" ry="9" transform="rotate(-18 81 108)" fill="#E3AD7A" opacity="0.55"/>
+    </g>
+    <!-- Fresh basil leaf -->
+    <path d="M138 78C152 54 182 54 190 74C174 88 152 90 138 78Z" fill="#639638" stroke="#3D6420" stroke-width="1.5"/>
+    <path d="M142 78C158 72 174 70 186 73" stroke="#A6D472" stroke-width="1.6" stroke-linecap="round"/>
+    <!-- Back cherry tomato -->
+    <circle cx="168" cy="112" r="26" fill="url(#tomatoRed)" stroke="#A51F0D" stroke-width="1.5"/>
+    <ellipse cx="158" cy="101" rx="7" ry="4" transform="rotate(-30 158 101)" fill="#FFD4C4" opacity="0.72"/>
+    <path d="M168 88L164 80M168 88L174 81M168 88L176 88M168 88L161 88" stroke="#3E6E22" stroke-width="2.4" stroke-linecap="round"/>
+    <!-- Front cherry tomato -->
+    <circle cx="142" cy="144" r="24" fill="url(#tomatoRed)" stroke="#A51F0D" stroke-width="1.5"/>
+    <ellipse cx="133" cy="134" rx="6.5" ry="3.8" transform="rotate(-28 133 134)" fill="#FFD4C4" opacity="0.75"/>
+    <path d="M142 122L139 115M142 122L147 116M142 122L149 122M142 122L136 122" stroke="#3E6E22" stroke-width="2.2" stroke-linecap="round"/>
+  </g>
+</svg>

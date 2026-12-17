@@ -11,14 +11,39 @@ class StaticSiteTest {
 
     @Test
     fun `reads the manifest through a relative path so the page survives host changes`() {
-        assertThat(page).contains("fetch(\"./latest.json\"")
+        assertThat(page).contains("\"./latest.json\"")
     }
 
     @Test
     fun `loads no external assets so it works without a CDN`() {
-        assertThat(page).doesNotContain("http://")
-        assertThat(page).doesNotContain("https://")
-        assertThat(page).doesNotContain("src=\"//")
+        val externalAssetPattern = Regex(
+            """(<(?:script|img|source|iframe)\b[^>]*\bsrc\s*=\s*[\"'](?:https?:)?//|<link\b[^>]*\bhref\s*=\s*[\"'](?:https?:)?//|url\(\s*[\"']?(?:https?:)?//|@import\b)""",
+            RegexOption.IGNORE_CASE,
+        )
+        assertThat(externalAssetPattern.containsMatchIn(page)).isFalse()
+    }
+
+    @Test
+    fun `every local page asset exists beside the static page`() {
+        val localAssetPattern = Regex("""(?:src|href)=[\"']\./([^\"'#?]+)[\"']|url\([\"']?\./([^\"')?#]+)""")
+        val assets = localAssetPattern.findAll(page).mapNotNull { match ->
+            match.groups[1]?.value ?: match.groups[2]?.value
+        }.filter { it.startsWith("assets/") }.toList()
+
+        assertThat(assets).isNotEmpty()
+        assets.forEach { asset ->
+            assertThat(repoRoot.resolve("release/site").resolve(asset).isFile).isTrue()
+        }
+    }
+
+    @Test
+    fun `shows the installation and migration boundaries before download`() {
+        assertThat(page).contains("Android 10（API 29）")
+        assertThat(page).contains("arm64-v8a")
+        assertThat(page).contains("cn.choconote.jinchi")
+        assertThat(page).contains("旧内测版请先导出个人 ZIP")
+        assertThat(page).contains("安装未知应用")
+        assertThat(page).contains("粤ICP备2026099973号-3")
     }
 
     @Test

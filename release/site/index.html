@@ -3,134 +3,2296 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>今吃 · 下载最新版本</title>
-<!-- 纯相对路径读取同源 latest.json：换子域名、换子路径或切 CDN 都无需改这份页面。 -->
+<title>今吃 Jinchi — 今天吃什么？交给今吃。</title>
+<meta name="description" content="今吃 Jinchi 是一款面向大学生与日常饮食场景的本地优先 Android 餐饮决策与团购追踪助手。翻牌选餐、微信群校园团餐自动捕获、三温区囤货提醒、美食手账，开源免费、无需注册。" />
+<meta name="theme-color" content="#FFF9EB" />
+<!-- 纯相对路径读取同源 latest.json 与本地 ./assets/ 资源：换子域名、换子路径或无 CDN 环境均可稳定运行。 -->
+<link rel="icon" type="image/svg+xml" href="./assets/bowl.svg" />
 <style>
   :root {
-    color-scheme: light dark;
-    --bg: #fbf7f1;
-    --surface: #ffffff;
-    --text: #2c2622;
-    --muted: #6f625a;
-    --line: #e6ded4;
-    --accent: #b4552a;
-    --accent-text: #ffffff;
+    --ink: #291F16;
+    --ink-soft: #594939;
+    --ink-muted: #725F4E;
+    --red: #FF532E;
+    --red-deep: #D93D1B;
+    --paper: #FFF9EB;
+    --paper-pure: #FFFCF5;
+    --butter: #FFE4A8;
+    --yellow: #FFCE47;
+    --avocado: #D5EAA9;
+    --avocado-deep: #2F4A1E;
+    --mint: #8BC3A8;
+    --peach: #FFDFCE;
+    --line: 2px solid var(--ink);
+    --line-soft: #E5D6BF;
+
+    --font-sans: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+    --font-num: "SF Pro Rounded", "Avenir Next", "Segoe UI", -apple-system, BlinkMacSystemFont, "PingFang SC", system-ui, sans-serif;
+    --ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+    --ease-spring: cubic-bezier(0.34, 1.38, 0.64, 1);
   }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #17130f;
-      --surface: #221c17;
-      --text: #f3ece4;
-      --muted: #b3a49a;
-      --line: #3a302a;
-      --accent: #d2794a;
-      --accent-text: #1a130f;
-    }
+
+  *, *::before, *::after {
+    box-sizing: border-box;
   }
-  * { box-sizing: border-box; }
+
+  html {
+    scroll-behavior: smooth;
+    background: var(--paper);
+    color: var(--ink);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
   body {
     margin: 0;
-    background: var(--bg);
-    color: var(--text);
-    font: 16px/1.6 -apple-system, "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+    background: var(--paper);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 16px;
+    line-height: 1.7;
+    overflow-x: hidden;
   }
-  main {
-    max-width: 720px;
-    margin: 0 auto;
-    padding: 32px 20px 64px;
-  }
-  h1 { font-size: 24px; margin: 0 0 4px; }
-  .subtitle { color: var(--muted); margin: 0 0 24px; }
-  .card {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: 18px;
-    padding: 20px;
-    margin-bottom: 16px;
-  }
-  .version { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
-  .version strong { font-size: 28px; }
-  .version span { color: var(--muted); font-size: 14px; }
-  .download {
-    display: inline-block;
-    margin: 16px 0 4px;
-    padding: 12px 22px;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--accent-text);
-    font-weight: 600;
+
+  a, button {
+    color: inherit;
     text-decoration: none;
+    font-family: inherit;
+    font-weight: 700;
+    cursor: pointer;
   }
-  .download[aria-disabled="true"] { opacity: .5; pointer-events: none; }
-  dl { display: grid; grid-template-columns: auto 1fr; gap: 6px 14px; margin: 18px 0 0; font-size: 14px; }
-  dt { color: var(--muted); white-space: nowrap; }
-  dd { margin: 0; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
-  h2 { font-size: 18px; margin: 0 0 12px; }
-  details { border-top: 1px solid var(--line); padding: 12px 0; }
-  details:first-of-type { border-top: 0; }
-  summary { cursor: pointer; font-weight: 600; }
-  summary span { color: var(--muted); font-weight: 400; font-size: 14px; margin-left: 8px; }
-  .notes { white-space: pre-wrap; margin: 10px 0 0; color: var(--text); font-size: 15px; }
-  .status { color: var(--muted); }
-  .status.error { color: var(--accent); }
-  .privacy-link { color: var(--accent); font-weight: 600; }
-  .privacy h3 { font-size: 16px; margin: 20px 0 6px; }
-  .privacy p { margin: 6px 0; }
+
+  img {
+    max-width: 100%;
+    height: auto;
+    display: block;
+  }
+
+  .num {
+    font-family: var(--font-num);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .wrap {
+    width: min(88%, 1200px);
+    margin: 0 auto;
+  }
+
+  /* ==================== Header ==================== */
+  .site-header {
+    position: sticky;
+    top: 0;
+    z-index: 60;
+    background: rgba(255, 249, 235, 0.88);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    border-bottom: 2px solid transparent;
+    transition: border-color 200ms var(--ease-out), background-color 200ms var(--ease-out);
+  }
+
+  .site-header.is-scrolled {
+    background: rgba(255, 249, 235, 0.96);
+    border-bottom-color: var(--ink);
+  }
+
+  .header-inner {
+    height: 84px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+  }
+
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 27px;
+    font-weight: 900;
+    letter-spacing: -0.03em;
+    flex-shrink: 0;
+  }
+
+  .brand svg {
+    width: 46px;
+    height: 42px;
+    transition: transform 240ms var(--ease-spring);
+  }
+
+  .brand:hover svg {
+    transform: rotate(-8deg) scale(1.06);
+  }
+
+  .brand i {
+    font: italic 900 24px Georgia, "Times New Roman", serif;
+    letter-spacing: -0.04em;
+  }
+
+  .site-nav {
+    display: flex;
+    align-items: center;
+    gap: 34px;
+  }
+
+  .site-nav a {
+    font-size: 15px;
+    white-space: nowrap;
+    transition: color 160ms var(--ease-out);
+  }
+
+  .site-nav a:hover {
+    color: var(--red-deep);
+  }
+
+  .header-right {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+
+  .mobile-menu {
+    display: none;
+    position: relative;
+  }
+
+  .mobile-menu summary {
+    list-style: none;
+    font-size: 14px;
+    font-weight: 800;
+    padding: 7px 12px;
+    border: var(--line);
+    border-radius: 999px;
+    background: var(--paper-pure);
+  }
+
+  .mobile-menu summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .mobile-menu-panel {
+    position: absolute;
+    top: 44px;
+    right: 0;
+    width: 152px;
+    padding: 8px;
+    background: var(--paper-pure);
+    border: var(--line);
+    border-radius: 16px;
+    box-shadow: 4px 4px 0 var(--ink);
+    z-index: 70;
+  }
+
+  .mobile-menu-panel a {
+    display: block;
+    padding: 9px 10px;
+    border-radius: 10px;
+    font-size: 14px;
+    text-align: center;
+  }
+
+  .mobile-menu-panel a:hover {
+    background: var(--butter);
+  }
+
+  /* ==================== Neo-Brutalist Buttons ==================== */
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    height: 58px;
+    padding: 0 26px;
+    border: var(--line);
+    border-radius: 999px;
+    background: var(--red);
+    color: #FFFFFF;
+    font-size: 17px;
+    font-weight: 800;
+    white-space: nowrap;
+    box-shadow: 3px 4px 0 var(--ink);
+    transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out), background-color 180ms var(--ease-out);
+  }
+
+  .btn:hover {
+    background: var(--red-deep);
+    transform: translate(-1px, -3px);
+    box-shadow: 4px 7px 0 var(--ink);
+  }
+
+  .btn:active {
+    transform: translate(2px, 3px);
+    box-shadow: none;
+  }
+
+  .btn[aria-disabled="true"] {
+    opacity: 0.65;
+    pointer-events: none;
+  }
+
+  .btn svg {
+    width: 1.2em;
+    height: 1.2em;
+    flex-shrink: 0;
+  }
+
+  .btn-paper {
+    background: var(--paper-pure);
+    color: var(--ink);
+  }
+
+  .btn-paper:hover {
+    background: #FFFFFF;
+    color: var(--ink);
+  }
+
+  .btn-sm {
+    height: 44px;
+    padding: 0 18px;
+    font-size: 15px;
+    box-shadow: 2px 3px 0 var(--ink);
+  }
+
+  .btn-sm:hover {
+    transform: translate(-1px, -2px);
+    box-shadow: 3px 5px 0 var(--ink);
+  }
+
+  /* ==================== Hero ==================== */
+  .hero {
+    min-height: clamp(580px, calc(92dvh - 138px), 780px);
+    padding: 34px 0 64px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 32px;
+  }
+
+  .hero-intro {
+    width: 50%;
+    position: relative;
+    z-index: 2;
+  }
+
+  .hero-tag {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 15px;
+    font-weight: 800;
+    letter-spacing: 0.04em;
+    color: var(--ink);
+  }
+
+  .hero-tag b {
+    font-size: 26px;
+    line-height: 1;
+    color: var(--red);
+  }
+
+  .hero-title {
+    margin: 18px 0 32px;
+    font-size: clamp(50px, 6.4vw, 92px);
+    font-weight: 900;
+    line-height: 1.12;
+    letter-spacing: -0.03em;
+    white-space: nowrap;
+  }
+
+  .accent-em {
+    color: var(--red);
+    font-style: normal;
+    position: relative;
+    display: inline-block;
+  }
+
+  .accent-em svg {
+    position: absolute;
+    left: 0;
+    bottom: -16%;
+    width: 88%;
+    height: 28%;
+    overflow: visible;
+    pointer-events: none;
+  }
+
+  .accent-em svg path {
+    stroke-dasharray: 520;
+    stroke-dashoffset: 520;
+    animation: drawUnderline 900ms 260ms var(--ease-out) forwards;
+  }
+
+  .hero-desc {
+    margin: 0 0 30px;
+    font-size: clamp(16px, 1.35vw, 19px);
+    line-height: 1.8;
+    color: var(--ink-soft);
+  }
+
+  .hero-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .hero-meta {
+    margin-top: 22px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 14px;
+    color: var(--ink-muted);
+  }
+
+  .hero-meta strong {
+    color: var(--ink-soft);
+    font-weight: 700;
+  }
+
+  .hero-art {
+    width: 49%;
+    position: relative;
+    isolation: isolate;
+  }
+
+  .hero-art::before {
+    content: "";
+    position: absolute;
+    inset: 6% 8% 6% 8%;
+    background: #FFE29C;
+    border-radius: 52% 48% 51% 49% / 55% 52% 48% 45%;
+    transform: rotate(-16deg);
+    z-index: -1;
+  }
+
+  .hero-art img {
+    width: 100%;
+    animation: mascotBob 5.2s ease-in-out infinite;
+  }
+
+  .hero-badge {
+    position: absolute;
+    top: 7%;
+    left: 2%;
+    transform: rotate(-11deg);
+    border: var(--line);
+    border-radius: 999px;
+    background: #B9DF77;
+    padding: 8px 18px;
+    font-size: clamp(16px, 1.8vw, 24px);
+    font-weight: 900;
+    box-shadow: 2px 3px 0 var(--ink);
+  }
+
+  .hero-script {
+    position: absolute;
+    bottom: 2%;
+    right: 0;
+    transform: rotate(-10deg);
+    font: italic 900 clamp(18px, 2.1vw, 31px) Georgia, "Times New Roman", serif;
+    letter-spacing: -0.03em;
+    color: var(--ink);
+  }
+
+  /* ==================== Marquee Ribbon ==================== */
+  .ribbon {
+    overflow: hidden;
+    background: var(--yellow);
+    border-block: var(--line);
+    padding: 15px 0;
+    font-size: 19px;
+    font-weight: 900;
+    letter-spacing: 0.04em;
+    white-space: nowrap;
+  }
+
+  .ribbon-track {
+    width: max-content;
+    animation: marqueeSlide 55s linear infinite;
+  }
+
+  /* ==================== Scene Shared Layout ==================== */
+  .scene {
+    border-bottom: var(--line);
+    padding: 96px 0;
+  }
+
+  .scene-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: center;
+    gap: 64px;
+  }
+
+  .eyebrow {
+    font-family: var(--font-num);
+    font-size: 14px;
+    font-weight: 900;
+    letter-spacing: 0.12em;
+    color: var(--ink);
+  }
+
+  .scene h2 {
+    margin: 16px 0 24px;
+    font-size: clamp(32px, 4.1vw, 58px);
+    font-weight: 900;
+    line-height: 1.15;
+    letter-spacing: -0.035em;
+  }
+
+  .scene h2 em {
+    color: var(--red);
+    font-style: normal;
+  }
+
+  .scene-copy p {
+    margin: 0 0 24px;
+    font-size: clamp(16px, 1.25vw, 18px);
+    line-height: 1.8;
+    color: var(--ink-soft);
+    max-width: 30em;
+  }
+
+  .stage {
+    justify-self: center;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+  }
+
+  /* ==================== Act 1: 11:00 Flip Card ==================== */
+  #pick {
+    background: var(--butter);
+  }
+
+  .pick-proof {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 28px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    font-size: 15px;
+    color: var(--ink-soft);
+  }
+
+  .pick-proof li {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+  }
+
+  .pick-proof b {
+    color: var(--ink);
+  }
+
+  .pick-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--red);
+    margin-top: 9px;
+    flex-shrink: 0;
+  }
+
+  .flip-scene {
+    width: min(86vw, 330px);
+    height: 410px;
+    perspective: 1100px;
+    cursor: pointer;
+    transform: rotate(3.5deg);
+    transition: transform 240ms var(--ease-out);
+  }
+
+  .flip-scene:hover {
+    transform: rotate(1.5deg) translateY(-4px);
+  }
+
+  .flip-card {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-style: preserve-3d;
+    transition: transform 680ms var(--ease-spring);
+  }
+
+  .flip-card.is-flipped {
+    transform: rotateY(180deg);
+  }
+
+  .flip-face {
+    position: absolute;
+    inset: 0;
+    border: 3px solid var(--ink);
+    border-radius: 26px;
+    box-shadow: 8px 9px 0 var(--ink);
+    background: var(--paper-pure);
+    backface-visibility: hidden;
+    -webkit-backface-visibility: hidden;
+    overflow: hidden;
+  }
+
+  .flip-front {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    outline: 3px dashed var(--red);
+    outline-offset: -15px;
+    padding: 28px;
+    text-align: center;
+  }
+
+  .flip-front-q {
+    font: 900 124px/1 Georgia, serif;
+    color: var(--red);
+  }
+
+  .flip-front-label {
+    margin-top: 10px;
+    font-size: 16px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    color: var(--ink);
+  }
+
+  .flip-front-sub {
+    margin-top: 6px;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+
+  .flip-back {
+    transform: rotateY(180deg);
+    padding: 20px 22px 22px;
+    display: flex;
+    flex-direction: column;
+    justify-content: space-between;
+  }
+
+  .flip-art {
+    height: 196px;
+    border-radius: 18px;
+    background: var(--paper);
+    border: 1.5px solid var(--line-soft);
+    display: grid;
+    place-items: center;
+    padding: 14px;
+  }
+
+  .flip-art img,
+  .flip-art svg {
+    max-width: 170px;
+    max-height: 164px;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+  }
+
+  .flip-meta-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 13px;
+    font-weight: 800;
+    color: var(--red-deep);
+    margin-top: 12px;
+  }
+
+  .flip-dish-name {
+    margin: 4px 0 6px;
+    font-size: 26px;
+    font-weight: 900;
+    line-height: 1.2;
+    color: var(--ink);
+  }
+
+  .flip-dish-reason {
+    margin: 0;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: var(--ink-soft);
+  }
+
+  .demo-note {
+    margin-top: 22px;
+    font-size: 13px;
+    color: var(--ink-muted);
+  }
+
+  /* ==================== Act 2: 11:05 Group Buy + Real App Phone ==================== */
+  #group {
+    background: var(--paper);
+  }
+
+  .phone-demo {
+    width: min(100%, 342px);
+    background: #FCF8F5;
+    border: 6px solid var(--ink);
+    border-radius: 40px;
+    box-shadow: 9px 10px 0 var(--yellow), 11px 12px 0 var(--ink);
+    transform: rotate(-2.5deg);
+    overflow: hidden;
+  }
+
+  .phone-top {
+    padding: 11px 18px 8px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-family: var(--font-num);
+    font-size: 11.5px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  .phone-pill-cam {
+    width: 56px;
+    height: 10px;
+    border-radius: 999px;
+    background: var(--ink);
+  }
+
+  .phone-app-bar {
+    padding: 4px 16px 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .phone-app-bar strong {
+    font-size: 17px;
+    font-weight: 900;
+    color: #221A15;
+  }
+
+  .phone-app-badge {
+    font-size: 11px;
+    font-weight: 800;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #E2EDD2;
+    color: #243016;
+  }
+
+  .phone-body {
+    padding: 0 15px 14px;
+  }
+
+  .chat-bubble {
+    text-align: left;
+    background: #D8EFA9;
+    border: 1.5px solid #B5D27F;
+    padding: 12px 14px;
+    border-radius: 16px 16px 16px 4px;
+    font-size: 13px;
+    line-height: 1.55;
+    color: var(--ink);
+    margin-bottom: 10px;
+  }
+
+  .chat-bubble strong {
+    display: block;
+    font-size: 12.5px;
+    margin-bottom: 3px;
+  }
+
+  .parsed-card {
+    background: #FFFFFF;
+    border: 1.5px solid #E2D5CC;
+    border-radius: 16px;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+
+  .parsed-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .parsed-head svg {
+    width: 54px;
+    height: 48px;
+    flex-shrink: 0;
+  }
+
+  .parsed-head-title {
+    font-size: 15px;
+    font-weight: 900;
+    color: #221A15;
+  }
+
+  .parsed-head-sub {
+    font-size: 12px;
+    color: #6C5D54;
+  }
+
+  #flow {
+    border-top: 1.5px dashed #D8C7B6;
+    padding: 10px 0;
+    font-size: 13.5px;
+    line-height: 1.55;
+    color: #221A15;
+  }
+
+  #flow strong {
+    color: #C85A2B;
+    font-size: 14px;
+  }
+
+  .phone-action {
+    width: 100%;
+    height: 42px;
+    font-size: 14.5px;
+    box-shadow: 2px 3px 0 var(--ink);
+  }
+
+  .phone-tabs {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    padding: 8px 6px 10px;
+    background: #F4ECE6;
+    border-top: 1px solid #E2D5CC;
+    text-align: center;
+    font-size: 10.5px;
+    font-weight: 800;
+    color: #6C5D54;
+  }
+
+  .phone-tabs .is-active {
+    color: #C85A2B;
+  }
+
+  .step-list {
+    list-style: none;
+    padding: 0;
+    margin: 0 0 18px;
+    counter-reset: step;
+  }
+
+  .step-list li {
+    counter-increment: step;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin: 14px 0;
+    font-size: 16px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  .step-list li::before {
+    content: counter(step);
+    width: 32px;
+    height: 32px;
+    border: var(--line);
+    border-radius: 50%;
+    background: var(--paper-pure);
+    display: grid;
+    place-items: center;
+    font-family: var(--font-num);
+    font-size: 14px;
+    flex-shrink: 0;
+    transition: background-color 200ms var(--ease-out);
+  }
+
+  .step-list li.current::before {
+    background: var(--yellow);
+  }
+
+  .scene-footnote {
+    font-size: 13.5px;
+    color: var(--ink-muted);
+  }
+
+  /* ==================== Act 3: 16:00 Pantry Fridge + Real Batch Card ==================== */
+  #pantry {
+    background: var(--avocado);
+  }
+
+  .batch-card {
+    margin-top: 22px;
+    background: var(--paper-pure);
+    border: var(--line);
+    border-radius: 20px;
+    padding: 18px 20px;
+    box-shadow: 4px 5px 0 var(--ink);
+    max-width: 440px;
+  }
+
+  .batch-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    margin-bottom: 8px;
+  }
+
+  .batch-zone {
+    font-size: 12.5px;
+    font-weight: 800;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: #E2EDD2;
+    color: var(--avocado-deep);
+    border: 1.5px solid var(--ink);
+  }
+
+  .batch-expiry {
+    font-family: var(--font-num);
+    font-size: 13px;
+    font-weight: 900;
+    color: var(--red-deep);
+  }
+
+  .batch-expiry.safe {
+    color: var(--avocado-deep);
+  }
+
+  .batch-name {
+    margin: 0 0 6px;
+    font-size: 20px;
+    font-weight: 900;
+    color: var(--ink);
+  }
+
+  .batch-desc {
+    margin: 0 0 12px;
+    font-size: 14.5px;
+    line-height: 1.6;
+    color: var(--ink-soft);
+  }
+
+  .batch-meta {
+    padding-top: 10px;
+    border-top: 1.5px dashed var(--line-soft);
+    display: flex;
+    justify-content: space-between;
+    gap: 12px;
+    font-size: 13px;
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+
+  .fridge {
+    width: min(100%, 390px);
+    background: var(--mint);
+    border: 3px solid var(--ink);
+    border-radius: 38px 38px 20px 20px;
+    padding: 16px 18px 24px;
+    box-shadow: 9px 9px 0 var(--ink);
+  }
+
+  .fridge-brand {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 8px 12px;
+    font: italic 900 22px Georgia, serif;
+  }
+
+  .fridge-btn {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 8px 16px 8px 10px;
+    margin-top: 8px;
+    border: var(--line);
+    border-bottom: 6px solid var(--ink);
+    border-radius: 14px;
+    background: #F7FFF1;
+    text-align: left;
+    transition: background-color 180ms var(--ease-out), transform 180ms var(--ease-out);
+  }
+
+  .fridge-btn:hover {
+    transform: translateY(-2px);
+  }
+
+  .fridge-btn[aria-pressed="true"] {
+    background: #FFE396;
+  }
+
+  .fridge-btn svg {
+    width: 96px;
+    height: 86px;
+    flex-shrink: 0;
+    transition: transform 240ms var(--ease-spring);
+  }
+
+  .fridge-btn:hover svg {
+    transform: rotate(-7deg) scale(1.06);
+  }
+
+  .fridge-btn-text {
+    flex: 1;
+  }
+
+  .fridge-btn-text span {
+    display: block;
+    font-size: 12.5px;
+    font-weight: 800;
+    color: var(--ink-muted);
+  }
+
+  .fridge-btn-text strong {
+    display: block;
+    font-size: 19px;
+    font-weight: 900;
+    color: var(--ink);
+    margin-top: 2px;
+  }
+
+  .fridge-check {
+    width: 30px;
+    height: 30px;
+    border-radius: 50%;
+    border: var(--line);
+    background: var(--paper-pure);
+    display: grid;
+    place-items: center;
+    font-size: 16px;
+    font-weight: 900;
+    flex-shrink: 0;
+  }
+
+  .fridge-btn[aria-pressed="true"] .fridge-check {
+    background: var(--ink);
+    color: var(--yellow);
+  }
+
+  /* ==================== Act 4: 19:20 Food Journal Scrapbook ==================== */
+  #journal {
+    background-color: var(--paper);
+    background-image:
+      linear-gradient(rgba(180, 140, 96, 0.14) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(180, 140, 96, 0.14) 1px, transparent 1px);
+    background-size: 28px 28px;
+  }
+
+  .scrap-stage {
+    position: relative;
+    width: min(100%, 480px);
+    min-height: 440px;
+    display: block;
+  }
+
+  .polaroid {
+    width: 60%;
+    background: #FFFFFF;
+    border: 2px solid var(--ink);
+    padding: 14px 14px 18px;
+    transform: rotate(-8deg);
+    box-shadow: 5px 7px 0 rgba(41, 31, 22, 0.18);
+    text-align: center;
+  }
+
+  #dish {
+    background: #FFCE65;
+    border: 1.5px solid var(--ink);
+    aspect-ratio: 1;
+    display: grid;
+    place-items: center;
+    padding: 12px;
+    margin-bottom: 10px;
+  }
+
+  #dish img,
+  #dish svg {
+    width: 92%;
+    height: 92%;
+    object-fit: contain;
+  }
+
+  #memo {
+    font-size: 15px;
+    font-weight: 800;
+    color: var(--ink);
+  }
+
+  .journal-receipt {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    width: 56%;
+    background: var(--paper-pure);
+    border: 1.5px solid var(--ink);
+    padding: 26px 18px 20px;
+    transform: rotate(6deg);
+    box-shadow: 5px 8px 20px rgba(41, 31, 22, 0.16);
+    text-align: center;
+    font-size: 14px;
+  }
+
+  .journal-receipt::before {
+    content: "";
+    position: absolute;
+    top: -13px;
+    left: 31%;
+    width: 38%;
+    height: 28px;
+    background: rgba(255, 200, 63, 0.72);
+    transform: rotate(-6deg);
+  }
+
+  .journal-receipt h3 {
+    margin: 12px 0;
+    padding: 12px 0;
+    border-block: 2px dashed var(--ink);
+    font-size: 21px;
+    font-weight: 900;
+  }
+
+  #info div {
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 9px 0;
+    font-size: 13.5px;
+  }
+
+  .barcode {
+    margin: 18px auto 8px;
+    height: 28px;
+    width: 82%;
+    background: repeating-linear-gradient(
+      90deg,
+      #291F16 0 2px, transparent 2px 4px,
+      #291F16 4px 8px, transparent 8px 11px,
+      #291F16 11px 12px, transparent 12px 15px
+    );
+  }
+
+  .journal-highlights {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px;
+    margin: 0 0 26px;
+  }
+
+  .journal-chip {
+    background: var(--paper-pure);
+    border: var(--line);
+    border-radius: 14px;
+    padding: 12px 14px;
+    font-size: 13.5px;
+    line-height: 1.5;
+    color: var(--ink-soft);
+  }
+
+  .journal-chip strong {
+    display: block;
+    font-size: 14.5px;
+    color: var(--ink);
+    margin-bottom: 3px;
+  }
+
+  /* ==================== Act 5: Privacy FAQ ==================== */
+  #privacy {
+    background: var(--peach);
+  }
+
+  .privacy-link {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 16px;
+    border-bottom: 2px solid var(--ink);
+    padding-bottom: 3px;
+  }
+
+  .privacy-link:hover {
+    color: var(--red-deep);
+    border-color: var(--red-deep);
+  }
+
+  .faq-list details {
+    border-top: var(--line);
+    padding: 18px 0;
+  }
+
+  .faq-list details:last-child {
+    border-bottom: var(--line);
+  }
+
+  .faq-list summary {
+    list-style: none;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    cursor: pointer;
+    font-size: 18px;
+    font-weight: 800;
+  }
+
+  .faq-list summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .faq-list summary::after {
+    content: "+";
+    font-family: var(--font-num);
+    font-size: 22px;
+    font-weight: 900;
+    flex-shrink: 0;
+  }
+
+  .faq-list details[open] summary::after {
+    content: "−";
+  }
+
+  .faq-list details p {
+    margin: 12px 0 0;
+    font-size: 15.5px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+  }
+
+  /* ==================== Act 6: Download Finale + Signature Release Receipt ==================== */
+  #download {
+    background: var(--red);
+    color: var(--paper);
+    border-bottom: var(--line);
+    padding: 96px 0 88px;
+  }
+
+  .download-grid {
+    display: grid;
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+    align-items: start;
+    gap: 52px;
+  }
+
+  .download-title {
+    margin: 0 0 18px;
+    font-size: clamp(38px, 5vw, 68px);
+    font-weight: 900;
+    line-height: 1.1;
+    letter-spacing: -0.035em;
+    color: #FFFFFF;
+  }
+
+  .download-sub {
+    margin: 0 0 28px;
+    font-size: 17px;
+    line-height: 1.75;
+    color: rgba(255, 249, 235, 0.94);
+    max-width: 32em;
+  }
+
+  .download-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+    margin-bottom: 18px;
+  }
+
+  .download-ghost {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 58px;
+    padding: 0 22px;
+    border: 2px solid rgba(255, 249, 235, 0.72);
+    border-radius: 999px;
+    color: #FFFFFF;
+    font-size: 16px;
+    transition: background-color 180ms var(--ease-out), border-color 180ms var(--ease-out);
+  }
+
+  .download-ghost:hover {
+    background: rgba(41, 31, 22, 0.16);
+    border-color: #FFFFFF;
+  }
+
+  .download-note {
+    margin: 0;
+    font-size: 14px;
+    color: rgba(255, 249, 235, 0.88);
+  }
+
+  /* Serrated Release Receipt */
+  .release-receipt {
+    position: relative;
+    background: var(--paper-pure);
+    color: var(--ink);
+    border: var(--line);
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    padding: 26px 24px 28px;
+    box-shadow: 6px 8px 0 rgba(41, 31, 22, 0.28);
+  }
+
+  .release-receipt::after {
+    content: "";
+    position: absolute;
+    left: -2px;
+    right: -2px;
+    bottom: -11px;
+    height: 11px;
+    background:
+      linear-gradient(135deg, var(--paper-pure) 50%, transparent 50%) 0 0 / 16px 11px repeat-x,
+      linear-gradient(225deg, var(--paper-pure) 50%, transparent 50%) 0 0 / 16px 11px repeat-x;
+  }
+
+  .receipt-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    padding-bottom: 14px;
+    margin-bottom: 14px;
+    border-bottom: 2px dashed var(--ink);
+  }
+
+  .receipt-kicker {
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: 0.08em;
+    color: var(--ink-muted);
+  }
+
+  #latest-version {
+    font-family: var(--font-num);
+    font-size: 32px;
+    font-weight: 900;
+    color: var(--ink);
+    line-height: 1.15;
+  }
+
+  #latest-date {
+    font-family: var(--font-num);
+    font-size: 14px;
+    font-weight: 700;
+    color: var(--ink-muted);
+  }
+
+  .release-dl {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 10px 16px;
+    margin: 0;
+    font-size: 14px;
+  }
+
+  .release-dl dt {
+    color: var(--ink-muted);
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  .release-dl dd {
+    margin: 0;
+    font-weight: 800;
+    color: var(--ink);
+    word-break: break-all;
+  }
+
+  .sha-row {
+    display: flex;
+    align-items: flex-start;
+    gap: 8px;
+  }
+
+  #apk-sha256 {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--ink-soft);
+    word-break: break-all;
+  }
+
+  .copy-btn {
+    flex-shrink: 0;
+    border: 1.5px solid var(--ink);
+    background: var(--butter);
+    color: var(--ink);
+    border-radius: 8px;
+    padding: 3px 9px;
+    font-size: 12px;
+    font-weight: 800;
+  }
+
+  .copy-btn:hover {
+    background: var(--yellow);
+  }
+
+  .release-status {
+    margin: 16px 0 0;
+    padding-top: 12px;
+    border-top: 1.5px dashed var(--line-soft);
+    font-size: 13.5px;
+    color: var(--ink-muted);
+  }
+
+  .release-status.error {
+    color: var(--red-deep);
+    font-weight: 800;
+  }
+
+  /* Changelog Panel */
+  .changelog-panel {
+    margin-top: 56px;
+    background: var(--paper-pure);
+    color: var(--ink);
+    border: var(--line);
+    border-radius: 22px;
+    padding: 28px 30px;
+    box-shadow: 6px 8px 0 rgba(41, 31, 22, 0.25);
+  }
+
+  .changelog-top {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-bottom: 14px;
+  }
+
+  .changelog-top h3 {
+    margin: 0;
+    font-size: 21px;
+    font-weight: 900;
+  }
+
+  .changelog-top span {
+    font-size: 13.5px;
+    color: var(--ink-muted);
+  }
+
+  #history details {
+    border-top: 1.5px solid var(--line-soft);
+    padding: 14px 0;
+  }
+
+  #history details:first-of-type {
+    border-top: 0;
+    padding-top: 4px;
+  }
+
+  #history summary {
+    list-style: none;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 17px;
+    font-weight: 900;
+  }
+
+  #history summary::-webkit-details-marker {
+    display: none;
+  }
+
+  #history summary .ver-date {
+    font-family: var(--font-num);
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--ink-muted);
+    margin-left: 10px;
+  }
+
+  #history .notes {
+    white-space: pre-wrap;
+    margin: 10px 0 0;
+    font-size: 15px;
+    line-height: 1.75;
+    color: var(--ink-soft);
+  }
+
+  /* ==================== Footer ==================== */
+  .site-footer {
+    background: var(--paper);
+    padding: 36px 0;
+  }
+
+  .footer-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 16px;
+    font-size: 14.5px;
+  }
+
+  .footer-links {
+    display: flex;
+    align-items: center;
+    gap: 24px;
+  }
+
+  .footer-links a:hover {
+    color: var(--red-deep);
+  }
+
+  /* ==================== Keyframes ==================== */
+  @keyframes drawUnderline {
+    to { stroke-dashoffset: 0; }
+  }
+
+  @keyframes mascotBob {
+    50% { transform: translateY(-9px) rotate(1deg); }
+  }
+
+  @keyframes marqueeSlide {
+    to { transform: translateX(-50%); }
+  }
+
+  /* ==================== Responsive ==================== */
+  @media (max-width: 1024px) {
+    .site-nav {
+      gap: 20px;
+    }
+
+    .scene-grid,
+    .download-grid {
+      grid-template-columns: 1fr;
+      gap: 44px;
+    }
+
+    #group .stage,
+    #journal .stage {
+      order: 2;
+    }
+  }
+
+  @media (max-width: 820px) {
+    .wrap {
+      width: min(90%, 640px);
+    }
+
+    .site-nav {
+      display: none;
+    }
+
+    .mobile-menu {
+      display: block;
+    }
+
+    .header-inner {
+      height: 70px;
+    }
+
+    .brand {
+      font-size: 22px;
+      gap: 6px;
+    }
+
+    .brand svg {
+      width: 36px;
+      height: 34px;
+    }
+
+    .brand i {
+      font-size: 19px;
+    }
+
+    .btn-sm {
+      height: 38px;
+      padding: 0 14px;
+      font-size: 13.5px;
+    }
+
+    .hero {
+      flex-direction: column;
+      text-align: center;
+      min-height: auto;
+      padding: 28px 0 42px;
+      gap: 28px;
+    }
+
+    .hero-intro {
+      width: 100%;
+    }
+
+    .hero-title {
+      font-size: clamp(38px, 12.2vw, 64px);
+      margin: 14px 0 22px;
+    }
+
+    .hero-actions {
+      justify-content: center;
+    }
+
+    .hero-art {
+      width: min(92%, 390px);
+    }
+
+    .ribbon {
+      font-size: 16px;
+      padding: 12px 0;
+    }
+
+    .scene {
+      padding: 68px 0;
+    }
+
+    .phone-demo {
+      transform: none;
+    }
+
+    .scrap-stage {
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+    }
+
+    .polaroid {
+      width: 72%;
+    }
+
+    .journal-receipt {
+      position: relative;
+      align-self: flex-end;
+      width: min(84%, 260px);
+      margin-top: -34px;
+      transform: rotate(4deg);
+    }
+
+    .journal-highlights {
+      grid-template-columns: 1fr;
+    }
+
+    .changelog-panel {
+      padding: 22px 20px;
+    }
+  }
+
+  @media (max-width: 520px) {
+    .brand i {
+      display: none;
+    }
+
+    .header-right { gap: 6px; }
+    .btn-sm { padding: 0 10px; }
+    .btn-sm svg { display: none; }
+    .release-dl { grid-template-columns: 1fr; gap: 4px; }
+    .release-dl dd { margin-bottom: 8px; }
+    .footer-links { flex-wrap: wrap; gap: 12px; }
+    .receipt-head { flex-wrap: wrap; }
+
+    .hero-desc { text-wrap: balance; }
+
+    .hero-actions,
+    .download-actions {
+      flex-direction: column;
+      align-items: stretch;
+    }
+
+    .hero-actions .btn,
+    .download-actions .btn,
+    .download-actions .download-ghost {
+      width: 100%;
+      padding-inline: 10px;
+      justify-content: center;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    .hero-art img,
+    .ribbon-track,
+    .accent-em svg path {
+      animation: none !important;
+      stroke-dashoffset: 0 !important;
+    }
+    .flip-card { transition-duration: 180ms; }
+  }
 </style>
 </head>
 <body>
-<main>
-  <h1>今吃 · Jinchi</h1>
-  <p class="subtitle">管理校园团餐、用餐记录和提醒。日常资料保存在设备上，AI 与可选权限按你的设置启用。</p>
-  <p><a class="privacy-link" href="#privacy">隐私、数据与权限说明</a></p>
 
-  <section class="card" aria-labelledby="latest-title">
-    <h2 id="latest-title">最新版本</h2>
-    <div class="version">
-      <strong id="latest-version">—</strong>
-      <span id="latest-date"></span>
+<!-- Shared thick-ink editorial food SVG symbols (consistent with bowl.svg mascot) -->
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg">
+  <symbol id="down" viewBox="0 0 24 24">
+    <path d="M12 2v13m-6-6 6 6 6-6M3 15v6h18v-6" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round" stroke-linecap="round" fill="none"/>
+  </symbol>
+  <symbol id="toast" viewBox="0 0 180 160">
+    <g stroke="#302318" stroke-width="5" stroke-linejoin="round" stroke-linecap="round">
+      <path fill="#D67530" d="M39 62C-4 4 93 7 127 16Q181 25 153 69V129L124 145L40 129Z"/>
+      <path fill="#FFBC58" d="M29 74C-19-2 168-5 128 75V144H29Z"/>
+      <path fill="#FFEDB5" stroke="none" d="M40 67C4 17 154 7 117 68V132H40Z"/>
+      <path fill="#FFFEF0" d="M47 78C27 41 79 27 91 49S122 54 112 89S48 122 47 78Z"/>
+      <circle cx="79" cy="75" r="19" fill="#FFB61C"/>
+      <path d="M72 69l4-3" stroke="#FFFFFF"/>
+    </g>
+  </symbol>
+  <symbol id="milk" viewBox="0 0 180 160">
+    <g stroke="#302318" stroke-width="5" stroke-linejoin="round">
+      <path fill="#FCF6DF" d="M39 53L59 25V10H126V25L145 53V136L111 149L39 138Z"/>
+      <path fill="#79B9DC" d="M39 53H111L126 25L145 53V136L111 149L39 138V107Q66 91 75 109T111 112V53ZM59 25V10H126V25Z"/>
+      <path d="M111 109V149M61 25H126M111 53H145" fill="none"/>
+    </g>
+    <text x="45" y="89" font-family="Arial,sans-serif" font-weight="900" font-size="24" fill="#302318">MILK</text>
+  </symbol>
+  <symbol id="gyoza" viewBox="0 0 180 160">
+    <g stroke="#302318" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <ellipse cx="90" cy="103" rx="82" ry="42" fill="#81BCD0"/>
+      <ellipse cx="90" cy="97" rx="81" ry="40" fill="#FFFFFF"/>
+      <g fill="#FFE5AF">
+        <path d="M17 88Q19 65 34 52Q40 26 55 36Q65 13 79 28Q104 19 103 40Q139 65 119 78Q72 105 17 88Z"/>
+        <path d="M55 112Q64 76 86 69Q87 47 104 56Q121 32 130 56Q151 46 150 76L164 103Q125 133 55 112Z"/>
+      </g>
+      <path fill="none" d="M34 52l17 8m4-24 10 13m14-21 2 13m5 28 14 9m4-22 6 14m20-14-4 15m24 5-12 5"/>
+    </g>
+  </symbol>
+  <symbol id="rice" viewBox="0 0 180 160">
+    <g stroke="#302318" stroke-width="5" stroke-linecap="round" stroke-linejoin="round">
+      <path fill="#FF6037" d="M10 80Q12 150 90 150T170 80Z"/>
+      <ellipse cx="90" cy="76" rx="80" ry="42" fill="#FFF7DD"/>
+      <path fill="#A4CD55" d="M22 67Q9 41 30 39Q27 19 50 25Q71 12 76 40L81 69Z"/>
+      <path fill="#CD6B32" d="M23 70L57 42Q67 36 79 42L133 74L93 105Z"/>
+      <path d="M42 57L107 94M60 45L123 81" fill="none"/>
+      <path fill="#FFFEF4" d="M87 60C70 23 117 7 133 31S168 37 151 71S87 100 87 60Z"/>
+      <circle cx="118" cy="56" r="18" fill="#FFC425"/>
+      <path d="M56 122l9 4m58-5-9 5" stroke="#FFB292"/>
+    </g>
+  </symbol>
+</svg>
+
+<header class="site-header" id="site-header">
+  <div class="wrap header-inner">
+    <a class="brand" href="#top">
+      <svg viewBox="0 0 52 48" aria-hidden="true">
+        <g stroke="#291F16" stroke-width="3.5" stroke-linecap="round" fill="none">
+          <path d="M4 19Q5 41 26 41T48 19Z" fill="#FF592E"/>
+          <path d="M20 44h12M15 13q-4-4 1-9m8 9q-4-4 1-9m8 9q-4-4 1-9M18 26v2m16-2v2m-12 2q4 6 8 0"/>
+        </g>
+      </svg>
+      今吃 <i>Jinchi</i>
+    </a>
+
+    <nav class="site-nav" aria-label="主导航">
+      <a href="#pick">抽一餐</a>
+      <a href="#group">校园团餐</a>
+      <a href="#pantry">冰箱囤货</a>
+      <a href="#journal">美食手账</a>
+      <a href="#privacy">隐私说明</a>
+      <a href="https://github.com/Choco-emmm/jinchi" target="_blank" rel="noopener">GitHub ↗</a>
+    </nav>
+
+    <div class="header-right">
+      <details class="mobile-menu" id="mobile-menu">
+        <summary>菜单</summary>
+        <div class="mobile-menu-panel">
+          <a href="#pick">11:00 午饭翻牌</a>
+          <a href="#group">11:05 校园团餐</a>
+          <a href="#pantry">16:00 冰箱囤货</a>
+          <a href="#journal">19:20 美食手账</a>
+          <a href="#privacy">隐私说明</a>
+          <a href="https://github.com/Choco-emmm/jinchi" target="_blank" rel="noopener">GitHub ↗</a>
+        </div>
+      </details>
+      <a class="btn btn-sm" href="#download">
+        <svg aria-hidden="true"><use href="#down"/></svg>版本与下载
+      </a>
     </div>
-    <a id="download-link" class="download" href="#" aria-disabled="true">下载 APK</a>
-    <dl>
-      <dt>安装包大小</dt><dd id="apk-size">—</dd>
-      <dt>SHA-256</dt><dd id="apk-sha256">—</dd>
-      <dt>最低系统版本</dt><dd id="apk-minsdk">—</dd>
-    </dl>
-    <p id="status" class="status">正在读取版本信息…</p>
+  </div>
+</header>
+
+<main id="top">
+  <!-- ==================== HERO ==================== -->
+  <section class="wrap hero" aria-labelledby="hero-heading">
+    <div class="hero-intro">
+      <div class="hero-tag"><b>✳</b> 你的日常吃饭小助手</div>
+      <h1 class="hero-title" id="hero-heading">
+        今天吃什么？<br />
+        <em class="accent-em">
+          交给今吃。
+          <svg viewBox="0 0 400 26" aria-hidden="true">
+            <path d="M6 21Q147-10 391 14Q255 12 141 24" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+          </svg>
+        </em>
+      </h1>
+      <p class="hero-desc">
+        从纠结下一顿，到记住每一次好吃。<br />
+        团餐、外卖和冰箱存货，放在一起选。
+      </p>
+      <div class="hero-actions">
+        <a class="btn" id="hero-download-btn" href="#download">
+          <svg aria-hidden="true"><use href="#down"/></svg>
+          <span id="hero-download-label">查看下载信息</span>
+        </a>
+        <a class="btn btn-paper" href="#pick">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M2 6h3c6 0 7 12 13 12h4l-4-4m4 4-4 4M2 18h3q2 0 4-3m5-6q2-3 4-3h4l-4-4m4 4-4 4"/>
+          </svg>
+          帮我选一餐
+        </a>
+      </div>
+      <div class="hero-meta">
+        <strong class="num" id="hero-release-meta">正在读取最新版本信息…</strong>
+        <span>开源免费　/　本地优先　/　无需注册</span>
+      </div>
+    </div>
+
+    <div class="hero-art">
+      <img src="./assets/bowl.svg" alt="一碗笑眯眯的溏心蛋拉面，筷子挑起热腾腾的面条" width="620" height="555" />
+      <span class="hero-badge" aria-hidden="true">开饭啦 !</span>
+      <i class="hero-script" aria-hidden="true">Bon appétit!</i>
+    </div>
   </section>
 
-  <section class="card" aria-labelledby="history-title">
-    <h2 id="history-title">历史更新日志</h2>
-    <div id="history" class="status">正在读取历史版本…</div>
+  <!-- ==================== MARQUEE RIBBON ==================== -->
+  <div class="ribbon" aria-hidden="true">
+    <div class="ribbon-track" id="ribbon-track">好好吃饭　✳　EAT WELL　✳　好好生活　✳　LIVE WELL　✳　</div>
+  </div>
+
+  <!-- ==================== ACT 1: 11:00 LUNCH FLIP CARD ==================== -->
+  <section class="scene" id="pick" aria-labelledby="pick-heading">
+    <div class="wrap scene-grid">
+      <div class="scene-copy">
+        <div class="eyebrow">01　/　11:00　午饭灵感</div>
+        <h2 id="pick-heading">选择困难症，<br />今天放个假。</h2>
+        <p>
+          在今吃，你可以把常吃的外卖店、此刻正在开团的校园团餐、甚至冰箱里的现货放进同一个候选池，按自己的口味态度翻一张牌。
+        </p>
+        <ul class="pick-proof">
+          <li><span class="pick-dot" aria-hidden="true"></span><span><b>收藏加权 · 避雷排除</b>：不再推荐踩过坑的店，优先照顾合胃口的常驻好店。</span></li>
+          <li><span class="pick-dot" aria-hidden="true"></span><span><b>离线翻牌 · 按需 AI</b>：无网也能本地随机抽选；填入自己的模型 Key 后可结合近期用餐记录给出理由。</span></li>
+        </ul>
+        <button type="button" class="btn" id="roll">✳　帮我选一个</button>
+      </div>
+
+      <div class="stage">
+        <div class="flip-scene" id="flip-scene" role="button" tabindex="0" aria-label="点击翻牌体验今天吃什么">
+          <div class="flip-card" id="flip-card">
+            <div class="flip-face flip-front">
+              <div class="flip-front-q" aria-hidden="true">?</div>
+              <div class="flip-front-label">今日隐藏菜单</div>
+              <div class="flip-front-sub">点击卡片或按钮揭晓下一顿</div>
+            </div>
+            <div class="flip-face flip-back" aria-live="polite">
+              <div class="flip-art" id="flip-art">
+                <svg aria-hidden="true"><use href="#rice"/></svg>
+              </div>
+              <div>
+                <div class="flip-meta-row">
+                  <span id="flip-source">校园团餐 · 11:30 截单</span>
+                  <span class="num" id="flip-price">¥13.9</span>
+                </div>
+                <h3 class="flip-dish-name" id="flip-name">照烧鸡腿饭</h3>
+                <p class="flip-dish-reason" id="flip-reason">收藏商家 · 上次打卡评价「推荐」，东校门 12:30 可取</p>
+              </div>
+            </div>
+          </div>
+        </div>
+        <span class="demo-note">官网互动演示 · App 内将按你的真实商家池与历史记录推荐</span>
+      </div>
+    </div>
   </section>
-  <section class="card privacy" id="privacy" aria-labelledby="privacy-title">
-    <h2 id="privacy-title">隐私、数据与权限说明</h2>
-    <p>今吃不要求登录账号，日常记录保存在设备的应用数据中。以下内容按当前应用行为说明。</p>
 
-    <h3>本机数据与群通知</h3>
-    <p>餐食、订单、来源设置、图片和待核实线索保存在本机。未处理的捕获线索会保留到你处理或删除。</p>
-    <p>授予 Android 通知使用权后，系统可以把支持应用的通知交给今吃。屏蔽来源、屏蔽词和你主动设置的发送人限制始终生效。本地识别再按触发条件筛选；AI 托管会绕过开团触发词，由模型结合上下文判断。未绑定来源的通知正文在短期收件箱最多保留 48 小时，已绑定来源最多保留 7 天。通知健康卡只保留最近 20 条或 7 天的时间、来源应用和正文状态元数据，不保存正文、标题或群名，可清空。捕获记录保留 7 天，包含来源和标题及本机脱敏后的正文摘要，可在识别设置中清空。</p>
+  <!-- ==================== ACT 2: 11:05 CAMPUS GROUP BUYS (REAL APP UI DEMO) ==================== -->
+  <section class="scene" id="group" aria-labelledby="group-heading">
+    <div class="wrap scene-grid">
+      <div class="stage">
+        <div class="phone-demo">
+          <div class="phone-top">
+            <span>11:05</span>
+            <span class="phone-pill-cam" aria-hidden="true"></span>
+            <span>5G · 92%</span>
+          </div>
+          <div class="phone-app-bar">
+            <strong>今日 · 团餐</strong>
+            <span class="phone-app-badge">本地规则 · 零 Token</span>
+          </div>
 
-    <h3>AI 外发、脱敏与费用</h3>
-    <p>配置模型并启用相应 AI 功能后，相关文字、图片或上下文可能发送到你配置的模型服务。AI 托管会处理已授权来源的通知和上下文。手动识图或文本识别需要你主动发起。模型服务的使用可能产生费用，按服务商计费。</p>
-    <p>开启脱敏时，今吃会先在本机按规则隐藏部分手机号、订单号和地址字段；自动识别不一定覆盖所有敏感信息。关闭脱敏会发送原文。请求会到你配置的模型服务，其留存和处理方式取决于该服务商的政策。</p>
-    <p>AI 外发审计保存在本机，包含外发摘要、来源标识、模型结果和用量，保留 7 天，并可在 AI 模型设置中查看或清空。API Key 由 Android Keystore 加密保存，不进入个人备份。未配置模型时，今吃不会把群消息或餐食内容发送给 AI。启动时可能每 24 小时检查一次版本清单，该请求不附带本机业务数据；正常网络连接仍会向服务端暴露常规请求信息。</p>
+          <div class="phone-body">
+            <div class="chat-bubble">
+              <strong>东门小厨房　11:05</strong>
+              今天有照烧鸡腿饭 ¥13.9，11 点半截单！12:30 东门取，记得带袋子～
+            </div>
 
-    <h3>个人备份与校园规则包</h3>
-    <p>个人 ZIP 由你主动导出并选择保存位置，可能包含应用备份范围内的餐食、订单、来源设置、待办和图片，请自行保管。备份不包含模型 API Key。</p>
-    <p>校园规则包只包含你勾选的商家规则、来源名称或目标、关键词、备注和取餐点，不包含个人餐食记录或群消息。来源目标、群名和备注可能含有你不希望公开的信息，分享前请检查预览内容。</p>
+            <div class="parsed-card">
+              <div class="parsed-head">
+                <svg aria-hidden="true"><use href="#rice"/></svg>
+                <div>
+                  <div class="parsed-head-title">照烧鸡腿饭</div>
+                  <div class="parsed-head-sub">自动提取：截单 11:30 · 取餐 12:30 东门</div>
+                </div>
+              </div>
+              <div id="flow" aria-live="polite"></div>
+              <button type="button" class="btn phone-action" id="advance"></button>
+            </div>
+          </div>
 
-    <h3>可选权限与拒绝后的影响</h3>
-    <p>通知使用权用于读取群通知并自动捕获；关闭后自动捕获停止，手动录入仍可用。通知权限用于显示提醒，拒绝后仍可在应用内查看。日历权限只在为订单开启日历同步时请求，拒绝后订单仍会保存。</p>
-    <p>定位只在你主动点击定位省份时请求一次大致位置，也可手动选择省份；定位和地理编码由 Android 系统服务处理，是否联网取决于设备设置。导入和导出只访问你在系统文件选择器中选中的文件。</p>
-    <p>电池后台限制可能让提醒延迟或丢失，你可在系统设置中调整或撤销。安装未知应用权限只用于安装已经下载并校验的更新包；拒绝后可继续使用当前版本。更新下载需由你主动开始，下载和安装授权均可拒绝。</p>
-    <p>你可以在「我的」中进入群消息识别和 AI 模型设置，关闭来源托管、调整脱敏、清除 AI 外发审计。Android 通知使用权、通知权限、日历、定位、电池和安装授权也可从系统设置撤销。</p>
+          <div class="phone-tabs" aria-hidden="true">
+            <span class="is-active">● 今日</span>
+            <span>开团·囤货</span>
+            <span>商家</span>
+            <span>我的</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="scene-copy">
+        <div class="eyebrow">02　/　11:05　校园团餐</div>
+        <h2 id="group-heading">群聊刷了屏，<br /><em>午饭别错过。</em></h2>
+        <p>
+          授予通知使用权并绑定微信群后，今吃可以从手机收到的通知里识别开团、截单和取餐点。免打扰时，没发出通知的消息需要手动补录。你也可以分享截图在本机识别，或按群开启 AI 托管。
+        </p>
+        <ol class="step-list" id="steps">
+          <li>看清几点截单，不错过校园团餐窗口</li>
+          <li>在原渠道跟团，回来一键标记「已跟团」</li>
+          <li>到点提醒取餐，吃完顺手记一餐</li>
+        </ol>
+        <div class="scene-footnote">可点击左侧手机内按钮体验三步状态流转 · App 不会自动下单或代发微信消息</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== ACT 3: 16:00 PANTRY FRIDGE + REAL BATCH PROOF ==================== -->
+  <section class="scene" id="pantry" aria-labelledby="pantry-heading">
+    <div class="wrap scene-grid">
+      <div class="scene-copy">
+        <div class="eyebrow">03　/　16:00　囤货清点</div>
+        <h2 id="pantry-heading">想再囤一点？<br />先翻翻冰箱。</h2>
+        <p>
+          线上团购的面包和零食到货后可一键入库，按常温、冷藏、冷冻三温区记录现货批次与到期日。出门采购或跟新团前，一眼看清哪些快到期、哪些还在快递路上，防止重复囤货。
+        </p>
+
+        <div class="batch-card" id="stock-card" aria-live="polite">
+          <div class="batch-top">
+            <span class="batch-zone" id="batch-zone">冷藏区 · 2°C – 6°C</span>
+            <span class="batch-expiry" id="batch-expiry">明天到期</span>
+          </div>
+          <h3 class="batch-name" id="batch-name">鲜牛奶 · 剩余 1 盒</h3>
+          <p class="batch-desc" id="batch-desc">明天到期，已自动置顶到「今日待办」，今晚记得喝掉这一盒。</p>
+          <div class="batch-meta">
+            <span id="batch-source">来源：线下商超 / 零售品牌</span>
+            <span id="batch-action">扣减归零自动移出 · 可顺手记一餐</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="stage">
+        <div class="fridge">
+          <div class="fridge-brand">
+            <span>Jinchi</span>
+            <span aria-hidden="true">✳</span>
+          </div>
+          <button type="button" class="fridge-btn" data-index="0" aria-pressed="false">
+            <svg aria-hidden="true"><use href="#toast"/></svg>
+            <div class="fridge-btn-text">
+              <span>常温区 · 还剩 4 片</span>
+              <strong>厚切吐司</strong>
+            </div>
+            <span class="fridge-check" aria-hidden="true">+</span>
+          </button>
+          <button type="button" class="fridge-btn" data-index="1" aria-pressed="true">
+            <svg aria-hidden="true"><use href="#milk"/></svg>
+            <div class="fridge-btn-text">
+              <span>冷藏区 · 还剩 1 盒</span>
+              <strong>鲜牛奶</strong>
+            </div>
+            <span class="fridge-check" aria-hidden="true">✓</span>
+          </button>
+          <button type="button" class="fridge-btn" data-index="2" aria-pressed="false">
+            <svg aria-hidden="true"><use href="#gyoza"/></svg>
+            <div class="fridge-btn-text">
+              <span>冷冻区 · 还剩 2 袋</span>
+              <strong>鲜肉水饺</strong>
+            </div>
+            <span class="fridge-check" aria-hidden="true">+</span>
+          </button>
+        </div>
+        <span class="demo-note">点击冰箱货架上的食物，查看对应的 App 囤货批次卡片</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== ACT 4: 19:20 FOOD JOURNAL SCRAPBOOK ==================== -->
+  <section class="scene" id="journal" aria-labelledby="journal-heading">
+    <div class="wrap scene-grid">
+      <div class="stage scrap-stage">
+        <div class="polaroid" id="journal-photo">
+          <div id="dish"></div>
+          <b id="memo"></b>
+        </div>
+        <div class="journal-receipt" id="journal-receipt" aria-live="polite">
+          <strong>今吃　/　用餐小票</strong>
+          <h3 id="receipt-shop"></h3>
+          <div id="info"></div>
+          <div class="barcode" aria-hidden="true"></div>
+          <span class="num" style="font-size:12px;letter-spacing:0.14em;">J I N C H I · 今日份</span>
+        </div>
+      </div>
+
+      <div class="scene-copy">
+        <div class="eyebrow">04　/　19:20　美食手账</div>
+        <h2 id="journal-heading">好吃的，<br /><em>值得被记住。</em></h2>
+        <p>
+          哪家面要少盐？上次加蛋实付多少？把商家印象、单品好价、配图和一句口味笔记收拢在一起，下次点单翻一翻就心里有数。
+        </p>
+
+        <div class="journal-highlights">
+          <div class="journal-chip">
+            <strong>离线 OCR 一键归类</strong>
+            内置 ML Kit 中文识别，分享外卖结算页或群截图即可自动整理入库。
+          </div>
+          <div class="journal-chip">
+            <strong>同校清单去隐私分享</strong>
+            导出纯文本商家与渠道清单，自动剥离私人笔记、配图与密钥，分享给室友直接导入。
+          </div>
+        </div>
+
+        <button type="button" class="btn btn-paper" id="next">翻看下一张　→</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== ACT 5: PRIVACY & OPEN SOURCE ==================== -->
+  <section class="scene" id="privacy" aria-labelledby="privacy-heading">
+    <div class="wrap scene-grid">
+      <div class="scene-copy">
+        <div class="eyebrow">05　/　你的数据</div>
+        <h2 id="privacy-heading">你的口味，<br />你自己保管。</h2>
+        <p>
+          无账号体系，也不运行今吃自建的业务后端或遥测上报。今吃是面向个人日常的 MIT 开源工具；你启用 AI 或检查更新时会连接相应服务，具体数据范围见下方说明。
+        </p>
+        <a class="privacy-link" href="https://github.com/Choco-emmm/jinchi" target="_blank" rel="noopener">阅读 GitHub 开源代码 ↗</a>
+      </div>
+
+      <div class="faq-list">
+        <details open>
+          <summary>需要注册账号吗？离线能用吗？</summary>
+          <p>不需要注册，也没有云端服务器。商家、开团活动、囤货批次与用餐记录全部保存在本机 Room 数据库中，核心功能完全离线可用。</p>
+        </details>
+        <details>
+          <summary>本机数据与群通知</summary>
+          <p>餐食、订单、来源设置、图片和待核实线索保存在本机。未处理的捕获线索会保留到你处理或删除。</p>
+          <p>授予 Android 通知使用权后，系统可以把支持应用的通知交给今吃。屏蔽来源、屏蔽词和你主动设置的发送人限制始终生效。本地识别再按触发条件筛选；AI 托管会绕过开团触发词，由模型结合上下文判断。未绑定来源的通知正文在短期收件箱最多保留 48 小时，已绑定来源最多保留 7 天。通知健康卡只保留最近 20 条或 7 天的时间、来源应用和正文状态元数据，不保存正文、标题或群名，可清空。捕获记录保留 7 天，包含来源和标题及本机脱敏后的正文摘要，可在识别设置中清空。</p>
+        </details>
+        <details>
+          <summary>AI 外发、脱敏与费用</summary>
+          <p>配置模型并启用相应 AI 功能后，相关文字、图片或上下文可能发送到你配置的模型服务。AI 托管会处理已授权来源的通知和上下文。手动识图或文本识别需要你主动发起。模型服务的使用可能产生费用，按服务商计费。</p>
+          <p>开启脱敏时，今吃会先在本机按规则隐藏部分手机号、订单号和地址字段；自动识别不一定覆盖所有敏感信息。关闭脱敏会发送原文。请求会到你配置的模型服务，其留存和处理方式取决于该服务商的政策。</p>
+          <p>AI 外发审计保存在本机，包含外发摘要、来源标识、模型结果和用量，保留 7 天，并可在 AI 模型设置中查看或清空。API Key 由 Android Keystore 加密保存，不进入个人备份。未配置模型时，今吃不会把群消息或餐食内容发送给 AI。启动时可能每 24 小时检查一次版本清单，该请求不附带本机业务数据；正常网络连接仍会向服务端暴露常规请求信息。</p>
+        </details>
+        <details>
+          <summary>个人备份与校园规则包</summary>
+          <p>个人 ZIP 由你主动导出并选择保存位置，可能包含应用备份范围内的餐食、订单、来源设置、待办和图片，请自行保管。备份不包含模型 API Key。</p>
+          <p>校园规则包只包含你勾选的商家规则、来源名称或目标、关键词、备注和取餐点，不包含个人餐食记录或群消息。来源目标、群名和备注可能含有你不希望公开的信息，分享前请检查预览内容。</p>
+        </details>
+        <details>
+          <summary>可选权限与拒绝后的影响</summary>
+          <p>通知使用权用于读取群通知并自动捕获；关闭后自动捕获停止，手动录入仍可用。通知权限用于显示提醒，拒绝后仍可在应用内查看。日历权限只在为订单开启日历同步时请求，拒绝后订单仍会保存。</p>
+          <p>定位只在你主动点击定位省份时请求一次大致位置，也可手动选择省份；定位和地理编码由 Android 系统服务处理，是否联网取决于设备设置。导入和导出只访问你在系统文件选择器中选中的文件。</p>
+          <p>电池后台限制可能让提醒延迟或丢失，你可在系统设置中调整或撤销。安装未知应用权限只用于安装已经下载并校验的更新包；拒绝后可继续使用当前版本。更新下载需由你主动开始，下载和安装授权均可拒绝。</p>
+          <p>你可以在「我的」中进入群消息识别和 AI 模型设置，关闭来源托管、调整脱敏、清除 AI 外发审计。Android 通知使用权、通知权限、日历、定位、电池和安装授权也可从系统设置撤销。</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== ACT 6: DOWNLOAD FINALE + LIVE RELEASE RECEIPT ==================== -->
+  <section id="download" aria-labelledby="download-heading">
+    <div class="wrap">
+      <div class="download-grid">
+        <div>
+          <h2 class="download-title" id="download-heading">再忙，<br />也要好好吃饭。</h2>
+          <p class="download-sub">
+            适用于 <span id="system-requirement">Android 10（API 29）及以上</span>的 arm64-v8a 设备。首次安装可能需要允许浏览器安装未知应用。若系统限制侧载，请先查看设备的安装设置。
+          </p>
+
+          <div class="download-actions">
+            <a id="download-link" class="btn btn-paper" aria-disabled="true">
+              <svg aria-hidden="true"><use href="#down"/></svg>
+              <span>下载 APK</span>
+            </a>
+            <a class="download-ghost" href="https://github.com/Choco-emmm/jinchi/releases" target="_blank" rel="noopener">
+              GitHub Releases ↗
+            </a>
+          </div>
+
+          <p class="download-note">
+            正式版包名为 cn.choconote.jinchi。同包名、同签名且版本码更高时可覆盖升级。旧内测版请先导出个人 ZIP，在正式版恢复并核对数据后再停用旧版。调试版与正式版数据独立。安装前可核对 SHA-256，端内更新也会在安装前校验。
+          </p>
+        </div>
+
+        <!-- Live Release Manifest Receipt (preserves all StaticSiteTest DOM IDs) -->
+        <aside class="release-receipt" aria-labelledby="latest-title">
+          <div class="receipt-head">
+            <div>
+              <div class="receipt-kicker" id="latest-title">JINCHI · 最新发布小票</div>
+              <strong id="latest-version">—</strong>
+            </div>
+            <span id="latest-date"></span>
+          </div>
+
+          <dl class="release-dl">
+            <dt>安装包大小</dt>
+            <dd class="num" id="apk-size">—</dd>
+            <dt>最低系统版本</dt>
+            <dd class="num" id="apk-minsdk">—</dd>
+            <dt>SHA-256</dt>
+            <dd>
+              <div class="sha-row">
+                <span id="apk-sha256">—</span>
+                <button type="button" class="copy-btn" id="copy-sha-btn" hidden>复制</button>
+              </div>
+            </dd>
+          </dl>
+
+          <p role="status" id="status" class="release-status">正在读取版本信息…</p>
+        </aside>
+      </div>
+
+      <!-- Collapsible Changelog History -->
+      <section class="changelog-panel" id="changelog" aria-labelledby="history-title">
+        <div class="changelog-top">
+          <h3 id="history-title">历史更新日志</h3>
+          <span>实时同步自版本清单</span>
+        </div>
+        <div id="history" class="release-status">正在读取历史版本…</div>
+      </section>
+    </div>
   </section>
 </main>
 
+<footer class="site-footer">
+  <div class="wrap footer-inner">
+    <span><strong>今吃 Jinchi</strong> · 开源本地优先 Android 餐饮助手 · MIT License</span>
+    <div class="footer-links">
+      <a href="https://choconote.cn/">巧可手记 ↗</a>
+      <a href="https://github.com/Choco-emmm/jinchi" target="_blank" rel="noopener">GitHub ↗</a>
+      <a href="#top">回到顶部 ↑</a>
+    </div>
+  </div>
+  <div style="text-align:center;font-size:12px;padding:10px"><a href="https://beian.miit.gov.cn/">粤ICP备2026099973号-3</a></div>
+</footer>
+
 <script>
   (function () {
+    /* 1. Sticky Header Border on Scroll */
+    var header = document.getElementById("site-header");
+    function syncHeader() {
+      if (header) header.classList.toggle("is-scrolled", window.scrollY > 12);
+    }
+    window.addEventListener("scroll", syncHeader, { passive: true });
+    syncHeader();
+
+    /* 2. Mobile Menu Auto-close */
+    var mobileMenu = document.getElementById("mobile-menu");
+    if (mobileMenu) {
+      document.addEventListener("click", function (e) {
+        if (!mobileMenu.contains(e.target) || e.target.closest("a")) mobileMenu.open = false;
+      });
+      document.addEventListener("keydown", function (e) {
+        if (e.key === "Escape") mobileMenu.open = false;
+      });
+    }
+
+    /* 3. Marquee Ribbon Seamless Repeat */
+    var ribbonTrack = document.getElementById("ribbon-track");
+    if (ribbonTrack) {
+      ribbonTrack.textContent = ribbonTrack.textContent.repeat(8);
+    }
+
+    /* Helper: render thick-ink food illustration */
+    function renderArt(icon) {
+      if (icon === "bowl") {
+        return '<img src="./assets/bowl.svg" alt="" />';
+      }
+      return '<svg aria-hidden="true"><use href="#' + icon + '"/></svg>';
+    }
+
+    /* 4. Act 1: 3D Flip Card "今天吃什么" */
+    var menu = [
+      { name: "照烧鸡腿饭", icon: "rice", source: "校园团餐 · 11:30 截单", price: "¥13.9", reason: "收藏商家 · 上次打卡评价「推荐」，东校门 12:30 可取" },
+      { name: "溏心蛋拉面", icon: "bowl", source: "常驻外卖 · 25 分钟送达", price: "¥16.0", reason: "距离上次吃已经过了 8 天 · 记得备注「少盐加蛋」" },
+      { name: "白菜鲜肉水饺", icon: "gyoza", source: "家里囤货 · 冷冻常备", price: "¥12.5", reason: "冰箱冷冻层还有 2 袋，煮 8 分钟搞定热乎午饭" },
+      { name: "芝士太阳蛋吐司", icon: "toast", source: "家里囤货 · 3 天后到期", price: "¥9.8", reason: "常温厚切吐司还剩 4 片，顺手消耗不浪费" },
+      { name: "番茄牛腩面", icon: "bowl", source: "常驻外卖 · 收藏店铺", price: "¥18.5", reason: "单餐预算内稳妥之选 · 汤浓肉嫩零踩雷" },
+      { name: "土豆咖喱鸡饭", icon: "rice", source: "校园团餐 · 今日可订", price: "¥14.5", reason: "此刻正在开团，三饭 12:25 自提不用等外卖" }
+    ];
+
+    var flipCard = document.getElementById("flip-card");
+    var flipScene = document.getElementById("flip-scene");
+    var rollBtn = document.getElementById("roll");
+    var flipArt = document.getElementById("flip-art");
+    var flipSource = document.getElementById("flip-source");
+    var flipPrice = document.getElementById("flip-price");
+    var flipName = document.getElementById("flip-name");
+    var flipReason = document.getElementById("flip-reason");
+    var lastIdx = -1;
+    var flippedOnce = false;
+    var isFlipping = false;
+
+    function pickMeal() {
+      var idx = Math.floor(Math.random() * menu.length);
+      if (idx === lastIdx) idx = (idx + 1) % menu.length;
+      lastIdx = idx;
+      return menu[idx];
+    }
+
+    function applyMeal(item) {
+      flipArt.innerHTML = renderArt(item.icon);
+      flipSource.textContent = item.source;
+      flipPrice.textContent = item.price;
+      flipName.textContent = item.name;
+      flipReason.textContent = item.reason;
+    }
+
+    function doFlip() {
+      if (isFlipping || !flipCard) return;
+      if (!flippedOnce) {
+        applyMeal(pickMeal());
+        flipCard.classList.add("is-flipped");
+        flippedOnce = true;
+        rollBtn.textContent = "✳　再换一个";
+        return;
+      }
+      isFlipping = true;
+      flipCard.classList.remove("is-flipped");
+      window.setTimeout(function () {
+        applyMeal(pickMeal());
+        flipCard.classList.add("is-flipped");
+        window.setTimeout(function () { isFlipping = false; }, 320);
+      }, 250);
+    }
+
+    if (rollBtn) rollBtn.addEventListener("click", doFlip);
+    if (flipScene) {
+      flipScene.addEventListener("click", doFlip);
+      flipScene.addEventListener("keydown", function (e) {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          doFlip();
+        }
+      });
+    }
+
+    /* 5. Act 2: Interactive 3-Step Campus Group Buy Demo */
+    var flowStates = [
+      { status: "现在可订 · 11:30 截单", note: "实选取餐点：东门（12:30 自提）", btn: "标记已跟团" },
+      { status: "待取餐 · 12:30 东门", note: "已加入首页待办 · 照烧鸡腿饭记得带袋子", btn: "我已取餐" },
+      { status: "已取餐 · 今日 12:30", note: "顺手记一餐：下回还想点这家吗？", btn: "重新演示" }
+    ];
+    var flowStep = 0;
+    var flowEl = document.getElementById("flow");
+    var advanceBtn = document.getElementById("advance");
+    var stepItems = document.querySelectorAll("#steps li");
+
+    function renderFlow() {
+      var s = flowStates[flowStep];
+      if (flowEl) flowEl.innerHTML = "<strong>" + s.status + "</strong><br />" + s.note;
+      if (advanceBtn) advanceBtn.textContent = s.btn;
+      stepItems.forEach(function (li, i) {
+        li.classList.toggle("current", i === flowStep);
+      });
+      flowStep = (flowStep + 1) % flowStates.length;
+    }
+
+    if (advanceBtn) {
+      advanceBtn.addEventListener("click", renderFlow);
+      renderFlow();
+    }
+
+    /* 6. Act 3: Interactive Fridge -> Real App Batch Card */
+    var pantryBatches = [
+      {
+        zone: "常温区 · 室温阴凉",
+        expiry: "还有 3 天到期",
+        safe: false,
+        name: "厚切吐司 · 剩余 4 片",
+        desc: "临期提醒已就绪，明早烤两片配鸡蛋吐司，刚好在到期前吃完。",
+        source: "来源：线上团购（到货一键入库）",
+        action: "扣减归零自动移出 · 可顺手记一餐"
+      },
+      {
+        zone: "冷藏区 · 2°C – 6°C",
+        expiry: "明天到期",
+        safe: false,
+        name: "鲜牛奶 · 剩余 1 盒",
+        desc: "明天到期，已自动置顶到「今日待办」，今晚记得喝掉这一盒。",
+        source: "来源：线下商超 / 零售品牌",
+        action: "扣减归零自动移出 · 可顺手记一餐"
+      },
+      {
+        zone: "冷冻区 · -18°C",
+        expiry: "还有 35 天到期",
+        safe: true,
+        name: "鲜肉水饺 · 剩余 2 袋",
+        desc: "冷冻常备库存充足，且关联到「在途跟团订单 1 袋」，采购前提示别买重。",
+        source: "来源：线上团购 · 在途 1 单",
+        action: "可纳入「今天吃什么」候选池"
+      }
+    ];
+
+    var fridgeBtns = document.querySelectorAll(".fridge-btn");
+    var batchZone = document.getElementById("batch-zone");
+    var batchExpiry = document.getElementById("batch-expiry");
+    var batchName = document.getElementById("batch-name");
+    var batchDesc = document.getElementById("batch-desc");
+    var batchSource = document.getElementById("batch-source");
+    var batchAction = document.getElementById("batch-action");
+
+    fridgeBtns.forEach(function (btn) {
+      btn.addEventListener("click", function () {
+        var idx = Number(btn.getAttribute("data-index")) || 0;
+        var data = pantryBatches[idx];
+        fridgeBtns.forEach(function (el) {
+          var active = el === btn;
+          el.setAttribute("aria-pressed", active ? "true" : "false");
+          var mark = el.querySelector(".fridge-check");
+          if (mark) mark.textContent = active ? "✓" : "+";
+        });
+        batchZone.textContent = data.zone;
+        batchExpiry.textContent = data.expiry;
+        batchExpiry.className = "batch-expiry" + (data.safe ? " safe" : "");
+        batchName.textContent = data.name;
+        batchDesc.textContent = data.desc;
+        batchSource.textContent = data.source;
+        batchAction.textContent = data.action;
+      });
+    });
+
+    /* 7. Act 4: Interactive Food Journal & Receipt */
+    var journalPages = [
+      { icon: "bowl", shop: "巷口面馆", dish: "溏心蛋拉面", cost: "16.00", stance: "收藏", note: "少盐，加蛋" },
+      { icon: "gyoza", shop: "北门饺子铺", dish: "白菜鲜肉饺", cost: "12.50", stance: "常回购", note: "蘸醋刚好" },
+      { icon: "rice", shop: "东门小厨房", dish: "照烧鸡腿饭", cost: "13.90", stance: "推荐", note: "酱汁单放" }
+    ];
+    var journalIdx = 0;
+    var dishEl = document.getElementById("dish");
+    var memoEl = document.getElementById("memo");
+    var shopEl = document.getElementById("receipt-shop");
+    var infoEl = document.getElementById("info");
+    var nextBtn = document.getElementById("next");
+
+    function renderJournal() {
+      var p = journalPages[journalIdx];
+      if (dishEl) dishEl.innerHTML = renderArt(p.icon);
+      if (memoEl) memoEl.textContent = "体感：" + p.stance + " · " + p.note;
+      if (shopEl) shopEl.textContent = p.shop;
+      if (infoEl) {
+        infoEl.innerHTML =
+          "<div><span>上次点了</span><b>" + p.dish + "</b></div>" +
+          "<div><span>实付参考</span><b class=\"num\">¥ " + p.cost + "</b></div>" +
+          "<div><span>口味笔记</span><b>" + p.note + "</b></div>";
+      }
+      journalIdx = (journalIdx + 1) % journalPages.length;
+    }
+
+    if (nextBtn) {
+      nextBtn.addEventListener("click", renderJournal);
+      renderJournal();
+    }
+
+    /* 8. Dynamic Relative ./latest.json Release Manifest Loader */
     var statusEl = document.getElementById("status");
+    var copyShaBtn = document.getElementById("copy-sha-btn");
+    var currentSha = "";
 
     function formatSize(bytes) {
       if (typeof bytes !== "number" || bytes <= 0) return "—";
@@ -138,25 +2300,121 @@
       return mb.toFixed(1) + " MB（" + bytes.toLocaleString("zh-CN") + " 字节）";
     }
 
-    function renderLatest(manifest) {
+    function formatSizeShort(bytes) {
+      if (typeof bytes !== "number" || bytes <= 0) return "";
+      return (bytes / (1024 * 1024)).toFixed(1) + " MB";
+    }
+
+    function formatMinSdk(api) {
+      var map = { 29: "10", 30: "11", 31: "12", 33: "13", 34: "14", 35: "15" };
+      if (!api) return "—";
+      return map[api] ? "Android " + map[api] + "（API " + api + "）及以上" : "Android API " + api + " 及以上";
+    }
+
+    function formatMinSdkShort(api) {
+      var map = { 29: "10", 30: "11", 31: "12", 33: "13", 34: "14", 35: "15" };
+      if (!api) return "";
+      return map[api] ? "Android " + map[api] + "+" : "API " + api + "+";
+    }
+
+    function validateManifest(manifest) {
       var latest = manifest && manifest.latest;
-      if (!latest) throw new Error("清单缺少 latest 字段");
-      document.getElementById("latest-version").textContent = "v" + latest.versionName;
+      if (!manifest || manifest.schemaVersion !== 1 || !latest) {
+        throw new Error("版本清单格式不受支持");
+      }
+      if (typeof latest.versionName !== "string" || !/^\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?$/.test(latest.versionName)) {
+        throw new Error("版本号格式异常");
+      }
+      if (!Number.isInteger(latest.versionCode) || latest.versionCode < 1 ||
+          !Number.isInteger(latest.apkSizeBytes) || latest.apkSizeBytes < 1 ||
+          !Number.isInteger(latest.minSdk) || latest.minSdk < 1 ||
+          typeof latest.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(latest.sha256)) {
+        throw new Error("安装包信息不完整");
+      }
+      var expectedApk = "apk/jinchi-v" + latest.versionName + ".apk";
+      if (latest.apkUrl !== expectedApk) throw new Error("安装包路径与版本号不一致");
+      if (!Array.isArray(manifest.history) || !manifest.history.length || manifest.history.some(function (entry) {
+        return !entry || typeof entry.versionName !== "string" || typeof entry.notes !== "string" ||
+          typeof entry.publishedAt !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.publishedAt);
+      })) throw new Error("历史版本记录格式异常");
+      var first = manifest.history[0];
+      if (first.versionName !== latest.versionName || first.publishedAt !== latest.publishedAt ||
+          first.notes !== latest.notes) throw new Error("更新说明与版本不一致");
+    }
+
+    function setDownloadEnabled(enabled, url) {
+      var link = document.getElementById("download-link");
+      document.getElementById("hero-download-btn").href = enabled ? url : "#download";
+      if (enabled) {
+        link.href = url;
+        link.removeAttribute("aria-disabled");
+      } else {
+        link.removeAttribute("href");
+        link.setAttribute("aria-disabled", "true");
+      }
+    }
+
+    async function request(url, options) {
+      var controller = new AbortController();
+      var timer = setTimeout(function () { controller.abort(); }, 12000);
+      try {
+        var response = await fetch(url, { method: options.method, cache: "no-cache", redirect: "error", signal: controller.signal });
+        if (response.status !== 200) throw new Error("HTTP " + response.status);
+        return options.method === "HEAD" ? response : await response.json();
+      } finally {
+        clearTimeout(timer);
+      }
+    }
+
+    function renderLatest(manifest) {
+      validateManifest(manifest);
+      var latest = manifest.latest;
+
+      var verLabel = "v" + latest.versionName;
+      document.getElementById("latest-version").textContent = verLabel;
       document.getElementById("latest-date").textContent = latest.publishedAt || "";
       document.getElementById("apk-size").textContent = formatSize(latest.apkSizeBytes);
       document.getElementById("apk-sha256").textContent = latest.sha256 || "—";
-      document.getElementById("apk-minsdk").textContent = latest.minSdk
-        ? "Android " + latest.minSdk + " 及以上"
-        : "—";
+      document.getElementById("apk-minsdk").textContent = formatMinSdk(latest.minSdk);
+
+      if (latest.sha256 && copyShaBtn) {
+        currentSha = latest.sha256;
+        copyShaBtn.hidden = !navigator.clipboard;
+      }
+
+      var metaParts = [verLabel];
+      var shortSize = formatSizeShort(latest.apkSizeBytes);
+      if (shortSize) metaParts.push(shortSize);
+      var shortSdk = formatMinSdkShort(latest.minSdk);
+      if (shortSdk) metaParts.push(shortSdk);
+      var heroMetaEl = document.getElementById("hero-release-meta");
+      if (heroMetaEl) heroMetaEl.textContent = metaParts.join(" · ");
 
       var link = document.getElementById("download-link");
-      if (latest.apkUrl) {
-        link.href = new URL(latest.apkUrl, window.location.href).href;
-        link.removeAttribute("aria-disabled");
-        link.textContent = "下载 v" + latest.versionName + " APK";
-      }
-      statusEl.textContent = "下载完成后可在系统提示中直接安装。";
-      statusEl.className = "status";
+      document.getElementById("system-requirement").textContent = formatMinSdk(latest.minSdk);
+      var heroLabel = document.getElementById("hero-download-label");
+      var resolvedUrl = new URL(latest.apkUrl, window.location.href).href;
+      setDownloadEnabled(false, resolvedUrl);
+      var span = link.querySelector("span");
+      if (span) span.textContent = "检查安装包…";
+      if (heroLabel) heroLabel.textContent = "检查安装包…";
+
+      request(resolvedUrl, { method: "HEAD" })
+        .then(function (response) {
+          if (Number(response.headers.get("Content-Length")) !== latest.apkSizeBytes) throw new Error("安装包大小异常");
+          setDownloadEnabled(true, resolvedUrl);
+          if (span) span.textContent = "下载 " + verLabel + " APK";
+          if (heroLabel) heroLabel.textContent = "下载 Android 版 (" + verLabel + ")";
+          statusEl.textContent = "安装包可用。下载后请核对校验值，按系统提示安装。";
+          statusEl.className = "release-status";
+        })
+        .catch(function () {
+          setDownloadEnabled(false, resolvedUrl);
+          if (span) span.textContent = "安装包暂不可用";
+          if (heroLabel) heroLabel.textContent = "查看下载状态";
+          statusEl.textContent = "版本清单已读取，但安装包暂时无法下载。请稍后重试或前往 GitHub Releases。";
+          statusEl.className = "release-status error";
+        });
     }
 
     function renderHistory(manifest) {
@@ -173,10 +2431,13 @@
         if (index === 0) details.open = true;
 
         var summary = document.createElement("summary");
-        summary.textContent = "v" + entry.versionName;
+        var left = document.createElement("span");
+        left.textContent = "v" + entry.versionName;
         var date = document.createElement("span");
+        date.className = "ver-date";
         date.textContent = entry.publishedAt || "";
-        summary.appendChild(date);
+        left.appendChild(date);
+        summary.appendChild(left);
 
         var notes = document.createElement("p");
         notes.className = "notes";
@@ -188,19 +2449,33 @@
       });
     }
 
-    fetch("./latest.json", { cache: "no-cache" })
-      .then(function (response) {
-        if (!response.ok) throw new Error("HTTP " + response.status);
-        return response.json();
-      })
+    if (copyShaBtn) {
+      copyShaBtn.addEventListener("click", function () {
+        if (!currentSha || !navigator.clipboard) return;
+        navigator.clipboard.writeText(currentSha).then(function () {
+          copyShaBtn.textContent = "已复制";
+          window.setTimeout(function () { copyShaBtn.textContent = "复制"; }, 1800);
+        });
+      });
+    }
+
+    request("./latest.json", { method: "GET" })
       .then(function (manifest) {
         renderLatest(manifest);
         renderHistory(manifest);
       })
       .catch(function (error) {
-        statusEl.textContent = "暂时无法读取版本信息（" + error.message + "），请稍后刷新或改用 GitHub Release 下载。";
-        statusEl.className = "status error";
-        document.getElementById("history").textContent = "加载失败，请稍后刷新。";
+        setDownloadEnabled(false, "");
+        var pending = error.message === "HTTP 404";
+        document.getElementById("hero-download-label").textContent = pending ? "查看发布进度" : "查看下载状态";
+        document.getElementById("hero-release-meta").textContent = pending ? "暂未发布安装包" : "暂时无法读取版本信息";
+        document.getElementById("download-link").style.display = "none";
+        document.querySelector(".release-dl").style.display = "none";
+        document.getElementById("latest-version").textContent = pending ? "准备中" : "读取失败";
+        statusEl.textContent = pending ? "本站暂未提供安装包，可前往 GitHub Releases 查看发布情况。" :
+          "版本信息暂不可用。请刷新页面重试或前往 GitHub Releases 查看。";
+        if (!pending) statusEl.classList.add("error");
+        document.getElementById("history").textContent = pending ? "暂无本站发布记录。" : "加载失败，请稍后刷新。";
       });
   })();
 </script>
