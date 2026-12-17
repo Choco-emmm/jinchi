@@ -106,7 +106,8 @@ class HostedRetryFallbackTest {
         return profile.merchant.id
     }
 
-    private fun newService(l2: FakeL2ParserClient) = GroupBuyCaptureService(
+    private fun newService(l2: FakeL2ParserClient, onRetry: suspend (Int) -> Unit = {}) = GroupBuyCaptureService(
+        hostedRetryDelay = onRetry,
         ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
@@ -124,6 +125,16 @@ class HostedRetryFallbackTest {
         ),
         history = emptyList(),
     )
+
+    @Test
+    fun switchingToLocalDuringBackoffCancelsFurtherRequests() = runTest {
+        val merchantId = seedHostedMerchant("午餐")
+        val source = watchSources.listForMerchant(merchantId).single()
+        val l2 = FakeL2ParserClient(script = List(3) { Result.failure(SocketTimeoutException()) })
+        val service = newService(l2) { watchSources.setParseMode(source.id, ParseMode.LOCAL_ONLY) }
+        service.ingestHostedBatch(hostedRequest(source.sourceName, "午餐：明天 11:30 开团"))
+        assertThat(l2.callCount).isEqualTo(1)
+    }
 
     @Test
     fun secondAttempt_success_landsNormallyWithoutRerunMarker() = runTest {

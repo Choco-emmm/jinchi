@@ -1463,7 +1463,7 @@ private fun ActivityCard(
                                 onClick = { onUpgradeSourceToAiHosted(upgradeHint.source) },
                                 modifier = Modifier.testTag("upgrade_hint_enable_${upgradeHint.source.id}"),
                             ) {
-                                Text("开启 AI 托管")
+                                Text("查看智能增强")
                             }
                         }
                     }

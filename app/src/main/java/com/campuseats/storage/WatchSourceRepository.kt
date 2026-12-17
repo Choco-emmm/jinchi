@@ -10,13 +10,17 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.SourcePickupPointEntity
 import com.campuseats.storage.db.WatchSourceEntity
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.distinctUntilChanged
+import com.campuseats.parser.LocalKeywordCategory
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
 /**
  * 发团来源：把某个微信群 / 商家私聊名称绑定到商家，命中后放宽动作信号要求。
- * [keywordList] 为绑定时复制自全局词表的群词表；此后全局改动不跟随，可显式「恢复为当前全局词表」。
+ * [keywordList] 是按类别解析后的有效词表。单独编辑的类别保留群设置。
  * [ignoredKeywords] 为 25→26 之前的历史屏蔽词列，保留数据不丢词，见 [effectiveKeywordList]。
  * [pickupPointIds] 为该来源支持的常用取餐点集合；空集合表示来源未指定取餐点。
  * [signalCreatesActivity] 为来源级「信号即开团」开关：默认关，打开后该来源任何通知都自动成场。
@@ -55,14 +59,19 @@ data class WatchSource(
 
     /** CONDITIONAL 且未勾选任何条件：该来源显式关闭，暂不解析（不解析、不建活动、不调 AI）。 */
     val hasEmptyCondition: Boolean
-        get() = triggerMode == TriggerMode.CONDITIONAL &&
+        get() = parseMode != ParseMode.AI_HOSTED && triggerMode == TriggerMode.CONDITIONAL &&
             !triggerAtAll && triggerSenders.isEmpty() && triggerAttachments.isEmpty() &&
             unifiedTriggerKeywords.isEmpty()
+
+    /** 旧版收到即触发的 AI 来源在复核前只走本地。 */
+    val needsAiReview: Boolean
+        get() = parseMode == ParseMode.AI_ENHANCED && triggerMode == TriggerMode.ANY_NOTIFICATION
 }
 
 class WatchSourceRepository(
     private val database: CampusEatsDatabase,
     private val clock: com.campuseats.core.Clock,
+    private val globalKeywords: Flow<StoredKeywordList?> = flowOf(null),
 ) {
     private val dao = database.watchSourceDao()
     private val linkDao = database.sourcePickupPointDao()
@@ -83,7 +92,8 @@ class WatchSourceRepository(
     ) = writeLock.withLock {
         database.withTransaction {
             val row = checkNotNull(dao.get(sourceId)) { "发团来源已解绑" }
-            val current = row.toDomain(linkDao.listPointIdsForSource(sourceId))
+            val global = globalKeywords.first()
+            val current = row.toDomain(linkDao.listPointIdsForSource(sourceId), global)
             val next = update(current)
             if (next != current) {
                 dao.upsert(
@@ -91,7 +101,7 @@ class WatchSourceRepository(
                         triggerMode = next.triggerMode,
                         triggerAtAll = next.triggerAtAll,
                         parseMode = next.parseMode,
-                        keywordList = next.keywordList,
+                        keywordList = next.keywordList.forStorage(global),
                         triggerKeywords = next.triggerKeywords,
                     ),
                 )
@@ -99,25 +109,63 @@ class WatchSourceRepository(
         }
     }
 
-    fun observeAll(): Flow<List<WatchSource>> = dao.observeAll().map { entities ->
-        entities.map { it.toDomain(linkDao.listPointIdsForSource(it.id)) }
+    fun observeAll(): Flow<List<WatchSource>> =
+        combine(dao.observeAll(), globalKeywords.distinctUntilChanged()) { rows, global -> rows.resolve(global) }
+
+    private suspend fun List<WatchSourceEntity>.resolve(global: StoredKeywordList?): List<WatchSource> =
+        map { it.toDomain(linkDao.listPointIdsForSource(it.id), global) }
+
+    suspend fun listEnabled(): List<WatchSource> = dao.listEnabled().resolve(globalKeywords.first())
+
+    suspend fun listForMerchant(merchantId: String): List<WatchSource> =
+        dao.listForMerchant(merchantId).resolve(globalKeywords.first())
+
+    private fun StoredKeywordList.forStorage(global: StoredKeywordList?): StoredKeywordList {
+        if (global == null) return this
+        return copy(followsGlobal = LocalKeywordCategory.entries.filterTo(mutableSetOf()) {
+            words(it) == global.words(it)
+        })
     }
 
-    suspend fun listEnabled(): List<WatchSource> = dao.listEnabled()
-        .map { it.toDomain(linkDao.listPointIdsForSource(it.id)) }
+    private fun WatchSourceEntity.resolvedWords(global: StoredKeywordList?): StoredKeywordList {
+        val local = keywordList.copy(open = keywordList.open.ifEmpty { triggerKeywords })
+        if (global == null) return local.copy(followsGlobal = null)
+        // 旧版可能只存触发词。补齐缺失的截团和屏蔽词，保留清空的触发条件。
+        val inherited = local.followsGlobal ?: LocalKeywordCategory.entries.filter {
+            val words = local.words(it)
+            if (words.isEmpty()) it != LocalKeywordCategory.OPEN else words == StoredKeywordList.seed().words(it)
+        }
+        return local.copy(
+            open = if (LocalKeywordCategory.OPEN in inherited) global.open else local.open,
+            stop = if (LocalKeywordCategory.STOP in inherited) global.stop else local.stop,
+            block = if (LocalKeywordCategory.BLOCK in inherited) global.block else local.block,
+            followsGlobal = null,
+        )
+    }
 
-    /** 某商家绑定的全部发团来源（含未启用），用于商家运行画像读取常用取餐点。 */
-    suspend fun listForMerchant(merchantId: String): List<WatchSource> =
-        dao.listForMerchant(merchantId).map { it.toDomain(linkDao.listPointIdsForSource(it.id)) }
+    /** 全局词表首次变更前，按旧值识别旧版复制的词表，之后只按标记继承。 */
+    suspend fun prepareLegacyKeywordInheritance() = writeLock.withLock {
+        val global = globalKeywords.first() ?: return@withLock
+        database.withTransaction {
+            dao.getAll().filter { it.keywordList.followsGlobal == null }.forEach { row ->
+                val local = row.resolvedWords(global)
+                val stored = local.forStorage(global)
+                val flags = if (local.open.isEmpty()) {
+                    stored.followsGlobal.orEmpty() - LocalKeywordCategory.OPEN
+                } else stored.followsGlobal
+                dao.upsert(row.copy(keywordList = stored.copy(followsGlobal = flags), triggerKeywords = local.open))
+            }
+        }
+    }
 
     suspend fun save(
         merchantId: String,
         sourceName: String,
         sourceType: WatchSourceType,
-        keywordList: StoredKeywordList = StoredKeywordList(),
+        keywordList: StoredKeywordList? = null,
         pickupPointIds: List<String> = emptyList(),
         signalCreatesActivity: Boolean = false,
-        triggerMode: TriggerMode = TriggerMode.ANY_NOTIFICATION,
+        triggerMode: TriggerMode = TriggerMode.CONDITIONAL,
         triggerAtAll: Boolean = false,
         triggerSenders: List<String> = emptyList(),
         triggerAttachments: List<TriggerAttachmentKind> = emptyList(),
@@ -129,8 +177,12 @@ class WatchSourceRepository(
             it.merchantId == merchantId && BoundSourceMatcher.normalizeName(it.sourceName) ==
                 BoundSourceMatcher.normalizeName(normalized)
         }
-        val normalizedKeywords = keywordList.normalized()
+        val global = globalKeywords.first()
         val cleanedTriggerKw = triggerKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val defaults = global ?: StoredKeywordList.seed()
+        val normalizedKeywords = keywordList?.normalized() ?: defaults.copy(
+            open = cleanedTriggerKw.ifEmpty { defaults.open },
+        )
         val unifiedOpen = normalizedKeywords.open.ifEmpty { cleanedTriggerKw }
         val resolvedKeywordList = if (normalizedKeywords.open.isEmpty() && unifiedOpen.isNotEmpty()) {
             normalizedKeywords.copy(open = unifiedOpen)
@@ -145,7 +197,7 @@ class WatchSourceRepository(
             sourceType = sourceType,
             enabled = existing?.enabled ?: true,
             ignoredKeywords = existing?.ignoredKeywords ?: emptyList(),
-            keywordList = existing?.keywordList ?: resolvedKeywordList,
+            keywordList = existing?.keywordList ?: resolvedKeywordList.forStorage(global),
             signalCreatesActivity = false,
             triggerMode = existing?.triggerMode ?: resolvedTriggerMode,
             triggerAtAll = existing?.triggerAtAll ?: triggerAtAll,
@@ -159,7 +211,7 @@ class WatchSourceRepository(
         )
         dao.upsert(entity)
         replaceSupportedPointIds(entity.id, pickupPointIds)
-        return entity.toDomain(linkDao.listPointIdsForSource(entity.id))
+        return entity.toDomain(linkDao.listPointIdsForSource(entity.id), global)
     }
 
     /**
@@ -189,7 +241,7 @@ class WatchSourceRepository(
                     sourceType = WatchSourceType.GROUP_CHAT,
                     enabled = existing?.enabled ?: true,
                     ignoredKeywords = existing?.ignoredKeywords ?: emptyList(),
-                    keywordList = existing?.keywordList ?: globalKeywords.normalized(),
+                    keywordList = existing?.keywordList ?: globalKeywords.normalized().forStorage(globalKeywords),
                     signalCreatesActivity = existing?.signalCreatesActivity ?: false,
                     triggerMode = existing?.triggerMode ?: TriggerMode.CONDITIONAL,
                     triggerAtAll = existing?.triggerAtAll ?: false,
@@ -201,7 +253,7 @@ class WatchSourceRepository(
                     createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
                 )
                 dao.upsert(entity)
-                entity.toDomain(linkDao.listPointIdsForSource(entity.id))
+                entity.toDomain(linkDao.listPointIdsForSource(entity.id), globalKeywords)
             }
         }
     }
@@ -213,7 +265,7 @@ class WatchSourceRepository(
         pickupPointIds: List<String> = emptyList(),
     ) = writeLock.withLock {
         val existing = dao.get(id) ?: return@withLock
-        val normalized = keywordList.normalized()
+        val normalized = keywordList.normalized().forStorage(globalKeywords.first())
         dao.upsert(
             existing.copy(
                 sourceName = sourceName.trim(),
@@ -232,7 +284,8 @@ class WatchSourceRepository(
     /** #262：单来源按需切换解析方式（例如从纯本地识别升级为 AI 托管），不改动其余触发条件。 */
     suspend fun setParseMode(id: String, parseMode: ParseMode) = writeLock.withLock {
         val existing = dao.get(id) ?: return@withLock
-        dao.upsert(existing.copy(parseMode = parseMode))
+        val mode = if (parseMode == ParseMode.AI_ENHANCED) TriggerMode.CONDITIONAL else existing.triggerMode
+        dao.upsert(existing.copy(parseMode = parseMode, triggerMode = mode))
     }
 
     /** 切换来源级「信号即开团」开关（兼容旧调用：语义已统一并入收到即触发）。 */
@@ -257,6 +310,7 @@ class WatchSourceRepository(
         triggerKeywords: List<String>,
     ) = writeLock.withLock {
         val existing = dao.get(id) ?: return@withLock
+        val global = globalKeywords.first()
         val cleanedKeywords = triggerKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         dao.upsert(
             existing.copy(
@@ -266,7 +320,7 @@ class WatchSourceRepository(
                 triggerSenders = triggerSenders.map { it.trim() }.filter { it.isNotEmpty() },
                 triggerAttachments = triggerAttachments.map { it.name }.distinct(),
                 triggerKeywords = cleanedKeywords,
-                keywordList = existing.keywordList.copy(open = cleanedKeywords).normalized(),
+                keywordList = existing.resolvedWords(global).copy(open = cleanedKeywords).normalized().forStorage(global),
             ),
         )
     }
@@ -284,7 +338,7 @@ class WatchSourceRepository(
     /** 整体替换该来源的群词表，并同步开团词至触发词保持单一词表。 */
     suspend fun updateKeywordList(id: String, keywordList: StoredKeywordList) = writeLock.withLock {
         val existing = dao.get(id) ?: return@withLock
-        val normalized = keywordList.normalized()
+        val normalized = keywordList.normalized().forStorage(globalKeywords.first())
         dao.upsert(
             existing.copy(
                 keywordList = normalized,
@@ -293,7 +347,7 @@ class WatchSourceRepository(
         )
     }
 
-    /** 显式「恢复为当前全局词表」：把群词表整体覆盖为全局词表快照。 */
+    /** 显式「恢复为当前全局词表」：所有类别重新跟随全局。 */
     suspend fun restoreGlobalKeywords(id: String, global: StoredKeywordList) {
         updateKeywordList(id, global)
     }
@@ -357,14 +411,18 @@ class WatchSourceRepository(
     suspend fun resolveBound(groupKey: String): BoundSourceMatch =
         BoundSourceMatcher.resolve(groupKey, listEnabled())
 
-    private fun WatchSourceEntity.toDomain(pickupPointIds: List<String>): WatchSource = WatchSource(
+    private fun WatchSourceEntity.toDomain(
+        pickupPointIds: List<String>,
+        global: StoredKeywordList?,
+        words: StoredKeywordList = resolvedWords(global),
+    ): WatchSource = WatchSource(
         id = id,
         merchantId = merchantId,
         sourceName = sourceName,
         sourceType = sourceType,
         enabled = enabled,
         ignoredKeywords = ignoredKeywords,
-        keywordList = keywordList,
+        keywordList = words,
         signalCreatesActivity = signalCreatesActivity,
         triggerMode = triggerMode,
         triggerAtAll = triggerAtAll,
@@ -372,7 +430,7 @@ class WatchSourceRepository(
         triggerAttachments = triggerAttachments.mapNotNull { kindName ->
             runCatching { TriggerAttachmentKind.valueOf(kindName) }.getOrNull()
         },
-        triggerKeywords = triggerKeywords,
+        triggerKeywords = words.open,
         parseMode = parseMode,
         pickupPointIds = pickupPointIds,
         lastPickupPointId = lastPickupPointId,

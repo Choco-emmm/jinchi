@@ -101,9 +101,14 @@ private fun JsonObject.window(): BookingWindowRule? {
 
 private fun JsonObject.sourceSuggestion(): SourceSuggestion? {
     val trigger = TriggerMode.entries.find { it.name == this["triggerMode"].text()?.uppercase() } ?: return null
-    val parse = ParseMode.entries.find { it.name == this["parseMode"].text()?.uppercase() } ?: return null
+    val parse = when (this["parseMode"].text()?.uppercase()) {
+        "LOCAL_ONLY" -> ParseMode.LOCAL_ONLY
+        "AI_ENHANCED", "AI_HOSTED" -> ParseMode.AI_ENHANCED
+        else -> return null
+    }
     return SourceSuggestion(
-        trigger, (this["triggerAtAll"] as? JsonPrimitive)?.booleanOrNull ?: return null,
+        if (parse.usesAi) TriggerMode.CONDITIONAL else trigger,
+        (this["triggerAtAll"] as? JsonPrimitive)?.booleanOrNull ?: return null,
         parse, this["reason"].text().orEmpty(),
     )
 }

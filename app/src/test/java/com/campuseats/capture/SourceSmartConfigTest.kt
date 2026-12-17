@@ -57,7 +57,7 @@ class SourceSmartConfigTest {
         assertThat(request.text).doesNotContain("私人备注")
     }
 
-    @Test fun blockOnlyChangesTargetGroupAndInheritsGlobalListOnce() = runBlocking {
+    @Test fun customBlockWordsStayLocalWhileOtherGroupsFollowGlobal(): Unit = runBlocking {
         val source = prepare()
         val service = app.sourceSmartConfigService
         service.addBlockKeyword(source.merchantId, source.id, "外卖柜")
@@ -69,7 +69,7 @@ class SourceSmartConfigTest {
         assertThat(words.open).containsExactly("接龙")
         assertThat(words.stop).containsExactly("停接")
         assertThat(words.block).containsExactly("广告", "外卖柜", "尾号取餐")
-        assertThat(groups.single { it.id != source.id }.keywordList.block).isEmpty()
+        assertThat(groups.single { it.id != source.id }.keywordList.block).containsExactly("新广告")
     }
 
     @Test fun threeRecentDeletesOfferHostingOnlyForTheAffectedLocalSource() = runBlocking {
@@ -182,7 +182,7 @@ class SourceSmartConfigTest {
         app.merchantRepository.updateRuleNote(id, "只开午餐")
         val plan = analyze(source)
         val conflicts = plan.items.filter { !it.defaultSelected }
-        assertThat(conflicts.map { it.original }).containsExactly(old.describeRule(), "只开午餐", "收到即触发 · AI 托管")
+        assertThat(conflicts.map { it.original }).containsExactly(old.describeRule(), "只开午餐", "按条件触发 · AI 托管")
         app.sourceSmartConfigApplier.apply(plan, plan.items.filter { it.defaultSelected }.map { it.id }.toSet())
         val merchant = app.merchantRepository.getMerchant(id)!!.merchant
         assertThat(merchant.ruleNote).isEqualTo("只开午餐")
@@ -193,6 +193,16 @@ class SourceSmartConfigTest {
         assertThat(current.keywordList.stop).containsExactly("停接")
         assertThat(current.keywordList.block).containsExactly("广告", "泰国留学")
         assertThat(app.merchantSuspectedRuleRepository.listActive(id).map { it.text }).containsExactly("午餐十点截单")
+    }
+
+    @Test fun acceptingAllSuggestionsDoesNotGrantBackgroundAi() = runBlocking<Unit> {
+        val source = prepare()
+        app.watchSourceRepository.setParseMode(source.id, ParseMode.LOCAL_ONLY)
+        client.response = Result.success(client.response.getOrThrow().replace("LOCAL_ONLY", "AI_HOSTED"))
+        val plan = analyze(source)
+        app.sourceSmartConfigApplier.apply(plan, plan.items.map { it.id }.toSet())
+        val current = app.watchSourceRepository.listForMerchant(source.merchantId).single { it.id == source.id }
+        assertThat(current.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
     }
 
     @Test fun explicitApprovalRemovesOnlyCoveredActiveRules() = runBlocking {

@@ -34,6 +34,7 @@ class NotificationHealthBannerUiTest {
     @Test
     fun alreadyGrantedShowsLocalCheckInsteadOfRequestingAccessAgain() {
         mount(true, false, true)
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         composeRule.onNodeWithText("刷新连接状态").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("repair_listener_settings").performScrollTo().assertIsDisplayed()
     }
@@ -79,7 +80,7 @@ class NotificationHealthBannerUiTest {
     }
 
     @Test
-    fun permissionMissing_autoExpandsDiagnostics() {
+    fun permissionMissing_canOpenDiagnostics() {
         mount(
             permissionGranted = false,
             listenerConnected = true,
@@ -88,23 +89,25 @@ class NotificationHealthBannerUiTest {
 
         composeRule.onNodeWithText("通知使用权未授予").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("notify_permission_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         composeRule.onNodeWithTag("keep_alive_switch").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun listenerDisconnected_autoExpandsDiagnostics() {
+    fun listenerDisconnected_canOpenDiagnostics() {
         mount(
             permissionGranted = true,
             listenerConnected = false,
             batteryOptimizationIgnored = true,
         )
 
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         composeRule.onNodeWithText("监听服务已断连").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("notify_permission_button").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun batteryOptimizationIgnored_autoExpandsDiagnostics() {
+    fun batteryOptimizationIgnored_canOpenDiagnostics() {
         mount(
             permissionGranted = true,
             listenerConnected = true,
@@ -112,6 +115,7 @@ class NotificationHealthBannerUiTest {
         )
 
         composeRule.onNodeWithText("后台保活未完成").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         composeRule.onNodeWithTag("battery_opt_button").performScrollTo().assertIsDisplayed()
     }
 

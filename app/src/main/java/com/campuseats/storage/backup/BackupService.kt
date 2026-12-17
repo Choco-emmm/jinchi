@@ -1560,7 +1560,7 @@ class BackupService(
         triggerSenders = triggerSenders,
         triggerAttachments = triggerAttachments,
         triggerKeywords = triggerKeywords,
-        parseMode = parseMode.name,
+        parseMode = parseMode.persistedName(),
         supportedPickupPointIds = pointIds,
         lastPickupPointId = lastPickupPointId,
         createdAtEpochMillis = createdAtEpochMillis,
@@ -1588,7 +1588,7 @@ class BackupService(
                 runCatching { TriggerAttachmentKind.valueOf(kindName) }.getOrNull()
             }.map { it.name }.distinct(),
             triggerKeywords = unifiedOpen,
-            parseMode = runCatching { ParseMode.valueOf(parseMode) }.getOrDefault(ParseMode.LOCAL_ONLY),
+            parseMode = ParseMode.fromPersisted(parseMode),
             lastPickupPointId = lastPickupPointId,
             createdAtEpochMillis = createdAtEpochMillis,
         )

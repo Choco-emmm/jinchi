@@ -119,6 +119,7 @@ fun MerchantDetailScreen(
     onLaunchChannel: (ChannelEntry) -> Unit,
     onLaunchNoteUrl: (String) -> Unit,
     watchSources: List<WatchSource> = emptyList(),
+    sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
     pickupPoints: List<PickupPoint> = emptyList(),
     globalKeywords: StoredKeywordList = StoredKeywordList(),
@@ -565,7 +566,11 @@ fun MerchantDetailScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    "${source.triggerMode.displayName} · ${source.parseMode.displayName}",
+                                    when {
+                                        source.needsAiReview -> "智能增强 · 暂停外发，请复核触发条件"
+                                        source.parseMode == ParseMode.AI_HOSTED -> "AI 托管 · 不限触发词"
+                                        else -> "${source.triggerMode.displayName} · ${source.parseMode.displayName}"
+                                    },
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.testTag("detail_source_mode_summary_$index"),
@@ -628,7 +633,7 @@ fun MerchantDetailScreen(
                                             onClick = { onUpgradeSourceToAiHosted(source) },
                                             modifier = Modifier.testTag("upgrade_hint_enable_${source.id}"),
                                         ) {
-                                            Text("开启 AI 托管")
+                                            Text("查看智能增强")
                                         }
                                     }
                                 }
@@ -723,6 +728,7 @@ fun MerchantDetailScreen(
 
     editingSource?.let { source ->
         WatchSourceEditDialog(
+            sourcePreferences = sourcePreferences,
             source = source,
             points = pickupPoints,
             merchantDefaultPointIds = profile?.merchant?.defaultPickupPointIds.orEmpty(),
@@ -1413,7 +1419,7 @@ private fun WatchSourceAddDialog(
                     }
                 }
                 Text(
-                    "绑定即复制当前全局词表（${globalKeywords.totalCount()} 个词）；保存后全局改动不再跟随该群。",
+                    "默认跟随全局词表（${globalKeywords.totalCount()} 个词），可为本群单独设置。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1452,6 +1458,7 @@ private fun WatchSourceAddDialog(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun WatchSourceEditDialog(
+    sourcePreferences: com.campuseats.storage.UserPreferences,
     source: WatchSource,
     points: List<PickupPoint>,
     merchantDefaultPointIds: List<String>,
@@ -1475,7 +1482,9 @@ private fun WatchSourceEditDialog(
         mutableStateOf(source.keywordList.block.joinToString("，"))
     }
     var selectedPointIds by remember(source.id) { mutableStateOf(source.pickupPointIds.toSet()) }
-    var draftMode by remember(source.id) { mutableStateOf(source.triggerMode) }
+    var draftMode by remember(source.id) {
+        mutableStateOf(if (source.needsAiReview) TriggerMode.CONDITIONAL else source.triggerMode)
+    }
     var draftParse by remember(source.id) { mutableStateOf(source.parseMode) }
     var draftAtAll by remember(source.id) { mutableStateOf(source.triggerAtAll) }
     var draftSenders by remember(source.id) { mutableStateOf(source.triggerSenders.joinToString("，")) }
@@ -1543,15 +1552,15 @@ private fun WatchSourceEditDialog(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (draftMode == TriggerMode.ANY_NOTIFICATION) {
-                            "该来源任意新消息都会触发识别并自动成场，适合专属接龙群或少闲聊群。"
+                        text = if (draftParse == ParseMode.AI_HOSTED || draftMode == TriggerMode.ANY_NOTIFICATION) {
+                            "收到符合限制的通知就识别，仍需根据正文判断是否开团。"
                         } else {
                             "仅当消息命中下方任一条件（开团触发词 / @所有人 / 指定发送人 / 附件）时触发，适合闲聊较多的群。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (draftParse == ParseMode.LOCAL_ONLY) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TriggerMode.entries.forEach { option ->
                             FilterChip(
                                 selected = draftMode == option,
@@ -1561,7 +1570,9 @@ private fun WatchSourceEditDialog(
                             )
                         }
                     }
-                    if (draftMode == TriggerMode.CONDITIONAL) {
+                    if (draftParse == ParseMode.AI_HOSTED || draftMode == TriggerMode.ANY_NOTIFICATION) {
+                        com.campuseats.ui.settings.HostedSenderField(draftSenders, { draftSenders = it }, "detail_source_hosted_senders")
+                    } else if (draftMode == TriggerMode.CONDITIONAL) {
                         OutlinedTextField(
                             value = draftKeywords,
                             onValueChange = { draftKeywords = it },
@@ -1591,7 +1602,8 @@ private fun WatchSourceEditDialog(
                         OutlinedTextField(
                             value = draftSenders,
                             onValueChange = { draftSenders = it },
-                            label = { Text("放行发送人昵称（逗号分隔）") },
+                            label = { Text("仅处理这些发送人（可选）") },
+                            supportingText = { Text("昵称用逗号分隔。设置后，其他人或身份不明的公告、提及也会被忽略。") },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1623,20 +1635,15 @@ private fun WatchSourceEditDialog(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Text(
-                        text = if (draftParse == ParseMode.LOCAL_ONLY) {
-                            "仅用本机规则识别时间与餐段，零外发、无 AI 费用。"
-                        } else {
-                            "触发后自动将消息交给已配置的 AI 模型解析复杂接龙，需先配置 AI Key。"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    com.campuseats.ui.settings.SourceParseModeExplanation(draftParse)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ParseMode.entries.forEach { option ->
                             FilterChip(
                                 selected = draftParse == option,
-                                onClick = { draftParse = option },
+                                onClick = {
+                                    draftParse = option
+                                    if (option == ParseMode.AI_ENHANCED) draftMode = TriggerMode.CONDITIONAL
+                                },
                                 label = { Text(option.displayName, maxLines = 1, softWrap = false) },
                                 modifier = Modifier.testTag("detail_source_edit_parse_${option.name}"),
                             )
@@ -1687,7 +1694,7 @@ private fun WatchSourceEditDialog(
                             Text("解绑", maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                         }
                         TextButton(
-                            onClick = {
+                            onClick = com.campuseats.ui.settings.sourceSaveAction(name.trim(), draftParse, sourcePreferences) {
                                 draftKeywords = globalKeywords.open.joinToString("，")
                                 blockDraft = globalKeywords.block.joinToString("，")
                                 onSave(
@@ -1723,7 +1730,7 @@ private fun WatchSourceEditDialog(
                         }
                         Spacer(Modifier.width(8.dp))
                         FilledTonalButton(
-                            onClick = {
+                            onClick = com.campuseats.ui.settings.sourceSaveAction(name.trim(), draftParse, sourcePreferences) {
                                 val unifiedOpen = parseWatchKeywords(draftKeywords)
                                 onSave(
                                     name.trim(),

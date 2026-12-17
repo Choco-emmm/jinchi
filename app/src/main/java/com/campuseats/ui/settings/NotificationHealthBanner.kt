@@ -1,7 +1,6 @@
 package com.campuseats.ui.settings
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,6 +23,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -40,12 +40,7 @@ import com.campuseats.notify.sourceAppDisplayName
 import com.campuseats.ui.theme.LocalSemanticColors
 import java.time.ZoneId
 
-/**
- * 通知捕获顶部健康状态条：把通知使用权、监听三步引导、常驻保活通知、健康卡与后台保活诊断收敛到一处。
- *
- * 全部正常时折叠为单行状态灯；权限丢失 / 监听断连 / 保活异常 / 通知详情被隐藏任一项出现时，
- * 自动展开诊断与引导卡片；用户也可点行首箭头手动展开查看健康元数据。
- */
+/** 优先提示当前最需要处理的一项。后台设置由用户主动展开，日志留在排查入口。 */
 @Composable
 fun NotificationHealthBanner(
     permissionGranted: Boolean,
@@ -54,17 +49,16 @@ fun NotificationHealthBanner(
     notifyGuideSeen: Boolean,
     keepAliveNotificationEnabled: Boolean,
     notificationHealth: NotificationHealthStatus,
-    zoneId: ZoneId,
     onOpenPermissionSettings: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onRefreshBatteryStatus: () -> Unit,
     onGuideDismissed: () -> Unit,
     onToggleKeepAlive: (Boolean) -> Unit,
-    onClearNotificationHealth: () -> Unit,
     onManualReturn: () -> Unit,
     onRepairListener: () -> Unit,
     onRequestReminder: (() -> Unit)? = null,
+    settingsUnavailable: Boolean = false,
 ) {
     val semanticColors = LocalSemanticColors.current
     var manuallyExpanded by remember { mutableStateOf(false) }
@@ -76,7 +70,7 @@ fun NotificationHealthBanner(
         if (notificationHealth.needsVisibilityHint) add("通知详情可能被隐藏")
     }
     val anomaly = issues.isNotEmpty()
-    val expanded = anomaly || manuallyExpanded
+    val expanded = manuallyExpanded
 
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -117,38 +111,39 @@ fun NotificationHealthBanner(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (anomaly) issues.joinToString("、") else "通知捕获运行正常",
+                        text = if (anomaly) issues.first() else "通知捕获运行正常",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier.testTag("health_banner_summary"),
                     )
                 }
-                Icon(
-                    imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = if (expanded) "收起诊断" else "展开诊断",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .clickable { manuallyExpanded = !manuallyExpanded }
-                        .testTag("health_banner_expand"),
-                )
+                TextButton(onClick = { manuallyExpanded = !expanded }, modifier = Modifier.testTag("health_banner_expand")) {
+                    Text(if (expanded) "收起" else "设置")
+                    Icon(
+                        imageVector = if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                    )
+                }
             }
 
-            if (expanded) {
+            if (settingsUnavailable) {
+                Text("请在系统设置中搜索通知使用权，找到今吃", style = MaterialTheme.typography.bodySmall)
+            }
+            if (!permissionGranted || expanded) {
                 PermissionCard(
                     granted = permissionGranted,
                     onOpenSettings = onOpenPermissionSettings,
                     onManualReturn = onManualReturn,
                     onAppDetails = onOpenAppSettings,
                 )
-
-                if (permissionGranted && !listenerConnected) {
-                    Text("系统还没有连上今吃。如果一直未恢复，可在通知使用权中关闭再重新开启今吃。", style = MaterialTheme.typography.bodySmall)
-                    OutlinedButton(onClick = onRepairListener, modifier = Modifier.testTag("repair_listener_settings")) {
-                        Text("去系统修复监听")
-                    }
+            }
+            if (permissionGranted && !listenerConnected) {
+                Text("如果一直未恢复，可在通知使用权中关闭再重新开启今吃。", style = MaterialTheme.typography.bodySmall)
+                OutlinedButton(onClick = onRepairListener, modifier = Modifier.testTag("repair_listener_settings")) {
+                    Text("去系统修复监听")
                 }
-
+            }
+            if (expanded) {
                 if (!notifyGuideSeen) {
                     NotifyGuideCard(onDismiss = onGuideDismissed)
                 }
@@ -171,11 +166,6 @@ fun NotificationHealthBanner(
                     onToggle = onToggleKeepAlive,
                 )
 
-                NotificationHealthCard(
-                    health = notificationHealth,
-                    zoneId = zoneId,
-                    onClear = onClearNotificationHealth,
-                )
             }
         }
     }
@@ -291,13 +281,13 @@ private fun KeepAliveNotificationCard(
 }
 
 @Composable
-private fun NotificationHealthCard(
+internal fun NotificationHealthCard(
     health: NotificationHealthStatus,
     zoneId: ZoneId,
     onClear: () -> Unit,
 ) {
     val semanticColors = LocalSemanticColors.current
-    SettingsCard(title = "通知健康卡") {
+    SettingsCard(title = "最近通知状态") {
         Text(
             "只记录最近 20 条或 7 天内通知的元数据：时间、来源 App、正文长度、是否有正文；不保存标题、正文和群名。",
             style = MaterialTheme.typography.bodySmall,

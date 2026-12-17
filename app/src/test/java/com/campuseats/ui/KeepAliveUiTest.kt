@@ -48,6 +48,8 @@ class KeepAliveUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("keep_alive_switch").assertDoesNotExist()
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         assertThat(composeRule.onAllNodesWithText("后台常驻保活通知").fetchSemanticsNodes()).hasSize(1)
         composeRule.onNodeWithTag("battery_step_one_status")
             .performScrollTo()

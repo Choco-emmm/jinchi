@@ -5,6 +5,7 @@ import com.campuseats.capture.IrregularSourceUpgradeEvaluator
 import com.campuseats.capture.IrregularSourceUpgradeHint
 import com.campuseats.core.AppContainer
 import com.campuseats.parser.ParseMode
+import com.campuseats.ui.settings.SourceConsentDialog
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.WatchSource
 import kotlinx.coroutines.CancellationException
@@ -34,20 +35,33 @@ internal fun rememberSourceUpgrades(
             sources, activities, app.clock.nowEpochMillis(), configured, dismissed, counts,
         )
     }
-    return SourceUpgrades(
-        hints,
-        upgrade = { source ->
-            scope.launch {
-                try {
-                    app.watchSourceRepository.setParseMode(source.id, ParseMode.AI_HOSTED)
-                    message("已为「${source.sourceName}」开启 AI 托管")
-                } catch (e: CancellationException) {
-                    throw e
-                } catch (e: Exception) {
-                    message(e.message ?: "切换 AI 托管失败")
+    var pending by remember(app) { mutableStateOf<WatchSource?>(null) }
+    pending?.let { source ->
+        val preferences by remember(app) {
+            app.preferencesRepository.observePreferences()
+        }.collectAsState(initial = null)
+        val prefs = preferences ?: return@let
+        if (prefs.l2BaseUrl.isNotBlank()) {
+            com.campuseats.ui.settings.SourceConsentDialog(
+                source.sourceName, ParseMode.AI_ENHANCED, prefs, { pending = null },
+            ) {
+                pending = null
+                scope.launch {
+                    try {
+                        app.watchSourceRepository.setParseMode(source.id, ParseMode.AI_ENHANCED)
+                        message("已为「${source.sourceName}」开启智能增强")
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        message(e.message ?: "切换智能增强失败")
+                    }
                 }
             }
-        },
+        }
+    }
+    return SourceUpgrades(
+        hints,
+        upgrade = { pending = it },
         dismiss = { dismissed = dismissed + it },
     )
 }

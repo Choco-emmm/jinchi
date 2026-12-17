@@ -25,7 +25,21 @@ enum class TriggerMode(val displayName: String) {
  */
 enum class ParseMode(val displayName: String) {
     LOCAL_ONLY("纯本地识别"),
-    AI_HOSTED("AI 托管"),
+    AI_ENHANCED("智能增强"),
+    AI_HOSTED("AI 托管");
+
+    val usesAi: Boolean get() = this != LOCAL_ONLY
+
+    // 新版托管授权覆盖未命中触发词的消息，单独编码。旧配置不会自动扩大授权范围。
+    fun persistedName(): String = if (this == AI_HOSTED) "AI_GROUP_HOSTED" else name
+
+    companion object {
+        fun fromPersisted(raw: String?): ParseMode = when (raw) {
+            "AI_GROUP_HOSTED" -> AI_HOSTED
+            "AI_HOSTED", "AI_ENHANCED" -> AI_ENHANCED
+            else -> LOCAL_ONLY
+        }
+    }
 }
 
 /** 按条件触发时可勾选的附件载体类型，用于从正文标记推断通知附带的内容。 */

@@ -12,6 +12,8 @@ import com.campuseats.parser.WatchSourceType
 import com.campuseats.parser.ParseMode
 import com.campuseats.storage.*
 import com.campuseats.testutil.*
+import com.campuseats.testutil.setThemedContent
+import com.campuseats.testutil.waitForText
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.*
 import org.junit.Rule
@@ -56,9 +58,8 @@ class FalsePositiveUiTest {
             val id = app.merchantRepository.createMerchant(
                 MerchantDraft(name = "小馆", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
             ).merchant.id
-            app.watchSourceRepository.save(id, "午餐群", WatchSourceType.GROUP_CHAT)
             val source = app.watchSourceRepository.save(
-                id, "晚餐群", WatchSourceType.GROUP_CHAT,
+                id, "午餐群", WatchSourceType.GROUP_CHAT,
                 parseMode = if (hosted) ParseMode.AI_HOSTED else ParseMode.LOCAL_ONLY,
             )
             repeat(previousDeletes) { app.preferencesRepository.recordFalsePositiveDelete(source.id) }
@@ -66,7 +67,7 @@ class FalsePositiveUiTest {
                 GroupBuyActivityDraft(merchantId = id, autoCaptured = true, timeSource = if (hosted) TimeSource.AI else TimeSource.LOCAL_RULE),
             )
             app.captureAuditLogRepository.record(
-                null, null, "晚餐群", "外卖柜下单 13812345678", "AutoPromoted", false,
+                null, null, "午餐群", "外卖柜下单 13812345678", "AutoPromoted", false,
                 activityId = saved.id, hitKeyword = "下单",
             )
             if (imported) app.preferencesRepository.markActiveImportActivity(saved.id)
@@ -96,12 +97,14 @@ class FalsePositiveUiTest {
 
     @Test fun manualBlockWorksWithoutCredentialsOnTheExactGroup() {
         val id = delete(false)
+        runBlocking { app.watchSourceRepository.save(id, "晚餐群", WatchSourceType.GROUP_CHAT) }
         ui.onNode(hasSetTextAction()).performTextInput("取餐码")
         ui.onNodeWithText("添加屏蔽词").performScrollTo().performClick()
-        ui.waitForText("已为「晚餐群」添加屏蔽词")
+        ui.waitForText("已为「午餐群」添加屏蔽词")
         val groups = runBlocking { app.watchSourceRepository.listForMerchant(id) }
-        assertThat(groups.single { it.sourceName == "晚餐群" }.keywordList.block).contains("取餐码")
-        assertThat(groups.single { it.sourceName == "午餐群" }.keywordList.block).isEmpty()
+        assertThat(groups.single { it.sourceName == "午餐群" }.keywordList.block).contains("取餐码")
+        assertThat(groups.single { it.sourceName == "晚餐群" }.keywordList.block)
+            .isEqualTo(com.campuseats.parser.StoredKeywordList.seed().block)
         assertThat(client.callCount).isEqualTo(0)
     }
 
@@ -111,7 +114,7 @@ class FalsePositiveUiTest {
         assertThat(client.callCount).isEqualTo(1)
         ui.onNodeWithText("13812345678", substring = true).assertDoesNotExist()
         ui.onNodeWithText("+ 屏蔽「外卖柜」").performScrollTo().performClick()
-        ui.waitForText("已为「晚餐群」添加屏蔽词")
+        ui.waitForText("已为「午餐群」添加屏蔽词")
     }
 
     @Test fun hostedFailureDoesNotClaimLearningSucceeded() {
@@ -130,19 +133,22 @@ class FalsePositiveUiTest {
 
     @Test fun thirdDeletionOffersUpgradeOnlyForTheAffectedSource() {
         val id = delete(true, previousDeletes = 2)
-        ui.waitForText("这个群近 7 天已有 3 次误判删除，要为它开启 AI 托管吗？")
-        ui.onNodeWithText("开启 AI 托管").performScrollTo().performClick()
-        ui.waitForText("已为「晚餐群」开启 AI 托管")
+        ui.waitForText("查看智能增强").performScrollTo().performClick()
+        ui.waitForText("为「午餐群」开启智能增强？")
+        ui.onNodeWithText("example.org", substring = true).assertExists()
+        ui.onNodeWithText("已开启脱敏", substring = true).assertExists()
+        assertThat(runBlocking { app.watchSourceRepository.listForMerchant(id) }.all { it.parseMode == ParseMode.LOCAL_ONLY }).isTrue()
+        ui.onNodeWithText("同意并保存").performClick()
+        ui.waitForText("已为「午餐群」开启智能增强")
         val groups = runBlocking { app.watchSourceRepository.listForMerchant(id) }
-        assertThat(groups.single { it.sourceName == "晚餐群" }.parseMode).isEqualTo(ParseMode.AI_HOSTED)
-        assertThat(groups.single { it.sourceName == "午餐群" }.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+        assertThat(groups.single { it.sourceName == "午餐群" }.parseMode).isEqualTo(ParseMode.AI_ENHANCED)
     }
 
     @Test fun ignoringOfferLeavesLocalCaptureAndManualBlockingAvailable() {
         val id = delete(true, previousDeletes = 2)
         ui.waitForText("忽略")
         ui.onNodeWithText("忽略").performScrollTo().performClick()
-        ui.onNodeWithText("开启 AI 托管").assertDoesNotExist()
+        ui.onNodeWithText("查看智能增强").assertDoesNotExist()
         ui.onNodeWithText("添加屏蔽词").assertExists()
         val groups = runBlocking { app.watchSourceRepository.listForMerchant(id) }
         assertThat(groups.all { it.parseMode == ParseMode.LOCAL_ONLY }).isTrue()

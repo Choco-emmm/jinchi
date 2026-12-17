@@ -65,14 +65,16 @@ class NotificationHealthCardUiTest {
                 onClearAuditLogs = {},
             )
         }
+        composeRule.onNodeWithTag("notify_health_clear_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("notify_advanced_toggle").performScrollTo().performClick()
     }
 
     @Test
     fun emptyState_showsPlaceholderWithoutWarningOrClearButton() {
         mount(NotificationHealthStatus.EMPTY)
 
-        assertThat(composeRule.onAllNodesWithText("通知健康卡").fetchSemanticsNodes()).hasSize(1)
-        composeRule.onNodeWithText("通知健康卡").performScrollTo().assertIsDisplayed()
+        assertThat(composeRule.onAllNodesWithText("最近通知状态").fetchSemanticsNodes()).hasSize(1)
+        composeRule.onNodeWithText("最近通知状态").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("尚未收到通知；消息到达后这里会显示最近通知的元数据。")
             .performScrollTo()
             .assertIsDisplayed()
@@ -84,8 +86,8 @@ class NotificationHealthCardUiTest {
     fun populatedWithFullContent_showsMetadataWithoutWarning() {
         mount(statusOf(bodyLength = 24))
 
-        assertThat(composeRule.onAllNodesWithText("通知健康卡").fetchSemanticsNodes()).hasSize(1)
-        composeRule.onNodeWithText("通知健康卡").performScrollTo().assertIsDisplayed()
+        assertThat(composeRule.onAllNodesWithText("最近通知状态").fetchSemanticsNodes()).hasSize(1)
+        composeRule.onNodeWithText("最近通知状态").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("来源：微信", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("正文长度：24 字 · 有正文", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("notify_health_warning").assertDoesNotExist()
@@ -170,6 +172,7 @@ class NotificationHealthCardUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("notify_advanced_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("notify_health_clear_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertThat(health.isEmpty).isTrue()

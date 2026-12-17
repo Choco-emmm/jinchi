@@ -12,13 +12,15 @@ class SourceSmartConfigApplier(
     private val suspected: MerchantSuspectedRuleRepository,
     private val preferences: UserPreferencesRepository,
 ) {
-    suspend fun apply(plan: SourceSmartConfigPlan, selectedIds: Set<String>) {
+    suspend fun apply(plan: SourceSmartConfigPlan, selectedIds: Set<String>, aiConsent: Boolean = false) {
         if (selectedIds.isEmpty()) return
         val global = preferences.observeGlobalKeywords().first()
         val windows = plan.bookingWindows.filter { it.id in selectedIds }
         val slots = windows.map { it.slot }
         val note = plan.ruleNote?.takeIf { "note" in selectedIds }
-        val settings = plan.sourceSuggestion?.takeIf { "source" in selectedIds }
+        val settings = plan.sourceSuggestion?.takeIf {
+            "source" in selectedIds && (!it.parseMode.usesAi || aiConsent)
+        }
         val open = plan.addOpenKeywords.filter { "open:$it" in selectedIds }
         val block = plan.addBlockKeywords.filter { "block:$it" in selectedIds }
         val id = plan.merchant.id

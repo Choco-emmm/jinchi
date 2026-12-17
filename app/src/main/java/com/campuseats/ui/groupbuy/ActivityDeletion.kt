@@ -174,7 +174,7 @@ private fun BlockSheet(
                 Text(hint.message)
                 Row {
                     TextButton(onClick = { dismissHint(source.id) }) { Text("忽略") }
-                    FilledTonalButton(onClick = { upgrade(source); close() }) { Text("开启 AI 托管") }
+                    FilledTonalButton(onClick = { upgrade(source); close() }) { Text("查看智能增强") }
                 }
             }
         }

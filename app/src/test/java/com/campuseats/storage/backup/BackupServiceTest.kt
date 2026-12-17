@@ -2243,7 +2243,7 @@ class BackupServiceTest {
         val file = service.exportFull()
         // #236：原信号即开团开关已统一并入「收到即触发」；显式设关后切回按条件触发。
         assertThat(file.watchSources.first { it.id == on.id }.triggerMode).isEqualTo(TriggerMode.ANY_NOTIFICATION.name)
-        assertThat(file.watchSources.first { it.id == off.id }.triggerMode).isEqualTo(TriggerMode.ANY_NOTIFICATION.name)
+        assertThat(file.watchSources.first { it.id == off.id }.triggerMode).isEqualTo(TriggerMode.CONDITIONAL.name)
 
         val text = service.encode(file)
         val targetDb = newInMemoryDb()
@@ -2255,7 +2255,7 @@ class BackupServiceTest {
         )
 
         assertThat(targetDb.watchSourceDao().get(on.id)?.triggerMode).isEqualTo(TriggerMode.ANY_NOTIFICATION)
-        assertThat(targetDb.watchSourceDao().get(off.id)?.triggerMode).isEqualTo(TriggerMode.ANY_NOTIFICATION)
+        assertThat(targetDb.watchSourceDao().get(off.id)?.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
         targetDb.close()
     }
 
@@ -2276,7 +2276,10 @@ class BackupServiceTest {
             merchantId = "m-ws",
             sourceName = "午团群",
             sourceType = WatchSourceType.GROUP_CHAT,
-            keywordList = StoredKeywordList(block = listOf("广告")),
+            keywordList = StoredKeywordList(
+                block = listOf("广告"),
+                followsGlobal = setOf(com.campuseats.parser.LocalKeywordCategory.OPEN),
+            ),
             pickupPointIds = listOf(pointA.id, pointB.id),
         )
         watchSources.save(
@@ -2307,6 +2310,12 @@ class BackupServiceTest {
 
         assertThat(targetDb.watchSourceDao().get(bound.id)?.sourceName).isEqualTo("午团群")
         assertThat(targetDb.watchSourceDao().get(bound.id)?.keywordList?.block).containsExactly("广告")
+        val restoredSources = WatchSourceRepository(
+            targetDb, clock, kotlinx.coroutines.flow.flowOf(StoredKeywordList(open = listOf("开订"), block = listOf("其他"))),
+        )
+        val restored = restoredSources.listEnabled().single { it.id == bound.id }
+        assertThat(restored.unifiedTriggerKeywords).containsExactly("开订")
+        assertThat(restored.keywordList.block).containsExactly("广告")
         assertThat(targetDb.sourcePickupPointDao().listPointIdsForSource(bound.id))
             .containsExactly(pointA.id, pointB.id)
         val restoredEmpty = targetDb.watchSourceDao().getAll().first { it.sourceName == "晚团群" }
@@ -2355,7 +2364,7 @@ class BackupServiceTest {
         assertThat(configuredDto.triggerAttachments)
             .containsExactly(TriggerAttachmentKind.MINI_PROGRAM.name, TriggerAttachmentKind.IMAGE.name)
         assertThat(configuredDto.triggerKeywords).containsExactly("接龙")
-        assertThat(configuredDto.parseMode).isEqualTo("AI_HOSTED")
+        assertThat(configuredDto.parseMode).isEqualTo("AI_GROUP_HOSTED")
         assertThat(configuredDto.keywordList.block).containsExactly("广告")
         assertThat(configuredDto.supportedPickupPointIds).containsExactly(pointX.id)
         val plainDto = file.watchSources.first { it.id == plain.id }
@@ -2388,6 +2397,26 @@ class BackupServiceTest {
         assertThat(restoredPlain.triggerMode).isEqualTo(TriggerMode.ANY_NOTIFICATION)
         assertThat(restoredPlain.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
         targetDb.close()
+    }
+
+    @Test
+    fun restoredLegacyAiKeepsConditionsAndPausesAllNotificationSources() = runTest {
+        merchants.createMerchant(MerchantDraft(id = "legacy", name = "旧店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()))
+        val source = WatchSourceDto(
+            id = "old", merchantId = "legacy", sourceName = "旧群", sourceType = WatchSourceType.GROUP_CHAT.name,
+            enabled = true, parseMode = "AI_HOSTED", triggerKeywords = listOf("报饭"), createdAtEpochMillis = 1L,
+        )
+        val file = service.exportFull().copy(watchSources = listOf(
+            source,
+            source.copy(id = "any", sourceName = "旧全量", triggerMode = "ANY_NOTIFICATION"),
+            source.copy(id = "unknown", sourceName = "未知", parseMode = "FUTURE"),
+        ))
+        service.importFull(service.decode(service.encode(file)), FullImportMode.RESTORE, store)
+        val restored = WatchSourceRepository(database, clock).listEnabled().associateBy { it.id }
+        assertThat(restored.getValue("old").parseMode).isEqualTo(ParseMode.AI_ENHANCED)
+        assertThat(restored.getValue("old").triggerKeywords).containsExactly("报饭")
+        assertThat(restored.getValue("any").needsAiReview).isTrue()
+        assertThat(restored.getValue("unknown").parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
     }
 
     @Test

@@ -124,7 +124,11 @@ class GroupBuyAutofillAndHosted268Test {
         return id
     }
 
-    private fun service(transport: FakeL2Transport = FakeL2Transport()) = GroupBuyCaptureService(
+    private fun service(
+        transport: FakeL2Transport = FakeL2Transport(),
+        ignored: () -> List<String> = { emptyList() },
+    ) = GroupBuyCaptureService(
+        ignoredSourcesProvider = { ignored() },
         ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
@@ -170,6 +174,110 @@ class GroupBuyAutofillAndHosted268Test {
         assertThat(saved.pickupAtEpochMillis).isEqualTo(epochMillis(day, 12, 0))
     }
 
+    @Test
+    fun senderAndIgnoreRestrictionsApplyBeforeLocalAggregationAndBeforeAi() = runTest {
+        val id = configureLunch(ParseMode.LOCAL_ONLY)
+        val source = watchSources.listForMerchant(id).single()
+        var ignored = emptyList<String>()
+        val transport = FakeL2Transport()
+        val capture = service(transport) { ignored }
+        val outsiders = listOf("路人：明天午餐开团", "明天午餐开团")
+        fun msg(text: String) = HostedBatchMessage(text, text, clock.nowEpochMillis(), null, false)
+        val allowed = "商家：明天午餐开团"
+        for (mode in ParseMode.entries) {
+            watchSources.updateTriggerConfig(source.id, TriggerMode.CONDITIONAL, mode,
+                false, listOf("商家"), emptyList(), listOf("开团"))
+            ignored = emptyList()
+            outsiders.forEach { capture.ingestNotification(source.sourceName, it, it, clock.nowEpochMillis()) }
+            capture.ingestHostedBatch(HostedBatchRequest(source.sourceName, outsiders.map(::msg), emptyList()))
+            ignored = listOf(source.sourceName)
+            capture.ingestNotification(source.sourceName, "ignored", allowed, clock.nowEpochMillis())
+            capture.ingestHostedBatch(HostedBatchRequest(source.sourceName, listOf(msg(allowed)), emptyList()))
+        }
+        assertThat(transport.requests).isEmpty()
+        assertThat(groupBuys.getAllActivities()).isEmpty()
+    }
+
+    @Test
+    fun legacyAllNotificationsRequiresReviewAndStopAloneDoesNotStartEnhanced() = runTest {
+        val id = configureLunch(ParseMode.fromPersisted("AI_HOSTED"))
+        val source = watchSources.listForMerchant(id).single()
+        watchSources.updateKeywordList(source.id, com.campuseats.parser.StoredKeywordList(
+            open = listOf("开团"), stop = listOf("停接"),
+        ))
+        val transport = FakeL2Transport()
+        val subject = service(transport)
+        fun msg(text: String) = HostedBatchMessage(text, text, clock.nowEpochMillis(), null, false)
+        val current = listOf(msg("@所有人"), msg("[图片]"), msg("午餐开团"), msg("已停接"))
+        subject.ingestHostedBatch(HostedBatchRequest(source.sourceName, current, emptyList()))
+        assertThat(transport.requests).isEmpty()
+        watchSources.updateTriggerConfig(source.id, TriggerMode.CONDITIONAL, ParseMode.AI_ENHANCED,
+            false, emptyList(), emptyList(), listOf("开团"))
+        subject.ingestHostedBatch(HostedBatchRequest(source.sourceName, listOf(msg("已停接")), emptyList()))
+        assertThat(transport.requests).isEmpty()
+        subject.ingestHostedBatch(HostedBatchRequest(source.sourceName, current, emptyList()))
+        assertThat(transport.requests.single().userText).contains("午餐开团")
+    }
+
+    @Test
+    fun enhancedFiltersBlockedAndNonTriggerMessagesBeforeCallingModel() = runTest {
+        val id = configureLunch(ParseMode.AI_ENHANCED)
+        val source = watchSources.listForMerchant(id).single()
+        watchSources.updateKeywordList(source.id, com.campuseats.parser.StoredKeywordList(block = listOf("闲聊")))
+        watchSources.updateTriggerConfig(source.id, TriggerMode.CONDITIONAL, ParseMode.AI_ENHANCED,
+            false, emptyList(), emptyList(), listOf("开团"))
+        val transport = FakeL2Transport()
+        val subject = service(transport)
+        fun msg(text: String) = HostedBatchMessage(text, text, clock.nowEpochMillis(), null, false)
+        val blocked = listOf(msg("闲聊开团"), msg("无关内容"))
+        val request = HostedBatchRequest(sourceKey = "幸福小院群", current = blocked, history = blocked)
+        subject.ingestHostedBatch(request)
+        assertThat(transport.requests).isEmpty()
+        subject.ingestHostedBatch(request.copy(current = blocked + msg("午餐开团")))
+        val outbound = transport.requests.single().userText
+        assertThat(outbound).contains("午餐开团")
+        assertThat(outbound).doesNotContain("闲聊开团")
+        assertThat(outbound).doesNotContain("无关内容")
+    }
+
+    @Test
+    fun hostedUnderstandsMessagesWithoutTriggerWordsAndHonorsSenderAndBlockRules() = runTest {
+        val id = configureLunch(ParseMode.AI_HOSTED)
+        val source = watchSources.listForMerchant(id).single()
+        watchSources.updateKeywordList(source.id, com.campuseats.parser.StoredKeywordList(block = listOf("私人聊天")))
+        watchSources.updateTriggerConfig(source.id, TriggerMode.CONDITIONAL, ParseMode.AI_HOSTED,
+            false, listOf("商家"), emptyList(), listOf("开团"))
+        val transport = FakeL2Transport()
+        val subject = service(transport)
+        fun msg(text: String) = HostedBatchMessage(text, text, clock.nowEpochMillis(), null, false)
+        val history = listOf(msg("商家：明天还是老地方哦"), msg("路人：隔壁开团"), msg("商家：私人聊天"))
+        val current = listOf(msg("商家：今天有黑椒牛柳和番茄炒蛋"), msg("商家：十点半之前告诉我就行"), msg("路人：另一个开团"))
+        subject.ingestHostedBatch(HostedBatchRequest("幸福小院群", current, history))
+        val outbound = transport.requests.single().userText
+        listOf("明天还是老地方哦", "黑椒牛柳和番茄炒蛋", "十点半之前告诉我就行").forEach {
+            assertThat(outbound).contains(it)
+        }
+        listOf("隔壁开团", "另一个开团", "私人聊天").forEach { assertThat(outbound).doesNotContain(it) }
+    }
+
+    @Test
+    fun hostedWithAnyNotificationStillRejectsUnlistedAndUnknownSenders() = runTest {
+        val id = configureLunch(ParseMode.AI_HOSTED)
+        val source = watchSources.listForMerchant(id).single()
+        watchSources.updateTriggerConfig(source.id, TriggerMode.ANY_NOTIFICATION, ParseMode.AI_HOSTED,
+            false, listOf("商家"), emptyList(), listOf("开团"))
+        val transport = FakeL2Transport()
+        fun msg(text: String) = HostedBatchMessage(text, text, clock.nowEpochMillis(), null, false)
+        service(transport).ingestHostedBatch(HostedBatchRequest("幸福小院群", listOf(
+            msg("路人：开团了"), msg("开团了"), msg("商家：午餐接龙"),
+        ), emptyList()))
+
+        assertThat(transport.requests).hasSize(1)
+        val outbound = transport.requests.single().userText
+        assertThat(outbound).contains("商家：午餐接龙")
+        assertThat(outbound).doesNotContain("路人：开团了")
+        assertThat(outbound).doesNotContain("开团了\n")
+    }
     @Test
     fun hostedEarlyRelayDoesNotWaitForRoutineOpening() = runTest {
         val id = configureLunch(ParseMode.AI_HOSTED)

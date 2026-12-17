@@ -5,7 +5,6 @@ import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.notify.NotificationInboxEnqueuer
-import com.campuseats.parser.ParseMode
 import com.campuseats.storage.BoundSourceMatch
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.DurableInboxEntry
@@ -64,7 +63,7 @@ class DurableInboxConsumerService(
         bySource.values.forEach { entries ->
             val watch = watchSources?.resolveBound(entries.first().sourceKey)
                 ?.let { (it as? BoundSourceMatch.Bound)?.source }
-            if (watch != null && watch.parseMode == ParseMode.AI_HOSTED) {
+            if (watch?.parseMode?.usesAi == true && !watch.needsAiReview) {
                 runHostedBatch(entries, now)
             } else {
                 entries.forEach { runCatching { processOne(it) } }

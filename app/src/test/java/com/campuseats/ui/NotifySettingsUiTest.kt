@@ -101,6 +101,62 @@ class NotifySettingsUiTest {
     }
 
     @Test
+    fun newlyBoundSourceFollowsGlobalExceptForEditedCategories() = runBlocking {
+        val prefs = container.preferencesRepository
+        val repo = container.watchSourceRepository
+        val shop = container.merchantRepository.createMerchant(com.campuseats.storage.MerchantDraft(
+            name = "早餐店", supplyMode = com.campuseats.storage.SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+        ))
+        val global = prefs.observeGlobalKeywords().first()
+        val source = repo.save(shop.merchant.id, "早餐群", com.campuseats.parser.WatchSourceType.GROUP_CHAT,
+            keywordList = global, triggerMode = com.campuseats.parser.TriggerMode.CONDITIONAL)
+        val category = com.campuseats.parser.LocalKeywordCategory.OPEN
+        prefs.addGlobalKeyword(category, "今日特供")
+        prefs.addGlobalKeyword(com.campuseats.parser.LocalKeywordCategory.BLOCK, "配送员取件")
+        val bound = repo.listEnabled().single()
+        assertThat(bound.unifiedTriggerKeywords).contains("今日特供")
+        assertThat(bound.keywordList.block).contains("配送员取件")
+        repo.updateKeywordList(source.id, bound.keywordList.copy(open = listOf("只认这个")))
+        prefs.addGlobalKeyword(category, "别的词")
+        prefs.addGlobalKeyword(com.campuseats.parser.LocalKeywordCategory.BLOCK, "闲聊")
+        val edited = repo.observeAll().first().single()
+        assertThat(edited.unifiedTriggerKeywords).containsExactly("只认这个")
+        assertThat(edited.keywordList.block).contains("闲聊")
+        repo.restoreGlobalKeywords(source.id, prefs.observeGlobalKeywords().first())
+        prefs.removeGlobalKeyword(category, "今日特供")
+        assertThat(repo.listEnabled().single().unifiedTriggerKeywords).isEqualTo(prefs.observeGlobalKeywords().first().open)
+    }
+
+    @Test
+    fun legacyTriggerOnlyKeepsItsConditionsAndUsesGlobalBlockWords(): Unit = runBlocking {
+        val shop = container.merchantRepository.createMerchant(com.campuseats.storage.MerchantDraft(
+            name = "茶餐厅", supplyMode = com.campuseats.storage.SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+        ))
+        val old = com.campuseats.storage.WatchSourceRepository(database, clock)
+        old.save(shop.merchant.id, "旧来源", com.campuseats.parser.WatchSourceType.GROUP_CHAT,
+            triggerMode = com.campuseats.parser.TriggerMode.CONDITIONAL, triggerKeywords = listOf("专用暗号"))
+        val global = container.preferencesRepository.observeGlobalKeywords().first()
+        val source = container.watchSourceRepository.listEnabled().single()
+        assertThat(source.unifiedTriggerKeywords).containsExactly("专用暗号")
+        assertThat(source.keywordList.block).isEqualTo(global.block)
+        assertThat(source.keywordList.stop).isEqualTo(global.stop)
+        val category = com.campuseats.parser.LocalKeywordCategory.OPEN
+        val prefs = container.preferencesRepository
+        prefs.addGlobalKeyword(category, "订餐开始啦")
+        old.save(shop.merchant.id, "旧副本", com.campuseats.parser.WatchSourceType.GROUP_CHAT,
+            keywordList = prefs.observeGlobalKeywords().first())
+        old.save(shop.merchant.id, "暂停群", com.campuseats.parser.WatchSourceType.GROUP_CHAT,
+            keywordList = com.campuseats.parser.StoredKeywordList(),
+            triggerMode = com.campuseats.parser.TriggerMode.CONDITIONAL)
+        container.watchSourceRepository.prepareLegacyKeywordInheritance()
+        prefs.addGlobalKeyword(category, "开订特供")
+        val sources = container.watchSourceRepository.listEnabled().associateBy { it.sourceName }
+        assertThat(sources.getValue("旧副本").unifiedTriggerKeywords).contains("开订特供")
+        assertThat(sources.getValue("暂停群").unifiedTriggerKeywords).isEmpty()
+        assertThat(sources.getValue("旧来源").unifiedTriggerKeywords).containsExactly("专用暗号")
+    }
+
+    @Test
     fun component_listsIgnoredSources_andInvokesCallbacks() {
         var removed: String? = null
         var cleared = false
@@ -117,12 +173,16 @@ class NotifySettingsUiTest {
             )
         }
 
-        composeRule.onNodeWithText("已屏蔽来源").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("notify_clear_audit_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("watch_source_name").assertDoesNotExist()
+        composeRule.onNodeWithTag("notify_blocked").performScrollTo().performClick()
+        composeRule.onNodeWithText("始终忽略").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("remove_ignored_source_${"甜品团".hashCode()}")
             .performScrollTo()
             .performClick()
         assertThat(removed).isEqualTo("甜品团")
 
+        composeRule.onNodeWithTag("notify_advanced_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("notify_clear_audit_button").performScrollTo().performClick()
         assertThat(cleared).isTrue()
     }
@@ -177,6 +237,8 @@ class NotifySettingsUiTest {
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.onNodeWithTag("profile_notify").performScrollTo().performClick()
 
+        composeRule.onNodeWithText("明天 11:40 开团").assertDoesNotExist()
+        composeRule.waitForTag("notify_advanced_toggle").performScrollTo().performClick()
         composeRule.waitForText("明天 11:40 开团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("已捕获线索", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("notify_clear_audit_button").performScrollTo().performClick()
@@ -226,6 +288,7 @@ class NotifySettingsUiTest {
                 onRemoveIgnoredSource = {}, onClearAuditLogs = {}, onRequestReminder = { requested = true },
             )
         }
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         composeRule.onNodeWithTag("enable_reminders").performScrollTo().performClick()
         assertThat(requested).isTrue()
         composeRule.onNodeWithTag("notify_manual_return").performScrollTo().assertIsDisplayed()
@@ -261,6 +324,7 @@ class NotifySettingsUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         assertThat(composeRule.onAllNodesWithText("通知监听三步引导").fetchSemanticsNodes()).hasSize(1)
         composeRule.onNodeWithText("通知显示消息详情", substring = true)
             .performScrollTo()
@@ -314,6 +378,7 @@ class NotifySettingsUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("health_banner_expand").performClick()
         composeRule.onNodeWithTag("keep_alive_switch").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("keep_alive_switch").performClick()
         assertThat(toggled).isTrue()
