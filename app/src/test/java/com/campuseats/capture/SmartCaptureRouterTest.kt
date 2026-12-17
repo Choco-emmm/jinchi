@@ -192,6 +192,17 @@ class SmartCaptureRouterTest {
     }
 
     @Test
+    fun sameScreenshotRespectsExplicitPurposeEvenWhenClassifierWouldDisagree() = runTest {
+        env = aiEnv()
+        respondClassifier("ORDER", confidence = 0.99)
+        for (kind in listOf(CaptureKind.GROUP_BUY, CaptureKind.MEAL, CaptureKind.ORDER)) {
+            val result = router.routeImages(listOf("uri-same"), kind.asHint(), explicit = true) as SmartCaptureResult.Routed
+            assertThat(result.kind).isEqualTo(kind)
+            assertThat(result.redirected).isFalse()
+        }
+    }
+
+    @Test
     fun aiHighConfidenceCrossTypeRedirectsAndRecordsOriginalHint() = runTest {
         env = aiEnv()
         // 开团 Tab 先验是 GROUP_BUY，但高置信判别为 ORDER：自动纠偏到订单草稿并记录切回目标。

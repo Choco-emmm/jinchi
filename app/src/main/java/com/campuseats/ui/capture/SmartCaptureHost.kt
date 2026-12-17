@@ -18,6 +18,7 @@ import com.campuseats.capture.FavoritesImportAnalysis
 import com.campuseats.capture.GroupBuyActiveOutcome
 import com.campuseats.capture.MealCaptureResult
 import com.campuseats.capture.PendingCaptureInput
+import com.campuseats.capture.ParseOrigin
 import com.campuseats.capture.SmartCaptureResult
 import com.campuseats.capture.SmartCaptureRouter
 import com.campuseats.capture.asHint
@@ -39,6 +40,7 @@ import java.util.UUID
  */
 class SmartCaptureHostState(
     private val router: SmartCaptureRouter,
+    private val openPantry: (String) -> Unit,
     private val scope: CoroutineScope,
     private val onNavigate: (CaptureKind, PendingCaptureInput) -> Unit,
     private val onShowMessage: (String) -> Unit,
@@ -71,7 +73,36 @@ class SmartCaptureHostState(
         cameraLauncher = launcher
     }
 
-    fun openSheet() { smartCaptureSheetOpen = true }
+    var purpose by mutableStateOf<CaptureKind?>(null)
+    var forPantry by mutableStateOf(false)
+    fun choosePurpose(kind: CaptureKind?, pantry: Boolean = false) {
+        purpose = kind
+        forPantry = pantry
+    }
+    fun openSheet() {
+        choosePurpose(null)
+        smartCaptureSheetOpen = true
+    }
+    fun acceptPickedImage(uri: String) {
+        when {
+            forPantry -> openPantry(uri)
+            purpose != null -> recaptureAs(requireNotNull(purpose), PendingCaptureInput(imageUri = uri))
+            else -> runCaptureImage(uri, ContextHint.NONE)
+        }
+    }
+    fun acceptPastedText(text: String) {
+        val kind = purpose
+        if (kind == null) runCaptureText(text, ContextHint.NONE)
+        else recaptureAs(kind, PendingCaptureInput(text = text))
+    }
+    fun importPendingPantry() {
+        val uri = pendingCaptureInput?.imageUri ?: return
+        captureKindPickerOpen = false
+        captureRedirect = null
+        openPantry(uri)
+    }
+    fun dismissPicker() { captureKindPickerOpen = false }
+    fun changePurpose() { captureKindPickerOpen = true }
     fun closeSheet() { smartCaptureSheetOpen = false }
 
     fun dismissRedirect() { captureRedirect = null }
@@ -85,10 +116,14 @@ class SmartCaptureHostState(
         when (result) {
             is SmartCaptureResult.NeedsKindSelection -> {
                 pendingCaptureInput = input
+                captureRedirect = null
                 captureKindPickerOpen = true
+                result.reason?.let(onShowMessage)
             }
             is SmartCaptureResult.Routed -> {
                 pendingCaptureInput = input
+                captureKindPickerOpen = false
+                if (result.payload == null) onShowMessage("识别未完成，请在所选表单中手动填写。")
                 captureRedirect = if (result.redirected) {
                     CaptureRedirect(result.kind, result.originalHint)
                 } else {
@@ -141,21 +176,23 @@ class SmartCaptureHostState(
     }
 
     /** 纠偏提示条 / 类型选择条「切回」：按先验类型重跑同一份输入。 */
-    fun recaptureAs(kind: CaptureKind) {
-        val input = pendingCaptureInput ?: return
+    fun recaptureAs(kind: CaptureKind, source: PendingCaptureInput? = pendingCaptureInput) {
+        val input = source ?: return
         captureRedirect = null
         captureKindPickerOpen = false
         scope.launch {
             val result = runCatching {
                 when {
-                    input.imageUris.size > 1 -> router.routeImages(input.imageUris, kind.asHint())
-                    input.isImage -> router.routeImage(input.imageUri!!, kind.asHint())
-                    else -> router.routeText(input.text!!, kind.asHint())
+                    input.isImage -> router.routeImages(input.imageUris.ifEmpty { listOf(requireNotNull(input.imageUri)) }, kind.asHint(), explicit = true)
+                    else -> router.routeText(requireNotNull(input.text), kind.asHint(), explicit = true)
                 }
             }
             withContext(Dispatchers.Main.immediate) {
-                result.onSuccess { presentCapture(it, input) }
-                    .onFailure { onShowMessage(it.message ?: "识别失败") }
+                val routed = result.getOrElse { error ->
+                    if (error is kotlinx.coroutines.CancellationException) throw error
+                    SmartCaptureResult.Routed(kind, false, kind.asHint(), ParseOrigin.local(), null)
+                }
+                presentCapture(routed, input)
             }
         }
     }
@@ -181,10 +218,12 @@ fun rememberSmartCaptureHost(
     scope: CoroutineScope,
     onNavigate: (CaptureKind, PendingCaptureInput) -> Unit,
     onShowMessage: (String) -> Unit,
+    openPantry: (String) -> Unit = {},
 ): SmartCaptureHostState {
     val state = remember(container, scope) {
         SmartCaptureHostState(
             router = container.smartCaptureRouter,
+            openPantry = openPantry,
             scope = scope,
             onNavigate = onNavigate,
             onShowMessage = onShowMessage,
@@ -195,7 +234,7 @@ fun rememberSmartCaptureHost(
     val cameraLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
-        if (success) cameraUri?.let { state.runCaptureImage(it.toString(), ContextHint.NONE) }
+        if (success) cameraUri?.let { state.acceptPickedImage(it.toString()) }
     }
     state.bindCamera(context) { uri ->
         cameraUri = uri

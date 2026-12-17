@@ -324,6 +324,21 @@ class NavigationBaselineUiTest {
     }
 
     @Test
+    fun orderCanReuseOriginalPhotoForPantryAndCancelWithoutWriting() {
+        val uri = "content://demo/paid+%2F.png?x=1&y=2"
+        images = listOf(uri)
+        launch()
+        composeRule.waitForTag("capture_kind_order").performClick()
+        composeRule.waitForTag("capture_change_purpose").performClick()
+        composeRule.waitForTag("capture_kind_pantry").performClick()
+        composeRule.waitForText("这张截图读取失败，换一张试试").assertExists()
+        assertThat(attemptedPhotos).containsExactly(uri)
+        composeRule.onNodeWithTag("pantry_import_cancel").performClick()
+        assertHome()
+        assertThat(runBlocking { resources.database!!.pantryItemDao().getAll() }).isEmpty()
+    }
+
+    @Test
     fun sharedText_returnsOnceAndAcceptsNewText() {
         fun bill(shop: String) = "订单已完成\n商品费用\n$shop >\n共1件\n招牌菜A\n合计 ¥11\n实付 ¥8.5"
         text = bill("午餐甲")

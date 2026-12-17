@@ -413,6 +413,23 @@ class CampusEatsUiTest {
     }
 
     @Test
+    fun groupAndPantryPlusOfferExplicitPurposesWithoutSavingOnCancel() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        for (tab in listOf("GROUP", "PANTRY")) {
+            composeRule.waitForTag("group_subtab_$tab").performClick()
+            composeRule.onNodeWithTag("topbar_smart_capture").performClick()
+            for (purpose in listOf("group_buy", "order", "pantry", "meal", "auto")) {
+                composeRule.waitForTag("purpose_$purpose").assertExists()
+            }
+            composeRule.onNodeWithTag("purpose_pantry").performClick()
+            composeRule.onNodeWithTag("smart_capture_paste").assertDoesNotExist()
+            composeRule.onNodeWithTag("purpose_cancel").performClick()
+            composeRule.waitForTag("group_subtab_$tab").assertExists()
+        }
+    }
+
+    @Test
     fun topBarSmartCaptureEntry_opensActionSheet() {
         composeRule.setContent {
             CampusEatsApp(container = container)

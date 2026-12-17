@@ -14,6 +14,7 @@ import com.campuseats.ui.AppRoutes
 
 internal class ImportPickers(
     val pickImage: () -> Unit,
+    val pickForPurpose: () -> Unit,
     val pickFavorites: () -> Unit,
     val pickGroupList: () -> Unit,
     val currentFavoritesImportUris: () -> List<String>,
@@ -29,6 +30,10 @@ internal fun rememberImportPickers(
             // 今日 Tab 快捷识图：先验「用餐记录」，底层统一走智能捕获路由。
             captureHost.runCaptureImage(uri.toString(), ContextHint.MEAL)
         }
+    }
+
+    val purposePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { captureHost.acceptPickedImage(it.toString()) }
     }
 
     val groupListImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -51,6 +56,7 @@ internal fun rememberImportPickers(
     val images = PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
     return ImportPickers(
         pickImage = { imagePicker.launch(images) },
+        pickForPurpose = { purposePicker.launch(images) },
         pickFavorites = { favoritesImportPicker.launch(images) },
         pickGroupList = { groupListImportPicker.launch(images) },
         currentFavoritesImportUris = { favoritesImportUris },

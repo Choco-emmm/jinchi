@@ -1,6 +1,8 @@
 package com.campuseats.ui.capture
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.material3.FilterChip
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -38,9 +40,13 @@ fun SmartCaptureSheet(
     onCaptureCamera: () -> Unit,
     onPasteText: () -> Unit,
     onDismiss: () -> Unit,
+    selected: CaptureKind? = null,
+    pantry: Boolean = false,
+    onPurpose: (CaptureKind?, Boolean) -> Unit = { _, _ -> },
 ) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = BottomSheetDefaults.ContainerColor,
     ) {
         Column(
@@ -54,6 +60,18 @@ fun SmartCaptureSheet(
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(vertical = 8.dp),
             )
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(CaptureKind.GROUP_BUY, CaptureKind.ORDER, CaptureKind.MEAL).forEach { kind ->
+                    FilterChip(
+                        selected = !pantry && selected == kind,
+                        onClick = { onPurpose(kind, false) },
+                        label = { Text(if (kind == CaptureKind.MEAL) "记一餐" else kind.displayName()) },
+                        modifier = Modifier.testTag("purpose_${kind.name.lowercase()}"),
+                    )
+                }
+                FilterChip(pantry, { onPurpose(null, true) }, { Text("囤货入库") }, Modifier.testTag("purpose_pantry"))
+                FilterChip(!pantry && selected == null, { onPurpose(null, false) }, { Text("智能判断") }, Modifier.testTag("purpose_auto"))
+            }
             SheetAction(
                 tag = "smart_capture_pick",
                 icon = Icons.Default.Image,
@@ -66,12 +84,13 @@ fun SmartCaptureSheet(
                 label = "拍照识别",
                 onClick = onCaptureCamera,
             )
-            SheetAction(
+            if (!pantry) SheetAction(
                 tag = "smart_capture_paste",
                 icon = Icons.Default.ContentPaste,
                 label = "粘贴群文本",
                 onClick = onPasteText,
             )
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("purpose_cancel")) { Text("取消") }
         }
     }
 }
@@ -138,6 +157,8 @@ fun CaptureRedirectBanner(
 @Composable
 fun KindPickerRow(
     onPick: (CaptureKind) -> Unit,
+    onPantry: (() -> Unit)? = null,
+    onCancel: (() -> Unit)? = null,
 ) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant,
@@ -145,12 +166,9 @@ fun KindPickerRow(
             .fillMaxWidth()
             .testTag("capture_kind_picker"),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 10.dp),
+        FlowRow(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = "识别类型",
@@ -169,6 +187,8 @@ fun KindPickerRow(
                     Text(kind.displayName())
                 }
             }
+            if (onPantry != null) TextButton(onClick = onPantry, modifier = Modifier.testTag("capture_kind_pantry")) { Text("囤货入库") }
+            if (onCancel != null) TextButton(onClick = onCancel, modifier = Modifier.testTag("capture_kind_cancel")) { Text("取消") }
         }
     }
 }

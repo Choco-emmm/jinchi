@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
@@ -30,7 +31,10 @@ import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
+import androidx.navigation.compose.currentBackStackEntryAsState
+import androidx.compose.ui.platform.testTag
 import androidx.navigation.compose.rememberNavController
+import com.campuseats.capture.asKind
 import com.campuseats.capture.CaptureKind
 import com.campuseats.capture.ContextHint
 import com.campuseats.capture.ShareTextParser
@@ -204,17 +208,27 @@ private fun CampusEatsContent(
         val calendar = rememberCalendarCoordinator(container, ::showMessage)
 
         // 智能捕获协调：分桶预填 / 纠偏条 / 类型选择条 / 面板与相机状态由宿主持有。
+        val captureRoutes = remember {
+            setOf(AppRoutes.GROUP_CAPTURE, AppRoutes.MEAL_CAPTURE, AppRoutes.SHARE_ORDER, AppRoutes.FAVORITES_IMPORT)
+        }
+        fun navigateCapture(route: String) {
+            val previous = navController.currentDestination?.route
+            navController.navigate(route) {
+                if (previous != null && previous in captureRoutes) popUpTo(previous) { inclusive = true }
+            }
+        }
         val captureHost = rememberSmartCaptureHost(
             container = container,
             scope = scope,
+            openPantry = { navigateCapture(AppRoutes.pantryImport(it)) },
             onNavigate = { kind, input ->
                 when (kind) {
                     CaptureKind.GROUP_BUY ->
-                        navController.navigate(AppRoutes.groupCapture(input.imageUri.orEmpty()))
+                        navigateCapture(AppRoutes.groupCapture(input.imageUri.orEmpty()))
                     CaptureKind.MEAL ->
-                        navController.navigate(AppRoutes.mealCapture(input.imageUri.orEmpty()))
-                    CaptureKind.ORDER -> navController.navigate(AppRoutes.SHARE_ORDER)
-                    CaptureKind.FAVORITES -> navController.navigate(AppRoutes.FAVORITES_IMPORT)
+                        navigateCapture(AppRoutes.mealCapture(input.imageUri.orEmpty()))
+                    CaptureKind.ORDER -> navigateCapture(AppRoutes.SHARE_ORDER)
+                    CaptureKind.FAVORITES -> navigateCapture(AppRoutes.FAVORITES_IMPORT)
                 }
             },
             onShowMessage = ::showMessage,
@@ -563,7 +577,7 @@ private fun CampusEatsContent(
             quickImportHint = quickImportHint,
             onHintChange = { quickImportHint = it },
             onCreateManually = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
-            onPickImage = pickers.pickImage,
+            onPickImage = pickers.pickForPurpose,
         )
         ProvincePickerDialogHost(provincePicker)
 
@@ -866,15 +880,27 @@ private fun CampusEatsContent(
                     .padding(outerPadding),
             ) {
                 Column(modifier = Modifier.fillMaxSize()) {
-                    captureHost.captureRedirect?.let { redirect ->
+                    val currentEntry by navController.currentBackStackEntryAsState()
+                    val inCapture = currentEntry?.destination?.route in captureRoutes
+                    if (inCapture && !captureHost.captureKindPickerOpen && captureHost.pendingCaptureInput?.isImage == true) {
+                        androidx.compose.material3.TextButton(
+                            onClick = captureHost::changePurpose,
+                            modifier = Modifier.statusBarsPadding().testTag("capture_change_purpose"),
+                        ) { androidx.compose.material3.Text("用原图改选用途") }
+                    }
+                    if (inCapture) captureHost.captureRedirect?.let { redirect ->
                         CaptureRedirectBanner(
                             redirect = redirect,
-                            onSwitchBack = { captureHost.recaptureAs(redirect.target) },
+                            onSwitchBack = { redirect.originalHint.asKind()?.let { captureHost.recaptureAs(it) } },
                             onDismiss = captureHost::dismissRedirect,
                         )
                     }
                     if (captureHost.captureKindPickerOpen) {
-                        KindPickerRow(onPick = { captureHost.recaptureAs(it) })
+                        KindPickerRow(
+                            onPick = { captureHost.recaptureAs(it) },
+                            onPantry = if (captureHost.pendingCaptureInput?.isImage == true) captureHost::importPendingPantry else null,
+                            onCancel = captureHost::dismissPicker,
+                        )
                     }
                     NavHost(
                         navController = navController,
