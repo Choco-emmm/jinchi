@@ -63,6 +63,23 @@ fun RulePackImportPreviewScreen(
                         }
                         diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
                         diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
+                        if (diff.status != TemplateDiffStatus.AMBIGUOUS) {
+                            val style = MaterialTheme.typography.bodySmall
+                            diff.missingWindows.forEach { rule ->
+                                val slot = rule.slot.displayName
+                                val times = rule.describeRule().removePrefix(slot).trimStart(' ', '·')
+                                Text("新增$slot · ${rule.repeatLabel()} · $times", style = style)
+                            }
+                            diff.incoming.bookingWindowRules.filter { it.isConfigured && it !in diff.missingWindows }
+                                .map { it.slot }.distinct().forEach { slot ->
+                                    Text("${slot.displayName}已配置，保留本机设置", style = style)
+                                }
+                            if (diff.missingRuleNote != null) {
+                                Text("补充发团规律 · ${diff.missingRuleNote}", style = style)
+                            } else if (!diff.incoming.ruleNote.isNullOrBlank()) {
+                                Text("发团规律已填写，保留本机说明", style = style)
+                            }
+                        }
                     }
                 }
             }

@@ -1,6 +1,9 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import com.campuseats.storage.BookingRepeat
+import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
@@ -31,6 +34,10 @@ data class TemplateMerchantDiff internal constructor(
     internal val target: MerchantWithRelations?,
     private val defaults: List<String>,
 ) {
+    private val configuredSlots = target?.merchant?.toDomain()?.bookingWindowRules.orEmpty()
+        .filter { it.isConfigured }.map { it.slot }.toSet()
+    val missingWindows = incoming.bookingWindowRules.filter { it.isConfigured && it.slot !in configuredSlots }
+    val missingRuleNote = incoming.ruleNote?.trim()?.takeIf { it.isNotEmpty() && target?.merchant?.ruleNote.isNullOrBlank() }
     val selectable get() = status == TemplateDiffStatus.ADD || status == TemplateDiffStatus.FILL
 }
 
@@ -96,6 +103,20 @@ internal fun BackupFile.publicPack(): RulePack {
 private fun cleanNames(values: List<String>) =
     values.map(String::trim).filter(String::isNotBlank).distinctBy(::normalizeName)
 
+private fun BookingWindowRule.checkedWindow(): BookingWindowRule {
+    require(listOfNotNull(openMinuteOfDay, cutoffMinuteOfDay, pickupMinuteOfDay).all { it in 0..1439 })
+    require(openDayOffset in 0..14 && cutoffDayOffset in 0..14)
+    require(weekDays.all { it in 1..7 } && monthDays.all { it in 1..31 })
+    require(repeat != BookingRepeat.WEEKLY || weekDays.isNotEmpty())
+    require(repeat != BookingRepeat.MONTHLY || monthDays.isNotEmpty())
+    // Legacy windows implicitly opened yesterday if their opening time was later than today's cutoff.
+    val window = if (openDayOffset == 0 && cutoffDayOffset == 0 && openMinuteOfDay != null &&
+        cutoffMinuteOfDay != null && openMinuteOfDay > cutoffMinuteOfDay
+    ) copy(openDayOffset = 1) else this
+    require(window.validatePickupAfterCutoff() == null)
+    return window
+}
+
 internal fun RulePack.validated(): RulePack {
     require(merchants.isNotEmpty()) { BAD_FILE }
     return copy(merchants = merchants.map { row ->
@@ -104,6 +125,8 @@ internal fun RulePack.validated(): RulePack {
         row.copy(
             name = row.name.trim(),
             aliases = cleanNames(row.aliases),
+            bookingWindowRules = row.bookingWindowRules.filter { it.isConfigured }
+                .map { it.checkedWindow() }.distinctBy { it.copy(id = "") },
             groups = cleanNames(row.groups),
             pickupPoints = cleanNames(row.pickupPoints),
             channels = row.channels.filter { it.platform in TEMPLATE_CHANNEL_PLATFORMS }.map {
@@ -149,14 +172,18 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
         val missingGroups = row.groups.filterNot { normalizeName(it) in knownGroups }
         val localPoints = defaults[target?.merchant?.id].orEmpty().map { it.pickupPointId }
         val points = if (localPoints.isEmpty()) row.pickupPoints else emptyList()
+        val diff = TemplateMerchantDiff(
+            i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, missingGroups, points, target, localPoints,
+        )
         val status = when {
             keys[i].isEmpty() || keys[i].any { nameUses.getValue(it) > 1 } ||
                 matches.size > 1 || matches.any { targetUses.getValue(it) > 1 } -> TemplateDiffStatus.AMBIGUOUS
             target == null -> TemplateDiffStatus.ADD
-            missingChannels.isNotEmpty() || missingGroups.isNotEmpty() || points.isNotEmpty() -> TemplateDiffStatus.FILL
+            missingChannels.isNotEmpty() || missingGroups.isNotEmpty() || points.isNotEmpty() ||
+                diff.missingWindows.isNotEmpty() || diff.missingRuleNote != null -> TemplateDiffStatus.FILL
             else -> TemplateDiffStatus.SKIP
         }
-        TemplateMerchantDiff(i.toString(), row, status, missingChannels, missingGroups, points, target, localPoints)
+        diff.copy(status = status)
     }
     return TemplateImportPreview(pack, rows)
 }
@@ -179,15 +206,25 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         val row = diff.incoming
         val local = diff.target?.merchant
         val id = local?.id ?: UUID.randomUUID().toString()
+        // Never persist external ids. A missing slot may have several distinct repeat schedules.
+        val additions = diff.missingWindows.map { it.copy(id = UUID.randomUUID().toString()) }
+        val windows = if (additions.isEmpty()) local?.lunchBookingWindow else {
+            BookingWindowRulesEnvelope(local?.lunchBookingWindow?.rules.orEmpty() + additions)
+        }
         if (local == null) {
             merchantDao().insertMerchant(MerchantEntity(
                 id = id, name = row.name, aliases = row.aliases, supplyMode = SupplyMode.fromCode(row.supplyMode),
-                stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, ruleNote = null,
-                lunchBookingWindow = null, dinnerBookingWindow = null, schedule = MerchantSchedule.PERMANENT,
+                stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, ruleNote = diff.missingRuleNote,
+                lunchBookingWindow = windows, dinnerBookingWindow = null, schedule = MerchantSchedule.PERMANENT,
                 openOnEpochDay = null, isArchived = false, deletedAtEpochMillis = null,
                 createdAtEpochMillis = now, updatedAtEpochMillis = now,
             ))
             summary.merchantsAdded++
+        } else if (additions.isNotEmpty() || diff.missingRuleNote != null) {
+            merchantDao().updateMerchant(local.copy(
+                ruleNote = diff.missingRuleNote ?: local.ruleNote,
+                lunchBookingWindow = windows, updatedAtEpochMillis = now,
+            ))
         }
         merchantDao().insertChannels(diff.channels.map {
             ChannelEntryEntity(UUID.randomUUID().toString(), id, it.platform, it.label, it.rawTarget, false, now)
