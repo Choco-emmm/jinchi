@@ -808,6 +808,79 @@ class NotificationOrchestratorTest {
     }
 
     @Test
+    fun deliveredAnnouncementWithMealAndCutoff_createsOneActivityLocally() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(
+            merchant.merchant.id,
+            "甜品福利群",
+            WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
+        )
+
+        val result = orchestrator.handle(
+            snap(
+                title = "甜品福利群",
+                text = "群公告：明天午餐接龙开始，黑椒牛柳套餐，10:30 截单",
+                id = 87,
+            ),
+        )
+
+        assertThat(result.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        assertThat(groupBuys.observeActivities().first()).hasSize(1)
+        assertThat(leads.observePendingLeads().first()).isEmpty()
+    }
+
+    @Test
+    fun atAllDeliveryPickupAndPromotion_doNotCreateAdditionalActivityOrLead() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(
+            merchant.merchant.id,
+            "甜品福利群",
+            WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
+        )
+
+        val opened = orchestrator.handle(
+            snap(
+                title = "甜品福利群",
+                text = "@所有人 明天午餐接龙开始，黑椒牛柳套餐，10:30 截单",
+                id = 88,
+            ),
+        )
+        assertThat(opened.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+
+        val cases = listOf(
+            "@所有人 明天午餐配送改到 11:50",
+            "@所有人 已经到南门，请来取餐",
+            "@所有人 周年抽奖，欢迎参与",
+        )
+        cases.forEachIndexed { index, text ->
+            orchestrator.handle(snap(title = "甜品福利群", text = text, id = 89 + index))
+        }
+
+        assertThat(groupBuys.observeActivities().first()).hasSize(1)
+        assertThat(leads.observePendingLeads().first()).isEmpty()
+    }
+
+    @Test
+    fun deliveryChangeWithoutMatchingActivity_doesNotCreateLeadOrActivity() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(
+            merchant.merchant.id,
+            "甜品福利群",
+            WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
+        )
+
+        orchestrator.handle(
+            snap(title = "甜品福利群", text = "@所有人 明天午餐配送改到 11:50", id = 93),
+        )
+
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
+        assertThat(leads.observePendingLeads().first()).isEmpty()
+    }
+
+    @Test
     fun groupMemberQuestion_viaOrchestrator_isDropped() = runTest {
         val result = orchestrator.handle(
             snap(title = "闲聊群", text = "请问明天还有团吗？", id = 51),
