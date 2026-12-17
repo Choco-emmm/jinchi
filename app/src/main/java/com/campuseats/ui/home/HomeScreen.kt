@@ -163,6 +163,10 @@ fun HomeScreen(
     var groupInitialMode by rememberSaveable { mutableStateOf<GroupBuyActivityMode?>(null) }
     var groupInitialSegment by rememberSaveable { mutableStateOf(ActivityListSegment.BOOKABLE) }
 
+    // 使用次数在点牌时就写入，等下次进入今日再重排，避免把刚揭晓的牌移出视口。
+    val usageAtEntry = androidx.compose.runtime.remember(
+        selectedTab, mealPlanningPreferences.smartHomeOrder,
+    ) { mealPlanningPreferences.homeSectionUsage }
     val daily = MealPlanningScene.DELIVERY in mealPlanningPreferences.enabledScenes
     val groups = MealPlanningScene.GROUP_BUYS in mealPlanningPreferences.enabledScenes
     val pantry = MealPlanningScene.PANTRY in mealPlanningPreferences.enabledScenes
@@ -293,7 +297,7 @@ fun HomeScreen(
                 bookableActivities = bookableActivities,
                 onlineGroupBuyActivities = onlineGroupBuyActivities,
                 initialGroupFirst = mealPlanningPreferences.smartHomeOrder &&
-                    !mealPlanningPreferences.flipCardsPinned && mealPlanningPreferences.homeSectionUsage.isEmpty(),
+                    !mealPlanningPreferences.flipCardsPinned && usageAtEntry.isEmpty(),
                 orderedHomeSections = orderHomeSections(
                     enabled = buildSet {
                         if (daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections) add(MealHomeSection.FLIP_CARDS)
@@ -301,7 +305,7 @@ fun HomeScreen(
                         if (groups && MealHomeSection.ONLINE_GROUP_BUYS in mealPlanningPreferences.homeSections) add(MealHomeSection.ONLINE_GROUP_BUYS)
                     },
                     savedOrder = mealPlanningPreferences.homeSectionOrder,
-                    usage = mealPlanningPreferences.homeSectionUsage,
+                    usage = usageAtEntry,
                     smart = mealPlanningPreferences.smartHomeOrder,
                     flipPinned = mealPlanningPreferences.flipCardsPinned,
                 ),
