@@ -8,6 +8,15 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.parser.LocalKeywordCategory
+import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.WatchSourceRepository
+import com.campuseats.testutil.FakeClock
+import com.campuseats.testutil.TestFixtures
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.runBlocking
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerAttachmentKind
@@ -243,6 +252,43 @@ class WatchSourceSettingsUiTest {
     }
 
     @Test
+    fun editingEffectiveWordsKeepsAllThreeCategoriesFollowingGlobal() = runBlocking {
+        val db = TestFixtures.newInMemoryDb(ApplicationProvider.getApplicationContext())
+        try {
+            val clock = FakeClock(now)
+            MerchantRepository(db, clock).createMerchant(
+                MerchantDraft(id = "m-1", name = "吐司店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+            )
+            val global = MutableStateFlow(StoredKeywordList(listOf("开团", "接龙"), listOf("截单"), listOf("广告")))
+            val repo = WatchSourceRepository(db, clock, global)
+            val source = repo.save("m-1", "吐司店团购群", WatchSourceType.GROUP_CHAT)
+            var saved: StoredKeywordList? = null
+            render(
+                global = global.value,
+                watchSources = listOf(source),
+                merchants = listOf(profile("m-1", "吐司店")),
+                onUpdateKeywords = { _, draft -> saved = draft },
+            )
+            composeRule.onNodeWithTag("watch_manage_${source.id.hashCode()}").performScrollTo().performClick()
+            composeRule.onNodeWithTag("watch_keywords_${source.id.hashCode()}").performScrollTo().performClick()
+            composeRule.onNodeWithTag("watch_keywords_open_input").performScrollTo().performTextReplacement("开团，报饭")
+            composeRule.onNodeWithTag("watch_keywords_stop_input").performScrollTo().performTextReplacement("满单")
+            composeRule.onNodeWithTag("watch_keywords_block_input").performScrollTo().performTextReplacement("红包")
+            composeRule.onNodeWithTag("watch_keywords_save").performClick()
+            repo.updateKeywordList(source.id, requireNotNull(saved))
+            global.value = StoredKeywordList(listOf("接龙", "预订"), listOf("截单", "结束"), listOf("广告", "刷屏"))
+            val words = repo.listEnabled().single().keywordList
+            assertThat(words.followsGlobal).containsExactlyElementsIn(LocalKeywordCategory.entries)
+            assertThat(words.open).containsExactly("报饭", "预订")
+            assertThat(words.stop).containsExactly("满单", "结束")
+            assertThat(words.block).containsExactly("红包", "刷屏")
+            Unit
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun existingWatchSourceRestoreGlobalOverridesGroupList() {
         val global = StoredKeywordList(
             open = listOf("开团", "接龙"),
@@ -270,9 +316,49 @@ class WatchSourceSettingsUiTest {
         composeRule.onNodeWithTag("watch_keywords_${"w-4".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_keywords_restore_global").performClick()
 
-        assertThat(restored).isEqualTo(global)
+        assertThat(restored).isEqualTo(global.copy(followsGlobal = LocalKeywordCategory.entries.toSet()))
         assertThat(restored?.open).doesNotContain("出炉")
     }
+
+    @Test
+    fun existingWatchSourceCanResetOnlyOneKeywordCategory() {
+        val global = StoredKeywordList(
+            open = listOf("开团", "接龙"),
+            stop = listOf("截单"),
+            block = listOf("广告"),
+        )
+        val target = WatchSource(
+            id = "w-reset-category",
+            merchantId = "m-1",
+            sourceName = "吐司店团购群",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            enabled = true,
+            keywordList = StoredKeywordList(
+                open = listOf("开团", "本群开团"),
+                stop = listOf("截单", "本群停接"),
+                block = listOf("广告", "本群屏蔽"),
+                followsGlobal = setOf(com.campuseats.parser.LocalKeywordCategory.OPEN),
+            ),
+            createdAtEpochMillis = now,
+        )
+        var updated: StoredKeywordList? = null
+        render(
+            global = global,
+            watchSources = listOf(target),
+            merchants = listOf(profile("m-1", "吐司店")),
+            onUpdateKeywords = { _, keywords -> updated = keywords },
+        )
+
+        composeRule.onNodeWithTag("watch_manage_${target.id.hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_keywords_${target.id.hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_keywords_reset_open").performClick()
+        composeRule.onNodeWithTag("watch_keywords_save").performClick()
+
+        assertThat(updated?.open).containsExactly("开团", "接龙").inOrder()
+        assertThat(updated?.stop).containsExactly("截单", "本群停接").inOrder()
+        assertThat(updated?.block).containsExactly("广告", "本群屏蔽").inOrder()
+    }
+
 
     @Test
     fun existingWatchSourceCanBeRemovedFromSettings() {

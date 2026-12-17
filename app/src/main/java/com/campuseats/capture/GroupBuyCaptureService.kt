@@ -24,6 +24,7 @@ import com.campuseats.parser.Redactor
 import com.campuseats.parser.GenericShellTemplates
 import com.campuseats.parser.GroupBuyKeywords
 import com.campuseats.parser.GroupBuyL1Parser
+import com.campuseats.parser.GroupBuyTimeParser
 import com.campuseats.parser.WatchSignals
 import com.campuseats.parser.KeywordHit
 import com.campuseats.parser.StoredKeywordList
@@ -371,6 +372,13 @@ class GroupBuyCaptureService(
         if (watch?.blocksMessage(text) == true || watch?.hasEmptyCondition == true) {
             return GroupBuyCaptureOutcome.Ignored
         }
+        // 履约消息不能借用窗口内上一条开团的正文，也不能污染后续开团。
+        if (watch != null && FulfillmentNoticeDetector.isPureFulfillment(text, clock)) {
+            if (isOwnMessage) return GroupBuyCaptureOutcome.Ignored
+            applyDeliveryChange(watch, text, epochMillis)
+                ?: return GroupBuyCaptureOutcome.FulfillmentIgnored
+            return GroupBuyCaptureOutcome.FulfillmentIgnored
+        }
         val payload = aggregator.ingest(
             MessageAggregator.IncomingMessage(
                 groupKey = groupKey,
@@ -383,9 +391,8 @@ class GroupBuyCaptureService(
             aggregator.evict(groupKey)
             return GroupBuyCaptureOutcome.Ignored
         }
-        if (watch != null && watch.parseMode != ParseMode.AI_HOSTED && !watch.acceptsMessage(payload.text)) {
-            return GroupBuyCaptureOutcome.Ignored
-        }
+        val triggerMissed = watch != null && watch.parseMode != ParseMode.AI_HOSTED && !watch.acceptsMessage(payload.text)
+        if (triggerMissed && watch?.parseMode != ParseMode.LOCAL_ONLY) return GroupBuyCaptureOutcome.Ignored
         // 来源级 AI 托管统一走持久化收件箱消费段：采集段入队，消费段 `ingestHostedBatch`
         // 组装滑动上下文执行 `actions[]` 多动作；这里不再保留内存防抖合批路径，避免同一来源
         // 被内存防抖与持久化队列两条路径重复消费。本方法收到的托管消息仅为失败兜底，降级本地规则。
@@ -403,6 +410,25 @@ class GroupBuyCaptureService(
             isOwnMessage = isOwnMessage,
             stopClosureContextText = text,
             watchId = watch?.id,
+            statusOnly = triggerMissed,
+        )
+    }
+
+    private suspend fun applyDeliveryChange(watch: WatchSource, body: String, receivedAt: Long): GroupBuyActivity? {
+        if (!FulfillmentNoticeDetector.isDeliveryChange(body) ||
+            !SignalMessageEligibility.isEligible(SignalMessageContext(body))
+        ) return null
+        val meal = declaredMeal(body) ?: return null
+        // 队列跨午夜重放时，「明天」以通知送达时刻为准。
+        val receiptClock = object : Clock {
+            override fun nowEpochMillis() = receivedAt
+            override fun zoneId() = clock.zoneId()
+        }
+        val slot = GroupBuyTimeParser.parse(body, receiptClock).singleOrNull() ?: return null
+        val minute = slot.pickupMinuteOfDay ?: return null
+        if (!slot.hasExplicitDate || slot.deliveryStartMinute != null || slot.pickupNeedsReview) return null
+        return groupBuyRepository.updateUniqueDelivery(
+            watch.merchantId, slot.dateEpochDay, meal, slot.millis(clock.zoneId(), minute),
         )
     }
 
@@ -463,6 +489,7 @@ class GroupBuyCaptureService(
          */
         stopClosureContextText: String? = null,
         watchId: String? = null,
+        statusOnly: Boolean = false,
     ): GroupBuyCaptureOutcome {
         val keywords = resolveKeywords(globalKeywordsProvider(), watchKeywords)
         var result = parser.parse(text, clock, keywords, watchType)
@@ -519,6 +546,10 @@ class GroupBuyCaptureService(
         // 纯状态停接里携带严格未来截单预告的，不走关单 / 停接线索，改走截单更新链路。
         if (result.action == CaptureAction.STOP_CLOSED && result.futureCutoff != null) {
             result = result.copy(action = CaptureAction.FUTURE_CUTOFF, matchedHit = null)
+        }
+        // 本地按条件来源的截单与停接独立于开团触发词，未命中时禁止走普通建团路径。
+        if (statusOnly && (result.action == CaptureAction.OPEN || result.action == CaptureAction.NEUTRAL)) {
+            return GroupBuyCaptureOutcome.Ignored
         }
 
         // 正式预告携带明确场次时，允许穿过「无开团动作」的早退门，后续按预告门控判定。
@@ -734,10 +765,26 @@ class GroupBuyCaptureService(
             return GroupBuyCaptureOutcome.Ignored
         }
         // 当前批次与历史使用同一隐私边界，任何模式都不能把已屏蔽的原文发给模型。
-        val current = request.current.filter { watch.allowsModelMessage(it.text) }
-        if (current.isEmpty()) return GroupBuyCaptureOutcome.Ignored
-        val history = request.history.filter { watch.allowsModelMessage(it.text) }
-        return executeHostedBatch(watch, request.sourceKey, current, history)
+        if (watch.hasEmptyCondition) return GroupBuyCaptureOutcome.Ignored
+        val (fulfillment, other) = request.current.filterNot { it.isOwnMessage || watch.blocksMessage(it.text) }
+            .partition { FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) }
+        val current = other.filter { watch.allowsModelMessage(it.text) }
+        val history = request.history.filter {
+            !it.isOwnMessage && watch.allowsModelMessage(it.text) && !FulfillmentNoticeDetector.isPureFulfillment(it.text, clock)
+        }
+        val outcome = if (current.isEmpty()) {
+            GroupBuyCaptureOutcome.Ignored
+        } else {
+            executeHostedBatch(watch, request.sourceKey, current, history)
+        }
+        // 同批次先落开团，再本地更新配送。无触发词的配送变更不会扩大智能增强外发范围。
+        if (fulfillment.isEmpty() || watchSources.resolveBound(request.sourceKey) != bound ||
+            sourceIsIgnored(request.sourceKey)
+        ) return outcome
+        val updates = fulfillment.mapNotNull { applyDeliveryChange(watch, it.text, it.epochMillis) }
+        if (updates.isEmpty()) return outcome
+        // 配送修正只更新既有场次，不产生开团提醒或活动新增回调。
+        return if (outcome is GroupBuyCaptureOutcome.AutoPromoted) outcome else GroupBuyCaptureOutcome.FulfillmentIgnored
     }
 
     private fun WatchSource.allowsModelMessage(body: String): Boolean {
@@ -747,11 +794,9 @@ class GroupBuyCaptureService(
     private suspend fun executeHostedBatch(
         watch: WatchSource,
         sourceKey: String,
-        incoming: List<HostedBatchMessage>,
+        current: List<HostedBatchMessage>,
         history: List<HostedBatchMessage>,
     ): GroupBuyCaptureOutcome {
-        val current = incoming.filterNot { FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) }
-        if (current.isEmpty()) return GroupBuyCaptureOutcome.Ignored
         val watchType = watch.sourceType
         val watchMerchantId = watch.merchantId
         val watchSignalCreates = watch.signalCreatesActivity

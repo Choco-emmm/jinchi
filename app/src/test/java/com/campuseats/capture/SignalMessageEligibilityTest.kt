@@ -45,6 +45,13 @@ class SignalMessageEligibilityTest {
     }
 
     @Test
+    fun announcementWithMealDetails_isEligible() {
+        assertThat(eligible("群公告：明天午餐黑椒牛柳套餐，10:30 截单")).isTrue()
+        assertThat(eligible("群公告：本群禁止广告")).isFalse()
+        assertThat(eligible("群公告")).isFalse()
+    }
+
+    @Test
     fun pureEmoji_isExcluded() {
         assertThat(eligible("😄")).isFalse()
         assertThat(eligible("🎉 👍")).isFalse()
