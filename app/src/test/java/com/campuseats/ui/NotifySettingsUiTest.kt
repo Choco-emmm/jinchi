@@ -101,7 +101,7 @@ class NotifySettingsUiTest {
     }
 
     @Test
-    fun newlyBoundSourceFollowsGlobalExceptForEditedCategories() = runBlocking {
+    fun newlyBoundSourceFollowsGlobalEvenForEditedCategories() = runBlocking {
         val prefs = container.preferencesRepository
         val repo = container.watchSourceRepository
         val shop = container.merchantRepository.createMerchant(com.campuseats.storage.MerchantDraft(
@@ -120,7 +120,7 @@ class NotifySettingsUiTest {
         prefs.addGlobalKeyword(category, "别的词")
         prefs.addGlobalKeyword(com.campuseats.parser.LocalKeywordCategory.BLOCK, "闲聊")
         val edited = repo.observeAll().first().single()
-        assertThat(edited.unifiedTriggerKeywords).containsExactly("只认这个")
+        assertThat(edited.unifiedTriggerKeywords).containsExactly("只认这个", "别的词")
         assertThat(edited.keywordList.block).contains("闲聊")
         repo.restoreGlobalKeywords(source.id, prefs.observeGlobalKeywords().first())
         prefs.removeGlobalKeyword(category, "今日特供")

@@ -305,9 +305,9 @@ class BackupService(
             trackedItems = trackedDao.getAll()
                 .filter { it.merchantId in merchantIds }
                 .map { it.toDto() },
-            // 画像与词表定制都属于个人偏好：模板导出不带，全量备份才同步；未定制时不写空字段。
+            // 词表显式清空也要随全量备份往返。旧备份缺字段时不改写本机词表。
             tasteProfile = profiles?.profile()?.toBackupDto(),
-            localKeywords = keywords?.readKeywords()?.takeUnless { it.isEmpty },
+            localKeywords = keywords?.readKeywords(),
             pickupPoints = pickupPointDao.getAll().map { it.toDto() },
             pantrySpaceConfigs = preferences?.readSpaceConfigs() ?: emptyList(),
             adviceAutoGenerate = preferences?.readAdviceAutoGenerate()?.takeUnless { it.isDefault },
@@ -1556,6 +1556,7 @@ class BackupService(
         sourceType = sourceType.name,
         enabled = enabled,
         keywordList = keywordList,
+        ignoredKeywords = ignoredKeywords,
         signalCreatesActivity = signalCreatesActivity,
         triggerMode = triggerMode.name,
         triggerAtAll = triggerAtAll,
@@ -1574,13 +1575,16 @@ class BackupService(
         val effectiveTriggerMode = if (signalCreatesActivity) TriggerMode.ANY_NOTIFICATION else parsedTriggerMode
         val normalizedKeywords = keywordList.normalized()
         val cleanedTriggerKw = triggerKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        val unifiedOpen = normalizedKeywords.open.ifEmpty { cleanedTriggerKw }
+        val unifiedOpen = if (normalizedKeywords.followsGlobal == null) {
+            normalizedKeywords.open.ifEmpty { cleanedTriggerKw }
+        } else normalizedKeywords.open
         return WatchSourceEntity(
             id = id,
             merchantId = merchantId,
             sourceName = sourceName.trim(),
             sourceType = runCatching { WatchSourceType.valueOf(sourceType) }.getOrDefault(WatchSourceType.GROUP_CHAT),
             enabled = enabled,
+            ignoredKeywords = ignoredKeywords,
             keywordList = normalizedKeywords.copy(open = unifiedOpen),
             signalCreatesActivity = false,
             triggerMode = effectiveTriggerMode,

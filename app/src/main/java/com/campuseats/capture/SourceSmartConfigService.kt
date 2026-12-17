@@ -34,8 +34,8 @@ class SourceSmartConfigService(
         val global = preferences.observeGlobalKeywords().first()
         sources.applySmartConfig(sourceId) { source ->
             check(source.merchantId == merchantId) { "发团来源已更改" }
-            val base = source.keywordList.takeUnless { it.totalCount() == 0 } ?: global
-            source.copy(keywordList = base.copy(block = base.block + word).normalized())
+            val base = source.configKeywords(global)
+            source.copy(keywordList = base.addWord(LocalKeywordCategory.BLOCK, word))
         }
     }
 
@@ -109,7 +109,7 @@ class SourceSmartConfigService(
 }
 
 internal fun WatchSource.configKeywords(global: StoredKeywordList): StoredKeywordList {
-    val base = if (keywordList.totalCount() == 0) global else keywordList
+    val base = if (keywordList.followsGlobal == null && keywordList.totalCount() == 0) global else keywordList
     return base.copy(open = base.open + unifiedTriggerKeywords, block = base.block + ignoredKeywords).normalized()
 }
 

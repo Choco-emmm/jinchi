@@ -892,6 +892,28 @@ class WatchCaptureServiceTest {
     }
 
     @Test
+    fun inheritedTriggerAlsoBlockedForThisGroupIsRejectedBeforeCapture() = runTest {
+        val merchant = merchant("团餐店")
+        val global = kotlinx.coroutines.flow.MutableStateFlow(StoredKeywordList(open = listOf("开团")))
+        val sources = WatchSourceRepository(database, clock, global)
+        val source = sources.save(merchant.merchant.id, "团餐群", WatchSourceType.GROUP_CHAT)
+        sources.updateKeywordList(source.id, source.keywordList.copy(block = listOf("报饭")))
+        global.value = StoredKeywordList(open = listOf("报饭"))
+        val capture = GroupBuyCaptureService(
+            ocrEngine = FakeOcrEngine(), merchants = merchants, leadRepository = leadRepository,
+            groupBuyRepository = groupBuys, clock = clock, watchSources = sources,
+            globalKeywordsProvider = { global.value },
+        )
+        val body = "报饭，明天午餐黑椒牛柳 15 元，今天 18:00 截单，明天 12:00 三饭取餐"
+        assertThat(sources.listEnabled().single().unifiedTriggerKeywords).containsExactly("报饭")
+        assertThat(capture.ingestNotification("团餐群", "blocked", body, now)).isEqualTo(GroupBuyCaptureOutcome.Ignored)
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
+        assertThat(leadRepository.observePendingLeads().first()).isEmpty()
+        sources.restoreGlobalKeywordCategory(source.id, com.campuseats.parser.LocalKeywordCategory.BLOCK)
+        assertThat(capture.ingestNotification("团餐群", "allowed", body, now + 1)).isNotEqualTo(GroupBuyCaptureOutcome.Ignored)
+    }
+
+    @Test
     fun sourceIgnoredKeyword_signalOn_isIgnored() = runTest {
         val target = merchant("吐司团", supplyMode = SupplyMode.ONLINE_BAKERY)
         watchSources.save(
