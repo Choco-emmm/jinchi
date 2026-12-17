@@ -1,10 +1,7 @@
 package com.campuseats
 
-import android.Manifest
 import android.content.Intent
 import android.net.Uri
-import android.content.pm.PackageManager
-import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -43,7 +40,6 @@ class MainActivity : ComponentActivity() {
         sharedImageUris = extractSharedImages(intent)
         openActivityId = extractCaptureActivityId(intent)
         openPurchaseAdvice = extractOpenPurchaseAdvice(intent)
-        requestNotificationPermissionIfNeeded()
         setContent {
             // Debug builds expose Compose testTag as accessibility resource-id so
             // `uiautomator dump` can target nodes precisely. Release keeps the tree clean.
@@ -104,18 +100,5 @@ class MainActivity : ComponentActivity() {
                 .distinct()
             else -> emptyList()
         }
-    }
-
-    private fun requestNotificationPermissionIfNeeded() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return
-        val granted = checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
-            PackageManager.PERMISSION_GRANTED
-        if (!granted) {
-            requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
-        }
-    }
-
-    companion object {
-        private const val REQUEST_NOTIFICATIONS = 1001
     }
 }
