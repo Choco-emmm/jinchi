@@ -1,5 +1,6 @@
 package com.campuseats.ui.settings
 
+import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -9,18 +10,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalContext
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.BackupArchiveCodec
 import com.campuseats.storage.backup.BackupMode
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
+import com.campuseats.storage.backup.RulePack
+import com.campuseats.storage.backup.RulePackCatalog
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-
-private enum class JsonExportKind {
-    TEMPLATE,
-    FULL_JSON,
-}
 
 private sealed interface PendingImport {
     data object Template : PendingImport
@@ -38,7 +38,8 @@ fun DataBackupHost(
     onMessage: (String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    var pendingJsonExport by remember { mutableStateOf<JsonExportKind?>(null) }
+    var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
+    var loadingCatalog by remember { mutableStateOf(false) }
     var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
     var exportSummary by remember { mutableStateOf<ExportSummary?>(null) }
     var lastImportSummary by remember { mutableStateOf<ImportSummary?>(null) }
@@ -68,15 +69,10 @@ fun DataBackupHost(
     val createJsonLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
-        val kind = pendingJsonExport
-        pendingJsonExport = null
-        if (uri == null || kind == null) return@rememberLauncherForActivityResult
+        if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
             runCatching {
-                val file = when (kind) {
-                    JsonExportKind.TEMPLATE -> container.backupService.exportTemplate()
-                    JsonExportKind.FULL_JSON -> container.backupService.exportFull()
-                }
+                val file = container.backupService.exportFull()
                 val text = container.backupService.encode(file)
                 val store = container.backupDocumentStore ?: error("文档存储未初始化")
                 store.writeText(uri.toString(), text)
@@ -117,11 +113,23 @@ fun DataBackupHost(
         }
     }
 
+    catalog?.let {
+        RulePackExportHost(it, container, onCancel = { catalog = null }, onMessage = onMessage)
+        return
+    }
+
     DataBackupScreen(
         onBack = onBack,
         onExportTemplate = {
-            pendingJsonExport = JsonExportKind.TEMPLATE
-            createJsonLauncher.launch("campus-eats-template.json")
+            if (!loadingCatalog) {
+                loadingCatalog = true
+                scope.launch {
+                    runCatching { container.backupService.rulePackCatalog() }
+                        .onSuccess { catalog = it }
+                        .onFailure { onMessage("无法读取商家，请重试") }
+                    loadingCatalog = false
+                }
+            }
         },
         onImportTemplate = {
             pendingImport = PendingImport.Template
@@ -131,7 +139,6 @@ fun DataBackupHost(
             createZipLauncher.launch("campus-eats-backup.zip")
         },
         onExportFullJson = {
-            pendingJsonExport = JsonExportKind.FULL_JSON
             createJsonLauncher.launch("campus-eats-backup.json")
         },
         onImportFull = { mode ->
@@ -150,6 +157,55 @@ fun DataBackupHost(
                     snapshots = container.backupService.listSnapshots(container.backupFileStore)
                     onMessage("已回滚到快照：$name；退路快照：${summary.snapshotName ?: "未知"}")
                 }.onFailure { onMessage(it.message ?: "回滚失败") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun RulePackExportHost(
+    catalog: RulePackCatalog,
+    container: AppContainer,
+    onCancel: () -> Unit,
+    onMessage: (String) -> Unit,
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val store = container.backupDocumentStore
+    var pending by remember { mutableStateOf<RulePack?>(null) }
+    val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val pack = pending
+        if (uri == null || pack == null) {
+            pending = null
+        } else {
+            scope.launch {
+                runCatching { checkNotNull(store).writeRulePack(uri.toString(), pack) }
+                    .onSuccess { onMessage("已保存规则包，共 ${pack.merchants.size} 家商家") }
+                    .onFailure { onMessage("保存失败，请换一个文件夹重试") }
+                pending = null
+            }
+        }
+    }
+    RulePackExportScreen(
+        catalog = catalog,
+        onCancel = onCancel,
+        busy = pending != null,
+        onSave = { pack ->
+            pending = pack
+            runCatching { save.launch("jinchi-rules.json") }.onFailure {
+                pending = null
+                onMessage("无法打开文件选择器，请使用系统分享")
+            }
+        },
+        onShare = { pack ->
+            pending = pack
+            scope.launch {
+                runCatching {
+                    val intent = checkNotNull(store).rulePackShareIntent(pack)
+                    ensureActive()
+                    context.startActivity(Intent.createChooser(intent, "分享同校规则包"))
+                }.onFailure { onMessage("无法分享，请先保存 JSON 文件") }
+                pending = null
             }
         },
     )

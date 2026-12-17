@@ -160,6 +160,15 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/camera_file_paths" />
         </provider>
+        <provider
+            android:name=".storage.backup.RulePackFileProvider"
+            android:authorities="${applicationId}.rulepacks"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/rule_pack_paths" />
+        </provider>
     </application>
 </manifest>
 
