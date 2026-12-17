@@ -166,7 +166,7 @@ class DailyRecommendationService(
             val result = DailyRecommendationResult(items, RecommendationSource.AI, null, availability)
             if (flipMerchantIds == null) persistCache(slot, demand, result, targetEpochDay)
             // 仅用户手动发起且 AI 成功的结果写入跨日回看快照；自动加载 / 失败 / 降级都不落盘。
-            if (manual) lastAiStore?.saveSuccess(demand, slot, result)
+            if (manual && flipMerchantIds == null) lastAiStore?.saveSuccess(demand, slot, result)
             result
         }.getOrElse {
             if (it is kotlinx.coroutines.CancellationException) throw it

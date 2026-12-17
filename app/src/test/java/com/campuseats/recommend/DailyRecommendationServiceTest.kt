@@ -235,6 +235,21 @@ class DailyRecommendationServiceTest {
     }
 
     @Test
+    fun pendingFlipDoesNotReplacePreviousSuccessBeforeSessionValidation() = runTest {
+        configureByok()
+        val shop = merchant("今日餐馆")
+        transport.response = aiResponse("M1", "FIT", "符合要求")
+        svc.recommend(MealSlot.DINNER, "清淡", manual = true)
+        val previous = lastAiStore.recall()
+        assertThat(previous).isNotNull()
+        val pending = svc.recommend(
+            MealSlot.LUNCH, "少盐", manual = true, flipMerchantIds = setOf(shop.merchant.id),
+        )
+        assertThat(pending.source).isEqualTo(RecommendationSource.AI)
+        assertThat(lastAiStore.recall()).isEqualTo(previous)
+    }
+
+    @Test
     fun flipSendsOnlyEligibleMerchantsAndDoesNotReuseTheDailyBatch() = runTest {
         configureByok()
         val a = merchant("只选这家")

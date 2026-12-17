@@ -226,6 +226,7 @@ internal fun rememberDefaultHomeSlots(
                         deck.aiLoading = true
                         scope.launch {
                             try {
+                                var generated: com.campuseats.recommend.DailyRecommendationResult? = null
                                 val ok = aiDeck.request(target, demand, coordinator.aiAvailable, { latest.value }) { eligible ->
                                     val result = container.dailyRecommendationService.recommend(
                                         slot = target.slot, targetEpochDay = target.epochDay,
@@ -233,12 +234,23 @@ internal fun rememberDefaultHomeSlots(
                                         flipMerchantIds = eligible.mapTo(mutableSetOf()) { it.merchantId },
                                     )
                                     if (result.source != RecommendationSource.AI) emptyList() else {
+                                        generated = result
                                         result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
                                     }
                                 }
                                 deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId })
                                 if (ok) {
-                                    coordinator.recallLastAi(container.lastAiRecommendationStore.recall())
+                                    generated?.let { response ->
+                                        val live = response.items.filter { item ->
+                                            deck.aiOrder.any { it.first == item.profile.merchant.id }
+                                        }
+                                        if (live.isNotEmpty()) {
+                                            container.lastAiRecommendationStore.saveSuccess(
+                                                demand, target.slot, response.copy(items = live),
+                                            )
+                                            coordinator.recallLastAi(container.lastAiRecommendationStore.recall())
+                                        }
+                                    }
                                 } else showMessage("本次未取得 AI 建议，可继续本地翻牌")
                             } finally {
                                 deck.aiLoading = false
