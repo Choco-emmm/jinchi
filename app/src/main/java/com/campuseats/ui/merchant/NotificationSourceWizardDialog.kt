@@ -34,7 +34,7 @@ import java.time.ZoneId
 
 /** 向导单行状态：勾选、候选会话元数据、归属商家（可后续快建）。 */
 private data class WizardRowState(
-    val selected: Boolean = true,
+    val selected: Boolean = false,
     val candidate: ActiveNotificationSourceItem,
     val merchantId: String? = null,
 )
@@ -55,13 +55,17 @@ fun NotificationSourceWizardDialog(
     onDismiss: () -> Unit,
     onOpenScreenshotImport: () -> Unit,
 ) {
-    var rows by remember(candidates) {
-        mutableStateOf(candidates.map { WizardRowState(candidate = it) })
+    var choices by remember { mutableStateOf(emptyMap<String, WizardRowState>()) }
+    val rows = candidates.map { item ->
+        choices[item.groupName.trim()]?.copy(candidate = item) ?: WizardRowState(candidate = item)
     }
     var error by remember { mutableStateOf<String?>(null) }
 
     fun updateRow(index: Int, transform: (WizardRowState) -> WizardRowState) {
-        rows = rows.toMutableList().also { it[index] = transform(it[index]) }
+        val row = rows[index]
+        val key = row.candidate.groupName.trim()
+        choices = choices + (key to transform(choices[key] ?: row))
+        error = null
     }
 
     fun submit() {
@@ -83,7 +87,7 @@ fun NotificationSourceWizardDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("从通知栏 / 最近群聊选群") },
+        title = { Text("选择最近群聊") },
         text = {
             Column(
                 modifier = Modifier
@@ -105,7 +109,7 @@ fun NotificationSourceWizardDialog(
                     )
                 } else {
                     Text(
-                        "勾选会话并关联已有商家或新建商家。只读取群名与来源，不保存聊天正文。",
+                        "勾选群聊后选择商家，默认使用全局词表和本地识别。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -139,7 +143,7 @@ fun NotificationSourceWizardDialog(
                                 )
                             }
                         }
-                        MerchantSelectorField(
+                        if (row.selected) MerchantSelectorField(
                             merchants = merchants,
                             selectedMerchantId = row.merchantId,
                             label = "归属商家",
@@ -163,11 +167,11 @@ fun NotificationSourceWizardDialog(
                     OutlinedButton(
                         onClick = onOpenScreenshotImport,
                         modifier = Modifier.testTag("wizard_screenshot_import"),
-                    ) { Text("上传截图导入") }
+                    ) { Text("截图导入") }
                     FilledTonalButton(
                         onClick = { submit() },
                         modifier = Modifier.testTag("wizard_confirm"),
-                    ) { Text("批量创建") }
+                    ) { Text("绑定（${rows.count { it.selected }}）") }
                 }
             }
         },

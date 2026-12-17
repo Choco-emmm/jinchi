@@ -92,7 +92,7 @@ typealias WatchSourceTriggerConfigCallback = (
 ) -> Unit
 
 /**
- * 通知捕获设置页：权限引导、发团来源、已屏蔽来源管理、识别词表入口、7 天捕获日志查看与一键清空。
+ * 通知捕获设置页：权限引导、发团来源、始终忽略管理、识别词表入口、7 天捕获日志查看与一键清空。
  * 系统交互全部经端口，本页只做动作分发。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -103,6 +103,7 @@ fun NotifyCaptureSettingsScreen(
     batteryOptimizationIgnored: Boolean = false,
     ignoredSources: List<String>,
     watchSources: List<WatchSource> = emptyList(),
+    sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
     merchants: List<MerchantProfile> = emptyList(),
     pickupPoints: List<PickupPoint> = emptyList(),
     captureAlertsEnabled: Boolean = true,
@@ -129,11 +130,12 @@ fun NotifyCaptureSettingsScreen(
     onOpenPermissionSettings: () -> Unit,
     onRepairListener: () -> Unit = onOpenPermissionSettings,
     onRequestReminder: (() -> Unit)? = null,
+    settingsUnavailable: Boolean = false,
     onRequestBatteryOptimization: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onRefreshBatteryStatus: () -> Unit = {},
     onRemoveIgnoredSource: (String) -> Unit,
-    /** 已屏蔽的未绑定群名列表；逐行恢复监听后新消息重新可被捕获。 */
+    /** 绑定前忽略名列表；逐行恢复监听后新消息重新可被捕获。 */
     mutedUnboundGroups: List<String> = emptyList(),
     onUnmuteUnboundGroup: (String) -> Unit = {},
     onOpenKeywordLexicon: () -> Unit = {},
@@ -174,6 +176,7 @@ fun NotifyCaptureSettingsScreen(
             NotificationHealthBanner(
                 onManualReturn = onBack,
                 onRepairListener = onRepairListener,
+                settingsUnavailable = settingsUnavailable,
                 onRequestReminder = onRequestReminder,
                 permissionGranted = permissionGranted,
                 listenerConnected = listenerConnected,
@@ -181,55 +184,38 @@ fun NotifyCaptureSettingsScreen(
                 notifyGuideSeen = notifyGuideSeen,
                 keepAliveNotificationEnabled = keepAliveNotificationEnabled,
                 notificationHealth = notificationHealth,
-                zoneId = zoneId,
                 onOpenPermissionSettings = onOpenPermissionSettings,
                 onRequestBatteryOptimization = onRequestBatteryOptimization,
                 onOpenAppSettings = onOpenAppSettings,
                 onRefreshBatteryStatus = onRefreshBatteryStatus,
                 onGuideDismissed = onGuideDismissed,
                 onToggleKeepAlive = onToggleKeepAlive,
-                onClearNotificationHealth = onClearNotificationHealth,
             )
 
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "发团来源",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "从通知栏 / 最近群聊勾选会话批量建源；也可以上传微信群列表截图导入。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilledTonalButton(
-                            onClick = onOpenSourceWizard,
-                            modifier = Modifier.testTag("source_wizard_entry"),
-                        ) { Text("从通知栏 / 最近群聊选择") }
-                        OutlinedButton(
-                            onClick = onOpenScreenshotImport,
-                            modifier = Modifier.testTag("source_screenshot_entry"),
-                        ) { Text("上传微信群列表截图") }
+            var manual by remember { mutableStateOf(false) }
+            SettingsCard(title = "绑定发团来源") {
+                FilledTonalButton(
+                    onClick = onOpenSourceWizard,
+                    modifier = Modifier.fillMaxWidth().testTag("source_wizard_entry"),
+                ) { Text("从最近群聊选择") }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                    TextButton(onClick = onOpenScreenshotImport, modifier = Modifier.testTag("source_screenshot_entry")) {
+                        Text("截图导入")
+                    }
+                    TextButton(onClick = { manual = !manual }, modifier = Modifier.testTag("source_manual_entry")) {
+                        Text(if (manual) "收起手动添加" else "手动添加")
                     }
                 }
             }
-
             WatchSourceCard(
+                sourcePreferences = sourcePreferences,
                 watchSources = watchSources,
                 merchants = merchants,
                 points = pickupPoints,
                 captureAlertsEnabled = captureAlertsEnabled,
                 globalKeywords = globalKeywords,
-                auditLogs = auditLogs,
+                manual = manual,
+                closeManual = { manual = false },
                 onToggleCaptureAlerts = onToggleCaptureAlerts,
                 onAddWatchSource = onAddWatchSource,
                 onUpdateWatchTriggerConfig = onUpdateWatchTriggerConfig,
@@ -240,26 +226,24 @@ fun NotifyCaptureSettingsScreen(
                 onOpenMerchant = onOpenMerchant,
             )
 
-            var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
-            TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("notify_advanced_toggle")) {
-                Text(if (advanced) "收起高级捕获设置" else "展开高级捕获设置")
+            KeywordLexiconEntryCard(globalKeywords, onOpenKeywordLexicon)
+            var blocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                TextButton(onClick = { blocked = !blocked }, modifier = Modifier.testTag("notify_blocked")) {
+                    Text(if (blocked) "收起屏蔽管理" else "屏蔽管理 · ${ignoredSources.size + mutedUnboundGroups.size}")
+                }
+                TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("notify_advanced_toggle")) {
+                    Text(if (advanced) "收起排查记录" else "查看排查记录")
+                }
+            }
+            if (blocked) {
+                if (ignoredSources.isEmpty() && mutedUnboundGroups.isEmpty()) Text("暂无屏蔽的群聊或来源")
+                if (ignoredSources.isNotEmpty()) IgnoredSourcesCard(ignoredSources, onRemoveIgnoredSource)
+                if (mutedUnboundGroups.isNotEmpty()) MutedUnboundGroupsCard(mutedUnboundGroups, onUnmuteUnboundGroup)
             }
             if (advanced) {
-                KeywordLexiconEntryCard(
-                    globalKeywords = globalKeywords,
-                    onOpen = onOpenKeywordLexicon,
-                )
-
-                IgnoredSourcesCard(
-                    sources = ignoredSources,
-                    onRemove = onRemoveIgnoredSource,
-                )
-
-                MutedUnboundGroupsCard(
-                    groups = mutedUnboundGroups,
-                    onRestore = onUnmuteUnboundGroup,
-                )
-
+                NotificationHealthCard(notificationHealth, zoneId, onClearNotificationHealth)
                 AuditLogCard(
                     logs = auditLogs,
                     zoneId = zoneId,
@@ -296,12 +280,14 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 private fun WatchSourceCard(
+    sourcePreferences: com.campuseats.storage.UserPreferences,
     watchSources: List<WatchSource>,
     merchants: List<MerchantProfile>,
     points: List<PickupPoint>,
     captureAlertsEnabled: Boolean,
     globalKeywords: StoredKeywordList,
-    auditLogs: List<CaptureAuditLog>,
+    manual: Boolean,
+    closeManual: () -> Unit,
     onToggleCaptureAlerts: (Boolean) -> Unit,
     onAddWatchSource: WatchSourceAddCallback,
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback,
@@ -320,156 +306,13 @@ private fun WatchSourceCard(
     var triggerAtAll by remember { mutableStateOf(false) }
     var sendersDraft by remember { mutableStateOf("") }
     var attachmentsDraft by remember { mutableStateOf<Set<TriggerAttachmentKind>>(emptySet()) }
-    var keywordsDraft by remember { mutableStateOf("") }
+    var blocksDraft by remember(globalKeywords.block) { mutableStateOf(globalKeywords.block.joinToString("，")) }
+    var keywordsDraft by remember(globalKeywords.open) { mutableStateOf(globalKeywords.open.joinToString("，")) }
     var editingKeywordsFor by remember { mutableStateOf<WatchSource?>(null) }
     var editingPointsFor by remember { mutableStateOf<WatchSource?>(null) }
     var editingTriggerFor by remember { mutableStateOf<WatchSource?>(null) }
 
-    // 最近来源：只取捕获日志里的会话名元数据（不落正文 / 私聊内容），排除已绑定来源，供向导一键带入。
-    val recentSources = remember(auditLogs, watchSources) {
-        val boundNames = watchSources.map { it.sourceName.trim() }.toSet()
-        auditLogs
-            .asSequence()
-            .mapNotNull { it.title?.trim()?.takeIf { name -> name.isNotEmpty() && name !in boundNames } }
-            .distinct()
-            .toList()
-            .takeLast(6)
-            .reversed()
-    }
-
-    SettingsCard(title = "发团来源") {
-        Text(
-            "绑定即复制一份全局词表到本群，此后全局改动不跟随；该群可单独增删词。商家私聊发来小程序 / 链接 / 时间表达时按信号规则处理。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "捕获时弹高优先级横幅",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            Switch(
-                checked = captureAlertsEnabled,
-                onCheckedChange = onToggleCaptureAlerts,
-                modifier = Modifier.testTag("capture_alerts_switch"),
-            )
-        }
-
-        watchSources.forEach { source ->
-            val ownerMerchant = merchants.firstOrNull { it.merchant.id == source.merchantId }?.merchant
-            val merchantDefaultIds = ownerMerchant?.defaultPickupPointIds.orEmpty()
-            Column(Modifier.fillMaxWidth()) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text(source.sourceName, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "${source.sourceType.displayName} · ${
-                                ownerMerchant?.name ?: "商家已删除"
-                            }",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            source.keywordListSummary(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            source.pickupPointSummary(points, merchantDefaultIds),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            source.triggerParseSummary(),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (source.hasEmptyCondition) {
-                            Text(
-                                "未设置触发条件 · 暂不解析",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.error,
-                                modifier = Modifier
-                                    .clickable { editingTriggerFor = source }
-                                    .testTag("watch_empty_condition_${source.id.hashCode()}"),
-                            )
-                        }
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Checkbox(
-                            checked = source.enabled,
-                            onCheckedChange = { onToggleWatchSource(source.id, it) },
-                            modifier = Modifier.testTag("watch_toggle_${source.id.hashCode()}"),
-                        )
-                        Text("启用", style = MaterialTheme.typography.labelSmall)
-                    }
-                    IconButton(
-                        onClick = { onOpenMerchant(source.merchantId) },
-                        modifier = Modifier.testTag("watch_open_${source.id.hashCode()}"),
-                    ) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = "查看商家 ${source.sourceName}",
-                        )
-                    }
-                    IconButton(
-                        onClick = { onRemoveWatchSource(source.id) },
-                        modifier = Modifier.testTag("watch_remove_${source.id.hashCode()}"),
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = "移除发团来源 ${source.sourceName}")
-                    }
-                }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    TextButton(
-                        onClick = { editingTriggerFor = source },
-                        modifier = Modifier.testTag("watch_trigger_${source.id.hashCode()}"),
-                    ) {
-                        Text("触发")
-                    }
-                    TextButton(
-                        onClick = { editingKeywordsFor = source },
-                        modifier = Modifier.testTag("watch_keywords_${source.id.hashCode()}"),
-                    ) {
-                        Text("词表")
-                    }
-                    TextButton(
-                        onClick = { editingPointsFor = source },
-                        modifier = Modifier.testTag("watch_points_${source.id.hashCode()}"),
-                    ) {
-                        Text("取餐点")
-                    }
-                }
-            }
-        }
-        if (watchSources.isEmpty()) {
-            Text(
-                "还没有发团来源，先在下面添加一个。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-
-        Text("添加来源", style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
-        if (recentSources.isNotEmpty()) {
-            Text(
-                "最近来源（仅本地会话名，不含聊天正文）",
-                style = MaterialTheme.typography.labelMedium,
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                recentSources.forEach { recent ->
-                    FilterChip(
-                        selected = sourceName == recent,
-                        onClick = { sourceName = recent },
-                        label = { Text(recent) },
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .testTag("watch_recent_${recent.hashCode()}"),
-                    )
-                }
-            }
-        }
+    if (manual) SettingsCard(title = "手动添加") {
         OutlinedTextField(
             value = sourceName,
             onValueChange = { sourceName = it },
@@ -490,188 +333,327 @@ private fun WatchSourceCard(
             }
         }
 
-        Text("触发方式", style = MaterialTheme.typography.labelMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            TriggerMode.entries.forEach { option ->
-                FilterChip(
-                    selected = triggerMode == option,
-                    onClick = { triggerMode = option },
-                    label = { Text(option.displayName) },
-                    modifier = Modifier.testTag("watch_trigger_mode_${option.name}"),
-                )
-            }
+        com.campuseats.ui.components.MerchantSelectorField(
+            merchants = merchants,
+            selectedMerchantId = merchantId,
+            label = "绑定商家",
+            onSelect = { merchantId = it; selectedPointIds = emptySet() },
+            tagPrefix = "watch_merchant",
+        )
+        if (merchants.isEmpty()) Text("请先添加商家，也可以从最近群聊选择并新建商家。")
+        var options by remember { mutableStateOf(false) }
+        Text(
+            if (options) "可为这个群单独选择触发条件和取餐点" else
+                "${triggerMode.displayName} · ${parseMode.displayName} · 默认跟随全局词表",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        TextButton(onClick = { options = !options }, modifier = Modifier.testTag("watch_options")) {
+            Text(if (options) "收起更多设置" else "触发条件、AI 与取餐点")
         }
-        Text("解析方式", style = MaterialTheme.typography.labelMedium)
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ParseMode.entries.forEach { option ->
-                FilterChip(
-                    selected = parseMode == option,
-                    onClick = { parseMode = option },
-                    label = { Text(option.displayName) },
-                    modifier = Modifier.testTag("watch_parse_mode_${option.name}"),
-                )
-            }
-        }
-
-        if (triggerMode == TriggerMode.CONDITIONAL) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(
-                    checked = triggerAtAll,
-                    onCheckedChange = { triggerAtAll = it },
-                    modifier = Modifier.testTag("watch_trigger_at_all"),
-                )
-                Text("@所有人 全员消息", style = MaterialTheme.typography.labelMedium)
-            }
-            OutlinedTextField(
-                value = sendersDraft,
-                onValueChange = { sendersDraft = it },
-                label = { Text("放行发送人昵称（逗号分隔）") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("watch_trigger_senders"),
-            )
-            Text("附件载体", style = MaterialTheme.typography.labelMedium)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TriggerAttachmentKind.entries.forEach { option ->
+        if (options) {
+            if (parseMode == ParseMode.LOCAL_ONLY) {
+                Text("触发方式", style = MaterialTheme.typography.labelMedium)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                TriggerMode.entries.forEach { option ->
                     FilterChip(
-                        selected = option in attachmentsDraft,
+                        selected = triggerMode == option,
+                        onClick = { triggerMode = option },
+                        label = { Text(option.displayName) },
+                        modifier = Modifier.testTag("watch_trigger_mode_${option.name}"),
+                    )
+                }
+            }
+            }
+            Text("解析方式", style = MaterialTheme.typography.labelMedium)
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                ParseMode.entries.forEach { option ->
+                    FilterChip(
+                        selected = parseMode == option,
                         onClick = {
-                            attachmentsDraft = if (option in attachmentsDraft) {
-                                attachmentsDraft - option
-                            } else {
-                                attachmentsDraft + option
-                            }
+                            parseMode = option
+                            if (option == ParseMode.AI_ENHANCED) triggerMode = TriggerMode.CONDITIONAL
                         },
                         label = { Text(option.displayName) },
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .testTag("watch_trigger_attachment_${option.name}"),
+                        modifier = Modifier.testTag("watch_parse_mode_${option.name}"),
                     )
                 }
+            }
+
+            SourceParseModeExplanation(parseMode)
+            if (parseMode == ParseMode.AI_HOSTED || triggerMode == TriggerMode.ANY_NOTIFICATION) {
+                HostedSenderField(sendersDraft, { sendersDraft = it }, "watch_hosted_senders")
+            } else if (triggerMode == TriggerMode.CONDITIONAL) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(
+                        checked = triggerAtAll,
+                        onCheckedChange = { triggerAtAll = it },
+                        modifier = Modifier.testTag("watch_trigger_at_all"),
+                    )
+                    Text("@所有人 全员消息", style = MaterialTheme.typography.labelMedium)
+                }
+                OutlinedTextField(
+                    value = sendersDraft,
+                    onValueChange = { sendersDraft = it },
+                    label = { Text("仅处理这些发送人（可选）") },
+                    supportingText = { Text("昵称用逗号分隔。设置后，其他人或身份不明的公告、提及也会被忽略。") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_trigger_senders"),
+                )
+                Text("附件载体", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TriggerAttachmentKind.entries.forEach { option ->
+                        FilterChip(
+                            selected = option in attachmentsDraft,
+                            onClick = {
+                                attachmentsDraft = if (option in attachmentsDraft) {
+                                    attachmentsDraft - option
+                                } else {
+                                    attachmentsDraft + option
+                                }
+                            },
+                            label = { Text(option.displayName) },
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .testTag("watch_trigger_attachment_${option.name}"),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = keywordsDraft,
+                    onValueChange = { keywordsDraft = it },
+                    label = { Text("触发词（逗号分隔）") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watch_trigger_keywords"),
+                )
             }
             OutlinedTextField(
-                value = keywordsDraft,
-                onValueChange = { keywordsDraft = it },
-                label = { Text("触发词（逗号分隔）") },
+                value = blocksDraft,
+                onValueChange = { blocksDraft = it },
+                label = { Text("屏蔽词（逗号分隔）") },
                 singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("watch_trigger_keywords"),
+                modifier = Modifier.fillMaxWidth().testTag("watch_block_keywords"),
             )
-        }
-        Text(
-            "绑定商家",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        if (merchants.isEmpty()) {
+            val addMerchantDefaultIds = merchants
+                .firstOrNull { it.merchant.id == merchantId }
+                ?.merchant?.defaultPickupPointIds
+                .orEmpty()
             Text(
-                "还没有商家，先去添加再回来绑定。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                "支持的取餐点（可多选，点击点位即改为本群单独指定）",
+                style = MaterialTheme.typography.labelMedium,
             )
-        } else {
-            merchants.take(10).forEach { profile ->
-                FilterChip(
-                    selected = merchantId == profile.merchant.id,
-                    onClick = { merchantId = profile.merchant.id },
-                    label = { Text(profile.merchant.name) },
-                    modifier = Modifier
-                        .padding(end = 4.dp)
-                        .testTag("watch_merchant_${profile.merchant.id}"),
-                )
-            }
-        }
-        val addMerchantDefaultIds = merchants
-            .firstOrNull { it.merchant.id == merchantId }
-            ?.merchant?.defaultPickupPointIds
-            .orEmpty()
-        Text(
-            "支持的取餐点（可多选，点击点位即改为本群单独指定）",
-            style = MaterialTheme.typography.labelMedium,
-        )
-        if (selectedPointIds.isEmpty()) {
-            Text(
-                "未单独指定时继承商家默认（${addMerchantDefaultIds.distinct().size} 个）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("watch_add_points_inherit_hint"),
-            )
-        } else {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth(),
-            ) {
+            if (selectedPointIds.isEmpty()) {
                 Text(
-                    "当前为本群单独指定（${selectedPointIds.size} 个）",
+                    "未单独指定时继承商家默认（${addMerchantDefaultIds.distinct().size} 个）",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("watch_add_points_inherit_hint"),
                 )
-                TextButton(
-                    onClick = { selectedPointIds = emptySet() },
-                    modifier = Modifier.testTag("watch_add_points_restore_default"),
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth(),
                 ) {
-                    Text("恢复继承商家默认")
-                }
-            }
-        }
-        if (points.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                points.forEach { point ->
-                    FilterChip(
-                        selected = point.id in selectedPointIds,
-                        onClick = {
-                            selectedPointIds = if (point.id in selectedPointIds) {
-                                selectedPointIds - point.id
-                            } else {
-                                selectedPointIds + point.id
-                            }
-                        },
-                        label = { Text(point.name) },
-                        modifier = Modifier
-                            .padding(end = 4.dp)
-                            .testTag("watch_add_point_${point.id.hashCode()}"),
+                    Text(
+                        "当前为本群单独指定（${selectedPointIds.size} 个）",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.secondary,
                     )
+                    TextButton(
+                        onClick = { selectedPointIds = emptySet() },
+                        modifier = Modifier.testTag("watch_add_points_restore_default"),
+                    ) {
+                        Text("恢复继承商家默认")
+                    }
                 }
             }
-        } else {
-            Text(
-                "还没有常用取餐点；可先在「常用取餐点」里新增。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            if (points.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    points.forEach { point ->
+                        FilterChip(
+                            selected = point.id in selectedPointIds,
+                            onClick = {
+                                selectedPointIds = if (point.id in selectedPointIds) {
+                                    selectedPointIds - point.id
+                                } else {
+                                    selectedPointIds + point.id
+                                }
+                            },
+                            label = { Text(point.name) },
+                            modifier = Modifier
+                                .padding(end = 4.dp)
+                                .testTag("watch_add_point_${point.id.hashCode()}"),
+                        )
+                    }
+                }
+            } else {
+                Text(
+                    "还没有常用取餐点；可先在「常用取餐点」里新增。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
         FilledTonalButton(
-            onClick = {
+            onClick = sourceSaveAction(sourceName.trim(), parseMode, sourcePreferences) {
                 val name = sourceName.trim()
                 val target = merchantId
                 if (name.isNotEmpty() && target != null) {
-                    // 绑定即复制当前全局词表快照，可在该群的词表弹窗里再改。
+                    val openWords = if (keywordsDraft == globalKeywords.open.joinToString("，")) globalKeywords.open
+                        else parseWatchKeywords(keywordsDraft)
+                    val blockWords = if (blocksDraft == globalKeywords.block.joinToString("，")) globalKeywords.block
+                        else parseWatchKeywords(blocksDraft)
                     onAddWatchSource(
                         target,
                         name,
                         type,
-                        globalKeywords,
+                        globalKeywords.copy(open = openWords, block = blockWords),
                         selectedPointIds.toList(),
                         triggerMode,
                         parseMode,
                         triggerAtAll,
-                        sendersDraft.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                        parseWatchKeywords(sendersDraft),
                         attachmentsDraft.toList(),
-                        keywordsDraft.split(",").map { it.trim() }.filter { it.isNotEmpty() },
+                        openWords,
                     )
                     sourceName = ""
                     selectedPointIds = emptySet()
                     triggerAtAll = false
                     sendersDraft = ""
                     attachmentsDraft = emptySet()
-                    keywordsDraft = ""
+                    blocksDraft = globalKeywords.block.joinToString("，")
+                    keywordsDraft = globalKeywords.open.joinToString("，")
+                    merchantId = null
+                    type = WatchSourceType.GROUP_CHAT
+                    triggerMode = TriggerMode.CONDITIONAL
+                    parseMode = ParseMode.LOCAL_ONLY
+                    closeManual()
                 }
             },
-            modifier = Modifier.testTag("watch_add"),
+            enabled = merchantId != null && sourceName.isNotBlank(),
+            modifier = Modifier.fillMaxWidth().testTag("watch_add"),
         ) {
             Text("添加发团来源")
+        }
+    }
+
+    SettingsCard(title = "已绑定 · ${watchSources.size}") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "收到开团时显示横幅",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = captureAlertsEnabled,
+                onCheckedChange = onToggleCaptureAlerts,
+                modifier = Modifier.testTag("capture_alerts_switch"),
+            )
+        }
+
+        var all by remember { mutableStateOf(false) }
+        var search by remember { mutableStateOf("") }
+        if (all && watchSources.size > 3) {
+            OutlinedTextField(
+                value = search, onValueChange = { search = it }, singleLine = true,
+                label = { Text("搜索群名或商家") }, modifier = Modifier.fillMaxWidth().testTag("source_search"),
+            )
+        }
+        val shown = if (all && watchSources.size > 3) watchSources.filter { source ->
+            source.sourceName.contains(search.trim(), ignoreCase = true) ||
+                merchants.any { it.merchant.id == source.merchantId && it.merchant.name.contains(search.trim(), true) }
+        } else watchSources.take(3)
+        if (all && shown.isEmpty() && search.isNotBlank()) Text("没有匹配的来源")
+        shown.forEach { source ->
+            val ownerMerchant = merchants.firstOrNull { it.merchant.id == source.merchantId }?.merchant
+            val merchantDefaultIds = ownerMerchant?.defaultPickupPointIds.orEmpty()
+            androidx.compose.material3.HorizontalDivider()
+            var editing by androidx.compose.runtime.key(source.id) { remember { mutableStateOf(false) } }
+            Column(Modifier.fillMaxWidth()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(
+                        Modifier.weight(1f).clickable { editing = !editing }
+                            .padding(vertical = 8.dp).testTag("watch_manage_${source.id.hashCode()}"),
+                        verticalArrangement = Arrangement.spacedBy(3.dp),
+                    ) {
+                        Text(source.sourceName, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "${ownerMerchant?.name ?: "商家已删除"} · ${source.sourceType.displayName}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Text(source.triggerParseSummary(), style = MaterialTheme.typography.labelSmall)
+                        Text(if (editing) "收起规则" else "修改规则", color = MaterialTheme.colorScheme.primary,
+                            style = MaterialTheme.typography.labelMedium)
+                    }
+                    Switch(
+                        checked = source.enabled,
+                        onCheckedChange = { onToggleWatchSource(source.id, it) },
+                        modifier = Modifier.testTag("watch_toggle_${source.id.hashCode()}"),
+                    )
+                    IconButton(
+                        onClick = { onOpenMerchant(source.merchantId) },
+                        modifier = Modifier.testTag("watch_open_${source.id.hashCode()}"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "查看商家 ${source.sourceName}")
+                    }
+                }
+                if (source.hasEmptyCondition) {
+                    Text(
+                        "未设置触发条件 · 暂不解析",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.clickable { editingTriggerFor = source }
+                            .testTag("watch_empty_condition_${source.id.hashCode()}"),
+                    )
+                }
+                if (editing) {
+                    Text(if (source.keywordList == globalKeywords) "跟随全局词表" else source.keywordListSummary(),
+                        style = MaterialTheme.typography.bodySmall)
+                    Text(source.pickupPointSummary(points, merchantDefaultIds), style = MaterialTheme.typography.bodySmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        TextButton(
+                            onClick = { editingTriggerFor = source },
+                            modifier = Modifier.testTag("watch_trigger_${source.id.hashCode()}"),
+                        ) {
+                            Text("触发")
+                        }
+                        TextButton(
+                            onClick = { editingKeywordsFor = source },
+                            modifier = Modifier.testTag("watch_keywords_${source.id.hashCode()}"),
+                        ) {
+                            Text("词表")
+                        }
+                        TextButton(
+                            onClick = { editingPointsFor = source },
+                            modifier = Modifier.testTag("watch_points_${source.id.hashCode()}"),
+                        ) {
+                            Text("取餐点")
+                        }
+                        TextButton(onClick = { onRemoveWatchSource(source.id) },
+                            modifier = Modifier.testTag("watch_remove_${source.id.hashCode()}")) {
+                            Text("解绑", color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                }
+            }
+        }
+        if (watchSources.isEmpty()) {
+            Text(
+                "绑定后，这里会显示正在追踪的群。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (watchSources.size > 3) {
+            TextButton(onClick = { all = !all; search = "" }, modifier = Modifier.testTag("watch_show_all")) {
+                Text(if (all) "收起来源" else "查看全部 ${watchSources.size} 个来源")
+            }
         }
     }
 
@@ -697,7 +679,7 @@ private fun WatchSourceCard(
                         .verticalScroll(rememberScrollState()),
                 ) {
                     Text(
-                        "只对本群生效；保存后全局词表改动不会再跟随该群。",
+                        "开团词同时用作触发词。修改哪一类，就只对这一类使用本群设置。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -739,7 +721,7 @@ private fun WatchSourceCard(
                         },
                         modifier = Modifier.testTag("watch_keywords_restore_global"),
                     ) {
-                        Text("恢复为当前全局词表")
+                        Text("跟随全局")
                     }
                     TextButton(
                         onClick = {
@@ -844,7 +826,9 @@ private fun WatchSourceCard(
     }
 
     editingTriggerFor?.let { source ->
-        var draftMode by remember(source.id) { mutableStateOf(source.triggerMode) }
+        var draftMode by remember(source.id) {
+            mutableStateOf(if (source.needsAiReview) TriggerMode.CONDITIONAL else source.triggerMode)
+        }
         var draftParse by remember(source.id) { mutableStateOf(source.parseMode) }
         var draftAtAll by remember(source.id) { mutableStateOf(source.triggerAtAll) }
         var draftSenders by remember(source.id) { mutableStateOf(source.triggerSenders.joinToString("，")) }
@@ -863,17 +847,17 @@ private fun WatchSourceCard(
                         .heightIn(max = 520.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
-                    Text("第一步：什么时候触发", style = MaterialTheme.typography.titleSmall)
+                    Text("什么时候触发", style = MaterialTheme.typography.titleSmall)
                     Text(
-                        if (draftMode == TriggerMode.ANY_NOTIFICATION) {
-                            "该来源任意新消息都会触发识别并自动成场，适合专属接龙群或少闲聊群。"
+                        if (draftParse == ParseMode.AI_HOSTED || draftMode == TriggerMode.ANY_NOTIFICATION) {
+                            "收到符合限制的通知就识别，仍需根据正文判断是否开团。"
                         } else {
                             "仅当消息命中下方任一条件时触发；若全部留空则暂不解析该来源。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (draftParse == ParseMode.LOCAL_ONLY) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TriggerMode.entries.forEach { option ->
                             FilterChip(
                                 selected = draftMode == option,
@@ -883,7 +867,9 @@ private fun WatchSourceCard(
                             )
                         }
                     }
-                    if (draftMode == TriggerMode.CONDITIONAL) {
+                    if (draftParse == ParseMode.AI_HOSTED || draftMode == TriggerMode.ANY_NOTIFICATION) {
+                        HostedSenderField(draftSenders, { draftSenders = it }, "watch_trigger_edit_hosted_senders")
+                    } else if (draftMode == TriggerMode.CONDITIONAL) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
                                 checked = draftAtAll,
@@ -895,7 +881,8 @@ private fun WatchSourceCard(
                         OutlinedTextField(
                             value = draftSenders,
                             onValueChange = { draftSenders = it },
-                            label = { Text("放行发送人昵称（逗号分隔）") },
+                            label = { Text("仅处理这些发送人（可选）") },
+                            supportingText = { Text("昵称用逗号分隔。设置后，其他人或身份不明的公告、提及也会被忽略。") },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -930,21 +917,16 @@ private fun WatchSourceCard(
                                 .testTag("watch_trigger_edit_keywords"),
                         )
                     }
-                    Text("第二步：交给谁解析", style = MaterialTheme.typography.titleSmall)
-                    Text(
-                        if (draftParse == ParseMode.LOCAL_ONLY) {
-                            "仅用本机规则识别时间与餐段，零外发、无 AI 费用。"
-                        } else {
-                            "触发后自动交给已配置的 AI 模型解析复杂接龙，需先配置模型 Key。"
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Text("识别模式", style = MaterialTheme.typography.titleSmall)
+                    SourceParseModeExplanation(draftParse)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ParseMode.entries.forEach { option ->
                             FilterChip(
                                 selected = draftParse == option,
-                                onClick = { draftParse = option },
+                                onClick = {
+                                    draftParse = option
+                                    if (option == ParseMode.AI_ENHANCED) draftMode = TriggerMode.CONDITIONAL
+                                },
                                 label = { Text(option.displayName) },
                                 modifier = Modifier.testTag("watch_trigger_edit_parse_${option.name}"),
                             )
@@ -954,7 +936,7 @@ private fun WatchSourceCard(
             },
             confirmButton = {
                 TextButton(
-                    onClick = {
+                    onClick = sourceSaveAction(source.sourceName, draftParse, sourcePreferences) {
                         onUpdateWatchTriggerConfig(
                             source.id,
                             draftMode,
@@ -1000,9 +982,35 @@ private fun WatchSource.pickupPointSummary(
     }
 }
 
+@Composable
+internal fun SourceParseModeExplanation(mode: ParseMode) {
+    val summary = when (mode) {
+        ParseMode.LOCAL_ONLY -> "只在本机识别，可离线使用，不产生模型费用。"
+        ParseMode.AI_ENHANCED -> "先在本机筛选疑似团餐消息，再将符合条件的消息和上下文发给你配置的 AI 服务，可能产生费用。"
+        ParseMode.AI_HOSTED -> "把今吃收到的这个来源的新消息和近期上下文发给你配置的 AI 服务，无需命中触发词。AI 会判断开团、截团、菜单和配送变化，可能产生更多模型费用。"
+    }
+    Text(
+        if (mode.usesAi) "$summary 被屏蔽的来源和消息不会发送。" else summary,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
+internal fun HostedSenderField(value: String, onChange: (String) -> Unit, tag: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text("仅处理这些发送人（可选）") },
+        supportingText = { Text("昵称用逗号分隔。留空时不限制，设置后其他人或身份不明的公告、提及也会被忽略。") },
+        singleLine = true,
+        modifier = Modifier.fillMaxWidth().testTag(tag),
+    )
+}
+
 private fun WatchSource.keywordListSummary(): String {
     val list = keywordList
-    if (list.totalCount() == 0) return "词表：继承全局"
+    if (list.totalCount() == 0) return "本群未配置识别词"
     return "群词表：开团 ${list.open.size} · 停接 ${list.stop.size} · 屏蔽 ${list.block.size}"
 }
 
@@ -1011,13 +1019,19 @@ private fun WatchSource.keywordListSummary(): String {
  * 空条件来源另有「未设置触发条件 · 暂不解析」红字单独标出，这里不猜命中词数。
  */
 internal fun WatchSource.triggerParseSummary(): String {
+    if (parseMode == ParseMode.AI_HOSTED) {
+        return if (triggerSenders.isEmpty()) "AI 托管 · 不限触发词" else "AI 托管 · 限 ${triggerSenders.size} 位发送人"
+    }
+    if (needsAiReview) {
+        return "智能增强 · 暂停外发，请复核触发条件"
+    }
     val triggerLabel = when (triggerMode) {
         TriggerMode.ANY_NOTIFICATION -> "收到即触发"
         TriggerMode.CONDITIONAL -> "按条件"
     }
     val parseLabel = when (parseMode) {
         ParseMode.LOCAL_ONLY -> "纯本地"
-        ParseMode.AI_HOSTED -> "AI 托管"
+        ParseMode.AI_ENHANCED, ParseMode.AI_HOSTED -> parseMode.displayName
     }
     val segments = mutableListOf(triggerLabel)
     if (triggerMode == TriggerMode.CONDITIONAL) {
@@ -1078,9 +1092,9 @@ private fun IgnoredSourcesCard(
     sources: List<String>,
     onRemove: (String) -> Unit,
 ) {
-    SettingsCard(title = "已屏蔽来源") {
+    SettingsCard(title = "始终忽略") {
         Text(
-            "在捕获线索卡片点「忽略此来源」后，该群 / 客服 / 小程序不再参与捕获；移除后立即恢复监听。",
+            "即使绑定了商家，也不会识别这些群、客服或小程序的消息。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1098,11 +1112,11 @@ private fun IgnoredSourcesCard(
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.weight(1f),
                     )
-                    IconButton(
+                    OutlinedButton(
                         onClick = { onRemove(source) },
                         modifier = Modifier.testTag("remove_ignored_source_${source.hashCode()}"),
                     ) {
-                        Icon(Icons.Default.Delete, contentDescription = "恢复监听 $source")
+                        Text("恢复监听")
                     }
                 }
             }
@@ -1115,9 +1129,9 @@ private fun MutedUnboundGroupsCard(
     groups: List<String>,
     onRestore: (String) -> Unit,
 ) {
-    SettingsCard(title = "已屏蔽的未绑定群") {
+    SettingsCard(title = "绑定前忽略") {
         Text(
-            "在线索卡片点「屏蔽此群（不再捕获）」后，该群通知静默丢弃；恢复监听后新消息重新可被发现。",
+            "这些群暂时不提示新团。绑定商家后，今吃会自动开始识别。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

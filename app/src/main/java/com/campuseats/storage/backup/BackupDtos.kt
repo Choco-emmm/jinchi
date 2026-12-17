@@ -352,7 +352,7 @@ data class WatchSourceDto(
     val sourceName: String,
     val sourceType: String,
     val enabled: Boolean,
-    /** 该来源独立的群词表；绑定时复制自当时全局词表。 */
+    /** 群词表及跟随全局的类别。 */
     val keywordList: com.campuseats.parser.StoredKeywordList = com.campuseats.parser.StoredKeywordList(),
     /**
      * 来源级「信号即开团」开关（v26 起）。旧备份缺字段按 false（关）处理，

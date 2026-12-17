@@ -146,9 +146,10 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
             needsReminder = !allowed
             if (!allowed) showMessage("未开启提醒，仍可手动查看待办。可在系统设置中允许今吃发送通知。")
         }
+        var settingsUnavailable by remember(gateway, granted) { mutableStateOf(false) }
         fun openListenerSettings(repair: Boolean) {
             val opened = if (repair) gateway.openListenerRepairSettings() else gateway.openPermissionSettings()
-            if (!opened) showMessage("请在系统设置中搜索通知使用权，找到今吃")
+            settingsUnavailable = !opened
         }
         val connected by connection.connectionState.collectAsState()
         val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -168,7 +169,9 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
             }
         }
         NotifyCaptureSettingsScreen(
+            sourcePreferences = preferences,
             permissionGranted = granted,
+            settingsUnavailable = settingsUnavailable && !(granted && connected),
             listenerConnected = connected,
             batteryOptimizationIgnored = batteryOptimizationIgnored(),
             ignoredSources = preferences.ignoredSources,
@@ -387,16 +390,21 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
             onBack = { navController.popBackStack() },
             onAddKeyword = { category, keyword ->
                 scope.launch {
+                    container.watchSourceRepository.prepareLegacyKeywordInheritance()
                     container.preferencesRepository.addGlobalKeyword(category, keyword)
                 }
             },
             onRemoveKeyword = { category, keyword ->
                 scope.launch {
+                    container.watchSourceRepository.prepareLegacyKeywordInheritance()
                     container.preferencesRepository.removeGlobalKeyword(category, keyword)
                 }
             },
             onRestoreAllDefaults = {
-                scope.launch { container.preferencesRepository.restoreDefaultGlobalKeywords() }
+                scope.launch {
+                    container.watchSourceRepository.prepareLegacyKeywordInheritance()
+                    container.preferencesRepository.restoreDefaultGlobalKeywords()
+                }
             },
             newSeedHintVisible = showNewSeedHint(),
             onNewSeedHintAcknowledged = {

@@ -159,11 +159,11 @@ class RoomConverters {
         runCatching { TriggerMode.valueOf(raw ?: "") }.getOrDefault(TriggerMode.CONDITIONAL)
 
     @TypeConverter
-    fun fromParseMode(value: ParseMode): String = value.name
+    fun fromParseMode(value: ParseMode): String = value.persistedName()
 
     @TypeConverter
     fun toParseMode(raw: String?): ParseMode =
-        runCatching { ParseMode.valueOf(raw ?: "") }.getOrDefault(ParseMode.LOCAL_ONLY)
+        ParseMode.fromPersisted(raw)
 
     @TypeConverter
     fun fromOrderItems(items: List<GroupBuyOrderItem>): String = json.encodeToString(items)

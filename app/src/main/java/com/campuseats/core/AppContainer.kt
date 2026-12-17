@@ -179,7 +179,7 @@ open class AppContainer(
     }
 
     val watchSourceRepository: com.campuseats.storage.WatchSourceRepository by lazy {
-        com.campuseats.storage.WatchSourceRepository(database, clock)
+        com.campuseats.storage.WatchSourceRepository(database, clock, preferencesRepository.observeGlobalKeywords())
     }
 
     val groupBuyOrderRepository: GroupBuyOrderRepository by lazy {
@@ -440,6 +440,7 @@ open class AppContainer(
             alertsEnabled = {
                 preferencesRepository.observePreferences().first().captureAlertsEnabled
             },
+            ignoredSourcesProvider = { preferencesRepository.observePreferences().first().ignoredSources },
             mutedUnboundGroupsProvider = {
                 preferencesRepository.observePreferences().first().mutedUnboundGroups.toSet()
             },

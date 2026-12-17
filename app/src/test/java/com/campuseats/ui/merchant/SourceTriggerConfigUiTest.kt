@@ -46,7 +46,7 @@ class SourceTriggerConfigUiTest {
         sourceType = WatchSourceType.GROUP_CHAT,
         enabled = true,
         triggerMode = TriggerMode.CONDITIONAL,
-        parseMode = ParseMode.AI_HOSTED,
+        parseMode = ParseMode.AI_ENHANCED,
         triggerAtAll = false,
         triggerSenders = emptyList(),
         triggerAttachments = emptyList(),
@@ -61,11 +61,13 @@ class SourceTriggerConfigUiTest {
         composeRule.scrollAndClickTag("detail_source_card_0")
         composeRule.onNodeWithTag("detail_source_edit_keywords").performTextReplacement("")
         composeRule.onNodeWithTag("detail_source_edit_save").performClick()
+        assertThat(submittedMode).isNull()
+        composeRule.onNodeWithText("同意并保存").performClick()
         composeRule.waitForIdle()
 
         // 取消全部勾选后提交：条件集合为空，仍按条件触发，进入暂不解析态。
         assertThat(submittedMode).isEqualTo(TriggerMode.CONDITIONAL)
-        assertThat(submittedParse).isEqualTo(ParseMode.AI_HOSTED)
+        assertThat(submittedParse).isEqualTo(ParseMode.AI_ENHANCED)
         assertThat(submittedAtAll).isFalse()
         assertThat(submittedSenders).isEmpty()
         assertThat(submittedAttachments).isEmpty()

@@ -292,6 +292,7 @@ internal fun NavGraphBuilder.merchantDestinations(
         }
 
         MerchantDetailScreen(
+            sourcePreferences = preferences,
             profile = profile,
             onBack = { navController.popBackStack() },
             onEdit = { navController.navigate(AppRoutes.merchantEdit(merchantId)) },

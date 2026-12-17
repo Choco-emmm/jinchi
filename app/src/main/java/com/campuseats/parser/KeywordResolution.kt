@@ -24,6 +24,8 @@ data class StoredKeywordList(
     val open: List<String> = emptyList(),
     val stop: List<String> = emptyList(),
     val block: List<String> = emptyList(),
+    /** 仅群词表持久化时使用。null 代表旧版快照，空集合表示全部独立。 */
+    val followsGlobal: Set<LocalKeywordCategory>? = null,
 ) {
     fun words(category: LocalKeywordCategory): List<String> = when (category) {
         LocalKeywordCategory.OPEN -> open
@@ -35,6 +37,7 @@ data class StoredKeywordList(
         open = clean(open),
         stop = clean(stop),
         block = clean(block),
+        followsGlobal = followsGlobal,
     )
 
     fun setWords(category: LocalKeywordCategory, words: List<String>): StoredKeywordList {
@@ -131,7 +134,7 @@ data class KeywordList(
 /**
  * 词表解析的唯一入口：绑定来源用群词表；未绑定 / 无来源回退全局词表。
  *
- * 绑定时把当时的全局词表整份复制成群词表；此后全局再改不影响该群（无实时合并）。
+ * 来源仓储已将跟随全局的类别替换为当前值。
  * 群词表为空时按全局词表处理，避免空表误吞所有消息。
  */
 fun resolveKeywords(global: StoredKeywordList, group: StoredKeywordList?): KeywordList {

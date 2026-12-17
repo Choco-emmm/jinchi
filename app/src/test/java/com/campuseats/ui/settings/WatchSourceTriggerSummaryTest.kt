@@ -54,7 +54,16 @@ class WatchSourceTriggerSummaryTest {
             parseMode = ParseMode.AI_HOSTED,
         ).triggerParseSummary()
 
-        assertThat(summary).isEqualTo("收到即触发 · AI 托管")
+        assertThat(summary).isEqualTo("AI 托管 · 不限触发词")
+    }
+
+    @Test
+    fun legacyAiWithAnyNotificationRequiresReviewBeforeSending() {
+        val summary = source(
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
+            parseMode = ParseMode.fromPersisted("AI_HOSTED"),
+        ).triggerParseSummary()
+        assertThat(summary).contains("暂停外发，请复核")
     }
 
     @Test
@@ -88,6 +97,6 @@ class WatchSourceTriggerSummaryTest {
             triggerAtAll = true,
         ).triggerParseSummary()
 
-        assertThat(summary).isEqualTo("按条件 · @所有人 · AI 托管")
+        assertThat(summary).isEqualTo("AI 托管 · 不限触发词")
     }
 }

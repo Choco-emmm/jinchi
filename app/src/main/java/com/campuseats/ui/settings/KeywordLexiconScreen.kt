@@ -46,8 +46,7 @@ import com.campuseats.parser.StoredKeywordList
 /**
  * 「全局词表」二级页：开团词 / 停接词 / 屏蔽词三类逐类管理。
  *
- * 全局词表是出厂种子的可编辑副本；所有词都可增删。已绑定群在绑定时复制本份词表，
- * 此后全局改动不跟随该群。
+ * 全局词表是出厂种子的可编辑副本；所有词都可增删。各群可以按类别单独设置。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -97,7 +96,7 @@ fun KeywordLexiconScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "未绑定来源一律用这份全局词表；已绑定群在绑定时复制一份快照，之后互不影响。",
+                "新绑定的群默认跟随这里的设置。单独改过的类别只用本群的词。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -204,7 +203,7 @@ fun KeywordLexiconScreen(
                 Text("恢复出厂种子")
             }
             Text(
-                "恢复出厂种子会把全局词表重置为内置默认词；已绑定群的词表不受影响。",
+                "恢复默认会同步更新跟随全局的群，保留各群单独设置的类别。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

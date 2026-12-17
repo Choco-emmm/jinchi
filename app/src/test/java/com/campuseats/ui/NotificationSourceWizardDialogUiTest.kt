@@ -106,8 +106,8 @@ class NotificationSourceWizardDialogUiTest {
         val drafts = mutableListOf<GroupListSourceDraft>()
         mount(drafts)
 
-        // 只保留第一行，第二行取消勾选。
-        composeRule.onNodeWithTag("wizard_row_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("wizard_merchant_0_chip_merchant-1").assertDoesNotExist()
+        composeRule.onNodeWithTag("wizard_row_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("wizard_merchant_0_chip_merchant-1").performScrollTo().performClick()
         composeRule.onNodeWithTag("wizard_confirm").performClick()
         composeRule.waitForIdle()
@@ -122,7 +122,7 @@ class NotificationSourceWizardDialogUiTest {
         val drafts = mutableListOf<GroupListSourceDraft>()
         mount(drafts)
 
-        composeRule.onNodeWithTag("wizard_row_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("wizard_row_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("wizard_merchant_0_chip_merchant-1").performScrollTo().performClick()
         composeRule.onNodeWithTag("wizard_confirm").performClick()
         composeRule.waitForIdle()
@@ -135,8 +135,7 @@ class NotificationSourceWizardDialogUiTest {
         val drafts = mutableListOf<GroupListSourceDraft>()
         mount(drafts)
 
-        composeRule.onNodeWithTag("wizard_row_0").performScrollTo().performClick()
-        composeRule.onNodeWithTag("wizard_row_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("wizard_merchant_0_chip_merchant-1").assertDoesNotExist()
         composeRule.onNodeWithTag("wizard_confirm").performClick()
         composeRule.waitForIdle()
 
@@ -149,8 +148,8 @@ class NotificationSourceWizardDialogUiTest {
         val drafts = mutableListOf<GroupListSourceDraft>()
         mount(drafts)
 
-        // 第一行保持勾选，但不归属商家。
-        composeRule.onNodeWithTag("wizard_row_1").performScrollTo().performClick()
+        // 勾选第一行，但不归属商家。
+        composeRule.onNodeWithTag("wizard_row_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("wizard_confirm").performClick()
         composeRule.waitForIdle()
 

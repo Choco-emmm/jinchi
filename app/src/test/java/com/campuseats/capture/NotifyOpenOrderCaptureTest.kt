@@ -181,7 +181,10 @@ class NotifyOpenOrderCaptureTest {
     @Test
     fun boundDm_serviceHandleOnly_futureCutoffLandsPendingActivity_noAlias() = runTest {
         val target = merchant("甜品商家A")
-        bindDm(target.merchant.id, "客服小王")
+        watchSources.save(
+            target.merchant.id, "客服小王", WatchSourceType.MERCHANT_DM,
+            triggerMode = com.campuseats.parser.TriggerMode.ANY_NOTIFICATION,
+        )
 
         // 未来截单预告：定位不到既有场次时，落待核实开团活动保留原文，不走停接关单、不落停接线索；
         // 绑定会话归属到已知商家，客服名不作为候选店名写入，也不自动落别名。

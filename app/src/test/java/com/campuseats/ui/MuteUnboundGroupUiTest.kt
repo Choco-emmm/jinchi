@@ -154,7 +154,8 @@ class MuteUnboundGroupUiTest {
             )
         }
 
-        composeRule.onNodeWithText("已屏蔽的未绑定群").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("notify_blocked").performScrollTo().performClick()
+        composeRule.onNodeWithText("绑定前忽略").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("restore_muted_group_0")
             .performScrollTo()
             .performClick()

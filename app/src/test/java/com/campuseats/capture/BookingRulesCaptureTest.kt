@@ -168,6 +168,7 @@ class BookingRulesCaptureTest {
             "黄焖鸡团购群",
             WatchSourceType.GROUP_CHAT,
             StoredKeywordList(stop = listOf("暂停接单")),
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
         )
         merchants.updateBookingWindowRules(
             target.merchant.id,
@@ -201,7 +202,7 @@ class BookingRulesCaptureTest {
     @Test
     fun boundTimeOnlyMessage_promotesWithBoundarySlot_noLead() = runTest {
         val target = merchant("黄焖鸡")
-        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT)
+        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT, triggerAtAll = true)
         merchants.updateBookingWindowRules(
             target.merchant.id,
             listOf(
@@ -228,7 +229,7 @@ class BookingRulesCaptureTest {
     fun outsideWindow_bodyDateAndSlotStillUsed() = runTest {
         clock.setMillis(millis(2026, 12, 11, 18, 0))
         val target = merchant("黄焖鸡")
-        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT)
+        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT, triggerAtAll = true)
         merchants.updateBookingWindowRules(
             target.merchant.id,
             listOf(rule(CampusMealSlot.LUNCH, openMinuteOfDay = 11 * 60, cutoffMinuteOfDay = 12 * 60 + 30)),
