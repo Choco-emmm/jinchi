@@ -89,7 +89,7 @@ class MealCaptureService(
     }
 
     private suspend fun runOcr(imageUri: String): Result<MealCaptureResult> {
-        val recognized = ocrEngine.recognizeText(imageUri)
+        val recognized = ocrEngine.recognizeBill(imageUri)
         val text = recognized.getOrElse { error ->
             return Result.failure(error)
         }

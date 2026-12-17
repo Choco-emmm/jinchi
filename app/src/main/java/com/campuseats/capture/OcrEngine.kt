@@ -2,6 +2,7 @@ package com.campuseats.capture
 
 /** Offline OCR port (ADR-0002). */
 interface OcrEngine {
+    suspend fun recognizeBill(imageUri: String): Result<String> = recognizeText(imageUri)
     suspend fun recognizeText(imageUri: String): Result<String>
 }
 

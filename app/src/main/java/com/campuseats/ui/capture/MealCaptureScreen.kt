@@ -88,6 +88,7 @@ fun MealCaptureScreen(
     l2State: MealL2AssistUi = MealL2AssistUi.Idle,
     onBack: () -> Unit,
     onRetry: () -> Unit,
+    onManual: () -> Unit = onBack,
     onUseOrder: (order: ParsedBillOrder, merchantId: String, rememberAlias: Boolean) -> Unit,
     onCreateMerchant: (order: ParsedBillOrder, name: String, rememberAlias: Boolean) -> Unit,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
@@ -126,6 +127,13 @@ fun MealCaptureScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (state is MealCaptureUiState.Failed || state is MealCaptureUiState.Disabled ||
+                state is MealCaptureUiState.Ready && state.result.selectable.isEmpty()
+            ) {
+                TextButton(onClick = onManual, modifier = Modifier.testTag("capture_manual")) {
+                    Text("直接手动记餐")
+                }
+            }
             when (state) {
                 MealCaptureUiState.Loading -> {
                     Row(

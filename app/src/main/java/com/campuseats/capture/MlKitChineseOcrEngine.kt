@@ -15,25 +15,46 @@ class MlKitChineseOcrEngine(
     private val context: Context,
 ) : OcrEngine {
 
-    override suspend fun recognizeText(imageUri: String): Result<String> =
-        suspendCancellableCoroutine { continuation ->
-            // 分享进来的 content:// 授权可能已失效（进程重建 / 一次性 grant），
-            // InputImage 会抛 SecurityException 或 IllegalArgumentException，统一降级为失败而不是崩溃。
-            val image = try {
-                InputImage.fromFilePath(context, Uri.parse(imageUri))
+    override suspend fun recognizeText(imageUri: String) = recognize(imageUri, bill = false)
+    override suspend fun recognizeBill(imageUri: String) = recognize(imageUri, bill = true)
+
+    private suspend fun recognize(uri: String, bill: Boolean): Result<String> =
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            try {
+                val image = InputImage.fromFilePath(context, Uri.parse(uri))
+                val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
+                try {
+                    suspendCancellableCoroutine<Result<String>> { continuation ->
+                        recognizer.process(image).addOnCompleteListener { task ->
+                            if (continuation.isActive) continuation.resume(runCatching {
+                                val result = task.result
+                                if (!bill) result.text else {
+                                    val lines = result.textBlocks.flatMap { it.lines }
+                                    val boxes = lines.mapNotNull { line ->
+                                        val box = line.boundingBox ?: return@mapNotNull null
+                                        val corners = line.cornerPoints
+                                        val turn = if (corners == null || corners.size < 2) 0 else {
+                                            val dx = corners[1].x - corners[0].x
+                                            val dy = corners[1].y - corners[0].y
+                                            if (kotlin.math.abs(dx) >= kotlin.math.abs(dy)) {
+                                                if (dx >= 0) 0 else 2
+                                            } else if (dy > 0) 1 else 3
+                                        }
+                                        BillLine(line.text, box.centerX(), box.centerY(),
+                                            if (turn % 2 == 0) box.height() else box.width(), turn)
+                                    }
+                                    if (boxes.size == lines.size && boxes.isNotEmpty()) readBillLines(boxes) else result.text
+                                }
+                            })
+                        }
+                    }
+                } finally {
+                    recognizer.close()
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
-                continuation.resume(Result.failure(error))
-                return@suspendCancellableCoroutine
+                Result.failure(error)
             }
-            val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
-            recognizer.process(image)
-                .addOnSuccessListener { text ->
-                    recognizer.close()
-                    continuation.resume(Result.success(text.text))
-                }
-                .addOnFailureListener { error ->
-                    recognizer.close()
-                    continuation.resume(Result.failure(error))
-                }
         }
 }

@@ -122,6 +122,7 @@ class MealCaptureUiTest {
 
         composeRule.onNodeWithText("识别失败").assertIsDisplayed()
         composeRule.onNodeWithTag("capture_error").assertIsDisplayed()
+        composeRule.onNodeWithTag("capture_manual").assertExists()
         composeRule.onNodeWithTag("capture_retry").performScrollTo().performClick()
         assertThat(retried).isEqualTo(1)
     }

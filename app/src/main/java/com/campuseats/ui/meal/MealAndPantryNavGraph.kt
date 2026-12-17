@@ -362,6 +362,12 @@ internal fun NavGraphBuilder.mealDestinations(
             l2State = mealL2State,
             onBack = { navController.popBackStack() },
             onRetry = { retryToken += 1 },
+            onManual = {
+                mealPrefill = null
+                navController.navigate(AppRoutes.newUnboundMealRecord()) {
+                    popUpTo(AppRoutes.MEAL_CAPTURE) { inclusive = true }
+                }
+            },
             onRequestL2 = {
                 val rawText = (state as? MealCaptureUiState.Ready)?.result?.rawText.orEmpty()
                 requestMealL2(rawText)
