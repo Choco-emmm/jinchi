@@ -596,7 +596,9 @@ private fun CampusEatsContent(
 
         fun NavGraphBuilder.registerDestinations() {
             composable(AppRoutes.HOME) {
+                val connected by container.notificationListenerConnectionController.connectionState.collectAsState()
                 HomeScreen(
+                    listenerNeedsRepair = !connected && watchSources.any { it.enabled },
                     merchants = activeMerchants,
                     slots = currentHomeSlots,
                     onOpenMerchants = { navController.navigate(AppRoutes.MERCHANTS) },

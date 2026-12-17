@@ -123,6 +123,7 @@ fun HomeScreen(
     onOpenBackup: () -> Unit,
     onOpenByokSettings: () -> Unit,
     onOpenNotifySettings: () -> Unit,
+    listenerNeedsRepair: Boolean = false,
     onOpenPickupPoints: () -> Unit = {},
     onOpenScheduleReminder: () -> Unit = {},
     onOpenMealPlanningPreferences: () -> Unit = {},
@@ -220,6 +221,13 @@ fun HomeScreen(
                     }
                 },
                 actions = {
+                    if (groups && listenerNeedsRepair &&
+                        (selectedTab == HomeTab.TODAY || selectedTab == HomeTab.GROUP_BUYS && groupSubtab == GroupSubtab.GROUP)
+                    ) {
+                        TextButton(onClick = onOpenNotifySettings, modifier = Modifier.testTag("repair_listener")) {
+                            Text("修复监听")
+                        }
+                    }
                     // 顶栏常驻全局「+」：选图 / 拍照 / 粘贴群文本，由智能捕获路由判别意图。
                     IconButton(
                         onClick = onOpenSmartCapture,

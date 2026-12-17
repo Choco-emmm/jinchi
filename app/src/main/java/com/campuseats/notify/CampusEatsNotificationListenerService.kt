@@ -76,8 +76,10 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
         boundService = null
         val container = (application as? CampusEatsApplication)?.container ?: return
         val component = ComponentName(packageName, javaClass.name)
+        // Record the callback synchronously so a later onConnected wins over queued work.
+        container.notificationListenerConnectionController.markDisconnected()
         scope.launch {
-            container.notificationListenerConnectionController.onDisconnected(component)
+            container.notificationListenerConnectionController.recover(component)
         }
     }
 }

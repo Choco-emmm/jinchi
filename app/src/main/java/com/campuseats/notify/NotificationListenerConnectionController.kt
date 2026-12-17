@@ -15,6 +15,7 @@ class NotificationListenerConnectionController(
     private val reconnectPort: NotificationReconnectPort,
     private val preferences: UserPreferencesRepository,
     private val clock: Clock,
+    private val hasPermission: () -> Boolean,
 ) {
 
     /** 进程内最近一次连接状态；只供顶部健康条判断「监听是否断连」，不落盘。 */
@@ -25,17 +26,35 @@ class NotificationListenerConnectionController(
     val isConnected: Boolean
         get() = connected.value
 
-    /** 服务正常绑定回调：无需重绑，也不记录重绑时间。 */
+    private var lastAttempt: Long? = null
+
+    @Synchronized
     fun onConnected() {
         connected.value = true
+        lastAttempt = null
     }
 
-    /** 服务断连回调：经端口请求系统重新绑定；成功发出后才记录本次重绑时间。 */
+    fun markDisconnected() { connected.value = false }
+
     suspend fun onDisconnected(component: ComponentName) {
-        connected.value = false
-        val rebound = reconnectPort.requestRebind(component)
-        if (rebound) {
-            preferences.setLastNotifyRebindEpochMillis(clock.nowEpochMillis())
+        markDisconnected()
+        recover(component)
+    }
+
+    suspend fun recover(component: ComponentName) {
+        val requestedAt = synchronized(this) {
+            if (!hasPermission()) {
+                connected.value = false
+                lastAttempt = null
+                return
+            }
+            if (isConnected) return
+            val now = clock.nowEpochMillis()
+            if (lastAttempt?.let { now - it in 0L until 30_000L } == true) return
+            lastAttempt = now
+            if (!reconnectPort.requestRebind(component)) return
+            now
         }
+        preferences.setLastNotifyRebindEpochMillis(requestedAt)
     }
 }
