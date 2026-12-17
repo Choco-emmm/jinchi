@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.parser.StoredKeywordList
+import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureLeadRepository
@@ -133,6 +134,7 @@ class SourceStopClosureTest {
             merchantId = target.merchant.id,
             sourceName = "波波福利群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             keywordList = StoredKeywordList(stop = listOf("暂停接单")),
         )
         val lunch = seedActivity(
@@ -170,6 +172,7 @@ class SourceStopClosureTest {
             merchantId = target.merchant.id,
             sourceName = "波波福利群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             keywordList = StoredKeywordList(stop = listOf("暂停接单")),
         )
         // 既有场次落在另一用餐日，不在本次停接作用域内。
@@ -204,6 +207,7 @@ class SourceStopClosureTest {
             merchantId = target.merchant.id,
             sourceName = "波波福利群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             keywordList = StoredKeywordList(stop = listOf("暂停接单")),
         )
         val lunch = seedActivity(
@@ -240,6 +244,7 @@ class SourceStopClosureTest {
             merchantId = target.merchant.id,
             sourceName = "波波福利群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             // 群词表沿用内置停接词；正文同时命中倒计时与停接词时倒计时优先。
             keywordList = StoredKeywordList(stop = listOf("截单")),
         )
@@ -270,6 +275,7 @@ class SourceStopClosureTest {
             merchantId = sourceA.merchant.id,
             sourceName = "波波A群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             // 专属短语不命中任何内置开 / 停 / 屏蔽词，便于验证来源隔离。
             keywordList = StoredKeywordList(stop = listOf("本轮停售")),
         )
@@ -278,6 +284,7 @@ class SourceStopClosureTest {
             merchantId = sourceB.merchant.id,
             sourceName = "波波B群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             // 群词表为空：回退全局词表，不含来源 A 的专属停接短语。
         )
         val lunchA = seedActivity(
@@ -323,6 +330,7 @@ class SourceStopClosureTest {
             merchantId = target.merchant.id,
             sourceName = "波波福利群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             keywordList = StoredKeywordList(
                 open = listOf("补单"),
                 stop = listOf("暂停接单"),
@@ -359,6 +367,7 @@ class SourceStopClosureTest {
             merchantId = target.merchant.id,
             sourceName = "波波福利群",
             sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
             // 不显式传入群词表：等价于旧数据 / 空表，回退全局种子停接词。
         )
         val lunch = seedActivity(

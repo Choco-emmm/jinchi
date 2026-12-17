@@ -66,6 +66,22 @@ object OpenIntentClassifier {
     private val priceRegex = Regex("""\d+\s*(?:元|块|¥|￥)""")
     private val menuWords = listOf("菜单", "套餐", "口味", "品名", "配料", "奶酪球", "吐司", "贝果")
     private val previewMarkers = listOf("预告价", "上新预告", "预告", "选品清单", "选品")
+    private val ordering = listOf("继续团", "报数", "预订", "可订", "先到先得", "补货", "再上一批", "新品上架")
+    private val promotions = listOf("领券", "满减", "优惠券", "促销", "折扣")
+
+    /** 绑定来源在进入识别后，仍需有可订内容或具体供餐安排。 */
+    fun hasOffer(text: String, evidence: OpenEvidence): Boolean {
+        val keyword = evidence.openKeywordHit?.keyword
+        val orderCue = ordering.any(text::contains)
+        if ((keyword == null || keyword == "上新") && !orderCue && promotions.any(text::contains)) return false
+        if (evidence.explicitDate && evidence.cardOrLink && text.contains("团")) return true
+        if (evidence.priceOrMenu || orderCue) return true
+        if (keyword != null) {
+            return evidence.explicitDate || evidence.mealBucket || evidence.specificTime ||
+                evidence.cardOrLink || text.contains("接龙") && text.contains("开团")
+        }
+        return evidence.specificTime && (evidence.mealBucket || text.contains("取餐"))
+    }
 
     /**
      * 抽取正文证据。[slots] / [explicitDate] / [specificTime] 来自 L1 时间解析结果。

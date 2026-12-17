@@ -108,7 +108,7 @@ class NoScheduleSeedingCaptureTest {
     @Test
     fun singleEvidenceBoundSession_createsOnlyThatEvidenceSession() = runTest {
         val target = merchant("南苑三楼黄焖鸡")
-        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT)
+        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT, triggerAtAll = true)
         configureCapabilityWindows(target.merchant.id)
 
         val outcome = service.ingestNotification(
@@ -133,7 +133,7 @@ class NoScheduleSeedingCaptureTest {
     @Test
     fun watchDraftDoesNotBorrowWindowInferredDateOrSlot() = runTest {
         val target = merchant("南苑三楼黄焖鸡")
-        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT)
+        watchSources.save(target.merchant.id, "黄焖鸡团购群", WatchSourceType.GROUP_CHAT, triggerAtAll = true)
         configureCapabilityWindows(target.merchant.id)
         clock.setMillis(millis(2026, 12, 11, 19, 0))
 

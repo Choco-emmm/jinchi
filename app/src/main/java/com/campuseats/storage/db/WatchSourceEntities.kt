@@ -42,7 +42,7 @@ data class WatchSourceEntity(
      * 保留列与数据以免丢词：解析时并入群词表屏蔽词，待后续版本再回收该列。
      */
     val ignoredKeywords: List<String> = emptyList(),
-    /** 该来源独立的群词表；绑定时复制自当时全局词表，此后全局改动不再跟随。 */
+    /** 群词表及跟随全局的类别。 */
     val keywordList: StoredKeywordList = StoredKeywordList(),
     /** 信号即开团：打开后该来源任何通知都走自动成场，不要求关键词 / 日期时刻；默认关。 */
     val signalCreatesActivity: Boolean = false,

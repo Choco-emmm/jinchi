@@ -147,6 +147,7 @@ class UpdateUiTest {
             AppUpdateRoute(service = service, installer = installer, onBack = {}, onOpenBrowserDownload = {})
         }
         composeRule.onNodeWithTag("update_current_version").assertIsDisplayed()
+        composeRule.onNodeWithText("包名 cn.choconote.jinchi.debug").assertIsDisplayed()
         composeRule.waitForNode(hasText("v0.1.0"))
         composeRule.onNodeWithTag("update_check_button").performScrollTo().performClick()
 

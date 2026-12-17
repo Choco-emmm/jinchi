@@ -131,16 +131,18 @@ internal fun SmartConfigSection(
     }
 
     preview?.let { plan ->
+        val preferences by remember(prefs) { prefs.observePreferences() }.collectAsState(initial = null)
         SmartConfigPreview(
             plan = plan,
+            preferences = preferences ?: return@let,
             saving = busy,
             onDismiss = { preview = null },
-            onApply = { selected ->
+            onApply = { selected, consent ->
                 if (!busy) {
                     busy = true
                     scope.launch {
                         try {
-                            container.sourceSmartConfigApplier.apply(plan, selected)
+                            container.sourceSmartConfigApplier.apply(plan, selected, aiConsent = consent)
                             showMessage("已应用 ${selected.size} 项智能配置")
                         } catch (e: CancellationException) {
                             throw e
@@ -170,9 +172,10 @@ internal const val GUIDE_MIN_SAMPLES = 5
 @Composable
 private fun SmartConfigPreview(
     plan: SourceSmartConfigPlan,
+    preferences: com.campuseats.storage.UserPreferences,
     saving: Boolean,
     onDismiss: () -> Unit,
-    onApply: (Set<String>) -> Unit,
+    onApply: (Set<String>, Boolean) -> Unit,
 ) {
     var selected by remember(plan) {
         mutableStateOf(plan.items.filter { it.defaultSelected }.map { it.id }.toSet())
@@ -214,7 +217,12 @@ private fun SmartConfigPreview(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onApply(selected) }, enabled = !saving && selected.isNotEmpty()) {
+            val mode = plan.sourceSuggestion?.parseMode?.takeIf { "source" in selected }
+                ?: com.campuseats.parser.ParseMode.LOCAL_ONLY
+            val applySelected = com.campuseats.ui.settings.sourceSaveAction(plan.source.sourceName, mode, preferences) {
+                onApply(selected, mode.usesAi)
+            }
+            TextButton(onClick = applySelected, enabled = !saving && selected.isNotEmpty()) {
                 Text(if (saving) "保存中…" else "应用已选")
             }
         },

@@ -169,14 +169,15 @@ class SourcePickupPointConfigUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("watch_manage_${inheriting.id.hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithText("未单独指定时继承商家默认（2 个）").performScrollTo().assertIsDisplayed()
-
         composeRule.onNodeWithTag("watch_points_${inheriting.id.hashCode()}").performScrollTo().performClick()
         composeRule.waitForTag("watch_points_inherit_hint").assertIsDisplayed()
         composeRule.onNodeWithTag("watch_point_edit_${"pp-3".hashCode()}").performClick()
         composeRule.onNodeWithTag("watch_points_save").performClick()
         assertThat(updatedPoints.last()).containsExactly("pp-3")
 
+        composeRule.onNodeWithTag("watch_manage_${overriding.id.hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_points_${overriding.id.hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_points_restore_default").performClick()
         assertThat(updatedPoints.last()).isEmpty()

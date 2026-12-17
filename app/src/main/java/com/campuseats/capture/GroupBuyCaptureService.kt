@@ -180,7 +180,7 @@ class GroupBuyCaptureService(
     private val dismissalPort: GroupBuyDismissalPort = NoOpGroupBuyDismissalPort,
     /** 活动保存后的提醒同步接缝：截单更新 / 关单后重排或撤销对应闹钟。 */
     private val activitySavedPort: GroupBuyActivitySavePort = NoOpGroupBuyActivitySavePort,
-    /** 全局词表；群词表在绑定时复制自该快照，此后全局改动不跟随。 */
+    /** 全局词表；已绑定群的类别继承由来源仓储解析。 */
     private val globalKeywordsProvider: suspend () -> StoredKeywordList = { StoredKeywordList.seed() },
     /** 发往 AI 前是否在本机脱敏（读取全局设置）；关闭时后台 AI 托管原文直发并如实记审计标记。 */
     private val redactBeforeSendProvider: suspend () -> Boolean = { true },
@@ -203,6 +203,7 @@ class GroupBuyCaptureService(
     private val hostedRerunStore: UserPreferencesRepository? = null,
     /** 托管重试退避延迟接缝；默认零延迟，测试可注入确定性退避。 */
     private val hostedRetryDelay: suspend (attempt: Int) -> Unit = { },
+    private val ignoredSourcesProvider: suspend () -> List<String> = { emptyList() },
 ) : NotificationCaptureSink {
 
     /** 同来源 30 秒内的重复横幅合并，避免群消息连发刷屏。 */
@@ -362,6 +363,14 @@ class GroupBuyCaptureService(
                 return GroupBuyCaptureOutcome.Ignored
             }
         }
+        if (sourceIsIgnored(groupKey)) {
+            aggregator.evict(groupKey)
+            return GroupBuyCaptureOutcome.Ignored
+        }
+        // 被屏蔽的原文不能留在聚合窗口里，避免误伤紧接着的正常开团。
+        if (watch?.blocksMessage(text) == true || watch?.hasEmptyCondition == true) {
+            return GroupBuyCaptureOutcome.Ignored
+        }
         val payload = aggregator.ingest(
             MessageAggregator.IncomingMessage(
                 groupKey = groupKey,
@@ -374,31 +383,8 @@ class GroupBuyCaptureService(
             aggregator.evict(groupKey)
             return GroupBuyCaptureOutcome.Ignored
         }
-        // 发团来源可配置屏蔽词（群词表 block + 历史 ignoredKeywords）：命中即静默丢弃，不再进入关键词与模型识别。
-        if (watch != null && watch.effectiveKeywordList().block.any { keyword ->
-                keyword.isNotBlank() && payload.text.contains(keyword, ignoreCase = true)
-            }
-        ) {
+        if (watch != null && watch.parseMode != ParseMode.AI_HOSTED && !watch.acceptsMessage(payload.text)) {
             return GroupBuyCaptureOutcome.Ignored
-        }
-        // 来源级触发闸门：按来源的触发方式判定是否放行进入解析。ANY_NOTIFICATION 收到即放行；
-        // CONDITIONAL 仅勾选条件任一命中才放行，全不命中静默丢弃（本地拦截群友闲聊）。
-        // 闸门只决定是否进入解析，解析之后的下游动作保持现状。
-        if (watch != null) {
-            val triggerContext = TriggerContext(
-                body = payload.text,
-                senderName = SourceTriggerPolicy.senderFromBody(payload.text),
-                attachments = SourceTriggerPolicy.detectAttachments(payload.text),
-            )
-            val passed = SourceTriggerPolicy.shouldTrigger(
-                mode = watch.triggerMode,
-                triggerAtAll = watch.triggerAtAll,
-                triggerSenders = watch.triggerSenders,
-                triggerAttachments = watch.triggerAttachments,
-                triggerKeywords = watch.unifiedTriggerKeywords,
-                context = triggerContext,
-            )
-            if (!passed) return GroupBuyCaptureOutcome.Ignored
         }
         // 来源级 AI 托管统一走持久化收件箱消费段：采集段入队，消费段 `ingestHostedBatch`
         // 组装滑动上下文执行 `actions[]` 多动作；这里不再保留内存防抖合批路径，避免同一来源
@@ -417,6 +403,35 @@ class GroupBuyCaptureService(
             isOwnMessage = isOwnMessage,
             stopClosureContextText = text,
             watchId = watch?.id,
+        )
+    }
+
+    private fun WatchSource.blocksMessage(body: String): Boolean {
+        if (effectiveKeywordList().block.any { it.isNotBlank() && body.contains(it, ignoreCase = true) }) return true
+        if (triggerSenders.none { it.isNotBlank() }) return false
+        val sender = SourceTriggerPolicy.senderFromBody(body) ?: return true
+        return triggerSenders.none { it.trim().equals(sender, ignoreCase = true) }
+    }
+
+    private suspend fun sourceIsIgnored(source: String?): Boolean {
+        val policy = com.campuseats.notify.NotificationChannelPolicy()
+        val key = policy.normalize(source)
+        return key.isNotEmpty() && ignoredSourcesProvider().any { policy.normalize(it) == key }
+    }
+
+    private fun WatchSource.acceptsMessage(body: String): Boolean {
+        if (blocksMessage(body)) return false
+        return SourceTriggerPolicy.shouldTrigger(
+            mode = triggerMode,
+            triggerAtAll = triggerAtAll,
+            triggerSenders = triggerSenders,
+            triggerAttachments = triggerAttachments,
+            triggerKeywords = unifiedTriggerKeywords,
+            context = TriggerContext(
+                body = body,
+                senderName = SourceTriggerPolicy.senderFromBody(body),
+                attachments = SourceTriggerPolicy.detectAttachments(body),
+            ),
         )
     }
 
@@ -612,9 +627,12 @@ class GroupBuyCaptureService(
             }
         }
 
-        // 已绑定发团来源：命中触发且非噪声后，不再被「场次可定位 / 槽位数 / 含糊归属」挡回线索。
-        // 默认层要求命中生效开团词；「信号即开团」开关层不要求关键词。未绑定来源即使正文精确命中
-        // 商家也只静默留线索；供给形态不支持活动、模糊命中或商家依旧不一致的只留线索。
+        // 来源与触发条件只决定是否处理。单独的提及、提醒标记、时间或裸词都不足以开团。
+        if (watchType != null && effectiveMatch != null && supportsActivity(effectiveMatch) &&
+            !OpenIntentClassifier.hasOffer(text, evidence)
+        ) {
+            return GroupBuyCaptureOutcome.Ignored
+        }
         val merchantConsistent = watchMerchantId == null ||
             effectiveMatch?.profile?.merchant?.id == watchMerchantId
         val keywordPromotable = watchType != null &&
@@ -712,8 +730,18 @@ class GroupBuyCaptureService(
     override suspend fun ingestHostedBatch(request: HostedBatchRequest): GroupBuyCaptureOutcome {
         val bound = watchSources?.resolveBound(request.sourceKey) ?: return GroupBuyCaptureOutcome.Ignored
         val watch = (bound as? BoundSourceMatch.Bound)?.source ?: return GroupBuyCaptureOutcome.Ignored
-        if (watch.parseMode != ParseMode.AI_HOSTED) return GroupBuyCaptureOutcome.Ignored
-        return executeHostedBatch(watch, request.sourceKey, request.current, request.history)
+        if (!watch.parseMode.usesAi || watch.needsAiReview || sourceIsIgnored(request.sourceKey)) {
+            return GroupBuyCaptureOutcome.Ignored
+        }
+        // 当前批次与历史使用同一隐私边界，任何模式都不能把已屏蔽的原文发给模型。
+        val current = request.current.filter { watch.allowsModelMessage(it.text) }
+        if (current.isEmpty()) return GroupBuyCaptureOutcome.Ignored
+        val history = request.history.filter { watch.allowsModelMessage(it.text) }
+        return executeHostedBatch(watch, request.sourceKey, current, history)
+    }
+
+    private fun WatchSource.allowsModelMessage(body: String): Boolean {
+        return if (parseMode == ParseMode.AI_HOSTED) !blocksMessage(body) else acceptsMessage(body)
     }
 
     private suspend fun executeHostedBatch(
@@ -813,11 +841,16 @@ class GroupBuyCaptureService(
 
         val result = runHostedParse(
             l2 = l2,
+            stillAuthorized = {
+                val currentSource = watchSources?.resolveBound(sourceKey) as? BoundSourceMatch.Bound
+                currentSource?.source == watch && !sourceIsIgnored(sourceKey) &&
+                    redactBeforeSendProvider() == redactEnabled
+            },
             contextText = contextText,
             privateNotes = privateNotes,
             redactEnabled = redactEnabled,
             sourceLabel = sourceName,
-        )
+        ) ?: return GroupBuyCaptureOutcome.Ignored
         val actions = result.getOrNull()?.let { HostedActionParser.parseActions(it, clock) }.orEmpty()
         if (result.isFailure || actions.isEmpty()) {
             val fallbackOutcome = fallback()
@@ -849,13 +882,16 @@ class GroupBuyCaptureService(
      */
     private suspend fun runHostedParse(
         l2: L2ParserClient,
+        stillAuthorized: suspend () -> Boolean,
         contextText: String,
         privateNotes: List<String>,
         redactEnabled: Boolean,
         sourceLabel: String?,
-    ): Result<String> {
+    ): Result<String>? {
         var lastFailure: Throwable? = null
         repeat(MAX_HOSTED_ATTEMPTS) { attempt ->
+            // 上下文组装和退避期间可能已撤权。原配置变化后不得重发旧请求。
+            if (!stillAuthorized()) return null
             val result = l2.parse(
                 ParseInput(
                     systemPrompt = HOSTED_ACTION_PROMPT,

@@ -9,7 +9,7 @@ import com.campuseats.storage.WatchSource
 /** 近 7 天统计窗口，用于识别频繁落入「待核实」的不规律发团来源（#262）。 */
 const val IRREGULAR_SOURCE_WINDOW_DAYS: Long = 7L
 
-/** 近 7 天累计达到该次数即轻提示引导单独开启 AI 托管（#262）。 */
+/** 近 7 天累计达到该次数即轻提示引导单独开启智能增强（#262）。 */
 const val IRREGULAR_SOURCE_PENDING_THRESHOLD: Int = 2
 
 /** 单个不规律发团来源的按需升级提示。 */
@@ -20,9 +20,9 @@ data class IrregularSourceUpgradeHint(
 ) {
     val message: String
         get() = if (recentDeleteCount >= DELETE_THRESHOLD) {
-            "这个群近 7 天已有 $recentDeleteCount 次误判删除，要为它开启 AI 托管吗？"
+            "这个群近 7 天已有 $recentDeleteCount 次误判删除，要为它开启智能增强吗？"
         } else {
-            "这个群近 7 天有 $recentPendingCount 次待核实，消息较不规律，要为它开启 AI 托管吗？"
+            "这个群近 7 天有 $recentPendingCount 次待核实，消息较不规律，要为它开启智能增强吗？"
         }
 }
 

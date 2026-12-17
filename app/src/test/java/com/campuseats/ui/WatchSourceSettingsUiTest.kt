@@ -121,9 +121,10 @@ class WatchSourceSettingsUiTest {
             },
         )
 
+        composeRule.onNodeWithTag("source_manual_entry").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_source_name").performScrollTo().performTextInput("吐司店团购群")
         composeRule.onNodeWithTag("watch_type_MERCHANT_DM").performScrollTo().performClick()
-        composeRule.onNodeWithTag("watch_merchant_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_merchant_chip_m-1").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add").performScrollTo().performClick()
 
         assertThat(added?.first?.first).isEqualTo("m-1")
@@ -143,8 +144,10 @@ class WatchSourceSettingsUiTest {
             onAdd = { _, _, _, _, pointIds, _, _, _, _, _, _ -> addedPointIds = pointIds },
         )
 
+        composeRule.onNodeWithTag("source_manual_entry").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_source_name").performScrollTo().performTextInput("吐司店团购群")
-        composeRule.onNodeWithTag("watch_merchant_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_merchant_chip_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_options").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add_point_${"pp-2".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add_point_${"pp-1".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add").performScrollTo().performClick()
@@ -161,8 +164,10 @@ class WatchSourceSettingsUiTest {
             onAdd = { _, _, _, _, pointIds, _, _, _, _, _, _ -> addedPointIds = pointIds },
         )
 
+        composeRule.onNodeWithTag("source_manual_entry").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_source_name").performScrollTo().performTextInput("吐司店团购群")
-        composeRule.onNodeWithTag("watch_merchant_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_merchant_chip_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_options").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add_point_${"pp-1".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add_point_${"pp-1".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add").performScrollTo().performClick()
@@ -199,6 +204,7 @@ class WatchSourceSettingsUiTest {
             onUpdatePoints = { _, pointIds -> updatedPointIds = pointIds },
         )
 
+        composeRule.onNodeWithTag("watch_manage_${"w-3".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithText("取餐点：三饭、南门").performScrollTo()
         composeRule.onNodeWithTag("watch_points_${"w-3".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_point_edit_${"pp-1".hashCode()}").performClick()
@@ -226,6 +232,7 @@ class WatchSourceSettingsUiTest {
             onUpdateKeywords = { id, keywords -> updated = id to keywords },
         )
 
+        composeRule.onNodeWithTag("watch_manage_${"w-2".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithText("群词表：开团 0 · 停接 0 · 屏蔽 1").performScrollTo()
         composeRule.onNodeWithTag("watch_keywords_${"w-2".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_keywords_block_input").performTextReplacement("食堂通知，外卖红包")
@@ -259,6 +266,7 @@ class WatchSourceSettingsUiTest {
             onUpdateKeywords = { _, keywords -> restored = keywords },
         )
 
+        composeRule.onNodeWithTag("watch_manage_${"w-4".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_keywords_${"w-4".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_keywords_restore_global").performClick()
 
@@ -281,6 +289,7 @@ class WatchSourceSettingsUiTest {
         render(watchSources = listOf(target), merchants = listOf(profile("m-1", "吐司店")), onRemove = { removed = it })
 
         composeRule.onNodeWithText("吐司店团购群").performScrollTo()
+        composeRule.onNodeWithTag("watch_manage_${target.id.hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_remove_${"w-1".hashCode()}").performScrollTo().performClick()
 
         assertThat(removed).isEqualTo("w-1")
@@ -344,8 +353,8 @@ class WatchSourceSettingsUiTest {
     )
 
     @Test
-    fun recentSourceSelect_fillsGroupNameAndSubmitsConditionalLocalDefaults() {
-        // AC5：最近来源列出可绑定会话，选用后自动带入精准群名；AC1：新来源默认按条件触发 + 纯本地。
+    fun manualSourceSubmitsConditionalLocalDefaults() {
+        // 手动添加与最近群聊绑定共用默认词表。
         var added: Recorded? = null
         render(
             merchants = listOf(profile("m-1", "吐司店")),
@@ -355,10 +364,9 @@ class WatchSourceSettingsUiTest {
             },
         )
 
-        composeRule.onNodeWithTag("watch_recent_${"吐司店团购群".hashCode()}")
-            .performScrollTo()
-            .performClick()
-        composeRule.onNodeWithTag("watch_merchant_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("source_manual_entry").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_source_name").performScrollTo().performTextInput("吐司店团购群")
+        composeRule.onNodeWithTag("watch_merchant_chip_m-1").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add").performScrollTo().performClick()
 
         assertThat(added?.merchantId).isEqualTo("m-1")
@@ -368,7 +376,7 @@ class WatchSourceSettingsUiTest {
         assertThat(added?.triggerAtAll).isFalse()
         assertThat(added?.senders).isEmpty()
         assertThat(added?.attachments).isEmpty()
-        assertThat(added?.keywords).isEmpty()
+        assertThat(added?.keywords).isEqualTo(StoredKeywordList.seed().open)
     }
 
     @Test
@@ -382,18 +390,22 @@ class WatchSourceSettingsUiTest {
             },
         )
 
+        composeRule.onNodeWithTag("source_manual_entry").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_source_name").performScrollTo().performTextInput("吐司店团购群")
-        composeRule.onNodeWithTag("watch_merchant_m-1").performScrollTo().performClick()
-        composeRule.onNodeWithTag("watch_parse_mode_AI_HOSTED").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_merchant_chip_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_options").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_parse_mode_AI_ENHANCED").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_trigger_at_all").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_trigger_senders").performTextInput("客服小王, 阿莉")
         composeRule.onNodeWithTag("watch_trigger_attachment_MINI_PROGRAM").performScrollTo().performClick()
-        composeRule.onNodeWithTag("watch_trigger_keywords").performTextInput("接龙, 开团")
+        composeRule.onNodeWithTag("watch_trigger_keywords").performTextReplacement("接龙, 开团")
         composeRule.onNodeWithTag("watch_add").performScrollTo().performClick()
 
+        assertThat(added).isNull()
+        composeRule.onNodeWithText("同意并保存").performClick()
         assertThat(added?.sourceName).isEqualTo("吐司店团购群")
         assertThat(added?.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
-        assertThat(added?.parseMode).isEqualTo(ParseMode.AI_HOSTED)
+        assertThat(added?.parseMode).isEqualTo(ParseMode.AI_ENHANCED)
         assertThat(added?.triggerAtAll).isTrue()
         assertThat(added?.senders).containsExactly("客服小王", "阿莉")
         assertThat(added?.attachments).containsExactly(TriggerAttachmentKind.MINI_PROGRAM)
@@ -411,8 +423,10 @@ class WatchSourceSettingsUiTest {
             },
         )
 
+        composeRule.onNodeWithTag("source_manual_entry").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_source_name").performScrollTo().performTextInput("客服小王")
-        composeRule.onNodeWithTag("watch_merchant_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_merchant_chip_m-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_options").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_trigger_mode_ANY_NOTIFICATION").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_add").performScrollTo().performClick()
 
@@ -513,6 +527,7 @@ class WatchSourceSettingsUiTest {
         }
 
         composeRule.onNodeWithText("按条件 · 命中 1 词 · 纯本地").performScrollTo()
+        composeRule.onNodeWithTag("watch_manage_${"w-6".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_trigger_${"w-6".hashCode()}").performScrollTo().performClick()
         composeRule.waitForText("「吐司店团购群」的触发条件").assertExists()
         composeRule.onNodeWithTag("watch_trigger_edit_mode_ANY_NOTIFICATION").performClick()

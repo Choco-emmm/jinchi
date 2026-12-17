@@ -713,27 +713,23 @@ class WatchCaptureServiceTest {
     }
 
     @Test
-    fun signalFallback_threeChitChatMessages_keepSingleFallbackActivity() = runTest {
+    fun anyNotificationInspectsBodyAndSkipsChatPromotionsAndPickup() = runTest {
         val target = merchant("吐司团", supplyMode = SupplyMode.ONLINE_BAKERY)
         saveSignalSource(target.merchant.id, "吐司团群", WatchSourceType.GROUP_CHAT)
 
-        listOf("今天随便聊两句", "再补一句闲聊", "随口说的补充").forEachIndexed { index, text ->
+        listOf("@所有人", "群公告已更新", "开团", "今天随便聊两句", "现在12:30来取餐啦", "今日12:00领券满减", "已送达").forEachIndexed { index, text ->
             service.ingestNotification(
                 groupKey = "吐司团群",
                 messageId = "fb$index",
                 text = text,
-                epochMillis = now,
+                epochMillis = now + index * 120_000L,
             )
         }
 
-        val activities = groupBuys.observeActivities().first()
-        assertThat(activities).hasSize(1)
-        val fallback = activities.single()
-        assertThat(fallback.merchantId).isEqualTo(target.merchant.id)
-        // 线上团购不落用餐日 / 餐段：闲聊兜底场同样保持双空，不从时刻修饰词派生归属。
-        assertThat(fallback.mealDateEpochDay).isNull()
-        assertThat(fallback.mealSlot).isNull()
-        assertThat(fallback.pickupAtEpochMillis).isNull()
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
+        assertThat(alerts.shown).isEmpty()
+        service.ingestNotification("吐司团群", "open", "明天午餐黑椒牛柳，十点半前报数", now + 900_000L)
+        assertThat(groupBuys.observeActivities().first()).hasSize(1)
     }
 
     @Test
