@@ -19,6 +19,7 @@ import androidx.lifecycle.lifecycleScope
 import com.campuseats.capture.AndroidCaptureAlertPort
 import com.campuseats.notify.AndroidNotificationGateway
 import com.campuseats.ui.CampusEatsApp
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -66,7 +67,13 @@ class MainActivity : ComponentActivity() {
 
     override fun onResume() {
         super.onResume()
-        val controller = (application as CampusEatsApplication).container.notificationListenerConnectionController
+        val container = (application as CampusEatsApplication).container
+        val controller = container.notificationListenerConnectionController
+        lifecycleScope.launch {
+            if (container.preferencesRepository.observePreferences().first().keepAliveNotificationEnabled) {
+                runCatching { container.keepAlivePort.setKeepAliveNotification(true) }
+            }
+        }
         lifecycleScope.launch {
             controller.recover(android.content.ComponentName(this@MainActivity, com.campuseats.notify.CampusEatsNotificationListenerService::class.java))
         }
