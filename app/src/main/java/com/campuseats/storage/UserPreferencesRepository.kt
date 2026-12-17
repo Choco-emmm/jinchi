@@ -667,6 +667,32 @@ class UserPreferencesRepository(
         }
     }
 
+    private val tentativeKey = stringPreferencesKey("tentative_meals")
+    private fun plans(raw: String?): List<TentativeMeal> =
+        raw?.let { backupJson.decodeFromString<List<TentativeMeal>>(it) }.orEmpty()
+
+    fun observeTentativeMeals() = dataStore.data.map { plans(it[tentativeKey]) }
+    override suspend fun readTentativeMeals() = observeTentativeMeals().first()
+    override suspend fun writeTentativeMeals(values: List<TentativeMeal>) {
+        dataStore.edit { it[tentativeKey] = backupJson.encodeToString(values.distinctBy { meal -> meal.day to meal.slot }) }
+    }
+
+    suspend fun planMeal(meal: TentativeMeal): TentativeMeal? {
+        var previous: TentativeMeal? = null
+        dataStore.edit { prefs ->
+            val saved = plans(prefs[tentativeKey])
+            previous = saved.find { it.day == meal.day && it.slot == meal.slot }
+            prefs[tentativeKey] = backupJson.encodeToString(saved.filterNot { it == previous } + meal)
+        }
+        return previous
+    }
+
+    suspend fun cancelMeal(meal: TentativeMeal) {
+        dataStore.edit { prefs ->
+            prefs[tentativeKey] = backupJson.encodeToString(plans(prefs[tentativeKey]) - meal)
+        }
+    }
+
     private fun alternatives(raw: String?): List<MealAlternative> =
         raw?.let { backupJson.decodeFromString<List<MealAlternative>>(it) }.orEmpty()
 

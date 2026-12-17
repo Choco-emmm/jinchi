@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import com.campuseats.storage.MealAlternative
+import com.campuseats.storage.TentativeMeal
 import com.campuseats.storage.MealPlanningPreferences
 
 import java.io.File
@@ -79,6 +80,8 @@ class InMemoryLocalKeywordStore(
  * 备份核心只认这份契约，不直接依赖 Android DataStore。
  */
 interface PersonalPreferencesBackupStore {
+    suspend fun readTentativeMeals(): List<TentativeMeal>
+    suspend fun writeTentativeMeals(values: List<TentativeMeal>)
     suspend fun readMealPlanning(): MealPlanningPreferences?
     suspend fun writeMealPlanning(value: MealPlanningPreferences)
     suspend fun readMealAlternatives(): List<MealAlternative>
@@ -99,6 +102,11 @@ class InMemoryPersonalPreferencesBackupStore(
     override suspend fun readMealPlanning() = planning
     override suspend fun writeMealPlanning(value: MealPlanningPreferences) {
         planning = value
+    }
+    private var plans = emptyList<TentativeMeal>()
+    override suspend fun readTentativeMeals() = plans
+    override suspend fun writeTentativeMeals(values: List<TentativeMeal>) {
+        plans = values.distinctBy { it.day to it.slot }
     }
     private var alternatives = emptyList<MealAlternative>()
     override suspend fun readMealAlternatives() = alternatives

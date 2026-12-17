@@ -40,6 +40,14 @@ data class MealPlanningPreferences(
 )
 
 @kotlinx.serialization.Serializable
+data class TentativeMeal(
+    val day: Long,
+    val slot: MealSlot,
+    val merchantId: String,
+    val activityId: String? = null,
+)
+
+@kotlinx.serialization.Serializable
 data class MealAlternative(
     val day: Long,
     val slot: MealSlot,

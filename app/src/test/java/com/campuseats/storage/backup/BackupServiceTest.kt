@@ -3601,4 +3601,32 @@ class BackupServiceTest {
         backup.importFull(backup.decode(legacy), FullImportMode.RESTORE, store)
         assertThat(prefs.observePreferences().first().mealPlanning).isEqualTo(local)
     }
+
+    @Test
+    fun oneTentativePerMealSurvivesReopenAndRepeatedPersonalRestore() = runTest {
+        val data = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.root, backgroundScope)
+        fun reopen() = com.campuseats.storage.UserPreferencesRepository(data, clock)
+        val prefs = reopen()
+        val backup = BackupService(database, clock, merchants, preferences = prefs)
+        val day = clock.today().toEpochDay()
+        val lunch = com.campuseats.storage.MealSlot.LUNCH
+        val dinner = com.campuseats.storage.MealSlot.DINNER
+        val a = com.campuseats.storage.TentativeMeal(day, lunch, "a", "private-session")
+        val b = a.copy(merchantId = "b", activityId = null)
+        prefs.planMeal(a)
+        prefs.planMeal(a.copy(slot = dinner, activityId = "evening"))
+        prefs.planMeal(b)
+        prefs.planMeal(a.copy(day = day + 1))
+        val expected = listOf(b, a.copy(slot = dinner, activityId = "evening"), a.copy(day = day + 1))
+        assertThat(reopen().readTentativeMeals()).containsExactlyElementsIn(expected)
+        assertThat(prefs.readMealAlternatives()).isEmpty()
+        assertThat(backup.encode(backup.exportTemplate())).doesNotContain("private-session")
+        val saved = backup.decode(backup.encode(backup.exportFull()))
+        prefs.cancelMeal(a.copy(day = day + 1))
+        assertThat(prefs.readTentativeMeals()).hasSize(2)
+        repeat(2) { backup.importFull(saved, FullImportMode.RESTORE, store) }
+        assertThat(reopen().readTentativeMeals()).containsExactlyElementsIn(expected)
+        prefs.cancelMeal(a)
+        assertThat(prefs.readTentativeMeals()).contains(b)
+    }
 }
