@@ -174,8 +174,7 @@ class HostedContextAndCutoff238Test {
         assertThat(allAfterOpen.any { it.id == todayLunch.id && it.summary == "今日午饭双拼" }).isTrue()
         assertThat(allAfterOpen.any { it.mealDateEpochDay == tomorrow.toEpochDay() }).isTrue()
 
-        // 2) Pure pickup reminder -> SKIP, no new activity created.
-        nextReply = """{"actions":[{"action":"SKIP"}]}"""
+        // 2) Pure pickup reminder stays local and creates no activity.
         service.ingestHostedBatch(
             HostedBatchRequest(
                 sourceKey = "幸福小院群",
@@ -187,11 +186,13 @@ class HostedContextAndCutoff238Test {
         )
         assertThat(groupBuys.observeActivities().first()).hasSize(2)
 
+        assertThat(capturedInputs).hasSize(1)
+
         // 3) Active AI Vision payload also contains booking window summary + ruleNote (and no private notes).
         nextReply = "幸福小院 明天 11:30 截单 双拼饭"
         service.analyzeScreenshot("content://test/poster.jpg")
-        assertThat(capturedInputs).hasSize(3)
-        val visionPayload = capturedInputs[2].text
+        assertThat(capturedInputs).hasSize(2)
+        val visionPayload = capturedInputs[1].text
         assertThat(visionPayload).contains("20:00 开订→11:30 截单")
         assertThat(visionPayload).contains("前晚20点开明日午饭，11:30截单")
         assertThat(visionPayload).doesNotContain("私人备注绝不外发")

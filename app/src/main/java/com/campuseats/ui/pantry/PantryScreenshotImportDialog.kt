@@ -235,7 +235,7 @@ fun PantryScreenshotImportDialog(
                     }
                 }
 
-                if (orderMerchantId == null) {
+                if (orderMerchantId == null && (rows.isNotEmpty() || imageHint == null)) {
                     MerchantSelectorField(
                         merchants = merchants,
                         selectedMerchantId = merchantId,

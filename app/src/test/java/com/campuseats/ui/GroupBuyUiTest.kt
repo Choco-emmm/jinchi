@@ -986,11 +986,11 @@ class GroupBuyUiTest {
 
         composeRule.onNodeWithTag("detail_import_order_0").performScrollTo().performClick()
 
-        composeRule.waitForTag("import_item_name_0").assert(hasText("原味贝果"))
-        composeRule.onNodeWithTag("import_item_qty_0").assert(hasText("2"))
-        composeRule.onNodeWithTag("import_item_price_0").assert(hasText("9.00"))
-        composeRule.onNodeWithTag("import_item_name_1").assert(hasText("碱水面包"))
-        composeRule.onNodeWithTag("import_item_price_1").assert(hasText("12.00"))
+        composeRule.waitForTag("pantry_import_name_0").assert(hasText("原味贝果"))
+        composeRule.onNodeWithTag("pantry_import_qty_0").assert(hasText("2"))
+        composeRule.onNodeWithTag("pantry_import_price_0").assert(hasText("9.00"))
+        composeRule.onNodeWithTag("pantry_import_name_1").assert(hasText("碱水面包"))
+        composeRule.onNodeWithTag("pantry_import_price_1").assert(hasText("12.00"))
 
         composeRule.onNodeWithTag("import_order_confirm").performClick()
 

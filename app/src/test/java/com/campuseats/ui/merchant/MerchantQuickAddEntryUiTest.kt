@@ -7,6 +7,7 @@ import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
@@ -118,12 +119,12 @@ class MerchantQuickAddEntryUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("pantry_add_button").performClick()
+        composeRule.waitForTag("pantry_add_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         composeRule.waitForTag("pantry_name_input").performTextInput("囤货贝果")
 
-        composeRule.waitForTag("pantry_merchant_open").performClick()
+        composeRule.waitForTag("pantry_merchant_open").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.waitForTag("pantry_merchant_quick_create").performClick()
         composeRule.waitForTag("pantry_merchant_new_name").performTextInput("快建品牌")
