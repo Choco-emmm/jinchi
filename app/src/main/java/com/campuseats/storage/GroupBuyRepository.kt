@@ -148,6 +148,14 @@ class GroupBuyRepository(
             }
         }
 
+    internal suspend fun updateReviewed(original: GroupBuyActivity, draft: GroupBuyActivityDraft): GroupBuyActivity =
+        database.withTransaction {
+            require(draft.id == original.id && getActivity(original.id) == original) {
+                "活动已变化，请返回校对页重新比较"
+            }
+            upsert(draft)
+        }
+
     suspend fun upsert(draft: GroupBuyActivityDraft): GroupBuyActivity {
         val merchantId = draft.merchantId.trim()
         require(merchantId.isNotEmpty()) { "开团活动必须归属一个商家" }

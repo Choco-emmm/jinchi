@@ -246,11 +246,28 @@ class GroupBuyActiveImportService(
         )
     }
 
+    internal suspend fun matchesFor(draft: GroupBuyActivityDraft): List<ReviewMatch> =
+        groupBuys.getAllActivities().filter { it.matchesReview(draft) }.map { ReviewMatch(it, draft) }
+
+    internal suspend fun mergeReviewed(
+        match: ReviewMatch,
+        selected: Set<MergeField>,
+        onWarning: (String) -> Unit = {},
+    ): GroupBuyActivity {
+        if (selected.isEmpty()) return requireNotNull(groupBuys.getActivity(match.old.id)) { "活动已删除" }
+        val activity = groupBuys.updateReviewed(match.old, match.merged(selected))
+        return afterSave(activity, onWarning)
+    }
+
     suspend fun saveReviewed(
         draft: GroupBuyActivityDraft,
         onWarning: (String) -> Unit = {},
     ): GroupBuyActivity {
         val activity = groupBuys.upsert(draft.copy(autoCaptured = false))
+        return afterSave(activity, onWarning)
+    }
+
+    private suspend fun afterSave(activity: GroupBuyActivity, onWarning: (String) -> Unit): GroupBuyActivity {
         // 活动已经提交，后续同步异常不能让用户重试创建同一场。
         suspend fun synchronize(warning: String, action: suspend () -> Unit) {
             try {

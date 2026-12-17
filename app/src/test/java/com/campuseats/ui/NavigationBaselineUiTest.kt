@@ -134,6 +134,21 @@ class NavigationBaselineUiTest {
         assertThat(saved.summary).isEqualTo("改后摘要")
         assertThat(saved.merchantId).isEqualTo(merchant.merchant.id)
         composeRule.runOnIdle { assertThat(nav.previousBackStackEntry?.destination?.route).isEqualTo("home") }
+        composeRule.onNodeWithTag("activity_detail_back").performClick()
+        assertHome()
+        openReview()
+        composeRule.onNodeWithTag("activity_merchant_picker_chip_${merchant.merchant.id}").performClick()
+        composeRule.onNodeWithTag("save_activity_button").performClick()
+        composeRule.waitForTag("merge_SUMMARY")
+        composeRule.onNodeWithText("返回校对").performClick()
+        assertThat(runBlocking { container.groupBuyRepository.getAllActivities() }.single()).isEqualTo(saved)
+        composeRule.onNodeWithTag("save_activity_button").performClick()
+        composeRule.waitForTag("merge_SUMMARY").performClick()
+        composeRule.onNodeWithTag("merge_confirm").performClick()
+        composeRule.waitForTag("activity_detail_edit")
+        val updated = runBlocking { container.groupBuyRepository.getAllActivities() }.single()
+        assertThat(updated.id).isEqualTo(saved.id)
+        assertThat(updated.summary).isEqualTo("测试餐厅")
     }
 
     @Test

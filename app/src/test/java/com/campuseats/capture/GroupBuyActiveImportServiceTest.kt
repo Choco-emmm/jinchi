@@ -44,6 +44,55 @@ class GroupBuyActiveImportServiceTest {
     private val recordedActiveImports = mutableListOf<String>()
 
     @Test
+    fun mergeReview_preservesManualValuesAndJoinedPickupAcrossReimport() = runTest {
+        val shop = seedMerchant("校餐", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        val points = com.campuseats.storage.PickupPointRepository(database, clock)
+        val a = points.addFavoritePoint("东门").id
+        val b = points.addFavoritePoint("西门").id
+        val base = GroupBuyActivityDraft(
+            merchantId = shop.merchant.id, mealDateEpochDay = 20500,
+            mealSlot = com.campuseats.storage.CampusMealSlot.LUNCH, bookingKey = "A",
+            cutoffAtEpochMillis = 1000L, summary = "手改", pickupPointId = a,
+            providedPickupPointIds = listOf(a), actualPickupPointId = a,
+            disposition = com.campuseats.storage.GroupBuyDisposition.JOINED,
+        )
+        val old = groupBuys.upsert(base)
+        val subject = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val orders = com.campuseats.storage.GroupBuyOrderRepository(database, clock)
+        val order = orders.upsert(com.campuseats.storage.GroupBuyOrderDraft(
+            activityId = old.id, pickupPointId = a,
+            items = listOf(com.campuseats.storage.GroupBuyOrderItem("饭团", 1, 1000L)),
+        ))
+        val patch = base.copy(cutoffAtEpochMillis = 2000L, summary = "新菜单",
+            pickupPointId = b, providedPickupPointIds = listOf(b), actualPickupPointId = null,
+            disposition = com.campuseats.storage.GroupBuyDisposition.PENDING)
+        assertThat(subject.matchesFor(patch.copy(bookingKey = "B"))).isEmpty()
+        assertThat(subject.matchesFor(patch.copy(mealDateEpochDay = 20501))).isEmpty()
+        assertThat(subject.matchesFor(patch.copy(mealSlot = com.campuseats.storage.CampusMealSlot.DINNER))).isEmpty()
+        val match = subject.matchesFor(patch).single()
+        assertThat(match.defaults).doesNotContain(MergeField.CUTOFF)
+        assertThat(groupBuys.getActivity(old.id)).isEqualTo(old)
+        assertThat(reminders).isEmpty()
+        val chosen = setOf(MergeField.SUMMARY, MergeField.POINTS)
+        subject.mergeReviewed(match, chosen)
+        val saved = groupBuys.getAllActivities().single()
+        assertThat(saved.id).isEqualTo(old.id)
+        assertThat(saved.cutoffAtEpochMillis).isEqualTo(1000L)
+        assertThat(saved.summary).isEqualTo("新菜单")
+        assertThat(saved.disposition).isEqualTo(old.disposition)
+        assertThat(saved.actualPickupPointId).isEqualTo(a)
+        assertThat(orders.getOrder(order.id)).isEqualTo(order)
+        assertThat(runCatching { subject.mergeReviewed(match, chosen) }.isFailure).isTrue()
+        assertThat(saved.offeredPickupPointIds).containsExactly(a,b)
+        subject.mergeReviewed(subject.matchesFor(patch).single(), emptySet())
+        assertThat(reminders).containsExactly(old.id)
+        subject.saveReviewed(patch)
+        assertThat(groupBuys.getAllActivities()).hasSize(2)
+        assertThat(subject.matchesFor(patch)).hasSize(2)
+        assertThat(groupBuys.getActivity(old.id)).isEqualTo(saved)
+    }
+
+    @Test
     fun deliveryRangeCannotSetAnOpeningOrCutoff() = runTest {
         val result = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
             .analyzeText("12.16 午餐接龙开始啦，配送时间 11:10–11:50").getOrThrow() as GroupBuyActiveOutcome.LocalRule

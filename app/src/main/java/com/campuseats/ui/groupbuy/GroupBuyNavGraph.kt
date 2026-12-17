@@ -14,6 +14,7 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.capture.toLearningSnapshot
+import com.campuseats.capture.ReviewMatch
 import com.campuseats.capture.GroupBuyActiveOutcome
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.core.AppContainer
@@ -111,6 +112,39 @@ internal fun NavGraphBuilder.groupCaptureDestination(
             is GroupBuyActiveOutcome.LocalRule -> outcome.draft.merchantName
         }
         val merchants = currentMerchants()
+        var matches by remember(outcome) { mutableStateOf(emptyList<ReviewMatch>()) }
+        var busy by remember { mutableStateOf(false) }
+        var mergeError by remember { mutableStateOf<String?>(null) }
+        val scope = rememberCoroutineScope()
+        suspend fun finish(saved: GroupBuyActivity) = withContext(Dispatchers.Main.immediate) {
+            navController.navigate(AppRoutes.groupActivityDetail(saved.id)) {
+                popUpTo(AppRoutes.GROUP_CAPTURE) { inclusive = true }
+            }
+        }
+        if (matches.isNotEmpty()) {
+            val points by remember { container.pickupPointRepository.observeAll() }.collectAsState(initial = emptyList())
+            ReviewMergeDialog(matches, container.clock.zoneId(), points.associate { it.id to it.name },
+                busy, mergeError, cancel = { matches = emptyList() },
+                confirm = { target, fields ->
+                    if (!busy) {
+                        busy = true
+                        val incoming = matches.first().incoming
+                        scope.launch {
+                            try {
+                                val saved = if (target == null) service.saveReviewed(incoming, showMessage)
+                                    else service.mergeReviewed(target, fields, showMessage)
+                                finish(saved)
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                mergeError = e.message ?: "更新失败"
+                            } finally {
+                                busy = false
+                            }
+                        }
+                    }
+                })
+        }
         GroupBuyActivityEditorScreen(
             merchants = merchants, existing = null, review = review,
             suggestedMerchant = name,
@@ -125,15 +159,15 @@ internal fun NavGraphBuilder.groupCaptureDestination(
             onSave = { draft ->
                 val gate = merchants.firstOrNull { it.merchant.id == draft.merchantId }?.merchant?.supplyMode?.groupBuyActivityEntry()
                 if (gate is GroupBuyActivityEntry.Rejected) showMessage(gate.reason)
-                else runCatching { service.saveReviewed(draft, showMessage) }
-                    .onSuccess { saved ->
-                        withContext(Dispatchers.Main.immediate) {
-                            navController.navigate(AppRoutes.groupActivityDetail(saved.id)) {
-                                popUpTo(AppRoutes.GROUP_CAPTURE) { inclusive = true }
-                            }
-                        }
-                    }
-                    .onFailure { showMessage(it.message ?: "保存失败，请重试") }
+                else try {
+                    mergeError = null
+                    matches = service.matchesFor(draft)
+                    if (matches.isEmpty()) finish(service.saveReviewed(draft, showMessage))
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showMessage(e.message ?: "保存失败，请重试")
+                }
             },
         )
     }
