@@ -222,6 +222,7 @@ private fun GroupBuyCaptureOutcome.summary(): String = when (this) {
     is GroupBuyCaptureOutcome.LeadCreated -> "未达自动开团条件，已加入捕获线索待核实"
     is GroupBuyCaptureOutcome.ClosedExisting -> "已把当日 ${activities.size} 场活动标记为停接"
     is GroupBuyCaptureOutcome.CutoffUpdated -> "已更新截单时间，场次仍在接单"
+    is GroupBuyCaptureOutcome.DeliveryUpdated -> "已更新配送时间"
     GroupBuyCaptureOutcome.Ignored -> "未识别到开团或停接信息"
     GroupBuyCaptureOutcome.FulfillmentIgnored -> "纯履约到货 / 存柜通知，已忽略"
 }

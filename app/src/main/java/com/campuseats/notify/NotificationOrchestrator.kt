@@ -148,6 +148,7 @@ class NotificationCaptureOrchestrator(
             is GroupBuyCaptureOutcome.AutoPromoted -> outcome.activities.firstOrNull()?.id
             is GroupBuyCaptureOutcome.ClosedExisting -> outcome.activities.firstOrNull()?.id
             is GroupBuyCaptureOutcome.CutoffUpdated -> outcome.activity.id
+            is GroupBuyCaptureOutcome.DeliveryUpdated -> outcome.activity.id
             else -> null
         }
         val hit = when (outcome) {
