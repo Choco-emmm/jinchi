@@ -86,7 +86,7 @@ class DurableInboxRepository(
 
     /**
      * 来源级滑动上下文窗口：该来源最近 [windowMillis] 内尚未过期、按时间正序的最多 [limit] 条。
-     * 消费段拼托管上下文时排除本次批次自身条目后作为「历史上下文」注入。
+     * 只取已处理的历史，当前待处理批次另计。
      */
     suspend fun listRecentBySource(
         sourceKey: String,
@@ -94,7 +94,7 @@ class DurableInboxRepository(
         windowMillis: Long = CONTEXT_WINDOW_MILLIS,
         limit: Int = CONTEXT_MAX_MESSAGES,
     ): List<DurableInboxEntry> =
-        dao.listRecentBySource(sourceKey, now - windowMillis, now, limit).map { it.toDomain() }
+        dao.listRecentBySource(sourceKey, now - windowMillis, now, limit).asReversed().map { it.toDomain() }
 
     /** 只读采集。重新核对当前绑定，避免已解绑或改绑的群继续出现在智能配置中。 */
     suspend fun listRecentForMerchant(merchantId: String): List<DurableInboxEntry> {

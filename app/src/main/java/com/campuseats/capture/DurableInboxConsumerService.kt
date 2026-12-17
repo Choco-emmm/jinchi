@@ -10,6 +10,7 @@ import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.DurableInboxEntry
 import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.InboxEnqueueRequest
+import com.campuseats.storage.WatchSource
 import com.campuseats.storage.WatchSourceRepository
 import kotlinx.coroutines.flow.Flow
 
@@ -64,7 +65,7 @@ class DurableInboxConsumerService(
             val watch = watchSources?.resolveBound(entries.first().sourceKey)
                 ?.let { (it as? BoundSourceMatch.Bound)?.source }
             if (watch?.parseMode?.usesAi == true && !watch.needsAiReview) {
-                runHostedBatch(entries, now)
+                runHostedBatch(entries, now, watch)
             } else {
                 entries.forEach { runCatching { processOne(it) } }
             }
@@ -76,23 +77,29 @@ class DurableInboxConsumerService(
      * 一次性交给托管执行链路按顺序执行 `actions[]`。批次成功后整批标记完成；失败按既有
      * 退避 / 超限降级策略逐条隔离处理，不丢消息。
      */
-    private suspend fun runHostedBatch(entries: List<DurableInboxEntry>, now: Long) {
+    private suspend fun runHostedBatch(entries: List<DurableInboxEntry>, now: Long, watch: WatchSource) {
         val sourceKey = entries.first().sourceKey
-        val currentIds = entries.map { it.id }.toSet()
+        // 无绑定、改绑或重新绑定前收到的正文不能借用新来源的授权。
+        fun belongsToSource(entry: DurableInboxEntry) =
+            entry.merchantId == watch.merchantId && entry.receivedAt >= watch.createdAtEpochMillis
+        val (current, stale) = entries.partition(::belongsToSource)
+        stale.forEach { inbox.markDone(it.id) }
+        if (current.isEmpty()) return
         val history = inbox.listRecentBySource(sourceKey, now)
-            .filter { it.id !in currentIds }
+            .filter(::belongsToSource)
             .map { it.toMessage() }
         val request = HostedBatchRequest(
             sourceKey = sourceKey,
-            current = entries.map { it.toMessage() },
+            expectedSourceId = watch.id,
+            current = current.map { it.toMessage() },
             history = history,
         )
         try {
             val result = sink.ingestHostedBatchWithResults(request)
-            entries.forEach { writeAudit(it, result.byMessage[it.id] ?: result.outcome, rejectReason = null) }
-            entries.forEach { inbox.markDone(it.id) }
+            current.forEach { writeAudit(it, result.byMessage[it.id] ?: result.outcome, rejectReason = null) }
+            current.forEach { inbox.markDone(it.id) }
         } catch (t: Throwable) {
-            entries.forEach { handleFailure(it, t) }
+            current.forEach { handleFailure(it, t) }
         }
     }
 
