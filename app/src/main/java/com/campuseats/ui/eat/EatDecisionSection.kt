@@ -44,6 +44,11 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.ui.input.pointer.pointerInput
+import com.campuseats.storage.SupplyMode
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -78,6 +83,22 @@ import com.campuseats.ui.theme.WarmDeckBackRight
 import com.campuseats.ui.theme.WarmDeckPaper
 import com.campuseats.ui.theme.tabularNumerals
 
+class MealDeck {
+    internal var history by mutableStateOf(emptyList<Recommendation>())
+    internal var cursor by mutableIntStateOf(-1)
+    internal var kept by mutableStateOf(emptyList<Recommendation>())
+    internal var preference by mutableStateOf("均衡")
+    internal var source by mutableStateOf<SupplyMode?>(null)
+    internal var filters by mutableStateOf(RecommendationFilters())
+
+    internal fun reset() {
+        history = emptyList()
+        cursor = -1
+    }
+}
+
+private val Recommendation.key get() = profile.merchant.id to activityId
+
 private const val FLIP_TRANSITION_MILLIS = 180
 
 /**
@@ -96,43 +117,78 @@ fun EatDecisionSection(
     onOpenMerchant: (String) -> Unit,
     onAddMerchant: () -> Unit,
     onOpenMerchantList: () -> Unit,
+    state: MealDeck = remember { MealDeck() },
+    alternatives: List<Pair<String, String?>> = emptyList(),
+    onKeep: (Recommendation) -> Unit = {},
+    onSession: (String) -> Unit = {},
+    weighted: Boolean = false,
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ) {
-    var cursor by remember(recommendations.identityKey()) { mutableIntStateOf(0) }
-
-    if (merchants.isEmpty()) {
-        EatEmptyCard(
-            title = "还没有常吃或团餐商家",
-            description = "先把常点的美团 / 淘宝闪购外卖店或校园团餐团长录入商家库，配置首选渠道入口后即可一键直达点单。",
-            actionText = "添加第一家商家",
-            onAction = onAddMerchant,
-            modifier = Modifier.testTag("eat_empty_guide"),
-        )
+    var index by state::cursor
+    var history by state::history
+    var view by remember(state) { mutableStateOf("") }
+    val pool = recommendations.filter {
+        it.profile.merchant.stance != MerchantStance.AVOID &&
+            (state.source == null || it.profile.merchant.supplyMode == state.source)
+    }
+    val unseen = pool.filter { item -> history.none { it.key == item.key } }
+    val shown = history.getOrNull(index)
+    val live = pool.firstOrNull { it.key == shown?.key }
+    val current = live ?: shown
+    val saved = (alternatives + state.kept.map { it.key }).distinct()
+    val haptics = LocalHapticFeedback.current
+    fun next(keep: Boolean = false) {
+        if (keep && live != null && live.key !in saved) {
+            state.kept += live
+            onKeep(live)
+        }
+        if (index >= 0) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
+        val forward = history.indices.firstOrNull { i -> i > index && pool.any { it.key == history[i].key } }
+        if (forward != null) {
+            index = forward
+            return
+        }
+        index = history.size
+        if (unseen.isNotEmpty()) {
+            val pick = if (!weighted && state.preference == "均衡") unseen.first() else unseen.minBy { card ->
+                val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
+                val boost = if (state.preference == (if (familiar) "熟悉" else "尝新")) 3 else 1
+                -kotlin.math.ln(1.0 - kotlin.random.Random.nextDouble()) / ((card.score + 50).coerceAtLeast(1.0) * boost)
+            }
+            history += pick
+        }
+    }
+    if (merchants.isEmpty() && history.isEmpty() && saved.isEmpty()) {
+        EatEmptyCard("还没有常吃或团餐商家", "录入常点的外卖店或校园团餐，配置首选渠道入口。",
+            "添加第一家商家", onAddMerchant, Modifier.testTag("eat_empty_guide"))
         return
     }
-
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (recommendations.isEmpty()) {
-            EatEmptyCard(
-                title = "当前餐次暂无可推荐的商家",
-                description = if (filters.stance == null && filters.groupId == null) {
-                    "候选商家都在 3 天避腻期内，或都被标记为「避雷」。可以放宽筛选，或去商家管理里补充新店。"
-                } else {
-                    "当前筛选条件下没有符合条件的商家，换个分组或商家印象看看。"
-                },
-                actionText = "去商家管理",
-                onAction = onOpenMerchantList,
-                modifier = Modifier.testTag("eat_no_recommendation_guide"),
-            )
-            return@Column
-        }
-
-        val index = cursor.coerceIn(0, recommendations.lastIndex)
-        val current = recommendations[index]
-        val haptics = LocalHapticFeedback.current
-
-        MerchantDeck(recommendations.size) {
+        if (current == null && pool.isEmpty() && history.isEmpty()) {
+            EatEmptyCard("当前餐次暂无可推荐的商家", "试试其他筛选条件，或添加新店。",
+                "去商家管理", onOpenMerchantList, Modifier.testTag("eat_no_recommendation_guide"))
+        } else if (index < 0) {
+            MerchantDeck(pool.size) {
+                Column(Modifier.fillMaxWidth().clickable { next() }.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Image(painterResource(R.drawable.deck_bowl), null, Modifier.size(72.dp))
+                    Text("点牌揭晓")
+                }
+            }
+        } else if (current == null) {
+            Text("这轮翻完了")
+            Button(onClick = { state.reset(); view = "" }) { Text("重新洗牌") }
+        } else MerchantDeck(pool.size) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier.pointerInput(current, pool, saved) {
+                    var dx = 0f
+                    detectHorizontalDragGestures(
+                        onDragStart = { dx = 0f },
+                        onDragEnd = {
+                            if (dx < -48.dp.toPx()) next()
+                            if (dx > 48.dp.toPx() && live != null) next(true)
+                        },
+                    ) { _, delta -> dx += delta }
+                }.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
@@ -146,7 +202,7 @@ fun EatDecisionSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "${index + 1} / ${recommendations.size}",
+                        text = "${index + 1} / ${history.size + unseen.size}",
                         style = MaterialTheme.typography.labelMedium.tabularNumerals(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -157,7 +213,7 @@ fun EatDecisionSection(
                     transitionSpec = { flipTransition() },
                     label = "eat_recommendation_flip",
                 ) { shown ->
-                    RecommendationBody(recommendation = shown)
+                    RecommendationBody(shown, zone)
                 }
 
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -168,10 +224,7 @@ fun EatDecisionSection(
                         maxItemsInEachRow = if (stacked) 1 else 2,
                     ) {
                         OutlinedButton(
-                            onClick = {
-                                haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
-                                cursor = (index + 1) % recommendations.size
-                            },
+                            onClick = { next() },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -181,8 +234,8 @@ fun EatDecisionSection(
                             Spacer(Modifier.width(6.dp))
                             Text("换下一家")
                         }
-                        Button(
-                            onClick = { onLaunch(current.profile) },
+                        if (live != null && (live.activityId != null || live.profile.merchant.supplyMode == SupplyMode.DELIVERY)) Button(
+                            onClick = { live.activityId?.let(onSession) ?: onLaunch(live.profile) },
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier
                                 .weight(1f)
@@ -199,7 +252,9 @@ fun EatDecisionSection(
                     }
                 }
 
-                TextButton(
+                if (live == null) Text("已失效，仅供回看")
+                else Button(onClick = { next(true) }) { Text("留作备选") }
+                if (live != null) TextButton(
                     onClick = { onOpenMerchant(current.profile.merchant.id) },
                     modifier = Modifier.testTag("eat_open_merchant_button"),
                 ) {
@@ -208,11 +263,40 @@ fun EatDecisionSection(
             }
         }
 
-        EatFilterRow(
-            groups = groups,
-            filters = filters,
-            onFiltersChange = onFiltersChange,
-        )
+        if (index > 0) TextButton(onClick = { index--; view = "" }) { Text("上一张") }
+        FlowRow {
+            listOf("查看备选", "换条件", "美食灵感").forEach { label ->
+                TextButton(onClick = { view = if (view == label) "" else label }) { Text(label) }
+            }
+        }
+        if (view == "查看备选") {
+            if (saved.isEmpty()) Text("本餐还没有备选")
+            saved.forEach { key ->
+                val card = recommendations.firstOrNull { it.key == key }
+                val name = merchants.find { it.merchant.id == key.first }?.merchant?.name ?: "原商家"
+                if (card == null) Text("$name · 当前不可选")
+                else TextButton(onClick = {
+                    if (history.none { it.key == key }) history += card
+                    index = history.indexOfFirst { it.key == key }
+                    view = ""
+                }) { Text(name) }
+            }
+        }
+        if (view == "美食灵感") Text("想吃清爽的？试试汤面。想吃香脆的？看看烤饼。")
+        if (view == "换条件" || index < 0) {
+            FlowRow {
+                listOf("熟悉", "均衡", "尝新").forEach { label ->
+                    FilterChip(state.preference == label, { state.preference = label; state.reset() }, { Text(label) })
+                }
+                listOf(SupplyMode.DELIVERY, SupplyMode.CAMPUS_GROUP_MEAL).forEach { mode ->
+                    FilterChip(state.source == mode, {
+                        state.source = mode.takeUnless { it == state.source }
+                        state.reset()
+                    }, { Text(if (mode == SupplyMode.DELIVERY) "只看外卖" else "只看团餐") })
+                }
+            }
+        }
+        EatFilterRow(groups, filters) { state.reset(); onFiltersChange(it) }
     }
 }
 
@@ -263,7 +347,7 @@ private fun MerchantDeck(candidateCount: Int, content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RecommendationBody(recommendation: Recommendation) {
+private fun RecommendationBody(recommendation: Recommendation, zone: java.time.ZoneId) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val merchant = recommendation.profile.merchant
@@ -274,7 +358,7 @@ private fun RecommendationBody(recommendation: Recommendation) {
                 modifier = Modifier.weight(1f).testTag("eat_recommendation_name"),
             )
             Image(
-                painter = painterResource(if (merchant.id.hashCode() % 2 == 0) R.drawable.deck_bowl else R.drawable.deck_roll),
+                painter = painterResource(if (merchant.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL || merchant.id.hashCode() % 2 == 0) R.drawable.deck_bowl else R.drawable.deck_roll),
                 contentDescription = null,
                 modifier = Modifier.size(if (LocalDensity.current.fontScale > 1.25f) 48.dp else 72.dp),
             )
@@ -293,7 +377,7 @@ private fun RecommendationBody(recommendation: Recommendation) {
                     contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            if (recommendation.referencePriceCents != null) {
+            if (recommendation.profile.merchant.supplyMode == SupplyMode.DELIVERY && recommendation.referencePriceCents != null) {
                 StatusPill(
                     text = "参考 ${Money.formatYuan(recommendation.referencePriceCents)}",
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -303,6 +387,14 @@ private fun RecommendationBody(recommendation: Recommendation) {
             }
         }
 
+        if (recommendation.profile.merchant.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL) {
+            val session = recommendation.session
+            val format = java.time.format.DateTimeFormatter.ofPattern("M月d日 HH:mm").withZone(zone)
+            Text(session?.summary?.ifBlank { "暂无本场菜单" } ?: "暂无可订场次")
+            session?.cutoff?.let { Text("截单 " + format.format(java.time.Instant.ofEpochMilli(it))) }
+            session?.pickup?.let { Text("取餐 " + format.format(java.time.Instant.ofEpochMilli(it))) }
+            return@Column
+        }
         Text(
             text = "为什么推荐它",
             style = MaterialTheme.typography.labelMedium,
@@ -322,9 +414,6 @@ private fun RecommendationBody(recommendation: Recommendation) {
         }
     }
 }
-
-private fun List<Recommendation>.identityKey(): String =
-    joinToString("|") { "${it.profile.merchant.id}:${it.score}" }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -363,7 +452,7 @@ private fun EatFilterRow(
                 label = { Text("全部印象") },
                 modifier = Modifier.testTag("eat_filter_stance_ALL"),
             )
-            MerchantStance.entries.forEach { stance ->
+            MerchantStance.entries.filterNot { it == MerchantStance.AVOID }.forEach { stance ->
                 FilterChip(
                     selected = filters.stance == stance,
                     onClick = {

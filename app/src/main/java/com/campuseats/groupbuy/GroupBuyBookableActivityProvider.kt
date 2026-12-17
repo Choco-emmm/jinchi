@@ -18,6 +18,9 @@ class GroupBuyBookableActivityProvider(
             activities.map { activity ->
                 BookableMealActivity(
                     activityId = activity.id,
+                    cutoff = activity.cutoffAtEpochMillis,
+                    pickup = activity.pickupAtEpochMillis,
+                    summary = activity.summary,
                     urgentCutoff = activity.cutoffAtEpochMillis.takeIf { activity.acceptsReminders },
                     merchantId = activity.merchantId,
                     mealDateEpochDay = repository.displayMealDay(activity),

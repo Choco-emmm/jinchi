@@ -55,10 +55,16 @@ class RecommendationService(
             bookableProvider.observeBookableMeals(),
             policyFlow,
         ) { merchantList, recordList, urgent, bookableMeals, policy ->
-            val available = MealAvailability(bookableMeals, urgent, policy).forTarget(
+            val targeted = targetEpochDay != null && targetSlot != null
+            val now = clock.nowEpochMillis()
+            val sessions = if (!targeted) bookableMeals else bookableMeals.filter {
+                it.mealDateEpochDay == targetEpochDay && it.mealSlot?.name == targetSlot?.name &&
+                    (it.cutoff == null || it.cutoff > now)
+            }
+            val available = MealAvailability(sessions, urgent, policy).forTarget(
                 targetEpochDay, targetSlot, clock.today().toEpochDay().toInt(), clock.nowEpochMillis(),
             )
-            engine.rank(
+            val ranked = engine.rank(
                 candidates = merchantList,
                 recordsByMerchant = recordList.assignedOnly().groupBy { it.merchantId!! },
                 urgentCutoffs = available.urgent,
@@ -68,6 +74,16 @@ class RecommendationService(
                 policy = policy,
                 bookableMeals = available.meals,
             )
+            if (!targeted) return@combine ranked
+            val byMerchant = available.meals.groupBy { it.merchantId }
+            ranked.flatMap { pick ->
+                val matches = byMerchant[pick.profile.merchant.id].orEmpty()
+                if (matches.isEmpty()) listOf(pick) else matches.map { session ->
+                    pick.copy(session = session, urgentCutoffAtEpochMillis = session.urgentCutoff?.takeIf {
+                        it <= now + com.campuseats.storage.GroupBuyRepository.URGENT_WINDOW_MILLIS
+                    })
+                }
+            }
         }
     }
 }

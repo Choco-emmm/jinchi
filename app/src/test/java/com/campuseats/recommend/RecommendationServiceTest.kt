@@ -381,4 +381,22 @@ class RecommendationServiceTest {
         assertThat(b.merchant.id).isNotEmpty()
         assertThat(c.merchant.id).isNotEmpty()
     }
+    @Test
+    fun targetKeepsDistinctSessionsAndDropsOnlyTheExpiredOne() = runTest {
+        val id = merchant("多场", mode = SupplyMode.CAMPUS_GROUP_MEAL).merchant.id
+        val today = clock.today().toEpochDay()
+        val cutoff = clock.nowEpochMillis() + 60_000L
+        bookable.meals.value = listOf(
+            BookableMealActivity(id, today, CampusMealSlot.LUNCH, "a", cutoff),
+            BookableMealActivity(id, today, CampusMealSlot.LUNCH, "b"),
+            BookableMealActivity(id, today, CampusMealSlot.DINNER, "c"),
+        )
+        suspend fun ids(slot: MealSlot) = service.observeRecommendations(
+            targetEpochDay = today, targetSlot = slot,
+        ).first().map { it.activityId }
+        assertThat(ids(MealSlot.LUNCH)).containsExactly("a", "b")
+        clock.advanceByMillis(60_000L)
+        assertThat(ids(MealSlot.LUNCH)).containsExactly("b")
+        assertThat(ids(MealSlot.DINNER)).containsExactly("c")
+    }
 }

@@ -3549,4 +3549,28 @@ class BackupServiceTest {
         assertThat(existingRules.single().status.name).isEqualTo("IGNORED")
         assertThat(rulesRepo.listActive("m-brand-new").map { it.text }).containsExactly("周五出摊")
     }
+    @Test
+    fun mealAlternativesSurviveRestartAndPersonalRestoreOnly() = runTest {
+        val data = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.root, backgroundScope)
+        fun reopen() = com.campuseats.storage.UserPreferencesRepository(data, clock)
+        val prefs = reopen()
+        val backup = BackupService(database, clock, merchants, preferences = prefs)
+        val day = clock.today().toEpochDay()
+        val lunch = com.campuseats.storage.MealSlot.LUNCH
+        val dinner = com.campuseats.storage.MealSlot.DINNER
+        prefs.keepAlternative(day, lunch, "store", "first")
+        prefs.keepAlternative(day, lunch, "store", "second")
+        prefs.keepAlternative(day, lunch, "store", "first")
+        prefs.keepAlternative(day, dinner, "store", "evening")
+        prefs.keepAlternative(day + 1, lunch, "other", null)
+        val saved = reopen().readMealAlternatives()
+        assertThat(saved).hasSize(4)
+        assertThat(saved.filter { it.day == day && it.slot == lunch }.map { it.activityId })
+            .containsExactly("first", "second")
+        assertThat(backup.encode(backup.exportTemplate())).doesNotContain("evening")
+        val full = backup.decode(backup.encode(backup.exportFull()))
+        prefs.writeMealAlternatives(emptyList())
+        backup.importFull(full, FullImportMode.RESTORE, store)
+        assertThat(reopen().readMealAlternatives()).containsExactlyElementsIn(saved)
+    }
 }
