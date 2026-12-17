@@ -130,6 +130,7 @@ class GroupBuyRepository(
     fun GroupBuyActivity.isUrgentAt(now: Long): Boolean {
         if (activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) return false
         if (!acceptsReminders) return false
+        if (ActivityStageRules.derive(this, now, clock.zoneId()) != ActivityStage.BOOKABLE) return false
         val cutoff = cutoffAtEpochMillis ?: return false
         return cutoff > now && cutoff <= now + URGENT_WINDOW_MILLIS
     }
@@ -165,6 +166,12 @@ class GroupBuyRepository(
 
         val existing = draft.id?.takeIf { it.isNotBlank() }?.let { activityDao.getById(it) }
         if (draft.id != null && existing == null) error("开团活动不存在")
+        if (draft.pendingVerification && existing != null &&
+            (existing.manuallyEdited || existing.bookingState == BookingState.CLOSED ||
+                existing.disposition == GroupBuyDisposition.JOINED || existing.disposition == GroupBuyDisposition.SKIPPED)
+        ) {
+            return existing.toDomainWithLinks()
+        }
 
         // 仓储是持久化边界，不做供给形态策略：是否允许「从某个入口开团」由入口层判定
         // （手动开团 / 线索转化 / 采集晋升 / 来源开关各自问 `groupBuyActivityEntry()`）。
@@ -207,13 +214,13 @@ class GroupBuyRepository(
         val isFuturePreview = draft.openAtEpochMillis != null &&
             draft.openAtEpochMillis > now &&
             draft.bookingState != BookingState.ACCEPTING
-        val bookingState = draft.bookingState.takeIf { it != BookingState.UNKNOWN }
-            ?: existing?.bookingState
-            ?: when {
-                draft.pendingVerification -> BookingState.UNKNOWN
-                isFuturePreview -> BookingState.UNKNOWN
-                else -> BookingState.ACCEPTING
-            }
+        val bookingState = when {
+            draft.pendingVerification -> BookingState.UNKNOWN
+            draft.bookingState != BookingState.UNKNOWN -> draft.bookingState
+            existing != null -> existing.bookingState
+            isFuturePreview -> BookingState.UNKNOWN
+            else -> BookingState.ACCEPTING
+        }
         val providedIds = draft.providedPickupPointIds
             .mapNotNull { it.trim().ifEmpty { null } }
             .distinct()

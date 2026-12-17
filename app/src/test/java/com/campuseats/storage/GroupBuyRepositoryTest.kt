@@ -434,6 +434,14 @@ class GroupBuyRepositoryTest {
 
         val soon = activity(merchantId = campus.merchant.id, cutoffAt = now + 12 * 60_000L)
         val boundary = activity(merchantId = otherCampus.merchant.id, cutoffAt = now + GroupBuyRepository.URGENT_WINDOW_MILLIS)
+        val pending = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = campus.merchant.id,
+                cutoffAtEpochMillis = now + 5 * 60_000L,
+                pendingVerification = true,
+                autoCaptured = true,
+            ),
+        )
         activity(merchantId = campus.merchant.id, cutoffAt = now + GroupBuyRepository.URGENT_WINDOW_MILLIS + 1)
         activity(merchantId = campus.merchant.id, cutoffAt = now - 60_000L)
         legacyActivity(delivery.merchant.id, cutoffAt = now + 5 * 60_000L)
@@ -448,6 +456,7 @@ class GroupBuyRepositoryTest {
         val urgent = repository.observeUrgentActivities().first()
 
         assertThat(urgent.map { it.id }).containsExactly(soon.id, boundary.id).inOrder()
+        assertThat(urgent.map { it.id }).doesNotContain(pending.id)
         assertThat(repository.observeUrgentActivities().first().map { it.cutoffAtEpochMillis })
             .containsExactly(now + 12 * 60_000L, now + GroupBuyRepository.URGENT_WINDOW_MILLIS)
             .inOrder()
@@ -971,6 +980,31 @@ class GroupBuyRepositoryTest {
         assertThat(ActivityStageRules.derive(cutoffAndPickup, now)).isEqualTo(ActivityStage.PENDING_VERIFICATION)
         val confirmedCutoffAndPickup = repository.confirmWithoutEditing(cutoffAndPickup.id)
         assertThat(ActivityStageRules.derive(confirmedCutoffAndPickup, now)).isEqualTo(ActivityStage.BOOKABLE)
+    }
+
+    @Test
+    fun pendingCaptureCannotDowngradeManuallyVerifiedOrClosedActivity() = runTest {
+        val merchant = createMerchant("人工核实保护")
+        val verified = activity(merchant.merchant.id)
+        val closed = repository.setClosed(activity(merchant.merchant.id).id, true)
+
+        val pendingUpdate = GroupBuyActivityDraft(
+            id = verified.id,
+            merchantId = merchant.merchant.id,
+            cutoffAtEpochMillis = now + 2 * 60_000L,
+            summary = "含糊补发的通知",
+            pendingVerification = true,
+            autoCaptured = true,
+        )
+        val keptVerified = repository.upsert(pendingUpdate)
+        val keptClosed = repository.upsert(pendingUpdate.copy(id = closed.id))
+
+        assertThat(keptVerified.bookingState).isEqualTo(BookingState.ACCEPTING)
+        assertThat(keptVerified.manuallyEdited).isTrue()
+        assertThat(keptVerified.summary).isEqualTo(verified.summary)
+        assertThat(keptClosed.bookingState).isEqualTo(BookingState.CLOSED)
+        assertThat(keptClosed.isClosed).isTrue()
+        assertThat(keptClosed.summary).isEqualTo(closed.summary)
     }
 
     @Test
