@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 200" fill="none">
+  <defs>
+    <radialGradient id="eggWhite" cx="46%" cy="44%" r="54%">
+      <stop offset="0%" stop-color="#FFFFFF"/>
+      <stop offset="72%" stop-color="#FFF9EF"/>
+      <stop offset="92%" stop-color="#F6DFB8"/>
+      <stop offset="100%" stop-color="#C98A42"/>
+    </radialGradient>
+    <radialGradient id="eggYolk" cx="38%" cy="32%" r="60%">
+      <stop offset="0%" stop-color="#FFE46B"/>
+      <stop offset="48%" stop-color="#FFAE24"/>
+      <stop offset="88%" stop-color="#EA6B14"/>
+      <stop offset="100%" stop-color="#C64B0B"/>
+    </radialGradient>
+    <filter id="stickerShadow" x="-12%" y="-12%" width="124%" height="128%">
+      <feDropShadow dx="0" dy="6" stdDeviation="6" flood-color="#29231E" flood-opacity="0.14"/>
+    </filter>
+  </defs>
+  <g filter="url(#stickerShadow)">
+    <!-- White die-cut sticker border -->
+    <path d="M52 44C76 24 128 20 158 38C188 56 202 88 192 122C182 156 146 178 106 176C66 174 28 158 22 122C16 86 28 64 52 44Z"
+          fill="#FFFFFF" stroke="#FFFFFF" stroke-width="18" stroke-linejoin="round"/>
+    <!-- Crispy lacy outer rim -->
+    <path d="M56 48C78 30 126 26 154 42C182 58 194 88 184 120C174 150 142 168 106 168C70 168 34 152 30 120C26 88 34 66 56 48Z"
+          fill="url(#eggWhite)" stroke="#B8762E" stroke-width="3.5" stroke-dasharray="14 4 9 3"/>
+    <!-- Soft inner white fold -->
+    <path d="M62 56C82 40 122 38 148 52C170 64 178 90 170 116C162 140 134 156 104 156C74 156 46 142 42 116C38 90 44 70 62 56Z"
+          fill="#FFFDF8" opacity="0.88"/>
+    <!-- Yolk contact shadow -->
+    <ellipse cx="116" cy="102" rx="34" ry="30" fill="#E9B872" opacity="0.35"/>
+    <!-- Glossy yolk -->
+    <circle cx="112" cy="96" r="31" fill="url(#eggYolk)" stroke="#D4600F" stroke-width="1.5"/>
+    <!-- Specular highlights on yolk -->
+    <ellipse cx="100" cy="83" rx="10" ry="5.5" transform="rotate(-26 100 83)" fill="#FFF9D6" opacity="0.82"/>
+    <circle cx="91" cy="92" r="3" fill="#FFFDF0" opacity="0.72"/>
+    <!-- Cracked black pepper & tiny herb flecks -->
+    <circle cx="94" cy="112" r="2.2" fill="#3B2E26"/>
+    <circle cx="128" cy="80" r="1.8" fill="#3B2E26"/>
+    <circle cx="136" cy="116" r="2" fill="#3B2E26"/>
+    <circle cx="72" cy="92" r="1.8" fill="#3B2E26"/>
+    <circle cx="106" cy="64" r="1.6" fill="#3B2E26"/>
+    <path d="M124 108L130 104L129 111Z" fill="#5E7A38"/>
+    <path d="M84 106L89 102L88 109Z" fill="#5E7A38"/>
+  </g>
+</svg>

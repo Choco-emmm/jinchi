@@ -46,7 +46,7 @@
 1. 校验 4 项 Release 签名 Secrets 齐全（缺一直接失败，绝不回退 debug 签名）；
 2. 跑 `testDebugUnitTest`、`:release-tools:test`、`lintDebug` 门禁；
 3. 打包 `arm64-v8a` Release APK；
-4. 生成 `latest.json`、`index.html`、`apk/jinchi-v<版本名>.apk` 与 `release-notes.md`；
+4. 生成 `latest.json`、`index.html`、页面引用的 `assets/`、`apk/jinchi-v<版本名>.apk` 与 `release-notes.md`；
 5. 配置了部署凭证时通过 SSH/rsync 同步到个人子域名，并只保留最近 5 个 APK；
 6. 上传 APK 与本次更新说明到 GitHub Release 归档。
 
@@ -54,7 +54,7 @@
 
 ```powershell
 .\scripts\gradle.ps1 :release-tools:generateDistribution `
-  -PapkPath=app/build/outputs/apk/debug/app-debug.apk `
+  -PapkPath=app/build/outputs/apk/release/app-release.apk `
   -PoutDir=build\release-dist
 ```
 
@@ -62,10 +62,17 @@
 
 ```
 latest.json            # schemaVersion / latest / history
-index.html             # 纯相对路径读取 ./latest.json 的自适应下载页
+index.html             # 相对路径读取清单与同目录资源的下载页
+assets/                # 页面需要的本地插画与图标
 apk/jinchi-v0.2.0.apk  # 带版本号的 APK
 release-notes.md       # 本次更新说明（GitHub Release 正文）
 ```
+
+### 隔离演练与恢复
+
+使用单独的空目录生成每套分发内容。对同一路径重复生成时，工具会拒绝替换内容不同的同版本 APK。演练产物不要上传。安装了 Python 3.11+、Playwright 和 Edge 后，运行 `python scripts/test-release-site.py build/release-dist --channel msedge`。脚本只监听本机回环地址，模拟下方缓存策略，验证浏览器布局、条件请求、异常状态、完整下载和恢复。它无法验证实际服务器配置。发布前另在隔离站点检查响应头、APK 身份、版本和签名。
+
+保留最近一次通过验证的完整分发目录，包含页面、资源、更新说明、清单和对应 APK。先同步版本包并复核散列，再同步资源、页面和说明，最后切换清单。若验收失败，按同样顺序重新同步上一整套产物，验证清单重新请求和下载散列。不要覆盖同名 APK 或删除仍被引用的版本。服务器保留清单指向的正式版 APK 和最近更新的其他四个正式版 APK，完整更新历史保留在清单内。网站恢复不会使已安装的客户端降级。
 
 ## GitHub Secrets 清单
 
@@ -89,7 +96,7 @@ server {
     listen 80;
     server_name jinchi.choconote.cn;
 
-    root /srv/jinchi/site;
+    root /usr/share/nginx/html;
     index index.html;
 
     # 清单与下载页必须每次回源，才能尽快看到新版本。
@@ -100,6 +107,11 @@ server {
     }
 
     location = /index.html {
+        add_header Cache-Control "no-cache";
+        try_files $uri =404;
+    }
+
+    location /assets/ {
         add_header Cache-Control "no-cache";
         try_files $uri =404;
     }

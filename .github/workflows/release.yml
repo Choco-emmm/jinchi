@@ -9,6 +9,8 @@ jobs:
   release:
     name: Verify, build and publish arm64-v8a release APK
     runs-on: ubuntu-latest
+    env:
+      DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -84,13 +86,8 @@ jobs:
           cat dist/latest.json
 
       # 部署凭证未配置时跳过同步，Tag 构建仍会产出 GitHub Release 归档。
-      # 注意：`if:` 里不能直接引用 `secrets` 上下文（GitHub 会在校验阶段判定
-      # "Unrecognized named-value: 'secrets'"，导致整个 workflow 无法生成 job、
-      # 每次 push 都留下一条无 job 的 failure run）。这里先落到 env，再用 env 判断。
       - name: Set up SSH for static host sync
         if: env.DEPLOY_HOST != ''
-        env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
         uses: webfactory/ssh-agent@v0.9.0
         with:
           ssh-private-key: ${{ secrets.DEPLOY_SSH_KEY }}
@@ -98,7 +95,6 @@ jobs:
       - name: Sync distribution to personal subdomain and prune old APKs
         if: env.DEPLOY_HOST != ''
         env:
-          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
           DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
         run: |
@@ -106,10 +102,21 @@ jobs:
           : "${DEPLOY_PATH:?DEPLOY_PATH 未配置}"
           ssh -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
             "mkdir -p '$DEPLOY_PATH/apk'"
-          rsync -az --chmod=D755,F644 dist/ "$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH/"
-          # 服务端只保留最近 5 个带版本号的 APK，避免长期占满磁盘。
+          target="$DEPLOY_USER@$DEPLOY_HOST:$DEPLOY_PATH"
+          apk="$(jq -er .latest.apkUrl dist/latest.json)"
+          [[ "$apk" =~ ^apk/jinchi-v[0-9]+[.][0-9]+[.][0-9]+[.]apk$ ]]
+          sha="$(jq -er .latest.sha256 dist/latest.json)"
+          [[ "$sha" =~ ^[0-9a-f]{64}$ ]]
+          (cd dist && printf '%s  %s\n' "$sha" "$apk" | sha256sum -c -)
+          rsync -az --ignore-existing --chmod=D755,F644 dist/apk/ "$target/apk/"
           ssh -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
-            "ls -1t '$DEPLOY_PATH/apk'/*.apk 2>/dev/null | tail -n +6 | xargs -r rm -f"
+            "cd '$DEPLOY_PATH' && echo '$sha  $apk' | sha256sum -c -"
+          rsync -az --chmod=D755,F644 dist/assets/ "$target/assets/"
+          rsync -az --chmod=F644 dist/index.html dist/release-notes.md "$target/"
+          rsync -az --chmod=F644 dist/latest.json "$target/"
+          # Retain the active APK even when restoring an older distribution.
+          ssh -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
+            "cd '$DEPLOY_PATH' && bash -s -- '$apk'" < scripts/prune-release-apks.sh
 
       - name: Upload release APK and notes to GitHub Release
         uses: softprops/action-gh-release@v2
