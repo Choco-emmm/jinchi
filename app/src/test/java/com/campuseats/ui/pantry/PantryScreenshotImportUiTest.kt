@@ -99,7 +99,9 @@ class PantryScreenshotImportUiTest {
     private fun allItems() = runBlocking { database.pantryItemDao().getAll() }
 
     private fun click(tag: String) {
-        composeRule.onNodeWithTag(tag).performClick()
+        val node = composeRule.onNodeWithTag(tag)
+        if (tag.startsWith("pantry_import_") && tag != "pantry_import_confirm" && !tag.contains("merchant_new") && !tag.contains("quick_create")) node.performScrollTo()
+        node.performClick()
     }
 
     private fun typeField(tag: String, value: String) {
@@ -141,9 +143,9 @@ class PantryScreenshotImportUiTest {
             runBlocking { container.pantryRepository.importPantryItems(drafts) }
         }
 
-        composeRule.onNodeWithTag("pantry_import_name_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_import_qty_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_import_price_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_name_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_qty_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_price_0").performScrollTo().assertIsDisplayed()
 
         typeField("pantry_import_name_0", "原味贝果")
         click("pantry_import_merchant_chip_$merchantId")
@@ -247,7 +249,7 @@ class PantryScreenshotImportUiTest {
             runBlocking { container.pantryRepository.importPantryItems(drafts) }
         }
 
-        composeRule.onNodeWithTag("pantry_import_price_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_price_0").performScrollTo().assertIsDisplayed()
         click("pantry_import_merchant_chip_$merchantId")
         click("pantry_import_confirm")
         composeRule.waitForIdle()
@@ -302,8 +304,8 @@ class PantryScreenshotImportUiTest {
             composeRule.onAllNodes(hasTestTag("pantry_import_row_0")).fetchSemanticsNodes().isNotEmpty() &&
                 composeRule.onAllNodes(hasTestTag("pantry_import_row_1")).fetchSemanticsNodes().isNotEmpty()
         }
-        composeRule.onNodeWithTag("pantry_import_name_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_import_qty_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_name_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_qty_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_import_row_1").assertExists()
         assertThat(photoPort.requestedUris).containsExactly("content://demo/order-screenshot.png")
 
@@ -358,5 +360,46 @@ class PantryScreenshotImportUiTest {
         composeRule.waitForIdle()
         assertThat(saved).isNull()
         assertThat(allItems()).isEmpty()
+    }
+    @Test
+    fun privateSelectionAfterAppendAndMiddleDeletionOnlySubmitsOnce() {
+        val batches = mutableListOf<List<PantryItemDraft>>()
+        mount(prefill(OrderPrefillItem("奶", 1, 100), OrderPrefillItem("茶", 1, 200))) { batches.add(it) }
+        composeRule.onNodeWithTag("pantry_import_add_row").performScrollTo().performClick()
+        typeField("pantry_import_name_2", "水果")
+        click("pantry_import_remove_1")
+        click("pantry_import_plus_1")
+        click("pantry_import_select_all")
+        click("pantry_import_confirm")
+        assertThat(batches).isEmpty()
+        click("pantry_import_check_1")
+        click("pantry_import_batch_storage_FREEZER")
+        typeField("pantry_source_label_input", "朋友送的")
+        typeField("pantry_import_note_1", "先吃")
+        repeat(2) { click("pantry_import_confirm") }
+        composeRule.waitForIdle()
+        val saved = batches.single().single()
+        assertThat(saved.itemName).isEqualTo("水果")
+        assertThat(saved.quantity).isEqualTo(2)
+        assertThat(saved.storageType).isEqualTo(PantryStorageType.FREEZER)
+        assertThat(saved.note).isEqualTo("先吃")
+        assertThat(saved.sourceLabel).isEqualTo("朋友送的")
+    }
+    @Test
+    fun secondScreenshotKeepsEditedFirstRow() {
+        val uri = androidx.compose.runtime.mutableStateOf("content://demo/1")
+        var saved = emptyList<PantryItemDraft>()
+        val recognition = offlineRecognition(FakeOcrEngine("贝果 x2 ¥12.00"))
+        val photos = RecordingPhotoPort()
+        composeRule.setThemedContent {
+            PantryScreenshotImportDialog(emptyList(), TODAY, recognition, photos, null, {}, {}, { saved = it }, initialImageUri = uri.value)
+        }
+        composeRule.waitForCondition("first image") { composeRule.onAllNodes(hasTestTag("pantry_import_name_0")).fetchSemanticsNodes().isNotEmpty() }
+        typeField("pantry_import_name_0", "手改")
+        composeRule.runOnIdle { uri.value = "content://demo/2" }
+        composeRule.waitForIdle()
+        click("pantry_import_confirm")
+        composeRule.waitForIdle()
+        assertThat(saved.map { it.itemName }).containsExactly("手改", "贝果").inOrder()
     }
 }

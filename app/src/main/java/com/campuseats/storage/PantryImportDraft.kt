@@ -16,6 +16,10 @@ data class PantryImportRow(
     val storageType: PantryStorageType,
     val producedOn: Int? = null,
     val expiresOn: Int? = null,
+    val note: String = "",
+    val reminder: String = PantryItem.DEFAULT_REMINDER_DAYS_BEFORE.toString(),
+    val life: String = "",
+    val months: Boolean = false,
 )
 
 /**
@@ -49,9 +53,19 @@ fun buildPantryImportDrafts(
         if (!row.selected) return@forEachIndexed
         val cleanedName = row.name.trim()
         val qty = row.quantityText.trim().toIntOrNull()
+        val days = row.reminder.trim().toIntOrNull()
+        val life = row.life.trim().toIntOrNull()
+        val expiry = row.expiresOn ?: if (row.producedOn != null && life != null && life in 1..9999) {
+            expiryFromProducedOn(row.producedOn, life, row.months)
+        } else null
         when {
             cleanedName.isEmpty() -> errors += "第 ${index + 1} 条品名不能为空"
             qty == null || qty <= 0 -> errors += "第 ${index + 1} 条数量需大于 0"
+            days == null || days !in 1..30 -> errors += "第 ${index + 1} 条提醒需为 1 至 30 天"
+            row.life.isNotBlank() && (life == null || life !in 1..9999 || row.producedOn == null) ->
+                errors += "第 ${index + 1} 条请填写生产日期和有效保质期"
+            expiry != null && row.producedOn != null && expiry < row.producedOn -> errors += "第 ${index + 1} 条到期日早于生产日期"
+            row.priceText.isNotBlank() && Money.parseYuanToCents(row.priceText) == null -> errors += "第 ${index + 1} 条单价有误"
             else -> drafts += PantryItemDraft(
                 merchantId = merchantId,
                 itemName = cleanedName,
@@ -59,10 +73,13 @@ fun buildPantryImportDrafts(
                 unit = row.unit.trim().ifEmpty { "份" },
                 storageType = row.storageType,
                 producedOnEpochDay = row.producedOn,
-                expiresOnEpochDay = row.expiresOn,
+                expiresOnEpochDay = expiry,
+                note = row.note.trim().ifEmpty { null },
+                reminderDaysBefore = days,
                 referencePriceCents = Money.parseYuanToCents(row.priceText),
             )
         }
     }
-    return drafts to errors
+    if (rows.none { it.selected }) errors += "请至少勾选一个入库商品"
+    return (if (errors.isEmpty()) drafts else emptyList<PantryItemDraft>()) to errors
 }

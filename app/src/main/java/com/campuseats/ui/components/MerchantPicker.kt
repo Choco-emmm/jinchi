@@ -108,7 +108,7 @@ fun MerchantSelectorField(
         MerchantPickerSheet(
             merchants = merchants,
             selectedMerchantId = selectedMerchantId,
-            onSelect = onSelect,
+            onSelect = { sheetVisible = false; onSelect(it) },
             onDismiss = { sheetVisible = false },
             quickCreate = quickCreate,
             tagPrefix = tagPrefix,

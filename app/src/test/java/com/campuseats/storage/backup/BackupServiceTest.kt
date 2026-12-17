@@ -3629,4 +3629,30 @@ class BackupServiceTest {
         prefs.cancelMeal(a)
         assertThat(prefs.readTentativeMeals()).contains(b)
     }
+
+    @Test
+    fun privateBatchSurvivesPersonalRestore() = runTest {
+        val row = PantryItemDraft(
+            itemName = "苹果", quantity = 3, unit = "袋", storageType = PantryStorageType.FRIDGE,
+            sourceLabel = "家里寄来", reminderDaysBefore = 2, note = "先吃", expiresOnEpochDay = 20001,
+        )
+        pantry.importPantryItems(listOf(row, row.copy(itemName = "梨")))
+        val text = service.encode(service.exportFull())
+        val db = newInMemoryDb()
+        try {
+            val target = BackupService(db, clock, MerchantRepository(db, clock))
+            target.importFull(target.decode(text), FullImportMode.RESTORE, DirectoryBackupFileStore(File(tempFolder.root, "private-batch")))
+            val restored = PantryRepository(db, clock).observeAll().first()
+            assertThat(restored.map { it.itemName }).containsExactly("苹果", "梨")
+            restored.forEach {
+                assertThat(it.merchantId).isNull()
+                assertThat(it.sourceLabel).isEqualTo("家里寄来")
+                assertThat(it.note).isEqualTo("先吃")
+                assertThat(it.reminderDaysBefore).isEqualTo(2)
+                assertThat(it.expiresOnEpochDay).isEqualTo(20001)
+            }
+        } finally {
+            db.close()
+        }
+    }
 }

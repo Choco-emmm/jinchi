@@ -93,6 +93,7 @@ fun PantryTabContent(
 ) {
     var showDepleted by rememberSaveable { mutableStateOf(false) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
+    var manual by rememberSaveable { mutableStateOf(false) }
     var showImport by rememberSaveable { mutableStateOf(false) }
     var editing by remember { mutableStateOf<PantryItem?>(null) }
     var restockFrom by remember { mutableStateOf<PantryItem?>(null) }
@@ -138,12 +139,8 @@ fun PantryTabContent(
             }
 
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.fillMaxWidth()) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = !showDepleted,
                             onClick = { showDepleted = false },
@@ -157,18 +154,17 @@ fun PantryTabContent(
                             modifier = Modifier.testTag("pantry_toggle_depleted"),
                         )
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { showImport = true },
+                            onClick = { manual = false; showImport = true },
                             modifier = Modifier.testTag("pantry_import_button"),
                         ) {
                             Text("截图识别")
                         }
                         TextButton(
                             onClick = {
-                                editing = null
-                                restockFrom = null
-                                showEditor = true
+                                manual = true
+                                showImport = true
                             },
                             modifier = Modifier.testTag("pantry_add_button"),
                         ) {
@@ -267,6 +263,10 @@ fun PantryTabContent(
 
     if (showImport) {
         PantryScreenshotImportDialog(
+            manual = manual,
+            initialRows = if (manual) listOf(
+                com.campuseats.storage.PantryImportRow(name = "", quantityText = "1", unit = "份", priceText = "", storageType = PantryStorageType.FRIDGE),
+            ) else emptyList(),
             merchants = merchants,
             todayEpochDay = todayEpochDay,
             recognition = recognition,

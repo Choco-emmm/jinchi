@@ -75,8 +75,10 @@ class PantryRepository(
     ): List<PantryItem> {
         require(sourceOrderId.isNotBlank()) { "来源订单 ID 不能为空" }
         require(drafts.isNotEmpty()) { "请至少保留一个入库商品" }
-        return drafts.map { draft ->
-            upsert(draft.copy(sourceOrderId = sourceOrderId))
+        return database.withTransaction {
+            val existing = dao.getAll().filter { it.sourceOrderId == sourceOrderId }
+            if (existing.isNotEmpty()) return@withTransaction existing.map { it.toDomain() }
+            importPantryItems(drafts.map { it.copy(sourceOrderId = sourceOrderId) })
         }
     }
 
@@ -96,17 +98,21 @@ class PantryRepository(
     suspend fun importPantryItems(drafts: List<PantryItemDraft>): List<PantryItem> {
         require(drafts.isNotEmpty()) { "请至少保留一个入库商品" }
         val normalized = drafts.map { validateAndNormalize(it) }
-        val boundMerchantId = requireNotNull(normalized.first().merchantId) { "请先选择或创建归属商家" }
+        val source = normalized.first()
         normalized.forEach { draft ->
-            require(draft.merchantId == boundMerchantId) { "批量入库必须归属同一商家" }
+            require(draft.quantity > 0) { "数量需大于 0" }
+            require(draft.merchantId == source.merchantId && draft.sourceLabel == source.sourceLabel) {
+                "批量入库必须归属同一商家或私人来源"
+            }
         }
-        requireNotNull(merchantDao.getMerchantWithRelations(boundMerchantId)) { "商家不存在，无法入库" }
-        val now = clock.nowEpochMillis()
         return database.withTransaction {
+            source.merchantId?.let {
+                requireNotNull(merchantDao.getMerchantWithRelations(it)) { "商家不存在，无法入库" }
+            }
+            val now = clock.nowEpochMillis()
             normalized.map { persistDraft(it, now) }
         }
     }
-
     /** 校验并归一化草稿：商家归属、品名、数量与来源说明统一收口，事务内不再重复校验。 */
     private fun validateAndNormalize(draft: PantryItemDraft): PantryItemDraft {
         val boundMerchantId = draft.merchantId?.trim()?.takeIf { it.isNotEmpty() }

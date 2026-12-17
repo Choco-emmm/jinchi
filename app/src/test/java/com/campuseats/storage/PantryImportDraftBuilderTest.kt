@@ -142,4 +142,12 @@ class PantryImportDraftBuilderTest {
         assertThat(draft.itemName).isEqualTo("吐司")
         assertThat(draft.unit).isEqualTo("份")
     }
+    @Test
+    fun invalidSelectionNeverReturnsAPartialBatch() {
+        val row = PantryImportRow(name = "面包", quantityText = "1", unit = "袋", priceText = "", storageType = PantryStorageType.FRIDGE)
+        val (drafts, errors) = buildPantryImportDrafts(null, listOf(row, row.copy(quantityText = "0")))
+        assertThat(errors.single()).contains("第 2 条")
+        assertThat(drafts).isEmpty()
+        assertThat(buildPantryImportDrafts(null, listOf(row.copy(selected = false))).second).isNotEmpty()
+    }
 }

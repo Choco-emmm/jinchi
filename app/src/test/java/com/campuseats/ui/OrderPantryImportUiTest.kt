@@ -28,6 +28,7 @@ import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForText
+import com.campuseats.testutil.setThemedContent
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -161,5 +162,25 @@ class OrderPantryImportUiTest {
         assertThat(order.items.single().name).isEqualTo("冷冻贝果")
         assertThat(order.items.single().quantity).isEqualTo(2)
         assertThat(order.items.single().unitPriceCents).isEqualTo(1200)
+    }
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun orderChecklistAllowsQuantityAdjustment() {
+        val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }
+        var saved = emptyList<PantryItemDraft>()
+        composeRule.setThemedContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, 1.5f),
+            ) {
+                com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+            }
+        }
+        composeRule.onNodeWithTag("pantry_import_minus_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("import_order_confirm").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertThat(saved.single().quantity).isEqualTo(1)
+        assertThat(saved.single().sourceOrderId).isEqualTo(orderId)
+        assertThat(saved.single().merchantId).isEqualTo(merchantId)
     }
 }

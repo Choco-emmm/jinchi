@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -91,7 +92,8 @@ class PantryMerchantQuickCreateUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("pantry_add_button").performClick()
+        composeRule.waitForTag("pantry_add_button").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_import_add_row").assertExists()
         composeRule.waitForIdle()
     }
 
