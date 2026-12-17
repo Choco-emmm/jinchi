@@ -16,6 +16,8 @@ data class HostedBatchRequest(
     val sourceKey: String,
     val current: List<HostedBatchMessage>,
     val history: List<HostedBatchMessage>,
+    /** 队列读取后若同名群已被重新绑定，丢弃旧请求。 */
+    val expectedSourceId: String? = null,
 )
 
 /** 批次主要结果供主动重跑使用，队列按消息单独记录外发判断和本地配送更新。 */
