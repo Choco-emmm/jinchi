@@ -3633,7 +3633,7 @@ class BackupServiceTest {
     @Test
     fun privateBatchSurvivesPersonalRestore() = runTest {
         val row = PantryItemDraft(
-            itemName = "苹果", quantity = 3, unit = "袋", storageType = PantryStorageType.FRIDGE,
+            itemName = "苹果", quantity = 3, purchasedQuantity = 5, allocatedPaidCents = 4000, referencePriceCents = 800, unit = "袋", storageType = PantryStorageType.FRIDGE,
             sourceLabel = "家里寄来", reminderDaysBefore = 2, note = "先吃", expiresOnEpochDay = 20001,
         )
         pantry.importPantryItems(listOf(row, row.copy(itemName = "梨")))
@@ -3646,6 +3646,10 @@ class BackupServiceTest {
             assertThat(restored.map { it.itemName }).containsExactly("苹果", "梨")
             restored.forEach {
                 assertThat(it.merchantId).isNull()
+                assertThat(it.purchasedQuantity).isEqualTo(5)
+                assertThat(it.initialStockQuantity).isEqualTo(3)
+                assertThat(it.allocatedPaidCents).isEqualTo(4000L)
+                assertThat(it.referencePriceCents).isEqualTo(800L)
                 assertThat(it.sourceLabel).isEqualTo("家里寄来")
                 assertThat(it.note).isEqualTo("先吃")
                 assertThat(it.reminderDaysBefore).isEqualTo(2)

@@ -23,6 +23,7 @@ data class PantryImportRow(
     val purchasedText: String = "",
     val priceIsTotal: Boolean = false,
     val orderRowIndex: Int? = null,
+    val allocatedPaidCents: Long? = null,
 )
 
 /**
@@ -76,6 +77,13 @@ fun buildPantryImportDrafts(
                 merchantId = merchantId,
                 itemName = cleanedName,
                 quantity = qty,
+                purchasedQuantity = purchased,
+                allocatedPaidCents = row.allocatedPaidCents ?: when {
+                    price == null -> null
+                    row.priceIsTotal -> price
+                    price <= Long.MAX_VALUE / purchased -> price * purchased
+                    else -> null
+                },
                 unit = row.unit.trim().ifEmpty { "份" },
                 storageType = row.storageType,
                 producedOnEpochDay = row.producedOn,

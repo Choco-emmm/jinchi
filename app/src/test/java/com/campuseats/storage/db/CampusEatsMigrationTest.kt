@@ -1404,6 +1404,24 @@ class CampusEatsMigrationTest {
     }
 
     @Test
+    fun migration34To35_keepsLegacyUnitPriceWithoutInferringPurchaseFromRemainingStock() {
+        val name = "migration-34-35-test"
+        helper.createDatabase(name, 34).apply {
+            execSQL("""INSERT INTO pantry_items
+                (id,itemName,quantity,unit,storageType,reminderDaysBefore,referencePriceCents,createdAtEpochMillis,updatedAtEpochMillis)
+                VALUES ('old','toast',1,'piece','FRIDGE',2,850,1,1)""")
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 35, true, CampusEatsDatabase.MIGRATION_34_35)
+        db.query("SELECT referencePriceCents,purchasedQuantity,initialStockQuantity,allocatedPaidCents FROM pantry_items WHERE id='old'").use {
+            assertThat(it.moveToFirst()).isTrue()
+            assertThat(it.getLong(0)).isEqualTo(850L)
+            for (index in 1..3) assertThat(it.isNull(index)).isTrue()
+        }
+        db.close()
+    }
+
+    @Test
     fun migration33To34_addsActualPickupColumnsAndMerchantPickupPointsKeepingExistingRows() {
         helper.createDatabase(DB_NAME_33_34, 33).apply {
             execSQL(

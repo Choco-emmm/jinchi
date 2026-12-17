@@ -58,6 +58,9 @@ data class PantryItem(
     val depletedAtEpochMillis: Long?,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+    val purchasedQuantity: Int? = null,
+    val initialStockQuantity: Int? = null,
+    val allocatedPaidCents: Long? = null,
 ) {
     /** 归零或显式写入耗尽时间后即移出现货列表。 */
     val isDepleted: Boolean
@@ -101,6 +104,9 @@ data class PantryItemDraft(
     val sourceOrderId: String? = null,
     val note: String? = null,
     val sourceLabel: String? = null,
+    val purchasedQuantity: Int? = null,
+    val initialStockQuantity: Int? = null,
+    val allocatedPaidCents: Long? = null,
 )
 
 /** 一次扣减前的快照：撤销时据此恢复原数量与原耗尽状态。 */

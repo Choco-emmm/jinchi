@@ -30,14 +30,17 @@ internal fun allocatePurchase(
     }
 }
 
-internal fun GroupBuyOrder.purchasePrices(byPiece: Boolean = false): List<Long?> {
+internal fun GroupBuyOrder.purchasePrices(byPiece: Boolean = false): List<Long?> =
+    purchaseShares(byPiece)?.map { it.unitCents } ?: items.map { it.unitPriceCents.takeIf { price -> price > 0 } }
+
+internal fun GroupBuyOrder.purchaseShares(byPiece: Boolean = false): List<PurchaseAllocation>? {
     val original = items.map { it.unitPriceCents.takeIf { price -> price > 0 } }
-    val paid = totalPaidCents ?: return original
-    if (items.isEmpty() || paid < 0) return original
+    val paid = totalPaidCents ?: return null
+    if (items.isEmpty() || paid < 0) return null
     val lines = items.mapIndexed { index, item ->
         val count = item.quantity.coerceAtLeast(1)
         val subtotal = original[index]?.takeIf { it <= Long.MAX_VALUE / count }?.times(count)
         PurchaseLine(count, subtotal)
     }
-    return allocatePurchase(lines, paid, byPiece)?.map { it.unitCents } ?: original
+    return allocatePurchase(lines, paid, byPiece)
 }

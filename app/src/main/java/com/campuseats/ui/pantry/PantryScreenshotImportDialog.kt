@@ -258,6 +258,7 @@ fun PantryScreenshotImportDialog(
                             val share = row.orderRowIndex?.let { split.getOrNull(it) }
                             if (share == null) row else row.copy(
                                 priceText = com.campuseats.core.Money.formatYuanPlain(share.unitCents),
+                                allocatedPaidCents = share.paidCents,
                                 priceIsTotal = false,
                             )
                         }
@@ -325,10 +326,10 @@ fun PantryScreenshotImportDialog(
                         }
                         field("单位", "unit", row.unit) { row.copy(unit = it) }
                         if (orderMerchantId != null && row.purchasedText.isNotEmpty()) { Text("购入 ${row.purchasedText} ${row.unit}") } else if (row.priceIsTotal || row.purchasedText.isNotEmpty()) {
-                            field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it) }
+                            field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it, allocatedPaidCents = null) }
                         }
                         field(if (row.priceIsTotal) "商品总价(元)" else "单价(元)", "price", row.priceText) {
-                            row.copy(priceText = it)
+                            row.copy(priceText = it, allocatedPaidCents = null)
                         }
                         TextButton(onClick = {
                             val count = row.purchasedText.ifBlank { row.quantityText }.toIntOrNull()

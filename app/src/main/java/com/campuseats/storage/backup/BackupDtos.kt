@@ -304,6 +304,9 @@ data class PantryItemDto(
     val depletedAtEpochMillis: Long? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+    val purchasedQuantity: Int? = null,
+    val initialStockQuantity: Int? = null,
+    val allocatedPaidCents: Long? = null,
 )
 
 /**
