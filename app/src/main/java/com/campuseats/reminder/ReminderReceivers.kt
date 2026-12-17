@@ -104,6 +104,11 @@ class BootCompletedReceiver : BroadcastReceiver() {
         val pending = goAsync()
         receiverScope.launch {
             try {
+                runCatching {
+                    container.notificationListenerConnectionController.recover(
+                        android.content.ComponentName(context, com.campuseats.notify.CampusEatsNotificationListenerService::class.java),
+                    )
+                }
                 container.priceCheckScheduler.rescheduleAll()
                 container.groupBuyReminderScheduler.rescheduleAll()
                 container.expiryReminderScheduler.rescheduleAll()

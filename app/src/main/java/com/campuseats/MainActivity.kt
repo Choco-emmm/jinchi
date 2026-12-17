@@ -64,6 +64,14 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        val controller = (application as CampusEatsApplication).container.notificationListenerConnectionController
+        lifecycleScope.launch {
+            controller.recover(android.content.ComponentName(this@MainActivity, com.campuseats.notify.CampusEatsNotificationListenerService::class.java))
+        }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)

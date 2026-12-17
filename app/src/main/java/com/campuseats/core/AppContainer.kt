@@ -513,6 +513,7 @@ open class AppContainer(
     val notificationListenerConnectionController: NotificationListenerConnectionController by lazy {
         NotificationListenerConnectionController(
             reconnectPort = injectedReconnectPort,
+            hasPermission = notificationGateway::isPermissionGranted,
             preferences = preferencesRepository,
             clock = clock,
         )

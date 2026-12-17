@@ -46,6 +46,8 @@ class NotificationReconnectControllerTest {
     private lateinit var clock: FakeClock
     private lateinit var controller: NotificationListenerConnectionController
 
+    private var granted = true
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -66,7 +68,32 @@ class NotificationReconnectControllerTest {
             reconnectPort = reconnectPort,
             preferences = preferences,
             clock = clock,
+            hasPermission = { granted },
         )
+    }
+
+    @Test
+    fun repeatedDisconnectDoesNotIssueDuplicateRequestsOrClaimConnection() = runTest {
+        controller.onDisconnected(listenerComponent())
+        controller.onDisconnected(listenerComponent())
+        assertThat(reconnectPort.requestRebindCount).isEqualTo(1)
+        assertThat(controller.isConnected).isFalse()
+        controller.onConnected()
+        assertThat(controller.isConnected).isTrue()
+        controller.onDisconnected(listenerComponent())
+        assertThat(reconnectPort.requestRebindCount).isEqualTo(2)
+    }
+
+    @Test fun revokedOrAlreadyConnectedSkipsRecovery() = runTest {
+        controller.onConnected()
+        controller.recover(listenerComponent())
+        granted = false
+        controller.recover(listenerComponent())
+        assertThat(controller.isConnected).isFalse()
+        assertThat(reconnectPort.requestRebindCount).isEqualTo(0)
+        granted = true
+        controller.recover(listenerComponent())
+        assertThat(reconnectPort.requestRebindCount).isEqualTo(1)
     }
 
     @After
