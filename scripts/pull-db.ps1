@@ -20,7 +20,7 @@
 [CmdletBinding()]
 param(
     [string]$Serial,
-    [string]$Package = "com.campuseats",
+    [string]$Package = "cn.choconote.jinchi.debug",
     [string]$OutDir = "dist\db",
     [switch]$SkipForceStop
 )

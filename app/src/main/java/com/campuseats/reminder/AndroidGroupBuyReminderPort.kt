@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import com.campuseats.BuildConfig
 
 /**
  * 生产实现：独立「开团提醒」高优先级通知渠道（与查价渠道 `price_check_reminders` 隔离），
@@ -119,7 +120,7 @@ class AndroidGroupBuyReminderPort(
         const val EXTRA_REMINDER_BODY = "group_reminder_body"
         const val EXTRA_ACTIVITY_IDS = "group_activity_ids"
         const val EXTRA_ACTIVITY_ID = "group_activity_id"
-        const val ACTION_LAUNCH_ACTIVITY = "com.campuseats.action.LAUNCH_GROUP_ACTIVITY"
+        const val ACTION_LAUNCH_ACTIVITY = "${BuildConfig.APPLICATION_ID}.action.LAUNCH_GROUP_ACTIVITY"
         private const val MAX_ACTIONS = 5
     }
 }

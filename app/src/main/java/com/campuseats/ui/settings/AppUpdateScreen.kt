@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.BuildConfig
 import com.campuseats.update.AppUpdateState
 import com.campuseats.update.UpdateDownloadPhase
 import com.campuseats.update.UpdateDownloadState
@@ -160,6 +161,11 @@ private fun VersionCard(state: AppUpdateState) {
                     modifier = Modifier.testTag("update_current_version"),
                 )
             }
+            Text(
+                text = "包名 ${BuildConfig.APPLICATION_ID}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

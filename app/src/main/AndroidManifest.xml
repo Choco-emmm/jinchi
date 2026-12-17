@@ -90,6 +90,7 @@
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
+                <action android:name="android.intent.action.SEND_MULTIPLE" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <data android:mimeType="image/*" />
             </intent-filter>
@@ -151,7 +152,7 @@
         </provider>
         <!-- 智能捕获拍照：只暴露私有 files 下的 camera/ 子目录，供系统相机写入临时截图。 -->
         <provider
-            android:name="androidx.core.content.FileProvider"
+            android:name=".capture.CameraFileProvider"
             android:authorities="${applicationId}.camera"
             android:exported="false"
             android:grantUriPermissions="true">

@@ -3227,6 +3227,14 @@ class BackupServiceTest {
                 channels = emptyList(),
             ),
         )
+        watchSources.save(
+            merchantId = merchant.merchant.id,
+            sourceName = "测试通知",
+            sourceType = WatchSourceType.MERCHANT_DM,
+            triggerMode = TriggerMode.CONDITIONAL,
+            triggerKeywords = listOf("吐司"),
+            parseMode = ParseMode.LOCAL_ONLY,
+        )
         val meal = meals.upsert(
             MealRecordDraft(
                 merchantId = merchant.merchant.id,
@@ -3280,7 +3288,17 @@ class BackupServiceTest {
             photoPort = targetPhotoPort,
         )
         val targetSnapshotStore = DirectoryBackupFileStore(File(tempFolder.root, "zip-target-snapshots"))
-        targetService.importFullArchive(exported.bytes, FullImportMode.RESTORE, targetSnapshotStore)
+        targetService.importFullArchive(exported.bytes.copyOf(), FullImportMode.RESTORE, targetSnapshotStore)
+
+        // 再次导出并读回，检查跨安装后是否仍可独立备份关联记录与图片。
+        val readback = BackupArchiveCodec.decodeArchive(targetService.exportFullArchive().bytes, targetService::decode)
+        assertThat(readback.file.merchants).isEqualTo(decodedArchive.file.merchants)
+        assertThat(readback.file.groupBuyActivities).isEqualTo(decodedArchive.file.groupBuyActivities)
+        assertThat(readback.file.groupBuyOrders).isEqualTo(decodedArchive.file.groupBuyOrders)
+        assertThat(readback.file.meals).isEqualTo(decodedArchive.file.meals)
+        assertThat(readback.file.watchSources).isEqualTo(decodedArchive.file.watchSources)
+        assertThat(readback.images[readback.file.meals.single().photoEntries.single()]).isEqualTo(mealBytes)
+        assertThat(readback.images[readback.file.groupBuyOrders.single().orderImageEntries.single()]).isEqualTo(orderBytes)
 
         val restoredMeal = MealRecordRepository(targetDb, clock).allRecords().single()
         assertThat(restoredMeal.photoPaths).hasSize(1)

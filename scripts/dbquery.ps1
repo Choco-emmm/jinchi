@@ -4,7 +4,7 @@
 #   .\scripts\dbquery.ps1 -Serial 10.126.126.3:39537 -What leads -Limit 50
 param(
     [string]$Serial,
-    [string]$Package = 'com.campuseats',
+    [string]$Package = 'cn.choconote.jinchi.debug',
     [ValidateSet('sources', 'leads', 'activities', 'audit', 'usage', 'all')]
     [string]$What = 'all',
     [int]$Limit = 20
