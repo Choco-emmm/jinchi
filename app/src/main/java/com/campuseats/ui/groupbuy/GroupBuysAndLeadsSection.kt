@@ -64,6 +64,7 @@ import com.campuseats.capture.StopClosureLeadClassifier
 import com.campuseats.core.Money
 import com.campuseats.parser.L2AssistOutcome
 import com.campuseats.parser.L2Draft
+import com.campuseats.ui.components.JinchiCard
 import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.ChannelEntry
@@ -1315,11 +1316,8 @@ private fun ActivityCard(
     val cardState = activity.cardState(nowEpochMillis)
     val cutoff = activity.cutoffAtEpochMillis
     val minutesLeft = cutoff?.let { (it - nowEpochMillis) / 60_000L }
-    Card(
+    JinchiCard(
         onClick = onClick,
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("activity_card_$index"),

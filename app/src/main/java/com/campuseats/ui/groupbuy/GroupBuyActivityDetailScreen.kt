@@ -22,8 +22,6 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -77,6 +75,7 @@ import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.displayTitle
 import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.ui.components.ChannelGuideCoordinator
+import com.campuseats.ui.components.JinchiCard
 import com.campuseats.ui.components.MealPhotoPreviewDialog
 import com.campuseats.ui.components.MealPhotoThumbnail
 import com.campuseats.ui.components.StatusPill
@@ -696,10 +695,7 @@ private fun ReadOnlyActivityHeader(
     onLaunchChannel: () -> Unit,
 ) {
     val isCampus = activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    JinchiCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("activity_detail_header"),
@@ -874,10 +870,7 @@ private fun CampusMealDetailBlock(
     val isJoined = activity.disposition == GroupBuyDisposition.JOINED
     val actualPointName = activity.actualPickupPointId?.let { pointNameById[it] }
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+    JinchiCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("activity_detail_campus_section"),
@@ -949,12 +942,7 @@ private fun CampusMealDetailBlock(
     }
 
     if (orders.isNotEmpty()) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        JinchiCard(modifier = Modifier.fillMaxWidth()) {
             Column(
                 modifier = Modifier.padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1053,11 +1041,7 @@ private fun OnlineGroupBuyDetailBlock(
     }
 
     if (orders.isEmpty()) {
-        Card(
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-            modifier = Modifier.fillMaxWidth(),
-        ) {
+        JinchiCard(modifier = Modifier.fillMaxWidth()) {
             Text(
                 text = "暂无跟团订单，可点击「记跟团订单」记录商品明细、订单截图或物流预计收货日。",
                 style = MaterialTheme.typography.bodyMedium,
@@ -1067,10 +1051,7 @@ private fun OnlineGroupBuyDetailBlock(
         }
     } else {
         orders.forEachIndexed { orderIndex, order ->
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+            JinchiCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("detail_order_card_$orderIndex"),

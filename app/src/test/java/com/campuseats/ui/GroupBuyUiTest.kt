@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -1084,8 +1085,8 @@ class GroupBuyUiTest {
             )
         }
 
-        composeRule.onNodeWithText("已入库").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("detail_import_order_0").assert(hasText("补录入库"))
+        composeRule.onNodeWithTag("detail_order_imported_badge_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_import_order_0").assert(hasText("已入库")).assertIsNotEnabled()
     }
 
     @Test
