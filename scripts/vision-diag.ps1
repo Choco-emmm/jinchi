@@ -5,7 +5,7 @@
 #   .\scripts\vision-diag.ps1 -Serial 10.126.126.3:39537 -ClearOverride
 param(
     [string]$Serial,
-    [string]$Package = 'com.campuseats',
+    [string]$Package = 'cn.choconote.jinchi.debug',
     [switch]$ClearOverride
 )
 

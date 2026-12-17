@@ -89,7 +89,8 @@ Building several worktrees at once contends over their own `app/build` intermedi
 - Real-device forensics & downgrade recipes:
   - **Large APK install (>50 MB)**: `adb push <apk> /data/local/tmp/app.apk` then `adb shell pm install -r /data/local/tmp/app.apk`. Streaming `adb install` over a relay/VPN link is prone to timeout mid-transfer.
   - **Downgrade install**: `adb install -r -d <apk>` (required when testing an older `versionCode`).
-  - **Backup debuggable app data**: `adb exec-out run-as com.campuseats tar cf - databases files shared_prefs > backup.tar`.
+  - **Debug identity**: `cn.choconote.jinchi.debug` (今吃调试版). The entry component is `cn.choconote.jinchi.debug/com.campuseats.MainActivity`. The database and vision scripts target this installation by default. Keep the legacy `com.campuseats` installation intact. Use [personal ZIP migration](../first-install.md) for the release installation `cn.choconote.jinchi`.
+  - **Backup debuggable app data**: `adb exec-out run-as cn.choconote.jinchi.debug tar cf - databases files shared_prefs > backup.tar`.
   - **Read Room/SQLite user_version without sqlite3**: read the 4-byte big-endian integer at byte offset `60` of the `.db` header.
   - **`content query --where` quoting**: pass the entire remote shell command in single quotes so PowerShell does not strip inner quotes (e.g. `adb shell 'content query --uri ... --where "col=1"'`).
   - **Multi-image share (`ACTION_SEND_MULTIPLE`)**: `adb shell am start -a android.intent.action.SEND --eu` cannot construct `EXTRA_STREAM` as a `Parcelable` `ArrayList`; verify multi-image sharing via Robolectric/instrumented tests or manual gallery share.

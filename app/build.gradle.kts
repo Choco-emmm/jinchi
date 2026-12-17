@@ -59,7 +59,7 @@ android {
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "com.campuseats"
+        applicationId = "cn.choconote.jinchi"
         minSdk = appMinSdk
         targetSdk = 35
         versionCode = appVersionCode
@@ -82,6 +82,9 @@ android {
     }
 
     buildTypes {
+        debug {
+            applicationIdSuffix = ".debug"
+        }
         release {
             isMinifyEnabled = false
             proguardFiles(
