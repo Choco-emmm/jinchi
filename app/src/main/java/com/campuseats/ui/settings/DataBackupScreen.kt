@@ -98,9 +98,9 @@ fun DataBackupScreen(
         ) {
             BackupCard(
                 icon = Icons.Default.Share,
-                title = "同校清单模板",
-                description = "只分享商家、渠道入口与自定义分组。导出和导入都排除关注单品、商家印象、私人备注、发团来源和用餐记录。分享前请检查名称和链接中是否含有私人信息。",
-                exportLabel = "导出同校清单",
+                title = "同校规则包",
+                description = "逐家选择商家，核对渠道、分组、发团规律和群规则后分享 JSON。取餐点默认不选，不带私聊、个人备注或用餐记录。",
+                exportLabel = "制作规则包",
                 importLabel = "导入同校清单",
                 onExport = onExportTemplate,
                 onImport = onImportTemplate,

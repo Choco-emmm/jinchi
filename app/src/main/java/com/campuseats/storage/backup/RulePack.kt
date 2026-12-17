@@ -1,0 +1,149 @@
+package com.campuseats.storage.backup
+
+import androidx.room.withTransaction
+import com.campuseats.parser.LocalKeywordCategory
+import com.campuseats.parser.TriggerAttachmentKind
+import com.campuseats.parser.WatchSourceType
+import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.storage.db.WatchSourceEntity
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+const val RULE_PACK_TYPE = "CAMPUS_RULE_PACK"
+const val RULE_PACK_VERSION = 1
+
+/** 公共文件单独建模，不能表达个人备份的 mode、身份、偏好和绑定。 */
+@Serializable
+data class RulePack(
+    val type: String,
+    val schemaVersion: Int,
+    val updatedAtEpochMillis: Long,
+    val merchants: List<RulePackMerchant>,
+    val name: String? = null,
+    val author: String? = null,
+    val note: String? = null,
+) {
+    fun encode(): String = backupJson.encodeToString(this)
+}
+
+@Serializable
+data class RulePackMerchant(
+    val name: String,
+    val supplyMode: String,
+    val aliases: List<String> = emptyList(),
+    val groups: List<String> = emptyList(),
+    val channels: List<RulePackChannel> = emptyList(),
+    val ruleNote: String? = null,
+    val bookingWindowRules: List<BookingWindowRule> = emptyList(),
+    val groupTemplates: List<GroupRuleTemplate> = emptyList(),
+    val pickupPoints: List<String> = emptyList(),
+)
+
+@Serializable
+data class RulePackChannel(val platform: ChannelPlatform, val label: String, val rawTarget: String)
+
+@Serializable
+data class GroupRuleTemplate(
+    val referenceName: String,
+    val triggerAtAll: Boolean = false,
+    val triggerAttachments: List<TriggerAttachmentKind> = emptyList(),
+    val triggerKeywords: List<String> = emptyList(),
+    val open: List<String> = emptyList(),
+    val stop: List<String> = emptyList(),
+    val block: List<String> = emptyList(),
+)
+
+/** 本地 id 和候选地点只用于勾选，不进入序列化路径。 */
+data class RulePackChoice(
+    val id: String,
+    val merchant: RulePackMerchant,
+    val availablePoints: List<String>,
+)
+
+class RulePackCatalog(
+    val choices: List<RulePackChoice>,
+    private val updatedAtEpochMillis: Long,
+) {
+    fun preview(
+        merchantIds: Set<String>,
+        pickupPoints: Map<String, Set<String>> = emptyMap(),
+        name: String = "",
+        author: String = "",
+        note: String = "",
+    ): RulePack {
+        val merchants = choices.filter { it.id in merchantIds }.map { choice ->
+            val selected = pickupPoints[choice.id].orEmpty()
+            choice.merchant.copy(pickupPoints = choice.availablePoints.filter { it in selected })
+        }
+        require(merchants.isNotEmpty()) { "请先选择商家" }
+        return RulePack(
+            type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
+            updatedAtEpochMillis = updatedAtEpochMillis, merchants = merchants,
+            name = name.trim().ifBlank { null },
+            author = author.trim().ifBlank { null },
+            note = note.trim().ifBlank { null },
+        )
+    }
+}
+
+internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePackCatalog = withTransaction {
+    val channels = merchantDao().getAllChannels()
+        .filter { it.platform in TEMPLATE_CHANNEL_PLATFORMS }
+        .groupBy { it.merchantId }
+    val groups = customGroupDao().getAllGroups().associate { it.id to it.name }
+    val memberships = merchantDao().getAllCrossRefs().groupBy { it.merchantId }
+    val sources = watchSourceDao().getAll().filter { it.sourceType == WatchSourceType.GROUP_CHAT }
+        .groupBy { it.merchantId }
+    val points = pickupPointDao().getAll().associate { it.id to it.name }
+    val defaults = merchantPickupPointDao().listAll().groupBy { it.merchantId }
+    val choices = merchantDao().getAllMerchants().filter { it.deletedAtEpochMillis == null }.map {
+        val merchant = it.toDomain()
+        val id = merchant.id
+        val chats = sources[id].orEmpty()
+        val pointIds = defaults[id].orEmpty().map { link -> link.pickupPointId } +
+            chats.flatMap { chat -> sourcePickupPointDao().listPointIdsForSource(chat.id) }
+        RulePackChoice(
+            id = id,
+            availablePoints = pointIds.mapNotNull(points::get).distinct(),
+            merchant = RulePackMerchant(
+                name = merchant.name, supplyMode = merchant.supplyMode.code, aliases = merchant.aliases,
+                groups = memberships[id].orEmpty().mapNotNull { link -> groups[link.groupId] },
+                channels = channels[id].orEmpty().map { channel ->
+                    RulePackChannel(
+                        channel.platform, channel.label, templateChannelTarget(channel.platform, channel.rawTarget),
+                    )
+                },
+                ruleNote = merchant.ruleNote,
+                bookingWindowRules = merchant.bookingWindowRules.mapIndexed { index, rule ->
+                    rule.copy(id = "window-$index")
+                },
+                groupTemplates = chats.map { chat -> chat.publicTemplate() },
+            ),
+        )
+    }
+    RulePackCatalog(choices, now)
+}
+
+private fun WatchSourceEntity.publicTemplate(): GroupRuleTemplate {
+    // Old rows have no provenance marker, so their words may be copied global preferences.
+    // Fail closed for those ambiguous rows. Newer rows export only categories explicitly local.
+    val localKeywords = keywordList.followsGlobal?.let { inherited ->
+        keywordList.copy(
+            open = keywordList.open.takeUnless { LocalKeywordCategory.OPEN in inherited }.orEmpty(),
+            stop = keywordList.stop.takeUnless { LocalKeywordCategory.STOP in inherited }.orEmpty(),
+            block = keywordList.block.takeUnless { LocalKeywordCategory.BLOCK in inherited }.orEmpty(),
+        )
+    }
+    return GroupRuleTemplate(
+        referenceName = sourceName,
+        triggerAtAll = triggerAtAll,
+        triggerAttachments = TriggerAttachmentKind.entries.filter { it.name in triggerAttachments },
+        // Kept as a legacy alias of the explicit local open words for older rule-pack readers.
+        triggerKeywords = localKeywords?.open.orEmpty(),
+        open = localKeywords?.open.orEmpty(),
+        stop = localKeywords?.stop.orEmpty(),
+        block = (localKeywords?.block.orEmpty() + ignoredKeywords).distinct(),
+    )
+}

@@ -137,7 +137,7 @@ internal fun normalizeName(raw: String): String =
     raw.trim().lowercase().replace(Regex("\\s+"), "")
 
 /** Public channel types permitted in a shareable campus template. */
-private val TEMPLATE_CHANNEL_PLATFORMS = setOf(
+internal val TEMPLATE_CHANNEL_PLATFORMS = setOf(
     ChannelPlatform.MEITUAN,
     ChannelPlatform.TAOBAO_SHANGOU,
     ChannelPlatform.TAOBAO_TMALL,
@@ -151,7 +151,7 @@ private val TEMPLATE_CHANNEL_PLATFORMS = setOf(
 
 private val URI_SCHEME_PREFIX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
 
-private fun templateChannelTarget(platform: ChannelPlatform, rawTarget: String): String {
+internal fun templateChannelTarget(platform: ChannelPlatform, rawTarget: String): String {
     val target = rawTarget.trim()
     return if (platform == ChannelPlatform.WECHAT_GROUP && URI_SCHEME_PREFIX.containsMatchIn(target)) {
         ""
@@ -204,6 +204,8 @@ class BackupService(
     // ---------------------------------------------------------------------
     // 导出
     // ---------------------------------------------------------------------
+
+    suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis())
 
     /** 同校清单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
     suspend fun exportTemplate(): BackupFile {
