@@ -164,14 +164,20 @@ class OrderPantryImportUiTest {
         assertThat(order.items.single().unitPriceCents).isEqualTo(1200)
     }
     @Test
+    @Config(qualifiers = "w320dp-h640dp")
     fun orderChecklistAllowsQuantityAdjustment() {
         val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }
         var saved = emptyList<PantryItemDraft>()
         composeRule.setThemedContent {
-            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+            val density = androidx.compose.ui.platform.LocalDensity.current.density
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, 1.5f),
+            ) {
+                com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+            }
         }
         composeRule.onNodeWithTag("pantry_import_minus_0").performScrollTo().performClick()
-        composeRule.onNodeWithTag("import_order_confirm").performClick()
+        composeRule.onNodeWithTag("import_order_confirm").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertThat(saved.single().quantity).isEqualTo(1)
         assertThat(saved.single().sourceOrderId).isEqualTo(orderId)
