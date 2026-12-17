@@ -48,6 +48,16 @@ object HomeGroupSummary {
             activity.disposition != GroupBuyDisposition.SKIPPED &&
             ActivityStageRules.derive(activity, nowEpochMillis, zoneId) == ActivityStage.BOOKABLE
 
+    /** 首页线上团购概览准入：保留独立活动，不受选餐日期 / 餐段影响；截单后立即退出。 */
+    fun isHomeOnlineOverview(
+        activity: GroupBuyActivity,
+        nowEpochMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Boolean =
+        activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
+            activity.disposition != GroupBuyDisposition.SKIPPED &&
+            ActivityStageRules.derive(activity, nowEpochMillis, zoneId) == ActivityStage.BOOKABLE
+
     /** 取餐日优先。旧记录可能把开订日当用餐日，跨日预订也可能前晚就截单。 */
     fun displayMealDate(
         activity: GroupBuyActivity,

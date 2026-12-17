@@ -428,6 +428,11 @@ private fun CampusEatsContent(
                 HomeGroupSummary.isHomeBookable(activity, stageTime, zoneId)
             }
         }
+        val homeOnlineGroupBuyActivities = remember(groupBuyActivities, stageTime) {
+            groupBuyActivities.filter { activity ->
+                HomeGroupSummary.isHomeOnlineOverview(activity, stageTime, container.clock.zoneId())
+            }.sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
+        }
 
         // 首页「待核实开团」兜底：近 24 小时新落库的待核实活动；超过 24 小时或已关闭自动退出。
         val homePendingVerificationActivities = remember(groupBuyActivities, stageTime) {
@@ -644,6 +649,7 @@ private fun CampusEatsContent(
                     todayEpochDay = todayEpochDay,
                     zoneId = container.clock.zoneId(),
                     bookableActivities = homeBookableActivities,
+                    onlineGroupBuyActivities = homeOnlineGroupBuyActivities,
                     pendingVerificationActivities = homePendingVerificationActivities,
                     pendingPickupEntries = pendingPickupEntries,
                     homeMerchantNames = merchantNames,

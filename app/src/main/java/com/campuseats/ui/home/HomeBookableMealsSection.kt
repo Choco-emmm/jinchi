@@ -35,9 +35,11 @@ import com.campuseats.core.Clock
 import com.campuseats.storage.nextActivityChange
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
+import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.HomeGroupSummary
 import kotlinx.coroutines.delay
+import java.time.LocalDate
 import java.time.ZoneId
 
 /** 首页「现在可订」最多直接预览的场次；超出后就地展开。 */
@@ -73,13 +75,17 @@ fun HomeBookableMealsSection(
     onOpenActivity: (GroupBuyActivity) -> Unit,
     onOpenAll: () -> Unit,
     targetLabel: String = "现在",
+    targetMealDate: LocalDate? = null,
+    targetMealSlot: CampusMealSlot? = null,
 ) {
     if (activities.isEmpty()) return
     val visible = activities.sortedWith(
-        compareBy(
-            { HomeGroupSummary.displayMealDate(it, zoneId)?.toEpochDay() ?: Long.MAX_VALUE },
-            { it.mealSlot?.ordinal ?: Int.MAX_VALUE },
-        ),
+        compareBy<GroupBuyActivity> {
+            if (targetMealDate != null && HomeGroupSummary.displayMealDate(it, zoneId) == targetMealDate &&
+                (targetMealSlot == null || it.mealSlot == null || it.mealSlot == targetMealSlot)
+            ) 0 else 1
+        }.thenBy { HomeGroupSummary.displayMealDate(it, zoneId)?.toEpochDay() ?: Long.MAX_VALUE }
+            .thenBy { it.mealSlot?.ordinal ?: Int.MAX_VALUE },
     )
     var expanded by rememberSaveable { mutableStateOf(false) }
     val hasMore = visible.size > PREVIEW_LIMIT
