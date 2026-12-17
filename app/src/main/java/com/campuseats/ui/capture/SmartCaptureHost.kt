@@ -18,7 +18,6 @@ import com.campuseats.capture.FavoritesImportAnalysis
 import com.campuseats.capture.GroupBuyActiveOutcome
 import com.campuseats.capture.MealCaptureResult
 import com.campuseats.capture.PendingCaptureInput
-import com.campuseats.capture.ParseOrigin
 import com.campuseats.capture.SmartCaptureResult
 import com.campuseats.capture.SmartCaptureRouter
 import com.campuseats.capture.asHint
@@ -26,8 +25,6 @@ import com.campuseats.core.AppContainer
 import com.campuseats.order.OrderRecognition
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 
@@ -140,61 +137,39 @@ class SmartCaptureHostState(
         }
     }
 
-    fun runCaptureImage(uri: String, hint: ContextHint) {
-        scope.launch {
-            val result = runCatching { router.routeImage(uri, hint) }
-            withContext(Dispatchers.Main.immediate) {
-                result.onSuccess { presentCapture(it, PendingCaptureInput(imageUri = uri)) }
-                    .onFailure { onShowMessage(it.message ?: "识别失败") }
-            }
-        }
-    }
+    internal val task = CaptureTask(
+        CoroutineScope(scope.coroutineContext + Dispatchers.Main.immediate),
+        execute = { request, stage ->
+            val input = request.input
+            if (input.isImage) {
+                router.routeImages(input.imageUris.ifEmpty { listOf(requireNotNull(input.imageUri)) },
+                    request.hint, request.explicit, stage)
+            } else router.routeText(requireNotNull(input.text), request.hint, request.explicit, stage)
+        },
+        deliver = ::presentCapture,
+    )
 
-    fun runCaptureImages(uris: List<String>, hint: ContextHint) {
-        scope.launch {
-            val result = runCatching { router.routeImages(uris, hint) }
-            withContext(Dispatchers.Main.immediate) {
-                result.onSuccess {
-                    presentCapture(
-                        it,
-                        PendingCaptureInput(imageUri = uris.firstOrNull(), imageUris = uris),
-                    )
-                }
-                    .onFailure { onShowMessage(it.message ?: "识别失败") }
-            }
+    private fun submit(input: PendingCaptureInput, hint: ContextHint, explicit: Boolean = false) {
+        if (task.status != null) {
+            task.resume()
+            onShowMessage("请先处理上一份识别结果")
+            return
         }
-    }
-
-    fun runCaptureText(text: String, hint: ContextHint) {
-        scope.launch {
-            val result = runCatching { router.routeText(text, hint) }
-            withContext(Dispatchers.Main.immediate) {
-                result.onSuccess { presentCapture(it, PendingCaptureInput(text = text)) }
-                    .onFailure { onShowMessage(it.message ?: "识别失败") }
-            }
-        }
-    }
-
-    /** 纠偏提示条 / 类型选择条「切回」：按先验类型重跑同一份输入。 */
-    fun recaptureAs(kind: CaptureKind, source: PendingCaptureInput? = pendingCaptureInput) {
-        val input = source ?: return
+        pendingCaptureInput = input
         captureRedirect = null
         captureKindPickerOpen = false
-        scope.launch {
-            val result = runCatching {
-                when {
-                    input.isImage -> router.routeImages(input.imageUris.ifEmpty { listOf(requireNotNull(input.imageUri)) }, kind.asHint(), explicit = true)
-                    else -> router.routeText(requireNotNull(input.text), kind.asHint(), explicit = true)
-                }
-            }
-            withContext(Dispatchers.Main.immediate) {
-                val routed = result.getOrElse { error ->
-                    if (error is kotlinx.coroutines.CancellationException) throw error
-                    SmartCaptureResult.Routed(kind, false, kind.asHint(), ParseOrigin.local(), null)
-                }
-                presentCapture(routed, input)
-            }
-        }
+        task.start(CaptureRequest(input, hint, explicit))
+    }
+
+    fun runCaptureImage(uri: String, hint: ContextHint) = submit(PendingCaptureInput(imageUri = uri), hint)
+
+    fun runCaptureImages(uris: List<String>, hint: ContextHint) =
+        submit(PendingCaptureInput(imageUri = uris.firstOrNull(), imageUris = uris), hint)
+
+    fun runCaptureText(text: String, hint: ContextHint) = submit(PendingCaptureInput(text = text), hint)
+
+    fun recaptureAs(kind: CaptureKind, source: PendingCaptureInput? = pendingCaptureInput) {
+        submit(source ?: return, kind.asHint(), explicit = true)
     }
 
     fun launchCameraCapture() {

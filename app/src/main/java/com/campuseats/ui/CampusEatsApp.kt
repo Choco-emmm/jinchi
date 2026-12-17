@@ -932,7 +932,10 @@ private fun CampusEatsContent(
                 Column(modifier = Modifier.fillMaxSize()) {
                     val currentEntry by navController.currentBackStackEntryAsState()
                     val inCapture = currentEntry?.destination?.route in captureRoutes
-                    if (inCapture && !captureHost.captureKindPickerOpen && captureHost.pendingCaptureInput?.isImage == true) {
+                    com.campuseats.ui.capture.CaptureProgress(captureHost.task) {
+                        navController.navigate(AppRoutes.newUnboundMealRecord())
+                    }
+                    if (captureHost.task.status == null && inCapture && !captureHost.captureKindPickerOpen && captureHost.pendingCaptureInput?.isImage == true) {
                         androidx.compose.material3.TextButton(
                             onClick = captureHost::changePurpose,
                             modifier = Modifier.statusBarsPadding().testTag("capture_change_purpose"),

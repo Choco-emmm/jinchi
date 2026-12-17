@@ -133,14 +133,16 @@ class SmartCaptureRouter(
         SmartCapturePayload(meal = result)
 
     /** 多图输入路由：店铺收藏清单一次可选多张截图；其余类型取首图识别。 */
-    suspend fun routeImages(uris: List<String>, hint: ContextHint = ContextHint.NONE, explicit: Boolean = false): SmartCaptureResult {
+    suspend fun routeImages(uris: List<String>, hint: ContextHint = ContextHint.NONE, explicit: Boolean = false, stage: (String) -> Unit = {}): SmartCaptureResult {
         val first = uris.firstOrNull()
             ?: return SmartCaptureResult.NeedsKindSelection(hint, "没有可识别的图片")
         val env = resolveVision()
         val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
         val aiAllowed = decision is VisionDecision.DirectUpload
+        if (aiAllowed && !explicit) stage("正在判断用途")
         val classified = if (aiAllowed && !explicit) classify(uri = first, text = null) else null
         return resolveTarget(aiAllowed, classified, hint) { kind ->
+            stage("正在识别${kind.displayName()}")
             when (kind) {
                 CaptureKind.FAVORITES ->
                     favoritesService.analyze(uris).map { SmartCapturePayload(favorites = it) }
@@ -155,12 +157,14 @@ class SmartCaptureRouter(
     }
 
     /** 文本输入路由：粘贴群文本 / 系统分享文本经此入口。 */
-    suspend fun routeText(text: String, hint: ContextHint = ContextHint.NONE, explicit: Boolean = false): SmartCaptureResult {
+    suspend fun routeText(text: String, hint: ContextHint = ContextHint.NONE, explicit: Boolean = false, stage: (String) -> Unit = {}): SmartCaptureResult {
         val env = resolveVision()
         val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
         val aiAllowed = decision is VisionDecision.DirectUpload
+        if (aiAllowed && !explicit) stage("正在判断用途")
         val classified = if (aiAllowed && !explicit) classify(uri = null, text = text) else null
         return resolveTarget(aiAllowed, classified, hint) { kind ->
+            stage("正在识别${kind.displayName()}")
             when (kind) {
                 CaptureKind.GROUP_BUY ->
                     groupBuyService.analyzeText(text).map { SmartCapturePayload(groupBuy = it) }

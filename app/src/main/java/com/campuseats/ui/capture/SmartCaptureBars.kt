@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentPaste
@@ -193,6 +194,37 @@ fun KindPickerRow(
             }
             if (onPantry != null) TextButton(onClick = onPantry, modifier = Modifier.testTag("capture_kind_pantry")) { Text("囤货入库") }
             if (onCancel != null) TextButton(onClick = onCancel, modifier = Modifier.testTag("capture_kind_cancel")) { Text("取消") }
+        }
+    }
+}
+
+@Composable
+internal fun CaptureProgress(task: CaptureTask, manualMeal: () -> Unit) {
+    val status = task.status ?: return
+    Surface(color = MaterialTheme.colorScheme.secondaryContainer, modifier = Modifier.fillMaxWidth()) {
+        Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp).testTag("capture_progress")) {
+            if (task.minimized) {
+                TextButton(onClick = task::resume, modifier = Modifier.testTag("capture_resume")) {
+                    Text(if (task.ready) "识别完成 · 查看结果" else "$status · 展开")
+                }
+            } else {
+                Text(status, style = MaterialTheme.typography.titleSmall)
+                if (!task.failed) androidx.compose.material3.LinearProgressIndicator(Modifier.fillMaxWidth())
+                FlowRow {
+                    if (task.failed) {
+                        TextButton(onClick = task::retry, modifier = Modifier.testTag("capture_task_retry")) { Text("重试") }
+                        TextButton(onClick = task::changePurpose) { Text("改选用途") }
+                        if (task.canEnterMeal) TextButton(onClick = { task.cancel(); manualMeal() }) {
+                            Text("手动记餐")
+                        }
+                    } else {
+                        TextButton(onClick = task::minimize, modifier = Modifier.testTag("capture_minimize")) {
+                            Text("后台处理")
+                        }
+                    }
+                    TextButton(onClick = task::cancel, modifier = Modifier.testTag("capture_task_cancel")) { Text("取消") }
+                }
+            }
         }
     }
 }
