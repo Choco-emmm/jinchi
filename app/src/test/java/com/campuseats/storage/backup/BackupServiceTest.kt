@@ -285,6 +285,163 @@ class BackupServiceTest {
         insertLegacyActivity(merchant.merchant.id, "本周面包开团")
     }
 
+    @Test
+    fun templatePreview_requiresConfirmationAndDeselectingLeavesDatabaseUntouched() = runTest {
+        val pack = RulePack(
+            type = RULE_PACK_TYPE,
+            schemaVersion = RULE_PACK_VERSION,
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+            merchants = listOf(RulePackMerchant("新商家", SupplyMode.DELIVERY.code)),
+        )
+        val preview = service.previewTemplate(pack.encode().toByteArray())
+        assertThat(database.merchantDao().getAllMerchants()).isEmpty()
+        assertThat(preview.merchants.single().status).isEqualTo(TemplateDiffStatus.ADD)
+        service.confirmTemplate(preview, emptySet())
+        assertThat(database.merchantDao().getAllMerchants()).isEmpty()
+        val summary = service.confirmTemplate(preview, setOf(preview.merchants.single().sourceId))
+        assertThat(summary.merchantsAdded).isEqualTo(1)
+        assertThat(database.merchantDao().getAllMerchants()).hasSize(1)
+    }
+
+    @Test
+    fun templatePreviewMatchesAliasesAndMarksCollisionsForReview() = runTest {
+        seedSampleData()
+        val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, clock.nowEpochMillis(), listOf(
+            RulePackMerchant("新显示名", SupplyMode.DELIVERY.code, aliases = listOf("甜品店A")),
+        ))
+        val preview = service.previewTemplate(pack.encode().toByteArray())
+        assertThat(preview.merchants.single().status).isEqualTo(TemplateDiffStatus.SKIP)
+        merchants.createMerchant(MerchantDraft(name = "别的店", aliases = listOf("甜品店A"), supplyMode = SupplyMode.DELIVERY, channels = emptyList()))
+        val collision = service.previewTemplate(pack.encode().toByteArray())
+        assertThat(collision.merchants.single().status).isEqualTo(TemplateDiffStatus.AMBIGUOUS)
+    }
+
+    @Test
+    fun templatePreviewRejectsLocalChangesEvenWhenMatchAndStatusStayTheSame() = runTest {
+        val draft = MerchantDraft(id = "local", name = "米饭", supplyMode = SupplyMode.DELIVERY, channels = emptyList())
+        merchants.createMerchant(draft)
+        val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+            RulePackMerchant("米 饭", SupplyMode.DELIVERY.code, groups = listOf("午餐")),
+        ))
+        val preview = service.previewTemplate(pack.encode().toByteArray())
+        assertThat(preview.merchants.single().status).isEqualTo(TemplateDiffStatus.FILL)
+        merchants.updateMerchant(draft.copy(notes = "刚修改"))
+        val result = runCatching { service.confirmTemplate(preview, setOf(preview.merchants.single().sourceId)) }
+        assertThat(result.exceptionOrNull()).hasMessageThat().contains("重新预览")
+        assertThat(service.exportFull().groups).isEmpty()
+        assertThat(service.exportFull().merchants.single().notes).isEqualTo("刚修改")
+    }
+
+    @Test
+    fun templatePreviewNeverCrossesPersonalBackupBoundary() = runTest {
+        seedSampleData()
+        val full = service.exportFull()
+        val legacy = service.exportTemplate()
+        val bytes = service.encode(legacy).toByteArray()
+        val public = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(RulePackMerchant("米饭", "DELIVERY")))
+        val failures = listOf(
+            service.encode(full).toByteArray() to "个人备份",
+            BackupArchiveCodec.encodeArchive(service.encode(full), emptyMap()) to "个人备份",
+            public.copy(schemaVersion = 99).encode().toByteArray() to "更新",
+            service.encode(legacy.copy(schemaVersion = 99)).toByteArray() to "更新",
+            "{private-value".toByteArray() to "重新获取",
+        )
+        failures.forEach { (input, hint) ->
+            val error = runCatching { service.previewTemplate(input) }.exceptionOrNull()
+            assertThat(error?.message).contains(hint)
+            assertThat(error?.message).doesNotContain("private-value")
+        }
+        assertThat(service.previewTemplate(bytes).merchants.single().status).isEqualTo(TemplateDiffStatus.SKIP)
+        assertThat(runCatching { service.importFullArchive(bytes, FullImportMode.RESTORE, store) }.isFailure).isTrue()
+        assertThat(runCatching { service.importFull(legacy, FullImportMode.RESTORE, store) }.isFailure).isTrue()
+        assertThat(service.exportFull()).isEqualTo(full)
+        assertThat(service.listSnapshots(store)).isEmpty()
+    }
+
+    @Test
+    fun templatePreviewRollsBackFailedBatchAndPersistsRetryWithoutDuplicates() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        fun open() = Room.databaseBuilder(context, CampusEatsDatabase::class.java, "rule-pack-reopen.db")
+            .allowMainThreadQueries().build()
+        val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+            RulePackMerchant("早餐", "DELIVERY", groups = listOf("早点"), pickupPoints = listOf("东门")),
+            RulePackMerchant("午餐", "DELIVERY", channels = listOf(
+                RulePackChannel(ChannelPlatform.MEITUAN, "", "https://example.com/lunch"),
+            )),
+        )).encode().toByteArray()
+        val receiver = open()
+        try {
+            val backup = BackupService(receiver, clock, MerchantRepository(receiver, clock))
+            val preview = backup.previewTemplate(pack)
+            receiver.openHelper.writableDatabase.execSQL(
+                "CREATE TRIGGER reject_channel BEFORE INSERT ON channel_entries BEGIN SELECT RAISE(ABORT,'test'); END",
+            )
+            assertThat(runCatching { backup.confirmTemplate(preview, preview.selectableIds) }.isFailure).isTrue()
+            val rolledBack = backup.exportFull()
+            assertThat(rolledBack.merchants).isEmpty()
+            assertThat(rolledBack.groups).isEmpty()
+            assertThat(rolledBack.pickupPoints).isEmpty()
+            receiver.openHelper.writableDatabase.execSQL("DROP TRIGGER reject_channel")
+            backup.confirmTemplate(preview, preview.selectableIds)
+            assertThat(runCatching { backup.confirmTemplate(preview, preview.selectableIds) }.isFailure).isTrue()
+        } finally {
+            receiver.close()
+        }
+        val reopened = open()
+        try {
+            val backup = BackupService(reopened, clock, MerchantRepository(reopened, clock))
+            assertThat(backup.previewTemplate(pack).selectableIds).isEmpty()
+            val stored = backup.exportFull()
+            assertThat(stored.merchants).hasSize(2)
+            val breakfast = stored.merchants.single { it.name == "早餐" }
+            assertThat(breakfast.defaultPickupPointIds).containsExactly(stored.pickupPoints.single().id)
+            assertThat(breakfast.groupIds).containsExactly(stored.groups.single().id)
+            assertThat(stored.channels.single().merchantId).isEqualTo(stored.merchants.single { it.name == "午餐" }.id)
+        } finally {
+            reopened.close()
+        }
+    }
+
+    @Test
+    fun templatePreviewUsesNamesNotExternalIdsOrGroupNumbersAndAttachesExistingGroup() = runTest {
+        seedSampleData()
+        val before = service.exportFull()
+        val original = before.merchants.single()
+        val group = before.groups.single()
+        val incoming = before.copy(
+            mode = BackupMode.TEMPLATE,
+            merchants = listOf(original.copy(name = "不同商家", aliases = listOf("五群"), groupIds = listOf(group.id))),
+            groups = listOf(group.copy(name = "早饭")),
+        )
+        val preview = service.previewTemplate(service.encode(incoming).toByteArray())
+        assertThat(preview.merchants.single().status).isEqualTo(TemplateDiffStatus.ADD)
+        service.confirmTemplate(preview, preview.selectableIds)
+        val after = service.exportFull()
+        assertThat(after.merchants).contains(original)
+        val added = after.merchants.single { it.name == "不同商家" }
+        assertThat(added.id).isNotEqualTo(original.id)
+        assertThat(added.groupIds.single()).isNotEqualTo(group.id)
+        assertThat(after.channels.map { it.merchantId }).containsExactly(added.id, original.id)
+
+        val fill = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+            RulePackMerchant("甜 品店a", "DELIVERY", groups = listOf("早饭")),
+            RulePackMerchant("又一家", "DELIVERY", aliases = listOf("五群")),
+            RulePackMerchant("同名", "DELIVERY"),
+            RulePackMerchant("同 名", "DELIVERY"),
+        ))
+        val diff = service.previewTemplate(fill.encode().toByteArray())
+        assertThat(diff.merchants.map { it.status }).containsExactly(
+            TemplateDiffStatus.FILL, TemplateDiffStatus.ADD, TemplateDiffStatus.AMBIGUOUS, TemplateDiffStatus.AMBIGUOUS,
+        ).inOrder()
+        assertThat(runCatching { service.confirmTemplate(diff, diff.merchants.map { it.sourceId }.toSet()) }.isFailure).isTrue()
+        val summary = service.confirmTemplate(diff, setOf(diff.merchants.first().sourceId))
+        assertThat(summary.groupsAdded).isEqualTo(0)
+        val linked = service.exportFull()
+        assertThat(linked.merchants).hasSize(2)
+        assertThat(linked.merchants.single { it.id == original.id }.groupIds)
+            .containsExactly(group.id, added.groupIds.single())
+    }
+
     private suspend fun seedPantryAndTracked(merchantId: String) {
         pantry.upsert(
             PantryItemDraft(
@@ -984,7 +1141,9 @@ class BackupServiceTest {
         assertThat(after.watchSources).isEqualTo(before.watchSources)
         assertThat(after.meals).isEqualTo(before.meals)
         assertThat(after.merchants.single { it.id == local }).isEqualTo(before.merchants.single())
-        val added = requireNotNull(merchants.observeMerchant("new").first())
+        val localId = after.merchants.single { it.name == "早餐铺" }.id
+        assertThat(localId).isNotEqualTo("new")
+        val added = requireNotNull(merchants.observeMerchant(localId).first())
         assertThat(added.merchant.name).isEqualTo("早餐铺")
         assertThat(added.merchant.aliases).containsExactly("早餐")
         assertThat(added.groups.map { it.name }).containsExactly("早点")

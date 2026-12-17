@@ -12,13 +12,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.campuseats.core.AppContainer
-import com.campuseats.storage.backup.BackupArchiveCodec
 import com.campuseats.storage.backup.BackupMode
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.TemplateImportPreview
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -36,6 +36,8 @@ fun DataBackupHost(
     container: AppContainer,
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
+    openedRulePackUri: String? = null,
+    onRulePackUriConsumed: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
@@ -44,9 +46,28 @@ fun DataBackupHost(
     var exportSummary by remember { mutableStateOf<ExportSummary?>(null) }
     var lastImportSummary by remember { mutableStateOf<ImportSummary?>(null) }
     var snapshots by remember { mutableStateOf<List<String>>(emptyList()) }
+    var templatePreview by remember { mutableStateOf<TemplateImportPreview?>(null) }
+    var selectedTemplateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var confirmingTemplate by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         snapshots = container.backupService.listSnapshots(container.backupFileStore)
+    }
+
+    LaunchedEffect(openedRulePackUri) {
+        val uri = openedRulePackUri ?: return@LaunchedEffect
+        runCatching {
+            val store = container.backupDocumentStore ?: error("文档存储未初始化")
+            container.backupService.previewTemplate(store.readBytes(uri))
+        }.onSuccess { preview ->
+            templatePreview = preview
+            selectedTemplateIds = preview.selectableIds
+        }.onFailure {
+            templatePreview = null
+            selectedTemplateIds = emptySet()
+            onMessage("无法读取规则包，请重新选择文件或请对方重新分享")
+        }
+        onRulePackUriConsumed()
     }
 
     val createZipLauncher = rememberLauncherForActivityResult(
@@ -96,8 +117,9 @@ fun DataBackupHost(
                 val bytes = store.readBytes(uri.toString())
                 when (pending) {
                     PendingImport.Template -> {
-                        val archive = BackupArchiveCodec.decodeAuto(bytes, container.backupService::decode)
-                        container.backupService.importTemplate(archive.file)
+                        templatePreview = container.backupService.previewTemplate(bytes)
+                        selectedTemplateIds = templatePreview!!.selectableIds
+                        null
                     }
                     is PendingImport.Full -> container.backupService.importFullArchive(
                         bytes = bytes,
@@ -106,6 +128,7 @@ fun DataBackupHost(
                     )
                 }
             }.onSuccess { summary ->
+                if (summary == null) return@onSuccess
                 lastImportSummary = summary
                 snapshots = container.backupService.listSnapshots(container.backupFileStore)
                 onMessage(importResultMessage(pending, summary))
@@ -115,6 +138,35 @@ fun DataBackupHost(
 
     catalog?.let {
         RulePackExportHost(it, container, onCancel = { catalog = null }, onMessage = onMessage)
+        return
+    }
+
+    templatePreview?.let { preview ->
+        RulePackImportPreviewScreen(
+            preview = preview,
+            selectedIds = selectedTemplateIds,
+            onToggle = { id -> selectedTemplateIds = if (id in selectedTemplateIds) selectedTemplateIds - id else selectedTemplateIds + id },
+            onCancel = { templatePreview = null },
+            confirming = confirmingTemplate,
+            onConfirm = {
+                if (!confirmingTemplate) {
+                    confirmingTemplate = true
+                    scope.launch {
+                        try {
+                            runCatching { container.backupService.confirmTemplate(preview, selectedTemplateIds) }
+                                .onSuccess { summary ->
+                                    lastImportSummary = summary
+                                    templatePreview = null
+                                    onMessage("规则包已导入：新增商家 ${summary.merchantsAdded}、入口 ${summary.channelsAdded}、分组 ${summary.groupsAdded}")
+                                }
+                                .onFailure { onMessage(it.message ?: "导入失败，请重试") }
+                        } finally {
+                            confirmingTemplate = false
+                        }
+                    }
+                }
+            },
+        )
         return
     }
 
@@ -228,7 +280,7 @@ private fun exportResultMessage(kind: BackupMode, summary: ExportSummary): Strin
 }
 
 private fun importResultMessage(pending: PendingImport, summary: ImportSummary): String = when (pending) {
-    PendingImport.Template -> "清单已合并：新增商家 ${summary.merchantsAdded}、入口 ${summary.channelsAdded}、" +
+    PendingImport.Template -> "规则包已合并：新增商家 ${summary.merchantsAdded}、入口 ${summary.channelsAdded}、" +
         "分组 ${summary.groupsAdded}；跳过 ${summary.skipped} 条"
     is PendingImport.Full -> if (pending.mode == FullImportMode.RESTORE) {
         "已清空恢复，回滚快照：${summary.snapshotName ?: "未知"}"

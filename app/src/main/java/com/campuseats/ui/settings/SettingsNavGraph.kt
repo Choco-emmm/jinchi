@@ -50,6 +50,8 @@ internal fun NavGraphBuilder.settingsDestinations(
     currentAiAuditLogs: () -> List<AiEgressAuditLog>,
     currentTodayUsage: () -> Map<AiModule, TokenUsage>,
     currentMonthUsage: () -> Map<AiModule, TokenUsage>,
+    openedRulePackUri: String?,
+    onRulePackUriConsumed: () -> Unit,
 ) {
     composable(AppRoutes.MEAL_PLANNING_PREFERENCES) {
         MealPlanningPreferencesScreen(
@@ -69,6 +71,8 @@ internal fun NavGraphBuilder.settingsDestinations(
             container = container,
             onBack = { navController.popBackStack() },
             onMessage = { showMessage(it) },
+            openedRulePackUri = openedRulePackUri,
+            onRulePackUriConsumed = onRulePackUriConsumed,
         )
     }
 

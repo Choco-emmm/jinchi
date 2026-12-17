@@ -166,10 +166,12 @@ fun CampusEatsApp(
     sharedImageUris: List<String> = emptyList(),
     openGroupActivityId: String? = null,
     openPurchaseAdvice: Boolean = false,
+    openedRulePackUri: String? = null,
+    onRulePackUriConsumed: () -> Unit = {},
 ) {
     CompositionLocalProvider(LocalCalendarPermission provides container.calendarPermissionPort) {
         CampusEatsContent(container, homeSlots, merchantRecordsSlot, sharedText, sharedImageUris,
-            openGroupActivityId, openPurchaseAdvice)
+            openGroupActivityId, openPurchaseAdvice, openedRulePackUri, onRulePackUriConsumed)
     }
 }
 
@@ -182,12 +184,23 @@ private fun CampusEatsContent(
     sharedImageUris: List<String>,
     openGroupActivityId: String?,
     openPurchaseAdvice: Boolean,
+    openedRulePackUri: String?,
+    onRulePackUriConsumed: () -> Unit,
 ) {
     CampusEatsTheme {
         val navController = rememberNavController()
         val graphObserver = LocalGraphObserver.current
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
+
+        LaunchedEffect(openedRulePackUri) {
+            if (openedRulePackUri != null) {
+                navController.currentBackStackEntryFlow.first()
+                if (navController.currentDestination?.route != AppRoutes.BACKUP) {
+                    navController.navigate(AppRoutes.BACKUP)
+                }
+            }
+        }
 
         var consumedAlertActivityId by rememberSaveable { mutableStateOf<String?>(null) }
         LaunchedEffect(openGroupActivityId) {
@@ -805,6 +818,8 @@ private fun CampusEatsContent(
                 currentAiAuditLogs = { aiAuditLogs },
                 currentTodayUsage = { todayUsage },
                 currentMonthUsage = { monthUsage },
+                openedRulePackUri = openedRulePackUri,
+                onRulePackUriConsumed = onRulePackUriConsumed,
             )
 
             notificationSettingsDestination(
