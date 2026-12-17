@@ -75,6 +75,7 @@ object GroupBuyActiveAiParser {
             cutoffAtEpochMillis = epochMillis("cutoffAt", "cutoffTime", "deadlineAt"),
             pickupAtEpochMillis = epochMillis("pickupAt", "pickupTime", "deliveryEnd"),
             deliveryStartEpochMillis = epochMillis("deliveryStart"),
+            deliveryEndEpochMillis = epochMillis("deliveryEnd"),
             itemNames = itemNames,
             summary = summary,
             priceCents = priceCents,

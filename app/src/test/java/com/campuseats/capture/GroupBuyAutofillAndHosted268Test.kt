@@ -155,6 +155,22 @@ class GroupBuyAutofillAndHosted268Test {
     }
 
     @Test
+    fun localNotificationPreservesDeliveryRangeAndSeparatePickup() = runTest {
+        configureLunch(ParseMode.LOCAL_ONLY)
+        clock.setMillis(epochMillis(dec14.plusDays(1), 18, 20))
+        service().ingestNotification(
+            groupKey = "幸福小院群", messageId = "delivery-pickup",
+            text = "12.16午餐接龙开始啦，配送11:10–11:50，12:00取餐",
+            epochMillis = clock.nowEpochMillis(),
+        )
+        val saved = groupBuys.getAllActivities().single()
+        val day = dec14.plusDays(2)
+        assertThat(saved.deliveryStartEpochMillis).isEqualTo(epochMillis(day, 11, 10))
+        assertThat(saved.deliveryEndEpochMillis).isEqualTo(epochMillis(day, 11, 50))
+        assertThat(saved.pickupAtEpochMillis).isEqualTo(epochMillis(day, 12, 0))
+    }
+
+    @Test
     fun hostedEarlyRelayDoesNotWaitForRoutineOpening() = runTest {
         val id = configureLunch(ParseMode.AI_HOSTED)
         clock.setMillis(epochMillis(dec14.plusDays(1), 18, 20))

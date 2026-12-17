@@ -144,6 +144,7 @@ private val HOSTED_ACTION_PROMPT = """
   "supplyMode": "CAMPUS_GROUP_MEAL | ONLINE_BAKERY | DELIVERY | RETAIL_BRAND",
   "openAt": "yyyy-M-d HH:mm 或空",
   "cutoffAt": "yyyy-M-d HH:mm 或空",
+  "deliveryEnd": "配送结束，yyyy-M-d HH:mm 或空",
   "deliveryStart": "配送开始，不是开订或截单，yyyy-M-d HH:mm 或空",
   "pickupAt": "取餐或配送结束，yyyy-M-d HH:mm 或空",
   "pickupPointId": "命中的常用取餐点 id，没有则空",
@@ -1269,6 +1270,7 @@ class GroupBuyCaptureService(
             cutoffIsEstimated = false,
             pickupAtEpochMillis = if (isCampusMeal) autofill.pickupAtEpochMillis else action.pickupAtEpochMillis,
             deliveryStartEpochMillis = action.deliveryStartEpochMillis,
+            deliveryEndEpochMillis = action.deliveryEndEpochMillis,
             summary = summary,
             pickupPointId = validatedPickupPointId ?: autofill.providedPickupPointIds.firstOrNull(),
             pickupPointRaw = action.pickupPointRaw,
@@ -1757,6 +1759,7 @@ class GroupBuyCaptureService(
             cutoffIsEstimated = cutoffEstimated,
             pickupAtEpochMillis = pickupAt,
             deliveryStartEpochMillis = at(slot?.deliveryStartMinute),
+            deliveryEndEpochMillis = at(slot?.deliveryEndMinute) ?: pickupAt.takeIf { slot?.deliveryStartMinute != null },
             summary = summary,
             pickupPointId = autofill.providedPickupPointIds.firstOrNull(),
             providedPickupPointIds = autofill.providedPickupPointIds,
@@ -1867,12 +1870,16 @@ class GroupBuyCaptureService(
         if (group.size == 1) return group.first()
         val openMinute = group.mapNotNull { it.openMinuteOfDay }.firstOrNull()
         val cutoffMinute = group.mapNotNull { it.cutoffMinuteOfDay }.minOrNull()
-        val pickupMinute = group.mapNotNull { it.pickupMinuteOfDay }.firstOrNull()
+        val delivery = group.firstOrNull { it.deliveryStartMinute != null && it.pickupMinuteOfDay != null }
+        val pickupMinute = group.firstOrNull { it.deliveryStartMinute == null && it.pickupMinuteOfDay != null }
+            ?.pickupMinuteOfDay ?: delivery?.pickupMinuteOfDay
         val bucket = group.firstOrNull { it.bucket != TimeBucket.ALL_DAY }?.bucket ?: group.first().bucket
         return group.first().copy(
             openMinuteOfDay = openMinute,
             cutoffMinuteOfDay = cutoffMinute,
             pickupMinuteOfDay = pickupMinute,
+            deliveryStartMinute = delivery?.deliveryStartMinute,
+            deliveryEndMinute = delivery?.pickupMinuteOfDay,
             bucket = bucket,
             hasExplicitDate = group.any { it.hasExplicitDate },
             hasSpecificTime = group.any { it.hasSpecificTime },

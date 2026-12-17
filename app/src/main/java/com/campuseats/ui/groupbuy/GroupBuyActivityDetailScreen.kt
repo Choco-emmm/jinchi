@@ -763,8 +763,12 @@ private fun ReadOnlyActivityHeader(
                     activity.pickupAtEpochMillis?.let {
                         if (isNotEmpty()) append(" · ")
                         val start = activity.deliveryStartEpochMillis
-                        if (start != null) append("配送 ${GroupBuyTimes.instantText(start, zoneId)}–")
-                        else append(if (isCampus) "取餐 " else "派送 ")
+                        if (start != null) {
+                            append("配送 ${GroupBuyTimes.instantText(start, zoneId)}–")
+                            activity.deliveryEndEpochMillis?.takeIf { end -> end != it }?.let { end ->
+                                append("${GroupBuyTimes.instantText(end, zoneId)} · 取餐 ")
+                            }
+                        } else append(if (isCampus) "取餐 " else "派送 ")
                         append(GroupBuyTimes.instantText(it, zoneId))
                     }
                 },

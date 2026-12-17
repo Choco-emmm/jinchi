@@ -63,6 +63,11 @@ class GroupBuyActivityEditorSaveReentrancyUiTest {
         }
         rule.onNodeWithTag("activity_date_1").performScrollTo().performClick()
         rule.onNodeWithTag("activity_slot_BREAKFAST").performScrollTo().performClick()
+        // 餐段只提供选择器初值，必须显式确认两个时刻才校验先后。
+        for (tag in listOf("activity_cutoff_time", "activity_pickup_time")) {
+            rule.onNodeWithTag(tag).performScrollTo().performClick()
+            rule.onNodeWithTag("activity_time_confirm").performClick()
+        }
         rule.onNodeWithTag("activity_pickup_date_1").performScrollTo().performClick()
         rule.onNodeWithTag("save_activity_button").assertIsNotEnabled()
         rule.onNodeWithTag("activity_pickup_date_2").performScrollTo().performClick()

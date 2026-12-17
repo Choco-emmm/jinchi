@@ -300,7 +300,8 @@ class GroupBuyActivityPolishUiTest {
             .atZone(zone).toInstant().toEpochMilli()
 
     @Test
-    fun editorLunchSlotDefaultsCutoffAndPickupToReasonableMorningValues() {
+    fun editorLunchSlotDoesNotInventTimes() {
+        var saved: GroupBuyActivityDraft? = null
         val merchant = profile("m-a", "甜品商家A")
         composeRule.setContent {
             GroupBuyActivityEditorScreen(
@@ -309,18 +310,20 @@ class GroupBuyActivityPolishUiTest {
                 zoneId = zone,
                 nowEpochMillis = now,
                 onBack = {},
-                onSave = {},
+                onSave = { saved = it },
             )
         }
 
         composeRule.onNodeWithTag("activity_slot_LUNCH").performScrollTo().performClick()
 
-        composeRule.waitForText("10:00").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("12:00").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("save_activity_button").performClick()
+        assertThat(requireNotNull(saved).cutoffAtEpochMillis).isNull()
+        assertThat(requireNotNull(saved).pickupAtEpochMillis).isNull()
     }
 
     @Test
-    fun editorDinnerSlotDefaultsCutoffAndPickupToReasonableEveningValues() {
+    fun editorDinnerSlotDoesNotInventTimes() {
+        var saved: GroupBuyActivityDraft? = null
         val merchant = profile("m-a", "甜品商家A")
         composeRule.setContent {
             GroupBuyActivityEditorScreen(
@@ -329,14 +332,15 @@ class GroupBuyActivityPolishUiTest {
                 zoneId = zone,
                 nowEpochMillis = now,
                 onBack = {},
-                onSave = {},
+                onSave = { saved = it },
             )
         }
 
         composeRule.onNodeWithTag("activity_slot_DINNER").performScrollTo().performClick()
 
-        composeRule.waitForText("16:00").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("17:30").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("save_activity_button").performClick()
+        assertThat(requireNotNull(saved).cutoffAtEpochMillis).isNull()
+        assertThat(requireNotNull(saved).pickupAtEpochMillis).isNull()
     }
 
     @Test

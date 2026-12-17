@@ -247,6 +247,10 @@ class GroupBuyRepository(
             deliveryStartEpochMillis = draft.deliveryStartEpochMillis?.takeIf { start ->
                 draft.pickupAtEpochMillis != null && start <= draft.pickupAtEpochMillis
             },
+            deliveryEndEpochMillis = draft.deliveryEndEpochMillis?.takeIf { end ->
+                draft.deliveryStartEpochMillis != null && draft.pickupAtEpochMillis != null &&
+                    end in draft.deliveryStartEpochMillis..draft.pickupAtEpochMillis
+            },
             summary = draft.summary.trim(),
             isClosed = draft.isClosed,
             disposition = draft.disposition,
@@ -707,6 +711,14 @@ class GroupBuyRepository(
                 minOf(existing.cutoffAtEpochMillis, draft.cutoffAtEpochMillis)
             else -> existing.cutoffAtEpochMillis ?: draft.cutoffAtEpochMillis
         }
+        val samePickup = existing.pickupAtEpochMillis == null || existing.pickupAtEpochMillis == draft.pickupAtEpochMillis
+        val deliveryStart = existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
+            samePickup && draft.pickupAtEpochMillis != null && it <= draft.pickupAtEpochMillis
+        }
+        val deliveryEnd = existing.deliveryEndEpochMillis ?: draft.deliveryEndEpochMillis?.takeIf {
+            samePickup && deliveryStart != null && deliveryStart == draft.deliveryStartEpochMillis &&
+                draft.pickupAtEpochMillis != null && it in deliveryStart..draft.pickupAtEpochMillis
+        }
         val merged = existing.copy(
             channelEntryId = existing.channelEntryId ?: draft.channelEntryId,
             customEntry = existing.customEntry ?: draft.customEntry,
@@ -716,9 +728,8 @@ class GroupBuyRepository(
                 existing.cutoffIsEstimated && draft.cutoffIsEstimated
             },
             pickupAtEpochMillis = existing.pickupAtEpochMillis ?: draft.pickupAtEpochMillis,
-            deliveryStartEpochMillis = existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
-                existing.pickupAtEpochMillis == null || existing.pickupAtEpochMillis == draft.pickupAtEpochMillis
-            },
+            deliveryStartEpochMillis = deliveryStart,
+            deliveryEndEpochMillis = deliveryEnd,
             summary = existing.summary.ifBlank { draft.summary },
             pickupPointRaw = existing.pickupPointRaw ?: draft.pickupPointRaw,
             // 归场键不含取餐点：同一场不同捕获候选点并集保留，主点不被新候选反向覆盖。
@@ -853,6 +864,7 @@ class GroupBuyRepository(
         cutoffIsEstimated = activity.cutoffIsEstimated,
         pickupAtEpochMillis = activity.pickupAtEpochMillis,
         deliveryStartEpochMillis = activity.deliveryStartEpochMillis,
+        deliveryEndEpochMillis = activity.deliveryEndEpochMillis,
         summary = activity.summary,
         isClosed = activity.isClosed,
         disposition = activity.disposition,

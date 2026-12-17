@@ -69,6 +69,11 @@ class GroupBuyActiveImportServiceTest {
         assertThat(subject.matchesFor(patch.copy(bookingKey = "B"))).isEmpty()
         assertThat(subject.matchesFor(patch.copy(mealDateEpochDay = 20501))).isEmpty()
         assertThat(subject.matchesFor(patch.copy(mealSlot = com.campuseats.storage.CampusMealSlot.DINNER))).isEmpty()
+        val withRange = subject.matchesFor(patch.copy(
+            deliveryStartEpochMillis = 3000L, deliveryEndEpochMillis = 4000L, pickupAtEpochMillis = 5000L,
+        )).single()
+        assertThat(runCatching { withRange.merged(setOf(MergeField.DELIVERY_END)) }.isFailure).isTrue()
+        assertThat(withRange.merged(withRange.defaults).deliveryEndEpochMillis).isEqualTo(4000L)
         val match = subject.matchesFor(patch).single()
         assertThat(match.defaults).doesNotContain(MergeField.CUTOFF)
         assertThat(groupBuys.getActivity(old.id)).isEqualTo(old)
@@ -180,6 +185,55 @@ class GroupBuyActiveImportServiceTest {
             ),
         ),
     )
+
+    @Test
+    fun overnightWindowUsesNextBreakfastDate() = runTest {
+        val shop = seedMerchant("校餐", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        val rule = com.campuseats.storage.BookingWindowRule(
+            id = "breakfast", slot = com.campuseats.storage.CampusMealSlot.BREAKFAST,
+            openMinuteOfDay = 1200, openDayOffset = 1, cutoffMinuteOfDay = 420, pickupMinuteOfDay = 450,
+        )
+        val profile = shop.copy(merchant = shop.merchant.copy(bookingWindowRules = listOf(rule)))
+        val response = """{"merchantName":"校餐","openAt":"2026-12-17 20:00","summary":"早餐"}"""
+        val subject = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(response)))
+        val pending = subject.analyzeImage("/images/group.jpg").getOrThrow() as GroupBuyActiveOutcome.NewMerchantPending
+        val draft = subject.reviewDraft(pending.copy(candidates = listOf(profile), matchedMerchantId = profile.merchant.id))
+        val day = java.time.LocalDate.of(2026, 12, 18)
+        assertThat(draft.mealDateEpochDay).isEqualTo(day.toEpochDay())
+        assertThat(draft.pickupAtEpochMillis).isEqualTo(day.atTime(7, 30).atZone(clock.zoneId()).toInstant().toEpochMilli())
+    }
+
+    @Test
+    fun manualReviewKeepsConflictingTime() = runTest {
+        seedMerchant("校餐", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        val subject = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val review = subject.reviewDraft(subject.analyzeText("校餐 午餐 18:00取餐").getOrThrow())
+        assertThat(review.pickupAtEpochMillis).isNotNull()
+    }
+
+    @Test
+    fun reviewKeepsSeparateDeliveryAndPickup() = runTest {
+        val json = """{"merchantName":"校餐","deliveryStart":"2026-12-18 11:10","deliveryEnd":"2026-12-18 11:50","pickupAt":"2026-12-18 12:00"}"""
+        val remote = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(json)))
+        val local = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val text = "校餐 明天午餐 配送11:10–11:50，12:00取餐"
+        for (subject in listOf(remote, local)) {
+            val review = subject.reviewDraft(subject.analyzeText(text).getOrThrow())
+            val end = requireNotNull(review.deliveryEndEpochMillis)
+            assertThat(end - requireNotNull(review.deliveryStartEpochMillis)).isEqualTo(40 * 60000L)
+            assertThat(requireNotNull(review.pickupAtEpochMillis) - end).isEqualTo(10 * 60000L)
+            assertThat(review.cutoffAtEpochMillis).isNull()
+        }
+    }
+
+    @Test
+    fun separateDatesKeepPreviousEveningOpening() = runTest {
+        val subject = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val text = "今天20:00开团，明天早餐7:30取餐"
+        val review = subject.reviewDraft(subject.analyzeText(text).getOrThrow())
+        val duration = requireNotNull(review.pickupAtEpochMillis) - requireNotNull(review.openAtEpochMillis)
+        assertThat(duration).isEqualTo(690 * 60_000L)
+    }
 
     private val aiJson = """
         {

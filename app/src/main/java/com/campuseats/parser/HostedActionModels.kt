@@ -48,6 +48,7 @@ data class HostedAction(
     val summary: String? = null,
     val confidence: HostedConfidence = HostedConfidence.HIGH,
     val deliveryStartEpochMillis: Long? = null,
+    val deliveryEndEpochMillis: Long? = null,
 )
 
 /**
@@ -92,7 +93,7 @@ object HostedActionParser {
         val supplyMode = obj.text("supplyMode", "supply")?.let(::resolveSupplyMode)
         val openAt = obj.epochMillis("openAt", "openTime", zone = clock.zoneId())
         val cutoffAt = obj.epochMillis("cutoffAt", "cutoffTime", "deadlineAt", zone = clock.zoneId())
-        val pickupAt = obj.epochMillis("pickupAt", "pickupTime", zone = clock.zoneId())
+        val pickupAt = obj.epochMillis("pickupAt", "pickupTime", "deliveryEnd", zone = clock.zoneId())
         val pickupPointId = obj.text("pickupPointId")?.takeIf { it.isNotBlank() }
         val pickupPointRaw = obj.text("pickupPointRaw", "pickupPoint")?.takeIf { it.isNotBlank() }
         val summary = obj.text("summary", "note", "description", "remark")
@@ -108,6 +109,7 @@ object HostedActionParser {
             cutoffAtEpochMillis = cutoffAt,
             pickupAtEpochMillis = pickupAt,
             deliveryStartEpochMillis = obj.epochMillis("deliveryStart", zone = clock.zoneId()),
+            deliveryEndEpochMillis = obj.epochMillis("deliveryEnd", zone = clock.zoneId()),
             pickupPointId = pickupPointId,
             pickupPointRaw = pickupPointRaw,
             summary = summary,

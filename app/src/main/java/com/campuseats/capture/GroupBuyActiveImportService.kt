@@ -169,13 +169,28 @@ class GroupBuyActiveImportService(
         degradedReason: String? = null,
     ): GroupBuyActiveOutcome {
         val l1 = localParser.parse(text, clock)
-        val delivery = l1.slots.firstOrNull { it.deliveryStartMinute != null }
+        val pickups = l1.slots.filter { it.pickupMinuteOfDay != null || it.reviewPickupMinute != null }
+        val anchor = pickups.firstOrNull() ?: l1.slots.firstOrNull { it.hasSpecificTime }
+        val anchorMeal = anchor?.let { MealIdentity.declaredMeal(it.rawText) }
+        // 多场文案只预填第一场。唯一的前晚开订、截单仍按原日期显示。
+        val slots = l1.slots.filter { it.dateEpochDay == anchor?.dateEpochDay && it.bucket == anchor?.bucket }
+        val delivery = slots.firstOrNull { it.deliveryStartMinute != null }
+        val pickup = slots.firstOrNull {
+            it.deliveryStartMinute == null && (it.pickupMinuteOfDay != null || it.reviewPickupMinute != null)
+        } ?: delivery
+        val multipleMeals = pickups.distinctBy { it.dateEpochDay to it.bucket }.size > 1
+        val timing = if (multipleMeals) slots else l1.slots.filter {
+            val meal = MealIdentity.declaredMeal(it.rawText)
+            anchor != null && it.dateEpochDay <= anchor.dateEpochDay &&
+                (meal == null || anchorMeal == null || meal == anchorMeal)
+        }
         val draft = GroupBuyActiveDraft(
             merchantName = l1.candidateMerchantName,
             supplyMode = null,
-            openAtEpochMillis = l1.slots.firstNotNullOfOrNull { it.openEpochMillis(clock) },
-            cutoffAtEpochMillis = l1.slots.firstNotNullOfOrNull { it.cutoffEpochMillis(clock) },
-            pickupAtEpochMillis = l1.slots.firstNotNullOfOrNull { it.pickupEpochMillis(clock) },
+            openAtEpochMillis = timing.mapNotNull { it.openEpochMillis(clock) }.distinct().singleOrNull(),
+            cutoffAtEpochMillis = timing.mapNotNull { it.cutoffEpochMillis(clock) }.distinct().singleOrNull(),
+            pickupAtEpochMillis = pickup?.pickupEpochMillis(clock),
+            deliveryEndEpochMillis = delivery?.pickupEpochMillis(clock),
             deliveryStartEpochMillis = delivery?.deliveryStartMinute?.let { slotMillis(delivery.dateEpochDay, it, clock) },
             itemNames = emptyList(),
             summary = text.lineSequence().firstOrNull { it.isNotBlank() },
@@ -192,7 +207,7 @@ class GroupBuyActiveImportService(
                 rawText = text,
                 summary = draft.summary,
             ).pickupAtEpochMillis
-            draft.copy(pickupAtEpochMillis = resolvedPickup)
+            draft.copy(pickupAtEpochMillis = draft.pickupAtEpochMillis ?: resolvedPickup)
         } else {
             draft
         }
@@ -238,6 +253,7 @@ class GroupBuyActiveImportService(
             openAtEpochMillis = draft.openAtEpochMillis,
             cutoffAtEpochMillis = draft.cutoffAtEpochMillis,
             deliveryStartEpochMillis = draft.deliveryStartEpochMillis,
+            deliveryEndEpochMillis = draft.deliveryEndEpochMillis,
             pickupAtEpochMillis = draft.pickupAtEpochMillis,
             mealDateEpochDay = MealIdentity.mealDateEpochDay(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone),
             mealSlot = MealIdentity.declaredMeal(rawText.orEmpty()) ?: MealIdentity.mealSlot(null, null, draft.pickupAtEpochMillis, zone),
@@ -293,7 +309,6 @@ class GroupBuyActiveImportService(
         rawText: String?,
     ): GroupBuyActivityDraft {
         val mode = GroupBuyActivityMode.fromSupplyMode(profile.merchant.supplyMode)
-        val zone = clock.zoneId()
         val summary = listOfNotNull(
             draft.summary?.takeIf { it.isNotBlank() },
             draft.itemNames.takeIf { it.isNotEmpty() }?.joinToString("、"),
@@ -306,21 +321,22 @@ class GroupBuyActiveImportService(
             rawText = rawText,
             summary = draft.summary,
         )
-        val anchor = autofill.pickupAtEpochMillis ?: draft.cutoffAtEpochMillis ?: draft.openAtEpochMillis
-        val mealDate = anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+        val pickup = draft.pickupAtEpochMillis ?: autofill.pickupAtEpochMillis
         val mealSlot = if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-            inferSlot(profile, draft.openAtEpochMillis, draft.cutoffAtEpochMillis, autofill.pickupAtEpochMillis, rawText, draft.summary)
+            inferSlot(profile, draft.openAtEpochMillis, draft.cutoffAtEpochMillis, pickup, rawText, draft.summary)
         } else {
             null
         }
+        val mealDate = resolveMealDate(profile, mealSlot, draft.openAtEpochMillis, draft.cutoffAtEpochMillis, pickup)
         return GroupBuyActivityDraft(
             merchantId = profile.merchant.id,
             activityMode = mode,
             channelEntryId = profile.preferredChannel?.id,
             openAtEpochMillis = draft.openAtEpochMillis,
             cutoffAtEpochMillis = draft.cutoffAtEpochMillis,
-            pickupAtEpochMillis = autofill.pickupAtEpochMillis,
+            pickupAtEpochMillis = pickup,
             deliveryStartEpochMillis = draft.deliveryStartEpochMillis,
+            deliveryEndEpochMillis = draft.deliveryEndEpochMillis,
             summary = summary,
             pickupPointId = autofill.providedPickupPointIds.firstOrNull(),
             providedPickupPointIds = autofill.providedPickupPointIds,
@@ -344,8 +360,6 @@ class GroupBuyActiveImportService(
         val zone = clock.zoneId()
         val mode = GroupBuyActivityMode.fromSupplyMode(profile.merchant.supplyMode)
         val isCampusMeal = mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
-        val anchor = explicitPickupAt ?: cutoffAt ?: openAt
-        val mealDate = anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
         val inferredSlot = if (isCampusMeal) {
             inferSlot(profile, openAt, cutoffAt, explicitPickupAt, rawText, summary)
         } else {
@@ -383,13 +397,30 @@ class GroupBuyActiveImportService(
             explicitPickupAt = explicitPickupAt,
             explicitPointIds = explicitPointIds,
             cutoffAtEpochMillis = cutoffAt,
-            mealDateEpochDay = if (isCampusMeal) mealDate else null,
+            mealDateEpochDay = if (isCampusMeal) resolveMealDate(profile, inferredSlot, openAt, cutoffAt, explicitPickupAt) else null,
             matchedRule = matchedRule,
             effectiveDefaultPointIds = effectiveDefaultPointIds,
             recentConfirmedSameSlot = if (isCampusMeal) recentSameSlot else emptyList(),
             zoneId = zone,
             mealSlot = inferredSlot,
         )
+    }
+
+    private fun resolveMealDate(
+        profile: MerchantProfile,
+        slot: CampusMealSlot?,
+        open: Long?,
+        cutoff: Long?,
+        pickup: Long?,
+    ): Long? {
+        val zone = clock.zoneId()
+        if (pickup == null && slot != null) {
+            val match = com.campuseats.storage.BookingWindowResolver.resolve(
+                open ?: cutoff ?: clock.nowEpochMillis(), zone, profile.merchant.bookingWindowRules,
+            )
+            if (match?.slot == slot) return match.mealDateEpochDay
+        }
+        return (pickup ?: cutoff ?: open)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
     }
 
     private fun inferSlot(
@@ -422,7 +453,7 @@ class GroupBuyActiveImportService(
         cutoffMinuteOfDay?.let { slotMillis(dateEpochDay, it, clock) }
 
     private fun ParsedSlot.pickupEpochMillis(clock: Clock): Long? =
-        pickupMinuteOfDay?.let { slotMillis(dateEpochDay, it, clock) }
+        (pickupMinuteOfDay ?: reviewPickupMinute)?.let { slotMillis(dateEpochDay, it, clock) }
 
     private fun slotMillis(dateEpochDay: Long, minuteOfDay: Int, clock: Clock): Long =
         java.time.LocalDate.ofEpochDay(dateEpochDay)
@@ -446,7 +477,7 @@ class GroupBuyActiveImportService(
                 "  \"summary\": \"一句话摘要\",\n" +
                 "  \"priceYuan\": \"参考价元，没有就留空\"\n" +
                 "}\n" +
-                "配送区间起点写入 deliveryStart，终点写入 pickupAt，不能当开订或截单。时间用 yyyy-M-d HH:mm。" +
+                "配送区间起点写入 deliveryStart，终点写入 deliveryEnd，另有取餐时刻写入 pickupAt，不能当开订或截单。时间用 yyyy-M-d HH:mm。" +
                 "价格是金额，不要当成日期；不要编造商家名、价格或时间。"
     }
 }

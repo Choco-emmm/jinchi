@@ -415,6 +415,7 @@ class BackupServiceTest {
                 activityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
                 summary = "备份场次",
                 deliveryStartEpochMillis = 1_760_000_000_000L,
+                deliveryEndEpochMillis = 1_760_002_000_000L,
                 pickupAtEpochMillis = 1_760_002_400_000L,
                 mealDateEpochDay = 20000,
                 mealSlot = CampusMealSlot.LUNCH,
@@ -436,6 +437,7 @@ class BackupServiceTest {
         targetService.importFull(targetService.decode(service.encode(file)), FullImportMode.RESTORE, targetStore)
 
         val restored = GroupBuyRepository(targetDb, clock).getActivity(activity.id)!!
+        assertThat(restored.deliveryEndEpochMillis).isEqualTo(1_760_002_000_000L)
         assertThat(restored.deliveryStartEpochMillis).isEqualTo(1_760_000_000_000L)
         assertThat(restored.pickupAtEpochMillis).isEqualTo(1_760_002_400_000L)
         assertThat(restored.cutoffAtEpochMillis).isNull()

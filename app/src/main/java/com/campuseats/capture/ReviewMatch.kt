@@ -6,7 +6,7 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.TimeSource
 
 internal enum class MergeField(val label: String) {
-    OPEN("开团"), CUTOFF("截单"), DELIVERY("配送开始"), PICKUP("取餐"),
+    OPEN("开团"), CUTOFF("截单"), DELIVERY("配送开始"), DELIVERY_END("配送结束"), PICKUP("取餐"),
     POINTS("补充取餐点"), SUMMARY("摘要"),
 }
 
@@ -31,6 +31,7 @@ internal data class ReviewMatch(val old: GroupBuyActivity, val incoming: GroupBu
         add(MergeField.OPEN, old.openAtEpochMillis, incoming.openAtEpochMillis)
         add(MergeField.CUTOFF, old.cutoffAtEpochMillis, incoming.cutoffAtEpochMillis)
         add(MergeField.DELIVERY, old.deliveryStartEpochMillis, incoming.deliveryStartEpochMillis)
+        add(MergeField.DELIVERY_END, old.deliveryEndEpochMillis, incoming.deliveryEndEpochMillis)
         add(MergeField.PICKUP, old.pickupAtEpochMillis, incoming.pickupAtEpochMillis)
         add(MergeField.POINTS, old.offeredPickupPointIds.takeIf { it.isNotEmpty() }, points.takeIf { it.isNotEmpty() })
         add(MergeField.SUMMARY, old.summary.ifBlank { null }, incoming.summary.trim().ifBlank { null })
@@ -46,6 +47,7 @@ internal data class ReviewMatch(val old: GroupBuyActivity, val incoming: GroupBu
             cutoffAtEpochMillis = if (MergeField.CUTOFF in selected) incoming.cutoffAtEpochMillis else old.cutoffAtEpochMillis,
             cutoffIsEstimated = if (MergeField.CUTOFF in selected) incoming.cutoffIsEstimated else old.cutoffIsEstimated,
             deliveryStartEpochMillis = if (MergeField.DELIVERY in selected) incoming.deliveryStartEpochMillis else old.deliveryStartEpochMillis,
+            deliveryEndEpochMillis = if (MergeField.DELIVERY_END in selected) incoming.deliveryEndEpochMillis else old.deliveryEndEpochMillis,
             pickupAtEpochMillis = if (MergeField.PICKUP in selected) incoming.pickupAtEpochMillis else old.pickupAtEpochMillis,
             summary = if (MergeField.SUMMARY in selected) incoming.summary else old.summary,
             isClosed = old.isClosed, disposition = old.disposition, tags = old.tags,
@@ -61,8 +63,10 @@ internal data class ReviewMatch(val old: GroupBuyActivity, val incoming: GroupBu
         )
         require(listOfNotNull(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis)
             .zipWithNext().all { (a,b) -> a <= b } &&
+            (draft.deliveryEndEpochMillis == null || draft.deliveryStartEpochMillis != null) &&
             (draft.deliveryStartEpochMillis == null || draft.pickupAtEpochMillis != null &&
-                draft.deliveryStartEpochMillis <= draft.pickupAtEpochMillis)) { "合并后的时间冲突，请调整勾选项" }
+                listOfNotNull(draft.deliveryStartEpochMillis, draft.deliveryEndEpochMillis, draft.pickupAtEpochMillis)
+                    .zipWithNext().all { (a, b) -> a <= b })) { "合并后的时间冲突，请调整勾选项" }
         return draft
     }
 }

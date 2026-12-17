@@ -27,6 +27,8 @@ data class ParsedSlot(
     val cutoffDayOffset: Int = 0,
     val pickupNeedsReview: Boolean = false,
     val deliveryStartMinute: Int? = null,
+    val reviewPickupMinute: Int? = null,
+    val deliveryEndMinute: Int? = null,
 )
 
 /**
@@ -140,7 +142,7 @@ object GroupBuyTimeParser {
         val inverted = MealSlotTimeGuard.isPickupInverted(slotKind, pickup)
         val dawnGhost = !explicitDawn && slotKind == null && MealSlotTimeGuard.isDawn(pickup)
         if (!inverted && !dawnGhost) return slot
-        return slot.copy(pickupMinuteOfDay = null, pickupNeedsReview = true)
+        return slot.copy(pickupMinuteOfDay = null, pickupNeedsReview = true, reviewPickupMinute = pickup.takeIf { inverted })
     }
 
     private data class ClauseSlot(
