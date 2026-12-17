@@ -29,10 +29,19 @@ class AndroidNotificationGateway(
     }
 
     override fun openPermissionSettings() {
-        runCatching {
-            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            context.startActivity(intent)
+        if (isPermissionGranted()) return
+        val app = android.net.Uri.parse("package:${context.packageName}")
+        val destinations = buildList {
+            if (Build.VERSION.SDK_INT >= 30) {
+                val component = android.content.ComponentName(context, CampusEatsNotificationListenerService::class.java)
+                add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                    .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, component.flattenToString()))
+            }
+            add(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+            add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
+        }
+        for (intent in destinations) {
+            if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
         }
     }
 

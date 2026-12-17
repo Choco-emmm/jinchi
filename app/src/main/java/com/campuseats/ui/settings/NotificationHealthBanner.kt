@@ -62,13 +62,14 @@ fun NotificationHealthBanner(
     onGuideDismissed: () -> Unit,
     onToggleKeepAlive: (Boolean) -> Unit,
     onClearNotificationHealth: () -> Unit,
+    onManualReturn: () -> Unit,
 ) {
     val semanticColors = LocalSemanticColors.current
     var manuallyExpanded by remember { mutableStateOf(false) }
 
     val issues = buildList {
         if (!permissionGranted) add("通知使用权未授予")
-        if (!listenerConnected) add("监听服务已断连")
+        if (permissionGranted && !listenerConnected) add("监听服务已断连")
         if (!batteryOptimizationIgnored) add("后台保活未完成")
         if (notificationHealth.needsVisibilityHint) add("通知详情可能被隐藏")
     }
@@ -135,6 +136,8 @@ fun NotificationHealthBanner(
                 PermissionCard(
                     granted = permissionGranted,
                     onOpenSettings = onOpenPermissionSettings,
+                    onManualReturn = onManualReturn,
+                    onAppDetails = onOpenAppSettings,
                 )
 
                 if (!notifyGuideSeen) {
@@ -188,11 +191,13 @@ private fun SettingsCard(title: String, content: @Composable () -> Unit) {
 private fun PermissionCard(
     granted: Boolean,
     onOpenSettings: () -> Unit,
+    onManualReturn: () -> Unit,
+    onAppDetails: () -> Unit,
 ) {
     SettingsCard(title = "通知使用权") {
         Text(
-            if (granted) "已开启通知捕获：微信、企业微信、微店弹窗命中开团关键词即落入捕获线索，普通私聊直接丢弃。"
-            else "尚未授予通知监听权限：需在系统设置中允许本应用读取通知。",
+            if (granted) "已允许今吃读取通知。连接状态以系统回调为准，无需等待群里发消息。"
+            else "自动追团需要读取通知。在系统设置中找到今吃，允许通知使用权。也可以先手动使用。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -200,7 +205,20 @@ private fun PermissionCard(
             onClick = onOpenSettings,
             modifier = Modifier.testTag("notify_permission_button"),
         ) {
-            Text(if (granted) "重新检查通知使用权" else "打开系统通知使用权设置")
+            Text(if (granted) "刷新连接状态" else "打开系统通知使用权设置")
+        }
+        if (!granted) {
+            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                var showHelp by remember { mutableStateOf(false) }
+                OutlinedButton(onClick = { showHelp = !showHelp }) { Text("系统提示受限设置？") }
+                if (showHelp) {
+                    Text("仅当你信任安装来源时，在今吃应用详情的右上角菜单中允许受限设置，再回来授权。")
+                    OutlinedButton(onClick = onAppDetails) { Text("查看今吃应用详情") }
+                }
+            }
+            OutlinedButton(onClick = onManualReturn, modifier = Modifier.testTag("notify_manual_return")) {
+                Text("暂不开启，返回手动使用")
+            }
         }
     }
 }
@@ -362,7 +380,12 @@ private fun BatteryKeepAliveCard(
         }
 
         Text(
-            "② 允许自启动：厂商系统（MIUI / ColorOS / EMUI 等）需在应用详情里手动打开自启动与后台运行。",
+            when (android.os.Build.MANUFACTURER.lowercase()) {
+                "huawei", "honor" -> "② 在设置中搜索「应用启动管理」，找到今吃，手动允许自启动和后台活动。"
+                "xiaomi", "redmi" -> "② 在设置中搜索「自启动管理」，允许今吃后台自启动。"
+                "oppo", "realme", "oneplus", "vivo" -> "② 在设置中搜索「自启动」，允许今吃自启动和后台运行。"
+                else -> "② 在应用详情中检查后台运行权限。如果手机提供自启动管理，请允许今吃自启动。"
+            },
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("autostart_step_status"),
         )

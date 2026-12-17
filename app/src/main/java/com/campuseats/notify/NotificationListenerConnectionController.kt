@@ -1,6 +1,8 @@
 package com.campuseats.notify
 
 import android.content.ComponentName
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import com.campuseats.core.Clock
 import com.campuseats.storage.UserPreferencesRepository
 
@@ -16,21 +18,21 @@ class NotificationListenerConnectionController(
 ) {
 
     /** 进程内最近一次连接状态；只供顶部健康条判断「监听是否断连」，不落盘。 */
-    @Volatile
-    private var connected: Boolean = false
+    private val connected = MutableStateFlow(false)
+    val connectionState = connected.asStateFlow()
 
     /** 当前监听服务是否处于已绑定状态。 */
     val isConnected: Boolean
-        get() = connected
+        get() = connected.value
 
     /** 服务正常绑定回调：无需重绑，也不记录重绑时间。 */
     fun onConnected() {
-        connected = true
+        connected.value = true
     }
 
     /** 服务断连回调：经端口请求系统重新绑定；成功发出后才记录本次重绑时间。 */
     suspend fun onDisconnected(component: ComponentName) {
-        connected = false
+        connected.value = false
         val rebound = reconnectPort.requestRebind(component)
         if (rebound) {
             preferences.setLastNotifyRebindEpochMillis(clock.nowEpochMillis())
