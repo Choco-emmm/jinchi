@@ -3,6 +3,8 @@ package com.campuseats.ui
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -149,7 +151,7 @@ class OrderPantryImportUiTest {
         composeRule.onNodeWithTag("order_summary_${activityId}_0").assertDoesNotExist()
         composeRule.onNodeWithTag("card_main_joined_$activityId").performScrollTo().performClick()
         composeRule.waitForText("开团活动详情").assertIsDisplayed()
-        composeRule.onNodeWithText("已入库").assertIsDisplayed()
+        composeRule.onAllNodesWithText("已入库").assertCountEquals(2)
 
         val imported = allPantryItems().single { it.sourceOrderId == orderId }
         assertThat(imported.itemName).isEqualTo("冷冻贝果")
@@ -201,3 +203,4 @@ class OrderPantryImportUiTest {
         assertThat(saved.map { it.referencePriceCents }).containsExactly(334L, 333L).inOrder()
     }
 }
+
