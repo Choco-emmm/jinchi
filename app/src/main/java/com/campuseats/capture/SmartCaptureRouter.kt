@@ -116,6 +116,7 @@ sealed interface SmartCaptureResult {
  * @param resolveVision 解析当前识图档位环境（偏好档位 + BYOK 配置 + 能力判定 + 联网状态）。
  */
 class SmartCaptureRouter(
+    private val groupsEnabled: suspend () -> Boolean = { true },
     private val groupBuyService: GroupBuyActiveImportService,
     private val mealService: MealCaptureService,
     private val orderService: OrderRecognitionService,
@@ -194,6 +195,9 @@ class SmartCaptureRouter(
                 )
         }
 
+        if (!target.visibleFor(groupsEnabled())) {
+            return SmartCaptureResult.NeedsKindSelection(hint, "开团场景已关闭，可改选用途或在选餐习惯中开启")
+        }
         val outcome = dispatch(target).getOrNull()
         return SmartCaptureResult.Routed(
             kind = target,
@@ -309,3 +313,6 @@ fun CaptureKind.displayName(): String = when (this) {
 /** 纠偏提示条文案：「已自动识别为跟团订单，点此改回开团活动」。 */
 fun CaptureRedirect.bannerMessage(): String =
     "已自动识别为${target.displayName()}，点此改回${originalHint.asKind()?.displayName() ?: "上一类型"}"
+
+internal fun CaptureKind.visibleFor(groupsEnabled: Boolean): Boolean =
+    groupsEnabled || (this != CaptureKind.ORDER && this != CaptureKind.GROUP_BUY)

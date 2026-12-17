@@ -5,6 +5,8 @@ import com.campuseats.capture.ContextHint
 
 @Composable
 internal fun SmartCaptureDialogs(
+    groupsEnabled: Boolean,
+    pantryEnabled: Boolean,
     captureHost: SmartCaptureHostState,
     quickImportHint: ContextHint?,
     onHintChange: (ContextHint?) -> Unit,
@@ -30,6 +32,8 @@ internal fun SmartCaptureDialogs(
     // 顶栏全局「+」面板：选图 / 拍照 / 粘贴群文本。
     if (captureHost.smartCaptureSheetOpen) {
         SmartCaptureSheet(
+            groupsEnabled = groupsEnabled,
+            pantryEnabled = pantryEnabled,
             selected = captureHost.purpose,
             pantry = captureHost.forPantry,
             onPurpose = captureHost::choosePurpose,

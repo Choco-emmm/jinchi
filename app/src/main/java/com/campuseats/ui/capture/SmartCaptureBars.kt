@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.campuseats.capture.visibleFor
 import com.campuseats.capture.CaptureKind
 import com.campuseats.capture.CaptureRedirect
 import com.campuseats.capture.bannerMessage
@@ -41,6 +42,8 @@ fun SmartCaptureSheet(
     onPasteText: () -> Unit,
     onDismiss: () -> Unit,
     selected: CaptureKind? = null,
+    groupsEnabled: Boolean = true,
+    pantryEnabled: Boolean = true,
     pantry: Boolean = false,
     onPurpose: (CaptureKind?, Boolean) -> Unit = { _, _ -> },
 ) {
@@ -61,7 +64,7 @@ fun SmartCaptureSheet(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(CaptureKind.GROUP_BUY, CaptureKind.ORDER, CaptureKind.MEAL).forEach { kind ->
+                CaptureKind.entries.filter { it != CaptureKind.FAVORITES && it.visibleFor(groupsEnabled) }.forEach { kind ->
                     FilterChip(
                         selected = !pantry && selected == kind,
                         onClick = { onPurpose(kind, false) },
@@ -69,7 +72,7 @@ fun SmartCaptureSheet(
                         modifier = Modifier.testTag("purpose_${kind.name.lowercase()}"),
                     )
                 }
-                FilterChip(pantry, { onPurpose(null, true) }, { Text("囤货入库") }, Modifier.testTag("purpose_pantry"))
+                if (pantryEnabled) FilterChip(pantry, { onPurpose(null, true) }, { Text("囤货入库") }, Modifier.testTag("purpose_pantry"))
                 FilterChip(!pantry && selected == null, { onPurpose(null, false) }, { Text("智能判断") }, Modifier.testTag("purpose_auto"))
             }
             SheetAction(
@@ -157,6 +160,7 @@ fun CaptureRedirectBanner(
 @Composable
 fun KindPickerRow(
     onPick: (CaptureKind) -> Unit,
+    groupsEnabled: Boolean = true,
     onPantry: (() -> Unit)? = null,
     onCancel: (() -> Unit)? = null,
 ) {
@@ -175,7 +179,7 @@ fun KindPickerRow(
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(end = 4.dp),
             )
-            CaptureKind.entries.forEach { kind ->
+            CaptureKind.entries.filter { it.visibleFor(groupsEnabled) }.forEach { kind ->
                 TextButton(
                     onClick = { onPick(kind) },
                     modifier = Modifier.testTag("capture_kind_${kind.name.lowercase()}"),

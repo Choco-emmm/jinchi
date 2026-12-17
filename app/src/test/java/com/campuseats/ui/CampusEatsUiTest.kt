@@ -432,6 +432,33 @@ class CampusEatsUiTest {
     }
 
     @Test
+    fun disabledScenesHideOnlyRelatedCaptureChoicesAndCanReopen() {
+        fun scenes(vararg allowed: com.campuseats.storage.MealPlanningScene) = runBlocking {
+            container.preferencesRepository.updateMealPlanningPreferences(
+                com.campuseats.storage.MealPlanningPreferences(enabledScenes = allowed.toSet()),
+            )
+        }
+        scenes(com.campuseats.storage.MealPlanningScene.DELIVERY)
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("topbar_smart_capture").performClick()
+        composeRule.waitForTag("purpose_meal")
+        composeRule.onNodeWithTag("purpose_group_buy").assertDoesNotExist()
+        composeRule.onNodeWithTag("purpose_order").assertDoesNotExist()
+        composeRule.onNodeWithTag("purpose_pantry").assertDoesNotExist()
+        composeRule.onNodeWithTag("purpose_cancel").performClick()
+        scenes(com.campuseats.storage.MealPlanningScene.PANTRY)
+        composeRule.waitForTag("tab_GROUP_BUYS").performClick()
+        composeRule.onNodeWithTag("topbar_smart_capture").performClick()
+        composeRule.waitForTag("purpose_pantry")
+        composeRule.onNodeWithTag("purpose_group_buy").assertDoesNotExist()
+        composeRule.onNodeWithTag("purpose_cancel").performClick()
+        scenes(com.campuseats.storage.MealPlanningScene.GROUP_BUYS)
+        composeRule.onNodeWithTag("topbar_smart_capture").performClick()
+        composeRule.waitForTag("purpose_order")
+        composeRule.onNodeWithTag("purpose_pantry").assertDoesNotExist()
+    }
+
+    @Test
     fun groupAndPantryPlusOfferExplicitPurposesWithoutSavingOnCancel() {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()

@@ -581,7 +581,12 @@ private fun CampusEatsContent(
         )
         val currentHomeSlots by rememberUpdatedState(homeSlots ?: defaultSlots)
 
+        val scenes = preferences.mealPlanning.enabledScenes
+        val groupsEnabled = com.campuseats.storage.MealPlanningScene.GROUP_BUYS in scenes
+        val pantryEnabled = com.campuseats.storage.MealPlanningScene.PANTRY in scenes
         SmartCaptureDialogs(
+            groupsEnabled = groupsEnabled,
+            pantryEnabled = pantryEnabled,
             captureHost = captureHost,
             quickImportHint = quickImportHint,
             onHintChange = { quickImportHint = it },
@@ -942,8 +947,9 @@ private fun CampusEatsContent(
                     }
                     if (captureHost.captureKindPickerOpen) {
                         KindPickerRow(
+                            groupsEnabled = groupsEnabled,
                             onPick = { captureHost.recaptureAs(it) },
-                            onPantry = if (captureHost.pendingCaptureInput?.isImage == true) captureHost::importPendingPantry else null,
+                            onPantry = if (pantryEnabled && captureHost.pendingCaptureInput?.isImage == true) captureHost::importPendingPantry else null,
                             onCancel = captureHost::dismissPicker,
                         )
                     }

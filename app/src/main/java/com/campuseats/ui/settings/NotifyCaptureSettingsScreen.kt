@@ -238,28 +238,34 @@ fun NotifyCaptureSettingsScreen(
                 onOpenMerchant = onOpenMerchant,
             )
 
-            KeywordLexiconEntryCard(
-                globalKeywords = globalKeywords,
-                onOpen = onOpenKeywordLexicon,
-            )
+            var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(true) }
+            TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("notify_advanced_toggle")) {
+                Text(if (advanced) "收起高级捕获设置" else "展开高级捕获设置")
+            }
+            if (advanced) {
+                KeywordLexiconEntryCard(
+                    globalKeywords = globalKeywords,
+                    onOpen = onOpenKeywordLexicon,
+                )
 
-            IgnoredSourcesCard(
-                sources = ignoredSources,
-                onRemove = onRemoveIgnoredSource,
-            )
+                IgnoredSourcesCard(
+                    sources = ignoredSources,
+                    onRemove = onRemoveIgnoredSource,
+                )
 
-            MutedUnboundGroupsCard(
-                groups = mutedUnboundGroups,
-                onRestore = onUnmuteUnboundGroup,
-            )
+                MutedUnboundGroupsCard(
+                    groups = mutedUnboundGroups,
+                    onRestore = onUnmuteUnboundGroup,
+                )
 
-            AuditLogCard(
-                logs = auditLogs,
-                zoneId = zoneId,
-                inboxEntries = inboxEntries,
-                onResubmit = onResubmitInbox,
-                onClear = onClearAuditLogs,
-            )
+                AuditLogCard(
+                    logs = auditLogs,
+                    zoneId = zoneId,
+                    inboxEntries = inboxEntries,
+                    onResubmit = onResubmitInbox,
+                    onClear = onClearAuditLogs,
+                )
+            }
         }
     }
 }

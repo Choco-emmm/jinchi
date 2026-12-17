@@ -542,6 +542,10 @@ open class AppContainer(
      */
     val smartCaptureRouter: com.campuseats.capture.SmartCaptureRouter by lazy {
         com.campuseats.capture.SmartCaptureRouter(
+            groupsEnabled = {
+                com.campuseats.storage.MealPlanningScene.GROUP_BUYS in
+                    preferencesRepository.observePreferences().first().mealPlanning.enabledScenes
+            },
             groupBuyService = groupBuyActiveImportService,
             mealService = mealCaptureService,
             orderService = orderRecognitionService,

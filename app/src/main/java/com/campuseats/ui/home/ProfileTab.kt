@@ -75,7 +75,7 @@ fun ProfileTabBody(
             tag = "profile_backup",
             onClick = onOpenBackup,
         )
-        ProfileEntryCard(
+        if (groupsEnabled) ProfileEntryCard(
             title = "默认收货省份",
             description = defaultProvince?.let { "当前：$it，用于跟团订单预计收货推演。" }
                 ?: "未设置，跟团订单无法自动推演跨省时效。",
@@ -84,7 +84,7 @@ fun ProfileTabBody(
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "常用取餐点",
-            description = "宿舍、工位、三饭、南门等自提点与匹配别名，仅记自提点不记外卖地址。",
+            description = "宿舍楼、办公楼、食堂、校门等自提点与匹配别名，仅记自提点不记外卖地址。",
             tag = "profile_pickup_points",
             onClick = onOpenPickupPoints,
         )
@@ -109,6 +109,12 @@ fun ProfileTabBody(
             if (groupsEnabled) "自动捕获与解析" else "解析",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!groupsEnabled) ProfileEntryCard(
+            title = "常用来源",
+            description = "查看已绑定的群，管理监听与来源设置。",
+            tag = "profile_sources",
+            onClick = onOpenNotifySettings,
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "通知捕获设置",

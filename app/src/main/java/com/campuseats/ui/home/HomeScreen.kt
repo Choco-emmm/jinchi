@@ -183,6 +183,12 @@ fun HomeScreen(
         pantry && !groups -> GroupSubtab.PANTRY
         else -> null
     }
+    androidx.compose.runtime.LaunchedEffect(groups, pantry) {
+        if (selectedTab == HomeTab.GROUP_BUYS) {
+            if (!groups && !pantry) selectedTab = HomeTab.TODAY
+            singleTab?.let { groupSubtab = it }
+        }
+    }
     val groupLabel = singleTab?.label ?: HomeTab.GROUP_BUYS.label
     val dailyMerchants = merchants.filter {
         it.merchant.supplyMode.feedsDailyRecommendation &&
@@ -344,7 +350,7 @@ fun HomeScreen(
                     .sortedBy { it.ordinal },
                 onMealTargetDateChange = onMealTargetDateChange,
                 onMealTargetSlotChange = onMealTargetSlotChange,
-                pendingVerificationActivities = pendingVerificationActivities,
+                pendingVerificationActivities = if (groups) pendingVerificationActivities else emptyList(),
                 pendingReceipts = pendingReceipts,
                 pendingPickupEntries = pendingPickupEntries,
                 homeMerchantNames = homeMerchantNames,

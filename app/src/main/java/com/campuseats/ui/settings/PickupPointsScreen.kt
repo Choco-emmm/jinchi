@@ -124,7 +124,7 @@ fun PickupPointsScreen(
 
             if (points.isEmpty()) {
                 Text(
-                    "还没有常用取餐点。点「新增取餐点」记下宿舍、工位、三饭、南门等常去的自提点。",
+                    "还没有常用取餐点。点「新增取餐点」记下宿舍楼、办公楼、食堂、校门等常去的自提点。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("pickup_points_empty"),
