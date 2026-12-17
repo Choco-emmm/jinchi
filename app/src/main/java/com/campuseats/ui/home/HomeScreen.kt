@@ -148,6 +148,7 @@ fun HomeScreen(
     pantryMerchantNames: Map<String, String> = emptyMap(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     bookableActivities: List<GroupBuyActivity> = emptyList(),
+    onlineGroupBuyActivities: List<GroupBuyActivity> = emptyList(),
     pendingVerificationActivities: List<GroupBuyActivity> = emptyList(),
     pendingPickupEntries: List<PendingPickupEntry> = emptyList(),
     homeMerchantNames: Map<String, String> = emptyMap(),
@@ -290,12 +291,14 @@ fun HomeScreen(
                 todayEpochDay = todayEpochDay,
                 zoneId = zoneId,
                 bookableActivities = bookableActivities,
+                onlineGroupBuyActivities = onlineGroupBuyActivities,
                 initialGroupFirst = mealPlanningPreferences.smartHomeOrder &&
                     !mealPlanningPreferences.flipCardsPinned && mealPlanningPreferences.homeSectionUsage.isEmpty(),
                 orderedHomeSections = orderHomeSections(
                     enabled = buildSet {
                         if (daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections) add(MealHomeSection.FLIP_CARDS)
                         if (groups && MealHomeSection.GROUP_OVERVIEW in mealPlanningPreferences.homeSections) add(MealHomeSection.GROUP_OVERVIEW)
+                        if (groups && MealHomeSection.ONLINE_GROUP_BUYS in mealPlanningPreferences.homeSections) add(MealHomeSection.ONLINE_GROUP_BUYS)
                     },
                     savedOrder = mealPlanningPreferences.homeSectionOrder,
                     usage = mealPlanningPreferences.homeSectionUsage,
@@ -445,6 +448,7 @@ private fun TodayActionHomeBody(
     todayEpochDay: Int,
     zoneId: ZoneId,
     bookableActivities: List<GroupBuyActivity>,
+    onlineGroupBuyActivities: List<GroupBuyActivity>,
     showGroupOverview: Boolean,
     showFlipCards: Boolean,
     initialGroupFirst: Boolean,
@@ -508,23 +512,19 @@ private fun TodayActionHomeBody(
             MealSlot.DINNER -> com.campuseats.storage.CampusMealSlot.DINNER
             else -> null
         }
-        val activitiesForTarget = bookableActivities.filter { activity ->
-            val day = com.campuseats.storage.HomeGroupSummary.displayMealDate(activity, zoneId)?.toEpochDay()
-            (day == null || day == mealTargetEpochDay) &&
-                (targetCampusSlot == null && activity.mealSlot == null ||
-                    targetCampusSlot != null && (activity.mealSlot == null || activity.mealSlot == targetCampusSlot))
-        }
         val groupOverviewSection: LazyListScope.() -> Unit = {
             if (showGroupOverview) item(key = "home_group_overview") {
-                if (activitiesForTarget.isEmpty()) {
+                if (bookableActivities.isEmpty()) {
                     HomeBookableMealsFoldedEmpty(targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).monthValue}月${LocalDate.ofEpochDay(mealTargetEpochDay).dayOfMonth}日 ${mealTargetSlot.displayName}")
                 } else {
                     HomeBookableMealsSection(
-                        activities = activitiesForTarget,
+                        activities = bookableActivities,
                         merchantNames = homeMerchantNames,
                         todayEpochDay = todayEpochDay.toLong(),
                         targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${mealTargetSlot.displayName}",
                         zoneId = zoneId,
+                        targetMealDate = LocalDate.ofEpochDay(mealTargetEpochDay),
+                        targetMealSlot = targetCampusSlot,
                         onOpenActivity = { activity ->
                             onHomeSectionUse(MealHomeSection.GROUP_OVERVIEW)
                             onOpenGroupActivity(activity)
@@ -535,6 +535,19 @@ private fun TodayActionHomeBody(
                         },
                     )
                 }
+            }
+        }
+        val onlineSection: LazyListScope.() -> Unit = {
+            if (onlineGroupBuyActivities.isNotEmpty()) item(key = "home_online_group_buys") {
+                HomeOnlineGroupBuysSection(
+                    activities = onlineGroupBuyActivities,
+                    merchantNames = homeMerchantNames,
+                    zoneId = zoneId,
+                    onOpenActivity = { activity ->
+                        onHomeSectionUse(MealHomeSection.ONLINE_GROUP_BUYS)
+                        onOpenGroupActivity(activity)
+                    },
+                )
             }
         }
 
@@ -604,7 +617,7 @@ private fun TodayActionHomeBody(
             when (section) {
                 MealHomeSection.FLIP_CARDS -> flipCardsSection()
                 MealHomeSection.GROUP_OVERVIEW -> if (!initialGroupFirst) groupOverviewSection()
-                MealHomeSection.ONLINE_GROUP_BUYS -> Unit
+                MealHomeSection.ONLINE_GROUP_BUYS -> onlineSection()
             }
         }
 

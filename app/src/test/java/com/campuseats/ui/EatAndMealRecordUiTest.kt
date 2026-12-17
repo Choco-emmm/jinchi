@@ -100,6 +100,40 @@ class EatAndMealRecordUiTest {
     )
 
     @Test
+    fun expiredCardIsReadOnlyWhenReturningFromAnotherSessionOfSameMerchant() {
+        val base = profile("campus", "校园小馆")
+        val shop = base.copy(merchant = base.merchant.copy(supplyMode = SupplyMode.CAMPUS_GROUP_MEAL))
+        fun card(id: String) = rec(shop, emptyList()).copy(
+            session = com.campuseats.recommend.BookableMealActivity(
+                shop.merchant.id, 20500L, com.campuseats.storage.CampusMealSlot.LUNCH, id,
+            ),
+        )
+        val later = card("later")
+        var cards by mutableStateOf(listOf(card("early"), later))
+        val opened = mutableListOf<String>()
+        composeRule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                EatDecisionSection(
+                    recommendations = cards, groups = emptyList(), filters = RecommendationFilters(),
+                    merchants = listOf(shop), onFiltersChange = {}, onLaunch = { error("不能直接打开商家渠道") },
+                    onOpenMerchant = {}, onAddMerchant = {}, onOpenMerchantList = {},
+                    onSession = { opened.add(it) }, onKeep = { error("失效场次不能留备选") },
+                )
+            }
+        }
+        composeRule.onNodeWithText("点牌揭晓").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        composeRule.runOnIdle { cards = listOf(later) }
+        composeRule.onNodeWithText("上一张").performScrollTo().performClick()
+        composeRule.onNodeWithText("已失效，仅供回看").assertExists()
+        composeRule.onNodeWithTag("eat_choose_button").assertDoesNotExist()
+        composeRule.onNodeWithText("留作备选").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
+        assertThat(opened).containsExactly("later")
+    }
+
+    @Test
     fun flipCard_showsTransparentReasonsSwitchesCardAndLaunchesPreferredChannel() {
         val lunch = CustomGroup(id = "g-lunch", name = "午饭", sortOrder = 0, createdAtEpochMillis = now)
         val a = profile(
@@ -145,6 +179,8 @@ class EatAndMealRecordUiTest {
         }
 
         composeRule.onNodeWithTag("eat_recommendation_card").assertIsDisplayed()
+        composeRule.onNodeWithText("翻牌商家A").assertDoesNotExist()
+        composeRule.onNodeWithText("点牌揭晓").performClick()
         composeRule.onNodeWithText("翻牌商家A").assertIsDisplayed()
         composeRule.onNodeWithText("· 你的「收藏」商家").assertIsDisplayed()
         composeRule.onNodeWithText("· 上次参考价 ¥16.80").assertIsDisplayed()
@@ -155,13 +191,23 @@ class EatAndMealRecordUiTest {
         composeRule.waitForText("翻牌商家B").assertIsDisplayed()
         composeRule.onNodeWithText("· 还没打过卡，正好试试").assertIsDisplayed()
 
+        composeRule.onNodeWithText("上一张").performScrollTo().performClick()
+        composeRule.waitForText("翻牌商家A").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("留作备选").performScrollTo().performClick()
+        composeRule.waitForText("翻牌商家B").performScrollTo().assertIsDisplayed()
         // 「就吃它」把当前商家交给上层 ChannelLauncher
         composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
         assertThat(launched?.merchant?.name).isEqualTo("翻牌商家B")
 
         // 筛选按店铺立场下探
-        composeRule.onNodeWithTag("eat_filter_stance_AVOID").performScrollTo().performClick()
-        assertThat(filters.stance).isEqualTo(MerchantStance.AVOID)
+        composeRule.onNodeWithTag("eat_filter_stance_AVOID").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        composeRule.onNodeWithText("这轮翻完了").assertExists()
+        composeRule.onNodeWithText("查看备选").performScrollTo().performClick()
+        composeRule.onNodeWithText("翻牌商家A").assertExists()
+        composeRule.onNodeWithText("重新洗牌").assertExists()
+        composeRule.onNodeWithText("换条件").assertExists()
+        composeRule.onNodeWithText("美食灵感").assertExists()
     }
 
     @Test
@@ -194,6 +240,7 @@ class EatAndMealRecordUiTest {
             }
         }
 
+        composeRule.onNodeWithText("点牌揭晓").performClick()
         composeRule.onNodeWithText("1 / 3").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌商家A").assertIsDisplayed()
 
@@ -232,11 +279,15 @@ class EatAndMealRecordUiTest {
             }
         }
         composeRule.onNodeWithTag("eat_back_layer_0").assertExists()
+        composeRule.onNodeWithText("点牌揭晓").performClick()
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.waitForText("Merchant B").performScrollTo().assertIsDisplayed()
         composeRule.runOnIdle { cards = cards.take(1) }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("eat_back_layer_0").assertDoesNotExist()
+        composeRule.onNodeWithText("已失效，仅供回看").assertExists()
+        composeRule.onNodeWithTag("eat_choose_button").assertDoesNotExist()
+        composeRule.onNodeWithText("上一张").performScrollTo().performClick()
         composeRule.onNodeWithText("Merchant A").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("eat_choose_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("eat_open_merchant_button").performScrollTo().assertIsDisplayed().performClick()

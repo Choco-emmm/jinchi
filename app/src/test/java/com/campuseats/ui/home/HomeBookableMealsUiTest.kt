@@ -222,12 +222,64 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithTag("home_bookable_meals").assertIsDisplayed()
         // 两场各自成行：行节点分别可定位，没有合并成一条摘要。
         composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_bookable_meal_lunch").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
         composeRule.onNodeWithTag("meal_target_date_0").assertIsDisplayed()
         composeRule.onNodeWithTag("meal_target_slot_dinner").assertIsDisplayed()
         composeRule.onNodeWithText("一号食堂").assertIsDisplayed()
-        composeRule.onNodeWithText("二楼小馆").assertIsNotDisplayed()
+        composeRule.onNodeWithText("二楼小馆").assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_pickup").assertIsNotDisplayed()
+    }
+
+    @Test
+    fun homeBookable_overviewKeepsOtherSessionsForSameMerchant() {
+        val targetDinner = activity(
+            "dinner", "m-a", today, CampusMealSlot.DINNER,
+            cutoffAt = millis(today, 19, 0),
+        )
+        val otherLunch = activity(
+            "lunch", "m-a", today.plusDays(1), CampusMealSlot.LUNCH,
+            cutoffAt = millis(today.plusDays(1), 11, 30),
+        )
+
+        mountHome(
+            bookable = listOf(targetDinner, otherLunch),
+            pending = emptyList(),
+            names = mapOf("m-a" to "同一家商家"),
+            targetDate = today,
+            targetSlot = MealSlot.DINNER,
+        )
+
+        composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
+        composeRule.onAllNodesWithText("同一家商家").assertCountEquals(2)
+    }
+
+    @Test
+    fun onlineGroupBuysHaveIndependentHorizontalCardsWithoutMealLabels() {
+        val online = activity(
+            "online", "m-online", today, CampusMealSlot.LUNCH,
+            mode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+            cutoffAt = millis(today, 18, 0),
+            summary = "冷冻贝果组合",
+        )
+        var opened: String? = null
+        composeRule.setContent {
+            HomeOnlineGroupBuysSection(
+                activities = listOf(online),
+                merchantNames = mapOf("m-online" to "线上好物店"),
+                zoneId = zone,
+                onOpenActivity = { opened = it.id },
+            )
+        }
+
+        composeRule.onNodeWithText("线上团购").assertIsDisplayed()
+        composeRule.onNodeWithText("1 场").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_online_group_buy_online").assertIsDisplayed()
+        composeRule.onNodeWithText("冷冻贝果组合").assertIsDisplayed()
+        composeRule.onNodeWithText("截单 10/9 18:00").assertIsDisplayed()
+        composeRule.onNodeWithText("午餐").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_online_group_buy_online").performClick()
+        assertThat(opened).isEqualTo("online")
     }
 
     @Test
@@ -263,9 +315,9 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithText("翻牌目标 ${today.plusDays(1).toEpochDay()} LUNCH").assertIsDisplayed()
         composeRule.onNodeWithText("${today.plusDays(1).monthValue}月${today.plusDays(1).dayOfMonth}日 午餐 可订团餐").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_bookable_meal_dinner").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
         composeRule.onNodeWithText("二楼小馆").assertIsDisplayed()
-        composeRule.onNodeWithText("一号食堂").assertIsNotDisplayed()
+        composeRule.onNodeWithText("一号食堂").assertIsDisplayed()
     }
 
     @Test

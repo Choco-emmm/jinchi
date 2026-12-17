@@ -37,3 +37,11 @@ data class MealPlanningPreferences(
     val preferredSources: Set<MealPlanningSource> = MealPlanningSource.entries.toSet(),
     val onboardingCompleted: Boolean = true,
 )
+
+@kotlinx.serialization.Serializable
+data class MealAlternative(
+    val day: Long,
+    val slot: MealSlot,
+    val merchantId: String,
+    val activityId: String?,
+)

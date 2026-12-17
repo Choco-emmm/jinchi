@@ -15,7 +15,7 @@ import androidx.navigation.NavHostController
 import com.campuseats.core.AppContainer
 import com.campuseats.core.ChannelLaunchStatus
 import com.campuseats.core.VisionDecision
-import com.campuseats.recommend.RecommendationFilters
+import com.campuseats.ui.eat.MealDeck
 import com.campuseats.reminder.PriceCheckChainLauncher
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantProfile
@@ -83,10 +83,16 @@ internal fun rememberDefaultHomeSlots(
         PriceCheckChainLauncher(container.channelLauncher)
     }
 
-    var eatFilters by remember { mutableStateOf(RecommendationFilters()) }
-    val recommendations by remember(eatFilters, mealTargetEpochDay, mealTargetSlot) {
-        container.recommendationService.observeRecommendations(eatFilters, mealTargetEpochDay, mealTargetSlot)
+    val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
+    val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
+    val eatFilters = deck.filters
+    val alternatives by remember(container) {
+        container.preferencesRepository.observeMealAlternatives()
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val recommendations = androidx.compose.runtime.key(eatFilters, mealTargetEpochDay, mealTargetSlot) {
+        val flow = remember { container.recommendationService.observeRecommendations(eatFilters, mealTargetEpochDay, mealTargetSlot) }
+        flow.collectAsStateWithLifecycle(initialValue = emptyList(), minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED).value
+    }
 
     fun launchPlanChain(plan: PriceCheckPlan, merchants: List<MerchantProfile>) {
         val targets = merchants.filter { plan.includes(it) }
@@ -191,7 +197,31 @@ internal fun rememberDefaultHomeSlots(
                 groups = groups,
                 filters = eatFilters,
                 merchants = merchants,
-                onFiltersChange = { eatFilters = it },
+                onFiltersChange = { deck.filters = it },
+                state = deck,
+                zone = container.clock.zoneId(),
+                alternatives = alternatives.filter { it.day == targetEpochDay && it.slot == targetSlot }
+                    .map { it.merchantId to it.activityId },
+                onFlip = {
+                    scope.launch {
+                        container.preferencesRepository.recordHomeSectionUse(com.campuseats.storage.MealHomeSection.FLIP_CARDS)
+                    }
+                },
+                onKeep = { pick ->
+                    scope.launch {
+                        container.preferencesRepository.keepAlternative(targetEpochDay, targetSlot, pick.profile.merchant.id, pick.activityId)
+                    }
+                },
+                onSession = { id ->
+                    scope.launch {
+                        val activity = container.groupBuyRepository.getActivity(id)
+                        if (activity != null && com.campuseats.storage.HomeGroupSummary.isHomeBookable(
+                                activity, container.clock.nowEpochMillis(), container.clock.zoneId(),
+                            )) {
+                            navController.navigate(AppRoutes.groupActivityDetail(id))
+                        } else showMessage("本场已不可订")
+                    }
+                },
                 onLaunch = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                 onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onAddMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },

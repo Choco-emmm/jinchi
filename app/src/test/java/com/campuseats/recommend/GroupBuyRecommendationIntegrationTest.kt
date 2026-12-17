@@ -5,6 +5,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.groupbuy.GroupBuyBookableActivityProvider
 import com.campuseats.groupbuy.GroupBuyUrgentProvider
+import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivityDraft
@@ -22,6 +24,10 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.take
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -88,6 +94,46 @@ class GroupBuyRecommendationIntegrationTest {
                 ),
             )
         )
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    fun lunchExpiresOnScreenWithoutAWriteAndDinnerStillHasItsOwnMenu() = runTest {
+        val id = createMerchant("同店两餐", SupplyMode.CAMPUS_GROUP_MEAL).merchant.id
+        val date = clock.today()
+        fun at(hour: Int, minute: Int) = date.atTime(hour, minute).atZone(clock.zoneId()).toInstant().toEpochMilli()
+        val start = at(10, 29)
+        val timed = object : com.campuseats.core.Clock {
+            override fun nowEpochMillis() = start + testScheduler.currentTime
+            override fun zoneId() = clock.zoneId()
+        }
+        val repository = GroupBuyRepository(database, timed)
+        val recommendations = RecommendationService(
+            merchants, records, GroupBuyUrgentProvider(repository), timed,
+            bookableProvider = GroupBuyBookableActivityProvider(repository),
+        )
+        val lunch = repository.upsert(GroupBuyActivityDraft(
+            merchantId = id, openAtEpochMillis = at(9, 0), cutoffAtEpochMillis = at(10, 30),
+            pickupAtEpochMillis = at(12, 0), mealSlot = CampusMealSlot.LUNCH, summary = "",
+        ))
+        val dinner = repository.upsert(GroupBuyActivityDraft(
+            merchantId = id, openAtEpochMillis = at(9, 0), cutoffAtEpochMillis = at(16, 30),
+            pickupAtEpochMillis = at(18, 0), mealSlot = CampusMealSlot.DINNER, summary = "晚餐牛肉面",
+        ))
+        fun observe(slot: MealSlot) = recommendations.observeRecommendations(
+            targetEpochDay = date.toEpochDay(), targetSlot = slot,
+        )
+        val events = observe(MealSlot.LUNCH).map { cards -> cards.map { it.session } }
+            .distinctUntilChanged().take(2).toList()
+        assertThat(events.first().single()?.activityId).isEqualTo(lunch.id)
+        assertThat(events.first().single()?.summary.orEmpty()).isEmpty()
+        assertThat(events.last()).isEmpty()
+        assertThat(timed.nowEpochMillis()).isEqualTo(at(10, 30))
+        testScheduler.advanceTimeBy(36 * 60_000L)
+        assertThat(observe(MealSlot.LUNCH).first()).isEmpty()
+        val remaining = observe(MealSlot.DINNER).first().single().session
+        assertThat(remaining?.activityId).isEqualTo(dinner.id)
+        assertThat(remaining?.summary).isEqualTo("晚餐牛肉面")
+    }
 
     @Test
     fun urgentGroupMealOutranksRecentlyEatenFavoriteDeliveryMerchant() = runTest {
