@@ -157,6 +157,24 @@ class GroupBuyHostedActionsContextTest {
     //region AC1：跨分钟接力消息拼接滑动上下文，拼出完整活动
 
     @Test
+    fun hostedSeparatesLockerNoticeAndPrefersDeclaredMealToCutoff() = runTest {
+        seedMerchantAndHostedSource()
+        val l2 = FakeL2ParserClient(Result.success(
+            """{"actions":[{"action":"CREATE","supplyMode":"CAMPUS_GROUP_MEAL",
+              "cutoffAt":"2025-10-10 12:00","summary":"下午团","confidence":"HIGH"}]}""",
+        ))
+        val consumer = buildConsumer(l2)
+        enqueue("甜品福利群", "locker", "三饭已存黄色美团外卖柜，下单手机尾号取餐", now)
+        consumer.processDue()
+        assertThat(l2.callCount).isEqualTo(0)
+        enqueue("甜品福利群", "dinner", "明天下午团开团，12:00截单", now)
+        consumer.processDue()
+        assertThat(l2.callCount).isEqualTo(1)
+        assertThat(groupBuys.observeActivities().first().single().mealSlot)
+            .isEqualTo(com.campuseats.storage.CampusMealSlot.DINNER)
+    }
+
+    @Test
     fun relay_messages_acrossMinutes_historyAndCurrentSections_assembleCompleteActivity() = runTest {
         val merchant = seedMerchantAndHostedSource()
 

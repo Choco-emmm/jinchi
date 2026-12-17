@@ -123,6 +123,35 @@ class WatchCaptureServiceTest {
             .atZone(zone).toInstant().toEpochMilli()
 
     @Test
+    fun yesterdayDoesNotRollForwardAYear() {
+        clock.setMillis(java.time.LocalDate.of(2026, 12, 17).atStartOfDay(zone).toInstant().toEpochMilli())
+        fun day(text: String) = com.campuseats.parser.GroupBuyTimeParser.parse(text, clock).first().dateEpochDay
+        assertThat(day("12.16 周三下午团，12:00截单")).isEqualTo(clock.today().minusDays(1).toEpochDay())
+        assertThat(day("12月16日午餐")).isEqualTo(clock.today().minusDays(1).toEpochDay())
+        assertThat(day("1月1日早餐")).isEqualTo(java.time.LocalDate.of(2027, 1, 1).toEpochDay())
+    }
+
+    @Test
+    fun singleBreakfastAcrossMidnightIsOneSession() = runTest {
+        val target = merchant("早餐店")
+        saveSignalSource(target.merchant.id, "测试群", WatchSourceType.GROUP_CHAT)
+        service.ingestNotification(groupKey = "测试群", messageId = "a", epochMillis = now,
+            text = "早餐店 10月10日周五早餐团开团，今天19:00开订，今晚22:00截单，明早07:30三饭取餐。")
+        val row = groupBuys.observeActivities().first().single()
+        assertThat(row.mealSlot).isEqualTo(com.campuseats.storage.CampusMealSlot.BREAKFAST)
+        assertThat(row.openAtEpochMillis).isEqualTo(todayMillis(19 * 60))
+        assertThat(row.cutoffAtEpochMillis).isEqualTo(todayMillis(22 * 60))
+        assertThat(row.pickupAtEpochMillis).isEqualTo(todayMillis(450) + 86_400_000L)
+    }
+
+    @Test
+    fun lockerInstructionsAreNotAnInvitationToOrder() {
+        val detector = com.campuseats.parser.FulfillmentNoticeDetector
+        assertThat(detector.isPureFulfillment("三饭已存黄色美团外卖柜，下单手机尾号取餐", clock)).isTrue()
+        assertThat(detector.isPureFulfillment("三饭已存外卖柜，明天早餐仍可下单", clock)).isFalse()
+    }
+
+    @Test
     fun watchGroupAtAllBypassesOpenKeywordAndCreatesTodayActivity() = runTest {
         val target = merchant("甜品商家A")
         saveSignalSource(target.merchant.id, "甜品商家A团购群", WatchSourceType.GROUP_CHAT)

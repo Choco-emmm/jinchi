@@ -48,6 +48,23 @@ class GroupBuyRepositoryTest {
     }
 
     @Test
+    fun captureCannotMoveCutoffBeforeExistingOpening() = runTest {
+        val merchant = createMerchant("晚餐店")
+        val original = GroupBuyActivityDraft(
+            merchantId = merchant.merchant.id,
+            mealDateEpochDay = clock.today().toEpochDay(),
+            mealSlot = CampusMealSlot.DINNER,
+            openAtEpochMillis = now + 60_000L,
+            cutoffAtEpochMillis = now + 120_000L,
+            pickupAtEpochMillis = now + 180_000L,
+        )
+        val saved = requireNotNull(repository.upsertWatchCaptured(original))
+        val update = original.copy(openAtEpochMillis = null, cutoffAtEpochMillis = now)
+        repository.mergeCapturedActivity(saved.id, update)
+        assertThat(repository.getActivity(saved.id)?.cutoffAtEpochMillis).isEqualTo(original.cutoffAtEpochMillis)
+        assertThat(repository.upsertWatchCaptured(original.copy(cutoffAtEpochMillis = now))).isNull()
+    }
+    @Test
     fun newActivity_defaultsModeFromMerchantSupplyAndKeepsExplicitMode() = runTest {
         val campus = createMerchant("校园小馆", SupplyMode.CAMPUS_GROUP_MEAL)
         val online = createMerchant("线上吐司", SupplyMode.ONLINE_BAKERY)

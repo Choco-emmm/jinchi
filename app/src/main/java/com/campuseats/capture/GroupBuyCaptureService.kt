@@ -715,9 +715,11 @@ class GroupBuyCaptureService(
     private suspend fun executeHostedBatch(
         watch: WatchSource,
         sourceKey: String,
-        current: List<HostedBatchMessage>,
+        incoming: List<HostedBatchMessage>,
         history: List<HostedBatchMessage>,
     ): GroupBuyCaptureOutcome {
+        val current = incoming.filterNot { FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) }
+        if (current.isEmpty()) return GroupBuyCaptureOutcome.Ignored
         val watchType = watch.sourceType
         val watchMerchantId = watch.merchantId
         val watchSignalCreates = watch.signalCreatesActivity
@@ -928,6 +930,16 @@ class GroupBuyCaptureService(
         return outcome
     }
 
+    private val mealNames = Regex("早餐|早饭|午餐|午饭|中午团|下午团|下午餐|晚餐|晚饭|晚团")
+
+    private fun declaredMeal(text: String): CampusMealSlot? = mealNames.findAll(text).map {
+        when (it.value) {
+            "早餐", "早饭" -> CampusMealSlot.BREAKFAST
+            "午餐", "午饭", "中午团" -> CampusMealSlot.LUNCH
+            else -> CampusMealSlot.DINNER
+        }
+    }.distinct().singleOrNull()
+
     private suspend fun inferHostedHistorySlot(
         mergedCurrent: String,
         watch: WatchSource,
@@ -937,7 +949,7 @@ class GroupBuyCaptureService(
         if (!supportsMealSlot) return null
         val keywords = resolveKeywords(globalKeywordsProvider(), watch.effectiveKeywordList())
         val parsed = parser.parse(mergedCurrent, clock, keywords, watch.sourceType)
-        val explicitSlot = parsed.slots.firstNotNullOfOrNull { it.bucket.toMealSlot() }
+        val explicitSlot = declaredMeal(mergedCurrent) ?: parsed.slots.firstNotNullOfOrNull { it.bucket.toMealSlot() }
         if (explicitSlot != null) return explicitSlot
         val configuredRules = rules.filter { it.isConfigured }
         if (configuredRules.isEmpty()) return null
@@ -1108,8 +1120,10 @@ class GroupBuyCaptureService(
                     // 回指目标只接受上下文中出现过的进行中活动 id；缺失时按唯一定位兜底。
                     val target = action.targetActivityId?.let { id ->
                         groupBuyRepository.getActivity(id)?.takeIf { it.id in knownIds }
-                    } ?: openActivities.singleOrNull()
-                    if (target == null || target.merchantId != profile.merchant.id) return fallback()
+                    } ?: openActivities.singleOrNull()?.takeIf { action.targetActivityId == null }
+                    if (target == null || target.merchantId != profile.merchant.id) continue
+                    val requested = declaredMeal(mergedText) ?: declaredMeal(action.summary.orEmpty())
+                    if (requested != null && target.mealSlot != requested) continue
                     if (!appliedTargets.add(target.id)) continue
                     val closedActivity = groupBuyRepository.autoCloseActivity(target.id) ?: return fallback()
                     // 与本地停接链路同一关单出口：撤回落出提醒。
@@ -1201,7 +1215,8 @@ class GroupBuyCaptureService(
         } else null
         val mealDate = window?.mealDateEpochDay
             ?: anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
-        val mealSlot = window?.slot ?: if (supplyMode.supportsMealSlot && anchor != null) {
+        val declared = if (isCampusMeal) declaredMeal(rawText) ?: declaredMeal(action.summary.orEmpty()) else null
+        val mealSlot = declared ?: window?.slot ?: if (supplyMode.supportsMealSlot && anchor != null) {
             if (action.pickupAtEpochMillis == null && action.cutoffAtEpochMillis == null && explicitTextSlot != null) {
                 explicitTextSlot
             } else {
@@ -1273,7 +1288,7 @@ class GroupBuyCaptureService(
             merchantId = profile.merchant.id,
             activityMode = mode,
             channelEntryId = profile.preferredChannel?.id,
-            openAtEpochMillis = opening,
+            openAtEpochMillis = opening?.takeIf { it <= (action.cutoffAtEpochMillis ?: action.pickupAtEpochMillis ?: Long.MAX_VALUE) },
             cutoffAtEpochMillis = action.cutoffAtEpochMillis,
             cutoffIsEstimated = false,
             pickupAtEpochMillis = if (isCampusMeal) autofill.pickupAtEpochMillis else action.pickupAtEpochMillis,
@@ -1607,7 +1622,9 @@ class GroupBuyCaptureService(
         val merchant = match.profile.merchant
         val mode = GroupBuyActivityMode.fromSupplyMode(merchant.supplyMode)
         val isCampusMeal = mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
-        val explicitTextSlot = if (isCampusMeal) slot?.bucket?.toMealSlot() else null
+        val explicitTextSlot = if (isCampusMeal) {
+            declaredMeal(slot?.rawText.orEmpty()) ?: declaredMeal(rawText) ?: slot?.bucket?.toMealSlot()
+        } else null
         // 未写明日期时，前晚开订并截单的窗口也按次日归场。
         val rawWindowMatch = if (isCampusMeal && slot?.hasExplicitDate != true && merchant.bookingWindowRules.isNotEmpty()) {
             BookingWindowResolver.resolve(clock.nowEpochMillis(), zone, merchant.bookingWindowRules)
@@ -1693,13 +1710,13 @@ class GroupBuyCaptureService(
 
         // 收到明确开团通知且原文无未来开订时刻时，开订时刻取收到当下（立即进入可订中），
         // 不再照抄上次开订时刻拖成未来的「待开订」。
-        val explicitParsedOpenAt = at(slot?.openMinuteOfDay)
+        val explicitParsedOpenAt = at(slot?.openMinuteOfDay, slot?.openDayOffset ?: 0)
         val provisionalOpenAt = explicitParsedOpenAt ?: clock.nowEpochMillis()
         val explicitPickupAt = if (isCampusMeal) at(slot?.pickupMinuteOfDay) else null
         val ruleCutoffAt = matchedBookingRule?.let { at(it.cutoffMinuteOfDay, it.cutoffDayOffset) }?.takeIf { cutoff ->
             cutoff > provisionalOpenAt && (explicitPickupAt == null || cutoff <= explicitPickupAt)
         }
-        val explicitOrRuleCutoffAt = at(slot?.cutoffMinuteOfDay)
+        val explicitOrRuleCutoffAt = at(slot?.cutoffMinuteOfDay, slot?.cutoffDayOffset ?: 0)
             ?: ruleCutoffAt
             ?: if (reuse) at(reusedCutoff)?.takeIf { it > provisionalOpenAt } else null
 
@@ -1760,6 +1777,7 @@ class GroupBuyCaptureService(
                     ?: ruleOpenAt?.takeIf { it <= cutoffAt }
             cutoffAt != null && provisionalOpenAt > cutoffAt ->
                 ruleOpenAt?.takeIf { it <= cutoffAt }
+            pickupAt != null && provisionalOpenAt > pickupAt -> null
             else -> provisionalOpenAt
         }
 
@@ -1847,6 +1865,33 @@ class GroupBuyCaptureService(
         )
     }
 
+    // 单餐公告可在前一天开订、截单。多场或多个同类时刻仍走原分组。
+    private fun singleMealSlot(slots: List<ParsedSlot>): ParsedSlot? {
+        val header = slots.filter { declaredMeal(it.rawText) != null }.distinctBy { it.dateEpochDay }.singleOrNull()
+            ?: return null
+        val opens = slots.filter { it.openMinuteOfDay != null }
+        val cutoffs = slots.filter { it.cutoffMinuteOfDay != null }
+        val pickups = slots.filter { it.pickupMinuteOfDay != null }
+        if (opens.size > 1 || cutoffs.size > 1 || pickups.size > 1) return null
+        val pickup = pickups.singleOrNull()
+        val day = pickup?.takeIf { it.hasExplicitDate }?.dateEpochDay ?: header.dateEpochDay
+        if (header.hasExplicitDate && header.dateEpochDay != day) return null
+        val open = opens.singleOrNull()
+        val cutoff = cutoffs.singleOrNull()
+        val openDay = open?.dateEpochDay ?: day
+        val cutoffDay = cutoff?.takeIf { it.hasExplicitDate }?.dateEpochDay ?: openDay
+        return header.copy(
+            dateEpochDay = day,
+            openMinuteOfDay = open?.openMinuteOfDay,
+            cutoffMinuteOfDay = cutoff?.cutoffMinuteOfDay,
+            pickupMinuteOfDay = pickup?.pickupMinuteOfDay,
+            openDayOffset = (day - openDay).toInt(),
+            cutoffDayOffset = (day - cutoffDay).toInt(),
+            hasExplicitDate = header.hasExplicitDate || pickup?.hasExplicitDate == true,
+            hasSpecificTime = slots.any { it.hasSpecificTime },
+        )
+    }
+
     private suspend fun watchDrafts(
         match: MerchantMatch,
         slots: List<ParsedSlot>,
@@ -1856,6 +1901,11 @@ class GroupBuyCaptureService(
     ): List<GroupBuyActivityDraft> {
         if (slots.isEmpty()) {
             return listOf(buildWatchDraft(match, null, rawText, signalFallback, watchId))
+        }
+        if (!isOnlineSupply(match) && declaredMeal(rawText) != null) {
+            singleMealSlot(slots)?.let { meal ->
+                return listOf(buildWatchDraft(match, meal, rawText, signalFallback, watchId))
+            }
         }
         return groupSlots(match, slots)
             .map { group -> buildWatchDraft(match, representativeSlot(group), rawText, signalFallback, watchId) }

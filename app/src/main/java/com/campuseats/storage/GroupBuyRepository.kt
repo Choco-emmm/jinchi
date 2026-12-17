@@ -625,6 +625,7 @@ class GroupBuyRepository(
      * 线上团购及常驻外卖按同日合并；群消息可能整天多次补发，不另设时段桶 / 时间窗限制。
      */
     suspend fun upsertWatchCaptured(draft: GroupBuyActivityDraft): GroupBuyActivity? {
+        if (!ordered(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis)) return null
         require(draft.merchantId.trim().isNotEmpty()) { "开团活动必须归属一个商家" }
         val profile = requireNotNull(merchantDao.getMerchantWithRelations(draft.merchantId)) {
             "商家不存在，无法创建开团活动"
@@ -674,6 +675,9 @@ class GroupBuyRepository(
         return mergeCaptured(existing, draft)
     }
 
+    private fun ordered(open: Long?, cutoff: Long?, pickup: Long?): Boolean =
+        listOfNotNull(open, cutoff, pickup).zipWithNext().all { (a, b) -> a <= b }
+
     private suspend fun mergeCaptured(existing: GroupBuyActivity, draft: GroupBuyActivityDraft): GroupBuyActivity {
         // 锁定以用户显式编辑（manuallyEdited）或已结束处置为准；缺省 / 旧数据默认 MANUAL
         // 不代表人工手改，不能据此拦截后续精确时刻的合并升级。
@@ -711,6 +715,7 @@ class GroupBuyRepository(
             timeSource = mergeTimeSource(existing.timeSource, draft.timeSource),
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
+        if (!ordered(merged.openAtEpochMillis, merged.cutoffAtEpochMillis, merged.pickupAtEpochMillis)) return existing
         upsertActivity(entityOf(merged))
         syncProvidedPoints(merged.id, merged.providedPickupPointIds, merged.pickupPointId)
         return requireNotNull(activityDao.getById(merged.id)).toDomainWithLinks()

@@ -23,6 +23,8 @@ data class ParsedSlot(
     val hasSpecificTime: Boolean = false,
     /** 产出该候选的原文分句片段，便于 Chip 回溯来源。 */
     val rawText: String = "",
+    val openDayOffset: Int = 0,
+    val cutoffDayOffset: Int = 0,
 )
 
 /**
@@ -249,14 +251,18 @@ object GroupBuyTimeParser {
 
     private data class DateResolution(val date: LocalDate, val explicit: Boolean)
 
+    // 群通知通常指近期场次，昨天的月日不能直接滚到下一年。
+    private fun nearestDate(today: LocalDate, month: Int, day: Int): LocalDate? =
+        (today.year - 1..today.year + 1).mapNotNull { year ->
+            runCatching { LocalDate.of(year, month, day) }.getOrNull()
+        }.minByOrNull { kotlin.math.abs(it.toEpochDay() - today.toEpochDay()) }
+
     private fun resolveDate(line: String, today: LocalDate): DateResolution? {
         MONTH_DAY.find(line)?.let { m ->
             val month = m.groupValues[1].toIntOrNull() ?: return null
             val day = m.groupValues[2].toIntOrNull() ?: return null
             if (month !in 1..12 || day !in 1..31) return null
-            var year = today.year
-            var date = LocalDate.of(year, month, day)
-            if (date.isBefore(today)) date = LocalDate.of(year + 1, month, day)
+            val date = nearestDate(today, month, day) ?: return null
             return DateResolution(date, explicit = true)
         }
         // 点 / 斜杠 / 连字符月日：先剔除时段区间（如「11:10-11:50」），避免区间连字符被当成月日；
@@ -267,9 +273,7 @@ object GroupBuyTimeParser {
             if (month !in 1..12 || day !in 1..31) return null
             if (followsNonDateUnit(line, m.value)) return null
             if (line.substringBefore(m.value).trimEnd().lastOrNull() in listOf('¥', '￥')) return null
-            var year = today.year
-            var date = LocalDate.of(year, month, day)
-            if (date.isBefore(today)) date = LocalDate.of(year + 1, month, day)
+            val date = nearestDate(today, month, day) ?: return null
             return DateResolution(date, explicit = true)
         }
         WEEKDAY.find(line)?.let { m ->

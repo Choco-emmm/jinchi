@@ -18,6 +18,7 @@ object FulfillmentNoticeDetector {
         "已送达", "送达了", "尾号取餐",
     )
 
+    private val pickupCredential = Regex("""下单(?:时)?(?:填写的|的)?\s*手机(?:号|号码)?\s*尾号""")
     private val priceRegex = Regex("""\d+\s*(?:元|块|¥|￥)""")
 
     private val menuWords = listOf(
@@ -30,7 +31,7 @@ object FulfillmentNoticeDetector {
      */
     fun isPureFulfillment(text: String, clock: Clock): Boolean {
         if (!signals.any { text.contains(it) }) return false
-        if (GroupBuyKeywords.hasOpenAction(text)) return false
+        if (GroupBuyKeywords.hasOpenAction(text.replace(pickupCredential, ""))) return false
         if (priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }) return false
         if (FutureCutoffDetector.hasCutoffMoment(text)) return false
         return true
