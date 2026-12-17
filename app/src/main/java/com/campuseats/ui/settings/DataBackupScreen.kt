@@ -18,8 +18,6 @@ import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -45,6 +43,7 @@ import com.campuseats.storage.backup.BackupMode
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
+import com.campuseats.ui.components.JinchiCard
 
 /**
  * 双模式备份与清单导入导出入口（ADR-0002 / ADR-0019）。
@@ -123,9 +122,7 @@ fun DataBackupScreen(
                 secondaryExportTag = "export_full_json_button",
             )
 
-            Card(
-                shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -217,9 +214,7 @@ private fun ExportSummaryCard(summary: ExportSummary) {
     } else {
         baseLine
     }
-    Card(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    JinchiCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -242,9 +237,7 @@ private fun ExportSummaryCard(summary: ExportSummary) {
 
 @Composable
 private fun ImportSummaryCard(summary: ImportSummary) {
-    Card(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    JinchiCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -278,9 +271,7 @@ private fun SnapshotCard(
     onRollback: (String) -> Unit,
 ) {
     val latest = snapshots.lastOrNull()
-    Card(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    JinchiCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
@@ -337,9 +328,7 @@ private fun BackupCard(
     onSecondaryExport: (() -> Unit)? = null,
     secondaryExportTag: String? = null,
 ) {
-    Card(
-        shape = androidx.compose.foundation.shape.RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    JinchiCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(

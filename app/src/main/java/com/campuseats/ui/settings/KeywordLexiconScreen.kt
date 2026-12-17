@@ -40,6 +40,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.ui.components.JinchiCard
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.StoredKeywordList
 
@@ -128,9 +129,7 @@ fun KeywordLexiconScreen(
                 EmptyOpenKeywordsNotice(onRestoreAllDefaults = onRestoreAllDefaults)
             }
 
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(

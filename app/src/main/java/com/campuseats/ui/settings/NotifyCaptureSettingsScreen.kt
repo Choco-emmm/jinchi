@@ -19,8 +19,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -60,6 +58,8 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.parseWatchKeywords
+import com.campuseats.ui.components.JinchiCard
+import com.campuseats.ui.components.JinchiSectionCard
 import java.time.Instant
 import java.time.ZoneId
 
@@ -259,23 +259,7 @@ fun NotifyCaptureSettingsScreen(
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            content()
-        }
-    }
+    JinchiSectionCard(title = title) { content() }
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -1054,9 +1038,7 @@ private fun KeywordLexiconEntryCard(
     globalKeywords: StoredKeywordList,
     onOpen: () -> Unit,
 ) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    JinchiCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onOpen)

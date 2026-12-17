@@ -11,13 +11,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -46,6 +43,7 @@ import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MealPlanningSource
 import com.campuseats.storage.MealSlot
+import com.campuseats.ui.components.JinchiSectionCard
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -185,16 +183,7 @@ fun MealPlanningPreferencesScreen(
 
 @Composable
 private fun PreferenceSection(title: String, content: @Composable () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            content()
-        }
-    }
+    JinchiSectionCard(title = title) { content() }
 }
 
 @Composable

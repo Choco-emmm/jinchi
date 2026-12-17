@@ -15,8 +15,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -37,6 +35,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.notify.NotificationHealthStatus
 import com.campuseats.notify.sourceAppDisplayName
+import com.campuseats.ui.components.JinchiCard
+import com.campuseats.ui.components.JinchiSectionCard
 import com.campuseats.ui.theme.LocalSemanticColors
 import java.time.ZoneId
 
@@ -72,9 +72,7 @@ fun NotificationHealthBanner(
     val anomaly = issues.isNotEmpty()
     val expanded = manuallyExpanded
 
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    JinchiCard(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("health_banner"),
@@ -173,23 +171,7 @@ fun NotificationHealthBanner(
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                title,
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            content()
-        }
-    }
+    JinchiSectionCard(title = title) { content() }
 }
 
 @Composable

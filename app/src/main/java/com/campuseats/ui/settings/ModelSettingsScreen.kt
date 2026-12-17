@@ -17,8 +17,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -57,6 +55,7 @@ import com.campuseats.parser.AiModule
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.db.AiEgressAuditLog
 import com.campuseats.storage.db.AiEgressOutcome
+import com.campuseats.ui.components.JinchiCard
 import java.time.Instant
 import java.time.ZoneId
 
@@ -214,8 +213,7 @@ fun ModelSettingsScreen(
                 onRefreshBalance = onRefreshBalance,
             )
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -241,8 +239,7 @@ fun ModelSettingsScreen(
                 }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -278,8 +275,7 @@ fun ModelSettingsScreen(
                 }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -315,8 +311,7 @@ fun ModelSettingsScreen(
                 }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -351,8 +346,7 @@ fun ModelSettingsScreen(
                 }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -537,8 +531,7 @@ fun ModelSettingsScreen(
                 }
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -618,8 +611,7 @@ fun ModelSettingsScreen(
                 )
             }
 
-            Card(
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Column(
@@ -774,8 +766,7 @@ private fun UsageBalanceCard(
     val pricing = UsagePricing(inputPrice, outputPrice)
     val monthCost = UsagePricingCalculator.estimateCostYuan(monthAggregated, pricing)
 
-    Card(
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    JinchiCard(
         modifier = Modifier.fillMaxWidth(),
     ) {
         Column(
