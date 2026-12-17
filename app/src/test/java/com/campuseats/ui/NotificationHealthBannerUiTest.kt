@@ -35,6 +35,7 @@ class NotificationHealthBannerUiTest {
     fun alreadyGrantedShowsLocalCheckInsteadOfRequestingAccessAgain() {
         mount(true, false, true)
         composeRule.onNodeWithText("刷新连接状态").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("repair_listener_settings").performScrollTo().assertIsDisplayed()
     }
 
     private fun mount(

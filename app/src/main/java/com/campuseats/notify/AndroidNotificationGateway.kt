@@ -29,7 +29,10 @@ class AndroidNotificationGateway(
     }
 
     override fun openPermissionSettings() {
-        if (isPermissionGranted()) return
+        if (!isPermissionGranted()) openListenerRepairSettings()
+    }
+
+    override fun openListenerRepairSettings() {
         val app = android.net.Uri.parse("package:${context.packageName}")
         val destinations = buildList {
             if (Build.VERSION.SDK_INT >= 30) {

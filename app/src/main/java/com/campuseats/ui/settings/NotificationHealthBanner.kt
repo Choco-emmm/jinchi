@@ -63,6 +63,7 @@ fun NotificationHealthBanner(
     onToggleKeepAlive: (Boolean) -> Unit,
     onClearNotificationHealth: () -> Unit,
     onManualReturn: () -> Unit,
+    onRepairListener: () -> Unit,
 ) {
     val semanticColors = LocalSemanticColors.current
     var manuallyExpanded by remember { mutableStateOf(false) }
@@ -139,6 +140,13 @@ fun NotificationHealthBanner(
                     onManualReturn = onManualReturn,
                     onAppDetails = onOpenAppSettings,
                 )
+
+                if (permissionGranted && !listenerConnected) {
+                    Text("系统还没有连上今吃。如果一直未恢复，可在通知使用权中关闭再重新开启今吃。", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = onRepairListener, modifier = Modifier.testTag("repair_listener_settings")) {
+                        Text("去系统修复监听")
+                    }
+                }
 
                 if (!notifyGuideSeen) {
                     NotifyGuideCard(onDismiss = onGuideDismissed)

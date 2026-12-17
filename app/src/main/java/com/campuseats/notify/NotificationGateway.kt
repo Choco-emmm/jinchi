@@ -22,6 +22,7 @@ interface NotificationGateway {
 
     /** 跳转系统「通知使用权」设置页。 */
     fun openPermissionSettings()
+    fun openListenerRepairSettings() = openPermissionSettings()
 
     /** 发布一条本地汇总通知；Fake 记录调用，不触碰 NotificationManager。 */
     fun postSummaryNotification(message: LocalSummaryNotification)

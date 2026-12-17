@@ -233,6 +233,7 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                 refreshBatteryState()
                 navController.popBackStack()
             },
+            onRepairListener = gateway::openListenerRepairSettings,
             onOpenPermissionSettings = {
                 refresh()
                 if (!granted) gateway.openPermissionSettings()
