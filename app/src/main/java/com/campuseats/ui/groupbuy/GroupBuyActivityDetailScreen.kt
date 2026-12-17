@@ -1232,10 +1232,11 @@ private fun OnlineGroupBuyDetailBlock(
                             Text("去打卡")
                         }
                         TextButton(
-                            onClick = { onImportOrder(order) },
+                            onClick = { if (order.id !in importedOrderIds) onImportOrder(order) },
+                            enabled = order.id !in importedOrderIds,
                             modifier = Modifier.testTag("detail_import_order_$orderIndex"),
                         ) {
-                            Text(if (order.id in importedOrderIds) "补录入库" else "一键入库")
+                            Text(if (order.id in importedOrderIds) "已入库" else "一键入库")
                         }
                     }
                 }

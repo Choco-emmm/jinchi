@@ -109,6 +109,52 @@ class OrderPantryImportRepositoryTest {
     }
 
     @Test
+    fun repeatedOrderImport_isIdempotentAndDoesNotOverwriteExistingPantryItems() = runTest {
+        val (activity, order) = setupMerchantActivityAndOrder()
+        val firstImport = pantry.importOrderItems(order.id, draftsOf(activity, order))
+        val edited = firstImport.first().copy(quantity = 1, itemName = "用户修改后的贝果")
+        pantry.upsert(
+            PantryItemDraft(
+                id = edited.id,
+                merchantId = edited.merchantId,
+                itemName = edited.itemName,
+                quantity = edited.quantity,
+                unit = edited.unit,
+                storageType = edited.storageType,
+                referencePriceCents = edited.referencePriceCents,
+                sourceOrderId = edited.sourceOrderId,
+            ),
+        )
+
+        val repeated = pantry.importOrderItems(
+            order.id,
+            draftsOf(activity, order).map { it.copy(itemName = "不应覆盖现有库存", quantity = 99) },
+        )
+
+        assertThat(repeated).hasSize(2)
+        assertThat(repeated.single { it.id == edited.id }.itemName).isEqualTo("用户修改后的贝果")
+        assertThat(repeated.single { it.id == edited.id }.quantity).isEqualTo(1)
+        assertThat(pantry.observeStock().first()).hasSize(2)
+    }
+
+    @Test
+    fun invalidBatchImport_writesNothingAndCanBeRetriedAfterCorrection() = runTest {
+        val (activity, order) = setupMerchantActivityAndOrder()
+        val invalid = draftsOf(activity, order).toMutableList().also {
+            it[1] = it[1].copy(itemName = "   ")
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { pantry.importOrderItems(order.id, invalid) }
+        }
+        assertThat(pantry.observeStock().first()).isEmpty()
+
+        val retried = pantry.importOrderItems(order.id, draftsOf(activity, order))
+        assertThat(retried).hasSize(2)
+        assertThat(pantry.observeStock().first()).hasSize(2)
+    }
+
+    @Test
     fun pantryConsumeEditUndoDelete_doesNotReverseWriteOrderRecord() = runTest {
         val (activity, order) = setupMerchantActivityAndOrder()
         val beforeImport = requireNotNull(orders.getOrder(order.id))
