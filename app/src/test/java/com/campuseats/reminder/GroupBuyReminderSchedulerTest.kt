@@ -117,6 +117,25 @@ class GroupBuyReminderSchedulerTest {
     )
 
     @Test
+    fun tentativeMealSharesWatchedCutoffAndCancellationDoesNotUnwatch() = runTest {
+        val shop = merchant("食堂").merchant.id
+        val watched = activity(shop, at(9, 0), at(11, 30), disposition = GroupBuyDisposition.WATCHING)
+        val plan = com.campuseats.storage.TentativeMeal(
+            clock.today().toEpochDay(), com.campuseats.storage.MealSlot.LUNCH, shop, watched.id,
+        )
+        scheduler.onActivitySaved(watched.id)
+        val original = reminderPort.scheduledFor(watched.id).single()
+        assertThat(scheduler.planMeal(plan)).isTrue()
+        assertThat(reminderPort.scheduledFor(watched.id)).containsExactly(original)
+        preferences.cancelMeal(plan)
+        assertThat(activities.getActivity(watched.id)?.disposition).isEqualTo(GroupBuyDisposition.WATCHING)
+        assertThat(reminderPort.scheduledFor(watched.id)).containsExactly(original)
+        clock.advanceByMillis(90 * 60_000L)
+        assertThat(scheduler.planMeal(plan)).isFalse()
+        assertThat(preferences.readTentativeMeals()).isEmpty()
+    }
+
+    @Test
     fun calendarToggleReportsFailedWriteAndCanRetry() = runTest {
         val target = activity(merchant("团餐").merchant.id, openAt = at(12, 0), cutoffAt = at(12, 30),
             disposition = GroupBuyDisposition.WATCHING)

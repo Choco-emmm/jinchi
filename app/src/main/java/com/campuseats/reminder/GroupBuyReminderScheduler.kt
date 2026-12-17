@@ -22,6 +22,22 @@ class GroupBuyReminderScheduler(
 ) {
     private val mutex = Mutex()
 
+    /** 暂定沿用活动自己的截单闹钟，不写入关注或跟团事实。 */
+    suspend fun planMeal(plan: com.campuseats.storage.TentativeMeal): Boolean {
+        if (plan.day < clock.today().toEpochDay()) return false
+        plan.activityId?.let { id ->
+            val activity = activities.getActivity(id) ?: return false
+            if (activity.merchantId != plan.merchantId ||
+                !com.campuseats.storage.HomeGroupSummary.isHomeBookable(activity, clock.nowEpochMillis(), clock.zoneId()) ||
+                activities.displayMealDay(activity)?.let { it != plan.day } == true ||
+                activity.mealSlot?.name?.let { it != plan.slot.name } == true
+            ) return false
+        }
+        preferences.planMeal(plan)
+        // 可订场次在活动保存时已统一安排截单提醒，暂定和取消无需重置闹钟。
+        return true
+    }
+
     /** 重启 / 应用更新后全量重注册闹钟，并按当前日历开关对账事件。 */
     suspend fun rescheduleAll() = mutex.withLock {
         reminderPort.cancelAll()

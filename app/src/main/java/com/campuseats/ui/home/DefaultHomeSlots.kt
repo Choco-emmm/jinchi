@@ -92,6 +92,8 @@ internal fun rememberDefaultHomeSlots(
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
     val aiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
+    val plans by remember(container) { container.preferencesRepository.observeTentativeMeals() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
     val eatFilters = deck.filters
     val alternatives by remember(container) {
         container.preferencesRepository.observeMealAlternatives()
@@ -198,6 +200,41 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         eatDecisionContent = { merchants, targetEpochDay, targetSlot ->
+            val plan = plans.find { it.day == targetEpochDay && it.slot == targetSlot }
+            val past = plans.filter { it.day < todayEpochDay }.sortedByDescending { it.day }
+            if (plan != null || past.isNotEmpty()) {
+                val activities by remember(container) { container.groupBuyRepository.observeActivities() }
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                val now = rememberActivityStageTime(activities, container.clock)
+                var expanded by remember { mutableStateOf(false) }
+                if (past.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
+                    Text(if (expanded) "收起过去安排" else "过去的安排 · ${past.size} 餐")
+                }
+                (listOfNotNull(plan) + if (expanded) past else emptyList()).forEach { choice ->
+                    val activity = activities.find { it.id == choice.activityId }
+                    val joined = activity?.disposition == com.campuseats.storage.GroupBuyDisposition.JOINED
+                    val status = when {
+                        joined -> "已跟团"
+                        choice.activityId != null && (activity == null || !com.campuseats.storage.HomeGroupSummary
+                            .isHomeBookable(activity, now, container.clock.zoneId())) -> "已不可订，请重选"
+                        else -> "暂定"
+                    }
+                    Text("${java.time.LocalDate.ofEpochDay(choice.day)} ${choice.slot.displayName} · $status · ${merchantNames[choice.merchantId] ?: "商家已删除"}")
+                    androidx.compose.foundation.layout.Row {
+                        if (activity != null) TextButton(onClick = {
+                            navController.navigate(AppRoutes.groupActivityDetail(activity.id))
+                        }) { Text("查看场次") }
+                        if (choice.day < todayEpochDay && choice.merchantId in merchantNames) TextButton(onClick = {
+                            navController.navigate(AppRoutes.newMealRecord(choice.merchantId))
+                        }) { Text("补记一餐") }
+                        TextButton(onClick = {
+                            scope.launch { container.preferencesRepository.cancelMeal(choice) }
+                        }, modifier = Modifier.testTag("cancel_plan_${choice.day}_${choice.slot.name}")) {
+                            Text(if (choice.day < todayEpochDay || joined) "忽略安排" else "取消暂定")
+                        }
+                    }
+                }
+            }
             val options = recommendations.filter { pick ->
                 val mode = pick.profile.merchant.supplyMode
                 val source = when (mode) {
@@ -276,6 +313,14 @@ internal fun rememberDefaultHomeSlots(
                 zone = container.clock.zoneId(),
                 alternatives = alternatives.filter { it.day == targetEpochDay && it.slot == targetSlot }
                     .map { it.merchantId to it.activityId },
+                onPlan = { pick ->
+                    scope.launch {
+                        val saved = container.groupBuyReminderScheduler.planMeal(
+                            com.campuseats.storage.TentativeMeal(targetEpochDay, targetSlot, pick.profile.merchant.id, pick.activityId),
+                        )
+                        showMessage(if (saved) "已暂定${targetSlot.displayName}，尚未下单" else "该场次已不可订，请重选")
+                    }
+                },
                 onFlip = {
                     scope.launch {
                         container.preferencesRepository.recordHomeSectionUse(com.campuseats.storage.MealHomeSection.FLIP_CARDS)

@@ -125,6 +125,7 @@ fun EatDecisionSection(
     onOpenMerchantList: () -> Unit,
     state: MealDeck = remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
+    onPlan: ((Recommendation) -> Unit)? = null,
     onFlip: () -> Unit = {},
     onKeep: (Recommendation) -> Unit = {},
     onSession: (String) -> Unit = {},
@@ -262,7 +263,14 @@ fun EatDecisionSection(
                 }
 
                 if (live == null) Text("已失效，仅供回看")
-                else Button(onClick = { next(true) }) { Text("留作备选") }
+                else FlowRow {
+                    Button(onClick = { next(true) }) { Text("留作备选") }
+                    if (onPlan != null && (live.activityId != null || live.profile.merchant.supplyMode == SupplyMode.DELIVERY)) {
+                        TextButton(onClick = { onPlan(live) }, modifier = Modifier.testTag("eat_plan_meal")) {
+                            Text("暂定这餐")
+                        }
+                    }
+                }
                 if (live != null) TextButton(
                     onClick = { onOpenMerchant(current.profile.merchant.id) },
                     modifier = Modifier.testTag("eat_open_merchant_button"),
