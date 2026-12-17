@@ -133,6 +133,12 @@ fun HomeScreen(
     mealTargetSlot: MealSlot = MealSlot.LUNCH,
     onMealTargetDateChange: (Long) -> Unit = {},
     onMealTargetSlotChange: (MealSlot) -> Unit = {},
+    startupPending: Boolean = false,
+    listenerConnected: Boolean = false,
+    onStartupDismiss: () -> Unit = {},
+    onStartupMeal: () -> Unit = {},
+    onStartupGroup: () -> Unit = {},
+    onStartupBind: () -> Unit = {},
     mealPlanningOnboardingPending: Boolean = false,
     onSkipMealPlanningOnboarding: () -> Unit = {},
     keepAlivePending: Boolean = false,
@@ -322,6 +328,10 @@ fun HomeScreen(
                 showGroupOverview = MealHomeSection.GROUP_OVERVIEW in mealPlanningPreferences.homeSections &&
                     groups,
                 showFlipCards = daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections,
+                startupCard = if (!startupPending) null else ({ openPantry ->
+                    StartupCard(groups, daily, pantry, listenerConnected, onStartupMeal, onStartupGroup,
+                        onOpenNotifySettings, onStartupBind, openPantry, onOpenBackup, onStartupDismiss)
+                }),
                 mealPlanningOnboardingPending = mealPlanningOnboardingPending,
                 onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
                 onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
@@ -470,6 +480,7 @@ private fun TodayActionHomeBody(
     initialGroupFirst: Boolean,
     orderedHomeSections: List<MealHomeSection>,
     onHomeSectionUse: (MealHomeSection) -> Unit,
+    startupCard: (@Composable (() -> Unit) -> Unit)?,
     mealPlanningOnboardingPending: Boolean,
     onOpenMealPlanningPreferences: () -> Unit,
     onSkipMealPlanningOnboarding: () -> Unit,
@@ -509,6 +520,8 @@ private fun TodayActionHomeBody(
                     onNotify = onNotify,
                 )
             }
+        } else if (startupCard != null) {
+            item(key = "startup") { startupCard(onOpenPantry) }
         }
         if (showFlipCards || showGroupOverview) item {
             HomeMealTargetSelector(
@@ -913,6 +926,38 @@ private fun HomeQuickMerchantCard(
                     Spacer(Modifier.width(4.dp))
                     Text("直达")
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StartupCard(
+    groups: Boolean, daily: Boolean, pantry: Boolean, connected: Boolean,
+    meal: () -> Unit, group: () -> Unit, notify: () -> Unit, bind: () -> Unit,
+    openPantry: () -> Unit, restore: () -> Unit, dismiss: () -> Unit,
+) {
+    Card(Modifier.fillMaxWidth().testTag("startup_card"), shape = RoundedCornerShape(18.dp)) {
+        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(when {
+                groups -> "先记一场团，或自动追踪群消息"
+                daily -> "今天吃了什么？"
+                pantry -> "从冰箱里的第一样食物开始"
+                else -> "从已有记录开始"
+            }, style = MaterialTheme.typography.titleMedium)
+            if (groups) {
+                Button(onClick = group, modifier = Modifier.testTag("startup_group")) { Text("手动添加开团") }
+                TextButton(onClick = if (connected) bind else notify, modifier = Modifier.testTag("onboarding_notify")) {
+                    Text(if (connected) "绑定常用群" else "可选 · 接入群通知")
+                }
+            }
+            if (daily) TextButton(onClick = meal, modifier = Modifier.testTag("startup_record_meal")) {
+                Text("记下第一餐")
+            }
+            if (pantry && !daily && !groups) Button(onClick = openPantry) { Text("去囤货页添加") }
+            Row {
+                TextButton(onClick = restore) { Text("恢复个人备份") }
+                TextButton(onClick = dismiss, modifier = Modifier.testTag("startup_dismiss")) { Text("不再提示") }
             }
         }
     }

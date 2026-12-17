@@ -104,6 +104,25 @@ class CampusEatsUiTest {
     }
 
     @Test
+    fun freshDeliveryOnlyHasManualNextStepAndPermanentDismissal() {
+        runBlocking {
+            container.preferencesRepository.beginStartup()
+            container.preferencesRepository.updateMealPlanningPreferences(
+                com.campuseats.storage.MealPlanningPreferences(
+                    enabledScenes = setOf(com.campuseats.storage.MealPlanningScene.DELIVERY),
+                ),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container) }
+        composeRule.waitForTag("startup_record_meal")
+        composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
+        composeRule.onNodeWithTag("startup_dismiss").performClick()
+        composeRule.waitUntil(5000) {
+            !runBlocking { container.preferencesRepository.observeStartupPending().first() }
+        }
+    }
+
+    @Test
     fun freshInstallCanSkipMealOnboardingAndReopenSettings() {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("meal_planning_onboarding_skip").performClick()

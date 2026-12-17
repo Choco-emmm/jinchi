@@ -289,6 +289,19 @@ class UserPreferencesRepository(
     }
 
     /** 保存个人选餐习惯，不改变候选池规则、记餐、团餐活动或提醒设置。 */
+    fun observeStartupPending(): Flow<Boolean> = dataStore.data.map { it[KEY_STARTUP_PENDING] == true }
+
+    suspend fun beginStartup() {
+        dataStore.edit {
+            it[KEY_MEAL_ONBOARDING_COMPLETED] = true
+            if (it[KEY_STARTUP_PENDING] == null) it[KEY_STARTUP_PENDING] = true
+        }
+    }
+
+    suspend fun finishStartup() {
+        dataStore.edit { it[KEY_STARTUP_PENDING] = false }
+    }
+
     suspend fun completeMealPlanningOnboarding() {
         dataStore.edit { it[KEY_MEAL_ONBOARDING_COMPLETED] = true }
     }
@@ -1147,6 +1160,7 @@ class UserPreferencesRepository(
         private val KEY_USUAL_MEAL_SLOTS = stringSetPreferencesKey("usual_meal_slots")
         private val KEY_MEAL_DECISION_TIMES = stringSetPreferencesKey("meal_decision_times")
         private val KEY_MEAL_PREFERRED_SOURCES = stringSetPreferencesKey("meal_preferred_sources")
+        private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
         private val NEW_MEAL_PREFERENCE_KEYS = setOf(

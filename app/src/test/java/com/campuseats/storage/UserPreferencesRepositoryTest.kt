@@ -143,6 +143,19 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
+    fun nextStepOnlyForNewUsersAndDismissalSurvivesPreferenceChanges() = runTest {
+        val (repository, scope) = buildRepository()
+        assertThat(repository.observeStartupPending().first()).isFalse()
+        repository.beginStartup()
+        repository.updateMealPlanningPreferences(MealPlanningPreferences())
+        assertThat(repository.observeStartupPending().first()).isTrue()
+        repository.finishStartup()
+        repository.beginStartup()
+        assertThat(repository.observeStartupPending().first()).isFalse()
+        scope.cancel()
+    }
+
+    @Test
     fun existingPreferencesSilentlySkipMealPlanningOnboarding() = runTest {
         val prefsDir = tempFolder.newFolder("legacy_meal_prefs")
         val dataStoreScope = TestScope(UnconfinedTestDispatcher(testScheduler))

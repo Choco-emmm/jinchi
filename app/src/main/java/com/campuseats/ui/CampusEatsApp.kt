@@ -73,6 +73,8 @@ import com.campuseats.ui.groupbuy.rememberSourceUpgrades
 import com.campuseats.ui.groupbuy.shareOrderDestination
 import com.campuseats.ui.groupbuy.supportedPickupPointsFor
 import com.campuseats.ui.home.HomeScreen
+import com.campuseats.storage.groupBuyActivityEntry
+import com.campuseats.storage.GroupBuyActivityEntry
 import com.campuseats.ui.home.HomeScreenSlots
 import com.campuseats.ui.home.rememberActivityStageTime
 import com.campuseats.ui.home.rememberDefaultHomeSlots
@@ -618,7 +620,27 @@ private fun CampusEatsContent(
         fun NavGraphBuilder.registerDestinations() {
             composable(AppRoutes.HOME) {
                 val connected by container.notificationListenerConnectionController.connectionState.collectAsState()
+                val startup by remember { container.preferencesRepository.observeStartupPending() }
+                    .collectAsState(initial = false)
+                val started = mealRecords.isNotEmpty() || groupBuyActivities.isNotEmpty() ||
+                    pantryTracked.stock.isNotEmpty() || pantryTracked.depleted.isNotEmpty() ||
+                    (connected && watchSources.any { it.enabled })
+                LaunchedEffect(startup, started) {
+                    if (startup && started) container.preferencesRepository.finishStartup()
+                }
                 HomeScreen(
+                    startupPending = startup && !started,
+                    listenerConnected = connected,
+                    onStartupDismiss = { scope.launch { container.preferencesRepository.finishStartup() } },
+                    onStartupMeal = { navController.navigate(AppRoutes.newUnboundMealRecord()) },
+                    onStartupBind = wizardHost::open,
+                    onStartupGroup = {
+                        val available = activeMerchants.any {
+                            it.merchant.supplyMode.groupBuyActivityEntry() is GroupBuyActivityEntry.Allowed
+                        }
+                        navController.navigate(if (available) AppRoutes.newGroupActivity()
+                            else AppRoutes.newMerchant(SupplyMode.CAMPUS_GROUP_MEAL))
+                    },
                     listenerNeedsRepair = !connected && watchSources.any { it.enabled },
                     merchants = activeMerchants,
                     slots = currentHomeSlots,
@@ -645,7 +667,7 @@ private fun CampusEatsContent(
                     mealPlanningOnboardingPending = showMealOnboarding && !onboardingCompleted,
                     onOpenMealPlanningPreferences = {
                         scope.launch {
-                            container.preferencesRepository.completeMealPlanningOnboarding()
+                            if (showMealOnboarding) container.preferencesRepository.beginStartup()
                         }
                         navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES)
                     },
