@@ -24,6 +24,19 @@ class NotificationHealthBannerUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    @Test
+    fun manualFallbackDoesNotBlameDisconnectedServiceWithoutPermission() {
+        mount(false, false, true)
+        composeRule.onNodeWithText("通知使用权未授予").assertExists()
+        composeRule.onNodeWithTag("notify_manual_return").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun alreadyGrantedShowsLocalCheckInsteadOfRequestingAccessAgain() {
+        mount(true, false, true)
+        composeRule.onNodeWithText("刷新连接状态").performScrollTo().assertIsDisplayed()
+    }
+
     private fun mount(
         permissionGranted: Boolean,
         listenerConnected: Boolean,

@@ -170,6 +170,7 @@ fun NotifyCaptureSettingsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             NotificationHealthBanner(
+                onManualReturn = onBack,
                 permissionGranted = permissionGranted,
                 listenerConnected = listenerConnected,
                 batteryOptimizationIgnored = batteryOptimizationIgnored,

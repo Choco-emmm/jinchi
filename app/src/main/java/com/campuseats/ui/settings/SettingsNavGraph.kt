@@ -1,5 +1,12 @@
 package com.campuseats.ui.settings
 
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -122,9 +129,28 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
 ) {
     composable(AppRoutes.SETTINGS_NOTIFY) {
         val preferences = currentPreferences()
+        val gateway = container.notificationGateway
+        val connection = container.notificationListenerConnectionController
+        var granted by remember(gateway) { mutableStateOf(gateway.isPermissionGranted()) }
+        val connected by connection.connectionState.collectAsState()
+        val lifecycle = LocalLifecycleOwner.current.lifecycle
+        fun refresh() {
+            granted = gateway.isPermissionGranted()
+            refreshBatteryState()
+        }
+        LaunchedEffect(lifecycle, gateway) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                refresh()
+                // Some system settings screens commit the permission after the return animation.
+                delay(500)
+                refresh()
+                delay(1500)
+                refresh()
+            }
+        }
         NotifyCaptureSettingsScreen(
-            permissionGranted = container.notificationGateway.isPermissionGranted(),
-            listenerConnected = container.notificationListenerConnectionController.isConnected,
+            permissionGranted = granted,
+            listenerConnected = connected,
             batteryOptimizationIgnored = batteryOptimizationIgnored(),
             ignoredSources = preferences.ignoredSources,
             watchSources = currentWatchSources(),
@@ -208,16 +234,21 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                 navController.popBackStack()
             },
             onOpenPermissionSettings = {
-                container.notificationGateway.openPermissionSettings()
+                refresh()
+                if (!granted) gateway.openPermissionSettings()
             },
             onRequestBatteryOptimization = {
-                container.batteryOptimizationPort.requestIgnoreBatteryOptimizations()
+                if (!container.batteryOptimizationPort.requestIgnoreBatteryOptimizations()) {
+                    showMessage("请在系统设置中搜索电池优化，找到今吃")
+                }
                 refreshBatteryState()
             },
             onOpenAppSettings = {
-                container.batteryOptimizationPort.openAppDetailsSettings()
+                if (!container.batteryOptimizationPort.openAppDetailsSettings()) {
+                    showMessage("请在系统设置的应用列表里找到今吃")
+                }
             },
-            onRefreshBatteryStatus = refreshBatteryState,
+            onRefreshBatteryStatus = { refresh() },
             onRemoveIgnoredSource = { source ->
                 scope.launch { container.preferencesRepository.removeIgnoredSource(source) }
             },
