@@ -85,6 +85,12 @@ import com.campuseats.ui.theme.tabularNumerals
 
 class MealDeck {
     internal var history by mutableStateOf(emptyList<Recommendation>())
+    internal var aiOrder by mutableStateOf(emptyList<Pair<String, String?>>())
+        private set
+    internal fun applyAiOrder(keys: List<Pair<String, String?>>) {
+        aiOrder = keys
+    }
+    internal var aiLoading by mutableStateOf(false)
     internal var cursor by mutableIntStateOf(-1)
     internal var kept by mutableStateOf(emptyList<Recommendation>())
     internal var preference by mutableStateOf("均衡")
@@ -152,7 +158,8 @@ fun EatDecisionSection(
         }
         index = history.size
         if (unseen.isNotEmpty()) {
-            val pick = if (!weighted && state.preference == "均衡") unseen.first() else unseen.minBy { card ->
+            val prioritized = state.aiOrder.firstNotNullOfOrNull { key -> unseen.find { it.key == key } }
+            val pick = prioritized ?: if (!weighted && state.preference == "均衡") unseen.first() else unseen.minBy { card ->
                 val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
                 val boost = if (state.preference == (if (familiar) "熟悉" else "尝新")) 3 else 1
                 -kotlin.math.ln(1.0 - kotlin.random.Random.nextDouble()) / ((card.score + 50).coerceAtLeast(1.0) * boost)

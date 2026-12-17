@@ -235,6 +235,22 @@ class DailyRecommendationServiceTest {
     }
 
     @Test
+    fun flipSendsOnlyEligibleMerchantsAndDoesNotReuseTheDailyBatch() = runTest {
+        configureByok()
+        val a = merchant("只选这家")
+        merchant("已筛掉的店")
+        transport.response = aiResponse("M1", "FIT", "符合要求")
+        svc.recommend(MealSlot.LUNCH, null)
+        val result = svc.recommend(MealSlot.LUNCH, "少盐", flipMerchantIds = setOf(a.merchant.id))
+        assertThat(transport.callCount).isEqualTo(2)
+        assertThat(transport.requests.last().userText).contains("只选这家")
+        assertThat(transport.requests.last().userText).doesNotContain("已筛掉的店")
+        assertThat(result.items.single().profile.merchant.id).isEqualTo(a.merchant.id)
+        svc.recommend(MealSlot.LUNCH, null, flipMerchantIds = emptySet())
+        assertThat(transport.callCount).isEqualTo(2)
+    }
+
+    @Test
     fun configuredAiRequestUsesShortCodesAndPipeTable() = runTest {
         configureByok()
         val a = merchant("麻辣香锅")

@@ -12,6 +12,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
+import com.campuseats.recommend.MealAiDeck
+import com.campuseats.recommend.MealAiTarget
+import com.campuseats.recommend.MealAiOption
+import com.campuseats.recommend.RecommendationSource
+import com.campuseats.storage.MealPlanningSource
 import com.campuseats.core.AppContainer
 import com.campuseats.core.ChannelLaunchStatus
 import com.campuseats.core.VisionDecision
@@ -85,6 +90,8 @@ internal fun rememberDefaultHomeSlots(
 
     val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
+    val aiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
+    val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
     val eatFilters = deck.filters
     val alternatives by remember(container) {
         container.preferencesRepository.observeMealAlternatives()
@@ -191,6 +198,61 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         eatDecisionContent = { merchants, targetEpochDay, targetSlot ->
+            val options = recommendations.filter { pick ->
+                val mode = pick.profile.merchant.supplyMode
+                val source = when (mode) {
+                    SupplyMode.DELIVERY -> MealPlanningSource.DELIVERY
+                    SupplyMode.CAMPUS_GROUP_MEAL -> MealPlanningSource.CAMPUS_GROUP_MEAL
+                    else -> null
+                }
+                source in preferences.mealPlanning.preferredSources &&
+                    (deck.source == null || deck.source == mode) &&
+                    pick.profile.merchant.stance != com.campuseats.storage.MerchantStance.AVOID
+            }.map { MealAiOption(it.profile.merchant.id, it.activityId, it.session?.cutoff) }
+            val latest = androidx.compose.runtime.key(target) {
+                androidx.compose.runtime.rememberUpdatedState(options)
+            }
+            val coordinator = dailyHost.coordinator
+            val demand = coordinator.oneShotInput.trim()
+            val active = deck.aiOrder.any { key -> options.any { it.merchantId == key.first && it.activityId == key.second } }
+            TextButton(
+                modifier = Modifier.testTag("meal_flip_ai"),
+                enabled = !deck.aiLoading && (active || options.isNotEmpty()),
+                onClick = {
+                    if (active) {
+                        aiDeck.local(target)
+                        deck.applyAiOrder(emptyList())
+                    } else {
+                        deck.aiLoading = true
+                        scope.launch {
+                            try {
+                                val ok = aiDeck.request(target, demand, coordinator.aiAvailable, { latest.value }) { eligible ->
+                                    val result = container.dailyRecommendationService.recommend(
+                                        slot = target.slot, targetEpochDay = target.epochDay,
+                                        oneShotDemand = demand, manual = true, forceRefresh = true,
+                                        flipMerchantIds = eligible.mapTo(mutableSetOf()) { it.merchantId },
+                                    )
+                                    if (result.source != RecommendationSource.AI) emptyList() else {
+                                        result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
+                                    }
+                                }
+                                deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId })
+                                if (ok) {
+                                    coordinator.recallLastAi(container.lastAiRecommendationStore.recall())
+                                } else showMessage("本次未取得 AI 建议，可继续本地翻牌")
+                            } finally {
+                                deck.aiLoading = false
+                            }
+                        }
+                    }
+                },
+            ) {
+                Text(when {
+                    deck.aiLoading -> "正在为这餐选牌…"
+                    active -> "AI 已排好 · 切回本地翻牌"
+                    else -> "让 AI 帮这餐排牌"
+                })
+            }
             WhatToEatSection(
                 targetLabel = "${java.time.LocalDate.ofEpochDay(targetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${targetSlot.displayName}",
                 recommendations = recommendations,

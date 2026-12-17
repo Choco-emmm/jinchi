@@ -100,6 +100,32 @@ class EatAndMealRecordUiTest {
     )
 
     @Test
+    fun aiReordersOnlyUnseenCardsAndLocalSwitchKeepsHistoryAndAlternative() {
+        val deck = com.campuseats.ui.eat.MealDeck()
+        val shops = listOf(profile("a", "第一家"), profile("b", "第二家"), profile("c", "第三家"))
+        val kept = mutableListOf<String>()
+        composeRule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                EatDecisionSection(
+                    recommendations = shops.map { rec(it, emptyList()) }, state = deck,
+                    groups = emptyList(), filters = RecommendationFilters(), merchants = shops,
+                    onFiltersChange = {}, onLaunch = {}, onOpenMerchant = {}, onAddMerchant = {},
+                    onOpenMerchantList = {}, onKeep = { kept.add(it.merchantName) },
+                )
+            }
+        }
+        composeRule.onNodeWithText("点牌揭晓").performScrollTo().performClick()
+        composeRule.runOnIdle { deck.applyAiOrder(listOf("a" to null, "c" to null)) }
+        composeRule.onNodeWithText("第一家").assertExists()
+        composeRule.onNodeWithText("留作备选").performScrollTo().performClick()
+        composeRule.onNodeWithText("第三家").assertExists()
+        composeRule.runOnIdle { deck.applyAiOrder(emptyList()) }
+        composeRule.onNodeWithText("上一张").performScrollTo().performClick()
+        composeRule.onNodeWithText("第一家").assertExists()
+        assertThat(kept).containsExactly("第一家")
+    }
+
+    @Test
     fun expiredCardIsReadOnlyWhenReturningFromAnotherSessionOfSameMerchant() {
         val base = profile("campus", "校园小馆")
         val shop = base.copy(merchant = base.merchant.copy(supplyMode = SupplyMode.CAMPUS_GROUP_MEAL))

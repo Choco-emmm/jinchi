@@ -27,7 +27,8 @@ class MealAiDeckTest {
                 listOf(early, late)
             }
         }
-        gateStarted@ while (calls == 0) kotlinx.coroutines.yield()
+        testScheduler.runCurrent()
+        assertThat(calls).isEqualTo(1)
         val other = MealAiOption("other", null, null)
         deck.request(dinner, "", true, { listOf(other) }) { calls++; listOf(other) }
         now = 100L

@@ -72,11 +72,12 @@ class DailyRecommendationService(
         forceRefresh: Boolean = false,
         manual: Boolean = false,
         targetEpochDay: Long = clock.today().toEpochDay(),
+        flipMerchantIds: Set<String>? = null,
     ): DailyRecommendationResult {
         val demand = oneShotDemand?.takeIf { it.isNotBlank() }
 
         val cached = when {
-            forceRefresh -> null
+            forceRefresh || flipMerchantIds != null -> null
             demand != null -> cache.oneShot(slot, targetEpochDay)
             else -> cache.regular(slot, targetEpochDay)
         }
@@ -85,23 +86,27 @@ class DailyRecommendationService(
         val bookableMeals = bookableProvider.observeBookableMeals().first()
         val availability = MealAvailability(bookableMeals, urgent, policy)
         if (cached != null && cached.availability == availability) return cached
-        val profiles = merchantRepository.observeMerchants().first()
-        val records = mealRecordRepository.observeAllRecords().first()
+        val profiles = merchantRepository.observeMerchants().first().filter {
+            flipMerchantIds == null || it.merchant.id in flipMerchantIds
+        }
+        val records = mealRecordRepository.observeAllRecords().first().filter {
+            flipMerchantIds == null || it.merchantId in flipMerchantIds
+        }
         val profile = tasteProfileRepository.profile()
         if (cached != null) {
             return localFallback(profiles, records, urgent, slot, demand, profile.userLocked.budget, targetEpochDay)
         }
         // 囤货现货是否进入推荐候选，由规则开关控制；关闭时严格排除，不进 Prompt 上下文。
-        val pantryRows = if (policy.includePantryStock) {
+        val pantryRows = if (flipMerchantIds == null && policy.includePantryStock) {
             pantryContext?.let { buildPantryRows(it.stockPantryItems(), profiles) }.orEmpty()
         } else {
             emptyList()
         }
-        val trackedItems = trackedContext?.trackedItems().orEmpty()
+        val trackedItems = if (flipMerchantIds == null) trackedContext?.trackedItems().orEmpty() else emptyList()
         val trackedRows = buildTrackedRows(trackedItems, profiles)
         val knownItems = knownItemsCollector.collect(trackedItems, records, clock.nowEpochMillis())
 
-        val excluded = excludedFor(slot).toSet()
+        val excluded = if (flipMerchantIds == null) excludedFor(slot).toSet() else emptySet()
         val todayEpochDay = clock.today().toEpochDay().toInt()
         val available = availability.forTarget(targetEpochDay, slot, todayEpochDay, clock.nowEpochMillis())
         val candidates = recall.recall(
@@ -119,7 +124,7 @@ class DailyRecommendationService(
         )
 
         val config = configResolver.resolve()
-        if (!config.isConfigured) {
+        if (!config.isConfigured || (flipMerchantIds != null && candidates.isEmpty())) {
             return localFallback(profiles, records, urgent, slot, demand, profile.userLocked.budget, targetEpochDay)
         }
 
@@ -157,9 +162,9 @@ class DailyRecommendationService(
 
             if (items.isEmpty()) throw IllegalStateException("大模型未返回有效候选")
 
-            noteShownBatch(slot, items.map { it.profile.merchant.id })
+            if (flipMerchantIds == null) noteShownBatch(slot, items.map { it.profile.merchant.id })
             val result = DailyRecommendationResult(items, RecommendationSource.AI, null, availability)
-            persistCache(slot, demand, result, targetEpochDay)
+            if (flipMerchantIds == null) persistCache(slot, demand, result, targetEpochDay)
             // 仅用户手动发起且 AI 成功的结果写入跨日回看快照；自动加载 / 失败 / 降级都不落盘。
             if (manual) lastAiStore?.saveSuccess(demand, slot, result)
             result
