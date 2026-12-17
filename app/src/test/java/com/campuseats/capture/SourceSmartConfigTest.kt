@@ -72,7 +72,7 @@ class SourceSmartConfigTest {
         assertThat(groups.single { it.id != source.id }.keywordList.block).containsExactly("新广告")
     }
 
-    @Test fun correctionAndSelectedSuggestionDoNotRepopulateClearedCategories() = runBlocking {
+    @Test fun correctionAndSelectedSuggestionDoNotRepopulateClearedCategories(): Unit = runBlocking {
         val source = prepare()
         val plan = analyze(source)
         val repo = app.watchSourceRepository
@@ -84,6 +84,7 @@ class SourceSmartConfigTest {
         assertThat(current.keywordList.open).containsExactly("预订", "报饭")
         assertThat(current.keywordList.stop).isEmpty()
         assertThat(current.keywordList.block).containsExactly("外卖柜")
+        Unit
     }
 
     @Test fun threeRecentDeletesOfferHostingOnlyForTheAffectedLocalSource() = runBlocking {
