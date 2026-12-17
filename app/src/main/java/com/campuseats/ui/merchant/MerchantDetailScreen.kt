@@ -1494,7 +1494,7 @@ private fun WatchSourceEditDialog(
     }
     var ruleNoteDraft by remember(source.id, initialRuleNote) { mutableStateOf(initialRuleNote) }
     val parsedDraftKeywords = parseWatchKeywords(draftKeywords)
-    val followingGlobal = globalKeywords.open.isNotEmpty() && parsedDraftKeywords == globalKeywords.open
+    val followingGlobal = source.keywordList.followsGlobal?.contains(com.campuseats.parser.LocalKeywordCategory.OPEN) == true
 
     Dialog(
         onDismissRequest = onDismiss,

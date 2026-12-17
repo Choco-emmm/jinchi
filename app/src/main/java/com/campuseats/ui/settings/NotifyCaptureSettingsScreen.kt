@@ -113,6 +113,7 @@ fun NotifyCaptureSettingsScreen(
     onRemoveWatchSource: (String) -> Unit = {},
     onToggleWatchSource: (String, Boolean) -> Unit = { _, _ -> },
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit = { _, _ -> },
+    onResetWatchKeywordCategory: (String, com.campuseats.parser.LocalKeywordCategory) -> Unit = { _, _ -> },
     onUpdateWatchSupportedPoints: (String, List<String>) -> Unit = { _, _ -> },
     onOpenMerchant: (String) -> Unit = {},
     globalKeywords: StoredKeywordList = StoredKeywordList(),
@@ -612,7 +613,13 @@ private fun WatchSourceCard(
                     )
                 }
                 if (editing) {
-                    Text(if (source.keywordList == globalKeywords) "跟随全局词表" else source.keywordListSummary(),
+                    val inheritedCount = source.keywordList.followsGlobal.orEmpty().size
+                    Text(
+                        when (inheritedCount) {
+                            3 -> "跟随全局词表"
+                            0 -> source.keywordListSummary()
+                            else -> "跟随全局 $inheritedCount 类别 · ${source.keywordListSummary()}"
+                        },
                         style = MaterialTheme.typography.bodySmall)
                     Text(source.pickupPointSummary(points, merchantDefaultIds), style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -667,6 +674,7 @@ private fun WatchSourceCard(
         var blockDraft by remember(source.id) {
             mutableStateOf(source.keywordList.block.joinToString("，"))
         }
+        var followsGlobal by remember(source.id) { mutableStateOf(source.keywordList.followsGlobal.orEmpty()) }
         AlertDialog(
             onDismissRequest = { editingKeywordsFor = null },
             title = { Text("「${source.sourceName}」的群词表") },
@@ -685,38 +693,43 @@ private fun WatchSourceCard(
                     )
                     OutlinedTextField(
                         value = openDraft,
-                        onValueChange = { openDraft = it },
+                        onValueChange = { openDraft = it; followsGlobal = followsGlobal - com.campuseats.parser.LocalKeywordCategory.OPEN },
                         label = { Text("开团词（逗号 / 空格分隔）") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("watch_keywords_open_input"),
                     )
+                    TextButton(onClick = { openDraft = globalKeywords.open.joinToString("，"); followsGlobal = followsGlobal + com.campuseats.parser.LocalKeywordCategory.OPEN }, modifier = Modifier.testTag("watch_keywords_reset_open")) { Text("开团词跟随全局") }
                     OutlinedTextField(
                         value = stopDraft,
-                        onValueChange = { stopDraft = it },
+                        onValueChange = { stopDraft = it; followsGlobal = followsGlobal - com.campuseats.parser.LocalKeywordCategory.STOP },
                         label = { Text("停接词（逗号 / 空格分隔）") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("watch_keywords_stop_input"),
                     )
+                    TextButton(onClick = { stopDraft = globalKeywords.stop.joinToString("，"); followsGlobal = followsGlobal + com.campuseats.parser.LocalKeywordCategory.STOP }, modifier = Modifier.testTag("watch_keywords_reset_stop")) { Text("停接词跟随全局") }
                     OutlinedTextField(
                         value = blockDraft,
-                        onValueChange = { blockDraft = it },
+                        onValueChange = { blockDraft = it; followsGlobal = followsGlobal - com.campuseats.parser.LocalKeywordCategory.BLOCK },
                         label = { Text("屏蔽词（逗号 / 空格分隔）") },
                         singleLine = true,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("watch_keywords_block_input"),
                     )
+                    TextButton(onClick = { blockDraft = globalKeywords.block.joinToString("，"); followsGlobal = followsGlobal + com.campuseats.parser.LocalKeywordCategory.BLOCK }, modifier = Modifier.testTag("watch_keywords_reset_block")) { Text("屏蔽词跟随全局") }
                 }
             },
             confirmButton = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         onClick = {
-                            onUpdateWatchKeywords(source.id, globalKeywords)
+                            onUpdateWatchKeywords(source.id, globalKeywords.copy(
+                                followsGlobal = com.campuseats.parser.LocalKeywordCategory.entries.toSet(),
+                            ))
                             editingKeywordsFor = null
                         },
                         modifier = Modifier.testTag("watch_keywords_restore_global"),
@@ -731,6 +744,9 @@ private fun WatchSourceCard(
                                     open = parseKeywordText(openDraft),
                                     stop = parseKeywordText(stopDraft),
                                     block = parseKeywordText(blockDraft),
+                                    followsGlobal = followsGlobal,
+                                    globalAdditions = source.keywordList.globalAdditions,
+                                    globalExclusions = source.keywordList.globalExclusions,
                                 ),
                             )
                             editingKeywordsFor = null

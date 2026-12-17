@@ -2279,6 +2279,8 @@ class BackupServiceTest {
             keywordList = StoredKeywordList(
                 block = listOf("广告"),
                 followsGlobal = setOf(com.campuseats.parser.LocalKeywordCategory.OPEN),
+                globalAdditions = com.campuseats.parser.KeywordCategoryOverrides(open = listOf("来源新增开团词")),
+                globalExclusions = com.campuseats.parser.KeywordCategoryOverrides(open = listOf("旧开团词")),
             ),
             pickupPointIds = listOf(pointA.id, pointB.id),
         )
@@ -2289,12 +2291,15 @@ class BackupServiceTest {
             keywordList = StoredKeywordList(),
             pickupPointIds = emptyList(),
         )
+        val boundRow = requireNotNull(database.watchSourceDao().get(bound.id))
+        database.watchSourceDao().upsert(boundRow.copy(ignoredKeywords = listOf("旧屏蔽词")))
 
         val file = service.exportFull()
         assertThat(file.watchSources).hasSize(2)
         val boundDto = file.watchSources.first { it.id == bound.id }
         assertThat(boundDto.supportedPickupPointIds).containsExactly(pointA.id, pointB.id)
         assertThat(boundDto.keywordList.block).containsExactly("广告")
+        assertThat(boundDto.ignoredKeywords).containsExactly("旧屏蔽词")
         val emptyDto = file.watchSources.first { it.sourceName == "晚团群" }
         assertThat(emptyDto.supportedPickupPointIds).isEmpty()
         assertThat(emptyDto.keywordList.totalCount()).isEqualTo(0)
@@ -2310,11 +2315,11 @@ class BackupServiceTest {
 
         assertThat(targetDb.watchSourceDao().get(bound.id)?.sourceName).isEqualTo("午团群")
         assertThat(targetDb.watchSourceDao().get(bound.id)?.keywordList?.block).containsExactly("广告")
-        val restoredSources = WatchSourceRepository(
-            targetDb, clock, kotlinx.coroutines.flow.flowOf(StoredKeywordList(open = listOf("开订"), block = listOf("其他"))),
-        )
+        assertThat(targetDb.watchSourceDao().get(bound.id)?.ignoredKeywords).containsExactly("旧屏蔽词")
+        val restoredGlobal = StoredKeywordList(open = listOf("开订", "旧开团词"), block = listOf("其他"))
+        val restoredSources = WatchSourceRepository(targetDb, clock, kotlinx.coroutines.flow.flowOf(restoredGlobal))
         val restored = restoredSources.listEnabled().single { it.id == bound.id }
-        assertThat(restored.unifiedTriggerKeywords).containsExactly("开订")
+        assertThat(restored.unifiedTriggerKeywords).containsExactly("开订", "来源新增开团词").inOrder()
         assertThat(restored.keywordList.block).containsExactly("广告")
         assertThat(targetDb.sourcePickupPointDao().listPointIdsForSource(bound.id))
             .containsExactly(pointA.id, pointB.id)

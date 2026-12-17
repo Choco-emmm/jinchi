@@ -4,7 +4,9 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.parser.ParseMode
+import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.StoredKeywordList
+import com.campuseats.parser.resolveKeywords
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
@@ -13,6 +15,7 @@ import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -29,6 +32,7 @@ class WatchSourceRepositoryTest {
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
     private lateinit var repository: WatchSourceRepository
+    private lateinit var globalKeywords: MutableStateFlow<StoredKeywordList?>
     private lateinit var merchantRepository: MerchantRepository
     private lateinit var pickupPointRepository: PickupPointRepository
 
@@ -39,7 +43,8 @@ class WatchSourceRepositoryTest {
             .allowMainThreadQueries()
             .build()
         clock = FakeClock(1_760_000_000_000L)
-        repository = WatchSourceRepository(database, clock)
+        globalKeywords = MutableStateFlow(null)
+        repository = WatchSourceRepository(database, clock, globalKeywords)
         merchantRepository = MerchantRepository(database, clock)
         pickupPointRepository = PickupPointRepository(database, clock)
     }
@@ -140,6 +145,117 @@ class WatchSourceRepositoryTest {
         assertThat(row.keywordList.stop).containsExactly("截单")
         assertThat(row.keywordList.block).containsExactly("广告")
         assertThat(row.keywordList.open).doesNotContain("出炉")
+    }
+
+    @Test
+    fun inheritedKeywordCategories_keepAdditionsAndExclusionsAcrossGlobalChanges() = runTest {
+        seedMerchant("m-1")
+        globalKeywords.value = StoredKeywordList(
+            open = listOf("开团", "接龙"),
+            stop = listOf("截单"),
+            block = listOf("广告", "刷屏"),
+        )
+        val saved = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT)
+        val inherited = repository.observeAll().first().single().keywordList
+
+        repository.updateKeywordList(
+            saved.id,
+            inherited.copy(
+                open = listOf("开团", "本群开团"),
+                stop = listOf("截单", "本群停接"),
+                block = listOf("本群屏蔽", "刷屏"),
+            ),
+        )
+        globalKeywords.value = StoredKeywordList(
+            open = listOf("开团", "接龙", "新开团词"),
+            stop = listOf("截单", "新停接词"),
+            block = listOf("广告", "新屏蔽词"),
+        )
+
+        val updated = repository.observeAll().first().single().keywordList
+        assertThat(updated.open).containsExactly("开团", "新开团词", "本群开团").inOrder()
+        assertThat(updated.stop).containsExactly("截单", "新停接词", "本群停接").inOrder()
+        assertThat(updated.block).containsExactly("新屏蔽词", "本群屏蔽").inOrder()
+    }
+
+    @Test
+    fun dormantKeywordDeltasSurviveGlobalRemovalAndUnrelatedEdit() = runTest {
+        seedMerchant("m-1")
+        globalKeywords.value = StoredKeywordList(open = listOf("开团", "接龙"), stop = listOf("截单"))
+        val source = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT)
+        val inherited = repository.observeAll().first().single().keywordList
+        repository.updateKeywordList(source.id, inherited.copy(open = listOf("接龙", "本群开团词")))
+
+        globalKeywords.value = StoredKeywordList(open = listOf("接龙"), stop = listOf("截单"))
+        val afterRemoval = repository.observeAll().first().single()
+        repository.updateSource(
+            source.id,
+            "午团群改名",
+            afterRemoval.keywordList.copy(stop = listOf("本群停接词")),
+        )
+        globalKeywords.value = StoredKeywordList(open = listOf("开团", "接龙"), stop = listOf("截单"))
+
+        val restored = repository.observeAll().first().single()
+        assertThat(restored.keywordList.open).containsExactly("接龙", "本群开团词").inOrder()
+        assertThat(restored.keywordList.stop).containsExactly("本群停接词")
+    }
+
+    @Test
+    fun restoringOneKeywordCategoryResumesInheritanceForThatCategoryOnly() = runTest {
+        seedMerchant("m-1")
+        globalKeywords.value = StoredKeywordList(
+            open = listOf("开团", "接龙"),
+            stop = listOf("截单"),
+            block = listOf("广告"),
+        )
+        val saved = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT)
+        val inherited = repository.observeAll().first().single().keywordList
+        repository.updateKeywordList(saved.id, inherited.copy(open = listOf("本群开团")))
+
+        repository.restoreGlobalKeywordCategory(saved.id, LocalKeywordCategory.OPEN)
+        globalKeywords.value = StoredKeywordList(
+            open = listOf("新开团词"),
+            stop = listOf("截单", "新停接词"),
+            block = listOf("广告", "新屏蔽词"),
+        )
+
+        val updated = repository.observeAll().first().single().keywordList
+        assertThat(updated.open).containsExactly("新开团词")
+        assertThat(updated.stop).containsExactly("截单", "新停接词").inOrder()
+        assertThat(updated.block).containsExactly("广告", "新屏蔽词").inOrder()
+    }
+
+    @Test
+    fun explicitlyEmptyLocalCategoryStaysEmptyAndIgnoresLegacyIgnoredKeywords() = runTest {
+        seedMerchant("m-1")
+        globalKeywords.value = StoredKeywordList(
+            open = listOf("开团"),
+            stop = listOf("截单"),
+            block = listOf("广告"),
+        )
+        val saved = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT)
+        val inherited = repository.observeAll().first().single().keywordList
+        repository.updateKeywordList(
+            saved.id,
+            inherited.copy(
+                block = emptyList(),
+                followsGlobal = inherited.followsGlobal.orEmpty() - LocalKeywordCategory.BLOCK,
+            ),
+        )
+        database.watchSourceDao().upsert(
+            requireNotNull(database.watchSourceDao().get(saved.id)).copy(ignoredKeywords = listOf("旧屏蔽")),
+        )
+
+        globalKeywords.value = StoredKeywordList(
+            open = listOf("开团"),
+            stop = listOf("截单"),
+            block = listOf("广告", "新屏蔽"),
+        )
+
+        val restored = repository.observeAll().first().single()
+        assertThat(restored.keywordList.block).isEmpty()
+        assertThat(resolveKeywords(globalKeywords.value!!, restored.effectiveKeywordList()).block.map { it.keyword })
+            .containsExactly("旧屏蔽")
     }
 
     @Test

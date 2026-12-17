@@ -275,6 +275,46 @@ class WatchSourceSettingsUiTest {
     }
 
     @Test
+    fun existingWatchSourceCanResetOnlyOneKeywordCategory() {
+        val global = StoredKeywordList(
+            open = listOf("开团", "接龙"),
+            stop = listOf("截单"),
+            block = listOf("广告"),
+        )
+        val target = WatchSource(
+            id = "w-reset-category",
+            merchantId = "m-1",
+            sourceName = "吐司店团购群",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            enabled = true,
+            keywordList = StoredKeywordList(
+                open = listOf("开团", "本群开团"),
+                stop = listOf("截单", "本群停接"),
+                block = listOf("广告", "本群屏蔽"),
+                followsGlobal = setOf(com.campuseats.parser.LocalKeywordCategory.OPEN),
+            ),
+            createdAtEpochMillis = now,
+        )
+        var updated: StoredKeywordList? = null
+        render(
+            global = global,
+            watchSources = listOf(target),
+            merchants = listOf(profile("m-1", "吐司店")),
+            onUpdateKeywords = { _, keywords -> updated = keywords },
+        )
+
+        composeRule.onNodeWithTag("watch_manage_${target.id.hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_keywords_${target.id.hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_keywords_reset_open").performClick()
+        composeRule.onNodeWithTag("watch_keywords_save").performClick()
+
+        assertThat(updated?.open).containsExactly("开团", "接龙").inOrder()
+        assertThat(updated?.stop).containsExactly("截单", "本群停接").inOrder()
+        assertThat(updated?.block).containsExactly("广告", "本群屏蔽").inOrder()
+    }
+
+
+    @Test
     fun existingWatchSourceCanBeRemovedFromSettings() {
         val target = WatchSource(
             id = "w-1",
