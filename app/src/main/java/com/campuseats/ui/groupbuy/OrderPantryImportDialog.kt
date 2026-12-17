@@ -2,6 +2,7 @@ package com.campuseats.ui.groupbuy
 
 import androidx.compose.runtime.Composable
 import com.campuseats.core.Money
+import com.campuseats.storage.purchasePrices
 import com.campuseats.storage.PantryImportRow
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
@@ -18,12 +19,15 @@ fun OrderPantryImportDialog(
     onDismiss: () -> Unit,
     onConfirm: (List<PantryItemDraft>) -> Unit,
 ) {
-    val rows = order.items.map { item ->
+    val prices = order.purchasePrices()
+    val rows = order.items.mapIndexed { index, item ->
         PantryImportRow(
             name = item.name,
+            orderRowIndex = index,
             quantityText = item.quantity.coerceAtLeast(1).toString(),
             unit = "份",
-            priceText = Money.formatYuanPlain(item.unitPriceCents),
+            priceText = Money.formatYuanPlain(prices[index]),
+            purchasedText = item.quantity.coerceAtLeast(1).toString(),
             storageType = PantryStorageType.FREEZER,
         )
     }
@@ -39,5 +43,6 @@ fun OrderPantryImportDialog(
         orderMerchantId = merchantId,
         title = if (alreadyImported) "$merchantName · 已入库" else "$merchantName · 订单入库",
         initialRows = rows,
+        unallocatedPaidCents = order.totalPaidCents?.takeIf { prices.any { price -> price == null } },
     )
 }

@@ -5,6 +5,21 @@ import org.junit.Test
 
 class PurchaseAllocationTest {
     @Test
+    fun subtotalUsesOriginalPurchaseQuantityWhenOnlyOneItemIsStored() {
+        val row = PantryImportRow(
+            name = "吐司", quantityText = "1", unit = "条", priceText = "16.00",
+            storageType = PantryStorageType.FREEZER, purchasedText = "2", priceIsTotal = true,
+        )
+        val draft = buildPantryImportDrafts(null, listOf(row)).first.single()
+        assertThat(draft.quantity).isEqualTo(1)
+        assertThat(draft.referencePriceCents).isEqualTo(800L)
+        val edited = row.copy(priceText = "7.50", priceIsTotal = false)
+        assertThat(buildPantryImportDrafts(null, listOf(edited)).first.single().referencePriceCents).isEqualTo(750L)
+        assertThat(buildPantryImportDrafts(null, listOf(row.copy(purchasedText = "0"))).first).isEmpty()
+        assertThat(buildPantryImportDrafts(null, listOf(row.copy(priceText = "-1"))).first).isEmpty()
+    }
+
+    @Test
     fun wholeOrderDiscountUsesOriginalLineTotalsAndPurchasedCount() {
         val lines = listOf(PurchaseLine(2, 2000), PurchaseLine(1, 1500), PurchaseLine(1, 1500))
         val split = requireNotNull(allocatePurchase(lines, 4000))

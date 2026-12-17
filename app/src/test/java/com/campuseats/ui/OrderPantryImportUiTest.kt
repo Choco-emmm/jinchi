@@ -183,4 +183,21 @@ class OrderPantryImportUiTest {
         assertThat(saved.single().sourceOrderId).isEqualTo(orderId)
         assertThat(saved.single().merchantId).isEqualTo(merchantId)
     }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun confirmedSplitUsesEachRowsOwnRemainder() {
+        val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }.copy(
+            items = listOf(GroupBuyOrderItem("甲", 2, 0), GroupBuyOrderItem("乙", 1, 0)),
+            totalPaidCents = 1000, totalManuallyOverridden = true,
+        )
+        var saved = emptyList<PantryItemDraft>()
+        composeRule.setThemedContent {
+            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+        }
+        composeRule.onNodeWithText("确认按件均摊").performScrollTo().performClick()
+        composeRule.onNodeWithTag("import_order_confirm").performClick()
+        composeRule.waitForIdle()
+        assertThat(saved.map { it.referencePriceCents }).containsExactly(334L, 333L).inOrder()
+    }
 }

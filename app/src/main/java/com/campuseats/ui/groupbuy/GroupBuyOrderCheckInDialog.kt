@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.Money
+import com.campuseats.storage.purchasePrices
 import com.campuseats.storage.GroupBuyOrder
 
 /**
@@ -47,7 +48,9 @@ fun OrderCheckInDialog(
     var error by remember { mutableStateOf<String?>(null) }
 
     val selectedItem = order.items.getOrNull(selectedIndex)
-    val basePrice = selectedItem?.unitPriceCents ?: 0L
+    var byPiece by remember(order.id) { mutableStateOf(false) }
+    val prices = remember(order, byPiece) { order.purchasePrices(byPiece) }
+    val basePrice = if (manualMode) 0L else prices.getOrNull(selectedIndex) ?: 0L
     val portions = portionsInput.trim().toIntOrNull()?.takeIf { it >= 1 }
     val perPortion = portions?.let { (basePrice / it).coerceAtLeast(if (basePrice > 0) 1 else 0) }
 
@@ -63,6 +66,9 @@ fun OrderCheckInDialog(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text("选择单品", style = MaterialTheme.typography.labelMedium)
+                if (order.totalPaidCents != null && prices.any { it == null }) {
+                    TextButton(onClick = { byPiece = true }) { Text("缺少商品价，按件均摊实付") }
+                }
                 order.items.forEachIndexed { index, item ->
                     FilterChip(
                         selected = !manualMode && selectedIndex == index,
@@ -71,7 +77,7 @@ fun OrderCheckInDialog(
                             selectedIndex = index
                         },
                         label = {
-                            Text("${item.name} · ${Money.formatYuan(item.unitPriceCents)}")
+                            Text("${item.name} · ${Money.formatYuan(prices[index])}")
                         },
                         modifier = Modifier.testTag("checkin_item_$index"),
                     )

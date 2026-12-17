@@ -76,6 +76,7 @@ fun PantryScreenshotImportDialog(
     orderMerchantId: String? = null,
     title: String = "囤货入库清单",
     initialRows: List<PantryImportRow> = emptyList(),
+    unallocatedPaidCents: Long? = null,
 ) {
     var rows by remember {
         mutableStateOf<List<PantryImportRow>>(
@@ -246,6 +247,22 @@ fun PantryScreenshotImportDialog(
 
                     PantryPrivateSourceSection(merchantId, sourceLabel, { merchantId = null }, { sourceLabel = it })
                 }
+                if (unallocatedPaidCents != null && initialRows.isNotEmpty() && rows.any { it.orderRowIndex != null && it.priceText.isBlank() }) {
+                    Text("部分商品缺价，可手动填写或按原始购入件数均摊整单实付。")
+                    TextButton(onClick = {
+                        val counts = initialRows.map { it.quantityText.toInt() }
+                        val split = com.campuseats.storage.allocatePurchase(
+                            counts.map { com.campuseats.storage.PurchaseLine(it, null) }, unallocatedPaidCents, true,
+                        )
+                        if (split != null) rows = rows.map { row ->
+                            val share = row.orderRowIndex?.let { split.getOrNull(it) }
+                            if (share == null) row else row.copy(
+                                priceText = com.campuseats.core.Money.formatYuanPlain(share.unitCents),
+                                priceIsTotal = false,
+                            )
+                        }
+                    }) { Text("确认按件均摊") }
+                }
                 val selected = batchRows()
                 if (rows.isNotEmpty()) {
                     FilterChip(
@@ -307,7 +324,30 @@ fun PantryScreenshotImportDialog(
                             ) { Text("＋1") }
                         }
                         field("单位", "unit", row.unit) { row.copy(unit = it) }
-                        field("单价(元)", "price", row.priceText) { row.copy(priceText = it) }
+                        if (orderMerchantId != null && row.purchasedText.isNotEmpty()) { Text("购入 ${row.purchasedText} ${row.unit}") } else if (row.priceIsTotal || row.purchasedText.isNotEmpty()) {
+                            field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it) }
+                        }
+                        field(if (row.priceIsTotal) "商品总价(元)" else "单价(元)", "price", row.priceText) {
+                            row.copy(priceText = it)
+                        }
+                        TextButton(onClick = {
+                            val count = row.purchasedText.ifBlank { row.quantityText }.toIntOrNull()
+                            val price = com.campuseats.core.Money.parseYuanToCents(row.priceText)
+                            if (count == null || count <= 0 || (price == null && row.priceText.isNotBlank()) ||
+                                (price != null && (price < 0 || (!row.priceIsTotal && price > Long.MAX_VALUE / count)))
+                            ) {
+                                error = "请先核对购入数量和价格"
+                            } else {
+                                val converted = price?.let {
+                                    if (row.priceIsTotal) it / count + if ((it % count) * 2 >= count) 1 else 0
+                                    else it * count
+                                }
+                                updateRow(index, row.copy(
+                                    priceIsTotal = !row.priceIsTotal, purchasedText = count.toString(),
+                                    priceText = com.campuseats.core.Money.formatYuanPlain(converted),
+                                ))
+                            }
+                        }) { Text(if (row.priceIsTotal) "切换为单价" else "切换为商品总价") }
                         field("保质期（从生产日算）", "life", row.life) { row.copy(life = it, expiresOn = null) }
                         FlowRow {
                             listOf(false, true).forEach { months ->

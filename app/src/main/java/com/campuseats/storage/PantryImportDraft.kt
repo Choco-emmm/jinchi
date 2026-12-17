@@ -20,6 +20,9 @@ data class PantryImportRow(
     val reminder: String = PantryItem.DEFAULT_REMINDER_DAYS_BEFORE.toString(),
     val life: String = "",
     val months: Boolean = false,
+    val purchasedText: String = "",
+    val priceIsTotal: Boolean = false,
+    val orderRowIndex: Int? = null,
 )
 
 /**
@@ -53,6 +56,8 @@ fun buildPantryImportDrafts(
         if (!row.selected) return@forEachIndexed
         val cleanedName = row.name.trim()
         val qty = row.quantityText.trim().toIntOrNull()
+        val purchased = row.purchasedText.ifBlank { row.quantityText }.trim().toIntOrNull()
+        val price = Money.parseYuanToCents(row.priceText)
         val days = row.reminder.trim().toIntOrNull()
         val life = row.life.trim().toIntOrNull()
         val expiry = row.expiresOn ?: if (row.producedOn != null && life != null && life in 1..9999) {
@@ -65,7 +70,8 @@ fun buildPantryImportDrafts(
             row.life.isNotBlank() && (life == null || life !in 1..9999 || row.producedOn == null) ->
                 errors += "第 ${index + 1} 条请填写生产日期和有效保质期"
             expiry != null && row.producedOn != null && expiry < row.producedOn -> errors += "第 ${index + 1} 条到期日早于生产日期"
-            row.priceText.isNotBlank() && Money.parseYuanToCents(row.priceText) == null -> errors += "第 ${index + 1} 条单价有误"
+            purchased == null || purchased < qty -> errors += "第 ${index + 1} 条购入数量不能少于入库数量"
+            row.priceText.isNotBlank() && (price == null || price < 0) -> errors += "第 ${index + 1} 条单价有误"
             else -> drafts += PantryItemDraft(
                 merchantId = merchantId,
                 itemName = cleanedName,
@@ -76,7 +82,9 @@ fun buildPantryImportDrafts(
                 expiresOnEpochDay = expiry,
                 note = row.note.trim().ifEmpty { null },
                 reminderDaysBefore = days,
-                referencePriceCents = Money.parseYuanToCents(row.priceText),
+                referencePriceCents = if (row.priceIsTotal && price != null) {
+                    allocatePurchase(listOf(PurchaseLine(purchased, price)), price)?.single()?.unitCents
+                } else price,
             )
         }
     }
