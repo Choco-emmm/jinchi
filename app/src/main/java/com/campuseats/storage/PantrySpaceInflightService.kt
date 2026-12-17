@@ -15,7 +15,7 @@ interface PantrySpaceSnapshotProvider {
 /**
  * 三温区空间摘要 + 尚未入库的线上团购在途排单确定性聚合：
  * - 现货按温区汇总未耗尽件数；手动饱和度优先，其次按件数 / 上限推导；
- * - 在途仅保留归属线上团购、且未关联任何囤货条目的跟团订单；一键入库后自动移出。
+ * - 在途仅保留归属线上团购、尚未确认收货的订单；旧订单兼容入库记录。
  */
 class PantrySpaceInflightService(
     private val pantry: PantryRepository,
@@ -80,7 +80,7 @@ class PantrySpaceInflightService(
             .filter { order ->
                 val activity = activitiesById[order.activityId] ?: return@filter false
                 activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
-                    order.id !in importedOrderIds
+                    order.awaitsReceipt(importedOrderIds)
             }
             .map { order ->
                 val activity = activitiesById[order.activityId]!!

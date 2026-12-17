@@ -272,6 +272,15 @@ fun GroupBuyActivityDetailHost(
                 }
             }
         },
+        onOrderReceipt = { order, received, removeStock ->
+            scope.launch {
+                runCatching {
+                    container.groupBuyOrderRepository.setReceived(order.id, received, removeStock)
+                }.onSuccess {
+                    onShowMessage(if (received) "本单已收货" else "已撤销本单收货")
+                }.onFailure { onShowMessage(it.message ?: "收货状态更新失败") }
+            }
+        },
         onConfirmReceipt = {
             val target = activity ?: return@GroupBuyActivityDetailScreen
             scope.launch {
@@ -328,6 +337,7 @@ fun GroupBuyActivityDetailScreen(
     onSaveOrder: (GroupBuyOrderDraft) -> Unit = {},
     onDeleteOrder: (GroupBuyOrder) -> Unit = {},
     onImportOrder: (GroupBuyOrder, List<PantryItemDraft>) -> Unit = { _, _ -> },
+    onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onConfirmReceipt: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
     captureReason: String? = null,
@@ -477,7 +487,8 @@ fun GroupBuyActivityDetailScreen(
                             activity = activity,
                             orders = orders,
                             importedOrderIds = importedOrderIds,
-                            showReceiptConfirm = ActivityStageRules.shouldShowReceiptConfirm(
+                            onOrderReceipt = onOrderReceipt,
+                            showReceiptConfirm = orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(
                                 activity,
                                 nowEpochMillis,
                                 zoneId,
@@ -994,6 +1005,7 @@ private fun OnlineGroupBuyDetailBlock(
     activity: GroupBuyActivity,
     orders: List<GroupBuyOrder>,
     importedOrderIds: Set<String>,
+    onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit,
     showReceiptConfirm: Boolean,
     onConfirmReceipt: () -> Unit,
     onAddOrder: () -> Unit,
@@ -1122,6 +1134,35 @@ private fun OnlineGroupBuyDetailBlock(
                         }
                     }
 
+                    val pending = order.awaitsReceipt(importedOrderIds)
+                    var undo by remember(order.id) { mutableStateOf(false) }
+                    TextButton(
+                        onClick = {
+                            if (!pending && order.id in importedOrderIds) undo = true
+                            else onOrderReceipt(order, pending, false)
+                        },
+                        modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                    ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
+                    if (undo) {
+                        androidx.compose.material3.AlertDialog(
+                            onDismissRequest = { undo = false },
+                            title = { Text("撤销这笔订单的收货？") },
+                            text = { Text("保留库存会保留订单关联。有消费记录的库存不能直接删除。") },
+                            confirmButton = {
+                                TextButton(onClick = { undo = false; onOrderReceipt(order, false, false) }) {
+                                    Text("撤销并保留库存")
+                                }
+                            },
+                            dismissButton = {
+                                Row {
+                                    TextButton(onClick = { undo = false }) { Text("取消") }
+                                    TextButton(onClick = { undo = false; onOrderReceipt(order, false, true) }) {
+                                        Text("同时撤销入库")
+                                    }
+                                }
+                            },
+                        )
+                    }
                     val metaParts = buildList {
                         add(
                             order.shipDateEpochDay?.let {

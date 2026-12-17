@@ -62,7 +62,11 @@ data class GroupBuyOrder(
     val pickupPointRaw: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+    /** 未显式操作时兼容旧版入库记录，撤销收货后可保留库存。 */
+    val received: Boolean? = null,
 ) {
+    fun awaitsReceipt(importedOrderIds: Set<String>): Boolean = !(received ?: (id in importedOrderIds))
+
     val autoTotalCents: Long get() = items.sumOf { it.subtotalCents }
     val effectiveTotalCents: Long get() = totalPaidCents ?: autoTotalCents
     val itemCount: Int get() = items.sumOf { it.quantity.coerceAtLeast(1) }

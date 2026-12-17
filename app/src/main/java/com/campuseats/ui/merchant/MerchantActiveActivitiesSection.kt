@@ -79,7 +79,7 @@ fun MerchantActiveActivitiesSection(
                 val stage = ActivityStageRules.derive(activity, nowEpochMillis)
                 val orders = ordersByActivity[activity.id].orEmpty()
                 val inflight = if (activity.activityMode == com.campuseats.storage.GroupBuyActivityMode.ONLINE_GROUP_BUY) {
-                    orders.filterNot { it.id in importedOrderIds }.sumOf { it.itemCount }
+                    orders.filter { it.awaitsReceipt(importedOrderIds) }.sumOf { it.itemCount }
                 } else 0
                 Row(
                     modifier = Modifier

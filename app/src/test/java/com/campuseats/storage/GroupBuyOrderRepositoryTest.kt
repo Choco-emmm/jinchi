@@ -70,6 +70,39 @@ class GroupBuyOrderRepositoryTest {
     }
 
     @Test
+    fun undoCanRetainLinkedStockButNeverDeleteConsumedStock() = runTest {
+        val target = activity()
+        val pantry = PantryRepository(database, clock)
+        val order = orders.upsert(GroupBuyOrderDraft(activityId = target.id, items = listOf(GroupBuyOrderItem("吐司", 2, 900))))
+        val drafts = listOf(PantryItemDraft(itemName = "吐司", quantity = 2, unit = "袋", storageType = PantryStorageType.FREEZER))
+        pantry.importOrderItems(order.id, drafts)
+        orders.setReceived(order.id, false, removeStock = true)
+        assertThat(database.pantryItemDao().getAll()).isEmpty()
+        val item = pantry.importOrderItems(order.id, drafts).single()
+        orders.setReceived(order.id, true)
+        pantry.consumeOne(item.id)
+        assertThat(runCatching { orders.setReceived(order.id, false, removeStock = true) }.isFailure).isTrue()
+        assertThat(orders.getOrder(order.id)!!.received).isTrue()
+        orders.setReceived(order.id, false)
+        assertThat(database.pantryItemDao().getAll().single().sourceOrderId).isEqualTo(order.id)
+    }
+
+    @Test
+    fun receiptIsPerOrderAndSurvivesEditAndReopen() = runTest {
+        val target = activity()
+        val draft = GroupBuyOrderDraft(activityId = target.id, items = listOf(GroupBuyOrderItem("吐司", 1, 1800)))
+        val a = orders.upsert(draft)
+        val b = orders.upsert(draft)
+        orders.setReceived(a.id, true)
+        orders.upsert(draft.copy(id = a.id, notes = "补录"))
+        val reopened = GroupBuyOrderRepository(database, clock)
+        assertThat(reopened.getOrder(a.id)!!.awaitsReceipt(emptySet())).isFalse()
+        assertThat(reopened.getOrder(b.id)!!.awaitsReceipt(emptySet())).isTrue()
+        reopened.setReceived(a.id, false)
+        assertThat(orders.getOrder(a.id)!!.awaitsReceipt(setOf(a.id))).isTrue()
+    }
+
+    @Test
     fun upsertComputesTotalFromItemsWhenNotOverridden() = runTest {
         val target = activity()
         val order = orders.upsert(

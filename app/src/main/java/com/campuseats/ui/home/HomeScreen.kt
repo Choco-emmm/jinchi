@@ -151,6 +151,7 @@ fun HomeScreen(
     bookableActivities: List<GroupBuyActivity> = emptyList(),
     onlineGroupBuyActivities: List<GroupBuyActivity> = emptyList(),
     pendingVerificationActivities: List<GroupBuyActivity> = emptyList(),
+    pendingReceipts: (@Composable () -> Unit)? = null,
     pendingPickupEntries: List<PendingPickupEntry> = emptyList(),
     homeMerchantNames: Map<String, String> = emptyMap(),
     onOpenGroupActivity: (GroupBuyActivity) -> Unit = {},
@@ -334,6 +335,7 @@ fun HomeScreen(
                 onMealTargetDateChange = onMealTargetDateChange,
                 onMealTargetSlotChange = onMealTargetSlotChange,
                 pendingVerificationActivities = pendingVerificationActivities,
+                pendingReceipts = pendingReceipts,
                 pendingPickupEntries = pendingPickupEntries,
                 homeMerchantNames = homeMerchantNames,
                 onOpenGroupActivity = onOpenGroupActivity,
@@ -480,6 +482,7 @@ private fun TodayActionHomeBody(
     onMealTargetDateChange: (Long) -> Unit,
     onMealTargetSlotChange: (MealSlot) -> Unit,
     pendingVerificationActivities: List<GroupBuyActivity>,
+    pendingReceipts: (@Composable () -> Unit)?,
     pendingPickupEntries: List<PendingPickupEntry>,
     homeMerchantNames: Map<String, String>,
     onOpenGroupActivity: (GroupBuyActivity) -> Unit,
@@ -594,6 +597,8 @@ private fun TodayActionHomeBody(
                 onCompleteCampusActivity = onCompleteCampusActivity,
             )
         }
+
+        if (pendingReceipts != null) item(key = "pending_receipts") { pendingReceipts() }
 
         val flipCardsSection: LazyListScope.() -> Unit = {
             if (!showFlipCards) {

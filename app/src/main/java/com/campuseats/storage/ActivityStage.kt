@@ -104,7 +104,7 @@ object ActivityStageRules {
         if (activity.activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) return false
         val cutoff = activity.cutoffAtEpochMillis ?: return false
         if (cutoff > nowMillis - ARCHIVE_CUTOFF_DAYS * DAY_MILLIS) return false
-        return orders.none { it.id !in importedOrderIds }
+        return orders.none { it.awaitsReceipt(importedOrderIds) }
     }
 
     /**
@@ -133,7 +133,7 @@ object ActivityStageRules {
         val stage = derive(activity, nowMillis, zone)
         if (stage == ActivityStage.CUTOFF) {
             return activity.disposition != GroupBuyDisposition.JOINED &&
-                orders.none { it.id !in importedOrderIds }
+                orders.none { it.awaitsReceipt(importedOrderIds) }
         }
         return stage == ActivityStage.ENDED ||
             isAutoArchived(activity, orders, importedOrderIds, nowMillis)
@@ -212,7 +212,7 @@ object MerchantActiveActivitySummary {
     ): Boolean {
         if (activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
             activity.disposition == GroupBuyDisposition.JOINED &&
-            orders.any { it.activityId == activity.id && it.id !in importedOrderIds }
+            orders.any { it.activityId == activity.id && it.awaitsReceipt(importedOrderIds) }
         ) return true
         if (ActivityStageRules.isInHistory(activity, orders, importedOrderIds, nowMillis, zone)) return false
         return ActivityStageRules.derive(activity, nowMillis, zone) in visibleStages

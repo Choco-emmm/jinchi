@@ -934,6 +934,7 @@ class BackupService(
             val orderImages = unpackEntries(dto.orderImageEntries, archiveImages)
             orderDao.upsert(
                 GroupBuyOrderEntity(
+                    received = dto.received,
                     id = dto.id,
                     activityId = targetActivityId,
                     items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents) },
@@ -1262,6 +1263,7 @@ class BackupService(
         file.groupBuyOrders.forEach { dto ->
             orderDao.upsert(
                 GroupBuyOrderEntity(
+                    received = dto.received,
                     id = dto.id,
                     activityId = dto.activityId,
                     items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents) },
@@ -1420,6 +1422,7 @@ class BackupService(
     }
 
     private fun GroupBuyOrderEntity.toDto(): GroupBuyOrderDto = GroupBuyOrderDto(
+        received = received,
         id = id,
         activityId = activityId,
         items = items.map { GroupBuyOrderItemDto(it.name, it.quantity, it.unitPriceCents) },

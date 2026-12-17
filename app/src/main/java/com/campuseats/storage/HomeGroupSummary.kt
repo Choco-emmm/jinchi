@@ -9,7 +9,7 @@ import java.time.format.DateTimeFormatter
 /**
  * 首页「待取餐」统一展示条目：
  * - [CampusActivityEntry]：校园团餐极轻「已跟团」且未结束的活动（无需跟团订单）；
- * - [LegacyOrderEntry]：线上团购订单及历史已建单的团餐订单兼容回显。
+ * - [LegacyOrderEntry]：历史已建单的团餐订单兼容回显。
  */
 sealed interface PendingPickupEntry {
     val activity: GroupBuyActivity?
@@ -78,9 +78,8 @@ object HomeGroupSummary {
 
     /** 老版跟团会自动置 isClosed，仍需兼容显示。明确结束的校园团餐不再回流。 */
     fun isPendingPickup(order: GroupBuyOrder, activity: GroupBuyActivity?): Boolean =
-        activity != null && activity.id == order.activityId && activity.disposition == GroupBuyDisposition.JOINED &&
-            !(activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
-                activity.isClosed && activity.bookingState == BookingState.CLOSED)
+        activity?.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL && activity.id == order.activityId && activity.disposition == GroupBuyDisposition.JOINED &&
+            !(activity.isClosed && activity.bookingState == BookingState.CLOSED)
 
     /**
      * 汇总首页「待取餐」列表并按活动去重：

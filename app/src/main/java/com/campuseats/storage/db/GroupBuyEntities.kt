@@ -201,6 +201,7 @@ data class GroupBuyOrderEntity(
     val calendarEventId: String? = null,
     val calendarSyncEnabled: Boolean = true,
     val notes: String?,
+    val received: Boolean? = null,
     val orderImagePaths: List<String> = emptyList(),
     val pickupPointId: String? = null,
     val pickupPointRaw: String? = null,
@@ -224,6 +225,7 @@ data class GroupBuyOrderEntity(
         calendarEventId = calendarEventId,
         calendarSyncEnabled = calendarSyncEnabled,
         notes = notes,
+        received = received,
         orderImagePaths = orderImagePaths,
         pickupPointId = pickupPointId,
         pickupPointRaw = pickupPointRaw,
@@ -299,6 +301,9 @@ interface GroupBuyOrderDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: GroupBuyOrderEntity)
+
+    @Query("UPDATE group_buy_orders SET received = :received, updatedAtEpochMillis = :now WHERE id = :id")
+    suspend fun setReceived(id: String, received: Boolean, now: Long)
 
     @Query("DELETE FROM group_buy_orders WHERE id = :orderId")
     suspend fun delete(orderId: String)

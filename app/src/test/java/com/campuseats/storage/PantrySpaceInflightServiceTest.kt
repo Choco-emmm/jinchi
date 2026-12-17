@@ -239,6 +239,19 @@ class PantrySpaceInflightServiceTest {
     }
 
     @Test
+    fun onlyExplicitlyReceivedOrderLeavesInflightEvenIfMerchantClosed() = runTest {
+        val merchant = createMerchant("两笔订单")
+        val activity = activities.upsert(GroupBuyActivityDraft(merchantId = merchant, isClosed = true))
+        val draft = GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("吐司", 2, 1000)))
+        val a = orders.upsert(draft)
+        val b = orders.upsert(draft)
+        orders.setReceived(a.id, true)
+        assertThat(service.observeSnapshot().first().inflightOrders.map { it.orderId }).containsExactly(b.id)
+        orders.setReceived(a.id, false)
+        assertThat(service.observeSnapshot().first().inflightItemCount).isEqualTo(4)
+    }
+
+    @Test
     fun importedOrder_dropsOutOfInflightAfterImport() = runTest {
         val merchantId = createMerchant("入库后移出店")
         val activity = activities.upsert(

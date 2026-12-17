@@ -1580,7 +1580,7 @@ private fun ActivityCard(
                 }
             }
 
-            if (!backfill && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) {
+            if (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) {
                 FilledTonalButton(
                     onClick = onConfirmReceipt,
                     modifier = Modifier.testTag("confirm_receipt_${activity.id}"),

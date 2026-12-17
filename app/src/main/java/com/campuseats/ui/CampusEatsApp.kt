@@ -455,6 +455,13 @@ private fun CampusEatsContent(
         }
 
         // 首页「待取餐」：校园团餐已跟团未结束直接展示，历史 / 线上团购订单按活动去重兼容回显。
+        val pendingOnline = remember(groupBuyActivities, groupBuyOrders, pantryTracked.importedOrderIds) {
+            val online = groupBuyActivities.filter {
+                it.activityMode == com.campuseats.storage.GroupBuyActivityMode.ONLINE_GROUP_BUY
+            }.associateBy { it.id }
+            groupBuyOrders.filter { it.awaitsReceipt(pantryTracked.importedOrderIds) }
+                .mapNotNull { order -> online[order.activityId]?.let { it to order } }
+        }
         val pendingPickupEntries = remember(groupBuyActivities, groupBuyOrders, merchantNames, pickupPoints) {
             HomeGroupSummary.pendingPickupEntries(
                 activities = groupBuyActivities,
@@ -670,6 +677,17 @@ private fun CampusEatsContent(
                     bookableActivities = homeBookableActivities,
                     onlineGroupBuyActivities = homeOnlineGroupBuyActivities,
                     pendingVerificationActivities = homePendingVerificationActivities,
+                    pendingReceipts = if (pendingOnline.isEmpty()) null else ({
+                        com.campuseats.ui.home.PendingReceipts(pendingOnline, merchantNames,
+                            open = { navController.navigate(AppRoutes.groupActivityDetail(it)) },
+                            receive = { id ->
+                                scope.launch {
+                                    runCatching { container.groupBuyOrderRepository.setReceived(id, true) }
+                                        .onSuccess { showMessage("已收到货，可在订单详情撤销") }
+                                        .onFailure { showMessage(it.message ?: "收货失败") }
+                                }
+                            })
+                    }),
                     pendingPickupEntries = pendingPickupEntries,
                     homeMerchantNames = merchantNames,
                     onOpenGroupActivity = { activity ->

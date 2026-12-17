@@ -278,6 +278,7 @@ data class GroupBuyOrderDto(
     /** `.zip` 备份归档内的相对图片路径（如 `photos/orders/<id>_0.jpg`）；纯 JSON 导出固定为空。 */
     val orderImageEntries: List<String> = emptyList(),
     /** 仅本机回滚快照使用的私有路径引用；纯 JSON 与 `.zip` 导出恒为 null，外部导入忽略。 */
+    val received: Boolean? = null,
     val localOrderImagePaths: List<String>? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,

@@ -336,13 +336,13 @@ class HomeGroupSummaryTest {
             ),
         )
 
-        assertThat(entries).hasSize(3)
+        assertThat(entries).hasSize(2)
         val campusEntries = entries.filterIsInstance<PendingPickupEntry.CampusActivityEntry>()
         assertThat(campusEntries.map { it.activity.id }).containsExactly("c-open-order")
         assertThat(campusEntries.single().legacyOrders.map { it.id }).containsExactly("o-open")
 
         val legacyEntries = entries.filterIsInstance<PendingPickupEntry.LegacyOrderEntry>()
-        assertThat(legacyEntries.map { it.order.id }).containsExactly("o-closed", "o-online")
+        assertThat(legacyEntries.map { it.order.id }).containsExactly("o-closed")
     }
 
     // ---- 首页待核实兜底 ----

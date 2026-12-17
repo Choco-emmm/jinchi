@@ -1029,6 +1029,8 @@ class BackupServiceTest {
             )
         )
 
+        val orderRepo = GroupBuyOrderRepository(database, clock)
+        orderRepo.setReceived(orderRepo.getAllOrders().single().id, true)
         val file = service.exportFull()
         assertThat(file.merchants.single().notes).isEqualTo("微辣就很辣 / 周五不上新")
         assertThat(file.groupBuyOrders).hasSize(1)
@@ -1051,6 +1053,7 @@ class BackupServiceTest {
         assertThat(restoredMerchant.merchant.lunchBookingWindow.cutoffMinuteOfDay).isEqualTo(10 * 60 + 30)
         assertThat(restoredMerchant.merchant.lunchBookingWindow.openDayOffset).isEqualTo(1)
         val restored = GroupBuyOrderRepository(targetDb, clock).observeOrders().first().single()
+        assertThat(restored.received).isTrue()
         assertThat(restored.notes).isEqualTo("切 6 片 / 放自提柜")
         assertThat(restored.totalPaidCents).isEqualTo(3200)
         assertThat(restored.courier).isEqualTo(CourierType.SF_EXPRESS_COLD)

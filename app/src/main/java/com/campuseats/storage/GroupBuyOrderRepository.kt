@@ -5,6 +5,7 @@ import com.campuseats.delivery.DeliveryEtaEstimator
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.GroupBuyOrderDao
 import com.campuseats.storage.db.GroupBuyOrderEntity
+import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -30,7 +31,7 @@ class GroupBuyOrderRepository(
 
     suspend fun getAllOrders(): List<GroupBuyOrder> = orderDao.getAllOrders().map { it.toDomain() }
 
-    suspend fun upsert(draft: GroupBuyOrderDraft): GroupBuyOrder {
+    suspend fun upsert(draft: GroupBuyOrderDraft): GroupBuyOrder = database.withTransaction {
         val activity = requireNotNull(activityDao.getById(draft.activityId)) { "开团活动不存在，无法记录跟团订单" }
         // 订单实际点必须落在活动提供的取餐点集合内（主点计入集合）；越界选择拒绝保存，未选择（null）保留。
         // 活动未显式定义提供集合（旧数据 / 自动捕获未填点）时放宽到旧行为：已知点或空值均可保存。
@@ -91,6 +92,7 @@ class GroupBuyOrderRepository(
             calendarEventId = existing?.calendarEventId,
             calendarSyncEnabled = draft.calendarSyncEnabled,
             notes = draft.notes?.trim()?.takeIf { it.isNotEmpty() },
+            received = existing?.received,
             orderImagePaths = draft.orderImagePaths.map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_ORDER_IMAGES),
             pickupPointId = draft.pickupPointId?.takeIf { it.isNotBlank() },
             pickupPointRaw = draft.pickupPointRaw?.trim()?.takeIf { it.isNotEmpty() },
@@ -98,7 +100,24 @@ class GroupBuyOrderRepository(
             updatedAtEpochMillis = now,
         )
         orderDao.upsert(entity)
-        return entity.toDomain()
+        entity.toDomain()
+    }
+
+    suspend fun setReceived(orderId: String, received: Boolean, removeStock: Boolean = false) {
+        database.withTransaction {
+            val order = requireNotNull(orderDao.getById(orderId)) { "订单已删除" }
+            require(activityDao.getById(order.activityId)?.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY)
+            if (removeStock) {
+                require(!received)
+                val pantry = database.pantryItemDao()
+                val items = pantry.getAll().filter { it.sourceOrderId == orderId }
+                require(items.all { it.depletedAtEpochMillis == null && it.quantity == it.initialStockQuantity }) {
+                    "已有消费或无法核实初始数量，请选择保留库存"
+                }
+                items.forEach { pantry.delete(it.id) }
+            }
+            orderDao.setReceived(orderId, received, clock.nowEpochMillis())
+        }
     }
 
     suspend fun updateCalendarEventId(orderId: String, eventId: String?): GroupBuyOrder? {

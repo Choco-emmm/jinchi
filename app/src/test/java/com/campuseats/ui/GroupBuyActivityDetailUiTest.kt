@@ -198,6 +198,25 @@ class GroupBuyActivityDetailUiTest {
     }
 
     @Test
+    fun homeReceiptOnlyCompletesOneOfTwoOrders() {
+        val merchant = createOnlineMerchant()
+        val (first, second) = runBlocking {
+            val activity = container.groupBuyRepository.upsert(GroupBuyActivityDraft(
+                merchantId = merchant, disposition = GroupBuyDisposition.JOINED, isClosed = true,
+            ))
+            val draft = GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("贝果", 1, 1200)))
+            container.groupBuyOrderRepository.upsert(draft) to container.groupBuyOrderRepository.upsert(draft)
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("receive_${first.id}"))
+        composeRule.onNodeWithTag("receive_${first.id}").performClick()
+        composeRule.waitForText("待收货 · 1 单")
+        composeRule.onNodeWithTag("receive_${first.id}").assertDoesNotExist()
+        composeRule.onNodeWithTag("receive_${second.id}").assertExists()
+        assertThat(runBlocking { container.groupBuyOrderRepository.getOrder(first.id)!!.received }).isTrue()
+    }
+
+    @Test
     fun homePendingPickupAndLaunchArgOpenDetailScreen() {
         val merchantId = createCampusMerchant()
         val joined = runBlocking {
@@ -486,7 +505,10 @@ class GroupBuyActivityDetailUiTest {
         }
 
         composeRule.onNodeWithText("开团活动详情").assertIsDisplayed()
-        composeRule.onNodeWithTag("detail_confirm_receipt").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_confirm_receipt").assertDoesNotExist()
+        composeRule.waitForTag("detail_order_receipt_0").performScrollTo().performClick()
+        composeRule.waitForTag("detail_order_receipt_0").performScrollTo()
+        composeRule.waitForText("已收货 · 撤销").performClick()
         composeRule.onNodeWithTag("detail_order_card_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("全麦贝果 ×2").assertIsDisplayed()
         composeRule.onNodeWithText("实付 ¥24.00").assertIsDisplayed()

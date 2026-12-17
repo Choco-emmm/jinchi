@@ -1404,6 +1404,13 @@ class CampusEatsMigrationTest {
     }
 
     @Test
+    fun migration36To37_addsNullableReceipt() {
+        val name = "migration-36-37-test"
+        helper.createDatabase(name, 36).close()
+        helper.runMigrationsAndValidate(name, 37, true, CampusEatsDatabase.MIGRATION_36_37).close()
+    }
+
+    @Test
     fun migration35To36_addsOptionalDeliveryStart() {
         val name = "migration-35-36-test"
         helper.createDatabase(name, 35).close()
