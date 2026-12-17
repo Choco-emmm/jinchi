@@ -4,8 +4,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -129,29 +132,32 @@ class HomeBookableMealsUiTest {
         slots: HomeScreenSlots = HomeScreenSlots(),
         targetDate: LocalDate = today,
         targetSlot: MealSlot = MealSlot.DINNER,
+        fontScale: Float = 1f,
     ) {
         composeRule.setContent {
-            HomeScreen(
-                merchants = emptyList(),
-                slots = slots,
-                todayEpochDay = todayEpochDay.toInt(),
-                mealTargetEpochDay = targetDate.toEpochDay(),
-                mealTargetSlot = targetSlot,
-                zoneId = zone,
-                bookableActivities = bookable,
-                pendingPickupEntries = pending,
-                homeMerchantNames = names,
-                onOpenGroupActivity = onOpenActivity,
-                onCompleteCampusActivity = onCompleteCampusActivity,
-                onOpenMerchants = {},
-                onCreateMerchant = {},
-                onOpenMerchantDetail = {},
-                onLaunchPreferred = {},
-                onEditMerchant = {},
-                onOpenBackup = {},
-                onOpenByokSettings = {},
-                onOpenNotifySettings = {},
-            )
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                HomeScreen(
+                    merchants = emptyList(),
+                    slots = slots,
+                    todayEpochDay = todayEpochDay.toInt(),
+                    mealTargetEpochDay = targetDate.toEpochDay(),
+                    mealTargetSlot = targetSlot,
+                    zoneId = zone,
+                    bookableActivities = bookable,
+                    pendingPickupEntries = pending,
+                    homeMerchantNames = names,
+                    onOpenGroupActivity = onOpenActivity,
+                    onCompleteCampusActivity = onCompleteCampusActivity,
+                    onOpenMerchants = {},
+                    onCreateMerchant = {},
+                    onOpenMerchantDetail = {},
+                    onLaunchPreferred = {},
+                    onEditMerchant = {},
+                    onOpenBackup = {},
+                    onOpenByokSettings = {},
+                    onOpenNotifySettings = {},
+                )
+            }
         }
     }
 
@@ -295,6 +301,25 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithText("${today.plusDays(1).monthValue}月${today.plusDays(1).dayOfMonth}日 午餐 暂无可跟的团")
             .assertIsDisplayed()
     }
+
+    @Test
+    fun emptyOverviewSupportingCopyDoesNotOverlapSelectedMealAtLargeTextScale() {
+        mountHome(
+            bookable = emptyList(),
+            pending = emptyList(),
+            names = emptyMap(),
+            targetDate = today.plusDays(1),
+            targetSlot = MealSlot.LUNCH,
+            fontScale = 1.3f,
+        )
+
+        val title = composeRule.onNodeWithText("${today.plusDays(1).monthValue}月${today.plusDays(1).dayOfMonth}日 午餐 暂无可跟的团")
+            .performScrollTo().fetchSemanticsNode().boundsInRoot
+        val support = composeRule.onNodeWithText("对应日期和餐段的活动会显示在这里")
+            .performScrollTo().fetchSemanticsNode().boundsInRoot
+        assertThat(title.bottom).isAtMost(support.top)
+    }
+
     @Test
     fun homeBookable_usesSharedTomorrowLunchTarget() {
         val todayDinner = activity("dinner", "m-a", today, CampusMealSlot.DINNER, cutoffAt = now + 3_600_000L)

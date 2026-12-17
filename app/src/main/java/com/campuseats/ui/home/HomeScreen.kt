@@ -705,7 +705,7 @@ private fun MealPlanningOnboardingCard(
         }
     }
 }
-/** 「此刻能跟的团」空态折叠单行：没有可订中 / 临近截团的团时占位一行，提示首屏位置。 */
+/** 「此刻能跟的团」空态卡片：没有可订中 / 临近截团的团时说明该区域的用途。 */
 @Composable
 private fun HomeBookableMealsFoldedEmpty(targetLabel: String) {
     Card(
@@ -715,12 +715,11 @@ private fun HomeBookableMealsFoldedEmpty(targetLabel: String) {
             .fillMaxWidth()
             .testTag("home_bookable_meals_empty"),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = "$targetLabel 暂无可跟的团",
