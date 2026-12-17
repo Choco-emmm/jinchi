@@ -60,8 +60,11 @@ class DurableInboxRepository(
         val merchantId = dao.listBindings().singleOrNull {
             key.isNotEmpty() && BoundSourceMatcher.normalizeName(it.sourceName) == key
         }?.merchantId
+        // 相同通知可能由监听器重复投递；正文或发布时间更新仍作为新通知入队。
+        val identity = listOf(key, request.messageId, request.epochMillis.toString(), request.text)
+            .joinToString("\u0000")
         val entity = DurableInboxEntity(
-            id = UUID.randomUUID().toString(),
+            id = UUID.nameUUIDFromBytes(identity.toByteArray(Charsets.UTF_8)).toString(),
             sourceKey = request.sourceKey,
             merchantId = merchantId,
             rawBody = request.text,
@@ -73,13 +76,15 @@ class DurableInboxRepository(
             channelTarget = request.channelTarget,
             isOwnMessage = request.isOwnMessage,
         )
-        dao.upsert(entity)
+        if (dao.insert(entity) == -1L) return dao.findById(entity.id)?.toDomain() ?: entity.toDomain()
         return entity.toDomain()
     }
 
     /** 拉取到点待消费条目（含崩溃恢复后续跑的悬挂条目）。 */
     suspend fun nextDue(now: Long, limit: Int = BATCH_LIMIT): List<DurableInboxEntry> =
         dao.nextDue(now, limit).map { it.toDomain() }
+
+    suspend fun nextScanAt(now: Long): Long? = dao.nextScanAt(now)
 
     suspend fun findById(id: String): DurableInboxEntry? =
         dao.findById(id)?.toDomain()
@@ -122,7 +127,7 @@ class DurableInboxRepository(
         listRecentForMerchant(merchantId).size
 
     suspend fun markProcessing(id: String) {
-        dao.updateStatus(id, InboxStatus.PROCESSING.name, 0, null)
+        dao.markProcessing(id)
     }
 
     suspend fun markDone(id: String) {

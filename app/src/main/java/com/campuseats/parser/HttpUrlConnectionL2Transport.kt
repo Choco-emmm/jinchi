@@ -25,6 +25,9 @@ class HttpUrlConnectionL2Transport(private val clock: com.campuseats.core.Clock 
 
     override suspend fun postChatCompletion(request: L2ChatRequest): Result<String> =
         withContext(Dispatchers.IO) {
+            if (request.stillAuthorized?.invoke() == false) {
+                return@withContext Result.failure(L2AuthorizationRevokedException())
+            }
             val startedAt = SystemClock.elapsedRealtime()
             runCatching {
                 val connection = (URL(request.endpoint).openConnection() as HttpURLConnection).apply {

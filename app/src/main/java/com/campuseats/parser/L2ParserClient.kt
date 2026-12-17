@@ -17,6 +17,8 @@ data class ParseInput(
     val redacted: Boolean = false,
     /** 不得外发的商家私人备注原文（ADR-0012），出口兜底剔除。 */
     val privateNotes: List<String> = emptyList(),
+    /** 后台通知经过共享限流队列后，实际外发前还要确认授权。 */
+    val stillAuthorized: (suspend () -> Boolean)? = null,
 )
 
 interface L2ParserClient {

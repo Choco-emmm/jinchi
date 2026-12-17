@@ -17,6 +17,7 @@ import com.campuseats.parser.FulfillmentNoticeDetector
 import com.campuseats.parser.HostedAction
 import com.campuseats.parser.HostedActionType
 import com.campuseats.parser.HostedActionParser
+import com.campuseats.parser.L2AuthorizationRevokedException
 import com.campuseats.parser.HostedConfidence
 import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseInput
@@ -56,6 +57,7 @@ import com.campuseats.storage.effectiveKeywordList
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.DurableInboxRepository
+import com.campuseats.storage.DurableInboxEntry
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyActivityMode
@@ -81,9 +83,13 @@ import com.campuseats.storage.PickupPointRepository
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.HostedRerunMarker
+import com.campuseats.storage.HostedRerunMessage
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.ChannelEntryDraft
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.time.LocalDate
 
@@ -214,6 +220,8 @@ class GroupBuyCaptureService(
 
     /** 同来源 30 秒内的重复横幅合并，避免群消息连发刷屏。 */
     private val lastAlertAtBySource = mutableMapOf<String, Long>()
+    private val aggregateSources = mutableMapOf<String, WatchSource?>()
+    private val hostedReruns = Mutex()
 
     /** 截屏快捷导入：按三档策略直传 AI 或走离线 OCR，识别文本后进入与通知消息相同的解析 / 入库管线。 */
     suspend fun analyzeScreenshot(imageUri: String): Result<GroupBuyCaptureResult> {
@@ -342,6 +350,36 @@ class GroupBuyCaptureService(
         epochMillis: Long,
         channelTarget: String?,
         isOwnMessage: Boolean,
+    ): GroupBuyCaptureOutcome = ingestNotification(
+        groupKey, messageId, text, epochMillis, channelTarget, isOwnMessage,
+        watch = resolveSource(groupKey),
+    )
+
+    override suspend fun ingestQueuedNotification(
+        entry: DurableInboxEntry,
+        expectedWatchSourceId: String?,
+    ): GroupBuyCaptureOutcome {
+        val watch = resolveSource(entry.sourceKey)
+        if (watch?.id != expectedWatchSourceId || entry.expiresAt <= clock.nowEpochMillis()) {
+            aggregator.evict(entry.sourceKey)
+            return GroupBuyCaptureOutcome.Ignored
+        }
+        return ingestNotification(
+            entry.sourceKey, entry.id, entry.rawBody, entry.receivedAt, entry.channelTarget, entry.isOwnMessage, watch,
+        )
+    }
+
+    private suspend fun resolveSource(groupKey: String): WatchSource? =
+        (watchSources?.resolveBound(groupKey) as? BoundSourceMatch.Bound)?.source
+
+    private suspend fun ingestNotification(
+        groupKey: String,
+        messageId: String,
+        text: String,
+        epochMillis: Long,
+        channelTarget: String?,
+        isOwnMessage: Boolean,
+        watch: WatchSource?,
     ): GroupBuyCaptureOutcome {
         // 团购小程序订单状态回执（下单 / 提交 / 支付 / 付款 / 发货）：平台来源与订单模板
         // 同时命中才静默丢弃；普通群聊 / 私聊同类字样不走此闸门，也不进全局屏蔽词表。
@@ -350,8 +388,6 @@ class GroupBuyCaptureService(
             aggregator.evict(groupKey)
             return GroupBuyCaptureOutcome.Ignored
         }
-        val bound = watchSources?.resolveBound(groupKey) ?: BoundSourceMatch.Unbound
-        val watch = (bound as? BoundSourceMatch.Bound)?.source
         // 已屏蔽的未绑定群：在未绑定来源入口闸门之前直接静默丢弃，不落线索、不写捕获日志；
         // 已绑定为发团来源的群即使同名也不命中此名单。
         if (watch == null && isMutedUnboundGroup(groupKey)) {
@@ -373,6 +409,7 @@ class GroupBuyCaptureService(
             aggregator.evict(groupKey)
             return GroupBuyCaptureOutcome.Ignored
         }
+        if (aggregateSources.put(groupKey, watch) != watch) aggregator.evict(groupKey)
         // 被屏蔽的原文不能留在聚合窗口里，避免误伤紧接着的正常开团。
         if (watch?.blocksMessage(text) == true || watch?.hasEmptyCondition == true) {
             return GroupBuyCaptureOutcome.Ignored
@@ -706,19 +743,20 @@ class GroupBuyCaptureService(
                 signalFallback = signalPromotable,
                 watchId = watchId,
             )
-            val activities = drafts.mapNotNull { draft ->
-                groupBuyRepository.upsertWatchCaptured(draft)
-            }
+            val writes = drafts.mapNotNull { groupBuyRepository.upsertWatchCapturedWithStatus(it) }
+            val activities = writes.map { it.activity }
             if (activities.isNotEmpty()) {
                 // 同身份、同用餐日的待核实线索随成场转为已自动捕获，离开收件箱但保留回溯证据。
                 activities.forEach { leadRepository.markAutoCaptured(it) }
-                // 同场补说明 / 重复通知只更新同场摘要、不新增活动；提醒横幅按 30 秒冷却去重。
-                notifyAlert(
-                    sourceKey = sourceKey,
-                    title = "开团捕获 · ${target.profile.merchant.name}",
-                    body = activitySummary(activities),
-                    activityId = activities.first().id,
-                )
+                val newActivities = writes.filter { it.created }.map { it.activity }
+                if (newActivities.isNotEmpty()) {
+                    notifyAlert(
+                        sourceKey = sourceKey,
+                        title = "开团捕获 · ${target.profile.merchant.name}",
+                        body = activitySummary(newActivities),
+                        activityId = newActivities.first().id,
+                    )
+                }
                 return GroupBuyCaptureOutcome.AutoPromoted(
                     activities = activities,
                     reason = activityReason(target, evidence) + hitClue(openHit),
@@ -768,7 +806,13 @@ class GroupBuyCaptureService(
     override suspend fun ingestHostedBatch(request: HostedBatchRequest): GroupBuyCaptureOutcome =
         ingestHostedBatchWithResults(request).outcome
 
-    override suspend fun ingestHostedBatchWithResults(request: HostedBatchRequest): HostedBatchResult {
+    override suspend fun ingestHostedBatchWithResults(request: HostedBatchRequest): HostedBatchResult =
+        ingestHostedBatchWithResults(request, rerunActivityId = null)
+
+    private suspend fun ingestHostedBatchWithResults(
+        request: HostedBatchRequest,
+        rerunActivityId: String?,
+    ): HostedBatchResult {
         val ignored = HostedBatchResult(GroupBuyCaptureOutcome.Ignored)
         val bound = watchSources?.resolveBound(request.sourceKey) ?: return ignored
         val watch = (bound as? BoundSourceMatch.Bound)?.source ?: return ignored
@@ -778,8 +822,11 @@ class GroupBuyCaptureService(
         }
         // 当前批次与历史使用同一隐私边界，任何模式都不能把已屏蔽的原文发给模型。
         if (watch.hasEmptyCondition) return ignored
-        fun eligible(message: HostedBatchMessage) = !message.isOwnMessage && !watch.blocksMessage(message.text) &&
-            SignalMessageEligibility.hasNotificationContent(message.text)
+        val now = clock.nowEpochMillis()
+        fun eligible(message: HostedBatchMessage) =
+            message.expiresAt > now && !message.isOwnMessage && !watch.blocksMessage(message.text) &&
+                SignalMessageEligibility.hasNotificationContent(message.text) &&
+                (rerunActivityId == null || message.epochMillis >= watch.createdAtEpochMillis)
         val (fulfillment, other) = request.current.filter(::eligible)
             .partition { FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) }
         val eligibleHistory = request.history.filter {
@@ -792,17 +839,18 @@ class GroupBuyCaptureService(
         val outcome = if (current.isEmpty()) {
             GroupBuyCaptureOutcome.Ignored
         } else {
-            executeHostedBatch(watch, request.sourceKey, current, history)
+            executeHostedBatch(watch, request.sourceKey, current, history, rerunActivityId)
         }
         // 同批次先落开团，再本地更新配送。无触发词的配送变更不会扩大智能增强外发范围。
         val byMessage = mutableMapOf<String, GroupBuyCaptureOutcome>()
         request.current.forEach { byMessage[it.id] = GroupBuyCaptureOutcome.Ignored }
         current.forEach { byMessage[it.id] = outcome }
         var primary = outcome
-        if (fulfillment.isNotEmpty() && watchSources.resolveBound(request.sourceKey) == bound &&
+        if (rerunActivityId == null && fulfillment.isNotEmpty() && watchSources.resolveBound(request.sourceKey) == bound &&
             !sourceIsIgnored(request.sourceKey)
         ) {
             for (message in fulfillment) {
+                if (message.expiresAt <= clock.nowEpochMillis()) continue
                 val result = fulfillmentOutcome(watch, message.text, message.epochMillis)
                 byMessage[message.id] = result
                 if (outcome == GroupBuyCaptureOutcome.Ignored && result is GroupBuyCaptureOutcome.DeliveryUpdated) {
@@ -842,6 +890,7 @@ class GroupBuyCaptureService(
         sourceKey: String,
         current: List<HostedBatchMessage>,
         history: List<HostedBatchMessage>,
+        rerunActivityId: String?,
     ): GroupBuyCaptureOutcome {
         val watchType = watch.sourceType
         val watchMerchantId = watch.merchantId
@@ -852,8 +901,9 @@ class GroupBuyCaptureService(
         val isOwnMessage = current.any { it.isOwnMessage }
 
         val mergedCurrent = mergeBatchText(current)
-        val fallback: suspend () -> GroupBuyCaptureOutcome = {
-            process(
+        suspend fun fallback(): GroupBuyCaptureOutcome {
+            if (rerunActivityId != null) return GroupBuyCaptureOutcome.Ignored
+            val outcome = process(
                 text = mergedCurrent,
                 source = CaptureLeadSource.NOTIFICATION,
                 channelTarget = channelTarget,
@@ -868,14 +918,29 @@ class GroupBuyCaptureService(
                 stopClosureContextText = mergedCurrent,
                 watchId = watch.id,
             )
+            persistHostedRerunMarker(watch, sourceKey, current, history, outcome)
+            return outcome
         }
         val profile = watchMerchantId?.let { merchants.getMerchant(it) }
         val l2 = l2Client
+        val redactEnabled = redactBeforeSendProvider()
+        val validUntil = minOf(current.minOf { it.expiresAt }, history.minOfOrNull { it.expiresAt } ?: Long.MAX_VALUE)
+        val stillAuthorized: suspend () -> Boolean = {
+            val currentSource = watchSources?.resolveBound(sourceKey) as? BoundSourceMatch.Bound
+            currentSource?.source == watch && !sourceIsIgnored(sourceKey) &&
+                redactBeforeSendProvider() == redactEnabled && clock.nowEpochMillis() < validUntil
+        }
         if (profile == null || l2 == null) {
+            if (!stillAuthorized()) return GroupBuyCaptureOutcome.Ignored
             return fallback()
         }
+        if (rerunActivityId != null) {
+            val target = groupBuyRepository.getActivity(rerunActivityId)
+            if (target == null || target.merchantId != profile.merchant.id || target.isClosed) {
+                return GroupBuyCaptureOutcome.Ignored
+            }
+        }
 
-        val redactEnabled = redactBeforeSendProvider()
         val outboundCurrent = if (redactEnabled) Redactor.redact(mergedCurrent).redactedText else mergedCurrent
         val outboundHistory = if (redactEnabled) {
             history.joinToString("\n") { Redactor.redact(it.text).redactedText }
@@ -932,11 +997,7 @@ class GroupBuyCaptureService(
 
         val result = runHostedParse(
             l2 = l2,
-            stillAuthorized = {
-                val currentSource = watchSources?.resolveBound(sourceKey) as? BoundSourceMatch.Bound
-                currentSource?.source == watch && !sourceIsIgnored(sourceKey) &&
-                    redactBeforeSendProvider() == redactEnabled
-            },
+            stillAuthorized = stillAuthorized,
             contextText = contextText,
             privateNotes = privateNotes,
             redactEnabled = redactEnabled,
@@ -944,14 +1005,7 @@ class GroupBuyCaptureService(
         ) ?: return GroupBuyCaptureOutcome.Ignored
         val actions = result.getOrNull()?.let { HostedActionParser.parseActions(it, clock) }.orEmpty()
         if (result.isFailure || actions.isEmpty()) {
-            val fallbackOutcome = fallback()
-            persistHostedRerunMarker(
-                watch = watch,
-                sourceKey = sourceKey,
-                rawBatchText = mergedCurrent,
-                outcome = fallbackOutcome,
-            )
-            return fallbackOutcome
+            return fallback()
         }
         return applyHostedActions(
             actions = actions,
@@ -960,7 +1014,9 @@ class GroupBuyCaptureService(
             receivedAt = current.maxOfOrNull { it.epochMillis } ?: clock.nowEpochMillis(),
             sourceKey = sourceKey,
             openActivities = openActivities,
-            fallback = fallback,
+            fallback = ::fallback,
+            stillAuthorized = stillAuthorized,
+            rerunActivityId = rerunActivityId,
             effectiveDefaultPointIds = supportedPointIds,
             allPoints = allPoints,
         )
@@ -983,18 +1039,30 @@ class GroupBuyCaptureService(
         repeat(MAX_HOSTED_ATTEMPTS) { attempt ->
             // 上下文组装和退避期间可能已撤权。原配置变化后不得重发旧请求。
             if (!stillAuthorized()) return null
-            val result = l2.parse(
-                ParseInput(
-                    systemPrompt = HOSTED_ACTION_PROMPT,
-                    text = contextText,
-                    module = AiModule.NOTIFY_HOSTED,
-                    sourceLabel = sourceLabel,
-                    redacted = redactEnabled,
-                    privateNotes = privateNotes,
-                ),
-            )
+            val result = try {
+                l2.parse(
+                    ParseInput(
+                        systemPrompt = HOSTED_ACTION_PROMPT,
+                        text = contextText,
+                        module = AiModule.NOTIFY_HOSTED,
+                        sourceLabel = sourceLabel,
+                        redacted = redactEnabled,
+                        privateNotes = privateNotes,
+                        stillAuthorized = stillAuthorized,
+                    ),
+                )
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            }
+            val failure = result.exceptionOrNull()
+            if (failure is CancellationException) throw failure
+            if (failure is L2AuthorizationRevokedException) return null
+            lastFailure = failure
+            // 请求已在途时也可能撤权，迟到的成功和失败都不能再落地。
+            if (!stillAuthorized()) return null
             if (result.isSuccess) return result
-            lastFailure = result.exceptionOrNull()
             val retryable = lastFailure?.let { RetryPolicy.isRetryable(it) } ?: false
             if (!retryable || attempt == MAX_HOSTED_ATTEMPTS - 1) {
                 return Result.failure(lastFailure ?: IllegalStateException("AI 解析失败"))
@@ -1011,54 +1079,63 @@ class GroupBuyCaptureService(
     private suspend fun persistHostedRerunMarker(
         watch: WatchSource,
         sourceKey: String,
-        rawBatchText: String,
+        current: List<HostedBatchMessage>,
+        history: List<HostedBatchMessage>,
         outcome: GroupBuyCaptureOutcome,
     ) {
         val store = hostedRerunStore ?: return
-        val activityId = when (outcome) {
-            is GroupBuyCaptureOutcome.AutoPromoted -> outcome.activities.firstOrNull()?.id
-            is GroupBuyCaptureOutcome.CutoffUpdated -> outcome.activity.id
-            else -> null
+        val activityIds = when (outcome) {
+            is GroupBuyCaptureOutcome.AutoPromoted -> outcome.activities.map { it.id }
+            is GroupBuyCaptureOutcome.CutoffUpdated -> listOf(outcome.activity.id)
+            else -> return
         }
-        if (activityId == null) return
-        store.saveHostedRerun(
-            HostedRerunMarker(
-                activityId = activityId,
-                sourceKey = sourceKey,
-                sourceName = watch.sourceName,
-                rawBatchText = rawBatchText.trim(),
-                capturedAtEpochMillis = clock.nowEpochMillis(),
-            ),
-        )
+        fun HostedBatchMessage.snapshot() = HostedRerunMessage(id, text, epochMillis)
+        val latestReceipt = current.maxOf { it.epochMillis }
+        val currentMessages = current.map { it.snapshot() }
+        val historyMessages = history.map { it.snapshot() }
+        activityIds.distinct().forEach { id ->
+            store.saveHostedRerun(
+                HostedRerunMarker(
+                    activityId = id,
+                    sourceKey = sourceKey,
+                    sourceName = watch.sourceName,
+                    capturedAtEpochMillis = latestReceipt,
+                    sourceId = watch.id,
+                    current = currentMessages,
+                    history = historyMessages,
+                ),
+            )
+        }
     }
 
     /**
      * 单场活动一键重跑 AI 托管：从已暂存的降级上下文重建批次请求，复用同一托管落地链路；
      * 成功落地后清除待重跑标记，仍失败则保留标记并回传结果供界面温和提示稍后重试。
      */
-    suspend fun retryHostedActivity(activityId: String): GroupBuyCaptureOutcome {
-        val store = hostedRerunStore ?: return GroupBuyCaptureOutcome.Ignored
-        val marker = store.getHostedRerun(activityId) ?: return GroupBuyCaptureOutcome.Ignored
+    suspend fun retryHostedActivity(activityId: String): GroupBuyCaptureOutcome = hostedReruns.withLock {
+        val store = hostedRerunStore ?: return@withLock GroupBuyCaptureOutcome.Ignored
+        val marker = store.getHostedRerun(activityId) ?: return@withLock GroupBuyCaptureOutcome.Ignored
+        // 旧标记缺来源授权和逐条收件元数据，不能用于重发。
+        if (marker.sourceId == null || marker.current.isEmpty()) {
+            store.clearHostedRerun(activityId, expected = marker)
+            return@withLock GroupBuyCaptureOutcome.Ignored
+        }
+        fun HostedRerunMessage.restore() = HostedBatchMessage(
+            id, text, receivedAt, null, false,
+            expiresAt = receivedAt + UserPreferencesRepository.HOSTED_RERUN_TTL_MILLIS,
+        )
+        val oldestReceipt = clock.nowEpochMillis() - UserPreferencesRepository.HOSTED_RERUN_TTL_MILLIS
         val request = HostedBatchRequest(
             sourceKey = marker.sourceKey,
-            current = listOf(
-                HostedBatchMessage(
-                    id = activityId,
-                    text = marker.rawBatchText,
-                    epochMillis = marker.capturedAtEpochMillis,
-                    channelTarget = null,
-                    isOwnMessage = false,
-                ),
-            ),
-            history = emptyList(),
+            current = marker.current.filter { it.receivedAt > oldestReceipt }.map { it.restore() },
+            history = marker.history.filter { it.receivedAt > oldestReceipt }.map { it.restore() },
+            expectedSourceId = marker.sourceId,
         )
-        val outcome = ingestHostedBatch(request)
-        if (outcome is GroupBuyCaptureOutcome.AutoPromoted ||
-            outcome is GroupBuyCaptureOutcome.CutoffUpdated
-        ) {
-            store.clearHostedRerun(activityId)
+        val outcome = ingestHostedBatchWithResults(request, rerunActivityId = activityId).outcome
+        if (outcome is GroupBuyCaptureOutcome.AutoPromoted) {
+            store.clearHostedRerun(activityId, expected = marker)
         }
-        return outcome
+        outcome
     }
 
     private suspend fun inferHostedHistorySlot(
@@ -1223,6 +1300,8 @@ class GroupBuyCaptureService(
         sourceKey: String?,
         openActivities: List<GroupBuyActivity>,
         fallback: suspend () -> GroupBuyCaptureOutcome,
+        stillAuthorized: suspend () -> Boolean,
+        rerunActivityId: String?,
         effectiveDefaultPointIds: List<String> = profile.merchant.defaultPickupPointIds,
         allPoints: List<PickupPoint> = emptyList(),
     ): GroupBuyCaptureOutcome {
@@ -1232,9 +1311,11 @@ class GroupBuyCaptureService(
         val appliedTargets = mutableSetOf<String>()
 
         for (action in actions) {
+            if (!stillAuthorized()) break
             when (action.type) {
                 HostedActionType.SKIP -> continue
                 HostedActionType.STOP_CLOSE -> {
+                    if (rerunActivityId != null) continue
                     // 回指目标只接受上下文中出现过的进行中活动 id；缺失时按唯一定位兜底。
                     val target = action.targetActivityId?.let { id ->
                         groupBuyRepository.getActivity(id)?.takeIf { it.id in knownIds }
@@ -1243,12 +1324,16 @@ class GroupBuyCaptureService(
                     val requested = declaredMeal(mergedText) ?: declaredMeal(action.summary.orEmpty())
                     if (requested != null && target.mealSlot != requested) continue
                     if (!appliedTargets.add(target.id)) continue
+                    if (!stillAuthorized()) break
                     val closedActivity = groupBuyRepository.autoCloseActivity(target.id) ?: return fallback()
                     // 与本地停接链路同一关单出口：撤回落出提醒。
                     dismissalPort.dismissActivity(closedActivity.id)
                     closed += closedActivity
                 }
                 HostedActionType.CREATE, HostedActionType.MERGE_UPDATE -> {
+                    if (rerunActivityId != null && action.targetActivityId != null &&
+                        action.targetActivityId != rerunActivityId
+                    ) continue
                     // 只要开订或截单时刻已确定，不再仅因缺少取餐点/取餐时间降为待核实；
                     // 仅当开订与截单均缺失时才标待核实。
                     val verificationPending = action.type == HostedActionType.CREATE &&
@@ -1262,7 +1347,14 @@ class GroupBuyCaptureService(
                         effectiveDefaultPointIds = effectiveDefaultPointIds,
                         allPoints = allPoints,
                     )
-                    val activity = if (action.type == HostedActionType.MERGE_UPDATE) {
+                    if (!stillAuthorized()) break
+                    if (rerunActivityId != null) {
+                        val target = groupBuyRepository.getActivity(rerunActivityId)
+                        if (target == null || target.isClosed || target.activityMode != draft.activityMode) continue
+                        val updated = groupBuyRepository.mergeCapturedActivity(target.id, draft) ?: continue
+                        return GroupBuyCaptureOutcome.AutoPromoted(listOf(updated))
+                    }
+                    val write = if (action.type == HostedActionType.MERGE_UPDATE) {
                         val targetId = action.targetActivityId
                         val target = targetId?.let { groupBuyRepository.getActivity(it) }
                         // 未知 / 跨商家 / 已关闭 / 不在上下文内的目标 id 一律视为非法，回退本地兜底。
@@ -1273,18 +1365,21 @@ class GroupBuyCaptureService(
                         // 目标合法但跨场次（同日不同餐段 / 不同接龙）：不并入错误场次，也不丢 AI 解析结果，
                         // 清掉指向错误目标的 id 后按新建走既有去重链路，落到本场次或按作用域新建。
                         groupBuyRepository.mergeCapturedActivity(target.id, draft)
-                            ?: groupBuyRepository.upsertWatchCaptured(draft.copy(id = null))
+                            ?.let { GroupBuyRepository.WatchCaptureWrite(it, created = false) }
+                            ?: groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
                     } else {
-                        groupBuyRepository.upsertWatchCaptured(draft)
-                    }
-                    if (activity == null) return fallback()
+                        groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
+                    } ?: return fallback()
+                    val activity = write.activity
                     leadRepository.markAutoCaptured(activity)
-                    notifyAlert(
-                        sourceKey = sourceKey,
-                        title = "开团捕获 · ${profile.merchant.name}",
-                        body = activity.summary.ifBlank { "已登记开团活动" },
-                        activityId = activity.id,
-                    )
+                    if (write.created) {
+                        notifyAlert(
+                            sourceKey = sourceKey,
+                            title = "开团捕获 · ${profile.merchant.name}",
+                            body = activity.summary.ifBlank { "已登记开团活动" },
+                            activityId = activity.id,
+                        )
+                    }
                     landed += activity
                     appliedTargets += activity.id
                 }
@@ -1601,14 +1696,7 @@ class GroupBuyCaptureService(
                 hit = result.matchedHit,
             )
         }
-        // 截单时间更新后重排该场未触发的提醒。
-        activitySavedPort.onActivitySaved(updated.id)
-        notifyAlert(
-            sourceKey = sourceKey,
-            title = "截单更新 · ${merchant.name}",
-            body = updated.summary.ifBlank { "已更新截单时间，场次仍在接单" },
-            activityId = updated.id,
-        )
+        notifyCutoffChanged(target, updated, merchant.name, sourceKey)
         return GroupBuyCaptureOutcome.CutoffUpdated(
             activity = updated,
             reason = "倒计时 ${minutes} 分钟截单；场次仍在接单",
@@ -1650,13 +1738,7 @@ class GroupBuyCaptureService(
             val target = candidates.first()
             val updated = groupBuyRepository.applyCountdownCutoff(target.id, futureCutoff.atEpochMillis)
             if (updated != null) {
-                activitySavedPort.onActivitySaved(updated.id)
-                notifyAlert(
-                    sourceKey = sourceKey,
-                    title = "截单更新 · ${merchant.name}",
-                    body = updated.summary.ifBlank { "已更新截单时间，场次仍在接单" },
-                    activityId = updated.id,
-                )
+                notifyCutoffChanged(target, updated, merchant.name, sourceKey)
                 return GroupBuyCaptureOutcome.CutoffUpdated(
                     activity = updated,
                     reason = "未来截单 ${formatHHmm(futureCutoff.atEpochMillis, clock.zoneId())}；场次仍在接单",
@@ -1712,6 +1794,24 @@ class GroupBuyCaptureService(
         if (evidence.priceOrMenu) clues += "价格/菜单片段"
         if (clues.isNotEmpty()) append("；依据：" + clues.joinToString("、"))
         append("；归属商家：" + match.profile.merchant.name)
+    }
+
+    private suspend fun notifyCutoffChanged(
+        original: GroupBuyActivity,
+        updated: GroupBuyActivity,
+        merchantName: String,
+        sourceKey: String?,
+    ) {
+        if (original.cutoffAtEpochMillis == updated.cutoffAtEpochMillis &&
+            original.cutoffIsEstimated == updated.cutoffIsEstimated
+        ) return
+        activitySavedPort.onActivitySaved(updated.id)
+        notifyAlert(
+            sourceKey = sourceKey,
+            title = "截单更新 · $merchantName",
+            body = updated.summary.ifBlank { "已更新截单时间，场次仍在接单" },
+            activityId = updated.id,
+        )
     }
 
     private suspend fun notifyAlert(sourceKey: String?, title: String, body: String, activityId: String?) {

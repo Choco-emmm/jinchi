@@ -1,6 +1,7 @@
 package com.campuseats.capture
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -25,20 +26,37 @@ interface DurableInboxScheduler {
 
 /**
  * 生产防抖扫描：挂在进程级 Supervisor 作用域上，到期在后台协程执行一次扫描动作。
- * 重复入队只保留最近一次防抖任务，避免连发消息触发密集扫描。
+ * 重复入队合并到最早的待执行扫描。到期后释放定时器槽位，后续入队不会取消在途消费。
  */
 class CoroutineDurableInboxScheduler(
     private val scanAction: suspend () -> Unit,
     private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
 ) : DurableInboxScheduler {
 
-    private var scanJob: Job? = null
+    private val lock = Any()
+    private var timer: Job? = null
+    private var deadlineNanos = 0L
 
     override fun scheduleScan(delayMillis: Long) {
-        scanJob?.cancel()
-        scanJob = scope.launch {
-            delay(delayMillis)
-            scanAction()
+        val delay = delayMillis.coerceAtLeast(0)
+        val deadline = System.nanoTime() + delay * 1_000_000L
+        synchronized(lock) {
+            if (timer?.isActive == true && deadlineNanos - deadline <= 0L) return
+            timer?.cancel()
+            deadlineNanos = deadline
+            val scheduled = scope.launch(start = CoroutineStart.LAZY) {
+                delay(delay)
+                val job = coroutineContext[Job]
+                val shouldScan = synchronized(lock) {
+                    if (timer !== job) false else {
+                        timer = null
+                        true
+                    }
+                }
+                if (shouldScan) scanAction()
+            }
+            timer = scheduled
+            scheduled.start()
         }
     }
 

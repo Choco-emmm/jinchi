@@ -10,7 +10,10 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2Transport
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -99,6 +102,27 @@ class AuditedL2TransportTest {
         }
         val today = usageRepository.observeTodayByModule().first()
         assertThat(today[AiModule.DAILY_RECOMMENDATION]).isEqualTo(TokenUsage(12, 8, 20))
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun revokedWhileWaitingForSharedCooldown_isNeitherSentNorAudited() = runTest {
+        delegate.response = Result.failure(L2HttpException(429, "limited", 2_000L))
+        val gate = LimitedL2Transport(transport()) { testScheduler.currentTime }
+        val config = ByokConfig("https://example.invalid", "test", "test")
+        val client = OpenAiCompatibleL2Client({ config }, gate)
+        client.parse(ParseInput("触发共享冷却", module = AiModule.NOTIFY_HOSTED))
+
+        var authorized = true
+        val queued = async {
+            client.parse(ParseInput("等待发送的群消息", module = AiModule.NOTIFY_HOSTED, stillAuthorized = { authorized }))
+        }
+        runCurrent()
+        authorized = false
+
+        assertThat(queued.await().exceptionOrNull()).isInstanceOf(L2AuthorizationRevokedException::class.java)
+        assertThat(delegate.requests).hasSize(1)
+        assertThat(auditRepository.observeLogs().first()).hasSize(1)
     }
 
     @Test

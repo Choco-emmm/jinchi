@@ -674,22 +674,34 @@ class GroupBuyRepository(
      * 已绑定发团来源的自动写入：作用域与普通自动捕获一致——校园团餐限同场次，
      * 线上团购及常驻外卖按同日合并；群消息可能整天多次补发，不另设时段桶 / 时间窗限制。
      */
-    suspend fun upsertWatchCaptured(draft: GroupBuyActivityDraft): GroupBuyActivity? {
-        if (!ordered(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis)) return null
-        require(draft.merchantId.trim().isNotEmpty()) { "开团活动必须归属一个商家" }
-        val profile = requireNotNull(merchantDao.getMerchantWithRelations(draft.merchantId)) {
-            "商家不存在，无法创建开团活动"
+    suspend fun upsertWatchCaptured(draft: GroupBuyActivityDraft): GroupBuyActivity? =
+        upsertWatchCapturedWithStatus(draft)?.activity
+
+    internal data class WatchCaptureWrite(val activity: GroupBuyActivity, val created: Boolean)
+
+    internal suspend fun upsertWatchCapturedWithStatus(draft: GroupBuyActivityDraft): WatchCaptureWrite? =
+        database.withTransaction {
+            if (!ordered(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis)) {
+                return@withTransaction null
+            }
+            require(draft.merchantId.trim().isNotEmpty()) { "开团活动必须归属一个商家" }
+            val profile = requireNotNull(merchantDao.getMerchantWithRelations(draft.merchantId)) {
+                "商家不存在，无法创建开团活动"
+            }
+            val mode = draft.activityMode ?: GroupBuyActivityMode.fromSupplyMode(profile.merchant.supplyMode)
+
+            findProtected(draft, mode)?.let { return@withTransaction WatchCaptureWrite(it, created = false) }
+            findMergeable(draft, mode)?.let {
+                return@withTransaction WatchCaptureWrite(mergeCaptured(it, draft), created = false)
+            }
+
+            // 该场次曾被用户删除：一次性抑制自动重建，标记命中即释放，不再落活动。
+            if (suppressionPort.consumeSuppression(draftSessionKey(draft, mode, clock.zoneId()))) {
+                return@withTransaction null
+            }
+
+            WatchCaptureWrite(upsert(draft.copy(autoCaptured = true, activityMode = mode)), created = true)
         }
-        val mode = draft.activityMode ?: GroupBuyActivityMode.fromSupplyMode(profile.merchant.supplyMode)
-
-        findProtected(draft, mode)?.let { return it }
-        findMergeable(draft, mode)?.let { return mergeCaptured(it, draft) }
-
-        // 该场次曾被用户删除：一次性抑制自动重建，标记命中即释放，不再落活动。
-        if (suppressionPort.consumeSuppression(draftSessionKey(draft, mode, clock.zoneId()))) return null
-
-        return upsert(draft.copy(autoCaptured = true, activityMode = mode))
-    }
 
     /**
      * 正式预告自动写入：作用域与发团来源自动捕获一致；预告固定按线上团购形态落库，
@@ -717,13 +729,14 @@ class GroupBuyRepository(
      * 错误 target 直接污染另一场次（覆盖摘要、把取餐点并到别的餐段）。与去重 / 人工保护
      * 共用 [matchesScope]，保证「合并目标」和「归场规则」是同一套判定。
      */
-    suspend fun mergeCapturedActivity(targetId: String, draft: GroupBuyActivityDraft): GroupBuyActivity? {
-        val existing = activityDao.getById(targetId)?.toDomainWithLinks() ?: return null
-        if (existing.merchantId != draft.merchantId) return null
-        val mode = draft.activityMode ?: existing.activityMode
-        if (!matchesScope(draft, mode, existing, clock.zoneId())) return null
-        return mergeCaptured(existing, draft)
-    }
+    suspend fun mergeCapturedActivity(targetId: String, draft: GroupBuyActivityDraft): GroupBuyActivity? =
+        database.withTransaction {
+            val existing = activityDao.getById(targetId)?.toDomainWithLinks() ?: return@withTransaction null
+            if (existing.merchantId != draft.merchantId || existing.isClosed) return@withTransaction null
+            val mode = draft.activityMode ?: existing.activityMode
+            if (!matchesScope(draft, mode, existing, clock.zoneId())) return@withTransaction null
+            mergeCaptured(existing, draft)
+        }
 
     private fun ordered(open: Long?, cutoff: Long?, pickup: Long?): Boolean =
         listOfNotNull(open, cutoff, pickup).zipWithNext().all { (a, b) -> a <= b }

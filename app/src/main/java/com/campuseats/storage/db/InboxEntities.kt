@@ -52,8 +52,8 @@ interface DurableInboxDao {
     @Query("SELECT sourceName, merchantId FROM watch_sources")
     suspend fun listBindings(): List<InboxBinding>
 
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(entity: DurableInboxEntity)
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(entity: DurableInboxEntity): Long
 
     @Query(
         "SELECT * FROM durable_inbox WHERE merchantId = :merchantId " +
@@ -66,17 +66,23 @@ interface DurableInboxDao {
     suspend fun findById(id: String): DurableInboxEntity?
 
     /**
-     * 拉取到点待消费条目：`PENDING` / `PROCESSING` 且退避时刻已到、尚未过期。
+     * 拉取到点待消费条目：`PENDING` 且退避时刻已到、尚未过期。
      * `PROCESSING` 用于进程崩溃恢复后续跑：重启时由仓储把悬挂的 `PROCESSING` 重置回 `PENDING`。
      */
     @Query(
         "SELECT * FROM durable_inbox " +
-            "WHERE status IN ('PENDING', 'PROCESSING') " +
+            "WHERE status = 'PENDING' " +
             "AND (nextRetryAt IS NULL OR nextRetryAt <= :now) " +
             "AND expiresAt > :now " +
             "ORDER BY receivedAt ASC LIMIT :limit",
     )
     suspend fun nextDue(now: Long, limit: Int): List<DurableInboxEntity>
+
+    @Query(
+        "SELECT MIN(COALESCE(nextRetryAt, :now)) FROM durable_inbox WHERE status = 'PENDING' " +
+            "AND expiresAt > :now AND (nextRetryAt IS NULL OR nextRetryAt < expiresAt)",
+    )
+    suspend fun nextScanAt(now: Long): Long?
 
     /**
      * 按最新时间截取已处理的历史，避免本批和排队中的其他消息挤占历史名额。
@@ -105,12 +111,15 @@ interface DurableInboxDao {
     )
     suspend fun updateStatus(id: String, status: String, retryCount: Int, nextRetryAt: Long?)
 
+    @Query("UPDATE durable_inbox SET status = 'PROCESSING', nextRetryAt = NULL WHERE id = :id")
+    suspend fun markProcessing(id: String)
+
     /** 单条重新解析 / 首轮入队：回到 `PENDING`，清空重试计数与退避时刻。 */
     @Query("UPDATE durable_inbox SET status = 'PENDING', retryCount = 0, nextRetryAt = NULL WHERE id = :id")
     suspend fun resetPending(id: String)
 
     /** 进程重启恢复：上次崩溃时悬挂在 `PROCESSING` 的条目回到 `PENDING` 待续跑。 */
-    @Query("UPDATE durable_inbox SET status = 'PENDING', retryCount = 0, nextRetryAt = NULL WHERE status = 'PROCESSING'")
+    @Query("UPDATE durable_inbox SET status = 'PENDING', nextRetryAt = NULL WHERE status = 'PROCESSING'")
     suspend fun resetInterruptedProcessing()
 
     /**

@@ -4,15 +4,24 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.notify.NotificationCaptureSink
+import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.InboxEnqueueRequest
 import com.campuseats.storage.InboxStatus
+import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.runCurrent
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -81,12 +90,14 @@ class DurableInboxConsumerServiceTest {
 
     private fun newService(
         maxRetries: Int = DurableInboxConsumerService.DEFAULT_MAX_RETRIES,
+        watchSources: WatchSourceRepository? = null,
     ) = DurableInboxConsumerService(
         inbox = inbox,
         sink = sink,
         scheduler = scheduler,
         clock = clock,
         auditRepository = auditRepository,
+        watchSources = watchSources,
         maxRetries = maxRetries,
     )
 
@@ -164,11 +175,12 @@ class DurableInboxConsumerServiceTest {
         service.enqueue(InboxEnqueueRequest("团B", "m-2", "开团消息二", clock.nowEpochMillis()))
         // 模拟上次进程被杀：第二条悬挂在 PROCESSING。
         val second = inbox.observeAll().first().first { it.sourceKey == "团B" }
-        database.durableInboxDao().updateStatus(second.id, InboxStatus.PROCESSING.name, 0, null)
+        database.durableInboxDao().updateStatus(second.id, InboxStatus.PROCESSING.name, 2, null)
 
         // 重启恢复：悬挂 PROCESSING 回 PENDING，触发首轮扫描。
         service.recover()
         assertThat(scheduler.recoverCalls).isEqualTo(1)
+        assertThat(inbox.findById(second.id)?.retryCount).isEqualTo(2)
 
         service.processDue()
 
@@ -190,6 +202,7 @@ class DurableInboxConsumerServiceTest {
         assertThat(entry.retryCount).isEqualTo(1)
         assertThat(entry.nextRetryAt).isNotNull()
         assertThat(sink.calls).hasSize(1)
+        assertThat(scheduler.scanDelays.last()).isEqualTo(5_000L)
 
         // 退避未到：不到期，不重复重试。
         service.processDue()
@@ -240,6 +253,63 @@ class DurableInboxConsumerServiceTest {
         val fresh = inbox.observeAll().first()
         assertThat(fresh).hasSize(1)
         assertThat(fresh.single().sourceKey).isEqualTo("新团")
+    }
+
+    @Test
+    fun fullBatch_schedulesRemainingDueEntries() = runTest {
+        val service = newService()
+        repeat(DurableInboxRepository.BATCH_LIMIT + 1) {
+            service.enqueue(InboxEnqueueRequest("团A", "m-$it", "开团消息 $it", clock.nowEpochMillis()))
+        }
+
+        service.processDue()
+        assertThat(sink.calls).hasSize(DurableInboxRepository.BATCH_LIMIT)
+        assertThat(scheduler.scanDelays.last()).isEqualTo(0L)
+        service.processDue()
+        assertThat(sink.calls).hasSize(DurableInboxRepository.BATCH_LIMIT + 1)
+    }
+
+    @Test
+    fun localConsumptionDropsMessagesFromPreviousBinding() = runTest {
+        val sources = WatchSourceRepository(database, clock)
+        val merchants = MerchantRepository(database, clock)
+        val old = merchants.createMerchant(MerchantDraft(name = "旧商家", supplyMode = SupplyMode.DELIVERY, channels = emptyList()))
+        val new = merchants.createMerchant(MerchantDraft(name = "新商家", supplyMode = SupplyMode.DELIVERY, channels = emptyList()))
+        val oldSource = sources.save(old.merchant.id, "团A", WatchSourceType.GROUP_CHAT)
+        val service = newService(watchSources = sources)
+        service.enqueue(InboxEnqueueRequest("团A", "m-1", "旧商家的开团消息", clock.nowEpochMillis()))
+        clock.advanceByMillis(1)
+        sources.delete(oldSource.id)
+        sources.save(new.merchant.id, "团A", WatchSourceType.GROUP_CHAT)
+        service.enqueue(InboxEnqueueRequest("团A", "m-2", "新商家的开团消息", clock.nowEpochMillis()))
+
+        service.processDue()
+
+        assertThat(sink.calls.map { it.text }).containsExactly("新商家的开团消息")
+        assertThat(inbox.observeAll().first().map { it.status }).containsExactly(InboxStatus.DONE, InboxStatus.DONE)
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    @Test
+    fun schedulingDuringScanDoesNotCancelTheRunningScan() = runTest {
+        val finishFirst = CompletableDeferred<Unit>()
+        val scans = mutableListOf<Int>()
+        val scheduler = CoroutineDurableInboxScheduler(
+            scanAction = {
+                val index = scans.size
+                scans += index
+                if (index == 0) finishFirst.await()
+                scans += index + 10
+            },
+            scope = this,
+        )
+        scheduler.scheduleScan(0)
+        runCurrent()
+        scheduler.scheduleScan(20)
+        advanceTimeBy(21)
+        finishFirst.complete(Unit)
+        runCurrent()
+        assertThat(scans).containsExactly(0, 1, 11, 10).inOrder()
     }
 
     @Test
