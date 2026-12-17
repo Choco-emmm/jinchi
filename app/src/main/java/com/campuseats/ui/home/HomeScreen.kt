@@ -146,6 +146,7 @@ fun HomeScreen(
     pantryMerchantNames: Map<String, String> = emptyMap(),
     zoneId: ZoneId = ZoneId.systemDefault(),
     bookableActivities: List<GroupBuyActivity> = emptyList(),
+    onlineGroupBuyActivities: List<GroupBuyActivity> = emptyList(),
     pendingVerificationActivities: List<GroupBuyActivity> = emptyList(),
     pendingPickupEntries: List<PendingPickupEntry> = emptyList(),
     homeMerchantNames: Map<String, String> = emptyMap(),
@@ -287,6 +288,7 @@ fun HomeScreen(
                 todayEpochDay = todayEpochDay,
                 zoneId = zoneId,
                 bookableActivities = bookableActivities,
+                onlineGroupBuyActivities = onlineGroupBuyActivities,
                 showGroupOverview = MealHomeSection.GROUP_OVERVIEW in mealPlanningPreferences.homeSections &&
                     groups,
                 showFlipCards = daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections,
@@ -429,6 +431,7 @@ private fun TodayActionHomeBody(
     todayEpochDay: Int,
     zoneId: ZoneId,
     bookableActivities: List<GroupBuyActivity>,
+    onlineGroupBuyActivities: List<GroupBuyActivity>,
     showGroupOverview: Boolean,
     showFlipCards: Boolean,
     mealPlanningOnboardingPending: Boolean,
@@ -489,12 +492,7 @@ private fun TodayActionHomeBody(
             MealSlot.DINNER -> com.campuseats.storage.CampusMealSlot.DINNER
             else -> null
         }
-        val activitiesForTarget = bookableActivities.filter { activity ->
-            val day = com.campuseats.storage.HomeGroupSummary.displayMealDate(activity, zoneId)?.toEpochDay()
-            (day == null || day == mealTargetEpochDay) &&
-                (targetCampusSlot == null && activity.mealSlot == null ||
-                    targetCampusSlot != null && (activity.mealSlot == null || activity.mealSlot == targetCampusSlot))
-        }
+        val activitiesForTarget = bookableActivities
         if (showGroupOverview) item {
             if (activitiesForTarget.isEmpty()) {
                 HomeBookableMealsFoldedEmpty(targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).monthValue}月${LocalDate.ofEpochDay(mealTargetEpochDay).dayOfMonth}日 ${mealTargetSlot.displayName}")
@@ -505,10 +503,20 @@ private fun TodayActionHomeBody(
                     todayEpochDay = todayEpochDay.toLong(),
                     targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${mealTargetSlot.displayName}",
                     zoneId = zoneId,
+                    targetMealDate = LocalDate.ofEpochDay(mealTargetEpochDay),
+                    targetMealSlot = targetCampusSlot,
                     onOpenActivity = onOpenGroupActivity,
                     onOpenAll = onOpenAllGroupBuys,
                 )
             }
+        }
+        if (showGroupOverview && onlineGroupBuyActivities.isNotEmpty()) item {
+            HomeOnlineGroupBuysSection(
+                activities = onlineGroupBuyActivities,
+                merchantNames = homeMerchantNames,
+                zoneId = zoneId,
+                onOpenActivity = onOpenGroupActivity,
+            )
         }
 
         // ②.5 待核实开团兜底：近 24 小时新落库、缺时间 / 低置信度、尚未归档的活动。

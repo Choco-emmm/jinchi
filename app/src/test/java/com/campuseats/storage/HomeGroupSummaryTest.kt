@@ -140,6 +140,26 @@ class HomeGroupSummaryTest {
     }
 
     @Test
+    fun onlineOverview_sameMerchantSessionsStaySeparateAndExpireAtCutoff() {
+        val cutoff = nowMillis + 60_000L
+        val lunch = activity(
+            "online-lunch",
+            mode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+            mealDate = today.plusDays(1),
+            mealSlot = CampusMealSlot.LUNCH,
+            cutoffAt = cutoff,
+        )
+        val dinner = lunch.copy(
+            id = "online-dinner",
+            mealSlot = CampusMealSlot.DINNER,
+        )
+
+        assertThat(listOf(lunch, dinner).filter { HomeGroupSummary.isHomeOnlineOverview(it, cutoff - 1, zone) })
+            .containsExactly(lunch, dinner)
+        assertThat(HomeGroupSummary.isHomeOnlineOverview(lunch, cutoff, zone)).isFalse()
+    }
+
+    @Test
     fun bookable_skippedDispositionIsHidden() {
         val skipped = activity(
             "skipped",
