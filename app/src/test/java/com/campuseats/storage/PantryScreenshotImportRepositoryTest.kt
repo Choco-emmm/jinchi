@@ -167,22 +167,12 @@ class PantryScreenshotImportRepositoryTest {
     }
 
     @Test
-    fun importBatch_rejectsMissingMerchant() = runTest {
-        val drafts = listOf(
-            PantryItemDraft(
-                merchantId = null,
-                itemName = "贝果",
-                quantity = 1,
-                unit = "份",
-                storageType = PantryStorageType.FRIDGE,
-            ),
-        )
-        assertThrows(IllegalArgumentException::class.java) {
-            kotlinx.coroutines.runBlocking { pantry.importPantryItems(drafts) }
-        }
+    fun importBatch_rejectsMixedPrivateSources() = runTest {
+        val row = PantryItemDraft(itemName = "奶", quantity = 1, unit = "瓶", storageType = PantryStorageType.FRIDGE)
+        val drafts = listOf(row, row.copy(sourceLabel = "家里寄来"))
+        assertThat(runCatching { pantry.importPantryItems(drafts) }.isFailure).isTrue()
         assertThat(pantry.observeAll().first()).isEmpty()
     }
-
     @Test
     fun importBatch_rejectsMixedMerchants() = runTest {
         val (merchant, _, _) = setupMerchantActivityAndOrder()
@@ -256,5 +246,16 @@ class PantryScreenshotImportRepositoryTest {
 
         assertThat(requireNotNull(activities.getActivity(activity.id))).isEqualTo(activityBefore)
         assertThat(requireNotNull(orders.getOrder(order.id))).isEqualTo(orderBefore)
+    }
+    @Test
+    fun failedOrderCanRetryButDoubleSubmitDoesNotAddStock() = runTest {
+        val (merchant, _, order) = setupMerchantActivityAndOrder()
+        val row = PantryItemDraft(merchantId = merchant.merchant.id, itemName = "奶", quantity = 2, unit = "瓶", storageType = PantryStorageType.FRIDGE)
+        val invalid = listOf(row, row.copy(itemName = ""))
+        assertThat(runCatching { pantry.importOrderItems(order.id, invalid) }.isFailure).isTrue()
+        assertThat(pantry.observeAll().first()).isEmpty()
+        val valid = listOf(row, row.copy(itemName = "茶"))
+        repeat(2) { pantry.importOrderItems(order.id, valid) }
+        assertThat(pantry.observeAll().first().map { it.itemName }).containsExactly("奶", "茶")
     }
 }
