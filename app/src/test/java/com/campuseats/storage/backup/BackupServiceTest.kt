@@ -3573,4 +3573,32 @@ class BackupServiceTest {
         backup.importFull(full, FullImportMode.RESTORE, store)
         assertThat(reopen().readMealAlternatives()).containsExactlyElementsIn(saved)
     }
+
+    @Test
+    fun personalRestoreRecoversMealPlanningButTemplatesAndLegacyFilesLeaveItPrivate() = runTest {
+        val data = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.root, backgroundScope)
+        val prefs = com.campuseats.storage.UserPreferencesRepository(data, clock)
+        val backup = BackupService(database, clock, merchants, preferences = prefs)
+        val original = com.campuseats.storage.MealPlanningPreferences(
+            homeSectionOrder = com.campuseats.storage.MealHomeSection.entries.reversed(),
+            smartHomeOrder = false,
+            flipCardsPinned = true,
+            usualMealSlots = setOf(com.campuseats.storage.MealSlot.DINNER),
+            decisionTimes = mapOf(com.campuseats.storage.MealSlot.DINNER to "15:43"),
+            preferredSources = setOf(com.campuseats.storage.MealPlanningSource.DELIVERY),
+        )
+        prefs.updateMealPlanningPreferences(original)
+        val saved = backup.encode(backup.exportFull())
+        assertThat(backup.encode(backup.exportTemplate())).doesNotContain("15:43")
+        val local = com.campuseats.storage.MealPlanningPreferences()
+        prefs.updateMealPlanningPreferences(local)
+        backup.importFull(backup.decode(saved), FullImportMode.RESTORE, store)
+        assertThat(prefs.observePreferences().first().mealPlanning).isEqualTo(original)
+        val json = kotlinx.serialization.json.Json
+        val fields = json.parseToJsonElement(saved) as kotlinx.serialization.json.JsonObject
+        val legacy = kotlinx.serialization.json.JsonObject(fields - "mealPlanning").toString()
+        prefs.updateMealPlanningPreferences(local)
+        backup.importFull(backup.decode(legacy), FullImportMode.RESTORE, store)
+        assertThat(prefs.observePreferences().first().mealPlanning).isEqualTo(local)
+    }
 }

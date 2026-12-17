@@ -672,6 +672,9 @@ class UserPreferencesRepository(
 
     fun observeMealAlternatives() = dataStore.data.map { alternatives(it[KEY_ALTERNATIVES]) }
 
+    override suspend fun readMealPlanning() = observePreferences().first().mealPlanning
+    override suspend fun writeMealPlanning(value: MealPlanningPreferences) = updateMealPlanningPreferences(value)
+
     override suspend fun readMealAlternatives() = observeMealAlternatives().first()
 
     override suspend fun writeMealAlternatives(values: List<MealAlternative>) {

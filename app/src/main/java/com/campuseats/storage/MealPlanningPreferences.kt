@@ -25,6 +25,7 @@ enum class MealPlanningSource(val title: String) {
  * 个性化选餐设置。这里的常吃餐次只决定推荐和规划入口，不限制记餐、团餐或提醒餐段。
  * 老版本缺失设置时默认视为已完成引导，升级后不会弹窗打断用户。
  */
+@kotlinx.serialization.Serializable
 data class MealPlanningPreferences(
     val enabledScenes: Set<MealPlanningScene> = MealPlanningScene.entries.toSet(),
     val homeSections: Set<MealHomeSection> = MealHomeSection.entries.toSet(),
