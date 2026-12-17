@@ -166,6 +166,52 @@ class BackupServiceTest {
         return id
     }
 
+    @Test
+    fun rulePackContainsOnlySelectedPublicDataAndOptedInPointNames() = runTest {
+        seedSampleData()
+        val group = merchants.createGroup("早饭")
+        val id = merchants.createMerchant(
+            MerchantDraft(
+                name = "示例包子铺", aliases = listOf("示例早点"), supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                notes = "私有备注", noteUrl = "https://example.com/私有", stance = MerchantStance.FAVORITE,
+                groupIds = setOf(group.id), ruleNote = "每天六点发团",
+                bookingWindowRules = listOf(
+                    BookingWindowRule("私有标识", CampusMealSlot.BREAKFAST, openMinuteOfDay = 360),
+                ),
+                channels = listOf(
+                    ChannelEntryDraft(platform = ChannelPlatform.WEIDIAN, rawTarget = "https://example.com/shop"),
+                    ChannelEntryDraft(platform = ChannelPlatform.CUSTOM_LINK, rawTarget = "https://example.com/私有外链"),
+                ),
+            ),
+        ).merchant.id
+        val gate = pickup.upsert(PickupPointDraft(name = "东门", aliases = listOf("私有别名")))
+        val home = pickup.upsert(PickupPointDraft(name = "私有住址"))
+        watchSources.save(id, "私有客服", WatchSourceType.MERCHANT_DM)
+        watchSources.save(
+            id, "示例五群", WatchSourceType.GROUP_CHAT,
+            keywordList = StoredKeywordList(open = listOf("出炉"), block = listOf("水群")),
+            pickupPointIds = listOf(gate.id, home.id), triggerMode = TriggerMode.CONDITIONAL,
+            triggerSenders = listOf("私有昵称"), parseMode = ParseMode.AI_HOSTED,
+        )
+        val catalog = service.rulePackCatalog()
+        assertThat(runCatching { catalog.preview(emptySet()) }.isFailure).isTrue()
+        val anonymous = catalog.preview(setOf(id)).encode()
+        assertThat(anonymous).doesNotContain("东门")
+        assertThat(anonymous).doesNotContain("author")
+        val preview = catalog.preview(
+            setOf(id), mapOf(id to setOf("东门", "无关地点")), name = "早饭指南", author = "笔名", note = "供参考",
+        )
+        assertThat(preview.merchants).hasSize(1)
+        assertThat(preview.updatedAtEpochMillis).isEqualTo(clock.nowEpochMillis())
+        val json = preview.encode()
+        listOf("CAMPUS_RULE_PACK", "schemaVersion", "早饭指南", "笔名", "供参考", "示例包子铺", "示例早点",
+            "早饭", "https://example.com/shop", "每天六点发团", "BREAKFAST", "示例五群", "出炉", "水群", "东门")
+            .forEach { assertThat(json).contains(it) }
+        listOf("私有", "无关地点", "午饭", "同校甜品店", "shared-a", "triggerSenders", "parseMode",
+            "AI_HOSTED", "trackedItems", "stance", "isPreferred", "isArchived", "meals", id, group.id, gate.id)
+            .forEach { assertThat(json).doesNotContain(it) }
+    }
+
     private suspend fun seedSampleData() {
         val group = merchants.createGroup("午饭")
         val merchant = merchants.createMerchant(
