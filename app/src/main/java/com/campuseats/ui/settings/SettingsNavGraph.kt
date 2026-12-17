@@ -129,6 +129,13 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
 ) {
     composable(AppRoutes.SETTINGS_NOTIFY) {
         val preferences = currentPreferences()
+        val failed by container.keepAlivePort.startFailed.collectAsState()
+        LaunchedEffect(failed) {
+            if (failed) {
+                container.preferencesRepository.setKeepAliveNotificationEnabled(false)
+                showMessage("后台服务启动受限，请检查电池和通知设置后重试。仍可手动导入。")
+            }
+        }
         val gateway = container.notificationGateway
         val connection = container.notificationListenerConnectionController
         var granted by remember(gateway) { mutableStateOf(gateway.isPermissionGranted()) }
@@ -167,8 +174,12 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
             keepAliveNotificationEnabled = preferences.keepAliveNotificationEnabled,
             onToggleKeepAlive = { enabled ->
                 scope.launch {
-                    container.preferencesRepository.setKeepAliveNotificationEnabled(enabled)
-                    container.keepAlivePort.setKeepAliveNotification(enabled)
+                    try {
+                        container.keepAlivePort.setKeepAliveNotification(enabled)
+                        container.preferencesRepository.setKeepAliveNotificationEnabled(enabled)
+                    } catch (_: RuntimeException) {
+                        if (!enabled) showMessage("未能停止后台服务，请重试。")
+                    }
                 }
             },
             notificationHealth = currentNotificationHealth(),

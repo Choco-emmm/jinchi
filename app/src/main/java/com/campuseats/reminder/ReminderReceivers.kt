@@ -109,6 +109,11 @@ class BootCompletedReceiver : BroadcastReceiver() {
                         android.content.ComponentName(context, com.campuseats.notify.CampusEatsNotificationListenerService::class.java),
                     )
                 }
+                runCatching {
+                    if (container.preferencesRepository.observePreferences().first().keepAliveNotificationEnabled) {
+                        container.keepAlivePort.setKeepAliveNotification(true)
+                    }
+                }
                 container.priceCheckScheduler.rescheduleAll()
                 container.groupBuyReminderScheduler.rescheduleAll()
                 container.expiryReminderScheduler.rescheduleAll()

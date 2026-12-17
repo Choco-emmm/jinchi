@@ -22,6 +22,18 @@ class AndroidKeepAlivePortTest {
     private val notificationManager: NotificationManager
         get() = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
+    @Test
+    fun duplicateEnableStartsOneServiceAndDisableStopsIt() {
+        val app = shadowOf(context.applicationContext as android.app.Application)
+        port.setKeepAliveNotification(true)
+        port.setKeepAliveNotification(true)
+        val service = app.nextStartedService
+        assertThat(service).isNotNull()
+        assertThat(app.nextStartedService).isNull()
+        port.setKeepAliveNotification(false)
+        assertThat(app.nextStoppedService.component).isEqualTo(service.component)
+    }
+
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
@@ -32,10 +44,14 @@ class AndroidKeepAlivePortTest {
     fun enabled_postsOngoingKeepAliveNotification() {
         port.setKeepAliveNotification(enabled = true)
 
+        val controller = org.robolectric.Robolectric.buildService(GroupWatchService::class.java).create()
+        controller.get().onStartCommand(null, 0, 1)
         val posted = shadowOf(notificationManager).allNotifications
         assertThat(posted).hasSize(1)
         val ongoing = posted.first().flags and Notification.FLAG_ONGOING_EVENT != 0
         assertThat(ongoing).isTrue()
+        controller.destroy()
+        assertThat(shadowOf(notificationManager).allNotifications).isEmpty()
     }
 
     @Test

@@ -53,7 +53,7 @@ class KeepAliveUiTest {
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithText("① 不限制电池：待设置").assertIsDisplayed()
-        composeRule.onNodeWithText("② 允许自启动：厂商系统（MIUI / ColorOS / EMUI 等）需在应用详情里手动打开自启动与后台运行。")
+        composeRule.onNodeWithText("② 在应用详情中检查后台运行权限。如果手机提供自启动管理，请允许今吃自启动。")
             .assertExists()
 
         composeRule.onNodeWithTag("battery_opt_button").performScrollTo().performClick()
