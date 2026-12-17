@@ -58,6 +58,11 @@ object SignalMessageEligibility {
         "[红包]", "红包", "[转账]", "转账", "已收款", "领取了红包",
     )
 
+    private val announcementOfferMarkers = listOf(
+        "接龙", "开团", "团购", "截单", "截团", "报数", "下单", "报名",
+        "配送", "取餐", "早餐", "午餐", "晚餐", "菜单", "套餐", "口味", "品名",
+    )
+
     /** 表情 / 符号码位；剥离后不含汉字、字母、数字即视为纯表情。 */
     private fun isEmojiOrSymbol(codepoint: Int): Boolean =
         codepoint in 0x1F300..0x1FAFF ||
@@ -82,7 +87,7 @@ object SignalMessageEligibility {
             return SignalEligibility.Excluded(SignalExclusionReason.RETRACTED)
         }
         if (systemNoticeMarkers.any { text.contains(it, ignoreCase = true) } ||
-            text.startsWith("群公告")
+            isAnnouncementPlaceholder(text)
         ) {
             return SignalEligibility.Excluded(SignalExclusionReason.SYSTEM_NOTICE)
         }
@@ -108,4 +113,11 @@ object SignalMessageEligibility {
         keywords.any { keyword ->
             keyword.isNotBlank() && text.contains(keyword.trim(), ignoreCase = true)
         }
+
+    private fun isAnnouncementPlaceholder(text: String): Boolean {
+        if (!text.startsWith("群公告")) return false
+        val body = text.removePrefix("群公告").trimStart(' ', ':', '：', '「', '【')
+        val hasPrice = Regex("""\d+\s*(?:元|块)|[¥￥]\s*\d+""").containsMatchIn(body)
+        return !hasPrice && announcementOfferMarkers.none { body.contains(it, ignoreCase = true) }
+    }
 }

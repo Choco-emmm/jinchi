@@ -42,6 +42,14 @@ class FutureCutoffTest {
         val clock = clockAt(12, 0)
         assertThat(FulfillmentNoticeDetector.isPureFulfillment("二饭马上到", clock)).isTrue()
         assertThat(FulfillmentNoticeDetector.isPureFulfillment("已存黄色美团外卖柜，尾号取餐", clock)).isTrue()
+        assertThat(FulfillmentNoticeDetector.isPureFulfillment("@所有人 已经到南门，请来取餐", clock)).isTrue()
+        assertThat(FulfillmentNoticeDetector.isPureFulfillment("@所有人 明天午餐配送改到 11:50", clock)).isTrue()
+        assertThat(
+            FulfillmentNoticeDetector.isPureFulfillment(
+                "明早开团，贝果12元，按接龙下单，配送改到11点",
+                clock,
+            ),
+        ).isFalse()
     }
 
     @Test

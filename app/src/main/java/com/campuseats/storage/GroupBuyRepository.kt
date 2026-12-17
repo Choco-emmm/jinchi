@@ -508,6 +508,34 @@ class GroupBuyRepository(
             }
     }
 
+    /** 配送变更只更新明确归场的校园团餐。定位与写入同一事务，避免并发手改或新增场次。 */
+    suspend fun updateUniqueDelivery(
+        merchantId: String,
+        day: Long,
+        slot: CampusMealSlot,
+        pickup: Long,
+    ): GroupBuyActivity? = database.withTransaction {
+        val target = activityDao.listByMerchant(merchantId).singleOrNull {
+            it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
+                it.mealDateEpochDay == day && it.mealSlot == slot && !it.isClosed
+        } ?: return@withTransaction null
+        if (target.manuallyEdited || target.timeSource == TimeSource.MANUAL ||
+            target.bookingState != BookingState.ACCEPTING || target.disposition == GroupBuyDisposition.SKIPPED ||
+            pickup <= clock.nowEpochMillis() || pickup == target.deliveryStartEpochMillis ||
+            target.pickupAtEpochMillis?.let { pickup > it } == true ||
+            !ordered(target.openAtEpochMillis, target.cutoffAtEpochMillis, pickup)
+        ) return@withTransaction null
+        val updated = target.copy(
+            deliveryStartEpochMillis = pickup,
+            deliveryEndEpochMillis = target.deliveryEndEpochMillis?.takeIf { end ->
+                end >= pickup && target.pickupAtEpochMillis?.let { end <= it } == true
+            },
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        activityDao.updateActivity(updated)
+        updated.toDomainWithLinks()
+    }
+
     /**
      * 倒计时更新截单时间：仍记为正在接单；人工确认 / 已跟团 / 已跳过的受保护场次不被覆盖，
      * 返回 null 由编排层落待确认线索。

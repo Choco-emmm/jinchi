@@ -18,6 +18,10 @@ object FulfillmentNoticeDetector {
         "已送达", "送达了", "尾号取餐",
     )
 
+    private val deliveryUpdateMarkers = listOf("配送改到", "配送调整到", "配送时间改为", "配送改为")
+
+    fun isDeliveryChange(text: String): Boolean = deliveryUpdateMarkers.any { text.contains(it) }
+
     private val pickupCredential = Regex("""下单(?:时)?(?:填写的|的)?\s*手机(?:号|号码)?\s*尾号""")
     private val priceRegex = Regex("""\d+\s*(?:元|块|¥|￥)""")
 
@@ -30,6 +34,10 @@ object FulfillmentNoticeDetector {
      * [clock] 仅用于截单时刻的未来判定，不读取系统当前时间。
      */
     fun isPureFulfillment(text: String, clock: Clock): Boolean {
+        val hasDeliveryUpdate = isDeliveryChange(text)
+        val hasExplicitOffer = GroupBuyKeywords.hasOpenAction(text) ||
+            priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }
+        if (hasDeliveryUpdate && !hasExplicitOffer) return true
         if (!signals.any { text.contains(it) }) return false
         if (GroupBuyKeywords.hasOpenAction(text.replace(pickupCredential, ""))) return false
         if (priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }) return false
