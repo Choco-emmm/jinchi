@@ -18,6 +18,12 @@ data class HostedBatchRequest(
     val history: List<HostedBatchMessage>,
 )
 
+/** 批次主要结果供主动重跑使用，队列按消息单独记录外发判断和本地配送更新。 */
+data class HostedBatchResult(
+    val outcome: GroupBuyCaptureOutcome,
+    val byMessage: Map<String, GroupBuyCaptureOutcome> = emptyMap(),
+)
+
 /**
  * 通知入库管线接缝：监听编排层只依赖本接口，便于在测试中替换为抛异常的 Fake，
  * 验证「写库失败时绝不清通知」红线。生产实现为 [com.campuseats.capture.GroupBuyCaptureService]。
@@ -39,4 +45,7 @@ interface NotificationCaptureSink {
      */
     suspend fun ingestHostedBatch(request: HostedBatchRequest): GroupBuyCaptureOutcome =
         GroupBuyCaptureOutcome.Ignored
+
+    suspend fun ingestHostedBatchWithResults(request: HostedBatchRequest): HostedBatchResult =
+        HostedBatchResult(ingestHostedBatch(request))
 }

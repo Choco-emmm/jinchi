@@ -106,9 +106,11 @@ class HostedSummaryAndGate260Test {
             parseMode = ParseMode.AI_HOSTED,
         )
         val capturedPrompts = mutableListOf<String>()
+        val capturedMessages = mutableListOf<String>()
         val fakeL2 = object : L2ParserClient {
             override suspend fun parse(input: ParseInput): Result<String> {
                 capturedPrompts.add(input.systemPrompt.orEmpty())
+                capturedMessages.add(input.text)
                 return Result.success(
                     """
                     {"actions":[{
@@ -136,8 +138,8 @@ class HostedSummaryAndGate260Test {
         val outcome = service.ingestHostedBatch(
             HostedBatchRequest(
                 sourceKey = "幸福小院2群",
-                history = emptyList(),
-                current = listOf(HostedBatchMessage("m1", "王大: @所有人", clock.nowEpochMillis(), null, false)),
+                history = listOf(HostedBatchMessage("m0", "王大: @所有人", clock.nowEpochMillis(), null, false)),
+                current = listOf(HostedBatchMessage("m1", "群公告：明天还是老地方哦", clock.nowEpochMillis(), null, false)),
             ),
         )
         assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
@@ -147,6 +149,8 @@ class HostedSummaryAndGate260Test {
             .isEqualTo(ActivityStage.BOOKABLE)
         assertThat(activity.summary).isEqualTo("周一午餐接龙")
         assertThat(activity.summary).doesNotContain("AI 推测·待核实")
+        assertThat(capturedMessages.single()).contains("明天还是老地方哦")
+        assertThat(capturedMessages.single()).doesNotContain("王大: @所有人")
         assertThat(capturedPrompts.single()).contains("严禁写入推理过程")
         assertThat(capturedPrompts.single()).contains("即使消息未写取餐点或取餐时间，confidence 仍标 HIGH")
     }

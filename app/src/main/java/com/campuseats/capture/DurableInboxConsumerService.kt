@@ -88,8 +88,8 @@ class DurableInboxConsumerService(
             history = history,
         )
         try {
-            val outcome = sink.ingestHostedBatch(request)
-            entries.forEach { writeAudit(it, outcome, rejectReason = null) }
+            val result = sink.ingestHostedBatchWithResults(request)
+            entries.forEach { writeAudit(it, result.byMessage[it.id] ?: result.outcome, rejectReason = null) }
             entries.forEach { inbox.markDone(it.id) }
         } catch (t: Throwable) {
             entries.forEach { handleFailure(it, t) }
@@ -154,6 +154,7 @@ class DurableInboxConsumerService(
             is GroupBuyCaptureOutcome.AutoPromoted -> outcome.activities.firstOrNull()?.id
             is GroupBuyCaptureOutcome.ClosedExisting -> outcome.activities.firstOrNull()?.id
             is GroupBuyCaptureOutcome.CutoffUpdated -> outcome.activity.id
+            is GroupBuyCaptureOutcome.DeliveryUpdated -> outcome.activity.id
             else -> null
         }
         val hit = when (outcome) {

@@ -9,6 +9,7 @@ import com.campuseats.core.VisionRecognitionPolicy
 import com.campuseats.core.VisionSupport
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
+import com.campuseats.notify.HostedBatchResult
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.CaptureAction
@@ -114,6 +115,9 @@ sealed interface GroupBuyCaptureOutcome {
         val activity: GroupBuyActivity,
         val reason: String? = null,
     ) : GroupBuyCaptureOutcome
+
+    /** 配送变更只更新既有场次，不触发开团或截单提醒。 */
+    data class DeliveryUpdated(val activity: GroupBuyActivity) : GroupBuyCaptureOutcome
 
     /** 噪声 / 空文本 / 弱信号，静默忽略。 */
     data object Ignored : GroupBuyCaptureOutcome
@@ -372,12 +376,12 @@ class GroupBuyCaptureService(
         if (watch?.blocksMessage(text) == true || watch?.hasEmptyCondition == true) {
             return GroupBuyCaptureOutcome.Ignored
         }
+        if (watch != null && (isOwnMessage || !SignalMessageEligibility.hasNotificationContent(text) ||
+                SignalMessageEligibility.attachmentOnly(text))
+        ) return GroupBuyCaptureOutcome.Ignored
         // 履约消息不能借用窗口内上一条开团的正文，也不能污染后续开团。
         if (watch != null && FulfillmentNoticeDetector.isPureFulfillment(text, clock)) {
-            if (isOwnMessage) return GroupBuyCaptureOutcome.Ignored
-            applyDeliveryChange(watch, text, epochMillis)
-                ?: return GroupBuyCaptureOutcome.FulfillmentIgnored
-            return GroupBuyCaptureOutcome.FulfillmentIgnored
+            return fulfillmentOutcome(watch, text, epochMillis)
         }
         val payload = aggregator.ingest(
             MessageAggregator.IncomingMessage(
@@ -414,10 +418,12 @@ class GroupBuyCaptureService(
         )
     }
 
+    private suspend fun fulfillmentOutcome(watch: WatchSource, body: String, receivedAt: Long) =
+        applyDeliveryChange(watch, body, receivedAt)?.let { GroupBuyCaptureOutcome.DeliveryUpdated(it) }
+            ?: GroupBuyCaptureOutcome.FulfillmentIgnored
+
     private suspend fun applyDeliveryChange(watch: WatchSource, body: String, receivedAt: Long): GroupBuyActivity? {
-        if (!FulfillmentNoticeDetector.isDeliveryChange(body) ||
-            !SignalMessageEligibility.isEligible(SignalMessageContext(body))
-        ) return null
+        if (!FulfillmentNoticeDetector.isDeliveryChange(body)) return null
         val meal = declaredMeal(body) ?: return null
         // 队列跨午夜重放时，「明天」以通知送达时刻为准。
         val receiptClock = object : Clock {
@@ -758,19 +764,26 @@ class GroupBuyCaptureService(
      * 自动写审计与 Token 统计）取回结构化动作并落到既有落盘路径；断网 / 未配齐 / 模型报错 /
      * 结构化结果不可用 → 无感降级本地规则兜底，通知不丢。
      */
-    override suspend fun ingestHostedBatch(request: HostedBatchRequest): GroupBuyCaptureOutcome {
-        val bound = watchSources?.resolveBound(request.sourceKey) ?: return GroupBuyCaptureOutcome.Ignored
-        val watch = (bound as? BoundSourceMatch.Bound)?.source ?: return GroupBuyCaptureOutcome.Ignored
+    override suspend fun ingestHostedBatch(request: HostedBatchRequest): GroupBuyCaptureOutcome =
+        ingestHostedBatchWithResults(request).outcome
+
+    override suspend fun ingestHostedBatchWithResults(request: HostedBatchRequest): HostedBatchResult {
+        val ignored = HostedBatchResult(GroupBuyCaptureOutcome.Ignored)
+        val bound = watchSources?.resolveBound(request.sourceKey) ?: return ignored
+        val watch = (bound as? BoundSourceMatch.Bound)?.source ?: return ignored
         if (!watch.parseMode.usesAi || watch.needsAiReview || sourceIsIgnored(request.sourceKey)) {
-            return GroupBuyCaptureOutcome.Ignored
+            return ignored
         }
         // 当前批次与历史使用同一隐私边界，任何模式都不能把已屏蔽的原文发给模型。
-        if (watch.hasEmptyCondition) return GroupBuyCaptureOutcome.Ignored
-        val (fulfillment, other) = request.current.filterNot { it.isOwnMessage || watch.blocksMessage(it.text) }
+        if (watch.hasEmptyCondition) return ignored
+        fun eligible(message: HostedBatchMessage) = !message.isOwnMessage && !watch.blocksMessage(message.text) &&
+            SignalMessageEligibility.hasNotificationContent(message.text)
+        val (fulfillment, other) = request.current.filter(::eligible)
             .partition { FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) }
         val current = other.filter { watch.allowsModelMessage(it.text) }
+            .takeUnless { messages -> messages.all { SignalMessageEligibility.attachmentOnly(it.text) } }.orEmpty()
         val history = request.history.filter {
-            !it.isOwnMessage && watch.allowsModelMessage(it.text) && !FulfillmentNoticeDetector.isPureFulfillment(it.text, clock)
+            eligible(it) && watch.allowsModelMessage(it.text) && !FulfillmentNoticeDetector.isPureFulfillment(it.text, clock)
         }
         val outcome = if (current.isEmpty()) {
             GroupBuyCaptureOutcome.Ignored
@@ -778,13 +791,22 @@ class GroupBuyCaptureService(
             executeHostedBatch(watch, request.sourceKey, current, history)
         }
         // 同批次先落开团，再本地更新配送。无触发词的配送变更不会扩大智能增强外发范围。
-        if (fulfillment.isEmpty() || watchSources.resolveBound(request.sourceKey) != bound ||
-            sourceIsIgnored(request.sourceKey)
-        ) return outcome
-        val updates = fulfillment.mapNotNull { applyDeliveryChange(watch, it.text, it.epochMillis) }
-        if (updates.isEmpty()) return outcome
-        // 配送修正只更新既有场次，不产生开团提醒或活动新增回调。
-        return if (outcome is GroupBuyCaptureOutcome.AutoPromoted) outcome else GroupBuyCaptureOutcome.FulfillmentIgnored
+        val byMessage = mutableMapOf<String, GroupBuyCaptureOutcome>()
+        request.current.forEach { byMessage[it.id] = GroupBuyCaptureOutcome.Ignored }
+        current.forEach { byMessage[it.id] = outcome }
+        var primary = outcome
+        if (fulfillment.isNotEmpty() && watchSources.resolveBound(request.sourceKey) == bound &&
+            !sourceIsIgnored(request.sourceKey)
+        ) {
+            for (message in fulfillment) {
+                val result = fulfillmentOutcome(watch, message.text, message.epochMillis)
+                byMessage[message.id] = result
+                if (outcome == GroupBuyCaptureOutcome.Ignored && result is GroupBuyCaptureOutcome.DeliveryUpdated) {
+                    primary = result
+                }
+            }
+        }
+        return HostedBatchResult(primary, byMessage)
     }
 
     private fun WatchSource.allowsModelMessage(body: String): Boolean {
