@@ -31,6 +31,16 @@ class StaticSiteTest {
     }
 
     @Test
+    fun `explains local data AI egress permissions and backup boundaries`() {
+        assertThat(page).contains("id=\"privacy\"")
+        assertThat(page).contains("AI 外发、脱敏与费用")
+        assertThat(page).contains("个人备份与校园规则包")
+        assertThat(page).contains("拒绝后的影响")
+        assertThat(page).contains("48 小时")
+        assertThat(page).contains("API Key")
+    }
+
+    @Test
     fun `repository changelog top entry matches the version properties`() {
         val version = VersionProperties.parse(repoRoot.resolve("app/version.properties").readText())
         val entries = Changelog.parse(repoRoot.resolve("CHANGELOG.md").readText())

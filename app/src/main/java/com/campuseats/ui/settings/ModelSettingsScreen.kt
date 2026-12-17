@@ -168,7 +168,7 @@ fun ModelSettingsScreen(
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = "配置大模型接口与 Key，仅手动点击时调用，不填也可离线使用",
+                            text = "配置你选择的模型服务，启用 AI 托管、推荐或手动识图等功能。不开启 AI 功能时仍可本地使用。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -226,8 +226,9 @@ fun ModelSettingsScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "未配置、或未在捕获页面手动点击 AI 识别时，App 全程不发起任何外网请求。" +
-                            "外发文本会先在本机做正则脱敏（手机号、订单号、楼栋宿舍号等），可在发送前展开预览。",
+                        "未配置模型时，群消息与餐食数据不会发送给 AI。手动识图 / 文本识别由你发起；" +
+                            "开启 AI 托管、AI 推荐或采购建议后，会按对应设置连接所选模型。启动时仍可能检查版本清单，但不会附带本机餐食或群消息。" +
+                            "外发文本可在本机脱敏，并在发送前展开预览。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

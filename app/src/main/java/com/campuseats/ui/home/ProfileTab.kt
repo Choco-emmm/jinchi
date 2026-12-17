@@ -14,6 +14,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -48,6 +52,21 @@ fun ProfileTabBody(
     onToggleCopyGuideDirectJump: (Boolean) -> Unit = {},
     onResetCopyGuideDirectJump: () -> Unit = {},
 ) {
+    var privacyDisclosureOpen by remember { mutableStateOf(false) }
+    if (privacyDisclosureOpen) {
+        PrivacyDisclosureDialog(
+            onDismiss = { privacyDisclosureOpen = false },
+            onOpenNotifySettings = {
+                privacyDisclosureOpen = false
+                onOpenNotifySettings()
+            },
+            onOpenByokSettings = {
+                privacyDisclosureOpen = false
+                onOpenByokSettings()
+            },
+        )
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -61,6 +80,12 @@ fun ProfileTabBody(
             "数据与档案",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ProfileEntryCard(
+            title = "隐私与权限说明",
+            description = "查看本机保存、群通知、AI 外发、备份和可选权限的用途。",
+            tag = "profile_privacy",
+            onClick = { privacyDisclosureOpen = true },
         )
         if (dailyEnabled) ProfileEntryCard(
             title = "用餐复盘",
@@ -125,7 +150,7 @@ fun ProfileTabBody(
         )
         ProfileEntryCard(
             title = "AI 模型设置",
-            description = "配置接口地址、模型与 Key，仅手动点击时调用，不填也可离线使用。",
+            description = "配置所选服务，查看 AI 外发范围、脱敏、用量和审计记录。",
             tag = "profile_byok",
             onClick = onOpenByokSettings,
         )
