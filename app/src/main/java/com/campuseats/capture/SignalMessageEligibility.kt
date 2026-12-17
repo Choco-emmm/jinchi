@@ -59,8 +59,8 @@ object SignalMessageEligibility {
     )
 
     private val announcementOfferMarkers = listOf(
-        "接龙", "开团", "团购", "截单", "截团", "报数", "早餐", "午餐", "晚餐",
-        "菜单", "套餐", "口味", "品名", "奶酪球", "吐司", "贝果",
+        "接龙", "开团", "团购", "截单", "截团", "报数", "下单", "报名",
+        "配送", "取餐", "早餐", "午餐", "晚餐", "菜单", "套餐", "口味", "品名",
     )
 
     /** 表情 / 符号码位；剥离后不含汉字、字母、数字即视为纯表情。 */
@@ -117,6 +117,7 @@ object SignalMessageEligibility {
     private fun isAnnouncementPlaceholder(text: String): Boolean {
         if (!text.startsWith("群公告")) return false
         val body = text.removePrefix("群公告").trimStart(' ', ':', '：', '「', '【')
-        return announcementOfferMarkers.none { body.contains(it, ignoreCase = true) }
+        val hasPrice = Regex("""\d+\s*(?:元|块)|[¥￥]\s*\d+""").containsMatchIn(body)
+        return !hasPrice && announcementOfferMarkers.none { body.contains(it, ignoreCase = true) }
     }
 }

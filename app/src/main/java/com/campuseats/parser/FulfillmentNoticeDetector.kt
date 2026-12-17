@@ -32,7 +32,10 @@ object FulfillmentNoticeDetector {
      * [clock] 仅用于截单时刻的未来判定，不读取系统当前时间。
      */
     fun isPureFulfillment(text: String, clock: Clock): Boolean {
-        if (deliveryUpdateMarkers.any { text.contains(it) }) return true
+        val hasDeliveryUpdate = deliveryUpdateMarkers.any { text.contains(it) }
+        val hasExplicitOffer = GroupBuyKeywords.hasOpenAction(text) ||
+            priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }
+        if (hasDeliveryUpdate && !hasExplicitOffer) return true
         if (!signals.any { text.contains(it) }) return false
         if (GroupBuyKeywords.hasOpenAction(text.replace(pickupCredential, ""))) return false
         if (priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }) return false

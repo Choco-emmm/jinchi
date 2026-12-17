@@ -682,11 +682,20 @@ class NotificationOrchestratorTest {
     @Test
     fun emptyConditionBoundSource_notificationIsNotParsed() = runTest {
         val merchant = createMerchant()
-        // CONDITIONAL 且一项条件都没勾选：纯本地与 AI 托管一视同仁，通知不解析、不落线索、不建活动。
-        watchSources.save(
+        // 更新既有来源为零触发词；首次 save 的空词表代表跟随全局词表。
+        val source = watchSources.save(
             merchant.merchant.id,
             "甜品福利群",
             WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.CONDITIONAL,
+            parseMode = ParseMode.LOCAL_ONLY,
+            triggerAtAll = false,
+            triggerSenders = emptyList(),
+            triggerAttachments = emptyList(),
+            triggerKeywords = emptyList(),
+        )
+        watchSources.updateTriggerConfig(
+            id = source.id,
             triggerMode = TriggerMode.CONDITIONAL,
             parseMode = ParseMode.LOCAL_ONLY,
             triggerAtAll = false,
@@ -706,14 +715,23 @@ class NotificationOrchestratorTest {
     }
 
     @Test
-    fun emptyConditionBoundSource_triggersZeroAiClientCall() = runTest {
+    fun emptyConditionEnhancedSource_doesNotCallAi() = runTest {
         val merchant = createMerchant()
-        watchSources.save(
+        val source = watchSources.save(
             merchant.merchant.id,
             "甜品福利群",
             WatchSourceType.GROUP_CHAT,
             triggerMode = TriggerMode.CONDITIONAL,
-            parseMode = ParseMode.AI_HOSTED,
+            parseMode = ParseMode.AI_ENHANCED,
+            triggerAtAll = false,
+            triggerSenders = emptyList(),
+            triggerAttachments = emptyList(),
+            triggerKeywords = emptyList(),
+        )
+        watchSources.updateTriggerConfig(
+            id = source.id,
+            triggerMode = TriggerMode.CONDITIONAL,
+            parseMode = ParseMode.AI_ENHANCED,
             triggerAtAll = false,
             triggerSenders = emptyList(),
             triggerAttachments = emptyList(),
@@ -742,7 +760,7 @@ class NotificationOrchestratorTest {
         )
 
         assertThat(result.outcome).isEqualTo(GroupBuyCaptureOutcome.Ignored)
-        // 空条件来源在闸门处即被丢弃：不进入 AI 托管解析，L2 客户端零调用。
+        // 智能增强未命中任何配置条件时静默跳过，L2 客户端零调用。
         assertThat(l2.callCount).isEqualTo(0)
     }
 
@@ -828,6 +846,28 @@ class NotificationOrchestratorTest {
         assertThat(result.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
         assertThat(groupBuys.observeActivities().first()).hasSize(1)
         assertThat(leads.observePendingLeads().first()).isEmpty()
+    }
+
+    @Test
+    fun deliveryUpdateInOpenAnnouncement_doesNotSuppressNewOffer() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(
+            merchant.merchant.id,
+            "甜品福利群",
+            WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
+        )
+
+        val result = orchestrator.handle(
+            snap(
+                title = "甜品福利群",
+                text = "群公告：明早开团，贝果12元，按接龙下单，配送改到11点",
+                id = 94,
+            ),
+        )
+
+        assertThat(result.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        assertThat(groupBuys.observeActivities().first()).hasSize(1)
     }
 
     @Test

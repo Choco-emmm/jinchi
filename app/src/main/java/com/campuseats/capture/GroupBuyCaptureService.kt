@@ -383,9 +383,8 @@ class GroupBuyCaptureService(
             aggregator.evict(groupKey)
             return GroupBuyCaptureOutcome.Ignored
         }
-        if (watch != null && watch.parseMode != ParseMode.AI_HOSTED && !watch.acceptsMessage(payload.text)) {
-            return GroupBuyCaptureOutcome.Ignored
-        }
+        val triggerMissed = watch != null && watch.parseMode != ParseMode.AI_HOSTED && !watch.acceptsMessage(payload.text)
+        if (triggerMissed && watch?.parseMode != ParseMode.LOCAL_ONLY) return GroupBuyCaptureOutcome.Ignored
         // 来源级 AI 托管统一走持久化收件箱消费段：采集段入队，消费段 `ingestHostedBatch`
         // 组装滑动上下文执行 `actions[]` 多动作；这里不再保留内存防抖合批路径，避免同一来源
         // 被内存防抖与持久化队列两条路径重复消费。本方法收到的托管消息仅为失败兜底，降级本地规则。
@@ -403,6 +402,7 @@ class GroupBuyCaptureService(
             isOwnMessage = isOwnMessage,
             stopClosureContextText = text,
             watchId = watch?.id,
+            statusOnly = triggerMissed,
         )
     }
 
@@ -463,6 +463,7 @@ class GroupBuyCaptureService(
          */
         stopClosureContextText: String? = null,
         watchId: String? = null,
+        statusOnly: Boolean = false,
     ): GroupBuyCaptureOutcome {
         val keywords = resolveKeywords(globalKeywordsProvider(), watchKeywords)
         var result = parser.parse(text, clock, keywords, watchType)
@@ -519,6 +520,10 @@ class GroupBuyCaptureService(
         // 纯状态停接里携带严格未来截单预告的，不走关单 / 停接线索，改走截单更新链路。
         if (result.action == CaptureAction.STOP_CLOSED && result.futureCutoff != null) {
             result = result.copy(action = CaptureAction.FUTURE_CUTOFF, matchedHit = null)
+        }
+        // 本地按条件来源的截单与停接独立于开团触发词，未命中时禁止走普通建团路径。
+        if (statusOnly && (result.action == CaptureAction.OPEN || result.action == CaptureAction.NEUTRAL)) {
+            return GroupBuyCaptureOutcome.Ignored
         }
 
         // 正式预告携带明确场次时，允许穿过「无开团动作」的早退门，后续按预告门控判定。
