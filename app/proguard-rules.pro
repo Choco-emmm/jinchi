@@ -1,3 +1,3 @@
-# Keep Room entities & kotlinx.serialization classes if minification is enabled later
+# Preserve annotation metadata used by generated Room and serialization code.
 -keepattributes *Annotation*, InnerClasses
 -dontnote kotlinx.serialization.**

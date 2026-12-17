@@ -32,26 +32,31 @@ val updateManifestUrl = (
         ?: defaultUpdateManifestUrl
     ).trim()
 
-// Release 签名只在 CI Secrets 注入的环境变量存在时生效；
-// 本地无 keystore / 密码时 release 回退 debug 签名，assembleDebug 与单元测试不受影响。
-// 仓库本身不提交任何 keystore、密码或个人数据（ADR-0001 / ADR-0002）。
+// CI 和本机共用正式签名门禁。调试构建和单元测试可独立运行。
 val signingStoreFile = System.getenv("CAMPUS_EATS_KEYSTORE_FILE")?.let { File(it) }
 val signingStorePassword = System.getenv("CAMPUS_EATS_STORE_PASSWORD")
 val signingKeyAlias = System.getenv("CAMPUS_EATS_KEY_ALIAS")
 val signingKeyPassword = System.getenv("CAMPUS_EATS_KEY_PASSWORD")
-val hasReleaseSigning = signingStoreFile?.exists() == true &&
-    !signingStorePassword.isNullOrEmpty() &&
-    !signingKeyAlias.isNullOrEmpty() &&
-    !signingKeyPassword.isNullOrEmpty()
+val hasReleaseSigning = signingStoreFile?.isFile == true &&
+    !signingStorePassword.isNullOrBlank() &&
+    !signingKeyAlias.isNullOrBlank() &&
+    !signingKeyPassword.isNullOrBlank()
 
-// 发版流水线设置该开关后，缺任一签名凭证直接失败，绝不静默产出 debug 签名包。
-val requireReleaseSigning = System.getenv("CAMPUS_EATS_REQUIRE_RELEASE_SIGNING")
-    ?.equals("true", ignoreCase = true) == true
-if (requireReleaseSigning && !hasReleaseSigning) {
-    throw GradleException(
-        "Release 签名凭证不完整：需要 CAMPUS_EATS_KEYSTORE_FILE / CAMPUS_EATS_STORE_PASSWORD / " +
-            "CAMPUS_EATS_KEY_ALIAS / CAMPUS_EATS_KEY_PASSWORD 四项齐全。",
-    )
+val verifyReleaseSigning = tasks.register("verifyReleaseSigning") {
+    group = "verification"
+    description = "Require the official signing configuration before a release build."
+    doLast {
+        if (!hasReleaseSigning) {
+            throw GradleException(
+                "Release signing is incomplete. Set CAMPUS_EATS_KEYSTORE_FILE to a keystore file and provide " +
+                    "CAMPUS_EATS_STORE_PASSWORD, CAMPUS_EATS_KEY_ALIAS, and CAMPUS_EATS_KEY_PASSWORD.",
+            )
+        }
+    }
+}
+
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    dependsOn(verifyReleaseSigning)
 }
 
 android {
@@ -86,7 +91,8 @@ android {
             applicationIdSuffix = ".debug"
         }
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -94,11 +100,7 @@ android {
             ndk {
                 abiFilters += "arm64-v8a"
             }
-            signingConfig = if (hasReleaseSigning) {
-                signingConfigs.getByName("release")
-            } else {
-                signingConfigs.getByName("debug")
-            }
+            if (hasReleaseSigning) signingConfig = signingConfigs.getByName("release")
         }
     }
 
