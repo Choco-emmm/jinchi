@@ -1,5 +1,7 @@
 package com.campuseats.reminder
 
+import com.campuseats.storage.ActivityStage
+import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.GroupBuyActivity
 
 /**
@@ -42,10 +44,11 @@ object GroupBuyReminderPlanner {
         pastGraceMillis: Long = 0L,
     ): List<GroupBuyAlarm> {
         if (!activity.acceptsReminders) return emptyList()
-        // 宽限仅补偿闹钟延迟，不能越过截单或取餐时间。
-        if (activity.cutoffAtEpochMillis?.let { it <= nowMillis } == true ||
-            activity.pickupAtEpochMillis?.let { it <= nowMillis } == true
-        ) return emptyList()
+        // 预告仍可提前排期，宽限只补偿闹钟延迟，不越过核实或截止条件。
+        when (ActivityStageRules.derive(activity, nowMillis)) {
+            ActivityStage.BOOKABLE, ActivityStage.UPCOMING -> Unit
+            else -> return emptyList()
+        }
         // 闹钟到点触发时 triggerAt 刚刚过去，若仍按 triggerAt > now 过滤会把自己的提醒丢掉
         // （截单 / 开团提醒窗口错位），触发侧因此传入一个宽限窗口。
         val earliest = nowMillis - pastGraceMillis
