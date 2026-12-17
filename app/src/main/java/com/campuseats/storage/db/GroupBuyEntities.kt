@@ -80,6 +80,7 @@ data class GroupBuyActivityEntity(
     val updatedAtEpochMillis: Long,
     val actualPickupPointId: String? = null,
     val pickupNote: String? = null,
+    val deliveryStartEpochMillis: Long? = null,
 ) {
     fun toDomain(): GroupBuyActivity = GroupBuyActivity(
         id = id,
@@ -90,6 +91,7 @@ data class GroupBuyActivityEntity(
         cutoffAtEpochMillis = cutoffAtEpochMillis,
         cutoffIsEstimated = cutoffIsEstimated,
         pickupAtEpochMillis = pickupAtEpochMillis,
+        deliveryStartEpochMillis = deliveryStartEpochMillis,
         summary = summary,
         isClosed = isClosed,
         disposition = disposition,

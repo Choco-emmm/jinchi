@@ -1404,6 +1404,13 @@ class CampusEatsMigrationTest {
     }
 
     @Test
+    fun migration35To36_addsOptionalDeliveryStart() {
+        val name = "migration-35-36-test"
+        helper.createDatabase(name, 35).close()
+        helper.runMigrationsAndValidate(name, 36, true, CampusEatsDatabase.MIGRATION_35_36).close()
+    }
+
+    @Test
     fun migration34To35_keepsLegacyUnitPriceWithoutInferringPurchaseFromRemainingStock() {
         val name = "migration-34-35-test"
         helper.createDatabase(name, 34).apply {

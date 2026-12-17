@@ -236,6 +236,9 @@ class GroupBuyRepository(
             cutoffAtEpochMillis = draft.cutoffAtEpochMillis,
             cutoffIsEstimated = draft.cutoffIsEstimated,
             pickupAtEpochMillis = draft.pickupAtEpochMillis,
+            deliveryStartEpochMillis = draft.deliveryStartEpochMillis?.takeIf { start ->
+                draft.pickupAtEpochMillis != null && start <= draft.pickupAtEpochMillis
+            },
             summary = draft.summary.trim(),
             isClosed = draft.isClosed,
             disposition = draft.disposition,
@@ -705,6 +708,9 @@ class GroupBuyRepository(
                 existing.cutoffIsEstimated && draft.cutoffIsEstimated
             },
             pickupAtEpochMillis = existing.pickupAtEpochMillis ?: draft.pickupAtEpochMillis,
+            deliveryStartEpochMillis = existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
+                existing.pickupAtEpochMillis == null || existing.pickupAtEpochMillis == draft.pickupAtEpochMillis
+            },
             summary = existing.summary.ifBlank { draft.summary },
             pickupPointRaw = existing.pickupPointRaw ?: draft.pickupPointRaw,
             // 归场键不含取餐点：同一场不同捕获候选点并集保留，主点不被新候选反向覆盖。
@@ -838,6 +844,7 @@ class GroupBuyRepository(
         cutoffAtEpochMillis = activity.cutoffAtEpochMillis,
         cutoffIsEstimated = activity.cutoffIsEstimated,
         pickupAtEpochMillis = activity.pickupAtEpochMillis,
+        deliveryStartEpochMillis = activity.deliveryStartEpochMillis,
         summary = activity.summary,
         isClosed = activity.isClosed,
         disposition = activity.disposition,

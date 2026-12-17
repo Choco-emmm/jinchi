@@ -212,6 +212,7 @@ data class GroupBuyActivityDto(
     val cutoffAtEpochMillis: Long? = null,
     val cutoffIsEstimated: Boolean = false,
     val pickupAtEpochMillis: Long? = null,
+    val deliveryStartEpochMillis: Long? = null,
     val summary: String,
     val isClosed: Boolean,
     val disposition: String,

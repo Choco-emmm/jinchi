@@ -26,6 +26,7 @@ data class ParsedSlot(
     val openDayOffset: Int = 0,
     val cutoffDayOffset: Int = 0,
     val pickupNeedsReview: Boolean = false,
+    val deliveryStartMinute: Int? = null,
 )
 
 /**
@@ -40,7 +41,7 @@ object GroupBuyTimeParser {
     private val DOT_DAY = Regex("""(?<!\d)(\d{1,2})[./-](\d{1,2})(?!\d)""")
     private val WEEKDAY = Regex("""(?:周|星期)([一二三四五六日天])""")
     private val RANGE_TIME = Regex(
-        """([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?\s*[—\-~至到]\s*([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?"""
+        """([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?\s*[—–\-~至到]\s*([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?"""
     )
     private val SINGLE_TIME = Regex(
         """([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*(半|[0-9]{1,2}|[零一二三四五六七八九十]{1,2})?\s*分?"""
@@ -174,7 +175,8 @@ object GroupBuyTimeParser {
                     ClauseSlot(
                         ParsedSlot(
                             dateEpochDay = date.toEpochDay(),
-                            openMinuteOfDay = first.takeIf { opening || (!cutoff && !pickup) },
+                            openMinuteOfDay = first.takeIf { !pickup && (opening || !cutoff) },
+                            deliveryStartMinute = first.takeIf { pickup && !cutoff && it <= second },
                             cutoffMinuteOfDay = second.takeIf { cutoff },
                             pickupMinuteOfDay = second.takeUnless { cutoff },
                             bucket = bucket,

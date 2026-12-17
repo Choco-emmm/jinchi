@@ -552,6 +552,40 @@ class GroupBuyUiTest {
     }
 
     @Test
+    fun editorDoesNotInventCutoffFromPickup() {
+        val merchant = profile("m-a", "甜品商家A")
+        var saved: GroupBuyActivityDraft? = null
+
+        composeRule.setContent {
+            GroupBuyActivityEditorScreen(
+                merchants = listOf(merchant),
+                existing = null,
+                zoneId = zone,
+                nowEpochMillis = now,
+                onBack = {},
+                onSave = { saved = it },
+            )
+        }
+
+        // 提醒与更多设置默认折叠，展开后才出现提醒选项
+        composeRule.onNodeWithTag("activity_advanced_toggle_card").performScrollTo().performClick()
+        composeRule.waitForTag("activity_open_lead_default").assertExists()
+
+        composeRule.onNodeWithTag("activity_pickup_time").performScrollTo().performClick()
+        composeRule.onNodeWithTag("activity_time_quick_1800").performClick()
+        composeRule.onNodeWithTag("activity_summary").performTextInput("双拼 13.8 元")
+        composeRule.onNodeWithTag("save_activity_button").performClick()
+
+        val draft = requireNotNull(saved)
+        assertThat(draft.merchantId).isEqualTo(merchant.merchant.id)
+        assertThat(draft.summary).isEqualTo("双拼 13.8 元")
+        assertThat(draft.cutoffIsEstimated).isFalse()
+        val expectedPickup = today.atTime(18, 0).atZone(zone).toInstant().toEpochMilli()
+        assertThat(draft.pickupAtEpochMillis).isEqualTo(expectedPickup)
+        assertThat(draft.cutoffAtEpochMillis).isNull()
+    }
+
+    @Test
     fun editorSavesTimesAndEstimatesCutoffFromPickup() {
         val merchant = profile("m-a", "甜品商家A")
         var saved: GroupBuyActivityDraft? = null
@@ -573,6 +607,7 @@ class GroupBuyUiTest {
 
         composeRule.onNodeWithTag("activity_pickup_time").performScrollTo().performClick()
         composeRule.onNodeWithTag("activity_time_quick_1800").performClick()
+        composeRule.onNodeWithTag("estimate_cutoff").performScrollTo().performClick()
         composeRule.onNodeWithTag("activity_summary").performTextInput("双拼 13.8 元")
         composeRule.onNodeWithTag("save_activity_button").performClick()
 

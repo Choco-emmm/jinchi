@@ -56,7 +56,7 @@ import com.campuseats.storage.ChannelPlatform
     // #246 商家学习反馈样本表（纠偏 / 核实 / 确认 / 误判 / 落库佐证），升到 32。
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
-    version = 35,
+    version = 36,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1026,6 +1026,12 @@ abstract class CampusEatsDatabase : RoomDatabase() {
          * - 新增 `merchant_pickup_points` 商家 ↔ 常用取餐点多对多关联表及双侧索引；
          * - 既有活动、商家与取餐点数据原样保留，不做静默清洗。
          */
+        internal val MIGRATION_35_36 = object : Migration(35, 36) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `group_buy_activities` ADD COLUMN `deliveryStartEpochMillis` INTEGER")
+            }
+        }
+
         internal val MIGRATION_34_35 = object : Migration(34, 35) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `pantry_items` ADD COLUMN `purchasedQuantity` INTEGER")
@@ -1098,6 +1104,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_32_33,
                     MIGRATION_33_34,
                     MIGRATION_34_35,
+                    MIGRATION_35_36,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

@@ -144,7 +144,8 @@ private val HOSTED_ACTION_PROMPT = """
   "supplyMode": "CAMPUS_GROUP_MEAL | ONLINE_BAKERY | DELIVERY | RETAIL_BRAND",
   "openAt": "yyyy-M-d HH:mm 或空",
   "cutoffAt": "yyyy-M-d HH:mm 或空",
-  "pickupAt": "yyyy-M-d HH:mm 或空",
+  "deliveryStart": "配送开始，不是开订或截单，yyyy-M-d HH:mm 或空",
+  "pickupAt": "取餐或配送结束，yyyy-M-d HH:mm 或空",
   "pickupPointId": "命中的常用取餐点 id，没有则空",
   "pickupPointRaw": "原文取餐点描述",
   "summary": "面向用户的简短活动内容（如「周一午餐接龙」「新品司康开团」），严禁写入推理过程、动作名称、锁定规则说明或「未明确取餐点」等元描述，不要加「AI 推测·待核实：」前缀"
@@ -1267,6 +1268,7 @@ class GroupBuyCaptureService(
             cutoffAtEpochMillis = action.cutoffAtEpochMillis,
             cutoffIsEstimated = false,
             pickupAtEpochMillis = if (isCampusMeal) autofill.pickupAtEpochMillis else action.pickupAtEpochMillis,
+            deliveryStartEpochMillis = action.deliveryStartEpochMillis,
             summary = summary,
             pickupPointId = validatedPickupPointId ?: autofill.providedPickupPointIds.firstOrNull(),
             pickupPointRaw = action.pickupPointRaw,
@@ -1681,7 +1683,7 @@ class GroupBuyCaptureService(
             mealSlot = inferredMealSlot,
         )
         val pickupAt = if (isCampusMeal) autofill.pickupAtEpochMillis else explicitPickupAt
-        val estimatedCutoff = if (isCampusMeal && explicitOrRuleCutoffAt == null && pickupAt != null) {
+        val estimatedCutoff = if (isCampusMeal && slot?.deliveryStartMinute == null && explicitOrRuleCutoffAt == null && pickupAt != null) {
             (pickupAt - ESTIMATED_CUTOFF_LEAD_MILLIS).takeIf { it > provisionalOpenAt }
         } else null
         val cutoffAt = explicitOrRuleCutoffAt ?: estimatedCutoff
@@ -1754,6 +1756,7 @@ class GroupBuyCaptureService(
             cutoffAtEpochMillis = cutoffAt,
             cutoffIsEstimated = cutoffEstimated,
             pickupAtEpochMillis = pickupAt,
+            deliveryStartEpochMillis = at(slot?.deliveryStartMinute),
             summary = summary,
             pickupPointId = autofill.providedPickupPointIds.firstOrNull(),
             providedPickupPointIds = autofill.providedPickupPointIds,
@@ -1817,6 +1820,7 @@ class GroupBuyCaptureService(
             openMinuteOfDay = open?.openMinuteOfDay,
             cutoffMinuteOfDay = cutoff?.cutoffMinuteOfDay,
             pickupMinuteOfDay = pickup?.pickupMinuteOfDay,
+            deliveryStartMinute = pickup?.deliveryStartMinute,
             openDayOffset = (day - openDay).toInt(),
             cutoffDayOffset = (day - cutoffDay).toInt(),
             hasExplicitDate = header.hasExplicitDate || pickup?.hasExplicitDate == true,

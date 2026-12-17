@@ -193,12 +193,14 @@ class GroupBuyActiveImportService(
         degradedReason: String? = null,
     ): GroupBuyActiveOutcome {
         val l1 = localParser.parse(text, clock)
+        val delivery = l1.slots.firstOrNull { it.deliveryStartMinute != null }
         val draft = GroupBuyActiveDraft(
             merchantName = l1.candidateMerchantName,
             supplyMode = null,
-            openAtEpochMillis = l1.slots.firstOrNull()?.openEpochMillis(clock),
-            cutoffAtEpochMillis = l1.slots.firstOrNull()?.cutoffEpochMillis(clock),
-            pickupAtEpochMillis = l1.slots.firstOrNull()?.pickupEpochMillis(clock),
+            openAtEpochMillis = l1.slots.firstNotNullOfOrNull { it.openEpochMillis(clock) },
+            cutoffAtEpochMillis = l1.slots.firstNotNullOfOrNull { it.cutoffEpochMillis(clock) },
+            pickupAtEpochMillis = l1.slots.firstNotNullOfOrNull { it.pickupEpochMillis(clock) },
+            deliveryStartEpochMillis = delivery?.deliveryStartMinute?.let { slotMillis(delivery.dateEpochDay, it, clock) },
             itemNames = emptyList(),
             summary = text.lineSequence().firstOrNull { it.isNotBlank() },
             priceCents = null,
@@ -280,6 +282,7 @@ class GroupBuyActiveImportService(
             openAtEpochMillis = draft.openAtEpochMillis,
             cutoffAtEpochMillis = draft.cutoffAtEpochMillis,
             pickupAtEpochMillis = autofill.pickupAtEpochMillis,
+            deliveryStartEpochMillis = draft.deliveryStartEpochMillis,
             summary = summary,
             pickupPointId = autofill.providedPickupPointIds.firstOrNull(),
             providedPickupPointIds = autofill.providedPickupPointIds,
@@ -405,6 +408,7 @@ class GroupBuyActiveImportService(
                 "  \"summary\": \"一句话摘要\",\n" +
                 "  \"priceYuan\": \"参考价元，没有就留空\"\n" +
                 "}\n" +
+                "配送区间起点写入 deliveryStart，终点写入 pickupAt，不能当开订或截单。时间用 yyyy-M-d HH:mm。" +
                 "价格是金额，不要当成日期；不要编造商家名、价格或时间。"
     }
 }

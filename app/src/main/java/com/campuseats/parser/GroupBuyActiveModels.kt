@@ -26,6 +26,7 @@ data class GroupBuyActiveDraft(
     val summary: String?,
     /** 参考价（分）；未识别到为 null。 */
     val priceCents: Long?,
+    val deliveryStartEpochMillis: Long? = null,
 ) {
     /** 是否没有任何可用线索：商家名、时间、商品、摘要全空。 */
     val isEmpty: Boolean

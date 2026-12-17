@@ -140,8 +140,10 @@ fun GroupBuyActivityEditorScreen(
     var mealSlot by remember(existingId) { mutableStateOf(existing?.mealSlot) }
     var openMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.openAtEpochMillis, zoneId)) }
     var cutoffMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.cutoffAtEpochMillis, zoneId)) }
+    var deliveryMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.deliveryStartEpochMillis, zoneId)) }
     var pickupMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.pickupAtEpochMillis, zoneId)) }
-    var cutoffAuto by remember(existingId) { mutableStateOf(existing?.cutoffIsEstimated ?: true) }
+    var cutoffAuto by remember(existingId) { mutableStateOf(false) }
+    var cutoffCleared by remember(existingId) { mutableStateOf(existing != null && existing.cutoffAtEpochMillis == null) }
     var summary by remember(existingId) { mutableStateOf(existing?.summary.orEmpty()) }
     var closed by remember(existingId) { mutableStateOf(existing?.isClosed ?: false) }
     var disposition by remember(existingId) {
@@ -261,7 +263,8 @@ fun GroupBuyActivityEditorScreen(
         cutoffAuto && isCampusMeal -> pickup?.minus(ESTIMATED_CUTOFF_LEAD_MILLIS)
         else -> null
     }
-    val invalidTimeline = isCampusMeal && listOfNotNull(openAt, cutoff, pickup).zipWithNext().any { (a, b) -> a > b }
+    val invalidTimeline = isCampusMeal && (listOfNotNull(openAt, cutoff, pickup).zipWithNext().any { (a, b) -> a > b } ||
+        deliveryMinute?.let { start -> pickupMinute?.let { it < start } ?: true } == true)
 
     fun selectMealDate(date: LocalDate) {
         if (pickupDate == mealDate) pickupDate = date
@@ -325,7 +328,9 @@ fun GroupBuyActivityEditorScreen(
                             customEntry = (resolvedChannel as? ActivityChannelChoice.Custom)?.entry,
                             openAtEpochMillis = openAt,
                             cutoffAtEpochMillis = cutoff,
-                            cutoffIsEstimated = cutoff != null && cutoffMinute == null,
+                            cutoffIsEstimated = cutoff != null && (cutoffMinute == null ||
+                                existing?.cutoffIsEstimated == true && cutoff == existing.cutoffAtEpochMillis),
+                            deliveryStartEpochMillis = if (isCampusMeal) deliveryMinute?.let { atDate(pickupDate, it, zoneId) } else null,
                             pickupAtEpochMillis = if (isCampusMeal) pickup else existing?.pickupAtEpochMillis,
                             summary = summary,
                             isClosed = closed,
@@ -653,7 +658,7 @@ fun GroupBuyActivityEditorScreen(
                                 val next = if (mealSlot == slot) null else slot
                                 mealSlot = next
                                 if (next != null) {
-                                    if (cutoffMinute == null) cutoffMinute = defaultCutoffMinute(next)
+                                    if (!cutoffCleared && cutoffMinute == null) cutoffMinute = defaultCutoffMinute(next)
                                     if (pickupMinute == null) pickupMinute = defaultPickupMinute(next)
                                 }
                             },
@@ -688,7 +693,9 @@ fun GroupBuyActivityEditorScreen(
                     onClick = { timePickerTarget = TimeTarget.CUTOFF },
                     onClear = {
                         cutoffMinute = null
-                        cutoffAuto = true
+                        cutoffCleared = true
+                        timeSource = com.campuseats.storage.TimeSource.MANUAL
+                        cutoffAuto = false
                     },
                     tag = "activity_cutoff_time",
                     modifier = Modifier.weight(1f),
@@ -702,6 +709,7 @@ fun GroupBuyActivityEditorScreen(
                         onClick = { timePickerTarget = TimeTarget.PICKUP },
                         onClear = {
                             pickupMinute = null
+                            deliveryMinute = null
                             if (cutoffAuto) cutoffMinute = null
                         },
                         tag = "activity_pickup_time",
@@ -711,6 +719,21 @@ fun GroupBuyActivityEditorScreen(
             }
 
             if (isCampusMeal) {
+                if (pickupMinute != null && cutoffMinute == null && !cutoffAuto) {
+                    TextButton(onClick = { cutoffAuto = true }, modifier = Modifier.testTag("estimate_cutoff")) {
+                        Text("采用推算截单时间（取餐前 30 分钟）")
+                    }
+                }
+                TimeCard(
+                    label = "配送开始（可选，结束时间取取餐时刻）",
+                    value = deliveryMinute,
+                    dateText = pickupDate.format(DateTimeFormatter.ofPattern("M/d")),
+                    badge = timeSource.displayName,
+                    onClick = { timePickerTarget = TimeTarget.DELIVERY },
+                    onClear = { deliveryMinute = null },
+                    tag = "activity_delivery_start",
+                    modifier = Modifier.fillMaxWidth(),
+                )
                 if (invalidTimeline) {
                     Text("请检查日期和时刻，开团不能晚于截单或取餐，截单不能晚于取餐。", color = MaterialTheme.colorScheme.error)
                 }
@@ -965,6 +988,7 @@ fun GroupBuyActivityEditorScreen(
         val initial = when (target) {
             TimeTarget.OPEN -> openMinute
             TimeTarget.CUTOFF -> cutoffMinute ?: mealSlot?.let(::defaultCutoffMinute)
+            TimeTarget.DELIVERY -> deliveryMinute ?: pickupMinute
             TimeTarget.PICKUP -> pickupMinute ?: mealSlot?.let(::defaultPickupMinute)
         } ?: (nowZoned.hour * 60 + nowZoned.minute)
         key(target) {
@@ -980,6 +1004,7 @@ fun GroupBuyActivityEditorScreen(
                         cutoffMinute = minuteOfDay
                         cutoffAuto = false
                     }
+                    TimeTarget.DELIVERY -> deliveryMinute = minuteOfDay
                     TimeTarget.PICKUP -> {
                         pickupMinute = minuteOfDay
                     }
@@ -995,6 +1020,7 @@ fun GroupBuyActivityEditorScreen(
                         when (target) {
                             TimeTarget.OPEN -> "选择开团时刻"
                             TimeTarget.CUTOFF -> "选择截单时刻"
+                            TimeTarget.DELIVERY -> "选择配送开始时刻"
                             TimeTarget.PICKUP -> "选择取餐时刻"
                         }
                     )
@@ -1029,7 +1055,7 @@ fun GroupBuyActivityEditorScreen(
 
 private const val ESTIMATED_CUTOFF_LEAD_MILLIS = 30L * 60_000L
 
-private enum class TimeTarget { OPEN, CUTOFF, PICKUP }
+private enum class TimeTarget { OPEN, CUTOFF, PICKUP, DELIVERY }
 
 private enum class DateTarget { MEAL, OPEN, CUTOFF, PICKUP }
 

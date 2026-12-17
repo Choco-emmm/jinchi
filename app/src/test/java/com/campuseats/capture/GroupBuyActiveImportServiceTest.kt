@@ -42,6 +42,27 @@ class GroupBuyActiveImportServiceTest {
     private lateinit var ocrEngine: FakeOcrEngine
     private val recordedActiveImports = mutableListOf<String>()
 
+    @Test
+    fun deliveryRangeCannotSetAnOpeningOrCutoff() = runTest {
+        val result = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+            .analyzeText("12.16 午餐接龙开始啦，配送时间 11:10–11:50").getOrThrow() as GroupBuyActiveOutcome.LocalRule
+        val draft = result.draft
+        assertThat(draft.deliveryStartEpochMillis).isEqualTo(requireNotNull(draft.pickupAtEpochMillis) - 40 * 60_000L)
+        assertThat(draft.openAtEpochMillis).isNull()
+        assertThat(draft.cutoffAtEpochMillis).isNull()
+        assertThat(java.time.Instant.ofEpochMilli(requireNotNull(draft.pickupAtEpochMillis))
+            .atZone(clock.zoneId()).toLocalTime()).isEqualTo(java.time.LocalTime.of(11, 50))
+    }
+
+    @Test fun aiRangeRetainsExplicitCutoff() {
+        val draft = requireNotNull(com.campuseats.parser.GroupBuyActiveAiParser.parse(
+            """{"deliveryStart":"2026-12-16 11:10","pickupAt":"2026-12-16 11:50","cutoffAt":"2026-12-16 10:45"}""", clock,
+        ))
+        assertThat(draft.deliveryStartEpochMillis).isEqualTo(requireNotNull(draft.pickupAtEpochMillis) - 40 * 60_000L)
+        assertThat(draft.cutoffAtEpochMillis).isEqualTo(requireNotNull(draft.deliveryStartEpochMillis) - 25 * 60_000L)
+        assertThat(draft.openAtEpochMillis).isNull()
+    }
+
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()

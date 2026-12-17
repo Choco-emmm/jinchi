@@ -47,6 +47,7 @@ data class HostedAction(
     val pickupPointRaw: String? = null,
     val summary: String? = null,
     val confidence: HostedConfidence = HostedConfidence.HIGH,
+    val deliveryStartEpochMillis: Long? = null,
 )
 
 /**
@@ -106,6 +107,7 @@ object HostedActionParser {
             openAtEpochMillis = openAt,
             cutoffAtEpochMillis = cutoffAt,
             pickupAtEpochMillis = pickupAt,
+            deliveryStartEpochMillis = obj.epochMillis("deliveryStart", zone = clock.zoneId()),
             pickupPointId = pickupPointId,
             pickupPointRaw = pickupPointRaw,
             summary = summary,
