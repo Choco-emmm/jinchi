@@ -136,6 +136,30 @@ data class ArchiveExportResult(
 internal fun normalizeName(raw: String): String =
     raw.trim().lowercase().replace(Regex("\\s+"), "")
 
+/** Public channel types permitted in a shareable campus template. */
+private val TEMPLATE_CHANNEL_PLATFORMS = setOf(
+    ChannelPlatform.MEITUAN,
+    ChannelPlatform.TAOBAO_SHANGOU,
+    ChannelPlatform.TAOBAO_TMALL,
+    ChannelPlatform.JD,
+    ChannelPlatform.PDD,
+    ChannelPlatform.OFFLINE_MARKET,
+    ChannelPlatform.WECHAT_GROUP,
+    ChannelPlatform.MINI_PROGRAM,
+    ChannelPlatform.WEIDIAN,
+)
+
+private val URI_SCHEME_PREFIX = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+private fun templateChannelTarget(platform: ChannelPlatform, rawTarget: String): String {
+    val target = rawTarget.trim()
+    return if (platform == ChannelPlatform.WECHAT_GROUP && URI_SCHEME_PREFIX.containsMatchIn(target)) {
+        ""
+    } else {
+        target
+    }
+}
+
 /** 取餐点原文归一：空串 / 纯空白回退 null。 */
 internal fun normalizePickupRaw(raw: String?): String? =
     raw?.trim()?.takeIf { it.isNotEmpty() }
@@ -187,10 +211,10 @@ class BackupService(
             .filter { it.deletedAtEpochMillis == null }
             .map { it.toDomain() }
         val merchantIds = merchants.map { it.id }.toSet()
-        val channels = channelDao.getAllChannels().filter { it.merchantId in merchantIds }
+        val channels = channelDao.getAllChannels()
+            .filter { it.merchantId in merchantIds && it.platform in TEMPLATE_CHANNEL_PLATFORMS }
         val groups = groupDao.getAllGroups()
         val refs = merchantDao.getAllCrossRefs()
-        val tracked = trackedDao.getAll().filter { it.merchantId in merchantIds }
 
         return BackupFile(
             schemaVersion = BACKUP_SCHEMA_VERSION,
@@ -208,13 +232,13 @@ class BackupService(
                     // 同校模板不携带个人归档标记：不写该字段，导入方按未归档处理。
                 )
             },
-            channels = channels.map { it.toDto() },
+            channels = channels.map {
+                it.toDto().copy(
+                    rawTarget = templateChannelTarget(it.platform, it.rawTarget),
+                    isPreferred = false,
+                )
+            },
             groups = groups.map { GroupDto(id = it.id, name = it.name, sortOrder = it.sortOrder) },
-            meals = emptyList(),
-            priceCheckPlans = emptyList(),
-            groupBuyActivities = emptyList(),
-            // 模板保留关注单品线索；私人囤货库存整段剥离，不写入 pantryItems。
-            trackedItems = tracked.map { it.toDto() },
         )
     }
 
@@ -463,7 +487,8 @@ class BackupService(
                 dinnerBookingWindow = null,
                 schedule = MerchantSchedule.PERMANENT,
                 openOnEpochDay = null,
-                isArchived = dto.isArchived ?: false,
+                // Archive state is local workflow state and legacy templates may contain it.
+                isArchived = false,
                 deletedAtEpochMillis = null,
                 createdAtEpochMillis = now,
                 updatedAtEpochMillis = now,
@@ -475,7 +500,6 @@ class BackupService(
             insertMissingChannels(dto, entity.id, sanitized, existingChannels, summary)
             attachGroups(dto, entity.id, groupIdMap)
         }
-        mergeTracked(sanitized, merchantIdMap, summary)
         return summary
     }
 
@@ -736,10 +760,12 @@ class BackupService(
     ) {
         val dtos = file.channels.filter { it.merchantId == merchantDto.id }
         for (dto in dtos) {
+            val platform = parsePlatform(dto.platform)
+            if (platform !in TEMPLATE_CHANNEL_PLATFORMS) continue
             val existing = existingChannels.firstOrNull { it.id == dto.id }
                 ?: existingChannels.firstOrNull {
                     it.merchantId == targetMerchantId &&
-                        it.platform.name == dto.platform &&
+                        it.platform == platform &&
                         normalizeName(it.label) == normalizeName(dto.label)
                 }
             if (existing != null) {
@@ -749,10 +775,11 @@ class BackupService(
             val entity = ChannelEntryEntity(
                 id = dto.id,
                 merchantId = targetMerchantId,
-                platform = parsePlatform(dto.platform),
+                platform = platform,
                 label = channelLabel(dto.platform, dto.label),
-                rawTarget = dto.rawTarget.trim(),
-                isPreferred = dto.isPreferred,
+                rawTarget = templateChannelTarget(platform, dto.rawTarget),
+                // Preferred channel is a personal choice kept on the importing device.
+                isPreferred = false,
                 createdAtEpochMillis = clock.nowEpochMillis(),
             )
             channelDao.insertChannels(listOf(entity))
@@ -1299,12 +1326,13 @@ class BackupService(
     ): Boolean {
         val dtoPlatforms = file.channels
             .filter { it.merchantId == dto.id }
-            .map { it.platform }
+            .map { parsePlatform(it.platform) }
+            .filter { it in TEMPLATE_CHANNEL_PLATFORMS }
             .toSet()
         if (dtoPlatforms.isEmpty()) return true
         return existingChannels
             .filter { it.merchantId == merchantId }
-            .any { it.platform.name in dtoPlatforms }
+            .any { it.platform in dtoPlatforms }
     }
 
     private fun parseSupplyMode(raw: String): SupplyMode = SupplyMode.fromCode(raw)

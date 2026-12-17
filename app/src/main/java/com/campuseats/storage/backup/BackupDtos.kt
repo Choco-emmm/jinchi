@@ -312,10 +312,7 @@ data class PantryItemDto(
     val allocatedPaidCents: Long? = null,
 )
 
-/**
- * 关注单品备份视图：单品级偏好标记；全量备份与同校清单模板都携带，
- * 模板场景下作为同校可参考的单品线索，不附带任何库存数量信息。
- */
+/** 关注单品及目标好价属于个人偏好，仅随个人全量备份往返。 */
 @Serializable
 data class TrackedItemDto(
     val id: String,
@@ -394,7 +391,7 @@ data class BackupFile(
     val groupBuyOrders: List<GroupBuyOrderDto> = emptyList(),
     /** 仅个人全量备份携带；模板导出固定为空，私人库存不随同校清单外泄。 */
     val pantryItems: List<PantryItemDto> = emptyList(),
-    /** 关注单品：全量备份与模板均携带；旧备份缺该字段时按空列表处理。 */
+    /** 旧模板可能携带关注单品，同校清单导入时忽略。 */
     val trackedItems: List<TrackedItemDto> = emptyList(),
     /** 仅个人全量备份携带；缺省（旧备份或模板）表示「无画像数据」，导入时不覆盖本机画像。 */
     val tasteProfile: TasteProfileDto? = null,

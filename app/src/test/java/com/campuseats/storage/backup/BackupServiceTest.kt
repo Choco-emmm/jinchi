@@ -816,6 +816,72 @@ class BackupServiceTest {
     }
 
     @Test
+    fun importTemplate_keepsOnlyPublicLegacyDataAndPreservesLocalPreferences() = runTest {
+        seedSampleData()
+        val local = "merchant-shared-1"
+        seedPantryAndTracked(local)
+        watchSources.save(local, "本地群", WatchSourceType.GROUP_CHAT, parseMode = ParseMode.LOCAL_ONLY)
+        val before = service.exportFull()
+        val legacy = """
+            {
+              "schemaVersion": 1, "mode": "TEMPLATE", "exportedAtEpochMillis": 1,
+              "merchants": [
+                {"id":"merchant-shared-1","name":"同校甜品店","aliases":[],"supplyMode":"DELIVERY",
+                 "stance":"AVOID","notes":"外来备注","noteUrl":"外来链接","isArchived":true},
+                {"id":"new","name":"早餐铺","aliases":["早餐"],"supplyMode":"CAMPUS_GROUP_MEAL",
+                 "groupIds":["g"],"stance":"FAVORITE","notes":"私人心得","noteUrl":"个人地址","isArchived":true}
+              ],
+              "groups":[{"id":"g","name":"早点","sortOrder":0}],
+              "channels":[
+                {"id":"public","merchantId":"new","platform":"QUNJIELONG","label":"接龙",
+                 "rawTarget":"公开小程序","isPreferred":true},
+                {"id":"group-name","merchantId":"new","platform":"WECHAT_GROUP","label":"微信群名",
+                 "rawTarget":"校内拼单群","isPreferred":false},
+                {"id":"group-invite","merchantId":"new","platform":"WECHAT_GROUP","label":"群入口",
+                 "rawTarget":"https://private-invite.example/secret","isPreferred":true},
+                {"id":"private","merchantId":"new","platform":"MERCHANT_DM","label":"客服私聊",
+                 "rawTarget":"私人账号","isPreferred":true},
+                {"id":"custom","merchantId":"new","platform":"CUSTOM_LINK","label":"私人地址",
+                 "rawTarget":"家庭住址","isPreferred":true}
+              ],
+              "trackedItems":[
+                {"id":"want","merchantId":"new","itemName":"私藏","tag":"WANT_TO_TRY",
+                 "targetPriceNote":"目标价","createdAtEpochMillis":1,"updatedAtEpochMillis":1},
+                {"id":"extra","merchantId":"merchant-shared-1","itemName":"外来偏好","tag":"AVOID",
+                 "createdAtEpochMillis":1,"updatedAtEpochMillis":1}
+              ],
+              "watchSources":[
+                {"id":"dm","merchantId":"new","sourceName":"客服私聊","sourceType":"MERCHANT_DM",
+                 "enabled":true,"parseMode":"AI_HOSTED","createdAtEpochMillis":1},
+                {"id":"other","merchantId":"merchant-shared-1","sourceName":"本地群","sourceType":"GROUP_CHAT",
+                 "enabled":true,"parseMode":"AI_HOSTED","createdAtEpochMillis":1}
+              ],
+              "meals":[{"id":"meal","merchantId":"new","itemNames":["私人餐"]}],
+              "apiKey":"private-key"
+            }
+        """.trimIndent()
+        service.importTemplate(BackupArchiveCodec.decodeAuto(legacy.toByteArray(), service::decode).file)
+
+        val after = service.exportFull()
+        assertThat(after.trackedItems).isEqualTo(before.trackedItems)
+        assertThat(after.watchSources).isEqualTo(before.watchSources)
+        assertThat(after.meals).isEqualTo(before.meals)
+        assertThat(after.merchants.single { it.id == local }).isEqualTo(before.merchants.single())
+        val added = requireNotNull(merchants.observeMerchant("new").first())
+        assertThat(added.merchant.name).isEqualTo("早餐铺")
+        assertThat(added.merchant.aliases).containsExactly("早餐")
+        assertThat(added.groups.map { it.name }).containsExactly("早点")
+        assertThat(added.merchant.stance).isEqualTo(MerchantStance.TO_EXPLORE)
+        assertThat(added.merchant.isArchived).isFalse()
+        assertThat(added.merchant.notes).isNull()
+        assertThat(added.merchant.noteUrl).isNull()
+        assertThat(added.channels.map { it.rawTarget }).containsExactly("公开小程序", "校内拼单群", "")
+        assertThat(added.channels.map { it.platform })
+            .containsExactly(ChannelPlatform.MINI_PROGRAM, ChannelPlatform.WECHAT_GROUP, ChannelPlatform.WECHAT_GROUP)
+        assertThat(added.channels.map { it.isPreferred }).containsExactly(false, false, false)
+    }
+
+    @Test
     fun importTemplate_fallbackMatchesByPlatformAndNormalizedName() = runTest {
         seedSampleData()
         val template = service.exportTemplate()
@@ -1462,23 +1528,61 @@ class BackupServiceTest {
     }
 
     @Test
-    fun exportTemplate_stripsPantryButKeepsTrackedItems() = runTest {
+    fun exportTemplate_stripsPantryAndTrackedItemsIncludingTargetPrices() = runTest {
         val merchant = merchants.createMerchant(
             MerchantDraft(
                 name = "同校商超",
                 supplyMode = SupplyMode.RETAIL_BRAND,
-                channels = emptyList(),
+                channels = listOf(
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.WECHAT_GROUP,
+                        label = "微信群",
+                        rawTarget = "同学拼单群",
+                        isPreferred = true,
+                    ),
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.WECHAT_GROUP,
+                        label = "群邀请",
+                        rawTarget = "https://private-invite.example/token",
+                    ),
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.CUSTOM_LINK,
+                        label = "私人链接",
+                        rawTarget = "https://private.example/address",
+                    ),
+                ),
             ),
         )
         seedPantryAndTracked(merchant.merchant.id)
+        tracked.upsert(
+            TrackedItemDraft(
+                merchantId = merchant.merchant.id,
+                itemName = "私藏零食",
+                tag = TrackedItemTag.WANT_TO_TRY,
+                targetPriceNote = "不超过7元",
+            ),
+        )
 
         val file = service.exportTemplate()
         val text = service.encode(file)
 
         assertThat(file.pantryItems).isEmpty()
-        assertThat(file.trackedItems).hasSize(1)
-        // 关注单品随模板带出；私人囤货库存信息一律不得进入模板。
-        assertThat(text).contains("生吐司")
+        assertThat(file.channels.map { it.label to it.rawTarget }).containsExactly(
+            "微信群" to "同学拼单群",
+            "群邀请" to "",
+        )
+        assertThat(file.channels.map { it.isPreferred }).containsExactly(false, false)
+        assertThat(text).contains("同校商超")
+        assertThat(text).contains("同学拼单群")
+        assertThat(text).doesNotContain("private-invite.example")
+        assertThat(text).doesNotContain("private.example")
+        assertThat(text).doesNotContain("trackedItems")
+        assertThat(text).doesNotContain("生吐司")
+        assertThat(text).doesNotContain("20 元以内")
+        assertThat(text).doesNotContain("私藏零食")
+        assertThat(text).doesNotContain("WANT_TO_TRY")
+        assertThat(text).doesNotContain("不超过7元")
+        assertThat(file.trackedItems).isEmpty()
         assertThat(text).doesNotContain("辛拉面")
         assertThat(text).doesNotContain("pantryItems")
         assertThat(text).doesNotContain("临期优先吃")
@@ -3144,10 +3248,21 @@ class BackupServiceTest {
                 orderImagePaths = listOf(orderPhotoFile.absolutePath),
             ),
         )
+        val trackedItem = tracked.upsert(
+            TrackedItemDraft(
+                merchantId = merchant.merchant.id,
+                itemName = "收藏吐司",
+                tag = TrackedItemTag.WANT_TO_TRY,
+                targetPriceNote = "目标价仅属个人偏好",
+            ),
+        )
 
         val exported = archiveService.exportFullArchive()
         assertThat(BackupArchiveCodec.isZip(exported.bytes)).isTrue()
         assertThat(exported.summary.images).isEqualTo(2)
+        val fullBackup = BackupArchiveCodec.decodeArchive(exported.bytes, archiveService::decode).file
+        assertThat(fullBackup.trackedItems.single().itemName).isEqualTo(trackedItem.itemName)
+        assertThat(fullBackup.trackedItems.single().targetPriceNote).isEqualTo(trackedItem.targetPriceNote)
 
         val decodedArchive = BackupArchiveCodec.decodeArchive(exported.bytes, archiveService::decode)
         assertThat(decodedArchive.file.meals.single().photoEntries)
@@ -3180,6 +3295,8 @@ class BackupServiceTest {
         assertThat(restoredOrderFile.isFile).isTrue()
         assertThat(restoredOrderFile.parentFile!!.canonicalFile).isEqualTo(targetPhotoDir.canonicalFile)
         assertThat(restoredOrderFile.readBytes()).isEqualTo(orderBytes)
+        assertThat(TrackedItemRepository(targetDb, clock).trackedItems())
+            .containsExactly(trackedItem.copy(merchantId = "m-zip"))
         targetDb.close()
     }
 
