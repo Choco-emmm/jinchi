@@ -3,6 +3,11 @@ package com.campuseats.reminder
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.groupbuy.GroupBuyBookableActivityProvider
+import com.campuseats.storage.ActivityListAssembler
+import com.campuseats.storage.HomeGroupSummary
+import com.campuseats.storage.MealSlot
+import com.campuseats.storage.TentativeMeal
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivity
@@ -20,6 +25,7 @@ import com.campuseats.testutil.FakeCalendarPort
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeGroupBuyReminderPort
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Before
@@ -115,6 +121,57 @@ class GroupBuyReminderSchedulerTest {
             cutoffLeadMinutesOverride = cutoffLeadOverride,
         )
     )
+
+    @Test
+    fun uncertainCutoffPausesJustThisSessionUntilVerifiedAndNeverRevivesAfterCutoff() = runTest {
+        val shop = merchant("午晚餐").merchant.id
+        val lunch = GroupBuyActivityDraft(
+            merchantId = shop, cutoffAtEpochMillis = at(11, 30),
+            disposition = GroupBuyDisposition.WATCHING, autoCaptured = true,
+        )
+        val id = activities.upsert(lunch).id
+        val dinner = activity(shop, at(9, 0), at(17, 0))
+        val plan = TentativeMeal(clock.today().toEpochDay(), MealSlot.LUNCH, shop, id)
+        scheduler.rescheduleAll()
+        val alarm = reminderPort.scheduledFor(id).single()
+        assertThat(scheduler.planMeal(plan)).isTrue()
+        reminderPort.scheduled.clear()
+
+        val pending = activities.upsert(lunch.copy(id = id, pendingVerification = true))
+        scheduler.onActivitySaved(id)
+        val now = clock.nowEpochMillis()
+        assertThat(HomeGroupSummary.isHomePendingVerification(pending, now)).isTrue()
+        assertThat(HomeGroupSummary.isHomeBookable(pending, now, zone)).isFalse()
+        val buckets = ActivityListAssembler.partition(activities.getAllActivities(), emptyMap(), emptySet(), now, zone)
+        assertThat(buckets.pending).containsExactly(pending)
+        assertThat(buckets.bookable).containsExactly(dinner)
+        assertThat(reminderPort.cancelled).contains(alarm.message.id)
+        assertThat(reminderPort.cancelled).doesNotContain("${dinner.id}:CUTOFF")
+        assertThat(scheduler.planMeal(plan)).isFalse()
+        assertThat(preferences.readTentativeMeals()).containsExactly(plan)
+        val restored = GroupBuyRepository(database, clock)
+        val restarted = GroupBuyReminderScheduler(restored, reminderPort, calendarPort, preferences, clock)
+        restarted.rescheduleAll()
+        assertThat(restored.getActivity(id)?.disposition).isEqualTo(GroupBuyDisposition.WATCHING)
+        assertThat(reminderPort.scheduledFor(id)).isEmpty()
+        assertThat(reminderPort.scheduledFor(dinner.id)).hasSize(1)
+        val candidates = GroupBuyBookableActivityProvider(restored).observeBookableMeals()
+        assertThat(candidates.first().map { it.activityId }).containsExactly(dinner.id)
+        assertThat(trigger.onAlarm(alarm.message.id)).isEqualTo(GroupBuyReminderTrigger.Result.Dismissed)
+
+        val verified = restored.confirmWithoutEditing(id)
+        restarted.onActivitySaved(id)
+        assertThat(HomeGroupSummary.isHomeBookable(verified, now, zone)).isTrue()
+        assertThat(candidates.first().map { it.activityId }).containsExactly(id, dinner.id)
+        assertThat(reminderPort.scheduledFor(id)).containsExactly(alarm)
+        reminderPort.scheduled.clear()
+        clock.advanceByMillis(90 * 60_000L)
+        restarted.rescheduleAll()
+        assertThat(candidates.first().map { it.activityId }).containsExactly(dinner.id)
+        assertThat(reminderPort.scheduledFor(id)).isEmpty()
+        assertThat(restarted.planMeal(plan)).isFalse()
+        preferences.cancelMeal(plan)
+    }
 
     @Test
     fun tentativeMealSharesWatchedCutoffAndCancellationDoesNotUnwatch() = runTest {
