@@ -1,5 +1,8 @@
 package com.campuseats.capture
 
+import com.campuseats.parser.GenericShellTemplates
+import com.campuseats.parser.SourceTriggerPolicy
+
 /**
  * 「信号即开团」开关打开后，一条通知是否可作为成场依据的判定输入。
  *
@@ -58,10 +61,30 @@ object SignalMessageEligibility {
         "[红包]", "红包", "[转账]", "转账", "已收款", "领取了红包",
     )
 
-    private val announcementOfferMarkers = listOf(
-        "接龙", "开团", "团购", "截单", "截团", "报数", "下单", "报名",
-        "配送", "取餐", "早餐", "午餐", "晚餐", "菜单", "套餐", "口味", "品名",
-    )
+    private val mention = Regex("""\[?有人@我]?|@所有人|@全体成员|@我""")
+    private val attachment = Regex("""\[(?:小程序(?:卡片)?|图片|链接)]""")
+    private val rules = Regex("""^(?:群规|本群禁止|禁止(?:发|私自|刷|广告))""")
+    private val promotion = Regex("""^(?:周年|周年庆|福利)?抽奖(?:[，, ]*欢迎参与)?[！!。]*$""")
+
+    /** 只为判断通知是否有正文剥离昵称与提及，名单校验和模型上下文始终使用原文。 */
+    private fun notificationBody(text: String): String {
+        val trimmed = text.trim()
+        val sender = SourceTriggerPolicy.senderFromBody(trimmed)
+        val content = if (sender != null && sender !in listOf("群公告", "群规")) {
+            trimmed.drop(sender.length + 1)
+        } else trimmed
+        return content.replace(mention, "").trim().removePrefix("[群公告]").removePrefix("群公告")
+            .trimStart(' ', '：', ':', '「', '【')
+    }
+
+    /** 单独的载体不能发起识别，同批另有正文时可作为上下文。 */
+    fun attachmentOnly(text: String): Boolean = attachment.matches(notificationBody(text))
+
+    fun hasNotificationContent(text: String): Boolean {
+        val body = notificationBody(text)
+        return containsReadableText(body) && !GenericShellTemplates.isGenericShellBody(body) && !promotion.matches(body) &&
+            isEligible(SignalMessageContext(text))
+    }
 
     /** 表情 / 符号码位；剥离后不含汉字、字母、数字即视为纯表情。 */
     private fun isEmojiOrSymbol(codepoint: Int): Boolean =
@@ -115,9 +138,8 @@ object SignalMessageEligibility {
         }
 
     private fun isAnnouncementPlaceholder(text: String): Boolean {
-        if (!text.startsWith("群公告")) return false
-        val body = text.removePrefix("群公告").trimStart(' ', ':', '：', '「', '【')
-        val hasPrice = Regex("""\d+\s*(?:元|块)|[¥￥]\s*\d+""").containsMatchIn(body)
-        return !hasPrice && announcementOfferMarkers.none { body.contains(it, ignoreCase = true) }
+        val body = notificationBody(text)
+        return rules.containsMatchIn(body) ||
+            (text.contains("群公告") && (!containsReadableText(body) || body == "已更新"))
     }
 }

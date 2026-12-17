@@ -252,11 +252,11 @@ class GroupBuyRepository(
             cutoffIsEstimated = draft.cutoffIsEstimated,
             pickupAtEpochMillis = draft.pickupAtEpochMillis,
             deliveryStartEpochMillis = draft.deliveryStartEpochMillis?.takeIf { start ->
-                draft.pickupAtEpochMillis != null && start <= draft.pickupAtEpochMillis
+                draft.pickupAtEpochMillis == null || start <= draft.pickupAtEpochMillis
             },
             deliveryEndEpochMillis = draft.deliveryEndEpochMillis?.takeIf { end ->
-                draft.deliveryStartEpochMillis != null && draft.pickupAtEpochMillis != null &&
-                    end in draft.deliveryStartEpochMillis..draft.pickupAtEpochMillis
+                draft.deliveryStartEpochMillis != null && end >= draft.deliveryStartEpochMillis &&
+                    (draft.pickupAtEpochMillis == null || end <= draft.pickupAtEpochMillis)
             },
             summary = draft.summary.trim(),
             isClosed = draft.isClosed,
@@ -528,7 +528,7 @@ class GroupBuyRepository(
         val updated = target.copy(
             deliveryStartEpochMillis = pickup,
             deliveryEndEpochMillis = target.deliveryEndEpochMillis?.takeIf { end ->
-                end >= pickup && target.pickupAtEpochMillis?.let { end <= it } == true
+                end >= pickup && (target.pickupAtEpochMillis == null || end <= target.pickupAtEpochMillis)
             },
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
@@ -748,11 +748,11 @@ class GroupBuyRepository(
         }
         val samePickup = existing.pickupAtEpochMillis == null || existing.pickupAtEpochMillis == draft.pickupAtEpochMillis
         val deliveryStart = existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
-            samePickup && draft.pickupAtEpochMillis != null && it <= draft.pickupAtEpochMillis
+            samePickup && (draft.pickupAtEpochMillis == null || it <= draft.pickupAtEpochMillis)
         }
         val deliveryEnd = existing.deliveryEndEpochMillis ?: draft.deliveryEndEpochMillis?.takeIf {
             samePickup && deliveryStart != null && deliveryStart == draft.deliveryStartEpochMillis &&
-                draft.pickupAtEpochMillis != null && it in deliveryStart..draft.pickupAtEpochMillis
+                it >= deliveryStart && (draft.pickupAtEpochMillis == null || it <= draft.pickupAtEpochMillis)
         }
         val merged = existing.copy(
             channelEntryId = existing.channelEntryId ?: draft.channelEntryId,
@@ -775,7 +775,9 @@ class GroupBuyRepository(
             timeSource = mergeTimeSource(existing.timeSource, draft.timeSource),
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
-        if (!ordered(merged.openAtEpochMillis, merged.cutoffAtEpochMillis, merged.pickupAtEpochMillis)) return existing
+        if (!ordered(merged.openAtEpochMillis, merged.cutoffAtEpochMillis, merged.pickupAtEpochMillis) ||
+            !ordered(merged.deliveryStartEpochMillis, merged.deliveryEndEpochMillis, merged.pickupAtEpochMillis)
+        ) return existing
         upsertActivity(entityOf(merged))
         syncProvidedPoints(merged.id, merged.providedPickupPointIds, merged.pickupPointId)
         return requireNotNull(activityDao.getById(merged.id)).toDomainWithLinks()

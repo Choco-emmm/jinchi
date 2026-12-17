@@ -79,13 +79,12 @@ interface DurableInboxDao {
     suspend fun nextDue(now: Long, limit: Int): List<DurableInboxEntity>
 
     /**
-     * 来源级滑动上下文窗口：取该来源 `receivedAt >= sinceEpochMillis` 且尚未过期的条目，
-     * 按时间正序返回最多 [limit] 条；供托管批次拼接「历史上下文 + 本次新消息」。
+     * 按最新时间截取已处理的历史，避免本批和排队中的其他消息挤占历史名额。
      */
     @Query(
         "SELECT * FROM durable_inbox WHERE sourceKey = :sourceKey " +
-            "AND receivedAt >= :sinceEpochMillis AND expiresAt > :nowEpochMillis " +
-            "ORDER BY receivedAt ASC LIMIT :limit",
+            "AND status = 'DONE' AND receivedAt BETWEEN :sinceEpochMillis AND :nowEpochMillis " +
+            "AND expiresAt > :nowEpochMillis ORDER BY receivedAt DESC, rowid DESC LIMIT :limit",
     )
     suspend fun listRecentBySource(
         sourceKey: String,

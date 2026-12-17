@@ -760,16 +760,17 @@ private fun ReadOnlyActivityHeader(
                         if (isNotEmpty()) append(" · ")
                         append(GroupBuyTimes.cutoffMissingLabel(activity.bookingState))
                     }
-                    activity.pickupAtEpochMillis?.let {
+                    val pickup = activity.pickupAtEpochMillis
+                    val deliveryEnd = activity.deliveryEndEpochMillis ?: pickup
+                    activity.deliveryStartEpochMillis?.let { start ->
                         if (isNotEmpty()) append(" · ")
-                        val start = activity.deliveryStartEpochMillis
-                        if (start != null) {
-                            append("配送 ${GroupBuyTimes.instantText(start, zoneId)}–")
-                            activity.deliveryEndEpochMillis?.takeIf { end -> end != it }?.let { end ->
-                                append("${GroupBuyTimes.instantText(end, zoneId)} · 取餐 ")
-                            }
-                        } else append(if (isCampus) "取餐 " else "派送 ")
-                        append(GroupBuyTimes.instantText(it, zoneId))
+                        append("配送 ${GroupBuyTimes.instantText(start, zoneId)}")
+                        deliveryEnd?.let { append("–${GroupBuyTimes.instantText(it, zoneId)}") }
+                    }
+                    if (pickup != null && (activity.deliveryStartEpochMillis == null || deliveryEnd != pickup)) {
+                        if (isNotEmpty()) append(" · ")
+                        append(if (isCampus) "取餐 " else "派送 ")
+                        append(GroupBuyTimes.instantText(pickup, zoneId))
                     }
                 },
                 style = MaterialTheme.typography.bodySmall.tabularNumerals(),

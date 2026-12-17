@@ -8,6 +8,8 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.capture.CaptureAlert
 import com.campuseats.capture.CaptureAlertPort
+import com.campuseats.capture.DurableInboxConsumerService
+import com.campuseats.capture.FakeInboxScheduler
 import com.campuseats.capture.GroupBuyActivitySavePort
 import com.campuseats.capture.GroupBuyCaptureOutcome
 import com.campuseats.capture.GroupBuyCaptureService
@@ -25,6 +27,7 @@ import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
+import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyRepository
@@ -929,15 +932,26 @@ class NotificationOrchestratorTest {
                 "@所有人 已经到南门，请来取餐",
                 "@所有人 周年抽奖，欢迎参与",
             )
-            if (mode.usesAi) {
-                val batch = messages.map { HostedBatchMessage(it, it, now, null, false) }
-                capture.ingestHostedBatch(HostedBatchRequest(group, batch, emptyList()))
-                assertThat(l2.calls.single().text).doesNotContain("配送改到")
-            } else {
-                messages.forEach { capture.ingestNotification(group, it, it, now) }
-                assertThat(l2.calls).isEmpty()
+            val consumer = DurableInboxConsumerService(
+                DurableInboxRepository(database, clock), capture, FakeInboxScheduler(), clock, auditRepository, watchSources,
+            )
+            val listener = NotificationCaptureOrchestrator(capture, auditRepository, preferences, inboxEnqueuer = consumer)
+            messages.forEachIndexed { id, body ->
+                listener.handle(snap(title = group, text = body, id = id))
+                clock.advanceByMillis(1)
             }
+            consumer.processDue()
+            if (mode.usesAi) {
+                val text = l2.calls.single().text
+                assertThat(text).contains("明天午饭开团")
+                assertThat(text).doesNotContain("配送改到")
+                assertThat(text).doesNotContain("来取餐")
+                assertThat(text).doesNotContain("抽奖")
+            } else assertThat(l2.calls).isEmpty()
             val lunch = groupBuys.listActivitiesForMerchant(merchantId).single()
+            val audits = auditRepository.observeLogs().first().filter { it.title == group }
+            assertThat(audits.single { it.outcome == "AutoPromoted" }.activityId).isEqualTo(lunch.id)
+            assertThat(audits.single { it.outcome == "DeliveryUpdated" }.activityId).isEqualTo(lunch.id)
             assertWithMessage("$mode $trigger").that(lunch.deliveryStartEpochMillis).isEqualTo(millis(2026, 12, 15, 11, 50))
             assertThat(lunch.pickupAtEpochMillis).isNull()
             assertThat(lunch.cutoffAtEpochMillis).isEqualTo(millis(2026, 12, 15, 10, 30))
@@ -966,10 +980,14 @@ class NotificationOrchestratorTest {
             FakeOcrEngine(), merchants, leads, groupBuys, clock,
             watchSources = watchSources, alerts = alerts, activitySavedPort = saves,
         )
-        repeat(2) {
-            val outcome = capture.ingestNotification("午餐群", "d$it", "明天午餐配送改到11:50", now)
-            assertThat(outcome).isNotInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
-        }
+        val listener = NotificationCaptureOrchestrator(capture, auditRepository, preferences)
+        val change = snap(title = "午餐群", text = "明天午餐配送改到11:50")
+        listener.handle(change)
+        val audit = auditRepository.observeLogs().first().single()
+        assertThat(audit.outcome).isEqualTo("DeliveryUpdated")
+        assertThat(audit.activityId).isEqualTo(lunch.id)
+        assertThat(audit.rejectReason).isNull()
+        assertThat(listener.handle(change).outcome).isEqualTo(GroupBuyCaptureOutcome.FulfillmentIgnored)
         assertThat(groupBuys.getAllActivities()).containsExactly(
             lunch.copy(deliveryStartEpochMillis = millis(2026, 12, 15, 11, 50)),
         )
@@ -1001,21 +1019,21 @@ class NotificationOrchestratorTest {
     fun hostedDoesNotTurnBareMentionsRulesOrPickupIntoAnOffer() = runTest {
         val merchantId = createMerchant().merchant.id
         val source = watchSources.save(merchantId, "午餐群", WatchSourceType.GROUP_CHAT, parseMode = ParseMode.AI_HOSTED)
-        val l2 = FakeL2ParserClient(Result.success("""{"actions":[]}"""))
+        val l2 = FakeL2ParserClient(Result.success("""{"actions":[{"action":"CREATE","summary":"午餐开团"}]}"""))
         val capture = GroupBuyCaptureService(
             FakeOcrEngine(), merchants, leads, groupBuys, clock, watchSources = watchSources, l2Client = l2,
         )
         val bodies = listOf(
             "小王：@所有人", "[有人@我]", "阿莉：@我", "群公告", "群公告：禁止发广告",
             "小王：群公告：本群禁止广告", "@所有人 明天午餐配送改到11:50", "已经到南门，请来取餐",
+            "小王：", "@全体成员 [群公告]", "群规：禁止私自开团", "小王：商品上新通知",
+            "@所有人 周年抽奖，欢迎参与", "小王：@所有人 [图片]", "阿莉：[小程序]",
         )
         val batch = bodies.map { HostedBatchMessage(it, it, now, null, false) }
         capture.ingestHostedBatch(HostedBatchRequest(source.sourceName, batch, emptyList()))
         assertThat(groupBuys.getAllActivities()).isEmpty()
         assertThat(leads.observePendingLeads().first()).isEmpty()
-        assertThat(l2.calls).hasSize(1)
-        assertThat(l2.calls.single().text).doesNotContain("配送改到")
-        assertThat(l2.calls.single().text).doesNotContain("已经到南门")
+        assertThat(l2.calls).isEmpty()
     }
 
     @Test

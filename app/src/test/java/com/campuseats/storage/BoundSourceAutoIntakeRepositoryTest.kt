@@ -59,6 +59,27 @@ class BoundSourceAutoIntakeRepositoryTest {
         )
 
     @Test
+    fun deliveryWithoutPickupSurvivesMergeAndEdit() = runTest {
+        val merchant = createMerchant("晚餐", SupplyMode.CAMPUS_GROUP_MEAL)
+        val draft = GroupBuyActivityDraft(
+            merchantId = merchant.merchant.id,
+            mealSlot = CampusMealSlot.DINNER,
+            summary = "晚餐", cutoffAtEpochMillis = now + 60_000L, autoCaptured = true,
+        )
+        val first = requireNotNull(repository.upsertWatchCaptured(draft))
+        val delivery = now + 90 * 60_000L
+        val withDelivery = draft.copy(deliveryStartEpochMillis = delivery)
+        repository.upsertWatchCaptured(withDelivery)
+        val updated = repository.getAllActivities().single()
+        assertThat(updated.id).isEqualTo(first.id)
+        assertThat(updated.deliveryStartEpochMillis).isEqualTo(delivery)
+        repository.upsert(withDelivery.copy(id = first.id, autoCaptured = false, summary = "改过摘要"))
+        val edited = repository.getAllActivities().single()
+        assertThat(edited.deliveryStartEpochMillis).isEqualTo(delivery)
+        assertThat(edited.pickupAtEpochMillis).isNull()
+    }
+
+    @Test
     fun estimatedCutoffThenPrecise_updatesSameActivity_andClearsEstimateFlag() = runTest {
         val merchant = createMerchant("线上吐司")
 

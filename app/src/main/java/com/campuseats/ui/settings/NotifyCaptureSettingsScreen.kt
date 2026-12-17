@@ -1272,6 +1272,7 @@ private fun outcomeLabel(outcome: String): String = when (outcome) {
     "LeadCreated" -> "已捕获线索"
     "ClosedExisting" -> "已联动停接"
     "CutoffUpdated" -> "已更新截单时间"
+    "DeliveryUpdated" -> "已更新配送时间"
     "Failed" -> "写入失败"
     "Ignored", "Rejected" -> "已忽略"
     else -> outcome

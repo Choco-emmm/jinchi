@@ -135,7 +135,11 @@ fun GroupBuyActivityEditorScreen(
     // 三段时刻各自归属日期：允许前晚开订、次日截单与取餐，或提前数天开订。
     var openDate by remember(existingId) { mutableStateOf(dateOf((existing?.openAtEpochMillis ?: review?.openAtEpochMillis), zoneId) ?: today) }
     var cutoffDate by remember(existingId) { mutableStateOf(dateOf((existing?.cutoffAtEpochMillis ?: review?.cutoffAtEpochMillis), zoneId) ?: today) }
-    var pickupDate by remember(existingId) { mutableStateOf(dateOf((existing?.pickupAtEpochMillis ?: review?.pickupAtEpochMillis), zoneId) ?: today) }
+    var pickupDate by remember(existingId) {
+        val dateAnchor = existing?.pickupAtEpochMillis ?: review?.pickupAtEpochMillis
+            ?: existing?.deliveryStartEpochMillis ?: review?.deliveryStartEpochMillis
+        mutableStateOf(dateOf(dateAnchor, zoneId) ?: today)
+    }
     // 校园团餐用餐日与用餐段：归场依据；未明确时保留可人工核实，不静默猜测。
     var mealDate by remember(existingId) {
         mutableStateOf((existing?.mealDateEpochDay ?: review?.mealDateEpochDay)?.let(LocalDate::ofEpochDay) ?: today)
@@ -267,7 +271,6 @@ fun GroupBuyActivityEditorScreen(
         else -> null
     }
     val invalidTimeline = isCampusMeal && (listOfNotNull(openAt, cutoff, pickup).zipWithNext().any { (a, b) -> a > b } ||
-        (deliveryMinute != null && pickupMinute == null) ||
         (deliveryEndMinute != null && deliveryMinute == null) ||
         listOfNotNull(deliveryMinute, deliveryEndMinute, pickupMinute).zipWithNext().any { (a, b) -> a > b })
 
@@ -721,8 +724,6 @@ fun GroupBuyActivityEditorScreen(
                         onClick = { timePickerTarget = TimeTarget.PICKUP },
                         onClear = {
                             pickupMinute = null
-                            deliveryMinute = null
-                            deliveryEndMinute = null
                             if (cutoffAuto) cutoffMinute = null
                         },
                         tag = "activity_pickup_time",
@@ -749,7 +750,7 @@ fun GroupBuyActivityEditorScreen(
                 )
                 if (deliveryMinute != null || deliveryEndMinute != null) {
                     TimeCard(
-                        label = "配送结束（留空则与取餐相同）",
+                        label = if (pickupMinute == null) "配送结束（可选）" else "配送结束（留空则与取餐相同）",
                         value = deliveryEndMinute,
                         dateText = pickupDate.format(DateTimeFormatter.ofPattern("M/d")),
                         badge = timeSource.displayName,

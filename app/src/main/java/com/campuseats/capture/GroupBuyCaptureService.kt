@@ -9,6 +9,7 @@ import com.campuseats.core.VisionRecognitionPolicy
 import com.campuseats.core.VisionSupport
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
+import com.campuseats.notify.HostedBatchResult
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.CaptureAction
@@ -54,6 +55,7 @@ import com.campuseats.storage.BoundSourceMatcher
 import com.campuseats.storage.effectiveKeywordList
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.CaptureLeadSource
+import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyActivityMode
@@ -114,6 +116,9 @@ sealed interface GroupBuyCaptureOutcome {
         val activity: GroupBuyActivity,
         val reason: String? = null,
     ) : GroupBuyCaptureOutcome
+
+    /** 配送变更只更新既有场次，不触发开团或截单提醒。 */
+    data class DeliveryUpdated(val activity: GroupBuyActivity) : GroupBuyCaptureOutcome
 
     /** 噪声 / 空文本 / 弱信号，静默忽略。 */
     data object Ignored : GroupBuyCaptureOutcome
@@ -372,12 +377,12 @@ class GroupBuyCaptureService(
         if (watch?.blocksMessage(text) == true || watch?.hasEmptyCondition == true) {
             return GroupBuyCaptureOutcome.Ignored
         }
+        if (watch != null && (isOwnMessage || !SignalMessageEligibility.hasNotificationContent(text) ||
+                SignalMessageEligibility.attachmentOnly(text))
+        ) return GroupBuyCaptureOutcome.Ignored
         // 履约消息不能借用窗口内上一条开团的正文，也不能污染后续开团。
         if (watch != null && FulfillmentNoticeDetector.isPureFulfillment(text, clock)) {
-            if (isOwnMessage) return GroupBuyCaptureOutcome.Ignored
-            applyDeliveryChange(watch, text, epochMillis)
-                ?: return GroupBuyCaptureOutcome.FulfillmentIgnored
-            return GroupBuyCaptureOutcome.FulfillmentIgnored
+            return fulfillmentOutcome(watch, text, epochMillis)
         }
         val payload = aggregator.ingest(
             MessageAggregator.IncomingMessage(
@@ -414,10 +419,12 @@ class GroupBuyCaptureService(
         )
     }
 
+    private suspend fun fulfillmentOutcome(watch: WatchSource, body: String, receivedAt: Long) =
+        applyDeliveryChange(watch, body, receivedAt)?.let { GroupBuyCaptureOutcome.DeliveryUpdated(it) }
+            ?: GroupBuyCaptureOutcome.FulfillmentIgnored
+
     private suspend fun applyDeliveryChange(watch: WatchSource, body: String, receivedAt: Long): GroupBuyActivity? {
-        if (!FulfillmentNoticeDetector.isDeliveryChange(body) ||
-            !SignalMessageEligibility.isEligible(SignalMessageContext(body))
-        ) return null
+        if (!FulfillmentNoticeDetector.isDeliveryChange(body)) return null
         val meal = declaredMeal(body) ?: return null
         // 队列跨午夜重放时，「明天」以通知送达时刻为准。
         val receiptClock = object : Clock {
@@ -758,37 +765,76 @@ class GroupBuyCaptureService(
      * 自动写审计与 Token 统计）取回结构化动作并落到既有落盘路径；断网 / 未配齐 / 模型报错 /
      * 结构化结果不可用 → 无感降级本地规则兜底，通知不丢。
      */
-    override suspend fun ingestHostedBatch(request: HostedBatchRequest): GroupBuyCaptureOutcome {
-        val bound = watchSources?.resolveBound(request.sourceKey) ?: return GroupBuyCaptureOutcome.Ignored
-        val watch = (bound as? BoundSourceMatch.Bound)?.source ?: return GroupBuyCaptureOutcome.Ignored
+    override suspend fun ingestHostedBatch(request: HostedBatchRequest): GroupBuyCaptureOutcome =
+        ingestHostedBatchWithResults(request).outcome
+
+    override suspend fun ingestHostedBatchWithResults(request: HostedBatchRequest): HostedBatchResult {
+        val ignored = HostedBatchResult(GroupBuyCaptureOutcome.Ignored)
+        val bound = watchSources?.resolveBound(request.sourceKey) ?: return ignored
+        val watch = (bound as? BoundSourceMatch.Bound)?.source ?: return ignored
+        if (request.expectedSourceId != null && request.expectedSourceId != watch.id) return ignored
         if (!watch.parseMode.usesAi || watch.needsAiReview || sourceIsIgnored(request.sourceKey)) {
-            return GroupBuyCaptureOutcome.Ignored
+            return ignored
         }
         // 当前批次与历史使用同一隐私边界，任何模式都不能把已屏蔽的原文发给模型。
-        if (watch.hasEmptyCondition) return GroupBuyCaptureOutcome.Ignored
-        val (fulfillment, other) = request.current.filterNot { it.isOwnMessage || watch.blocksMessage(it.text) }
+        if (watch.hasEmptyCondition) return ignored
+        fun eligible(message: HostedBatchMessage) = !message.isOwnMessage && !watch.blocksMessage(message.text) &&
+            SignalMessageEligibility.hasNotificationContent(message.text)
+        val (fulfillment, other) = request.current.filter(::eligible)
             .partition { FulfillmentNoticeDetector.isPureFulfillment(it.text, clock) }
-        val current = other.filter { watch.allowsModelMessage(it.text) }
-        val history = request.history.filter {
-            !it.isOwnMessage && watch.allowsModelMessage(it.text) && !FulfillmentNoticeDetector.isPureFulfillment(it.text, clock)
+        val eligibleHistory = request.history.filter {
+            eligible(it) && !FulfillmentNoticeDetector.isPureFulfillment(it.text, clock)
         }
+        val (selected, history) = watch.selectModelMessages(other, eligibleHistory)
+        val current = selected.takeUnless { messages ->
+            messages.all { SignalMessageEligibility.attachmentOnly(it.text) }
+        }.orEmpty()
         val outcome = if (current.isEmpty()) {
             GroupBuyCaptureOutcome.Ignored
         } else {
             executeHostedBatch(watch, request.sourceKey, current, history)
         }
         // 同批次先落开团，再本地更新配送。无触发词的配送变更不会扩大智能增强外发范围。
-        if (fulfillment.isEmpty() || watchSources.resolveBound(request.sourceKey) != bound ||
-            sourceIsIgnored(request.sourceKey)
-        ) return outcome
-        val updates = fulfillment.mapNotNull { applyDeliveryChange(watch, it.text, it.epochMillis) }
-        if (updates.isEmpty()) return outcome
-        // 配送修正只更新既有场次，不产生开团提醒或活动新增回调。
-        return if (outcome is GroupBuyCaptureOutcome.AutoPromoted) outcome else GroupBuyCaptureOutcome.FulfillmentIgnored
+        val byMessage = mutableMapOf<String, GroupBuyCaptureOutcome>()
+        request.current.forEach { byMessage[it.id] = GroupBuyCaptureOutcome.Ignored }
+        current.forEach { byMessage[it.id] = outcome }
+        var primary = outcome
+        if (fulfillment.isNotEmpty() && watchSources.resolveBound(request.sourceKey) == bound &&
+            !sourceIsIgnored(request.sourceKey)
+        ) {
+            for (message in fulfillment) {
+                val result = fulfillmentOutcome(watch, message.text, message.epochMillis)
+                byMessage[message.id] = result
+                if (outcome == GroupBuyCaptureOutcome.Ignored && result is GroupBuyCaptureOutcome.DeliveryUpdated) {
+                    primary = result
+                }
+            }
+        }
+        return HostedBatchResult(primary, byMessage)
     }
 
-    private fun WatchSource.allowsModelMessage(body: String): Boolean {
-        return if (parseMode == ParseMode.AI_HOSTED) !blocksMessage(body) else acceptsMessage(body)
+    private fun WatchSource.selectModelMessages(
+        current: List<HostedBatchMessage>,
+        history: List<HostedBatchMessage>,
+    ): Pair<List<HostedBatchMessage>, List<HostedBatchMessage>> {
+        if (parseMode == ParseMode.AI_HOSTED) return current to history
+
+        // 智能增强按时间重放触发条件。身份不明的消息即使自身命中，也不能授权任何续报。
+        val anchors = mutableMapOf<String, Long>()
+        fun sender(message: HostedBatchMessage) = SourceTriggerPolicy.senderFromBody(message.text)
+        fun eligible(message: HostedBatchMessage): Boolean {
+            val name = sender(message)
+            if (acceptsMessage(message.text)) {
+                if (name != null) anchors[name] = message.epochMillis
+                return true
+            }
+            val triggeredAt = name?.let(anchors::get) ?: return false
+            return message.epochMillis - triggeredAt in 0L..DurableInboxRepository.CONTEXT_WINDOW_MILLIS
+        }
+        val linked = history.filter(::eligible)
+        val selected = current.filter(::eligible)
+        val senders = selected.mapNotNull(::sender).toSet()
+        return selected to linked.filter { sender(it) in senders }
     }
 
     private suspend fun executeHostedBatch(
@@ -1273,19 +1319,32 @@ class GroupBuyCaptureService(
         val mode = GroupBuyActivityMode.fromSupplyMode(supplyMode)
         val isCampusMeal = mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
         val zone = clock.zoneId()
+        val explicitDateEpochDays = GroupBuyTimeParser.parse(rawText, clock)
+            .filter { it.hasExplicitDate }
+            .map { it.dateEpochDay }
+            .distinct()
+        // 上下文里出现多个明确日期且 AI 仍低置信度时，不把任意一个日期或绝对时刻写入活动。
+        val unresolvedDateConflict = isCampusMeal && explicitDateEpochDays.size > 1 && action.confidence == HostedConfidence.LOW
+        val resolvedAction = if (unresolvedDateConflict) {
+            action.copy(openAtEpochMillis = null, cutoffAtEpochMillis = null, pickupAtEpochMillis = null)
+        } else {
+            action
+        }
         // 用餐日与餐段优先以取餐/截单时刻为锚点，避免前晚开订（openAt 在前一天）误落到前一天晚餐。
-        val anchor = action.pickupAtEpochMillis ?: action.cutoffAtEpochMillis ?: action.openAtEpochMillis
+        val anchor = resolvedAction.pickupAtEpochMillis ?: resolvedAction.cutoffAtEpochMillis ?: resolvedAction.openAtEpochMillis
         val declared = if (isCampusMeal) declaredMeal(rawText) ?: declaredMeal(action.summary.orEmpty()) else null
-        val window = if (isCampusMeal) {
-            BookingWindowResolver.resolve(action.openAtEpochMillis ?: clock.nowEpochMillis(), zone, profile.merchant.bookingWindowRules)
+        val window = if (isCampusMeal && !unresolvedDateConflict) {
+            BookingWindowResolver.resolve(resolvedAction.openAtEpochMillis ?: clock.nowEpochMillis(), zone, profile.merchant.bookingWindowRules)
                 ?.takeIf { declared == null || it.slot == declared }
         } else null
-        val mealDate = action.pickupAtEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
-            ?: parser.parse(rawText, clock).slots.firstOrNull { it.hasExplicitDate }?.dateEpochDay
-            ?: window?.mealDateEpochDay
-            ?: anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+        val mealDate = if (unresolvedDateConflict) null else {
+            resolvedAction.pickupAtEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+                ?: explicitDateEpochDays.singleOrNull()
+                ?: window?.mealDateEpochDay
+                ?: anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+        }
         val mealSlot = if (isCampusMeal) declared ?: window?.slot
-            ?: MealIdentity.mealSlot(null, null, action.pickupAtEpochMillis, zone) else null
+            ?: MealIdentity.mealSlot(null, null, resolvedAction.pickupAtEpochMillis, zone) else null
         val configuredRules = if (isCampusMeal) {
             profile.merchant.bookingWindowRules.filter { it.isConfigured }
         } else {
@@ -1316,9 +1375,9 @@ class GroupBuyCaptureService(
             else -> emptyList()
         }
         val autofill = GroupBuyAutofillResolver.resolve(
-            explicitPickupAt = action.pickupAtEpochMillis,
+            explicitPickupAt = resolvedAction.pickupAtEpochMillis,
             explicitPointIds = explicitPointIds,
-            cutoffAtEpochMillis = action.cutoffAtEpochMillis,
+            cutoffAtEpochMillis = resolvedAction.cutoffAtEpochMillis,
             mealDateEpochDay = if (isCampusMeal) mealDate else null,
             matchedRule = matchedRule,
             effectiveDefaultPointIds = effectiveDefaultPointIds,
@@ -1330,7 +1389,7 @@ class GroupBuyCaptureService(
             ?: rawText.lineSequence().firstOrNull().orEmpty()
         // 不再往摘要正文拼接「AI 推测·待核实：」前缀，界面以独立轻量徽章展示。
         val summary = sanitizeHostedSummary(rawSummary)
-        val opening = action.openAtEpochMillis?.let { proposed ->
+        val opening = resolvedAction.openAtEpochMillis?.let { proposed ->
             val local = Instant.ofEpochMilli(proposed).atZone(zone)
             val copiedWindow = proposed > receivedAt && configuredRules.any { rule ->
                 rule.slot == mealSlot && rule.openMinuteOfDay == local.hour * 60 + local.minute &&
@@ -1346,10 +1405,10 @@ class GroupBuyCaptureService(
             merchantId = profile.merchant.id,
             activityMode = mode,
             channelEntryId = profile.preferredChannel?.id,
-            openAtEpochMillis = opening?.takeIf { it <= (action.cutoffAtEpochMillis ?: action.pickupAtEpochMillis ?: Long.MAX_VALUE) },
-            cutoffAtEpochMillis = action.cutoffAtEpochMillis,
+            openAtEpochMillis = opening?.takeIf { it <= (resolvedAction.cutoffAtEpochMillis ?: resolvedAction.pickupAtEpochMillis ?: Long.MAX_VALUE) },
+            cutoffAtEpochMillis = resolvedAction.cutoffAtEpochMillis,
             cutoffIsEstimated = false,
-            pickupAtEpochMillis = if (isCampusMeal) autofill.pickupAtEpochMillis else action.pickupAtEpochMillis,
+            pickupAtEpochMillis = if (isCampusMeal) autofill.pickupAtEpochMillis else resolvedAction.pickupAtEpochMillis,
             deliveryStartEpochMillis = action.deliveryStartEpochMillis,
             deliveryEndEpochMillis = action.deliveryEndEpochMillis,
             summary = summary,
@@ -1359,11 +1418,12 @@ class GroupBuyCaptureService(
             timeSource = TimeSource.AI,
             mealDateEpochDay = mealDate,
             mealSlot = mealSlot,
-            mealDateResolved = action.openAtEpochMillis != null,
+            mealDateResolved = resolvedAction.openAtEpochMillis != null,
             mealSlotResolved = mealSlot != null,
             bookingKey = BookingIdentityKey.fromText(rawText),
             bookingState = BookingState.UNKNOWN,
-            pendingVerification = verificationPending || (isCampusMeal && action.pickupAtEpochMillis != null && autofill.pickupAtEpochMillis == null),
+            pendingVerification = unresolvedDateConflict || verificationPending ||
+                (isCampusMeal && resolvedAction.pickupAtEpochMillis != null && autofill.pickupAtEpochMillis == null),
             autoCaptured = true,
         )
     }
