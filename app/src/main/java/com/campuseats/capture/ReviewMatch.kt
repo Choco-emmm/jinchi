@@ -64,9 +64,8 @@ internal data class ReviewMatch(val old: GroupBuyActivity, val incoming: GroupBu
         require(listOfNotNull(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis)
             .zipWithNext().all { (a,b) -> a <= b } &&
             (draft.deliveryEndEpochMillis == null || draft.deliveryStartEpochMillis != null) &&
-            (draft.deliveryStartEpochMillis == null || draft.pickupAtEpochMillis != null &&
-                listOfNotNull(draft.deliveryStartEpochMillis, draft.deliveryEndEpochMillis, draft.pickupAtEpochMillis)
-                    .zipWithNext().all { (a, b) -> a <= b })) { "合并后的时间冲突，请调整勾选项" }
+            listOfNotNull(draft.deliveryStartEpochMillis, draft.deliveryEndEpochMillis, draft.pickupAtEpochMillis)
+                .zipWithNext().all { (a, b) -> a <= b }) { "合并后的时间冲突，请调整勾选项" }
         return draft
     }
 }
