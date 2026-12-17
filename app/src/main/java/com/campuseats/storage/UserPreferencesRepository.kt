@@ -238,6 +238,17 @@ class UserPreferencesRepository(
                         runCatching { MealHomeSection.valueOf(it) }.getOrNull()
                     }
                 } else MealHomeSection.entries.toSet(),
+                homeSectionOrder = prefs[KEY_MEAL_HOME_ORDER].orEmpty().split(',').mapNotNull { raw ->
+                    runCatching { MealHomeSection.valueOf(raw) }.getOrNull()
+                }.ifEmpty { MealHomeSection.entries },
+                homeSectionUsage = prefs[KEY_MEAL_HOME_USAGE].orEmpty().split(',').mapNotNull { raw ->
+                    val parts = raw.split('=', limit = 2)
+                    val section = parts.getOrNull(0)?.let { runCatching { MealHomeSection.valueOf(it) }.getOrNull() }
+                    val count = parts.getOrNull(1)?.toIntOrNull()?.coerceAtLeast(0)
+                    if (section != null && count != null) section to count else null
+                }.toMap(),
+                smartHomeOrder = prefs[KEY_MEAL_SMART_ORDER] ?: true,
+                flipCardsPinned = prefs[KEY_MEAL_FLIP_PINNED] ?: false,
                 usualMealSlots = if (prefs[KEY_MEAL_PREFERENCES_INITIALIZED] == true) {
                     prefs[KEY_USUAL_MEAL_SLOTS].orEmpty().mapNotNullTo(mutableSetOf()) { MealSlot.fromRaw(it) }
                 } else setOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER),
@@ -289,6 +300,12 @@ class UserPreferencesRepository(
         dataStore.edit { prefs ->
             prefs[KEY_MEAL_SCENES] = preferences.enabledScenes.mapTo(mutableSetOf()) { it.name }
             prefs[KEY_MEAL_HOME_SECTIONS] = preferences.homeSections.mapTo(mutableSetOf()) { it.name }
+            prefs[KEY_MEAL_HOME_ORDER] = preferences.homeSectionOrder.distinct().joinToString(",") { it.name }
+            prefs[KEY_MEAL_HOME_USAGE] = preferences.homeSectionUsage.entries
+                .filter { it.value > 0 }
+                .joinToString(",") { "${it.key.name}=${it.value}" }
+            prefs[KEY_MEAL_SMART_ORDER] = preferences.smartHomeOrder
+            prefs[KEY_MEAL_FLIP_PINNED] = preferences.flipCardsPinned
             prefs[KEY_USUAL_MEAL_SLOTS] = preferences.usualMealSlots.mapTo(mutableSetOf()) { it.name }
             prefs[KEY_MEAL_DECISION_TIMES] = preferences.decisionTimes.mapTo(mutableSetOf()) { (slot, time) ->
                 "${slot.name}=$time"
@@ -296,6 +313,19 @@ class UserPreferencesRepository(
             prefs[KEY_MEAL_PREFERRED_SOURCES] = preferences.preferredSources.mapTo(mutableSetOf()) { it.name }
             prefs[KEY_MEAL_ONBOARDING_COMPLETED] = preferences.onboardingCompleted
             prefs[KEY_MEAL_PREFERENCES_INITIALIZED] = true
+        }
+    }
+
+    suspend fun recordHomeSectionUse(section: MealHomeSection) {
+        dataStore.edit { prefs ->
+            val encoded = prefs[KEY_MEAL_HOME_USAGE].orEmpty().split(',').mapNotNull { raw ->
+                val parts = raw.split('=', limit = 2)
+                val name = parts.getOrNull(0)
+                val count = parts.getOrNull(1)?.toIntOrNull()
+                if (name != null && count != null) name to count else null
+            }.toMap().toMutableMap()
+            encoded[section.name] = ((encoded[section.name] ?: 0) + 1).coerceAtMost(10_000)
+            prefs[KEY_MEAL_HOME_USAGE] = encoded.entries.joinToString(",") { "${it.key}=${it.value}" }
         }
     }
 
@@ -1061,6 +1091,10 @@ class UserPreferencesRepository(
         private val KEY_POOL_TOMORROW_DINNER = booleanPreferencesKey("pool_tomorrow_dinner")
         private val KEY_MEAL_SCENES = stringSetPreferencesKey("meal_planning_scenes")
         private val KEY_MEAL_HOME_SECTIONS = stringSetPreferencesKey("meal_home_sections")
+        private val KEY_MEAL_HOME_ORDER = stringPreferencesKey("meal_home_order")
+        private val KEY_MEAL_HOME_USAGE = stringPreferencesKey("meal_home_usage")
+        private val KEY_MEAL_SMART_ORDER = booleanPreferencesKey("meal_smart_home_order")
+        private val KEY_MEAL_FLIP_PINNED = booleanPreferencesKey("meal_flip_cards_pinned")
         private val KEY_USUAL_MEAL_SLOTS = stringSetPreferencesKey("usual_meal_slots")
         private val KEY_MEAL_DECISION_TIMES = stringSetPreferencesKey("meal_decision_times")
         private val KEY_MEAL_PREFERRED_SOURCES = stringSetPreferencesKey("meal_preferred_sources")

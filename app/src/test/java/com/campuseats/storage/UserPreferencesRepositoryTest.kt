@@ -117,6 +117,10 @@ class UserPreferencesRepositoryTest {
         val updated = MealPlanningPreferences(
             enabledScenes = setOf(MealPlanningScene.GROUP_BUYS),
             homeSections = setOf(MealHomeSection.GROUP_OVERVIEW),
+            homeSectionOrder = listOf(MealHomeSection.GROUP_OVERVIEW, MealHomeSection.FLIP_CARDS),
+            homeSectionUsage = mapOf(MealHomeSection.FLIP_CARDS to 8, MealHomeSection.GROUP_OVERVIEW to 2),
+            smartHomeOrder = false,
+            flipCardsPinned = true,
             usualMealSlots = setOf(MealSlot.LUNCH, MealSlot.DINNER),
             decisionTimes = mapOf(MealSlot.LUNCH to "08:30", MealSlot.DINNER to "17:00"),
             preferredSources = setOf(MealPlanningSource.CAMPUS_GROUP_MEAL, MealPlanningSource.PANTRY),
@@ -127,6 +131,10 @@ class UserPreferencesRepositoryTest {
         val persisted = repository.observePreferences().first()
         assertThat(persisted.mealPlanning).isEqualTo(updated)
         assertThat(persisted.poolPolicy).isEqualTo(defaults.poolPolicy)
+
+        repository.recordHomeSectionUse(MealHomeSection.GROUP_OVERVIEW)
+        assertThat(repository.observePreferences().first().mealPlanning.homeSectionUsage)
+            .isEqualTo(mapOf(MealHomeSection.FLIP_CARDS to 8, MealHomeSection.GROUP_OVERVIEW to 3))
 
         val emptyChoices = updated.copy(enabledScenes = emptySet(), homeSections = emptySet())
         repository.updateMealPlanningPreferences(emptyChoices)

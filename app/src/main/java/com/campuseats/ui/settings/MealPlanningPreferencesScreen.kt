@@ -1,5 +1,9 @@
 package com.campuseats.ui.settings
 
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.pointerInput
+import com.campuseats.storage.orderHomeSections
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -104,6 +108,9 @@ fun MealPlanningPreferencesScreen(
                         update(preferences.copy(homeSections = preferences.homeSections.toggle(section, checked)))
                     }
                 }
+            }
+            PreferenceSection(title = "首页排序") {
+                HomeOrderEditor(preferences) { update(it) }
             }
             PreferenceSection(title = "常吃餐次") {
                 Text(
@@ -217,3 +224,59 @@ private fun ToggleRow(
 
 private fun <T> Set<T>.toggle(value: T, checked: Boolean): Set<T> =
     if (checked) this + value else this - value
+
+@Composable
+private fun HomeOrderEditor(prefs: MealPlanningPreferences, save: (MealPlanningPreferences) -> Unit) {
+    ToggleRow("固定翻牌在最上方", "取消固定后恢复原来的位置", prefs.flipCardsPinned, "pin_flip") {
+        save(prefs.copy(flipCardsPinned = it))
+    }
+    Text(
+        if (prefs.smartHomeOrder) "按本机使用次数排列。长按拖动或用按钮调整，切换为手动排序。"
+        else "手动排序中。关闭的模块会保留位置。",
+        style = MaterialTheme.typography.bodySmall,
+    )
+    val order = orderHomeSections(
+        MealHomeSection.entries.toSet(), prefs.homeSectionOrder, prefs.homeSectionUsage,
+        prefs.smartHomeOrder, prefs.flipCardsPinned,
+    )
+    val first = if (prefs.flipCardsPinned) 1 else 0
+    fun move(index: Int, destination: Int) {
+        if (index < first || destination !in first..order.lastIndex || index == destination) return
+        val moved = order.toMutableList().apply { add(destination, removeAt(index)) }
+        if (prefs.flipCardsPinned) {
+            val original = prefs.homeSectionOrder.indexOf(MealHomeSection.FLIP_CARDS).coerceIn(0, moved.lastIndex)
+            moved.add(original, moved.removeAt(0))
+        }
+        save(prefs.copy(homeSectionOrder = moved, smartHomeOrder = false))
+    }
+    order.forEachIndexed { index, section ->
+        val onDrop by rememberUpdatedState<(Int) -> Unit> { delta ->
+            move(index, (index + delta).coerceIn(first, order.lastIndex))
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth().testTag("order_${section.name}")
+                .pointerInput(section, first) {
+                    if (index < first) return@pointerInput
+                    var distance = 0f
+                    detectDragGesturesAfterLongPress(
+                        onDragStart = { distance = 0f },
+                        onDragEnd = { onDrop((distance / size.height.coerceAtLeast(1)).toInt()) },
+                        onDragCancel = { distance = 0f },
+                    ) { change, offset ->
+                        change.consume()
+                        distance += offset.y
+                    }
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(section.title, Modifier.weight(1f))
+            if (index < first) Text("已固定") else {
+                TextButton(enabled = index > first, onClick = { move(index, index - 1) }) { Text("上移") }
+                TextButton(enabled = index < order.lastIndex, onClick = { move(index, index + 1) }) { Text("下移") }
+            }
+        }
+    }
+    OutlinedButton(onClick = { save(prefs.copy(smartHomeOrder = true)) }, enabled = !prefs.smartHomeOrder) {
+        Text("恢复智能排序")
+    }
+}

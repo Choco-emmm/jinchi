@@ -605,6 +605,9 @@ private fun CampusEatsContent(
                     onOpenPickupPoints = { navController.navigate(AppRoutes.SETTINGS_PICKUP_POINTS) },
                     onOpenScheduleReminder = { navController.navigate(AppRoutes.SETTINGS_SCHEDULE) },
                     mealPlanningPreferences = preferences.mealPlanning,
+                    onHomeSectionUse = { section ->
+                        scope.launch { container.preferencesRepository.recordHomeSectionUse(section) }
+                    },
                     mealTargetEpochDay = mealTargetEpochDay,
                     mealTargetSlot = mealTargetSlot,
                     onMealTargetDateChange = { selected ->

@@ -28,6 +28,10 @@ enum class MealPlanningSource(val title: String) {
 data class MealPlanningPreferences(
     val enabledScenes: Set<MealPlanningScene> = MealPlanningScene.entries.toSet(),
     val homeSections: Set<MealHomeSection> = MealHomeSection.entries.toSet(),
+    val homeSectionOrder: List<MealHomeSection> = MealHomeSection.entries,
+    val homeSectionUsage: Map<MealHomeSection, Int> = emptyMap(),
+    val smartHomeOrder: Boolean = true,
+    val flipCardsPinned: Boolean = false,
     val usualMealSlots: Set<MealSlot> = setOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER),
     val decisionTimes: Map<MealSlot, String> = emptyMap(),
     val preferredSources: Set<MealPlanningSource> = MealPlanningSource.entries.toSet(),

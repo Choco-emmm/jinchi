@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -60,6 +61,7 @@ import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PendingPickupEntry
 import com.campuseats.storage.displayTitle
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.orderHomeSections
 import com.campuseats.storage.MealHomeSection
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.MealPlanningScene
@@ -152,6 +154,7 @@ fun HomeScreen(
     onOpenGroupActivity: (GroupBuyActivity) -> Unit = {},
     onCompleteCampusActivity: (String) -> Unit = {},
     pickupPointName: (String?) -> String? = { null },
+    onHomeSectionUse: (MealHomeSection) -> Unit = {},
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.TODAY) }
     var groupSubtab by rememberSaveable { mutableStateOf(GroupSubtab.GROUP) }
@@ -287,6 +290,19 @@ fun HomeScreen(
                 todayEpochDay = todayEpochDay,
                 zoneId = zoneId,
                 bookableActivities = bookableActivities,
+                initialGroupFirst = mealPlanningPreferences.smartHomeOrder &&
+                    !mealPlanningPreferences.flipCardsPinned && mealPlanningPreferences.homeSectionUsage.isEmpty(),
+                orderedHomeSections = orderHomeSections(
+                    enabled = buildSet {
+                        if (daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections) add(MealHomeSection.FLIP_CARDS)
+                        if (groups && MealHomeSection.GROUP_OVERVIEW in mealPlanningPreferences.homeSections) add(MealHomeSection.GROUP_OVERVIEW)
+                    },
+                    savedOrder = mealPlanningPreferences.homeSectionOrder,
+                    usage = mealPlanningPreferences.homeSectionUsage,
+                    smart = mealPlanningPreferences.smartHomeOrder,
+                    flipPinned = mealPlanningPreferences.flipCardsPinned,
+                ),
+                onHomeSectionUse = onHomeSectionUse,
                 showGroupOverview = MealHomeSection.GROUP_OVERVIEW in mealPlanningPreferences.homeSections &&
                     groups,
                 showFlipCards = daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections,
@@ -431,6 +447,9 @@ private fun TodayActionHomeBody(
     bookableActivities: List<GroupBuyActivity>,
     showGroupOverview: Boolean,
     showFlipCards: Boolean,
+    initialGroupFirst: Boolean,
+    orderedHomeSections: List<MealHomeSection>,
+    onHomeSectionUse: (MealHomeSection) -> Unit,
     mealPlanningOnboardingPending: Boolean,
     onOpenMealPlanningPreferences: () -> Unit,
     onSkipMealPlanningOnboarding: () -> Unit,
@@ -495,21 +514,31 @@ private fun TodayActionHomeBody(
                 (targetCampusSlot == null && activity.mealSlot == null ||
                     targetCampusSlot != null && (activity.mealSlot == null || activity.mealSlot == targetCampusSlot))
         }
-        if (showGroupOverview) item {
-            if (activitiesForTarget.isEmpty()) {
-                HomeBookableMealsFoldedEmpty(targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).monthValue}月${LocalDate.ofEpochDay(mealTargetEpochDay).dayOfMonth}日 ${mealTargetSlot.displayName}")
-            } else {
-                HomeBookableMealsSection(
-                    activities = activitiesForTarget,
-                    merchantNames = homeMerchantNames,
-                    todayEpochDay = todayEpochDay.toLong(),
-                    targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${mealTargetSlot.displayName}",
-                    zoneId = zoneId,
-                    onOpenActivity = onOpenGroupActivity,
-                    onOpenAll = onOpenAllGroupBuys,
-                )
+        val groupOverviewSection: LazyListScope.() -> Unit = {
+            if (showGroupOverview) item(key = "home_group_overview") {
+                if (activitiesForTarget.isEmpty()) {
+                    HomeBookableMealsFoldedEmpty(targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).monthValue}月${LocalDate.ofEpochDay(mealTargetEpochDay).dayOfMonth}日 ${mealTargetSlot.displayName}")
+                } else {
+                    HomeBookableMealsSection(
+                        activities = activitiesForTarget,
+                        merchantNames = homeMerchantNames,
+                        todayEpochDay = todayEpochDay.toLong(),
+                        targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${mealTargetSlot.displayName}",
+                        zoneId = zoneId,
+                        onOpenActivity = { activity ->
+                            onHomeSectionUse(MealHomeSection.GROUP_OVERVIEW)
+                            onOpenGroupActivity(activity)
+                        },
+                        onOpenAll = {
+                            onHomeSectionUse(MealHomeSection.GROUP_OVERVIEW)
+                            onOpenAllGroupBuys()
+                        },
+                    )
+                }
             }
         }
+
+        if (initialGroupFirst) groupOverviewSection()
 
         // ②.5 待核实开团兜底：近 24 小时新落库、缺时间 / 低置信度、尚未归档的活动。
         item {
@@ -535,39 +564,50 @@ private fun TodayActionHomeBody(
             )
         }
 
-        // ④ 下一顿吃什么：实时推荐区。
-        if (!showFlipCards) {
-            // 用户隐藏了首页选餐区块，候选与记录保留，其他待办仍照常显示。
-        } else if (slots.eatDecisionContent != null) {
-            item { slots.eatDecisionContent.invoke(merchants, mealTargetEpochDay, mealTargetSlot) }
-        } else if (merchants.isEmpty()) {
-            item {
-                HomeEmptyGuideCard(
-                    title = "还没有常吃或团餐商家",
-                    description = "先把常点的美团 / 淘宝闪购外卖店或校园团餐团长录入商家库，配置首选渠道入口后即可一键直达点单。",
-                    actionText = "添加第一家商家",
-                    onAction = onCreateMerchant,
-                    tag = "eat_empty_guide",
-                )
-            }
-        } else {
-            item {
-                val eligibleCount = merchants.count { it.merchant.stance != MerchantStance.AVOID }
-                HomeOverviewBanner(
-                    title = "今日可选商家池",
-                    subtitle = "共 ${merchants.size} 家（推荐候选 $eligibleCount 家，已自动避开「避雷」商家）",
-                    onManageClick = onOpenMerchants,
-                )
-            }
-            items(merchants.take(6), key = { it.merchant.id }) { profile ->
-                HomeQuickMerchantCard(
-                    profile = profile,
-                    onClick = { onOpenMerchantDetail(profile.merchant.id) },
-                    onLaunchPreferred = { onLaunchPreferred(profile) },
-                    onEdit = { onEditMerchant(profile.merchant.id) },
-                )
+        val flipCardsSection: LazyListScope.() -> Unit = {
+            if (!showFlipCards) {
+                // 隐藏区块时保留其候选与记录。
+            } else if (slots.eatDecisionContent != null) {
+                item(key = "home_flip_cards") {
+                    slots.eatDecisionContent.invoke(merchants, mealTargetEpochDay, mealTargetSlot)
+                }
+            } else if (merchants.isEmpty()) {
+                item(key = "home_flip_cards") {
+                    HomeEmptyGuideCard(
+                        title = "还没有常吃或团餐商家",
+                        description = "先把常点的美团 / 淘宝闪购外卖店或校园团餐团长录入商家库，配置首选渠道入口后即可一键直达点单。",
+                        actionText = "添加第一家商家",
+                        onAction = onCreateMerchant,
+                        tag = "eat_empty_guide",
+                    )
+                }
+            } else {
+                item(key = "home_flip_cards_overview") {
+                    val eligibleCount = merchants.count { it.merchant.stance != MerchantStance.AVOID }
+                    HomeOverviewBanner(
+                        title = "今日可选商家池",
+                        subtitle = "共 ${merchants.size} 家（推荐候选 ${eligibleCount} 家，已自动避开「避雷」商家）",
+                        onManageClick = onOpenMerchants,
+                    )
+                }
+                items(merchants.take(6), key = { "home_flip_merchant_${it.merchant.id}" }) { profile ->
+                    HomeQuickMerchantCard(
+                        profile = profile,
+                        onClick = { onOpenMerchantDetail(profile.merchant.id) },
+                        onLaunchPreferred = { onLaunchPreferred(profile) },
+                        onEdit = { onEditMerchant(profile.merchant.id) },
+                    )
+                }
             }
         }
+        orderedHomeSections.forEach { section ->
+            when (section) {
+                MealHomeSection.FLIP_CARDS -> flipCardsSection()
+                MealHomeSection.GROUP_OVERVIEW -> if (!initialGroupFirst) groupOverviewSection()
+                MealHomeSection.ONLINE_GROUP_BUYS -> Unit
+            }
+        }
+
     }
 }
 
