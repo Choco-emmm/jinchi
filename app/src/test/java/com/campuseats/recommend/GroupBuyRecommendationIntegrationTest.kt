@@ -56,6 +56,8 @@ class GroupBuyRecommendationIntegrationTest {
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         database = Room.inMemoryDatabaseBuilder(context, CampusEatsDatabase::class.java)
+            // Keep Room emissions on the calling thread so virtual time cannot skip a meal while waiting for IO.
+            .setQueryExecutor { it.run() }
             .allowMainThreadQueries()
             .build()
         clock = FakeClock(1_760_000_000_000L)
