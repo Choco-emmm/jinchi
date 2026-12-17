@@ -25,7 +25,6 @@ import com.campuseats.storage.MealIdentity
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.PickupPointRepository
-import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.toMealSlot
@@ -39,17 +38,12 @@ sealed interface GroupBuyActiveOutcome {
     /** 结果卡片上的真实来源标注。 */
     val origin: ParseOrigin
 
-    /** 命中已收录商家（精确或别名）：已直接落成开团活动，时间来源记为 AI 识别。 */
-    data class ActivityLanded(
-        val activity: GroupBuyActivity,
-        override val origin: ParseOrigin,
-    ) : GroupBuyActiveOutcome
-
-    /** 未收录商家：预填好的活动确认草稿，确认时一键建店并落活动，不进入捕获线索。 */
     data class NewMerchantPending(
         val draft: GroupBuyActiveDraft,
         val candidates: List<MerchantProfile>,
         override val origin: ParseOrigin,
+        val matchedMerchantId: String? = null,
+        val rawText: String? = null,
     ) : GroupBuyActiveOutcome
 
     /** 本地规则识别结果；是否命中商家由 [match] 给出，交回上层按既有表单 / 线索流程处理。 */
@@ -57,6 +51,7 @@ sealed interface GroupBuyActiveOutcome {
         val draft: GroupBuyActiveDraft,
         val match: MerchantMatch?,
         override val origin: ParseOrigin,
+        val rawText: String? = null,
     ) : GroupBuyActiveOutcome
 }
 
@@ -64,7 +59,7 @@ sealed interface GroupBuyActiveOutcome {
  * 团购 / 开团主动导入编排：识图（图片）与文本导入（粘贴文案）两条入口共用同一套三档决策。
  *
  * AI 档由模型直出结构化字段并彻底绕过本地规则识别；本地规则档只在离线 OCR / 规则解析内取值。
- * 命中已收录商家直接落活动；未收录商家产出待确认草稿，确认动作才建店并落活动，全程不新增捕获线索。
+ * 熟店和未收录商家均先校对，确认后才落活动，全程不新增捕获线索。
  *
  * OCR 只经 [OcrEngine] 接缝；L2 只经 [L2ParserClient] 接缝，单测注入替身。
  */
@@ -120,29 +115,6 @@ class GroupBuyActiveImportService(
             is VisionDecision.DirectUpload ->
                 runAi(imageUri = null, text = text, env = env, fallback = decision.fallbackToOffline)
         }
-    }
-
-    /**
-     * 待确认草稿一键落库：选已有商家挂到该商家；留空则按推断供给形态新建商家后落活动。
-     * 全程不写捕获线索。
-     */
-    suspend fun confirmPending(
-        pending: GroupBuyActiveOutcome.NewMerchantPending,
-        existingMerchantId: String?,
-    ): GroupBuyActivity {
-        val draft = pending.draft
-        val profile = if (existingMerchantId.isNullOrBlank()) {
-            require(!draft.merchantName.isNullOrBlank()) { "新建商家需要名称" }
-            merchants.createQuickMerchant(
-                name = draft.merchantName!!,
-                supplyMode = draft.supplyMode ?: SupplyMode.ONLINE_BAKERY,
-            )
-        } else {
-            requireNotNull(merchants.observeMerchant(existingMerchantId).first()) { "商家不存在" }
-        }
-        val activity = upsertActive(buildActivityDraft(profile, draft, rawText = null))
-        activitySavedPort.onActivitySaved(activity.id)
-        return activity
     }
 
     private suspend fun runAi(
@@ -221,31 +193,76 @@ class GroupBuyActiveImportService(
             draft
         }
         val origin = ParseOrigin.local(reason = degradedReason ?: localReason(env))
-        return GroupBuyActiveOutcome.LocalRule(enrichedDraft, match, origin)
+        return GroupBuyActiveOutcome.LocalRule(enrichedDraft, match, origin, text)
     }
 
-    private suspend fun routeByMatch(
+    private fun routeByMatch(
         draft: GroupBuyActiveDraft,
         match: MerchantMatch?,
         origin: ParseOrigin,
         all: List<MerchantProfile>,
         rawText: String? = null,
     ): GroupBuyActiveOutcome {
-        return if (match != null && match.autoPromotable) {
-            val activity = upsertActive(buildActivityDraft(match.profile, draft, rawText = rawText))
-            activitySavedPort.onActivitySaved(activity.id)
-            GroupBuyActiveOutcome.ActivityLanded(activity, origin)
-        } else {
-            val fuzzy = matcher.fuzzyCandidates(draft.merchantName, all)
-            GroupBuyActiveOutcome.NewMerchantPending(draft, fuzzy, origin)
-        }
+        val matched = match?.takeIf { it.autoPromotable }?.profile
+        return GroupBuyActiveOutcome.NewMerchantPending(
+            draft, matched?.let { listOf(it) } ?: matcher.fuzzyCandidates(draft.merchantName, all), origin,
+            matchedMerchantId = matched?.merchant?.id,
+            rawText = rawText,
+        )
     }
 
-    private suspend fun upsertActive(draft: GroupBuyActivityDraft): GroupBuyActivity {
-        val activity = groupBuys.upsertAutoCaptured(draft)
-            // 受人工保护 / 一次性抑制等情形下退化为直接写入，保证主动导入活动仍落库。
-            ?: groupBuys.upsert(draft.copy(autoCaptured = true))
-        activeImportRecorder(activity.id)
+    suspend fun reviewDraft(outcome: GroupBuyActiveOutcome): GroupBuyActivityDraft {
+        val draft: GroupBuyActiveDraft
+        val profile: MerchantProfile?
+        val rawText: String?
+        when (outcome) {
+            is GroupBuyActiveOutcome.NewMerchantPending -> {
+                rawText = outcome.rawText ?: outcome.draft.summary
+                draft = outcome.draft
+                profile = outcome.candidates.firstOrNull { it.merchant.id == outcome.matchedMerchantId }
+            }
+            is GroupBuyActiveOutcome.LocalRule -> {
+                rawText = outcome.rawText ?: outcome.draft.summary
+                draft = outcome.draft
+                profile = outcome.match?.takeIf { it.autoPromotable }?.profile
+            }
+        }
+        val zone = clock.zoneId()
+        val result = if (profile != null) buildActivityDraft(profile, draft, rawText) else GroupBuyActivityDraft(
+            merchantId = "",
+            activityMode = draft.supplyMode?.let(GroupBuyActivityMode::fromSupplyMode),
+            openAtEpochMillis = draft.openAtEpochMillis,
+            cutoffAtEpochMillis = draft.cutoffAtEpochMillis,
+            deliveryStartEpochMillis = draft.deliveryStartEpochMillis,
+            pickupAtEpochMillis = draft.pickupAtEpochMillis,
+            mealDateEpochDay = MealIdentity.mealDateEpochDay(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone),
+            mealSlot = MealIdentity.declaredMeal(rawText.orEmpty()) ?: MealIdentity.mealSlot(null, null, draft.pickupAtEpochMillis, zone),
+            summary = draft.summary ?: draft.itemNames.joinToString("、"),
+        )
+        return result.copy(
+            bookingKey = BookingIdentityKey.fromText(rawText.orEmpty()),
+            timeSource = if (outcome.origin.kind == ParseOriginKind.AI) TimeSource.AI else TimeSource.LOCAL_RULE,
+            autoCaptured = false,
+        )
+    }
+
+    suspend fun saveReviewed(
+        draft: GroupBuyActivityDraft,
+        onWarning: (String) -> Unit = {},
+    ): GroupBuyActivity {
+        val activity = groupBuys.upsert(draft.copy(autoCaptured = false))
+        // 活动已经提交，后续同步异常不能让用户重试创建同一场。
+        suspend fun synchronize(warning: String, action: suspend () -> Unit) {
+            try {
+                action()
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                onWarning(warning)
+            }
+        }
+        synchronize("活动已保存，未能记录导入来源") { activeImportRecorder(activity.id) }
+        synchronize("活动已保存，请检查提醒设置") { activitySavedPort.onActivitySaved(activity.id) }
         return activity
     }
 

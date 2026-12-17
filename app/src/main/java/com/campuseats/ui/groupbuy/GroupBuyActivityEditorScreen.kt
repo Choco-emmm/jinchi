@@ -103,6 +103,9 @@ fun GroupBuyActivityEditorScreen(
     onBack: () -> Unit,
     onSave: suspend (GroupBuyActivityDraft) -> Unit,
     onDelete: ((String) -> Unit)? = null,
+    review: GroupBuyActivityDraft? = null,
+    reviewLabel: String? = null,
+    suggestedMerchant: String? = null,
     recentMerchantIds: List<String> = emptyList(),
     /** 本机已有活动标签，供编辑时复用；按归一结果去重展示。 */
     existingTags: List<String> = emptyList(),
@@ -127,24 +130,24 @@ fun GroupBuyActivityEditorScreen(
     var saveInFlight by remember(existingId) { mutableStateOf(false) }
 
     var merchantId by remember(existingId) {
-        mutableStateOf(existing?.merchantId ?: merchants.firstOrNull()?.merchant?.id)
+        mutableStateOf(existing?.merchantId ?: if (review != null) review.merchantId.ifBlank { null } else merchants.firstOrNull()?.merchant?.id)
     }
     // 三段时刻各自归属日期：允许前晚开订、次日截单与取餐，或提前数天开订。
-    var openDate by remember(existingId) { mutableStateOf(dateOf(existing?.openAtEpochMillis, zoneId) ?: today) }
-    var cutoffDate by remember(existingId) { mutableStateOf(dateOf(existing?.cutoffAtEpochMillis, zoneId) ?: today) }
-    var pickupDate by remember(existingId) { mutableStateOf(dateOf(existing?.pickupAtEpochMillis, zoneId) ?: today) }
+    var openDate by remember(existingId) { mutableStateOf(dateOf((existing?.openAtEpochMillis ?: review?.openAtEpochMillis), zoneId) ?: today) }
+    var cutoffDate by remember(existingId) { mutableStateOf(dateOf((existing?.cutoffAtEpochMillis ?: review?.cutoffAtEpochMillis), zoneId) ?: today) }
+    var pickupDate by remember(existingId) { mutableStateOf(dateOf((existing?.pickupAtEpochMillis ?: review?.pickupAtEpochMillis), zoneId) ?: today) }
     // 校园团餐用餐日与用餐段：归场依据；未明确时保留可人工核实，不静默猜测。
     var mealDate by remember(existingId) {
-        mutableStateOf(existing?.mealDateEpochDay?.let(LocalDate::ofEpochDay) ?: today)
+        mutableStateOf((existing?.mealDateEpochDay ?: review?.mealDateEpochDay)?.let(LocalDate::ofEpochDay) ?: today)
     }
-    var mealSlot by remember(existingId) { mutableStateOf(existing?.mealSlot) }
-    var openMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.openAtEpochMillis, zoneId)) }
-    var cutoffMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.cutoffAtEpochMillis, zoneId)) }
-    var deliveryMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.deliveryStartEpochMillis, zoneId)) }
-    var pickupMinute by remember(existingId) { mutableStateOf(minuteOfDay(existing?.pickupAtEpochMillis, zoneId)) }
+    var mealSlot by remember(existingId) { mutableStateOf((existing?.mealSlot ?: review?.mealSlot)) }
+    var openMinute by remember(existingId) { mutableStateOf(minuteOfDay((existing?.openAtEpochMillis ?: review?.openAtEpochMillis), zoneId)) }
+    var cutoffMinute by remember(existingId) { mutableStateOf(minuteOfDay((existing?.cutoffAtEpochMillis ?: review?.cutoffAtEpochMillis), zoneId)) }
+    var deliveryMinute by remember(existingId) { mutableStateOf(minuteOfDay((existing?.deliveryStartEpochMillis ?: review?.deliveryStartEpochMillis), zoneId)) }
+    var pickupMinute by remember(existingId) { mutableStateOf(minuteOfDay((existing?.pickupAtEpochMillis ?: review?.pickupAtEpochMillis), zoneId)) }
     var cutoffAuto by remember(existingId) { mutableStateOf(false) }
     var cutoffCleared by remember(existingId) { mutableStateOf(existing != null && existing.cutoffAtEpochMillis == null) }
-    var summary by remember(existingId) { mutableStateOf(existing?.summary.orEmpty()) }
+    var summary by remember(existingId) { mutableStateOf((existing?.summary ?: review?.summary).orEmpty()) }
     var closed by remember(existingId) { mutableStateOf(existing?.isClosed ?: false) }
     var disposition by remember(existingId) {
         mutableStateOf(existing?.disposition ?: GroupBuyDisposition.PENDING)
@@ -161,16 +164,16 @@ fun GroupBuyActivityEditorScreen(
     // 这场活动提供的取餐点集合；主点取首个选中。旧活动只有主点时回填为唯一提供点。
     var providedPointIds by remember(existingId) {
         mutableStateOf(
-            existing?.providedPickupPointIds?.takeIf { it.isNotEmpty() }
-                ?: listOfNotNull(existing?.pickupPointId),
+            (existing?.providedPickupPointIds ?: review?.providedPickupPointIds)?.takeIf { it.isNotEmpty() }
+                ?: listOfNotNull((existing?.pickupPointId ?: review?.pickupPointId)),
         )
     }
-    var pickupPointRaw by remember(existingId) { mutableStateOf(existing?.pickupPointRaw) }
+    var pickupPointRaw by remember(existingId) { mutableStateOf((existing?.pickupPointRaw ?: review?.pickupPointRaw)) }
     var timeSource by remember(existingId) {
-        mutableStateOf(existing?.timeSource ?: com.campuseats.storage.TimeSource.MANUAL)
+        mutableStateOf((existing?.timeSource ?: review?.timeSource) ?: com.campuseats.storage.TimeSource.MANUAL)
     }
     // 活动渠道入口三态：无入口 / 引用商家入口 / 本场专用入口。
-    val initialChannelChoice = existing?.channelChoice ?: ActivityChannelChoice.None
+    val initialChannelChoice = existing?.channelChoice ?: review?.channelEntryId?.let { ActivityChannelChoice.Referenced(it) } ?: ActivityChannelChoice.None
     val initialChannelMode = when (initialChannelChoice) {
         is ActivityChannelChoice.None -> ChannelChoiceMode.NONE
         is ActivityChannelChoice.Referenced -> ChannelChoiceMode.REFERENCED
@@ -198,10 +201,10 @@ fun GroupBuyActivityEditorScreen(
     val selectedProfile = merchants.firstOrNull { it.merchant.id == merchantId }
     // 快建或首屏无商家时，商家列表流入后自动选中第一家，避免保存按钮永久禁用。
     LaunchedEffect(merchants, merchantId) {
-        if (merchantId != null && merchants.none { it.merchant.id == merchantId }) {
+        if (review == null && merchantId != null && merchants.none { it.merchant.id == merchantId }) {
             merchantId = null
         }
-        if (merchantId == null) {
+        if (merchantId == null && review == null) {
             merchantId = merchants.firstOrNull()?.merchant?.id
         }
     }
@@ -297,7 +300,7 @@ fun GroupBuyActivityEditorScreen(
                 },
                 title = {
                     Text(
-                        text = if (existing == null) "新建开团活动" else "编辑开团活动",
+                        text = if (review != null) "校对开团活动" else if (existing == null) "新建开团活动" else "编辑开团活动",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -347,7 +350,7 @@ fun GroupBuyActivityEditorScreen(
                             mealDateEpochDay = if (isCampusMeal) mealDate.toEpochDay() else null,
                             mealSlot = if (isCampusMeal) mealSlot else null,
                             mealSlotResolved = mealSlot != null,
-                            bookingKey = existing?.bookingKey,
+                            bookingKey = existing?.bookingKey ?: review?.bookingKey,
                             bookingState = if (closed) BookingState.CLOSED else BookingState.ACCEPTING,
                         )
                         saveInFlight = true
@@ -359,7 +362,7 @@ fun GroupBuyActivityEditorScreen(
                             }
                         }
                     },
-                    enabled = merchantId != null && !saveInFlight && !invalidTimeline,
+                    enabled = selectedProfile != null && !saveInFlight && !invalidTimeline,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 10.dp)
@@ -374,7 +377,7 @@ fun GroupBuyActivityEditorScreen(
             }
         },
     ) { innerPadding ->
-        if (merchants.isEmpty()) {
+        if (merchants.isEmpty() && review == null) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -409,6 +412,9 @@ fun GroupBuyActivityEditorScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            reviewLabel?.let {
+                Text(it, modifier = Modifier.testTag("active_import_origin"), style = MaterialTheme.typography.bodyMedium)
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -429,9 +435,17 @@ fun GroupBuyActivityEditorScreen(
                 merchants = merchants,
                 selectedMerchantId = merchantId,
                 label = "选择这场开团归属的商家",
-                onSelect = { merchantId = it },
+                onSelect = {
+                    if (review != null && merchantId != it) {
+                        providedPointIds = emptyList()
+                        modeOverride = null
+                        channelMode = ChannelChoiceMode.NONE
+                    }
+                    merchantId = it
+                },
                 recentMerchantIds = recentMerchantIds,
                 quickCreate = onQuickCreateMerchant,
+                suggestedName = suggestedMerchant.orEmpty(),
                 tagPrefix = "activity_merchant_picker",
             )
 

@@ -68,6 +68,7 @@ fun MerchantSelectorField(
     recentMerchantIds: List<String> = emptyList(),
     quickCreate: (suspend (name: String, supplyMode: SupplyMode) -> String?)? = null,
     tagPrefix: String = "merchant_picker",
+    suggestedName: String = "",
 ) {
     var sheetVisible by rememberSaveable { mutableStateOf(false) }
 
@@ -113,6 +114,7 @@ fun MerchantSelectorField(
             quickCreate = quickCreate,
             tagPrefix = tagPrefix,
             title = "选择商家",
+            suggestedName = suggestedName,
         )
     }
 }
@@ -137,6 +139,7 @@ fun MerchantPickerSheet(
     onRememberAliasChange: ((Boolean) -> Unit)? = null,
     /** 提供后在面板底部展示「暂不绑定商家」入口（未归属餐流程，#208）。 */
     onSkip: (() -> Unit)? = null,
+    suggestedName: String = "",
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showQuickCreate by rememberSaveable { mutableStateOf(false) }
@@ -252,7 +255,7 @@ fun MerchantPickerSheet(
 
     if (showQuickCreate && quickCreate != null) {
         QuickCreateMerchantDialog(
-            defaultName = searchQuery.trim(),
+            defaultName = searchQuery.trim().ifBlank { suggestedName },
             tagPrefix = tagPrefix,
             onDismiss = { showQuickCreate = false },
             onCreate = { name, mode -> quickCreate.invoke(name, mode) },

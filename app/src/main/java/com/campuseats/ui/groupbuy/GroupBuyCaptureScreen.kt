@@ -137,19 +137,6 @@ private fun ActiveImportCard(
             modifier = Modifier.testTag("active_import_origin"),
         )
         when (outcome) {
-            is GroupBuyActiveOutcome.ActivityLanded -> {
-                Text(
-                    text = landedSummary(outcome.activity),
-                    style = MaterialTheme.typography.titleMedium,
-                    modifier = Modifier.testTag("active_import_landed"),
-                )
-                Text(
-                    text = "活动已生成，可在开团列表里微调时间与选品。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
             is GroupBuyActiveOutcome.NewMerchantPending -> PendingConfirmCard(
                 pending = outcome,
                 onConfirm = onConfirmPending,
@@ -223,9 +210,6 @@ private fun PendingConfirmCard(
         ) { Text("一键建店并落活动") }
     }
 }
-
-private fun landedSummary(activity: com.campuseats.storage.GroupBuyActivity): String =
-    if (activity.summary.isBlank()) "已生成开团活动" else "已生成开团活动·${activity.summary}"
 
 private fun localSummary(merchantName: String?, summary: String?): String {
     val name = merchantName?.takeIf { it.isNotBlank() }

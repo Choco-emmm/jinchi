@@ -14,6 +14,8 @@ import androidx.navigation.NavType
 import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.capture.toLearningSnapshot
+import com.campuseats.capture.GroupBuyActiveOutcome
+import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.core.AppContainer
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
@@ -42,6 +44,11 @@ internal fun NavGraphBuilder.groupCaptureDestination(
     container: AppContainer,
     navController: NavHostController,
     captureHost: SmartCaptureHostState,
+    currentMerchants: () -> List<MerchantProfile>,
+    quickCreate: suspend (String, SupplyMode) -> String?,
+    pickupPoints: (String?) -> List<PickupPoint>,
+    addPickup: suspend (String) -> PickupPoint?,
+    showMessage: (String) -> Unit,
 ) {
     composable(
         route = AppRoutes.GROUP_CAPTURE,
@@ -49,7 +56,6 @@ internal fun NavGraphBuilder.groupCaptureDestination(
     ) { backStackEntry ->
         val imageUri = backStackEntry.arguments?.getString("uri").orEmpty()
         var retryToken by remember { mutableStateOf(0) }
-        val activeImportScope = rememberCoroutineScope()
         val prefilled = captureHost.prefilledGroupBuy
         val groupState by produceState<GroupBuyCaptureUiState>(
             initialValue = GroupBuyCaptureUiState.Loading,
@@ -85,18 +91,49 @@ internal fun NavGraphBuilder.groupCaptureDestination(
         }
         LaunchedEffect(groupState) { captureHost.clearPrefillGroupBuy() }
 
-        GroupBuyCaptureScreen(
-            state = groupState,
+        val outcome = (groupState as? GroupBuyCaptureUiState.ActiveImport)?.outcome
+        if (outcome == null) {
+            GroupBuyCaptureScreen(
+                state = groupState,
+                onBack = { navController.popBackStack() },
+                onRetry = { retryToken += 1 },
+                onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            )
+            return@composable
+        }
+        val service = container.groupBuyActiveImportService
+        val preview by produceState<GroupBuyActivityDraft?>(null, outcome) {
+            value = service.reviewDraft(outcome)
+        }
+        val review = preview ?: return@composable
+        val name = when (outcome) {
+            is GroupBuyActiveOutcome.NewMerchantPending -> outcome.draft.merchantName
+            is GroupBuyActiveOutcome.LocalRule -> outcome.draft.merchantName
+        }
+        val merchants = currentMerchants()
+        GroupBuyActivityEditorScreen(
+            merchants = merchants, existing = null, review = review,
+            suggestedMerchant = name,
+            reviewLabel = listOfNotNull(outcome.origin.label, name, "确认保存前不会创建活动或提醒").joinToString(" · "),
+            zoneId = container.clock.zoneId(), nowEpochMillis = container.clock.nowEpochMillis(),
             onBack = { navController.popBackStack() },
-            onRetry = { retryToken += 1 },
-            onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
-            onConfirmPending = { pending, merchantId ->
-                activeImportScope.launch {
-                    runCatching {
-                        container.groupBuyActiveImportService.confirmPending(pending, merchantId)
+            onQuickCreateMerchant = quickCreate,
+            pickupPointsForMerchant = pickupPoints,
+            onAddPickupFavorite = addPickup,
+            onOpenMerchantDetail = { navController.navigate(AppRoutes.merchantDetail(it)) },
+            onConfigurePickupPoints = { navController.navigate(AppRoutes.SETTINGS_PICKUP_POINTS) },
+            onSave = { draft ->
+                val gate = merchants.firstOrNull { it.merchant.id == draft.merchantId }?.merchant?.supplyMode?.groupBuyActivityEntry()
+                if (gate is GroupBuyActivityEntry.Rejected) showMessage(gate.reason)
+                else runCatching { service.saveReviewed(draft, showMessage) }
+                    .onSuccess { saved ->
+                        withContext(Dispatchers.Main.immediate) {
+                            navController.navigate(AppRoutes.groupActivityDetail(saved.id)) {
+                                popUpTo(AppRoutes.GROUP_CAPTURE) { inclusive = true }
+                            }
+                        }
                     }
-                    retryToken += 1
-                }
+                    .onFailure { showMessage(it.message ?: "保存失败，请重试") }
             },
         )
     }

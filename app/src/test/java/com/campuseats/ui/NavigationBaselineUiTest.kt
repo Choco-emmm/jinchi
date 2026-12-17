@@ -111,6 +111,32 @@ class NavigationBaselineUiTest {
     }
 
     @Test
+    fun activeReview_cancelThenSelectAndSaveOnce() {
+        val merchant = runBlocking {
+            container.merchantRepository.createQuickMerchant("已收录", SupplyMode.CAMPUS_GROUP_MEAL)
+        }
+        ocr.text = "测试餐厅\n明天午餐 11:30取餐"
+        launch()
+        fun openReview() {
+            composeRule.runOnIdle { nav.navigate(AppRoutes.groupCapture("content://demo/group")) }
+            composeRule.waitForTag("active_import_origin")
+        }
+        openReview()
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        assertHome()
+        assertThat(runBlocking { container.groupBuyRepository.observeActivities().first() }).isEmpty()
+        openReview()
+        composeRule.onNodeWithTag("activity_merchant_picker_chip_${merchant.merchant.id}").performClick()
+        composeRule.onNodeWithTag("activity_summary").performScrollTo().performTextReplacement("改后摘要")
+        composeRule.onNodeWithTag("save_activity_button").performClick()
+        composeRule.waitForTag("activity_detail_edit")
+        val saved = runBlocking { container.groupBuyRepository.observeActivities().first() }.single()
+        assertThat(saved.summary).isEqualTo("改后摘要")
+        assertThat(saved.merchantId).isEqualTo(merchant.merchant.id)
+        composeRule.runOnIdle { assertThat(nav.previousBackStackEntry?.destination?.route).isEqualTo("home") }
+    }
+
+    @Test
     fun assembledGraph_preservesOrderArgumentsAndUniqueDestinations() {
         launch()
         assertHome()

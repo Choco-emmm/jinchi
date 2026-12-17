@@ -740,6 +740,11 @@ private fun CampusEatsContent(
             )
 
             groupCaptureDestination(
+                currentMerchants = { activeMerchants },
+                quickCreate = quickCreateMerchant,
+                pickupPoints = ::supportedPickupPoints,
+                addPickup = ::addPickupFavorite,
+                showMessage = ::showMessage,
                 container = container,
                 navController = navController,
                 captureHost = captureHost,

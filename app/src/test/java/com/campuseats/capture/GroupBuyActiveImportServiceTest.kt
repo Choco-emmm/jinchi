@@ -40,6 +40,7 @@ class GroupBuyActiveImportServiceTest {
     private lateinit var groupBuys: GroupBuyRepository
     private lateinit var leadRepository: CaptureLeadRepository
     private lateinit var ocrEngine: FakeOcrEngine
+    private val reminders = mutableListOf<String>()
     private val recordedActiveImports = mutableListOf<String>()
 
     @Test
@@ -92,6 +93,7 @@ class GroupBuyActiveImportServiceTest {
         env: VisionEnvironment,
         l2: FakeL2ParserClient,
         ocr: FakeOcrEngine = ocrEngine,
+        failReminder: Boolean = false,
     ) = GroupBuyActiveImportService(
         ocrEngine = ocr,
         merchants = merchants,
@@ -100,6 +102,12 @@ class GroupBuyActiveImportServiceTest {
         resolveVision = { env },
         l2Client = l2,
         imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+        activitySavedPort = object : GroupBuyActivitySavePort {
+            override suspend fun onActivitySaved(activityId: String) {
+                reminders += activityId
+                check(!failReminder)
+            }
+        },
         activeImportRecorder = { recordedActiveImports += it },
     )
 
@@ -150,23 +158,38 @@ class GroupBuyActiveImportServiceTest {
         assertThat(textOutcome.origin.label).isEqualTo("AI 解析")
     }
 
-    // 验收 4：熟店命中 → 直接落活动，时间来源为 AI 识别，不新增捕获线索。
     @Test
-    fun familiarMerchant_aiOutcomeLandsActivityWithAiTimeSourceAndNoLead() = runTest {
+    fun reminderFailureAfterCommitStillReturnsSavedActivity() = runTest {
+        seedMerchant("酷奇KUQI")
+        val subject = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(aiJson)), failReminder = true)
+        val review = subject.reviewDraft(subject.analyzeImage("/images/group.jpg").getOrThrow())
+        val warnings = mutableListOf<String>()
+        val saved = subject.saveReviewed(review) { warnings += it }
+        assertThat(warnings.single()).contains("提醒")
+        assertThat(groupBuys.getAllActivities().single().id).isEqualTo(saved.id)
+    }
+
+    @Test
+    fun familiarMerchant_requiresReviewBeforeAnyWriteOrReminder() = runTest {
         val seeded = seedMerchant("酷奇KUQI")
-        val l2 = FakeL2ParserClient(Result.success(aiJson))
-        val subject = service(visionEnv(VisionMode.AUTO), l2)
-
+        val subject = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(aiJson)))
         val outcome = subject.analyzeImage("/images/group.jpg").getOrThrow()
-
-        assertThat(outcome).isInstanceOf(GroupBuyActiveOutcome.ActivityLanded::class.java)
-        val landed = outcome as GroupBuyActiveOutcome.ActivityLanded
-        assertThat(landed.activity.merchantId).isEqualTo(seeded.merchant.id)
-        assertThat(landed.activity.timeSource).isEqualTo(TimeSource.AI)
-        assertThat(recordedActiveImports).containsExactly(landed.activity.id)
-        assertThat(landed.origin.label).isEqualTo("AI 解析")
-        val activities = groupBuys.observeActivities().first()
-        assertThat(activities).hasSize(1)
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
+        assertThat(recordedActiveImports).isEmpty()
+        val pending = outcome as GroupBuyActiveOutcome.NewMerchantPending
+        assertThat(pending.candidates.first().merchant.id).isEqualTo(seeded.merchant.id)
+        assertThat(pending.origin.label).isEqualTo("AI 解析")
+        val review = subject.reviewDraft(pending)
+        assertThat(reminders).isEmpty()
+        assertThat(review.merchantId).isEqualTo(seeded.merchant.id)
+        val saved = subject.saveReviewed(review.copy(summary = "已校对", cutoffAtEpochMillis = null))
+        assertThat(reminders).containsExactly(saved.id)
+        assertThat(saved.summary).isEqualTo("已校对")
+        assertThat(saved.cutoffAtEpochMillis).isNull()
+        assertThat(saved.merchantId).isEqualTo(seeded.merchant.id)
+        assertThat(saved.timeSource).isEqualTo(TimeSource.AI)
+        assertThat(recordedActiveImports).containsExactly(saved.id)
+        assertThat(groupBuys.observeActivities().first()).hasSize(1)
         assertThat(leadRepository.observePendingLeads().first()).isEmpty()
     }
 
@@ -184,7 +207,13 @@ class GroupBuyActiveImportServiceTest {
         assertThat(pending.draft.supplyMode).isEqualTo(SupplyMode.ONLINE_BAKERY)
         assertThat(pending.draft.cutoffAtEpochMillis).isNotNull()
 
-        val activity = subject.confirmPending(pending, existingMerchantId = null)
+        val review = subject.reviewDraft(pending)
+        assertThat(review.merchantId).isEmpty()
+        assertThat(merchants.observeMerchants().first()).isEmpty()
+        assertThat(reminders).isEmpty()
+        val created = merchants.createQuickMerchant("酷奇KUQI", SupplyMode.ONLINE_BAKERY)
+        val activity = subject.saveReviewed(review.copy(merchantId = created.merchant.id))
+        assertThat(reminders).containsExactly(activity.id)
 
         val allMerchants = merchants.observeMerchants().first()
         assertThat(allMerchants).hasSize(1)
