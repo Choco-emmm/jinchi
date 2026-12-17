@@ -450,60 +450,20 @@ class BackupService(
     // 导入
     // ---------------------------------------------------------------------
 
-    /** 模板导入：非破坏性增量合并，本地立场 / 备注 / 分组编辑不被覆盖。 */
+    /** Legacy programmatic import uses the same whitelist and transaction as the file picker. */
     suspend fun importTemplate(file: BackupFile): ImportSummary {
-        val sanitized = stripUntrustedLocalPaths(file)
-        requireSupportedSchema(sanitized)
-        val summary = ImportSummary()
-        val groupIdMap = mergeGroups(sanitized.groups, summary)
-
-        val existingMerchants = merchantDao.getAllMerchants().toMutableList()
-        val existingChannels = channelDao.getAllChannels().toMutableList()
-        val merchantIdMap = mutableMapOf<String, String>()
-
-        for (dto in sanitized.merchants) {
-            val match = existingMerchants.firstOrNull { it.id == dto.id }
-                ?: existingMerchants.firstOrNull { candidate ->
-                    normalizeName(candidate.name) == normalizeName(dto.name) &&
-                        sharesPlatform(candidate.id, dto, sanitized, existingChannels)
-                }
-            if (match != null) {
-                // 已存在：保留本地立场 / 备注，只补缺渠道与分组归属。
-                merchantIdMap[dto.id] = match.id
-                insertMissingChannels(dto, match.id, sanitized, existingChannels, summary)
-                attachGroups(dto, match.id, groupIdMap)
-                continue
-            }
-
-            val now = clock.nowEpochMillis()
-            val entity = MerchantEntity(
-                id = dto.id,
-                name = dto.name.trim(),
-                aliases = dto.aliases,
-                supplyMode = parseSupplyMode(dto.supplyMode),
-                stance = MerchantStance.TO_EXPLORE,
-                noteUrl = null,
-                notes = null,
-                ruleNote = null,
-                lunchBookingWindow = null,
-                dinnerBookingWindow = null,
-                schedule = MerchantSchedule.PERMANENT,
-                openOnEpochDay = null,
-                // Archive state is local workflow state and legacy templates may contain it.
-                isArchived = false,
-                deletedAtEpochMillis = null,
-                createdAtEpochMillis = now,
-                updatedAtEpochMillis = now,
-            )
-            merchants.upsertMerchantEntity(entity)
-            existingMerchants.add(entity)
-            merchantIdMap[dto.id] = dto.id
-            summary.merchantsAdded++
-            insertMissingChannels(dto, entity.id, sanitized, existingChannels, summary)
-            attachGroups(dto, entity.id, groupIdMap)
-        }
-        return summary
+        val preview = previewPublicPack(file.publicPack().validated())
+        return confirmTemplate(preview, preview.selectableIds)
     }
+
+    suspend fun previewTemplate(bytes: ByteArray): TemplateImportPreview =
+        previewPublicPack(decodePublicFile(bytes))
+
+    private suspend fun previewPublicPack(pack: RulePack) =
+        database.withTransaction { database.previewPublicPack(pack) }
+
+    suspend fun confirmTemplate(preview: TemplateImportPreview, selectedIds: Set<String>): ImportSummary =
+        database.commitPublicPack(preview, selectedIds.toSet(), clock.nowEpochMillis())
 
     /** 全量备份导入（纯结构化）：增量合并或清空恢复；两种模式执行前都强制在本地留存可读回的回滚快照。 */
     suspend fun importFull(
@@ -513,6 +473,7 @@ class BackupService(
     ): ImportSummary {
         val sanitized = stripUntrustedLocalPaths(file)
         requireSupportedSchema(sanitized)
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从「导入同校清单」打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, emptyMap()).copy(snapshotName = snapshotName)
@@ -532,6 +493,7 @@ class BackupService(
         val archive = BackupArchiveCodec.decodeAuto(bytes, ::decode)
         val sanitized = stripUntrustedLocalPaths(archive.file)
         requireSupportedSchema(sanitized)
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从「导入同校清单」打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, archive.images).copy(snapshotName = snapshotName)

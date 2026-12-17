@@ -22,12 +22,23 @@ import com.campuseats.ui.CampusEatsApp
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
+internal fun extractRulePackUri(intent: Intent?): String? {
+    if (intent == null || intent.type?.let { it == "application/json" || it.endsWith("+json") } != true) return null
+    val uri = when (intent.action) {
+        Intent.ACTION_VIEW -> intent.data
+        Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        else -> null
+    } ?: return null
+    return uri.takeIf { it.scheme.equals("content", ignoreCase = true) }?.toString()
+}
+
 class MainActivity : ComponentActivity() {
 
     private var sharedText by mutableStateOf<String?>(null)
     private var sharedImageUris by mutableStateOf<List<String>>(emptyList())
     private var openActivityId by mutableStateOf<String?>(null)
     private var openPurchaseAdvice by mutableStateOf(false)
+    private var openedRulePackUri by mutableStateOf<String?>(null)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -41,6 +52,7 @@ class MainActivity : ComponentActivity() {
         sharedImageUris = extractSharedImages(intent)
         openActivityId = extractCaptureActivityId(intent)
         openPurchaseAdvice = extractOpenPurchaseAdvice(intent)
+        openedRulePackUri = extractRulePackUri(intent)
         setContent {
             // Debug builds expose Compose testTag as accessibility resource-id so
             // `uiautomator dump` can target nodes precisely. Release keeps the tree clean.
@@ -60,6 +72,8 @@ class MainActivity : ComponentActivity() {
                     sharedImageUris = sharedImageUris,
                     openGroupActivityId = openActivityId,
                     openPurchaseAdvice = openPurchaseAdvice,
+                    openedRulePackUri = openedRulePackUri,
+                    onRulePackUriConsumed = { openedRulePackUri = null },
                 )
             }
         }
@@ -86,6 +100,7 @@ class MainActivity : ComponentActivity() {
         extractSharedImages(intent).takeIf { it.isNotEmpty() }?.let { sharedImageUris = it }
         extractCaptureActivityId(intent)?.let { openActivityId = it }
         if (extractOpenPurchaseAdvice(intent)) openPurchaseAdvice = true
+        extractRulePackUri(intent)?.let { openedRulePackUri = it }
     }
 
     private fun extractCaptureActivityId(intent: Intent?): String? =

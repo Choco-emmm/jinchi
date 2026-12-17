@@ -1,0 +1,75 @@
+package com.campuseats.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.campuseats.storage.backup.TemplateDiffStatus
+import com.campuseats.storage.backup.TemplateImportPreview
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RulePackImportPreviewScreen(
+    preview: TemplateImportPreview,
+    selectedIds: Set<String>,
+    onToggle: (String) -> Unit,
+    onCancel: () -> Unit,
+    confirming: Boolean = false,
+    onConfirm: () -> Unit,
+) {
+    Scaffold(topBar = { TopAppBar(title = { Text("导入同校规则包") }) }) { insets ->
+        Column(
+            Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text("文件内的商家公开规则将在确认后补入。", style = MaterialTheme.typography.bodyMedium)
+            preview.merchants.forEach { diff ->
+                val selected = diff.sourceId in selectedIds
+                Row(
+                    Modifier.fillMaxWidth().toggleable(selected, enabled = diff.selectable, role = Role.Checkbox) {
+                        onToggle(diff.sourceId)
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = selected, onCheckedChange = null, enabled = diff.selectable)
+                    Column(Modifier.weight(1f)) {
+                        Text(diff.incoming.name, style = MaterialTheme.typography.titleMedium)
+                        Text(when(diff.status) {
+                            TemplateDiffStatus.ADD -> "新增"
+                            TemplateDiffStatus.FILL -> "补缺"
+                            TemplateDiffStatus.SKIP -> "跳过"
+                            TemplateDiffStatus.AMBIGUOUS -> "需人工确认"
+                        }, style = MaterialTheme.typography.bodySmall)
+                        diff.channels.forEach { channel ->
+                            Text("${channel.platform.displayName} · ${channel.label} · ${channel.rawTarget}", style = MaterialTheme.typography.bodySmall)
+                        }
+                        diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
+                        diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming) { Text(if (confirming) "正在导入" else "确认导入") }
+                OutlinedButton(onClick = onCancel) { Text("取消") }
+            }
+        }
+    }
+}

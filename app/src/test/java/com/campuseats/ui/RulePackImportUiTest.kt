@@ -1,0 +1,216 @@
+package com.campuseats.ui
+
+import android.app.Activity
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.core.app.ActivityOptionsCompat
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.MainActivity
+import com.campuseats.extractRulePackUri
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.backup.AndroidBackupDocumentStore
+import com.campuseats.storage.backup.RulePack
+import com.campuseats.storage.backup.RulePackChannel
+import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.testutil.FakeClock
+import com.campuseats.testutil.FakeExternalLaunchPort
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.testutil.UiResourceLifecycleRule
+import com.campuseats.testutil.setThemedContent
+import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForCondition
+import com.campuseats.testutil.waitForText
+import com.campuseats.ui.settings.DataBackupHost
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.runBlocking
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w360dp-h900dp")
+class RulePackImportUiTest {
+    private val compose = createComposeRule()
+    private val resources = UiResourceLifecycleRule()
+    private val temp = TemporaryFolder()
+    @get:Rule val rules = uiTestRuleChain(resources, compose, temp)
+
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private fun newContainer(): AppContainer {
+        val db = TestFixtures.newInMemoryDb(context)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        resources.database = db
+        resources.prefsScope = scope
+        return AppContainer(
+            clock = FakeClock(1_760_000_000_000L), database = db,
+            preferencesRepository = UserPreferencesRepository(TestFixtures.newTestDataStore(temp.root, scope)),
+            externalLaunchPort = FakeExternalLaunchPort(),
+            backupDocumentStoreOverride = AndroidBackupDocumentStore(context),
+        )
+    }
+
+    @Test
+    fun runningAppPreviewsSharedStreamAndReopensTheSameUriWithFreshContent() {
+        val uri = Uri.parse("content://example.test/files/rules.json")
+        val container = newContainer()
+        val pending = mutableStateOf<String?>(null)
+        compose.setThemedContent {
+            CampusEatsApp(container, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+        }
+        fun deliver(intent: Intent, merchant: String) {
+            val pack = RulePack("CAMPUS_RULE_PACK", 1, 1, listOf(RulePackMerchant(merchant, "DELIVERY")))
+            shadowOf(context.contentResolver).registerInputStream(uri, pack.encode().byteInputStream())
+            compose.runOnIdle { pending.value = requireNotNull(extractRulePackUri(intent)) }
+            compose.waitForText(merchant).assertIsOn()
+            compose.runOnIdle { assertThat(pending.value).isNull() }
+        }
+        val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri)
+        deliver(send, "早餐档")
+        compose.onNodeWithText("早餐档").performClick()
+        deliver(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/json"), "午餐档")
+        compose.onNodeWithText("早餐档").assertDoesNotExist()
+        compose.onNodeWithText("取消").performClick()
+        deliver(send, "晚餐档")
+        compose.onNodeWithText("取消").performClick()
+        compose.waitForText("导入同校清单")
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.onNodeWithText("导入同校清单").assertDoesNotExist()
+    }
+
+    @Test
+    fun opensAndReceivesJsonDocuments() {
+        val app = ApplicationProvider.getApplicationContext<Context>()
+        val uri = Uri.parse("content://example.test/files/rules.json")
+        val open = Intent(Intent.ACTION_VIEW).setDataAndType(uri, "application/json")
+        val send = Intent(Intent.ACTION_SEND).setType("application/json").putExtra(Intent.EXTRA_STREAM, uri)
+        listOf(open, send).forEach { intent ->
+            val handlers = app.packageManager.queryIntentActivities(intent, PackageManager.MATCH_DEFAULT_ONLY)
+            assertThat(handlers.map { it.activityInfo.name }).contains(MainActivity::class.java.name)
+            assertThat(extractRulePackUri(intent)).isEqualTo(uri.toString())
+        }
+        val file = Uri.parse("file:///private/rules.json")
+        val viewFile = Intent(Intent.ACTION_VIEW).setDataAndType(file, "application/json")
+        val handlers = app.packageManager.queryIntentActivities(viewFile, PackageManager.MATCH_DEFAULT_ONLY)
+        assertThat(handlers.map { it.activityInfo.name }).doesNotContain(MainActivity::class.java.name)
+        assertThat(extractRulePackUri(viewFile)).isNull()
+        assertThat(extractRulePackUri(send.putExtra(Intent.EXTRA_STREAM, file))).isNull()
+        assertThat(extractRulePackUri(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/png"))).isNull()
+        assertThat(extractRulePackUri(Intent(Intent.ACTION_SEND).setType("image/png").putExtra(Intent.EXTRA_STREAM, uri))).isNull()
+    }
+
+    @Test
+    fun unreadableDocumentDiscardsPreviousPreviewAndExplainsHowToRetry() {
+        val container = newContainer()
+        val uri = Uri.parse("content://example.test/files/rules.json")
+        val pack = RulePack("CAMPUS_RULE_PACK", 1, 1, listOf(RulePackMerchant("早餐档", "DELIVERY")))
+        shadowOf(context.contentResolver).registerInputStream(uri, pack.encode().byteInputStream())
+        val pending = mutableStateOf<String?>(uri.toString())
+        val messages = mutableListOf<String>()
+        compose.setThemedContent {
+            DataBackupHost(
+                container, onBack = {}, onMessage = { messages.add(it) },
+                openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null },
+            )
+        }
+        compose.waitForText("早餐档").assertIsOn()
+        val denied = Uri.parse("content://example.test/denied")
+        shadowOf(context.contentResolver).registerInputStream(denied, object : java.io.InputStream() {
+            override fun read(): Int = throw SecurityException("private filename")
+        })
+        compose.runOnIdle { pending.value = denied.toString() }
+        compose.waitForCondition("读取失败提示") { messages.isNotEmpty() }
+        assertThat(messages).containsExactly("无法读取规则包，请重新选择文件或请对方重新分享")
+        compose.onNodeWithText("早餐档").assertDoesNotExist()
+        compose.onNodeWithText("确认导入").assertDoesNotExist()
+    }
+
+    @Test
+    fun externalOpenAndDocumentPickerBothPreviewBeforeSelectiveCommit() {
+        val container = newContainer()
+        val uri = Uri.parse("content://example.test/files/rules.json")
+        val pack = RulePack("CAMPUS_RULE_PACK", 1, 1, listOf(
+            RulePackMerchant("早茶", "DELIVERY"),
+            RulePackMerchant(
+                "晚餐", "DELIVERY", groups = listOf("未选分组"), pickupPoints = listOf("未选地点"),
+                channels = listOf(RulePackChannel(ChannelPlatform.MEITUAN, "南门", "午饭")),
+            ),
+        ))
+        fun openFile() = shadowOf(context.contentResolver).registerInputStream(uri, pack.encode().byteInputStream())
+        val picker = object : ActivityResultRegistryOwner {
+            override val activityResultRegistry = object : ActivityResultRegistry() {
+                override fun <I, O> onLaunch(
+                    requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?,
+                ) {
+                    openFile()
+                    dispatchResult(requestCode, Activity.RESULT_OK, Intent().setData(uri))
+                }
+            }
+        }
+        val external = mutableStateOf(true)
+        val messages = mutableListOf<String>()
+        openFile()
+        compose.setThemedContent {
+            if (external.value) {
+                CampusEatsApp(container, openedRulePackUri = uri.toString())
+            } else {
+                CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                    DataBackupHost(container, onBack = {}, onMessage = { messages.add(it) })
+                }
+            }
+        }
+        fun click(label: String) = compose.waitForText(label).performScrollTo().assertIsDisplayed().performClick()
+        click("早茶")
+        click("晚餐")
+        compose.onNodeWithText("确认导入").assertIsNotEnabled()
+        click("取消")
+        compose.waitForIdle()
+        assertThat(runBlocking { container.backupService.exportFull() }.merchants).isEmpty()
+        compose.runOnIdle { external.value = false }
+        click("导入同校清单")
+        compose.waitForText("分组 未选分组").assertExists()
+        compose.onNodeWithText("常用取餐点 未选地点").assertExists()
+        compose.onNodeWithText("美团 · 南门 · 午饭").assertExists()
+        click("晚餐")
+        compose.waitForText("确认导入").performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick) { click ->
+                click()
+                click()
+            }
+        compose.waitForText("导入同校清单")
+        val saved = runBlocking { container.backupService.exportFull() }
+        assertThat(saved.merchants.map { it.name }).containsExactly("早茶")
+        assertThat(saved.groups).isEmpty()
+        assertThat(saved.pickupPoints).isEmpty()
+        assertThat(saved.channels).isEmpty()
+        compose.waitForIdle()
+        assertThat(messages).hasSize(1)
+        assertThat(messages.single()).contains("新增商家 1")
+    }
+}
