@@ -637,6 +637,25 @@ class UserPreferencesRepository(
         }
     }
 
+    private fun alternatives(raw: String?): List<MealAlternative> =
+        raw?.let { backupJson.decodeFromString<List<MealAlternative>>(it) }.orEmpty()
+
+    fun observeMealAlternatives() = dataStore.data.map { alternatives(it[KEY_ALTERNATIVES]) }
+
+    override suspend fun readMealAlternatives() = observeMealAlternatives().first()
+
+    override suspend fun writeMealAlternatives(values: List<MealAlternative>) {
+        dataStore.edit { it[KEY_ALTERNATIVES] = backupJson.encodeToString(values.distinct()) }
+    }
+
+    suspend fun keepAlternative(day: Long, slot: MealSlot, merchantId: String, activityId: String?) {
+        dataStore.edit { prefs ->
+            val saved = alternatives(prefs[KEY_ALTERNATIVES])
+            val item = MealAlternative(day, slot, merchantId, activityId)
+            if (item !in saved) prefs[KEY_ALTERNATIVES] = backupJson.encodeToString(saved + item)
+        }
+    }
+
     override suspend fun readSpaceConfigs(): List<PantrySpaceConfigDto> {
         val prefs = observePreferences().first()
         return PantryStorageType.entries.mapNotNull { type ->
@@ -1059,6 +1078,7 @@ class UserPreferencesRepository(
         private val KEY_POOL_TOMORROW_BREAKFAST = booleanPreferencesKey("pool_tomorrow_breakfast")
         private val KEY_POOL_TOMORROW_LUNCH = booleanPreferencesKey("pool_tomorrow_lunch")
         private val KEY_POOL_TOMORROW_DINNER = booleanPreferencesKey("pool_tomorrow_dinner")
+        private val KEY_ALTERNATIVES = stringPreferencesKey("meal_alternatives")
         private val KEY_MEAL_SCENES = stringSetPreferencesKey("meal_planning_scenes")
         private val KEY_MEAL_HOME_SECTIONS = stringSetPreferencesKey("meal_home_sections")
         private val KEY_USUAL_MEAL_SLOTS = stringSetPreferencesKey("usual_meal_slots")

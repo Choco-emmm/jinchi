@@ -37,6 +37,11 @@ fun WhatToEatSection(
     onAddMerchant: () -> Unit,
     onOpenMerchantList: () -> Unit,
     dailySection: @Composable () -> Unit,
+    state: MealDeck = androidx.compose.runtime.remember { MealDeck() },
+    alternatives: List<Pair<String, String?>> = emptyList(),
+    onKeep: (Recommendation) -> Unit = {},
+    onSession: (String) -> Unit = {},
+    zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     rulesAction: @Composable () -> Unit = {},
 ) {
     Column(
@@ -59,6 +64,12 @@ fun WhatToEatSection(
         }
         EatDecisionSection(
             recommendations = recommendations,
+            state = state,
+            alternatives = alternatives,
+            onKeep = onKeep,
+            onSession = onSession,
+            weighted = true,
+            zone = zone,
             groups = groups,
             filters = filters,
             merchants = merchants,

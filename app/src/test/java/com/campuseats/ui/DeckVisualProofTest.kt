@@ -22,6 +22,8 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.recommend.Recommendation
@@ -135,6 +137,7 @@ class DeckVisualProofTest {
                 bitmap.recycle()
             }
         }
+        composeRule.onNodeWithTag("eat_recommendation_card").performTouchInput { click() }
         capture("light-first")
         composeRule.onNodeWithTag("eat_next_button").performClick()
         composeRule.waitForText("稻香食堂").assertIsDisplayed()

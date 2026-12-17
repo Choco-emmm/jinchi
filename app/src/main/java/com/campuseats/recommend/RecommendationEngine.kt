@@ -46,7 +46,9 @@ data class Recommendation(
     val urgentCutoffAtEpochMillis: Long?,
     /** 严格小于 72 小时内吃过：降权排序靠后但仍可翻到；≥72 小时不标记。 */
     val recentlyEatenWithinWindow: Boolean = false,
+    val session: BookableMealActivity? = null,
 ) {
+    val activityId: String? get() = session?.activityId
     val merchantName: String get() = profile.merchant.name
     val reasonTexts: List<String> get() = reasons.map { it.describe() }
 }
