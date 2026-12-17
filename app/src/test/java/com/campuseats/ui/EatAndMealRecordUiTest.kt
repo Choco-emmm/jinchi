@@ -100,6 +100,40 @@ class EatAndMealRecordUiTest {
     )
 
     @Test
+    fun expiredCardIsReadOnlyWhenReturningFromAnotherSessionOfSameMerchant() {
+        val base = profile("campus", "校园小馆")
+        val shop = base.copy(merchant = base.merchant.copy(supplyMode = SupplyMode.CAMPUS_GROUP_MEAL))
+        fun card(id: String) = rec(shop, emptyList()).copy(
+            session = com.campuseats.recommend.BookableMealActivity(
+                shop.merchant.id, 20500L, com.campuseats.storage.CampusMealSlot.LUNCH, id,
+            ),
+        )
+        val later = card("later")
+        var cards by mutableStateOf(listOf(card("early"), later))
+        val opened = mutableListOf<String>()
+        composeRule.setContent {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                EatDecisionSection(
+                    recommendations = cards, groups = emptyList(), filters = RecommendationFilters(),
+                    merchants = listOf(shop), onFiltersChange = {}, onLaunch = { error("不能直接打开商家渠道") },
+                    onOpenMerchant = {}, onAddMerchant = {}, onOpenMerchantList = {},
+                    onSession = { opened.add(it) }, onKeep = { error("失效场次不能留备选") },
+                )
+            }
+        }
+        composeRule.onNodeWithText("点牌揭晓").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        composeRule.runOnIdle { cards = listOf(later) }
+        composeRule.onNodeWithText("上一张").performScrollTo().performClick()
+        composeRule.onNodeWithText("已失效，仅供回看").assertExists()
+        composeRule.onNodeWithTag("eat_choose_button").assertDoesNotExist()
+        composeRule.onNodeWithText("留作备选").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
+        assertThat(opened).containsExactly("later")
+    }
+
+    @Test
     fun flipCard_showsTransparentReasonsSwitchesCardAndLaunchesPreferredChannel() {
         val lunch = CustomGroup(id = "g-lunch", name = "午饭", sortOrder = 0, createdAtEpochMillis = now)
         val a = profile(
