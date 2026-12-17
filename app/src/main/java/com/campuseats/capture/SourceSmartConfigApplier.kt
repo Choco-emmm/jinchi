@@ -1,5 +1,6 @@
 package com.campuseats.capture
 
+import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantSuspectedRuleRepository
 import com.campuseats.storage.UserPreferencesRepository
@@ -55,7 +56,8 @@ class SourceSmartConfigApplier(
             )
             if (open.isEmpty() && block.isEmpty()) return@applySmartConfig next
             val base = current.configKeywords(global)
-            val words = base.copy(open = base.open + open, block = base.block + block).normalized()
+            val words = base.setWords(LocalKeywordCategory.OPEN, base.open + open)
+                .setWords(LocalKeywordCategory.BLOCK, base.block + block)
             next.copy(keywordList = words, triggerKeywords = words.open)
         }
     }

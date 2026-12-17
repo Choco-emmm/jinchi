@@ -68,7 +68,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.PlatformSchemes
 import com.campuseats.parser.ParseMode
+import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.StoredKeywordList
+import com.campuseats.ui.settings.KeywordOverridesHint
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
@@ -1494,7 +1496,11 @@ private fun WatchSourceEditDialog(
     }
     var ruleNoteDraft by remember(source.id, initialRuleNote) { mutableStateOf(initialRuleNote) }
     val parsedDraftKeywords = parseWatchKeywords(draftKeywords)
-    val followingGlobal = source.keywordList.followsGlobal?.contains(com.campuseats.parser.LocalKeywordCategory.OPEN) == true
+    val draft = source.keywordList
+        .setWords(LocalKeywordCategory.OPEN, parsedDraftKeywords)
+        .setWords(LocalKeywordCategory.BLOCK, parseWatchKeywords(blockDraft))
+        .withGlobalOverrides(globalKeywords)
+    val followingGlobal = LocalKeywordCategory.OPEN in draft.followsGlobal.orEmpty()
 
     Dialog(
         onDismissRequest = onDismiss,
@@ -1580,8 +1586,8 @@ private fun WatchSourceEditDialog(
                             supportingText = {
                                 Text(
                                     when {
-                                        followingGlobal -> "当前跟随全局开团词（${parsedDraftKeywords.size} 词）"
-                                        parsedDraftKeywords.isEmpty() -> "未填触发词；若未勾选其他条件将暂不解析"
+                                        parsedDraftKeywords.isEmpty() -> "未填触发词，若未勾选其他条件将暂不解析"
+                                        followingGlobal -> "跟随全局，生效 ${parsedDraftKeywords.size} 词"
                                         else -> "已自定义本群开团触发词（${parsedDraftKeywords.size} 词）"
                                     },
                                 )
@@ -1591,6 +1597,7 @@ private fun WatchSourceEditDialog(
                                 .fillMaxWidth()
                                 .testTag("detail_source_edit_keywords"),
                         )
+                        KeywordOverridesHint(draft, LocalKeywordCategory.OPEN)
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Checkbox(
                                 checked = draftAtAll,
@@ -1659,6 +1666,7 @@ private fun WatchSourceEditDialog(
                             .fillMaxWidth()
                             .testTag("detail_source_edit_block_input"),
                     )
+                    KeywordOverridesHint(draft, LocalKeywordCategory.BLOCK)
                     OutlinedTextField(
                         value = ruleNoteDraft,
                         onValueChange = { ruleNoteDraft = it },
@@ -1699,7 +1707,7 @@ private fun WatchSourceEditDialog(
                                 blockDraft = globalKeywords.block.joinToString("，")
                                 onSave(
                                     name.trim(),
-                                    globalKeywords,
+                                    globalKeywords.withGlobalOverrides(globalKeywords),
                                     selectedPointIds.toList(),
                                     ruleNoteDraft.trim().takeIf { it.isNotEmpty() },
                                 )
@@ -1731,14 +1739,10 @@ private fun WatchSourceEditDialog(
                         Spacer(Modifier.width(8.dp))
                         FilledTonalButton(
                             onClick = com.campuseats.ui.settings.sourceSaveAction(name.trim(), draftParse, sourcePreferences) {
-                                val unifiedOpen = parseWatchKeywords(draftKeywords)
+                                val unifiedOpen = draft.open
                                 onSave(
                                     name.trim(),
-                                    StoredKeywordList(
-                                        open = unifiedOpen,
-                                        stop = source.keywordList.stop,
-                                        block = parseWatchKeywords(blockDraft),
-                                    ),
+                                    draft,
                                     selectedPointIds.toList(),
                                     ruleNoteDraft.trim().takeIf { it.isNotEmpty() },
                                 )

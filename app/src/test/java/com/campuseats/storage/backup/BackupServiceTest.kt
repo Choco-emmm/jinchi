@@ -619,6 +619,45 @@ class BackupServiceTest {
     }
 
     @Test
+    fun exportFullRoundTripsAnExplicitlyClearedGlobalLexicon() = runTest {
+        keywordStore.writeKeywords(LocalKeywordDto())
+        val backup = service.encode(service.exportFull())
+        keywordStore.writeKeywords(LocalKeywordDto(open = listOf("旧开团")))
+        service.importFull(service.decode(backup), FullImportMode.RESTORE, store)
+        assertThat(keywordStore.readKeywords()).isEqualTo(LocalKeywordDto())
+    }
+
+    @Test
+    fun legacyMissingWordsDifferFromExplicitlyClearedWordsAndConfiguredWords() = runTest {
+        seedSampleData()
+        val source = WatchSourceDto(
+            id = "old", merchantId = "merchant-shared-1", sourceName = "旧群",
+            sourceType = WatchSourceType.GROUP_CHAT.name, enabled = true,
+            triggerKeywords = listOf("旧触发词"), createdAtEpochMillis = 1L,
+        )
+        val file = service.exportFull().copy(watchSources = listOf(
+            source,
+            source.copy(id = "cleared", sourceName = "已清空", keywordList = StoredKeywordList(followsGlobal = emptySet())),
+            source.copy(id = "custom", sourceName = "旧自定义", keywordList = StoredKeywordList(
+                open = listOf("暗号"), stop = listOf("已满"), block = listOf("请勿打扰"),
+            )),
+        ))
+        service.importFull(service.decode(service.encode(file)), FullImportMode.RESTORE, store)
+        val global = StoredKeywordList(listOf("开团"), listOf("截单"), listOf("广告"))
+        val repo = WatchSourceRepository(database, clock, flowOf(global))
+        repo.prepareLegacyKeywordInheritance()
+        val restored = repo.listEnabled().associateBy { it.id }
+        assertThat(restored.getValue("old").unifiedTriggerKeywords).containsExactly("旧触发词")
+        assertThat(restored.getValue("old").keywordList.stop).containsExactly("截单")
+        assertThat(restored.getValue("old").keywordList.block).containsExactly("广告")
+        assertThat(restored.getValue("cleared").hasEmptyCondition).isTrue()
+        assertThat(restored.getValue("cleared").keywordList.totalCount()).isEqualTo(0)
+        assertThat(restored.getValue("custom").unifiedTriggerKeywords).containsExactly("暗号")
+        assertThat(restored.getValue("custom").keywordList.stop).containsExactly("已满")
+        assertThat(restored.getValue("custom").keywordList.block).containsExactly("请勿打扰")
+    }
+
+    @Test
     fun exportTemplate_neverCarriesPersonalKeywordLexicon() = runTest {
         keywordStore.writeKeywords(LocalKeywordDto(open = listOf("出炉")))
 
@@ -2398,12 +2437,60 @@ class BackupServiceTest {
         val restoredSources = WatchSourceRepository(targetDb, clock, kotlinx.coroutines.flow.flowOf(restoredGlobal))
         val restored = restoredSources.listEnabled().single { it.id == bound.id }
         assertThat(restored.unifiedTriggerKeywords).containsExactly("开订", "来源新增开团词").inOrder()
-        assertThat(restored.keywordList.block).containsExactly("广告")
+        assertThat(restored.keywordList.block).containsExactly("广告", "旧屏蔽词")
         assertThat(targetDb.sourcePickupPointDao().listPointIdsForSource(bound.id))
             .containsExactly(pointA.id, pointB.id)
         val restoredEmpty = targetDb.watchSourceDao().getAll().first { it.sourceName == "晚团群" }
         assertThat(targetDb.sourcePickupPointDao().listPointIdsForSource(restoredEmpty.id)).isEmpty()
         targetDb.close()
+    }
+
+    @Test
+    fun publicRulePackExportsSourceAdditionsWithoutGlobalWordsOrExclusions() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                id = "m-public-lexicon",
+                name = "公开测试商家",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                channels = emptyList(),
+            ),
+        )
+        val global = StoredKeywordList(
+            open = listOf("全局开团词", "被本群排除词"),
+            stop = listOf("全局停接词"),
+            block = listOf("全局屏蔽词"),
+        )
+        val source = watchSources.save(
+            merchant.merchant.id,
+            "公开测试群",
+            WatchSourceType.GROUP_CHAT,
+            keywordList = global.copy(
+                followsGlobal = com.campuseats.parser.LocalKeywordCategory.entries.toSet(),
+                globalAdditions = com.campuseats.parser.KeywordCategoryOverrides(
+                    open = listOf("本群新增词"),
+                    stop = listOf("本群停接新增词"),
+                    block = listOf("本群屏蔽新增词"),
+                ),
+                globalExclusions = com.campuseats.parser.KeywordCategoryOverrides(open = listOf("被本群排除词")),
+            ),
+        )
+        database.watchSourceDao().upsert(
+            requireNotNull(database.watchSourceDao().get(source.id)).copy(ignoredKeywords = listOf("历史屏蔽词")),
+        )
+
+        val template = service.rulePackCatalog().preview(setOf(merchant.merchant.id))
+            .merchants.single().groupTemplates.single()
+
+        assertThat(template.open).containsExactly("本群新增词")
+        assertThat(template.triggerKeywords).containsExactly("本群新增词")
+        assertThat(template.stop).containsExactly("本群停接新增词")
+        assertThat(template.block).containsExactly("本群屏蔽新增词")
+        val encoded = kotlinx.serialization.json.Json.encodeToString(template)
+        assertThat(encoded).doesNotContain("全局开团词")
+        assertThat(encoded).doesNotContain("被本群排除词")
+        assertThat(encoded).doesNotContain("全局停接词")
+        assertThat(encoded).doesNotContain("全局屏蔽词")
+        assertThat(encoded).doesNotContain("历史屏蔽词")
     }
 
     @Test

@@ -68,8 +68,22 @@ class SourceSmartConfigTest {
         val words = groups.single { it.id == source.id }.keywordList
         assertThat(words.open).containsExactly("接龙")
         assertThat(words.stop).containsExactly("停接")
-        assertThat(words.block).containsExactly("广告", "外卖柜", "尾号取餐")
+        assertThat(words.block).containsExactly("新广告", "外卖柜", "尾号取餐")
         assertThat(groups.single { it.id != source.id }.keywordList.block).containsExactly("新广告")
+    }
+
+    @Test fun correctionAndSelectedSuggestionDoNotRepopulateClearedCategories() = runBlocking {
+        val source = prepare()
+        val plan = analyze(source)
+        val repo = app.watchSourceRepository
+        repo.updateKeywordList(source.id, source.keywordList.copy(open = emptyList(), stop = emptyList(), block = emptyList()))
+        app.sourceSmartConfigService.addBlockKeyword(source.merchantId, source.id, "外卖柜")
+        app.sourceSmartConfigApplier.apply(plan, setOf("open:预订"))
+        prefs.addGlobalKeyword(LocalKeywordCategory.OPEN, "报饭")
+        val current = repo.listEnabled().single { it.id == source.id }
+        assertThat(current.keywordList.open).containsExactly("预订", "报饭")
+        assertThat(current.keywordList.stop).isEmpty()
+        assertThat(current.keywordList.block).containsExactly("外卖柜")
     }
 
     @Test fun threeRecentDeletesOfferHostingOnlyForTheAffectedLocalSource() = runBlocking {
@@ -256,7 +270,9 @@ class SourceSmartConfigTest {
         val selected = plan.items.single { it.suggestion == "预订" }.id
         repeat(2) { app.sourceSmartConfigApplier.apply(plan, setOf(selected)) }
         val current = app.watchSourceRepository.listForMerchant(source.merchantId).single { it.id == source.id }
-        assertThat(current.keywordList).isEqualTo(manual.copy(open = listOf("限量", "预订")))
+        assertThat(current.keywordList.open).containsExactly("限量", "预订")
+        assertThat(current.keywordList.stop).containsExactly("售罄")
+        assertThat(current.keywordList.block).containsExactly("寒暄")
         assertThat(current.triggerKeywords).isEqualTo(current.keywordList.open)
         assertThat(current.parseMode).isEqualTo(ParseMode.AI_HOSTED)
         assertThat(app.merchantRepository.getMerchant(source.merchantId)!!.merchant.ruleNote).isNull()

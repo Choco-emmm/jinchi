@@ -201,6 +201,22 @@ class WatchSourceRepositoryTest {
     }
 
     @Test
+    fun localAdditionCanBeRemovedAfterGlobalTemporarilyPromotesIt() = runTest {
+        seedMerchant("m-1")
+        globalKeywords.value = StoredKeywordList(open = listOf("开团"))
+        val source = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT)
+        var local = repository.observeAll().first().single().keywordList
+        repository.updateKeywordList(source.id, local.copy(open = listOf("开团", "群新增")))
+
+        globalKeywords.value = StoredKeywordList(open = listOf("开团", "群新增"))
+        local = repository.observeAll().first().single().keywordList
+        repository.updateKeywordList(source.id, local.copy(open = listOf("开团")))
+        globalKeywords.value = StoredKeywordList(open = listOf("开团"))
+
+        assertThat(repository.observeAll().first().single().keywordList.open).containsExactly("开团")
+    }
+
+    @Test
     fun restoringOneKeywordCategoryResumesInheritanceForThatCategoryOnly() = runTest {
         seedMerchant("m-1")
         globalKeywords.value = StoredKeywordList(
@@ -226,7 +242,7 @@ class WatchSourceRepositoryTest {
     }
 
     @Test
-    fun explicitlyEmptyLocalCategoryStaysEmptyAndIgnoresLegacyIgnoredKeywords() = runTest {
+    fun explicitlyEmptyLocalCategoryAllowsLegacyBlocksUntilEditedOrReset() = runTest {
         seedMerchant("m-1")
         globalKeywords.value = StoredKeywordList(
             open = listOf("开团"),
@@ -253,9 +269,43 @@ class WatchSourceRepositoryTest {
         )
 
         val restored = repository.observeAll().first().single()
-        assertThat(restored.keywordList.block).isEmpty()
+        assertThat(restored.keywordList.block).containsExactly("旧屏蔽")
         assertThat(resolveKeywords(globalKeywords.value!!, restored.effectiveKeywordList()).block.map { it.keyword })
             .containsExactly("旧屏蔽")
+        repository.updateKeywordList(saved.id, restored.keywordList.setWords(LocalKeywordCategory.BLOCK, emptyList()))
+        assertThat(repository.listEnabled().single().effectiveKeywordList().block).isEmpty()
+        repository.restoreGlobalKeywordCategory(saved.id, LocalKeywordCategory.BLOCK)
+        assertThat(repository.listEnabled().single().effectiveKeywordList().block).containsExactly("广告", "新屏蔽")
+    }
+
+    @Test
+    fun resettingAfterGlobalRemovalForgetsOnlyTheSelectedDormantExclusion() = runTest {
+        seedMerchant("m-1")
+        val original = StoredKeywordList(listOf("开团"), listOf("截单"), listOf("广告"))
+        globalKeywords.value = original
+        val source = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT)
+        repository.updateKeywordList(source.id, source.keywordList.copy(open = emptyList(), stop = emptyList()))
+        globalKeywords.value = StoredKeywordList()
+        repository.restoreGlobalKeywordCategory(source.id, LocalKeywordCategory.OPEN)
+        globalKeywords.value = original
+        val edited = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT)
+        assertThat(edited.unifiedTriggerKeywords).containsExactly("开团")
+        assertThat(edited.keywordList.stop).isEmpty()
+    }
+
+    @Test
+    fun editingOneLegacyCategoryStartsFollowingFutureUpdatesForThatCategoryOnly() = runTest {
+        seedMerchant("m-1")
+        globalKeywords.value = StoredKeywordList(listOf("开团"), listOf("停接"), listOf("广告"))
+        val old = repository.save("m-1", "午团群", WatchSourceType.GROUP_CHAT,
+            keywordList = StoredKeywordList(open = listOf("旧暗号"), followsGlobal = emptySet()))
+        val edit = old.keywordList.setWords(LocalKeywordCategory.OPEN, listOf("旧暗号", "报饭"))
+        repository.updateKeywordList(old.id, edit)
+        globalKeywords.value = StoredKeywordList(listOf("开团", "预订"), listOf("已满"), listOf("刷屏"))
+        val updated = repository.listEnabled().single()
+        assertThat(updated.unifiedTriggerKeywords).containsExactly("旧暗号", "报饭", "预订")
+        assertThat(updated.keywordList.stop).isEmpty()
+        assertThat(updated.keywordList.block).isEmpty()
     }
 
     @Test
