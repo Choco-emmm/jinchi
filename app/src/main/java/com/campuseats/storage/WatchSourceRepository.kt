@@ -120,27 +120,47 @@ class WatchSourceRepository(
     suspend fun listForMerchant(merchantId: String): List<WatchSource> =
         dao.listForMerchant(merchantId).resolve(globalKeywords.first())
 
-    private fun StoredKeywordList.forStorage(global: StoredKeywordList?): StoredKeywordList {
-        if (global == null) return this
-        return copy(followsGlobal = LocalKeywordCategory.entries.filterTo(mutableSetOf()) {
-            words(it) == global.words(it)
-        })
-    }
+    private fun StoredKeywordList.forStorage(global: StoredKeywordList?): StoredKeywordList =
+        normalized().let { if (global == null) it else it.withGlobalOverrides(global) }
+
+    /** 历史屏蔽词与生效词一同编辑。删除或恢复后不能再由旧列补回。 */
+    private fun WatchSourceEntity.withEditedWords(words: StoredKeywordList): WatchSourceEntity =
+        copy(
+            keywordList = words,
+            triggerKeywords = words.open,
+            ignoredKeywords = ignoredKeywords.filter {
+                it.trim() in words.block && (LocalKeywordCategory.BLOCK !in words.followsGlobal.orEmpty() ||
+                    it.trim() in words.globalAdditions.block)
+            },
+        )
 
     private fun WatchSourceEntity.resolvedWords(global: StoredKeywordList?): StoredKeywordList {
-        val local = keywordList.copy(open = keywordList.open.ifEmpty { triggerKeywords })
-        if (global == null) return local.copy(followsGlobal = null)
+        val legacy = keywordList.followsGlobal == null
+        val local = if (legacy && keywordList.open.isEmpty()) {
+            keywordList.copy(open = triggerKeywords)
+        } else keywordList
+        if (global == null) return local.copy(block = local.block + ignoredKeywords).normalized()
         // 旧版可能只存触发词。补齐缺失的截团和屏蔽词，保留清空的触发条件。
         val inherited = local.followsGlobal ?: LocalKeywordCategory.entries.filter {
             val words = local.words(it)
-            if (words.isEmpty()) it != LocalKeywordCategory.OPEN else words == StoredKeywordList.seed().words(it)
+            if (words.isEmpty()) it != LocalKeywordCategory.OPEN
+            else words == StoredKeywordList.seed().words(it) || words == global.words(it)
+        }
+        fun resolveCategory(category: LocalKeywordCategory): List<String> {
+            if (category !in inherited) return local.words(category)
+            val currentGlobal = global.words(category)
+            val excluded = local.globalExclusions.words(category).toSet()
+            return (currentGlobal + local.globalAdditions.words(category)).distinct().filterNot { it in excluded }
         }
         return local.copy(
-            open = if (LocalKeywordCategory.OPEN in inherited) global.open else local.open,
-            stop = if (LocalKeywordCategory.STOP in inherited) global.stop else local.stop,
-            block = if (LocalKeywordCategory.BLOCK in inherited) global.block else local.block,
-            followsGlobal = null,
-        )
+            open = resolveCategory(LocalKeywordCategory.OPEN),
+            stop = resolveCategory(LocalKeywordCategory.STOP),
+            block = resolveCategory(LocalKeywordCategory.BLOCK) + ignoredKeywords,
+            followsGlobal = inherited.toSet(),
+            globalAdditions = if (LocalKeywordCategory.BLOCK in inherited) {
+                local.globalAdditions.copy(block = local.globalAdditions.block + ignoredKeywords)
+            } else local.globalAdditions,
+        ).normalized()
     }
 
     /** 全局词表首次变更前，按旧值识别旧版复制的词表，之后只按标记继承。 */
@@ -149,11 +169,7 @@ class WatchSourceRepository(
         database.withTransaction {
             dao.getAll().filter { it.keywordList.followsGlobal == null }.forEach { row ->
                 val local = row.resolvedWords(global)
-                val stored = local.forStorage(global)
-                val flags = if (local.open.isEmpty()) {
-                    stored.followsGlobal.orEmpty() - LocalKeywordCategory.OPEN
-                } else stored.followsGlobal
-                dao.upsert(row.copy(keywordList = stored.copy(followsGlobal = flags), triggerKeywords = local.open))
+                dao.upsert(row.withEditedWords(local.forStorage(global)))
             }
         }
     }
@@ -183,7 +199,9 @@ class WatchSourceRepository(
         val normalizedKeywords = keywordList?.normalized() ?: defaults.copy(
             open = cleanedTriggerKw.ifEmpty { defaults.open },
         )
-        val unifiedOpen = normalizedKeywords.open.ifEmpty { cleanedTriggerKw }
+        val unifiedOpen = if (normalizedKeywords.followsGlobal == null) {
+            normalizedKeywords.open.ifEmpty { cleanedTriggerKw }
+        } else normalizedKeywords.open
         val resolvedKeywordList = if (normalizedKeywords.open.isEmpty() && unifiedOpen.isNotEmpty()) {
             normalizedKeywords.copy(open = unifiedOpen)
         } else {
@@ -266,13 +284,7 @@ class WatchSourceRepository(
     ) = writeLock.withLock {
         val existing = dao.get(id) ?: return@withLock
         val normalized = keywordList.normalized().forStorage(globalKeywords.first())
-        dao.upsert(
-            existing.copy(
-                sourceName = sourceName.trim(),
-                keywordList = normalized,
-                triggerKeywords = normalized.open,
-            ),
-        )
+        dao.upsert(existing.withEditedWords(normalized).copy(sourceName = sourceName.trim()))
         replaceSupportedPointIds(id, pickupPointIds)
     }
 
@@ -320,7 +332,8 @@ class WatchSourceRepository(
                 triggerSenders = triggerSenders.map { it.trim() }.filter { it.isNotEmpty() },
                 triggerAttachments = triggerAttachments.map { it.name }.distinct(),
                 triggerKeywords = cleanedKeywords,
-                keywordList = existing.resolvedWords(global).copy(open = cleanedKeywords).normalized().forStorage(global),
+                keywordList = existing.resolvedWords(global)
+                    .setWords(LocalKeywordCategory.OPEN, cleanedKeywords).forStorage(global),
             ),
         )
     }
@@ -339,18 +352,29 @@ class WatchSourceRepository(
     suspend fun updateKeywordList(id: String, keywordList: StoredKeywordList) = writeLock.withLock {
         val existing = dao.get(id) ?: return@withLock
         val normalized = keywordList.normalized().forStorage(globalKeywords.first())
-        dao.upsert(
-            existing.copy(
-                keywordList = normalized,
-                triggerKeywords = normalized.open,
-            ),
-        )
+        dao.upsert(existing.withEditedWords(normalized))
     }
 
     /** 显式「恢复为当前全局词表」：所有类别重新跟随全局。 */
     suspend fun restoreGlobalKeywords(id: String, global: StoredKeywordList) {
-        updateKeywordList(id, global)
+        writeLock.withLock {
+            val existing = dao.get(id) ?: return@withLock
+            val normalized = global.withGlobalOverrides(global)
+            dao.upsert(existing.withEditedWords(normalized).copy(ignoredKeywords = emptyList()))
+        }
     }
+
+    /** 只恢复某一类别跟随全局，另外两类的本群设置保持不变。 */
+    suspend fun restoreGlobalKeywordCategory(id: String, category: LocalKeywordCategory) = writeLock.withLock {
+        val existing = dao.get(id) ?: return@withLock
+        val global = globalKeywords.first() ?: return@withLock
+        val current = existing.resolvedWords(global)
+        val reset = current.resetCategoryToGlobal(category, global)
+        val normalized = reset.forStorage(global)
+        val updated = existing.withEditedWords(normalized)
+        dao.upsert(if (category == LocalKeywordCategory.BLOCK) updated.copy(ignoredKeywords = emptyList()) else updated)
+    }
+
 
     suspend fun delete(id: String) = dao.delete(id)
 
@@ -446,5 +470,5 @@ fun WatchSource.effectiveKeywordList(): StoredKeywordList =
     if (ignoredKeywords.isEmpty()) {
         keywordList
     } else {
-        keywordList.copy(block = (keywordList.block + ignoredKeywords).distinct())
+        keywordList.copy(block = keywordList.block + ignoredKeywords).normalized()
     }

@@ -95,7 +95,9 @@ class WatchSourceEditDialog236UiTest {
 
         // AC3: Restore global keywords syncs both keywordList and triggerKeywords.
         composeRule.onNodeWithTag("detail_source_edit_restore_global").performClick()
-        assertThat(restoredKeywords).isEqualTo(globalLexicon)
+        assertThat(restoredKeywords).isEqualTo(globalLexicon.copy(
+            followsGlobal = com.campuseats.parser.LocalKeywordCategory.entries.toSet(),
+        ))
         assertThat(restoredTriggerKeywords).containsExactly("开团", "接龙", "下单")
     }
 }

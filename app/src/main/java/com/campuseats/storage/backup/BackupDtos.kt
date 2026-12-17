@@ -351,6 +351,8 @@ data class WatchSourceDto(
     val enabled: Boolean,
     /** 群词表及跟随全局的类别。 */
     val keywordList: com.campuseats.parser.StoredKeywordList = com.campuseats.parser.StoredKeywordList(),
+    /** 历史来源屏蔽词列，兼容旧数据并避免全量备份往返时丢失。 */
+    val ignoredKeywords: List<String> = emptyList(),
     /**
      * 来源级「信号即开团」开关（v26 起）。旧备份缺字段按 false（关）处理，
      * 与建表默认值一致；恢复后开关状态与导出时一致。
