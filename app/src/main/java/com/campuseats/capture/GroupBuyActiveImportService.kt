@@ -360,17 +360,11 @@ class GroupBuyActiveImportService(
         summary: String?,
     ): CampusMealSlot? {
         val zone = clock.zoneId()
-        val textSlot = listOfNotNull(rawText, summary)
-            .firstNotNullOfOrNull { text ->
-                localParser.parse(text, clock).slots.firstOrNull()?.bucket?.toMealSlot()
-            }
-        val anchorSlot = if (pickupAt != null || cutoffAt != null) {
-            MealIdentity.mealSlot(openAt, cutoffAt, pickupAt, zone)
-        } else {
-            textSlot ?: MealIdentity.mealSlot(openAt, cutoffAt, pickupAt, zone)
-        }
-        val configuredRules = profile.merchant.bookingWindowRules.filter { it.isConfigured }
-        return anchorSlot ?: configuredRules.singleOrNull()?.slot
+        val declared = listOfNotNull(rawText, summary).firstNotNullOfOrNull(MealIdentity::declaredMeal)
+        val window = com.campuseats.storage.BookingWindowResolver.resolve(
+            openAt ?: clock.nowEpochMillis(), zone, profile.merchant.bookingWindowRules,
+        )
+        return declared ?: window?.slot ?: MealIdentity.mealSlot(openAt, cutoffAt, pickupAt, zone)
     }
 
     private suspend fun currentEnv(): VisionEnvironment = resolveVision?.invoke()

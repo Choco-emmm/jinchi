@@ -59,6 +59,8 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.BookingWindowResolver
+import com.campuseats.storage.MealIdentity
+import com.campuseats.storage.MealIdentity.declaredMeal
 import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.CampusMealSlot
@@ -780,7 +782,7 @@ class GroupBuyCaptureService(
         val recentConfirmedActivities = if (inferredHistorySlot != null) {
             groupBuyRepository.listRecentConfirmedByMerchantAndSlot(profile.merchant.id, inferredHistorySlot, 3)
         } else {
-            groupBuyRepository.listRecentConfirmedByMerchant(profile.merchant.id, 3)
+            emptyList()
         }
         val candidatePointIds = supportedPoints.map { it.id }.toSet()
         val lastPickedPointId = groupBuyRepository.resolveLastPickedPointId(
@@ -930,16 +932,6 @@ class GroupBuyCaptureService(
         return outcome
     }
 
-    private val mealNames = Regex("早餐|早饭|午餐|午饭|中午团|下午团|下午餐|晚餐|晚饭|晚团")
-
-    private fun declaredMeal(text: String): CampusMealSlot? = mealNames.findAll(text).map {
-        when (it.value) {
-            "早餐", "早饭" -> CampusMealSlot.BREAKFAST
-            "午餐", "午饭", "中午团" -> CampusMealSlot.LUNCH
-            else -> CampusMealSlot.DINNER
-        }
-    }.distinct().singleOrNull()
-
     private suspend fun inferHostedHistorySlot(
         mergedCurrent: String,
         watch: WatchSource,
@@ -949,12 +941,9 @@ class GroupBuyCaptureService(
         if (!supportsMealSlot) return null
         val keywords = resolveKeywords(globalKeywordsProvider(), watch.effectiveKeywordList())
         val parsed = parser.parse(mergedCurrent, clock, keywords, watch.sourceType)
-        val explicitSlot = declaredMeal(mergedCurrent) ?: parsed.slots.firstNotNullOfOrNull { it.bucket.toMealSlot() }
-        if (explicitSlot != null) return explicitSlot
-        val configuredRules = rules.filter { it.isConfigured }
-        if (configuredRules.isEmpty()) return null
-        val windowMatch = BookingWindowResolver.resolve(clock.nowEpochMillis(), clock.zoneId(), configuredRules)
-        return windowMatch?.slot ?: configuredRules.singleOrNull()?.slot
+        return declaredMeal(mergedCurrent)
+            ?: BookingWindowResolver.resolve(clock.nowEpochMillis(), clock.zoneId(), rules)?.slot
+            ?: parsed.slots.mapNotNull { MealIdentity.pickupSlot(it.pickupMinuteOfDay) }.distinct().singleOrNull()
     }
 
     /** 合并批次内连发消息：按行指纹去重，保留互补的菜单 / 卡片 / 取餐点片段。 */
@@ -1203,31 +1192,17 @@ class GroupBuyCaptureService(
         val zone = clock.zoneId()
         // 用餐日与餐段优先以取餐/截单时刻为锚点，避免前晚开订（openAt 在前一天）误落到前一天晚餐。
         val anchor = action.pickupAtEpochMillis ?: action.cutoffAtEpochMillis ?: action.openAtEpochMillis
-        val explicitTextSlot = if (supplyMode.supportsMealSlot) {
-            parser.parse(rawText, clock).slots.firstNotNullOfOrNull { it.bucket.toMealSlot() }
-        } else {
-            null
-        }
-        // 简短接龙可能只有开订时间或没有任何时间。唯一命中窗口时补足用餐日和餐段，仍保留待核实状态。
-        val window = if (isCampusMeal && action.pickupAtEpochMillis == null && action.cutoffAtEpochMillis == null) {
-            BookingWindowResolver.resolve(anchor ?: clock.nowEpochMillis(), zone, profile.merchant.bookingWindowRules)
-                ?.takeIf { explicitTextSlot == null || it.slot == explicitTextSlot }
-        } else null
-        val mealDate = window?.mealDateEpochDay
-            ?: anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
         val declared = if (isCampusMeal) declaredMeal(rawText) ?: declaredMeal(action.summary.orEmpty()) else null
-        val mealSlot = declared ?: window?.slot ?: if (supplyMode.supportsMealSlot && anchor != null) {
-            if (action.pickupAtEpochMillis == null && action.cutoffAtEpochMillis == null && explicitTextSlot != null) {
-                explicitTextSlot
-            } else {
-                when (MealSession.sessionOf(anchor, zone)) {
-                    MealSession.LUNCH -> CampusMealSlot.LUNCH
-                    MealSession.EVENING -> CampusMealSlot.DINNER
-                }
-            }
-        } else {
-            null
-        }
+        val window = if (isCampusMeal) {
+            BookingWindowResolver.resolve(action.openAtEpochMillis ?: clock.nowEpochMillis(), zone, profile.merchant.bookingWindowRules)
+                ?.takeIf { declared == null || it.slot == declared }
+        } else null
+        val mealDate = action.pickupAtEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+            ?: parser.parse(rawText, clock).slots.firstOrNull { it.hasExplicitDate }?.dateEpochDay
+            ?: window?.mealDateEpochDay
+            ?: anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+        val mealSlot = if (isCampusMeal) declared ?: window?.slot
+            ?: MealIdentity.mealSlot(null, null, action.pickupAtEpochMillis, zone) else null
         val configuredRules = if (isCampusMeal) {
             profile.merchant.bookingWindowRules.filter { it.isConfigured }
         } else {
@@ -1300,10 +1275,10 @@ class GroupBuyCaptureService(
             mealDateEpochDay = mealDate,
             mealSlot = mealSlot,
             mealDateResolved = action.openAtEpochMillis != null,
-            mealSlotResolved = supplyMode.supportsMealSlot && anchor != null,
+            mealSlotResolved = mealSlot != null,
             bookingKey = BookingIdentityKey.fromText(rawText),
             bookingState = BookingState.UNKNOWN,
-            pendingVerification = verificationPending,
+            pendingVerification = verificationPending || (isCampusMeal && action.pickupAtEpochMillis != null && autofill.pickupAtEpochMillis == null),
             autoCaptured = true,
         )
     }
@@ -1623,74 +1598,27 @@ class GroupBuyCaptureService(
         val mode = GroupBuyActivityMode.fromSupplyMode(merchant.supplyMode)
         val isCampusMeal = mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
         val explicitTextSlot = if (isCampusMeal) {
-            declaredMeal(slot?.rawText.orEmpty()) ?: declaredMeal(rawText) ?: slot?.bucket?.toMealSlot()
+            declaredMeal(slot?.rawText.orEmpty()) ?: declaredMeal(rawText)
         } else null
         // 未写明日期时，前晚开订并截单的窗口也按次日归场。
-        val rawWindowMatch = if (isCampusMeal && slot?.hasExplicitDate != true && merchant.bookingWindowRules.isNotEmpty()) {
+        val rawWindowMatch = if (isCampusMeal && merchant.bookingWindowRules.isNotEmpty()) {
             BookingWindowResolver.resolve(clock.nowEpochMillis(), zone, merchant.bookingWindowRules)
         } else null
         val windowMatch = rawWindowMatch?.takeIf {
             explicitTextSlot == null || it.slot == explicitTextSlot
         }
-        val today = windowMatch?.mealDateEpochDay ?: slot?.dateEpochDay ?: clock.today().toEpochDay()
+        val today = slot?.takeIf { it.hasExplicitDate }?.dateEpochDay ?: windowMatch?.mealDateEpochDay ?: slot?.dateEpochDay ?: clock.today().toEpochDay()
         val reuse = slot == null ||
             (slot.openMinuteOfDay == null && slot.cutoffMinuteOfDay == null && slot.pickupMinuteOfDay == null)
 
-        // 正文显式餐段优先于窗口推断与单规则兜底；仅缺餐段时才回落到窗口 / 单规则 / 13:00 边界。
-        val configuredRules = if (isCampusMeal) {
-            merchant.bookingWindowRules.filter { it.isConfigured }
-        } else emptyList()
         val rawMealSlot = if (isCampusMeal) {
-            explicitTextSlot
-                ?: windowMatch?.slot
-                ?: if (configuredRules.size == 1) {
-                    configuredRules.single().slot
-                } else {
-                    MealSession.sessionOf(clock.nowEpochMillis(), zone).toMealSlot()
-                }
+            explicitTextSlot ?: windowMatch?.slot ?: MealIdentity.pickupSlot(slot?.pickupMinuteOfDay)
         } else null
-        val matchedRule = when {
-            !isCampusMeal || configuredRules.isEmpty() -> null
-            explicitTextSlot != null -> configuredRules.firstOrNull { it.slot == explicitTextSlot }
-            configuredRules.size == 1 -> configuredRules.single()
-            else -> configuredRules.firstOrNull { it.slot == rawMealSlot }
-        }
+        val matchedRule = merchant.bookingWindowRules.singleOrNull { it.isConfigured && it.slot == rawMealSlot }
         val matchedBookingRule = matchedRule?.takeIf {
             slot?.openMinuteOfDay == null && slot?.cutoffMinuteOfDay == null
         }
         val inferredMealSlot = matchedRule?.slot ?: rawMealSlot
-        // 历史模板回填：原文未明示凌晨 / 半夜时，拒绝沿用落在 00:00–06:00 的倒挂早段时刻；
-        // 取餐时刻与餐段倒挂（午餐过晚 / 晚餐过早）的历史模板同样拒绝沿用。
-        val explicitDawnContext = rawText.contains("凌晨") || rawText.contains("半夜")
-        fun isDawnAnomalous(millis: Long?): Boolean = millis != null &&
-            java.time.Instant.ofEpochMilli(millis).atZone(zone)
-                .let { it.hour * 60 + it.minute } < 6 * 60
-        fun historyPickupAnomalous(h: GroupBuyActivity): Boolean {
-            val pickup = h.pickupAtEpochMillis ?: return false
-            val minute = java.time.Instant.ofEpochMilli(pickup).atZone(zone)
-                .let { it.hour * 60 + it.minute }
-            if (MealSlotTimeGuard.isPickupInverted(inferredMealSlot, minute)) return true
-            return !explicitDawnContext && MealSlotTimeGuard.isDawn(minute)
-        }
-        val history = if (isCampusMeal && reuse) {
-            val candidate = when (inferredMealSlot) {
-                CampusMealSlot.BREAKFAST ->
-                    groupBuyRepository.listRecentConfirmedByMerchantAndSlot(merchant.id, inferredMealSlot, 1).firstOrNull()
-                CampusMealSlot.LUNCH -> groupBuyRepository.latestActivityForMerchantInSession(merchant.id, MealSession.LUNCH)
-                CampusMealSlot.DINNER -> groupBuyRepository.latestActivityForMerchantInSession(merchant.id, MealSession.EVENING)
-                null -> null
-            }
-            candidate?.takeIf { h ->
-                val o = h.openAtEpochMillis
-                val c = h.cutoffAtEpochMillis
-                val p = h.pickupAtEpochMillis
-                // 倒挂历史模板（开订 > 截单 或 截单 > 取餐）一律拒绝沿用。
-                val openAfterCutoff = o != null && c != null && o > c
-                val cutoffAfterPickup = c != null && p != null && c > p
-                val dawnGhost = !explicitDawnContext && listOf(o, c, p).any(::isDawnAnomalous)
-                !openAfterCutoff && !cutoffAfterPickup && !dawnGhost && !historyPickupAnomalous(h)
-            }
-        } else null
         val recentConfirmedSameSlot = if (isCampusMeal && inferredMealSlot != null) {
             groupBuyRepository.listRecentConfirmedByMerchantAndSlot(merchant.id, inferredMealSlot, 3)
         } else {
@@ -1706,8 +1634,6 @@ class GroupBuyCaptureService(
                 .atZone(zone).toInstant().toEpochMilli()
         }
 
-        val reusedCutoff = minuteOf(history?.cutoffAtEpochMillis)
-
         // 收到明确开团通知且原文无未来开订时刻时，开订时刻取收到当下（立即进入可订中），
         // 不再照抄上次开订时刻拖成未来的「待开订」。
         val explicitParsedOpenAt = at(slot?.openMinuteOfDay, slot?.openDayOffset ?: 0)
@@ -1716,9 +1642,12 @@ class GroupBuyCaptureService(
         val ruleCutoffAt = matchedBookingRule?.let { at(it.cutoffMinuteOfDay, it.cutoffDayOffset) }?.takeIf { cutoff ->
             cutoff > provisionalOpenAt && (explicitPickupAt == null || cutoff <= explicitPickupAt)
         }
+        val reusedCutoff = if (reuse) recentConfirmedSameSlot.firstNotNullOfOrNull { history ->
+            at(minuteOf(history.cutoffAtEpochMillis))?.takeIf { it > provisionalOpenAt }
+        } else null
         val explicitOrRuleCutoffAt = at(slot?.cutoffMinuteOfDay, slot?.cutoffDayOffset ?: 0)
             ?: ruleCutoffAt
-            ?: if (reuse) at(reusedCutoff)?.takeIf { it > provisionalOpenAt } else null
+            ?: reusedCutoff
 
         val allPoints = pickupPoints?.listAll().orEmpty()
         val explicitPointIds = if (allPoints.isNotEmpty()) {
@@ -1785,7 +1714,7 @@ class GroupBuyCaptureService(
             slot?.cutoffMinuteOfDay == null &&
             ruleCutoffAt == null &&
             reuse &&
-            history != null
+            reusedCutoff != null
         val rulePickupCandidate = matchedRule?.pickupMinuteOfDay?.let { at(it) }?.takeIf { candidate ->
             explicitOrRuleCutoffAt == null || candidate >= explicitOrRuleCutoffAt
         }
@@ -1797,6 +1726,9 @@ class GroupBuyCaptureService(
         val summary = buildString {
             append(rawText.lineSequence().firstOrNull().orEmpty())
             if (usedHistory) append("（参考上次）")
+            if (slot?.pickupNeedsReview == true || explicitPickupAt != null && pickupAt == null) {
+                append("（取餐时间与餐段冲突，请核实）")
+            }
         }
 
         val cutoffEstimated = explicitOrRuleCutoffAt == null && cutoffAt != null
@@ -1813,7 +1745,7 @@ class GroupBuyCaptureService(
         } else {
             null
         }
-        val resolvedDate = windowMatch?.mealDateEpochDay ?: slot?.dateEpochDay ?: fallbackDateEpochDay
+        val resolvedDate = slot?.takeIf { it.hasExplicitDate }?.dateEpochDay ?: windowMatch?.mealDateEpochDay ?: slot?.dateEpochDay ?: fallbackDateEpochDay
         return GroupBuyActivityDraft(
             merchantId = merchant.id,
             activityMode = mode,
@@ -1830,7 +1762,7 @@ class GroupBuyCaptureService(
             mealDateEpochDay = resolvedDate,
             mealSlot = inferredMealSlot,
             mealDateResolved = slot?.hasExplicitDate == true || windowMatch != null,
-            mealSlotResolved = isCampusMeal && (slot?.bucket != TimeBucket.ALL_DAY || windowMatch != null),
+            mealSlotResolved = inferredMealSlot != null,
             bookingKey = BookingIdentityKey.fromText(rawText),
         )
     }
@@ -1889,6 +1821,7 @@ class GroupBuyCaptureService(
             cutoffDayOffset = (day - cutoffDay).toInt(),
             hasExplicitDate = header.hasExplicitDate || pickup?.hasExplicitDate == true,
             hasSpecificTime = slots.any { it.hasSpecificTime },
+            pickupNeedsReview = slots.any { it.pickupNeedsReview },
         )
     }
 

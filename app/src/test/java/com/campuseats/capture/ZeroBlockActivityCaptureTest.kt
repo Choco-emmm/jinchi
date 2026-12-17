@@ -213,7 +213,7 @@ class ZeroBlockActivityCaptureTest {
         )
         service.ingestNotification(
             groupKey = "校园小馆团购群", messageId = "m1",
-            text = "校园小馆：开团 今天继续团", epochMillis = now,
+            text = "校园小馆：开团 今天午餐继续团", epochMillis = now,
         )
 
         val activity = groupBuys.observeActivities().first()

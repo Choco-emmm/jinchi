@@ -246,6 +246,24 @@ class WatchCaptureServiceTest {
     }
 
     @Test
+    fun noMealEvidenceDoesNotBorrowLunchJustBecauseMessageArrivesInMorning() = runTest {
+        val target = merchant("甜品商家A")
+        saveSignalSource(target.merchant.id, "甜品商家A团购群", WatchSourceType.GROUP_CHAT)
+        groupBuys.upsert(GroupBuyActivityDraft(
+            merchantId = target.merchant.id,
+            cutoffAtEpochMillis = yesterdayMillis(690),
+            pickupAtEpochMillis = yesterdayMillis(720),
+            summary = "昨天午餐",
+        ))
+        clock.setMillis(todayMillis(600))
+        service.ingestNotification("甜品商家A团购群", "m1", "甜品商家A：@所有人 今天继续团，详情看群", now)
+        val row = groupBuys.observeActivities().first().single { it.summary != "昨天午餐" }
+        assertThat(row.mealSlot).isNull()
+        assertThat(row.cutoffAtEpochMillis).isNull()
+        assertThat(row.pickupAtEpochMillis).isNull()
+    }
+
+    @Test
     fun watchCampusMealReusesSameSessionLastActivityTimesAndMarksIt() = runTest {
         val target = merchant("甜品商家A")
         saveSignalSource(target.merchant.id, "甜品商家A团购群", WatchSourceType.GROUP_CHAT)
@@ -263,7 +281,7 @@ class WatchCaptureServiceTest {
         service.ingestNotification(
             groupKey = "甜品商家A团购群",
             messageId = "m1",
-            text = "甜品商家A：@所有人 今天继续团，详情看群",
+            text = "甜品商家A：@所有人 今天午餐继续团，详情看群",
             epochMillis = now,
         )
 
@@ -399,7 +417,7 @@ class WatchCaptureServiceTest {
         )
 
         clock.setMillis(todayMillis(10 * 60))
-        service.ingestNotification("校园小馆团购群", "m1", "校园小馆：@所有人 今天继续团", now)
+        service.ingestNotification("校园小馆团购群", "m1", "校园小馆：@所有人 今天午餐继续团", now)
         val morning = groupBuys.observeActivities().first()
             .single { it.pickupAtEpochMillis == todayMillis(12 * 60) }
         assertThat(morning.openAtEpochMillis).isEqualTo(todayMillis(10 * 60))

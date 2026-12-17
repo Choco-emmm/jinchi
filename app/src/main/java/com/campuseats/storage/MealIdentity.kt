@@ -55,22 +55,27 @@ object MealIdentity {
         return Instant.ofEpochMilli(anchor).atZone(zone).toLocalDate().toEpochDay()
     }
 
-    /** 用餐段推演：沿用每日 13:00 分界；三段时刻都缺失时返回 null。 */
-    fun mealSlot(
-        openAt: Long?,
-        cutoffAt: Long?,
-        pickupAt: Long?,
-        zone: ZoneId,
-    ): CampusMealSlot? {
-        val anchor = pickupAt ?: cutoffAt ?: openAt ?: return null
-        val zdt = Instant.ofEpochMilli(anchor).atZone(zone)
-        val minuteOfDay = zdt.hour * 60 + zdt.minute
-        return if (minuteOfDay < MealSession.SESSION_BOUNDARY_MINUTE) {
-            CampusMealSlot.LUNCH
-        } else {
-            CampusMealSlot.DINNER
-        }
+    /** 只有取餐时刻能独立推断餐段。保留原调用签名，避免旧调用方混淆时间字段。 */
+    @Suppress("UNUSED_PARAMETER")
+    fun mealSlot(openAt: Long?, cutoffAt: Long?, pickupAt: Long?, zone: ZoneId): CampusMealSlot? =
+        pickupAt?.let { pickupSlot(Instant.ofEpochMilli(it).atZone(zone).toLocalTime().toSecondOfDay() / 60) }
+
+    fun pickupSlot(minute: Int?): CampusMealSlot? = when (minute) {
+        in 360..599 -> CampusMealSlot.BREAKFAST
+        in 600..899 -> CampusMealSlot.LUNCH
+        in 900..1439 -> CampusMealSlot.DINNER
+        else -> null
     }
+
+    private val mealNames = Regex("早餐|早饭|午餐|午饭|中午团|下午团|下午餐|下午配送|(?:今|明)晚(?=继续团|开团|配送|取餐)|晚餐|晚饭|晚团")
+    fun declaredMeal(text: String): CampusMealSlot? = mealNames.findAll(text).map {
+        when (it.value) {
+            "早餐", "早饭" -> CampusMealSlot.BREAKFAST
+            "午餐", "午饭", "中午团" -> CampusMealSlot.LUNCH
+            else -> CampusMealSlot.DINNER
+        }
+    }.distinct().singleOrNull()
+
 }
 
 /**
@@ -93,12 +98,12 @@ object MealSlotTimeGuard {
     /** 取餐时刻与餐段倒挂：午餐过晚 / 晚餐过早。 */
     fun isPickupInverted(slot: CampusMealSlot?, minuteOfDay: Int): Boolean = when (slot) {
         CampusMealSlot.BREAKFAST -> minuteOfDay !in 300..660
-        CampusMealSlot.LUNCH -> minuteOfDay > LUNCH_PICKUP_LATE_MINUTE
-        CampusMealSlot.DINNER -> minuteOfDay < DINNER_PICKUP_EARLY_MINUTE
+        CampusMealSlot.LUNCH -> minuteOfDay !in 540..LUNCH_PICKUP_LATE_MINUTE
+        CampusMealSlot.DINNER -> minuteOfDay !in DINNER_PICKUP_EARLY_MINUTE..1439
         null -> false
     }
 
     /** 取餐时刻是否属于应硬拦截的异常时刻（凌晨或跨餐段倒挂）。 */
     fun isRejectedPickup(slot: CampusMealSlot?, minuteOfDay: Int): Boolean =
-        isDawn(minuteOfDay) || isPickupInverted(slot, minuteOfDay)
+        (slot == null && isDawn(minuteOfDay)) || isPickupInverted(slot, minuteOfDay)
 }

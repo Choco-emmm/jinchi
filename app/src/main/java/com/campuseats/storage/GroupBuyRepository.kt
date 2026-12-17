@@ -961,7 +961,15 @@ class GroupBuyRepository(
         return activityDao.listByMerchant(merchantId)
             .toDomainWithLinks()
             .filter {
-                it.mealSlot == slot &&
+                val timeline = listOfNotNull(it.openAtEpochMillis, it.cutoffAtEpochMillis, it.pickupAtEpochMillis)
+                val pickupMinute = it.pickupAtEpochMillis?.let { millis ->
+                    java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalTime().toSecondOfDay() / 60
+                }
+                it.bookingState != BookingState.UNKNOWN &&
+                    !it.cutoffIsEstimated && it.timeSource != TimeSource.ESTIMATE &&
+                    timeline.zipWithNext().all { (first, second) -> first <= second } &&
+                    (pickupMinute == null || !MealSlotTimeGuard.isPickupInverted(slot, pickupMinute)) &&
+                    it.mealSlot == slot &&
                     ActivityStageRules.derive(it, now, zone) != ActivityStage.PENDING_VERIFICATION &&
                     it.disposition != GroupBuyDisposition.SKIPPED
             }

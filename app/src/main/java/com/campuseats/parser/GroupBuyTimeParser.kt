@@ -25,6 +25,7 @@ data class ParsedSlot(
     val rawText: String = "",
     val openDayOffset: Int = 0,
     val cutoffDayOffset: Int = 0,
+    val pickupNeedsReview: Boolean = false,
 )
 
 /**
@@ -133,11 +134,12 @@ object GroupBuyTimeParser {
     /** 硬拦截与餐段倒挂的取餐时刻；凌晨早段仅在原文未明示夜间语境时丢弃。保留其余字段，不据此估算截单。 */
     private fun sanitizeRejectedPickup(slot: ParsedSlot, explicitDawn: Boolean): ParsedSlot {
         val pickup = slot.pickupMinuteOfDay ?: return slot
-        val slotKind = slot.bucket.toMealSlot()
+        val slotKind = com.campuseats.storage.MealIdentity.declaredMeal(slot.rawText)
+            ?: com.campuseats.storage.MealIdentity.pickupSlot(pickup)
         val inverted = MealSlotTimeGuard.isPickupInverted(slotKind, pickup)
-        val dawnGhost = !explicitDawn && MealSlotTimeGuard.isDawn(pickup)
+        val dawnGhost = !explicitDawn && slotKind == null && MealSlotTimeGuard.isDawn(pickup)
         if (!inverted && !dawnGhost) return slot
-        return slot.copy(pickupMinuteOfDay = null)
+        return slot.copy(pickupMinuteOfDay = null, pickupNeedsReview = true)
     }
 
     private data class ClauseSlot(

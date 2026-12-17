@@ -90,7 +90,7 @@ object GroupBuyAutofillResolver {
                 val time = Instant.ofEpochMilli(recentPickup).atZone(zoneId).toLocalTime()
                 mealDate.atTime(time).atZone(zoneId).toInstant().toEpochMilli()
             }
-            .firstOrNull()?.takeIf(::valid)
+            .firstOrNull(::valid)
     }
 
     private fun resolveProvidedPointIds(
