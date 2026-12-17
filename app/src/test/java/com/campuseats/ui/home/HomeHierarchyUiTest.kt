@@ -1,5 +1,7 @@
 package com.campuseats.ui.home
 
+import com.google.common.truth.Truth.assertThat
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
@@ -154,6 +156,8 @@ class HomeHierarchyUiTest {
         bookable: List<GroupBuyActivity> = emptyList(),
         pending: List<PendingPickupEntry> = emptyList(),
         withUrgentCutoff: Boolean = false,
+        onboarding: Boolean = false,
+        action: (String) -> Unit = {},
         mealPlanningPreferences: MealPlanningPreferences = MealPlanningPreferences(),
         decisionContent: (@Composable (List<MerchantProfile>, Long, com.campuseats.storage.MealSlot) -> Unit)? = { pool, _, _ ->
             EatDecisionSection(
@@ -197,9 +201,11 @@ class HomeHierarchyUiTest {
                 onOpenMerchantDetail = {},
                 onLaunchPreferred = {},
                 onEditMerchant = {},
-                onOpenBackup = {},
+                mealPlanningOnboardingPending = onboarding,
+                onSkipMealPlanningOnboarding = { action("manual") },
+                onOpenBackup = { action("restore") },
                 onOpenByokSettings = {},
-                onOpenNotifySettings = {},
+                onOpenNotifySettings = { action("notify") },
                 bookableActivities = bookable,
                 pendingPickupEntries = pending,
                 homeMerchantNames = mapOf("m-a" to "一号食堂", "m-b" to "二号面包房"),
@@ -213,6 +219,18 @@ class HomeHierarchyUiTest {
         val upper = bounds(upperTag)
         val lower = bounds(lowerTag)
         assertWithMessage("「$upperTag」应渲染在「$lowerTag」之上").that(upper.bottom).isLessThan(lower.top)
+    }
+
+    @Test
+    fun startChoicesKeepRestoreIndependentOfNotificationAccess() {
+        val calls = mutableListOf<String>()
+        mountHome(emptyList(), onboarding = true, action = { calls.add(it) })
+        composeRule.onNodeWithTag("onboarding_restore").performScrollTo().performClick()
+        assertThat(calls).containsExactly("restore")
+        composeRule.onNodeWithTag("meal_planning_onboarding_skip").performScrollTo().performClick()
+        assertThat(calls).containsExactly("restore", "manual").inOrder()
+        composeRule.onNodeWithTag("onboarding_notify").performScrollTo().performClick()
+        assertThat(calls).containsExactly("restore", "manual", "notify").inOrder()
     }
 
     @Test

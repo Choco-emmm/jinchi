@@ -316,6 +316,8 @@ fun HomeScreen(
                 mealPlanningOnboardingPending = mealPlanningOnboardingPending,
                 onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
                 onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
+                onRestore = onOpenBackup,
+                onNotify = onOpenNotifySettings,
                 mealTargetEpochDay = mealTargetEpochDay,
                 mealTargetSlot = mealTargetSlot,
                 todayEpochDayLong = todayEpochDay.toLong(),
@@ -461,6 +463,8 @@ private fun TodayActionHomeBody(
     mealPlanningOnboardingPending: Boolean,
     onOpenMealPlanningPreferences: () -> Unit,
     onSkipMealPlanningOnboarding: () -> Unit,
+    onRestore: () -> Unit,
+    onNotify: () -> Unit,
     mealTargetEpochDay: Long,
     mealTargetSlot: MealSlot,
     todayEpochDayLong: Long,
@@ -490,6 +494,8 @@ private fun TodayActionHomeBody(
                 MealPlanningOnboardingCard(
                     onOpenPreferences = onOpenMealPlanningPreferences,
                     onSkip = onSkipMealPlanningOnboarding,
+                    onRestore = onRestore,
+                    onNotify = onNotify,
                 )
             }
         }
@@ -630,6 +636,8 @@ private fun TodayActionHomeBody(
 
 @Composable
 private fun MealPlanningOnboardingCard(
+    onRestore: () -> Unit,
+    onNotify: () -> Unit,
     onOpenPreferences: () -> Unit,
     onSkip: () -> Unit,
 ) {
@@ -644,7 +652,7 @@ private fun MealPlanningOnboardingCard(
         ) {
             Text("让首页更懂你", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                "常吃哪几顿会影响翻牌和帮我安排，之后可以在「我的」修改。",
+                "先选常吃的餐次，或直接手动体验。想自动追踪群里的开团消息时，再接入通知。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -655,6 +663,12 @@ private fun MealPlanningOnboardingCard(
                 OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
                     Text("先逛逛")
                 }
+            }
+            TextButton(onClick = onRestore, modifier = Modifier.testTag("onboarding_restore")) {
+                Text("已有个人备份？去恢复")
+            }
+            TextButton(onClick = onNotify, modifier = Modifier.testTag("onboarding_notify")) {
+                Text("接入群通知，自动追团")
             }
         }
     }
