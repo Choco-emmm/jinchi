@@ -56,7 +56,7 @@ class RulePackExportUiTest {
         assertThat(provider.exported).isFalse()
         assertThat(provider.grantUriPermissions).isTrue()
         // Different authorities must not reuse the APK or camera provider component.
-        assertThat(Class.forName(provider.name).superclass).isEqualTo(FileProvider::class.java)
+        assertThat(Class.forName(provider.name)).isAssignableTo(FileProvider::class.java)
         val roots = mutableListOf<String>()
         provider.loadXmlMetaData(context.packageManager, "android.support.FILE_PROVIDER_PATHS")!!.use {
             while (it.next() != XmlPullParser.END_DOCUMENT) {

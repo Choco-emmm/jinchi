@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.BookingWindowRule
@@ -125,12 +126,24 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
     RulePackCatalog(choices, now)
 }
 
-private fun WatchSourceEntity.publicTemplate() = GroupRuleTemplate(
-    referenceName = sourceName,
-    triggerAtAll = triggerAtAll,
-    triggerAttachments = TriggerAttachmentKind.entries.filter { it.name in triggerAttachments },
-    triggerKeywords = triggerKeywords,
-    open = keywordList.open,
-    stop = keywordList.stop,
-    block = (keywordList.block + ignoredKeywords).distinct(),
-)
+private fun WatchSourceEntity.publicTemplate(): GroupRuleTemplate {
+    // Old rows have no provenance marker, so their words may be copied global preferences.
+    // Fail closed for those ambiguous rows. Newer rows export only categories explicitly local.
+    val localKeywords = keywordList.followsGlobal?.let { inherited ->
+        keywordList.copy(
+            open = keywordList.open.takeUnless { LocalKeywordCategory.OPEN in inherited }.orEmpty(),
+            stop = keywordList.stop.takeUnless { LocalKeywordCategory.STOP in inherited }.orEmpty(),
+            block = keywordList.block.takeUnless { LocalKeywordCategory.BLOCK in inherited }.orEmpty(),
+        )
+    }
+    return GroupRuleTemplate(
+        referenceName = sourceName,
+        triggerAtAll = triggerAtAll,
+        triggerAttachments = TriggerAttachmentKind.entries.filter { it.name in triggerAttachments },
+        // Kept as a legacy alias of the explicit local open words for older rule-pack readers.
+        triggerKeywords = localKeywords?.open.orEmpty(),
+        open = localKeywords?.open.orEmpty(),
+        stop = localKeywords?.stop.orEmpty(),
+        block = (localKeywords?.block.orEmpty() + ignoredKeywords).distinct(),
+    )
+}

@@ -60,6 +60,7 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertThrows
@@ -189,7 +190,9 @@ class BackupServiceTest {
         watchSources.save(id, "私有客服", WatchSourceType.MERCHANT_DM)
         watchSources.save(
             id, "示例五群", WatchSourceType.GROUP_CHAT,
-            keywordList = StoredKeywordList(open = listOf("出炉"), block = listOf("水群")),
+            keywordList = StoredKeywordList(
+                open = listOf("出炉"), block = listOf("水群"), followsGlobal = emptySet(),
+            ),
             pickupPointIds = listOf(gate.id, home.id), triggerMode = TriggerMode.CONDITIONAL,
             triggerSenders = listOf("私有昵称"), parseMode = ParseMode.AI_HOSTED,
         )
@@ -210,6 +213,35 @@ class BackupServiceTest {
         listOf("私有", "无关地点", "午饭", "同校甜品店", "shared-a", "triggerSenders", "parseMode",
             "AI_HOSTED", "trackedItems", "stance", "isPreferred", "isArchived", "meals", id, group.id, gate.id)
             .forEach { assertThat(json).doesNotContain(it) }
+    }
+
+    @Test
+    fun rulePackOmitsInheritedGlobalWordsButKeepsGroupOverrides() = runTest {
+        seedSampleData()
+        val global = StoredKeywordList(open = listOf("全局开团"), stop = listOf("全局停接"), block = listOf("全局屏蔽"))
+        val sources = WatchSourceRepository(database, clock, flowOf(global))
+        sources.save(
+            "merchant-shared-1", "示例群", WatchSourceType.GROUP_CHAT,
+            keywordList = global.copy(stop = listOf("本群收摊")),
+        )
+        val json = service.rulePackCatalog().preview(setOf("merchant-shared-1")).encode()
+        assertThat(json).contains("本群收摊")
+        assertThat(json).doesNotContain("全局")
+    }
+
+    @Test
+    fun rulePackOmitsKeywordWordsWhenLegacyProvenanceIsUnknown() = runTest {
+        seedSampleData()
+        val sources = WatchSourceRepository(database, clock)
+        sources.save(
+            "merchant-shared-1", "旧版群", WatchSourceType.GROUP_CHAT,
+            keywordList = StoredKeywordList(open = listOf("旧版全局开团"), stop = listOf("旧版全局停接")),
+        )
+
+        val json = service.rulePackCatalog().preview(setOf("merchant-shared-1")).encode()
+
+        assertThat(json).contains("旧版群")
+        assertThat(json).doesNotContain("旧版全局")
     }
 
     private suspend fun seedSampleData() {
