@@ -305,6 +305,18 @@ class GroupBuyActiveImportServiceTest {
 
     // 验收 2：自动档 AI 失败回退本地规则，结果卡片标注降级原因，不允许静默降级。
     @Test
+    fun rateLimitedImageRunsOcrInsteadOfReturningEmptyDraft() = runTest {
+        val l2 = FakeL2ParserClient(Result.failure(com.campuseats.parser.L2HttpException(429, "HTTP 429")))
+        val ocr = FakeOcrEngine("测试餐厅 明天午餐 配送时间11:10–11:50")
+        val subject = service(visionEnv(VisionMode.AUTO), l2, ocr)
+        val result = subject.analyzeImage("content://local/1").getOrThrow() as GroupBuyActiveOutcome.LocalRule
+        assertThat(ocr.requestedUris).containsExactly("content://local/1")
+        assertThat(result.draft.pickupAtEpochMillis).isNotNull()
+        assertThat(result.origin.label).contains("限流")
+        assertThat(groupBuys.getAllActivities()).isEmpty()
+    }
+
+    @Test
     fun autoAiFailure_fallsBackToLocalRuleWithDegradationReason() = runTest {
         val l2 = FakeL2ParserClient(Result.failure(IllegalStateException("read timed out")))
         val subject = service(visionEnv(VisionMode.AUTO), l2)

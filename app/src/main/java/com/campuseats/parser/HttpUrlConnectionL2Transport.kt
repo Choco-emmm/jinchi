@@ -36,70 +36,75 @@ class HttpUrlConnectionL2Transport : L2Transport {
                     setRequestProperty("Authorization", "Bearer ${request.apiKey}")
                 }
 
-                val body = buildJsonObject {
-                    put("model", request.model)
-                    put(
-                        "messages",
-                        buildJsonArray {
-                            add(buildJsonObject {
-                                put("role", "system")
-                                put("content", request.systemPrompt)
-                            })
-                            add(buildJsonObject {
-                                put("role", "user")
-                                val image = request.imageDataUrl
-                                if (image == null) {
-                                    put("content", request.userText)
-                                } else {
-                                    put(
-                                        "content",
-                                        buildJsonArray {
-                                            add(buildJsonObject {
-                                                put("type", "text")
-                                                put("text", request.userText)
-                                            })
-                                            add(buildJsonObject {
-                                                put("type", "image_url")
-                                                put(
-                                                    "image_url",
-                                                    buildJsonObject { put("url", image) },
-                                                )
-                                            })
-                                        },
-                                    )
-                                }
-                            })
-                        },
-                    )
-                    put("temperature", 0.1)
-                }.toString()
+                try {
+                    val body = buildJsonObject {
+                        put("model", request.model)
+                        put(
+                            "messages",
+                            buildJsonArray {
+                                add(buildJsonObject {
+                                    put("role", "system")
+                                    put("content", request.systemPrompt)
+                                })
+                                add(buildJsonObject {
+                                    put("role", "user")
+                                    val image = request.imageDataUrl
+                                    if (image == null) {
+                                        put("content", request.userText)
+                                    } else {
+                                        put(
+                                            "content",
+                                            buildJsonArray {
+                                                add(buildJsonObject {
+                                                    put("type", "text")
+                                                    put("text", request.userText)
+                                                })
+                                                add(buildJsonObject {
+                                                    put("type", "image_url")
+                                                    put(
+                                                        "image_url",
+                                                        buildJsonObject { put("url", image) },
+                                                    )
+                                                })
+                                            },
+                                        )
+                                    }
+                                })
+                            },
+                        )
+                        put("temperature", 0.1)
+                    }.toString()
 
-                connection.outputStream.use { stream ->
-                    stream.write(body.toByteArray(Charsets.UTF_8))
+                    connection.outputStream.use { stream ->
+                        stream.write(body.toByteArray(Charsets.UTF_8))
+                    }
+
+                    val status = connection.responseCode
+                    val stream = if (status in 200..299) connection.inputStream else connection.errorStream
+                    val responseBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
+                    val retryAfter = retryAfterMillis(connection.getHeaderField("Retry-After"), System.currentTimeMillis())
+
+                    logCall {
+                        "model=${request.model} image=${request.imageDataUrl != null} " +
+                            "status=$status elapsedMs=${SystemClock.elapsedRealtime() - startedAt}"
+                    }
+
+                    if (status !in 200..299) {
+                        val detail = responseBody
+                            .replace(Regex("""\s+"""), " ")
+                            .trim()
+                            .take(300)
+                        throw L2HttpException(
+                            httpStatus = status,
+                            retryAfterMillis = retryAfter,
+                            message = if (detail.isEmpty()) "L2 端点返回 HTTP $status"
+                            else "L2 端点返回 HTTP $status：$detail",
+                        )
+                    }
+                    responseBody
+                } finally {
+                    connection.disconnect()
                 }
-
-                val status = connection.responseCode
-                val stream = if (status in 200..299) connection.inputStream else connection.errorStream
-                val responseBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                connection.disconnect()
-
-                logCall {
-                    "model=${request.model} image=${request.imageDataUrl != null} " +
-                        "status=$status elapsedMs=${SystemClock.elapsedRealtime() - startedAt}"
-                }
-
-                if (status !in 200..299) {
-                    val detail = responseBody
-                        .replace(Regex("""\s+"""), " ")
-                        .trim()
-                        .take(300)
-                    throw L2HttpException(
-                        httpStatus = status,
-                        message = if (detail.isEmpty()) "L2 端点返回 HTTP $status"
-                        else "L2 端点返回 HTTP $status：$detail",
-                    )
-                }
-                responseBody
             }.onFailure { error ->
                 logCall {
                     "model=${request.model} failed elapsedMs=${SystemClock.elapsedRealtime() - startedAt} " +

@@ -1,5 +1,7 @@
 package com.campuseats.order
 
+import com.campuseats.capture.localFallbackReason
+
 import com.campuseats.capture.OcrEngine
 import com.campuseats.core.Clock
 import com.campuseats.core.VisionDecision
@@ -14,7 +16,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /** 订单截图识别失败：保留原文件，不写库；UI 只提示识别失败，不回显 Key。 */
-class OrderScreenshotParseFailure(message: String) : Exception(message)
+class OrderScreenshotParseFailure(message: String, cause: Throwable? = null) : Exception(message, cause)
 
 /**
  * 跟团订单截图识别：路径决策统一走 [VisionRecognitionPolicy]。
@@ -40,9 +42,10 @@ class OrderRecognitionService(
 
             is VisionDecision.DirectUpload -> {
                 val ai = parseImage(imagePath)
+                ai.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
                 if (ai.isSuccess) return ai
                 if (!decision.fallbackToOffline) return ai
-                runOcr(imagePath).map { it.copy(fallbackHint = AI_FALLBACK_HINT) }
+                runOcr(imagePath).map { it.copy(fallbackHint = ai.exceptionOrNull()?.cause?.localFallbackReason() ?: AI_FALLBACK_HINT) }
             }
         }
     }
@@ -110,7 +113,8 @@ class OrderRecognitionService(
             OrderAiResultParser.parse(result.getOrThrow(), clock.today())
         }
         val prefill = aiResult.getOrElse {
-            return@withContext Result.failure(OrderScreenshotParseFailure(it.message ?: "AI 识别失败"))
+            if (it is kotlinx.coroutines.CancellationException) throw it
+            return@withContext Result.failure(OrderScreenshotParseFailure(it.message ?: "AI 识别失败", it))
         } ?: return@withContext Result.failure(OrderScreenshotParseFailure("AI 没有返回可识别的订单字段"))
         Result.success(
             OrderRecognition(

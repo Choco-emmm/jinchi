@@ -130,7 +130,7 @@ class SmartCaptureRouter(
         routeImages(listOf(uri), hint)
 
     private fun mealPayload(result: MealCaptureResult): SmartCapturePayload =
-        SmartCapturePayload(meal = result.copy(fromAi = true))
+        SmartCapturePayload(meal = result)
 
     /** 多图输入路由：店铺收藏清单一次可选多张截图；其余类型取首图识别。 */
     suspend fun routeImages(uris: List<String>, hint: ContextHint = ContextHint.NONE, explicit: Boolean = false): SmartCaptureResult {
@@ -232,11 +232,12 @@ class SmartCaptureRouter(
             CaptureKind.GROUP_BUY -> payload?.groupBuy?.origin ?: local
             CaptureKind.MEAL -> when {
                 !aiAllowed -> local
+                payload?.meal?.fromAi != true -> ParseOrigin.local(payload?.meal?.fallbackHint)
                 payload?.meal?.fallbackHint != null -> ParseOrigin.local(GroupBuyActiveImportService.AI_FALLBACK_REASON)
                 else -> ParseOrigin.ai()
             }
             CaptureKind.ORDER -> when {
-                payload?.order?.offline == null -> ParseOrigin.ai()
+                payload?.order?.aiPrefill != null -> ParseOrigin.ai()
                 else -> local
             }
             CaptureKind.FAVORITES -> when {

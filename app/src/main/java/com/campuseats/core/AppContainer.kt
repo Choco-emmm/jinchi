@@ -611,13 +611,14 @@ open class AppContainer(
     }
 
     private val l2Transport: L2Transport by lazy {
-        injectedL2Transport ?: AuditedL2Transport(
+        val audited = injectedL2Transport ?: AuditedL2Transport(
             delegate = HttpUrlConnectionL2Transport(),
             auditRepository = aiEgressAuditRepository,
             usageRepository = aiTokenUsageRepository,
             clock = clock,
             redactBeforeSend = { preferencesRepository.observePreferences().first().aiRedactBeforeSend },
         )
+        com.campuseats.parser.LimitedL2Transport(audited)
     }
 
     val l2Client: L2ParserClient by lazy {

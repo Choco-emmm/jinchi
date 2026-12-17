@@ -125,7 +125,7 @@ class OrderRecognitionServiceTest {
         assertThat(ocr.requestedUris).containsExactly("/images/order.jpg")
         assertThat(result.offline.items.single().name).isEqualTo("吐司")
         assertThat(result.aiPrefill).isNull()
-        assertThat(result.fallbackHint).isEqualTo("AI 不可用，已回退离线识别")
+        assertThat(result.fallbackHint).isEqualTo("网络异常，已改用本地识别")
     }
 
     @Test

@@ -63,9 +63,10 @@ class MealCaptureService(
 
             is VisionDecision.DirectUpload -> {
                 val ai = parseImage(imageUri)
+                ai.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
                 if (ai.isSuccess) return ai
                 if (!decision.fallbackToOffline) return ai
-                runOcr(imageUri).map { it.copy(fallbackHint = AI_FALLBACK_HINT) }
+                runOcr(imageUri).map { it.copy(fallbackHint = ai.exceptionOrNull()?.localFallbackReason() ?: AI_FALLBACK_HINT) }
             }
         }
     }

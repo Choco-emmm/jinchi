@@ -238,7 +238,7 @@ class MealCaptureServiceTest {
         assertThat(l2.callCount).isEqualTo(1)
         assertThat(ocr.requestedUris).containsExactly("content://shot/fallback")
         assertThat(result.selectable).isNotEmpty()
-        assertThat(result.fallbackHint).isEqualTo("AI 不可用，已回退离线识别")
+        assertThat(result.fallbackHint).isEqualTo("网络异常，已改用本地识别")
     }
 
     @Test

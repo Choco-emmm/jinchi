@@ -147,6 +147,7 @@ class GroupBuyActiveImportService(
             )
             client.parse(input).getOrThrow()
         }
+        aiResult.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
         val aiDraft = aiResult.getOrNull()?.let { GroupBuyActiveAiParser.parse(it, clock) }
         if (aiDraft != null) {
             val match = matcher.match(aiDraft.merchantName, null, all)
@@ -156,7 +157,10 @@ class GroupBuyActiveImportService(
             // 仅 AI 档：AI 解析失败不静默回退本地规则，把原始失败如实上抛。
             return Result.failure(aiResult.exceptionOrNull() ?: IllegalStateException("AI 未返回可用结构化结果"))
         }
-        return Result.success(localOutcome(text ?: "", env, degradedReason = AI_FALLBACK_REASON))
+        val localText = text ?: ocrEngine.recognizeText(requireNotNull(imageUri))
+            .getOrElse { return Result.failure(it) }
+        val reason = aiResult.exceptionOrNull()?.localFallbackReason() ?: AI_FALLBACK_REASON
+        return Result.success(localOutcome(localText, env, degradedReason = reason))
     }
 
     private suspend fun localOutcome(

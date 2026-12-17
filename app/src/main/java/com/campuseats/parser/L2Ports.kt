@@ -57,4 +57,5 @@ class L2NotConfiguredException(message: String) : RuntimeException(message)
 class L2HttpException(
     val httpStatus: Int,
     message: String,
+    val retryAfterMillis: Long? = null,
 ) : RuntimeException(message)
