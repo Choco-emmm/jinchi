@@ -903,6 +903,122 @@ class NotificationOrchestratorTest {
     }
 
     @Test
+    fun deliveryChangeUpdatesOnlyTheExistingLunchAcrossAllFourModes() = runTest {
+        clock.setMillis(millis(2026, 12, 14, 18, 0))
+        val modes = listOf(
+            ParseMode.LOCAL_ONLY to TriggerMode.CONDITIONAL,
+            ParseMode.LOCAL_ONLY to TriggerMode.ANY_NOTIFICATION,
+            ParseMode.AI_ENHANCED to TriggerMode.CONDITIONAL,
+            ParseMode.AI_HOSTED to TriggerMode.CONDITIONAL,
+        )
+        modes.forEachIndexed { index, (mode, trigger) ->
+            val merchantId = createMerchant("午餐商家$index").merchant.id
+            val group = "午餐群$index"
+            watchSources.save(merchantId, group, WatchSourceType.GROUP_CHAT, triggerMode = trigger, parseMode = mode)
+            val l2 = FakeL2ParserClient(Result.success(
+                """{"actions":[{"action":"CREATE","openAt":"2026-12-14 18:00","cutoffAt":"2026-12-15 10:30","summary":"明天午饭开团"}]}""",
+            ))
+            val saves = RecordingSavePort()
+            val capture = GroupBuyCaptureService(
+                FakeOcrEngine(), merchants, leads, groupBuys, clock,
+                watchSources = watchSources, l2Client = l2, activitySavedPort = saves,
+            )
+            val messages = listOf(
+                "@所有人 明天午饭开团，10:30 截单",
+                "@所有人 明天午饭配送改到 11:50",
+                "@所有人 已经到南门，请来取餐",
+                "@所有人 周年抽奖，欢迎参与",
+            )
+            if (mode.usesAi) {
+                val batch = messages.map { HostedBatchMessage(it, it, now, null, false) }
+                capture.ingestHostedBatch(HostedBatchRequest(group, batch, emptyList()))
+                assertThat(l2.calls.single().text).doesNotContain("配送改到")
+            } else {
+                messages.forEach { capture.ingestNotification(group, it, it, now) }
+                assertThat(l2.calls).isEmpty()
+            }
+            val lunch = groupBuys.listActivitiesForMerchant(merchantId).single()
+            assertWithMessage("$mode $trigger").that(lunch.deliveryStartEpochMillis).isEqualTo(millis(2026, 12, 15, 11, 50))
+            assertThat(lunch.pickupAtEpochMillis).isNull()
+            assertThat(lunch.cutoffAtEpochMillis).isEqualTo(millis(2026, 12, 15, 10, 30))
+            assertThat(lunch.bookingState).isEqualTo(BookingState.ACCEPTING)
+            assertThat(leads.observePendingLeads().first()).isEmpty()
+            assertThat(saves.saved.size).isAtMost(1)
+        }
+    }
+
+    @Test
+    fun deliveryChangeKeepsSeparatePickupAndCutoffAndDoesNotTriggerAnotherReminder() = runTest {
+        clock.setMillis(millis(2026, 12, 14, 18, 0))
+        val merchant = createMerchant().merchant.id
+        watchSources.save(merchant, "午餐群", WatchSourceType.GROUP_CHAT)
+        val lunch = groupBuys.upsert(GroupBuyActivityDraft(
+            merchantId = merchant, mealDateEpochDay = LocalDate.of(2026, 12, 15).toEpochDay(),
+            mealSlot = CampusMealSlot.LUNCH, cutoffAtEpochMillis = millis(2026, 12, 15, 10, 30),
+            deliveryStartEpochMillis = millis(2026, 12, 15, 11, 30),
+            deliveryEndEpochMillis = millis(2026, 12, 15, 11, 55),
+            pickupAtEpochMillis = millis(2026, 12, 15, 12, 10), summary = "午餐",
+            autoCaptured = true, timeSource = TimeSource.LOCAL_RULE,
+        ))
+        val alerts = RecordingAlertPort()
+        val saves = RecordingSavePort()
+        val capture = GroupBuyCaptureService(
+            FakeOcrEngine(), merchants, leads, groupBuys, clock,
+            watchSources = watchSources, alerts = alerts, activitySavedPort = saves,
+        )
+        repeat(2) {
+            val outcome = capture.ingestNotification("午餐群", "d$it", "明天午餐配送改到11:50", now)
+            assertThat(outcome).isNotInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        }
+        assertThat(groupBuys.getAllActivities()).containsExactly(
+            lunch.copy(deliveryStartEpochMillis = millis(2026, 12, 15, 11, 50)),
+        )
+        assertThat(saves.saved).isEmpty()
+        assertThat(alerts.alerts).isEmpty()
+    }
+
+    @Test
+    fun deliveryChangeSkipsAmbiguousOrManuallyEditedLunch() = runTest {
+        clock.setMillis(millis(2026, 12, 14, 18, 0))
+        val merchant = createMerchant().merchant.id
+        watchSources.save(merchant, "午餐群", WatchSourceType.GROUP_CHAT)
+        val lunch = GroupBuyActivityDraft(
+            merchantId = merchant, mealDateEpochDay = LocalDate.of(2026, 12, 15).toEpochDay(),
+            mealSlot = CampusMealSlot.LUNCH, cutoffAtEpochMillis = millis(2026, 12, 15, 10, 30),
+            pickupAtEpochMillis = millis(2026, 12, 15, 12, 0), summary = "我的取餐时间",
+        )
+        val manual = groupBuys.upsert(lunch)
+        val message = "明天午餐配送改到11:50"
+        sink.ingestNotification("午餐群", "before", message, now)
+        assertThat(groupBuys.getAllActivities()).containsExactly(manual)
+        val second = groupBuys.upsert(lunch.copy(autoCaptured = true, timeSource = TimeSource.LOCAL_RULE))
+        sink.ingestNotification("午餐群", "after", message, now)
+        assertThat(groupBuys.getAllActivities()).containsExactly(manual, second)
+        assertThat(leads.observePendingLeads().first()).isEmpty()
+    }
+
+    @Test
+    fun hostedDoesNotTurnBareMentionsRulesOrPickupIntoAnOffer() = runTest {
+        val merchantId = createMerchant().merchant.id
+        val source = watchSources.save(merchantId, "午餐群", WatchSourceType.GROUP_CHAT, parseMode = ParseMode.AI_HOSTED)
+        val l2 = FakeL2ParserClient(Result.success("""{"actions":[]}"""))
+        val capture = GroupBuyCaptureService(
+            FakeOcrEngine(), merchants, leads, groupBuys, clock, watchSources = watchSources, l2Client = l2,
+        )
+        val bodies = listOf(
+            "小王：@所有人", "[有人@我]", "阿莉：@我", "群公告", "群公告：禁止发广告",
+            "小王：群公告：本群禁止广告", "@所有人 明天午餐配送改到11:50", "已经到南门，请来取餐",
+        )
+        val batch = bodies.map { HostedBatchMessage(it, it, now, null, false) }
+        capture.ingestHostedBatch(HostedBatchRequest(source.sourceName, batch, emptyList()))
+        assertThat(groupBuys.getAllActivities()).isEmpty()
+        assertThat(leads.observePendingLeads().first()).isEmpty()
+        assertThat(l2.calls).hasSize(1)
+        assertThat(l2.calls.single().text).doesNotContain("配送改到")
+        assertThat(l2.calls.single().text).doesNotContain("已经到南门")
+    }
+
+    @Test
     fun deliveryChangeWithoutMatchingActivity_doesNotCreateLeadOrActivity() = runTest {
         val merchant = createMerchant()
         watchSources.save(
