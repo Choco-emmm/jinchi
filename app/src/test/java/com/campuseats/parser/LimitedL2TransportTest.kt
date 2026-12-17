@@ -65,4 +65,3 @@ class LimitedL2TransportTest {
         assertThat(testScheduler.currentTime).isEqualTo(500L)
     }
 }
-

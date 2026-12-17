@@ -91,7 +91,7 @@ fun SmartCaptureSheet(
             if (!pantry) SheetAction(
                 tag = "smart_capture_paste",
                 icon = Icons.Default.ContentPaste,
-                label = "粘贴群文本",
+                label = if (groupsEnabled) "粘贴群文本" else "粘贴文本",
                 onClick = onPasteText,
             )
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("purpose_cancel")) { Text("取消") }

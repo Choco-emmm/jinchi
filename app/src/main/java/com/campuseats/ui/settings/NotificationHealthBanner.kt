@@ -64,6 +64,7 @@ fun NotificationHealthBanner(
     onClearNotificationHealth: () -> Unit,
     onManualReturn: () -> Unit,
     onRepairListener: () -> Unit,
+    onRequestReminder: (() -> Unit)? = null,
 ) {
     val semanticColors = LocalSemanticColors.current
     var manuallyExpanded by remember { mutableStateOf(false) }
@@ -159,7 +160,11 @@ fun NotificationHealthBanner(
                     onRefresh = onRefreshBatteryStatus,
                 )
 
-                ReminderPermissionButton()
+                if (onRequestReminder != null) {
+                    OutlinedButton(onClick = onRequestReminder, modifier = Modifier.testTag("enable_reminders")) {
+                        Text("允许今吃发送提醒（可选）")
+                    }
+                }
 
                 KeepAliveNotificationCard(
                     enabled = keepAliveNotificationEnabled,
@@ -411,31 +416,4 @@ private fun BatteryKeepAliveCard(
 private fun formatTime(millis: Long, zone: ZoneId): String {
     val zdt = java.time.Instant.ofEpochMilli(millis).atZone(zone)
     return "%02d-%02d %02d:%02d".format(zdt.monthValue, zdt.dayOfMonth, zdt.hour, zdt.minute)
-}
-
-
-@Composable
-private fun ReminderPermissionButton() {
-    if (android.os.Build.VERSION.SDK_INT < 33) return
-    val context = androidx.compose.ui.platform.LocalContext.current
-    val permission = android.Manifest.permission.POST_NOTIFICATIONS
-    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
-    var granted by remember { mutableStateOf(false) }
-    androidx.compose.runtime.DisposableEffect(lifecycle, context) {
-        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
-            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
-                granted = context.checkSelfPermission(permission) == android.content.pm.PackageManager.PERMISSION_GRANTED
-            }
-        }
-        lifecycle.addObserver(observer)
-        onDispose { lifecycle.removeObserver(observer) }
-    }
-    val request = androidx.activity.compose.rememberLauncherForActivityResult(
-        androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
-    ) { granted = it }
-    if (!granted) {
-        OutlinedButton(onClick = { request.launch(permission) }, modifier = Modifier.testTag("enable_reminders")) {
-            Text("允许今吃发送提醒（可选）")
-        }
-    }
 }

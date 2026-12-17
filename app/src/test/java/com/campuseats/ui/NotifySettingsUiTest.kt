@@ -24,6 +24,7 @@ import com.campuseats.testutil.FakeNotificationGateway
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForText
+import com.campuseats.testutil.waitForTag
 import com.campuseats.ui.settings.NotifyCaptureSettingsScreen
 import com.campuseats.ui.settings.keywordLexiconSummary
 import com.google.common.truth.Truth.assertThat
@@ -202,6 +203,32 @@ class NotifySettingsUiTest {
         composeRule.onNodeWithTag("expiry_summary_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("advice_auto_switch").assertDoesNotExist()
         composeRule.onNodeWithTag("advice_notify_switch").assertDoesNotExist()
+    }
+
+    @Test
+    fun inaccessibleSettingsOfferManualPathAndAllowReturn() {
+        gateway.settingsAvailable = false
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("onboarding_notify").performScrollTo().performClick()
+        composeRule.waitForTag("notify_permission_button").performScrollTo().performClick()
+        composeRule.waitForText("请在系统设置中搜索通知使用权，找到今吃").assertIsDisplayed()
+        composeRule.onNodeWithTag("notify_manual_return").performScrollTo().performClick()
+        composeRule.waitForTag("onboarding_restore").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun deniedReminderStillOffersManualAccess() {
+        var requested = false
+        composeRule.setContent {
+            NotifyCaptureSettingsScreen(
+                permissionGranted = false, ignoredSources = emptyList(), auditLogs = emptyList(),
+                zoneId = ZoneId.of("Asia/Shanghai"), onBack = {}, onOpenPermissionSettings = {},
+                onRemoveIgnoredSource = {}, onClearAuditLogs = {}, onRequestReminder = { requested = true },
+            )
+        }
+        composeRule.onNodeWithTag("enable_reminders").performScrollTo().performClick()
+        assertThat(requested).isTrue()
+        composeRule.onNodeWithTag("notify_manual_return").performScrollTo().assertIsDisplayed()
     }
 
     @Test

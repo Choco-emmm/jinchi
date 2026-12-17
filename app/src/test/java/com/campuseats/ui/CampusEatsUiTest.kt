@@ -115,7 +115,8 @@ class CampusEatsUiTest {
         }
         composeRule.setContent { CampusEatsApp(container) }
         composeRule.waitForTag("startup_record_meal")
-        composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
+        composeRule.onNodeWithTag("startup_notify").assertDoesNotExist()
+        composeRule.onNodeWithTag("startup_bind").assertDoesNotExist()
         composeRule.onNodeWithTag("startup_dismiss").performClick()
         composeRule.waitUntil(5000) {
             !runBlocking { container.preferencesRepository.observeStartupPending().first() }
@@ -442,6 +443,7 @@ class CampusEatsUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("topbar_smart_capture").performClick()
         composeRule.waitForTag("purpose_meal")
+        composeRule.onNodeWithText("粘贴文本").assertExists()
         composeRule.onNodeWithTag("purpose_group_buy").assertDoesNotExist()
         composeRule.onNodeWithTag("purpose_order").assertDoesNotExist()
         composeRule.onNodeWithTag("purpose_pantry").assertDoesNotExist()

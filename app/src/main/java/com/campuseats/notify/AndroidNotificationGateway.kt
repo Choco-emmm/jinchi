@@ -28,11 +28,13 @@ class AndroidNotificationGateway(
         }.getOrDefault(false)
     }
 
-    override fun openPermissionSettings() {
-        if (!isPermissionGranted()) openListenerRepairSettings()
-    }
+    override fun needsReminderPermission(): Boolean = Build.VERSION.SDK_INT >= 33 &&
+        context.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
 
-    override fun openListenerRepairSettings() {
+    override fun openPermissionSettings(): Boolean = isPermissionGranted() || openListenerRepairSettings()
+
+    override fun openListenerRepairSettings(): Boolean {
         val app = android.net.Uri.parse("package:${context.packageName}")
         val destinations = buildList {
             if (Build.VERSION.SDK_INT >= 30) {
@@ -44,8 +46,9 @@ class AndroidNotificationGateway(
             add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, app))
         }
         for (intent in destinations) {
-            if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return
+            if (runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess) return true
         }
+        return false
     }
 
     override fun postSummaryNotification(message: LocalSummaryNotification) {

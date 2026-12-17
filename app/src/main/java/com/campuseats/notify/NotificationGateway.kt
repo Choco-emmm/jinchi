@@ -21,7 +21,8 @@ interface NotificationGateway {
     fun isPermissionGranted(): Boolean
 
     /** 跳转系统「通知使用权」设置页。 */
-    fun openPermissionSettings()
+    fun openPermissionSettings(): Boolean
+    fun needsReminderPermission(): Boolean = false
     fun openListenerRepairSettings() = openPermissionSettings()
 
     /** 发布一条本地汇总通知；Fake 记录调用，不触碰 NotificationManager。 */
@@ -30,6 +31,6 @@ interface NotificationGateway {
 
 object NoOpNotificationGateway : NotificationGateway {
     override fun isPermissionGranted(): Boolean = false
-    override fun openPermissionSettings() = Unit
+    override fun openPermissionSettings() = false
     override fun postSummaryNotification(message: LocalSummaryNotification) = Unit
 }

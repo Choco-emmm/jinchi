@@ -128,6 +128,7 @@ fun NotifyCaptureSettingsScreen(
     onBack: () -> Unit,
     onOpenPermissionSettings: () -> Unit,
     onRepairListener: () -> Unit = onOpenPermissionSettings,
+    onRequestReminder: (() -> Unit)? = null,
     onRequestBatteryOptimization: () -> Unit = {},
     onOpenAppSettings: () -> Unit = {},
     onRefreshBatteryStatus: () -> Unit = {},
@@ -173,6 +174,7 @@ fun NotifyCaptureSettingsScreen(
             NotificationHealthBanner(
                 onManualReturn = onBack,
                 onRepairListener = onRepairListener,
+                onRequestReminder = onRequestReminder,
                 permissionGranted = permissionGranted,
                 listenerConnected = listenerConnected,
                 batteryOptimizationIgnored = batteryOptimizationIgnored,

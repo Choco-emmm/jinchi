@@ -139,10 +139,22 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
         val gateway = container.notificationGateway
         val connection = container.notificationListenerConnectionController
         var granted by remember(gateway) { mutableStateOf(gateway.isPermissionGranted()) }
+        var needsReminder by remember(gateway) { mutableStateOf(gateway.needsReminderPermission()) }
+        val requestReminder = androidx.activity.compose.rememberLauncherForActivityResult(
+            androidx.activity.result.contract.ActivityResultContracts.RequestPermission(),
+        ) { allowed ->
+            needsReminder = !allowed
+            if (!allowed) showMessage("未开启提醒，仍可手动查看待办。可在系统设置中允许今吃发送通知。")
+        }
+        fun openListenerSettings(repair: Boolean) {
+            val opened = if (repair) gateway.openListenerRepairSettings() else gateway.openPermissionSettings()
+            if (!opened) showMessage("请在系统设置中搜索通知使用权，找到今吃")
+        }
         val connected by connection.connectionState.collectAsState()
         val lifecycle = LocalLifecycleOwner.current.lifecycle
         fun refresh() {
             granted = gateway.isPermissionGranted()
+            needsReminder = gateway.needsReminderPermission()
             refreshBatteryState()
         }
         LaunchedEffect(lifecycle, gateway) {
@@ -244,10 +256,13 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                 refreshBatteryState()
                 navController.popBackStack()
             },
-            onRepairListener = gateway::openListenerRepairSettings,
+            onRequestReminder = if (android.os.Build.VERSION.SDK_INT >= 33 && needsReminder) ({
+                requestReminder.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+            }) else null,
+            onRepairListener = { openListenerSettings(repair = true) },
             onOpenPermissionSettings = {
                 refresh()
-                if (!granted) gateway.openPermissionSettings()
+                if (!granted) openListenerSettings(repair = false)
             },
             onRequestBatteryOptimization = {
                 if (!container.batteryOptimizationPort.requestIgnoreBatteryOptimizations()) {

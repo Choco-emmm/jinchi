@@ -612,7 +612,7 @@ open class AppContainer(
 
     private val l2Transport: L2Transport by lazy {
         val audited = injectedL2Transport ?: AuditedL2Transport(
-            delegate = HttpUrlConnectionL2Transport(),
+            delegate = HttpUrlConnectionL2Transport(clock),
             auditRepository = aiEgressAuditRepository,
             usageRepository = aiTokenUsageRepository,
             clock = clock,

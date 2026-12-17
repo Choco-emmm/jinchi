@@ -33,7 +33,9 @@ class FalsePositiveUiTest {
     private val clock = FakeClock(TestFixtures.DEFAULT_NOW_EPOCH_MILLIS)
     private val app by lazy {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val db = TestFixtures.newInMemoryDb(ApplicationProvider.getApplicationContext())
+        val db = androidx.room.Room.inMemoryDatabaseBuilder(
+            ApplicationProvider.getApplicationContext(), com.campuseats.storage.db.CampusEatsDatabase::class.java,
+        ).allowMainThreadQueries().setQueryExecutor { it.run() }.build()
         resources.database = db
         resources.prefsScope = scope
         val prefs = UserPreferencesRepository(TestFixtures.newTestDataStore(temp.root, scope), clock)

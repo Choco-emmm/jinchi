@@ -151,7 +151,6 @@ class SmartCaptureHostState(
 
     private fun submit(input: PendingCaptureInput, hint: ContextHint, explicit: Boolean = false) {
         if (task.status != null) {
-            task.resume()
             onShowMessage("请先处理上一份识别结果")
             return
         }

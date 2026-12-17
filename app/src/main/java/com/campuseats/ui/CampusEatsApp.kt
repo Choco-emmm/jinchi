@@ -73,8 +73,8 @@ import com.campuseats.ui.groupbuy.rememberSourceUpgrades
 import com.campuseats.ui.groupbuy.shareOrderDestination
 import com.campuseats.ui.groupbuy.supportedPickupPointsFor
 import com.campuseats.ui.home.HomeScreen
-import com.campuseats.storage.groupBuyActivityEntry
-import com.campuseats.storage.GroupBuyActivityEntry
+import com.campuseats.ui.home.rememberFirstSteps
+import com.campuseats.ui.home.pendingReceiptContent
 import com.campuseats.ui.home.HomeScreenSlots
 import com.campuseats.ui.home.rememberActivityStageTime
 import com.campuseats.ui.home.rememberDefaultHomeSlots
@@ -279,20 +279,6 @@ private fun CampusEatsContent(
         val preferences by remember {
             container.preferencesRepository.observePreferences()
         }.collectAsState(initial = UserPreferences())
-        // 等到真实数据返回再显示引导，避免把 Room 首帧的空列表当成新安装。
-        val onboardingCompleted = preferences.mealPlanning.onboardingCompleted
-        val showMealOnboarding by produceState(false, container, onboardingCompleted) {
-            value = false
-            if (!onboardingCompleted) {
-                val hasHistory = container.merchantRepository.observeAllMerchants().first().isNotEmpty() ||
-                    container.groupBuyRepository.getAllActivities().isNotEmpty()
-                if (hasHistory) {
-                    container.preferencesRepository.completeMealPlanningOnboarding()
-                } else {
-                    value = true
-                }
-            }
-        }
         var mealTargetDayOffset by rememberSaveable { mutableStateOf(0) }
         var mealTargetSlot by rememberSaveable { mutableStateOf(MealSlot.LUNCH) }
         val availableMealSlots = remember(preferences.mealPlanning.usualMealSlots) {
@@ -456,14 +442,6 @@ private fun CampusEatsContent(
             groupBuyActivities.filter { HomeGroupSummary.isHomePendingVerification(it, now) }
         }
 
-        // 首页「待取餐」：校园团餐已跟团未结束直接展示，历史 / 线上团购订单按活动去重兼容回显。
-        val pendingOnline = remember(groupBuyActivities, groupBuyOrders, pantryTracked.importedOrderIds) {
-            val online = groupBuyActivities.filter {
-                it.activityMode == com.campuseats.storage.GroupBuyActivityMode.ONLINE_GROUP_BUY
-            }.associateBy { it.id }
-            groupBuyOrders.filter { it.awaitsReceipt(pantryTracked.importedOrderIds) }
-                .mapNotNull { order -> online[order.activityId]?.let { it to order } }
-        }
         val pendingPickupEntries = remember(groupBuyActivities, groupBuyOrders, merchantNames, pickupPoints) {
             HomeGroupSummary.pendingPickupEntries(
                 activities = groupBuyActivities,
@@ -625,27 +603,19 @@ private fun CampusEatsContent(
         fun NavGraphBuilder.registerDestinations() {
             composable(AppRoutes.HOME) {
                 val connected by container.notificationListenerConnectionController.connectionState.collectAsState()
-                val startup by remember { container.preferencesRepository.observeStartupPending() }
-                    .collectAsState(initial = false)
-                val started = mealRecords.isNotEmpty() || groupBuyActivities.isNotEmpty() ||
-                    pantryTracked.stock.isNotEmpty() || pantryTracked.depleted.isNotEmpty() ||
-                    (connected && watchSources.any { it.enabled })
-                LaunchedEffect(startup, started) {
-                    if (startup && started) container.preferencesRepository.finishStartup()
-                }
+                val firstSteps = rememberFirstSteps(
+                    container, scope, preferences.mealPlanning.onboardingCompleted, activeMerchants,
+                    hasRecords = mealRecords.isNotEmpty() || groupBuyActivities.isNotEmpty() ||
+                        pantryTracked.stock.isNotEmpty() || pantryTracked.depleted.isNotEmpty(),
+                    monitoring = connected && watchSources.any { it.enabled },
+                )
                 HomeScreen(
-                    startupPending = startup && !started,
+                    startupPending = firstSteps.next,
                     listenerConnected = connected,
-                    onStartupDismiss = { scope.launch { container.preferencesRepository.finishStartup() } },
+                    onStartupDismiss = firstSteps.dismiss,
                     onStartupMeal = { navController.navigate(AppRoutes.newUnboundMealRecord()) },
                     onStartupBind = wizardHost::open,
-                    onStartupGroup = {
-                        val available = activeMerchants.any {
-                            it.merchant.supplyMode.groupBuyActivityEntry() is GroupBuyActivityEntry.Allowed
-                        }
-                        navController.navigate(if (available) AppRoutes.newGroupActivity()
-                            else AppRoutes.newMerchant(SupplyMode.CAMPUS_GROUP_MEAL))
-                    },
+                    onStartupGroup = { navController.navigate(firstSteps.groupRoute) },
                     listenerNeedsRepair = !connected && watchSources.any { it.enabled },
                     merchants = activeMerchants,
                     slots = currentHomeSlots,
@@ -669,18 +639,12 @@ private fun CampusEatsContent(
                         mealTargetDayOffset = (selected - todayEpochDay.toLong()).toInt().coerceIn(0, 6)
                     },
                     onMealTargetSlotChange = { mealTargetSlot = it },
-                    mealPlanningOnboardingPending = showMealOnboarding && !onboardingCompleted,
+                    mealPlanningOnboardingPending = firstSteps.welcome,
                     onOpenMealPlanningPreferences = {
-                        scope.launch {
-                            if (showMealOnboarding) container.preferencesRepository.beginStartup()
-                        }
+                        firstSteps.configure()
                         navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES)
                     },
-                    onSkipMealPlanningOnboarding = {
-                        scope.launch {
-                            container.preferencesRepository.completeMealPlanningOnboarding()
-                        }
-                    },
+                    onSkipMealPlanningOnboarding = firstSteps.skip,
                     keepAlivePending = keepAlivePending,
                     defaultProvince = preferences.defaultProvince,
                     copyGuideDirectJump = preferences.copyGuideDirectJump,
@@ -704,17 +668,10 @@ private fun CampusEatsContent(
                     bookableActivities = homeBookableActivities,
                     onlineGroupBuyActivities = homeOnlineGroupBuyActivities,
                     pendingVerificationActivities = homePendingVerificationActivities,
-                    pendingReceipts = if (pendingOnline.isEmpty()) null else ({
-                        com.campuseats.ui.home.PendingReceipts(pendingOnline, merchantNames,
-                            open = { navController.navigate(AppRoutes.groupActivityDetail(it)) },
-                            receive = { id ->
-                                scope.launch {
-                                    runCatching { container.groupBuyOrderRepository.setReceived(id, true) }
-                                        .onSuccess { showMessage("已收到货，可在订单详情撤销") }
-                                        .onFailure { showMessage(it.message ?: "收货失败") }
-                                }
-                            })
-                    }),
+                    pendingReceipts = pendingReceiptContent(
+                        groupBuyActivities, groupBuyOrders, pantryTracked.importedOrderIds, merchantNames,
+                        container.groupBuyOrderRepository, ::showMessage,
+                    ) { navController.navigate(AppRoutes.groupActivityDetail(it)) },
                     pendingPickupEntries = pendingPickupEntries,
                     homeMerchantNames = merchantNames,
                     onOpenGroupActivity = { activity ->

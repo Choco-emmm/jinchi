@@ -8,6 +8,7 @@ import com.campuseats.order.OrderRecognitionService
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseInput
+import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
@@ -185,6 +186,7 @@ class SmartCaptureRouter(
         hint: ContextHint,
         dispatch: suspend (CaptureKind) -> Result<SmartCapturePayload>,
     ): SmartCaptureResult {
+        kotlin.coroutines.coroutineContext.ensureActive()
         val hintKind = hint.asKind()
         // 高置信跨类型结果才纠偏；低置信保留先验，避免把用户带进错误表单。
         val redirected = aiAllowed && classified != null &&
@@ -202,6 +204,7 @@ class SmartCaptureRouter(
         if (!target.visibleFor(groupsEnabled())) {
             return SmartCaptureResult.NeedsKindSelection(hint, "开团场景已关闭，可改选用途或在选餐习惯中开启")
         }
+        kotlin.coroutines.coroutineContext.ensureActive()
         val outcome = dispatch(target).getOrNull()
         return SmartCaptureResult.Routed(
             kind = target,

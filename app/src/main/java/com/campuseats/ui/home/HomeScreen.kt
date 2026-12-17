@@ -953,7 +953,7 @@ private fun StartupCard(
             }, style = MaterialTheme.typography.titleMedium)
             if (groups) {
                 Button(onClick = group, modifier = Modifier.testTag("startup_group")) { Text("手动添加开团") }
-                TextButton(onClick = if (connected) bind else notify, modifier = Modifier.testTag("onboarding_notify")) {
+                TextButton(onClick = if (connected) bind else notify, modifier = Modifier.testTag(if (connected) "startup_bind" else "startup_notify")) {
                     Text(if (connected) "绑定常用群" else "可选 · 接入群通知")
                 }
             }

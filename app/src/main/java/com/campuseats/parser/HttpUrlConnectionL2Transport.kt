@@ -21,7 +21,7 @@ import java.net.URL
  * 供真机验收用 `adb logcat -s L2CALL` 数调用次数：命中缓存时应当一行都没有。
  * 仅 debug 构建记录，release 不输出模型配置与调用轨迹。
  */
-class HttpUrlConnectionL2Transport : L2Transport {
+class HttpUrlConnectionL2Transport(private val clock: com.campuseats.core.Clock = com.campuseats.core.SystemClock()) : L2Transport {
 
     override suspend fun postChatCompletion(request: L2ChatRequest): Result<String> =
         withContext(Dispatchers.IO) {
@@ -82,7 +82,7 @@ class HttpUrlConnectionL2Transport : L2Transport {
                     val status = connection.responseCode
                     val stream = if (status in 200..299) connection.inputStream else connection.errorStream
                     val responseBody = stream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    val retryAfter = retryAfterMillis(connection.getHeaderField("Retry-After"), System.currentTimeMillis())
+                    val retryAfter = retryAfterMillis(connection.getHeaderField("Retry-After"), clock.nowEpochMillis())
 
                     logCall {
                         "model=${request.model} image=${request.imageDataUrl != null} " +

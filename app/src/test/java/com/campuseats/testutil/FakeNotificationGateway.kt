@@ -10,13 +10,18 @@ class FakeNotificationGateway(
     var permissionGranted: Boolean = false,
 ) : NotificationGateway {
 
+    var settingsAvailable = true
     var settingsOpened: Boolean = false
     val posted = mutableListOf<LocalSummaryNotification>()
 
     override fun isPermissionGranted(): Boolean = permissionGranted
 
-    override fun openPermissionSettings() {
-        settingsOpened = true
+    var reminderPermissionNeeded = false
+    override fun needsReminderPermission() = reminderPermissionNeeded
+
+    override fun openPermissionSettings(): Boolean {
+        if (settingsAvailable) settingsOpened = true
+        return settingsAvailable
     }
 
     override fun postSummaryNotification(message: LocalSummaryNotification) {
