@@ -72,8 +72,7 @@ class EatDecisionSectionUiTest {
 
         composeRule.onNodeWithTag("eat_recommendation_name").assertIsDisplayed()
         composeRule.onNodeWithTag("eat_deck_progress").assert(hasText("1 / 5"))
-        composeRule.onNodeWithTag("eat_reason_list").assertIsDisplayed()
-        composeRule.onNodeWithTag("eat_reason_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_reason_list").performScrollTo().assertIsDisplayed()
         assertThat(flips).hasSize(1)
 
         composeRule.onNodeWithTag("meal_compare_alternatives").performClick()
