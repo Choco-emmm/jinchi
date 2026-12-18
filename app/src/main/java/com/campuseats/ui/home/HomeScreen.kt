@@ -345,6 +345,7 @@ fun HomeScreen(
                 onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
                 onRestore = onOpenBackup,
                 onNotify = onOpenNotifySettings,
+                onOpenModel = onOpenByokSettings,
                 mealTargetEpochDay = mealTargetEpochDay,
                 mealTargetSlot = mealTargetSlot,
                 campusMeal = campusMeal?.takeIf { it.day >= todayEpochDay },
@@ -501,6 +502,7 @@ private fun TodayActionHomeBody(
     onSkipMealPlanningOnboarding: () -> Unit,
     onRestore: () -> Unit,
     onNotify: () -> Unit,
+    onOpenModel: () -> Unit,
     mealTargetEpochDay: Long,
     mealTargetSlot: MealSlot,
     campusMeal: HomeMeal?,
@@ -534,6 +536,7 @@ private fun TodayActionHomeBody(
                     onSkip = onSkipMealPlanningOnboarding,
                     onRestore = onRestore,
                     onNotify = onNotify,
+                    onOpenModel = onOpenModel,
                 )
             }
         } else if (startupCard != null) {
@@ -688,6 +691,7 @@ private fun TodayActionHomeBody(
 private fun MealPlanningOnboardingCard(
     onRestore: () -> Unit,
     onNotify: () -> Unit,
+    onOpenModel: () -> Unit,
     onOpenPreferences: () -> Unit,
     onSkip: () -> Unit,
 ) {
@@ -720,6 +724,7 @@ private fun MealPlanningOnboardingCard(
             TextButton(onClick = onNotify, modifier = Modifier.testTag("onboarding_notify")) {
                 Text("接入群通知，自动追团")
             }
+            LocalHelpEntry(onOpenModel, onNotify, onSkip)
         }
     }
 }

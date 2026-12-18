@@ -76,6 +76,7 @@ fun ProfileTabBody(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         if (dailyEnabled) tasteProfileEntry()
+        LocalHelpEntry(onOpenByokSettings, onOpenNotifySettings)
         Text(
             "数据与档案",
             style = MaterialTheme.typography.labelLarge,

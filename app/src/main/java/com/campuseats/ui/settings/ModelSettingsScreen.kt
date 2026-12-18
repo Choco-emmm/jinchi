@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Key
@@ -39,6 +40,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.ConnectionTestResult
@@ -124,6 +126,7 @@ fun ModelSettingsScreen(
     var saving by remember { mutableStateOf(false) }
     val isSaved = keyConfigured && apiKey.isBlank() && baseUrl.isNotBlank() && modelName.isNotBlank() &&
         baseUrl.trim() == savedUrl && modelName.trim() == savedModel
+    val canReuseKey = keyConfigured && baseUrl.trim().trimEnd('/') == savedUrl?.trimEnd('/')
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var connectionResult by remember { mutableStateOf<ConnectionTestResult?>(null) }
     var connectionRequest by remember { mutableStateOf(0) }
@@ -135,7 +138,9 @@ fun ModelSettingsScreen(
     }
 
     var visionOutcome by remember { mutableStateOf<VisionProbeOutcome?>(null) }
-    var visionOverride by remember { mutableStateOf(initialVisionOverride) }
+    var visionOverride by remember(baseUrl, modelName, apiKey, initialVisionOverride, isSaved) {
+        mutableStateOf(initialVisionOverride.takeIf { isSaved })
+    }
     var visionMode by remember { mutableStateOf(initialVisionMode) }
     var pendingMode by remember { mutableStateOf<VisionMode?>(null) }
     var showVisionPrivacy by remember { mutableStateOf(false) }
@@ -146,7 +151,23 @@ fun ModelSettingsScreen(
     var thresholdType by remember { mutableStateOf(threshold.type) }
     var thresholdValue by remember { mutableStateOf(threshold.value) }
 
-    var selectedPresetId by remember { mutableStateOf(ModelServicePresets.CUSTOM_ID) }
+    var selectedPresetId by remember {
+        mutableStateOf(ModelServicePresets.ALL.firstOrNull {
+            it.baseUrl == initialBaseUrl && it.defaultModel == initialModelName
+        }?.id ?: ModelServicePresets.CUSTOM_ID)
+    }
+    var advanced by remember { mutableStateOf(false) }
+    var customUrl by remember { mutableStateOf(initialBaseUrl) }
+    var customModel by remember { mutableStateOf(initialModelName) }
+
+    fun validForm(): Boolean {
+        errorMessage = when {
+            baseUrl.isBlank() || modelName.isBlank() -> "请选择平台，或展开高级设置填写接口地址与模型名"
+            !canReuseKey && apiKey.isBlank() -> "请粘贴当前平台的 API Key"
+            else -> null
+        }
+        return errorMessage == null
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -160,19 +181,9 @@ fun ModelSettingsScreen(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
-                title = {
-                    Column {
-                        Text(
-                            text = "AI 模型设置",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                        )
-                        Text(
-                            text = "配置你选择的模型服务，启用 AI 托管、推荐或手动识图等功能。不开启 AI 功能时仍可本地使用。",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+                title = { Text("AI 模型设置", style = MaterialTheme.typography.titleMedium) },
+                actions = {
+                    if (!keyConfigured) TextButton(onClick = onBack) { Text("跳过") }
                 },
             )
         },
@@ -185,6 +196,392 @@ fun ModelSettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            JinchiCard(
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "选择模型平台",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "选你已有账号的平台。预设会填好地址和模型，其他兼容服务选「自定义」。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ModelServicePresets.ALL.forEach { preset ->
+                            FilterChip(
+                                selected = selectedPresetId == preset.id,
+                                onClick = {
+                                    val custom = preset.id == ModelServicePresets.CUSTOM_ID
+                                    if (selectedPresetId == ModelServicePresets.CUSTOM_ID) {
+                                        customUrl = baseUrl
+                                        customModel = modelName
+                                    }
+                                    val nextUrl = if (custom) customUrl else preset.baseUrl
+                                    if (baseUrl != nextUrl) apiKey = ""
+                                    selectedPresetId = preset.id
+                                    baseUrl = nextUrl
+                                    modelName = if (custom) customModel else preset.defaultModel
+                                    advanced = custom
+                                    resetConnection()
+                                },
+                                label = { Text(preset.label) },
+                                modifier = Modifier.testTag("model_preset_${preset.id}"),
+                            )
+                        }
+                    }
+                    Text(
+                        keyGuide(selectedPresetId),
+                        modifier = Modifier.testTag("model_key_guide"),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    Text(
+                        "复制密钥，粘贴到下方并保存配置。测试和使用都可能收费，请先查看平台计费规则。保存不会开启后台 AI 托管，需按发团来源单独授权。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = {
+                    apiKey = it
+                    resetConnection()
+                },
+                label = { Text(if (canReuseKey) "API Key（已保存，留空则不覆盖）" else "API Key") },
+                placeholder = { Text("sk-…，仅本次填写，不预填真实 Key") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                visualTransformation = PasswordVisualTransformation(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("model_key"),
+            )
+
+            TextButton(
+                onClick = { advanced = !advanced },
+                modifier = Modifier.testTag("model_advanced"),
+            ) {
+                Text(if (advanced) "收起高级设置" else "高级设置 · 地址、模型与识图标记")
+            }
+            if (advanced) {
+                OutlinedTextField(
+                    value = baseUrl,
+                    onValueChange = {
+                        if (canReuseKey && it != baseUrl) apiKey = ""
+                        baseUrl = it
+                        resetConnection()
+                        selectedPresetId = ModelServicePresets.CUSTOM_ID
+                    },
+                    label = { Text("接口地址 URL") },
+                    placeholder = { Text("https://api.example.com/v1") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("model_url"),
+                )
+
+                OutlinedTextField(
+                    value = modelName,
+                    onValueChange = {
+                        modelName = it
+                        resetConnection()
+                        selectedPresetId = ModelServicePresets.CUSTOM_ID
+                    },
+                    label = { Text("模型名") },
+                    placeholder = { Text("例如 demo-model") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("model_model"),
+                )
+
+                JinchiCard(
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            "识图能力手改标记",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "手改标记优先于预设提示与实测结果；清除标记后结论按实测缓存判定。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FilterChip(
+                                selected = visionOverride == VisionSupport.SUPPORTED,
+                                onClick = {
+                                    visionOverride = VisionSupport.SUPPORTED
+                                    onSetVisionOverride(
+                                        baseUrl.trim(),
+                                        modelName.trim(),
+                                        apiKey.trim().ifBlank { null },
+                                        VisionSupport.SUPPORTED,
+                                    )
+                                },
+                                label = { Text("支持识图") },
+                                modifier = Modifier.testTag("model_vision_override_supported"),
+                            )
+                            FilterChip(
+                                selected = visionOverride == VisionSupport.NOT_SUPPORTED,
+                                onClick = {
+                                    visionOverride = VisionSupport.NOT_SUPPORTED
+                                    onSetVisionOverride(
+                                        baseUrl.trim(),
+                                        modelName.trim(),
+                                        apiKey.trim().ifBlank { null },
+                                        VisionSupport.NOT_SUPPORTED,
+                                    )
+                                },
+                                label = { Text("不支持识图") },
+                                modifier = Modifier.testTag("model_vision_override_not_supported"),
+                            )
+                            FilterChip(
+                                selected = visionOverride == null,
+                                onClick = {
+                                    visionOverride = null
+                                    onSetVisionOverride(
+                                        baseUrl.trim(),
+                                        modelName.trim(),
+                                        apiKey.trim().ifBlank { null },
+                                        null,
+                                    )
+                                },
+                                label = { Text("清除标记") },
+                                modifier = Modifier.testTag("model_vision_override_clear"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (isSaved && !saving) {
+                Text("配置已保存", color = MaterialTheme.colorScheme.primary)
+            }
+            errorMessage?.let { message ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("model_error"),
+                )
+            }
+
+            Button(
+                onClick = {
+                    if (!validForm()) return@Button
+                    saving = true
+                    val url = baseUrl.trim()
+                    val model = modelName.trim()
+                    val key = apiKey.trim()
+                    onSave(url, model, key) { success ->
+                        saving = false
+                        if (success) {
+                            savedUrl = url
+                            savedModel = model
+                            keyConfigured = true
+                            if (apiKey.trim() == key) apiKey = ""
+                        } else {
+                            // Preferences may already have changed before the key write failed.
+                            savedUrl = null
+                            errorMessage = "配置保存失败，请重试"
+                        }
+                    }
+                },
+                enabled = !saving,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("model_save"),
+            ) {
+                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.height(18.dp))
+                Spacer(Modifier.height(0.dp))
+                Text(if (saving) "保存中…" else "保存配置")
+            }
+
+            Text(
+                "测试连接只发一条短文本，测试识图只附带内置测试图。两项可分别测试，不读取你的截图或群消息。",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = {
+                        if (!validForm()) return@OutlinedButton
+                        resetConnection()
+                        val request = connectionRequest
+                        onTestConnection(
+                            baseUrl.trim(),
+                            modelName.trim(),
+                            apiKey.trim().ifBlank { null },
+                        ) { result ->
+                            if (request == connectionRequest) connectionResult = result
+                        }
+                    },
+                    enabled = !saving,
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("model_test_connection"),
+                ) { Text("测试连接") }
+
+                OutlinedButton(
+                    onClick = {
+                        if (!validForm()) return@OutlinedButton
+                        errorMessage = null
+                        visionOutcome = null
+                        onTestVision(
+                            baseUrl.trim(),
+                            modelName.trim(),
+                            apiKey.trim().ifBlank { null },
+                        ) { outcome -> visionOutcome = outcome }
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("model_test_vision"),
+                ) { Text("测试识图") }
+            }
+
+            connectionResult?.let { result ->
+                val message = when (result) {
+                    is ConnectionTestResult.Success -> "连接成功（${result.elapsedMillis} ms）"
+                    is ConnectionTestResult.Failure -> "${result.message}（${result.elapsedMillis} ms）"
+                }
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (result is ConnectionTestResult.Success) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.error
+                    },
+                    modifier = Modifier.testTag("model_connection_result"),
+                )
+                if (result is ConnectionTestResult.Success && !isSaved && !saving) {
+                    Text("连接成功，请点击保存配置", color = MaterialTheme.colorScheme.primary)
+                }
+            }
+
+            visionOutcome?.let { outcome ->
+                Text(
+                    text = visionLabel(outcome.support),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("model_vision_result"),
+                )
+            } ?: initialVisionSupport?.takeIf { isSaved }?.let { support ->
+                Text(
+                    text = visionLabel(support),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("model_vision_result"),
+                )
+            }
+
+            if (keyConfigured) {
+                OutlinedButton(
+                    onClick = {
+                        onClearKey()
+                        resetConnection()
+                        keyConfigured = false
+                        apiKey = ""
+                    },
+                    enabled = !saving,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("model_clear_key"),
+                ) {
+                    Text("清除本机 API Key")
+                }
+            }
+
+            JinchiCard(
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        "解析偏好（识图 / 文本导入）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "主动识图与主动文本导入共用这套偏好：自动——联网且模型支持图片时直传 AI，失败 / 离线 / 不支持回退本地规则；" +
+                            "仅本地——只走离线 OCR 与本地规则，不发起 AI 请求；" +
+                            "仅 AI——不走本地规则，能力未知仍尝试直传，未配置或模型明确不支持时入口禁用并引导去配置。" +
+                            "任何模式都不会后台静默请求。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        VisionMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = visionMode == mode,
+                                onClick = {
+                                    if (mode == VisionMode.OFFLINE_ONLY || visionPrivacyAcknowledged) {
+                                        visionMode = mode
+                                        onSetVisionMode(mode)
+                                    } else {
+                                        pendingMode = mode
+                                        showVisionPrivacy = true
+                                    }
+                                },
+                                label = { Text(mode.label) },
+                                modifier = Modifier.testTag("vision_mode_${mode.name}"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showVisionPrivacy) {
+                AlertDialog(
+                    onDismissRequest = {
+                        showVisionPrivacy = false
+                        pendingMode = null
+                    },
+                    title = { Text("允许 AI 识图发送图片？") },
+                    text = {
+                        Text(
+                            "切到该档位后，你手动触发的订单 / 记一餐 / 识团 / 收藏导入会把压缩后的截图直接发给当前配置的 AI 模型。" +
+                                "截图里可能有姓名、电话、地址等信息，请确认你信任该模型服务后再继续。确认后不再重复询问。",
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(
+                            onClick = {
+                                showVisionPrivacy = false
+                                onAcknowledgePrivacy()
+                                pendingMode?.let { mode ->
+                                    visionMode = mode
+                                    onSetVisionMode(mode)
+                                }
+                                pendingMode = null
+                            },
+                            modifier = Modifier.testTag("vision_privacy_confirm"),
+                        ) { Text("确认") }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = {
+                            showVisionPrivacy = false
+                            pendingMode = null
+                        }) { Text("取消") }
+                    },
+                )
+            }
+
             UsageBalanceCard(
                 todayUsage = todayUsage,
                 monthUsage = monthUsage,
@@ -320,306 +717,6 @@ fun ModelSettingsScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        "服务商预设",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "预设只提示接口地址与默认模型；是否支持识图以实测结果为准，手改字段后按自定义处理。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ModelServicePresets.ALL.forEach { preset ->
-                            FilterChip(
-                                selected = selectedPresetId == preset.id,
-                                onClick = {
-                                    selectedPresetId = preset.id
-                                    baseUrl = preset.baseUrl
-                                    modelName = preset.defaultModel
-                                    resetConnection()
-                                },
-                                label = { Text(preset.label) },
-                                modifier = Modifier.testTag("model_preset_${preset.id}"),
-                            )
-                        }
-                    }
-                }
-            }
-
-            JinchiCard(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "解析偏好（识图 / 文本导入）",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "主动识图与主动文本导入共用这套偏好：自动——联网且模型支持图片时直传 AI，失败 / 离线 / 不支持回退本地规则；" +
-                            "仅本地——只走离线 OCR 与本地规则，不发起 AI 请求；" +
-                            "仅 AI——不走本地规则，能力未知仍尝试直传，未配置或模型明确不支持时入口禁用并引导去配置。" +
-                            "任何模式都不会后台静默请求。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        VisionMode.entries.forEach { mode ->
-                            FilterChip(
-                                selected = visionMode == mode,
-                                onClick = {
-                                    if (mode == VisionMode.OFFLINE_ONLY || visionPrivacyAcknowledged) {
-                                        visionMode = mode
-                                        onSetVisionMode(mode)
-                                    } else {
-                                        pendingMode = mode
-                                        showVisionPrivacy = true
-                                    }
-                                },
-                                label = { Text(mode.label) },
-                                modifier = Modifier.testTag("vision_mode_${mode.name}"),
-                            )
-                        }
-                    }
-                }
-            }
-
-            if (showVisionPrivacy) {
-                AlertDialog(
-                    onDismissRequest = {
-                        showVisionPrivacy = false
-                        pendingMode = null
-                    },
-                    title = { Text("允许 AI 识图发送图片？") },
-                    text = {
-                        Text(
-                            "切到该档位后，你手动触发的订单 / 记一餐 / 识团 / 收藏导入会把压缩后的截图直接发给当前配置的 AI 模型。" +
-                                "截图里可能有姓名、电话、地址等信息，请确认你信任该模型服务后再继续。确认后不再重复询问。",
-                        )
-                    },
-                    confirmButton = {
-                        TextButton(
-                            onClick = {
-                                showVisionPrivacy = false
-                                onAcknowledgePrivacy()
-                                pendingMode?.let { mode ->
-                                    visionMode = mode
-                                    onSetVisionMode(mode)
-                                }
-                                pendingMode = null
-                            },
-                            modifier = Modifier.testTag("vision_privacy_confirm"),
-                        ) { Text("确认") }
-                    },
-                    dismissButton = {
-                        TextButton(onClick = {
-                            showVisionPrivacy = false
-                            pendingMode = null
-                        }) { Text("取消") }
-                    },
-                )
-            }
-
-            OutlinedTextField(
-                value = baseUrl,
-                onValueChange = {
-                    baseUrl = it
-                    resetConnection()
-                    selectedPresetId = ModelServicePresets.CUSTOM_ID
-                },
-                label = { Text("接口地址 URL") },
-                placeholder = { Text("https://api.example.com/v1") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("model_url"),
-            )
-
-            OutlinedTextField(
-                value = modelName,
-                onValueChange = {
-                    modelName = it
-                    resetConnection()
-                    selectedPresetId = ModelServicePresets.CUSTOM_ID
-                },
-                label = { Text("模型名") },
-                placeholder = { Text("例如 demo-model") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("model_model"),
-            )
-
-            OutlinedTextField(
-                value = apiKey,
-                onValueChange = {
-                    apiKey = it
-                    resetConnection()
-                },
-                label = { Text(if (keyConfigured) "API Key（已保存，留空则不覆盖）" else "API Key") },
-                placeholder = { Text("sk-…，仅本次填写，不预填真实 Key") },
-                singleLine = true,
-                visualTransformation = PasswordVisualTransformation(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("model_key"),
-            )
-
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = {
-                        if (baseUrl.isBlank() || modelName.isBlank()) {
-                            errorMessage = "请填写接口地址与模型名"
-                            return@OutlinedButton
-                        }
-                        resetConnection()
-                        val request = connectionRequest
-                        onTestConnection(
-                            baseUrl.trim(),
-                            modelName.trim(),
-                            apiKey.trim().ifBlank { null },
-                        ) { result ->
-                            if (request == connectionRequest) connectionResult = result
-                        }
-                    },
-                    enabled = !saving,
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("model_test_connection"),
-                ) { Text("测试连接") }
-
-                OutlinedButton(
-                    onClick = {
-                        if (baseUrl.isBlank() || modelName.isBlank()) {
-                            errorMessage = "请填写接口地址与模型名"
-                            return@OutlinedButton
-                        }
-                        errorMessage = null
-                        visionOutcome = null
-                        onTestVision(
-                            baseUrl.trim(),
-                            modelName.trim(),
-                            apiKey.trim().ifBlank { null },
-                        ) { outcome -> visionOutcome = outcome }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("model_test_vision"),
-                ) { Text("测试识图") }
-            }
-
-            connectionResult?.let { result ->
-                val message = when (result) {
-                    is ConnectionTestResult.Success -> "连接成功（${result.elapsedMillis} ms）"
-                    is ConnectionTestResult.Failure -> "${result.message}（${result.elapsedMillis} ms）"
-                }
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (result is ConnectionTestResult.Success) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.error
-                    },
-                    modifier = Modifier.testTag("model_connection_result"),
-                )
-                if (result is ConnectionTestResult.Success && !isSaved && !saving) {
-                    Text("连接成功，请点击保存配置", color = MaterialTheme.colorScheme.primary)
-                }
-            }
-
-            JinchiCard(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
-                        "识图能力手改标记",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "手改标记优先于预设提示与实测结果；清除标记后结论按实测缓存判定。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = visionOverride == VisionSupport.SUPPORTED,
-                            onClick = {
-                                visionOverride = VisionSupport.SUPPORTED
-                                onSetVisionOverride(
-                                    baseUrl.trim(),
-                                    modelName.trim(),
-                                    apiKey.trim().ifBlank { null },
-                                    VisionSupport.SUPPORTED,
-                                )
-                            },
-                            label = { Text("支持识图") },
-                            modifier = Modifier.testTag("model_vision_override_supported"),
-                        )
-                        FilterChip(
-                            selected = visionOverride == VisionSupport.NOT_SUPPORTED,
-                            onClick = {
-                                visionOverride = VisionSupport.NOT_SUPPORTED
-                                onSetVisionOverride(
-                                    baseUrl.trim(),
-                                    modelName.trim(),
-                                    apiKey.trim().ifBlank { null },
-                                    VisionSupport.NOT_SUPPORTED,
-                                )
-                            },
-                            label = { Text("不支持识图") },
-                            modifier = Modifier.testTag("model_vision_override_not_supported"),
-                        )
-                        FilterChip(
-                            selected = visionOverride == null,
-                            onClick = {
-                                visionOverride = null
-                                onSetVisionOverride(
-                                    baseUrl.trim(),
-                                    modelName.trim(),
-                                    apiKey.trim().ifBlank { null },
-                                    null,
-                                )
-                            },
-                            label = { Text("清除标记") },
-                            modifier = Modifier.testTag("model_vision_override_clear"),
-                        )
-                    }
-                }
-            }
-
-            visionOutcome?.let { outcome ->
-                Text(
-                    text = visionLabel(outcome.support),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("model_vision_result"),
-                )
-            } ?: initialVisionSupport?.let { support ->
-                Text(
-                    text = visionLabel(support),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("model_vision_result"),
-                )
-            }
-
-            JinchiCard(
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Text(
                         "AI 外发审计（近 7 天）",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
@@ -657,76 +754,21 @@ fun ModelSettingsScreen(
                     ) { Text("一键清空审计记录") }
                 }
             }
-
-            if (isSaved && !saving) {
-                Text("配置已保存", color = MaterialTheme.colorScheme.primary)
-            }
-            errorMessage?.let { message ->
-                Text(
-                    text = message,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.testTag("model_error"),
-                )
-            }
-
-            Button(
-                onClick = {
-                    if (baseUrl.isBlank() || modelName.isBlank()) {
-                        errorMessage = "请填写接口地址与模型名"
-                        return@Button
-                    }
-                    if (!keyConfigured && apiKey.isBlank()) {
-                        errorMessage = "请填写 API Key，或先保存后再补填"
-                        return@Button
-                    }
-                    errorMessage = null
-                    saving = true
-                    val url = baseUrl.trim()
-                    val model = modelName.trim()
-                    val key = apiKey.trim()
-                    onSave(url, model, key) { success ->
-                        saving = false
-                        if (success) {
-                            savedUrl = url
-                            savedModel = model
-                            keyConfigured = true
-                            if (apiKey.trim() == key) apiKey = ""
-                        } else {
-                            // Preferences may already have changed before the key write failed.
-                            savedUrl = null
-                            errorMessage = "配置保存失败，请重试"
-                        }
-                    }
-                },
-                enabled = !saving,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("model_save"),
-            ) {
-                Icon(Icons.Default.Key, contentDescription = null, modifier = Modifier.height(18.dp))
-                Spacer(Modifier.height(0.dp))
-                Text(if (saving) "保存中…" else "保存配置")
-            }
-
-            if (keyConfigured) {
-                OutlinedButton(
-                    onClick = {
-                        onClearKey()
-                        resetConnection()
-                        keyConfigured = false
-                        apiKey = ""
-                    },
-                    enabled = !saving,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("model_clear_key"),
-                ) {
-                    Text("清除本机 API Key")
-                }
-            }
         }
     }
+}
+
+private fun keyGuide(id: String): String {
+    val console = when (id) {
+        "deepseek" -> "DeepSeek 开放平台"
+        "zhipu" -> "智谱开放平台"
+        "qwen" -> "阿里云百炼控制台"
+        "kimi" -> "Kimi（Moonshot AI）开放平台"
+        "openai" -> "OpenAI 开发者平台"
+        else -> "你的服务商控制台"
+    }
+    return "登录$console，在密钥管理中创建 API Key。" +
+        if (id == ModelServicePresets.CUSTOM_ID) "在高级设置填写兼容接口地址和模型名。" else ""
 }
 
 private fun visionLabel(support: VisionSupport): String = when (support) {

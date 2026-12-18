@@ -134,6 +134,7 @@ class ModelSettingsScreenTest {
             },
         )
 
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextClearance()
         composeRule.onNodeWithTag("model_url").performTextInput("https://unsaved.example/v1")
         composeRule.onNodeWithTag("model_model").performTextClearance()
@@ -165,6 +166,7 @@ class ModelSettingsScreenTest {
         saved.performScrollTo().assertIsDisplayed()
         prompt.assertDoesNotExist()
 
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_model").performScrollTo().performTextInput("-new")
         saved.assertDoesNotExist()
         composeRule.onNodeWithTag("model_connection_result").assertDoesNotExist()
@@ -184,6 +186,7 @@ class ModelSettingsScreenTest {
         val saved = composeRule.onNodeWithText("配置已保存")
         saved.assertExists()
         composeRule.onNodeWithTag("model_test_connection").performScrollTo().performClick()
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_model").performScrollTo().performTextInput("-new")
         composeRule.runOnIdle { finishTest(ConnectionTestResult.Success(494L)) }
         composeRule.onNodeWithTag("model_connection_result").assertDoesNotExist()
@@ -210,6 +213,7 @@ class ModelSettingsScreenTest {
             },
         )
 
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextInput("https://api.example.com/v1")
         composeRule.onNodeWithTag("model_model").performTextInput("demo-model")
         composeRule.onNodeWithTag("model_key").performTextInput(typedKey)
@@ -239,6 +243,7 @@ class ModelSettingsScreenTest {
             },
         )
 
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextInput("https://api.example.com/v1")
         composeRule.onNodeWithTag("model_model").performTextInput("demo-model")
         composeRule.onNodeWithTag("model_key").performTextInput("sk-typed")
@@ -259,6 +264,7 @@ class ModelSettingsScreenTest {
             },
         )
 
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextInput("https://api.example.com/v1")
         composeRule.onNodeWithTag("model_model").performTextInput("demo-model")
         composeRule.onNodeWithTag("model_vision_override_clear").performScrollTo().performClick()
@@ -275,6 +281,7 @@ class ModelSettingsScreenTest {
             },
         )
 
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextInput("https://api.example.com/v1")
         composeRule.onNodeWithTag("model_model").performTextInput("demo-model")
         composeRule.onNodeWithTag("model_test_vision").performScrollTo().performClick()
@@ -289,6 +296,7 @@ class ModelSettingsScreenTest {
         var saved: Triple<String, String, String>? = null
         render(onSave = { url, model, key, _ -> saved = Triple(url, model, key) })
 
+        composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextInput("https://api.example.com/v1")
         composeRule.onNodeWithTag("model_model").performTextInput("demo-model")
         composeRule.onNodeWithTag("model_key").performTextInput("sk-secret")
@@ -407,10 +415,10 @@ class ModelSettingsScreenTest {
             balanceState = BalanceRefreshState.Unsupported,
         )
 
-        composeRule.onNodeWithText("今日合计 45 · 本月合计 450").assertIsDisplayed()
-        composeRule.onNodeWithText("通知托管：今日 15 · 本月 150").assertIsDisplayed()
-        composeRule.onNodeWithText("识图：今日 30 · 本月 0").assertIsDisplayed()
-        composeRule.onNodeWithText("每日推荐：今日 0 · 本月 300").assertIsDisplayed()
+        composeRule.onNodeWithText("今日合计 45 · 本月合计 450").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("通知托管：今日 15 · 本月 150").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("识图：今日 30 · 本月 0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("每日推荐：今日 0 · 本月 300").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -431,7 +439,7 @@ class ModelSettingsScreenTest {
     fun thresholdWarning_showsWithoutBlockingSave() {
         render(thresholdExceeded = true, balanceState = BalanceRefreshState.Unsupported)
 
-        composeRule.onNodeWithTag("usage_threshold_warning").assertIsDisplayed()
+        composeRule.onNodeWithTag("usage_threshold_warning").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("model_save").performScrollTo().assertIsDisplayed()
     }
 
@@ -452,16 +460,16 @@ class ModelSettingsScreenTest {
             balanceState = BalanceRefreshState.Failure("网络不可达，余额暂不可用"),
         )
 
-        composeRule.onNodeWithTag("balance_failure").assertIsDisplayed()
+        composeRule.onNodeWithTag("balance_failure").performScrollTo().assertIsDisplayed()
         assertThat(tagText("balance_failure")).contains("网络不可达")
-        composeRule.onNodeWithText("今日合计 40 · 本月合计 400").assertIsDisplayed()
+        composeRule.onNodeWithText("今日合计 40 · 本月合计 400").performScrollTo().assertIsDisplayed()
     }
 
     @Test
     fun balanceSuccess_showsAccountBalance() {
         render(balanceState = BalanceRefreshState.Success(AccountBalance("CNY", "110.00")))
 
-        composeRule.onNodeWithTag("balance_value").assertIsDisplayed()
+        composeRule.onNodeWithTag("balance_value").performScrollTo().assertIsDisplayed()
         assertThat(tagText("balance_value")).contains("110.00")
     }
 
@@ -469,7 +477,7 @@ class ModelSettingsScreenTest {
     fun balanceCooldown_showsHintWithoutRefresh() {
         render(balanceState = BalanceRefreshState.Cooldown)
 
-        composeRule.onNodeWithTag("balance_cooldown").assertIsDisplayed()
+        composeRule.onNodeWithTag("balance_cooldown").performScrollTo().assertIsDisplayed()
     }
 
     private fun tagText(tag: String): String =
