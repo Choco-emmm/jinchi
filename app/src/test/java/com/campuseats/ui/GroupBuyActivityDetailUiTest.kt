@@ -250,7 +250,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithText("今日午餐接龙").assertExists()
         composeRule.onNodeWithText("查看商家详情").performScrollTo().performClick()
         composeRule.waitForTag("detail_edit_button")
-        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForText("跟团状态：未处理")
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_GROUP_BUYS").performClick()
@@ -308,8 +308,8 @@ class GroupBuyActivityDetailUiTest {
 
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        // 1. 首页选中活动的餐段后，「现在可订」进入详情页而非直接编辑页
-        composeRule.waitForTag("meal_target_slot_dinner").performScrollTo().performClick()
+        // 首页的可订餐卡片直接打开详情；餐段独立规划入口已按首发规格移除。
+        composeRule.onNodeWithTag("tab_MEALS").assertDoesNotExist()
         composeRule.onNodeWithTag("home_today_action_list").performScrollToNode(hasTestTag("home_bookable_meal_${activity.id}"))
         composeRule.onNodeWithTag("home_bookable_meal_${activity.id}").performClick()
         composeRule.waitForText("开团活动详情").assertIsDisplayed()
