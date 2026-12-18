@@ -27,14 +27,18 @@ import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
+import com.campuseats.core.PlatformPackages
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.ActivityListAssembler
+import com.campuseats.storage.ActivityCustomEntry
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.ChannelEntryDraft
+import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CourierType
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityDraft
@@ -98,6 +102,7 @@ class GroupBuyActivityDetailUiTest {
     private lateinit var clock: FakeClock
     private lateinit var prefsScope: CoroutineScope
     private lateinit var container: AppContainer
+    private val launchPort = FakeExternalLaunchPort()
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val now = 1_760_000_000_000L
 
@@ -122,7 +127,7 @@ class GroupBuyActivityDetailUiTest {
             clock = clock,
             database = database,
             preferencesRepository = UserPreferencesRepository(dataStore, clock),
-            externalLaunchPort = FakeExternalLaunchPort(),
+            externalLaunchPort = launchPort,
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
@@ -146,6 +151,136 @@ class GroupBuyActivityDetailUiTest {
                 channels = emptyList(),
             ),
         ).merchant.id
+    }
+
+    private fun twoGroupMerchant(): MerchantProfile = runBlocking {
+        container.preferencesRepository.setCopyGuideDirectJump(true)
+        val profile = container.merchantRepository.createMerchant(
+            MerchantDraft(
+                name = "三饭打抛饭",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                channels = listOf(
+                    ChannelEntryDraft(platform = ChannelPlatform.WECHAT_GROUP, rawTarget = "东区群", isPreferred = true),
+                ),
+            ),
+        )
+        for (name in listOf("东区群", "西区群")) {
+            container.watchSourceRepository.save(profile.merchant.id, name, WatchSourceType.GROUP_CHAT)
+        }
+        profile
+    }
+
+    @Test
+    fun sameMerchantSessions_searchTheirOwnGroupOnClick_evenAfterReopening() {
+        val profile = twoGroupMerchant()
+        fun saveSession(slot: CampusMealSlot, group: String) = runBlocking {
+            val activity = container.groupBuyRepository.upsert(
+                GroupBuyActivityDraft(
+                    merchantId = profile.merchant.id,
+                    channelEntryId = profile.channels.single().id,
+                    summary = "${slot.displayName}打抛饭",
+                    autoCaptured = true,
+                    openAtEpochMillis = now - 60_000L,
+                    cutoffAtEpochMillis = now + 3_600_000L,
+                    mealDateEpochDay = clock.today().toEpochDay(),
+                    mealSlot = slot,
+                    bookingState = BookingState.ACCEPTING,
+                ),
+            )
+            container.captureAuditLogRepository.record(
+                null, null, group, "接龙", "AutoPromoted", false, activityId = activity.id,
+            )
+        }
+        saveSession(CampusMealSlot.LUNCH, "东区群")
+        saveSession(CampusMealSlot.DINNER, "西区群")
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_GROUP_BUYS").performClick()
+
+        fun search(summary: String, group: String) {
+            composeRule.waitForTag("activity_card_1")
+            composeRule.onNodeWithText(summary).performScrollTo().assertIsDisplayed().performClick()
+            composeRule.waitForText("本场发团群：$group")
+            val action = composeRule.onNodeWithText("复制群名并打开微信").performScrollTo().assertIsDisplayed()
+            assertThat(launchPort.clipboardCopies).isEmpty()
+            action.performClick()
+            composeRule.waitForIdle()
+            assertThat(launchPort.clipboardCopies.single().text).isEqualTo(group)
+            assertThat(launchPort.launchedPackages.single()).isEqualTo(PlatformPackages.WECHAT)
+            launchPort.clipboardCopies.clear()
+            launchPort.launchedPackages.clear()
+            composeRule.onNodeWithText("跟团状态：未处理").assertExists()
+            composeRule.onNodeWithTag("activity_detail_back").performClick()
+        }
+        search("晚餐打抛饭", "西区群")
+        search("午餐打抛饭", "东区群")
+        search("晚餐打抛饭", "西区群")
+    }
+
+    @Test
+    fun ambiguousGroups_requireChoice_andDoNotPersistItWhenWechatIsUnavailable() {
+        val profile = twoGroupMerchant()
+        val activity = runBlocking {
+            container.watchSourceRepository.save(profile.merchant.id, "客服", WatchSourceType.MERCHANT_DM)
+            container.groupBuyRepository.upsert(
+                GroupBuyActivityDraft(
+                    merchantId = profile.merchant.id,
+                    channelEntryId = profile.channels.single().id,
+                    autoCaptured = true,
+                    summary = "今日午餐接龙",
+                    openAtEpochMillis = now - 60_000L,
+                    cutoffAtEpochMillis = now + 60_000L,
+                ),
+            )
+        }
+        launchPort.installedPackages.remove(PlatformPackages.WECHAT)
+        composeRule.setContent { CampusEatsApp(container = container, openGroupActivityId = activity.id) }
+        composeRule.waitForText("请选择要搜索的群")
+        composeRule.onNodeWithText("东区群").assertExists()
+        composeRule.onNodeWithText("客服").assertDoesNotExist()
+        composeRule.onNodeWithText("复制群名并打开微信").assertDoesNotExist()
+        composeRule.onNodeWithText("西区群").performScrollTo().performClick()
+        assertThat(launchPort.clipboardCopies).isEmpty()
+        composeRule.waitForText("复制群名并打开微信").performScrollTo().performClick()
+        composeRule.waitForText("已复制微信群名，未检测到微信")
+        assertThat(launchPort.clipboardCopies.single().text).isEqualTo("西区群")
+        composeRule.onNodeWithText("今日午餐接龙").assertExists()
+        composeRule.onNodeWithText("查看商家详情").performScrollTo().performClick()
+        composeRule.waitForTag("detail_edit_button")
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.waitForText("跟团状态：未处理")
+        composeRule.onNodeWithTag("activity_detail_back").performClick()
+        composeRule.waitForTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("activity_card_0").performScrollTo().performClick()
+        composeRule.waitForText("请选择要搜索的群")
+        composeRule.onNodeWithText("复制群名并打开微信").assertDoesNotExist()
+    }
+
+    @Test
+    fun miniProgramTitleAlone_keepsSessionAndMerchantAvailableWithoutInventingALink() {
+        val merchantId = createCampusMerchant()
+        val activity = runBlocking {
+            container.groupBuyRepository.upsert(
+                GroupBuyActivityDraft(
+                    merchantId = merchantId,
+                    summary = "南门取餐",
+                    customEntry = ActivityCustomEntry(ChannelPlatform.MINI_PROGRAM, "群接龙", "周末午餐"),
+                    openAtEpochMillis = now - 60_000L,
+                    cutoffAtEpochMillis = now + 60_000L,
+                ),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container = container, openGroupActivityId = activity.id) }
+        composeRule.waitForText("小程序名称：周末午餐")
+        composeRule.onNodeWithText("南门取餐").assertExists()
+        composeRule.onNodeWithTag("activity_detail_channel").assertDoesNotExist()
+        composeRule.onNodeWithText("复制群名并打开微信").assertDoesNotExist()
+        assertThat(launchPort.openedUris).isEmpty()
+        assertThat(launchPort.clipboardCopies).isEmpty()
+        composeRule.onNodeWithText("复制店名").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertThat(launchPort.clipboardCopies.single().text).isEqualTo("三饭打抛饭")
+        composeRule.onNodeWithText("查看商家详情").performScrollTo().performClick()
+        composeRule.waitForTag("detail_edit_button")
     }
 
     @Test

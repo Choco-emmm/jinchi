@@ -315,6 +315,7 @@ internal fun NavGraphBuilder.groupActivityDestinations(
             ordersByActivity = ordersByActivity, pickupPoints = pickupPoints,
             importedOrderIds = pantryTracked.importedOrderIds, preferences = preferences,
             visionDecision = visionDecision, guide = guide, pickupMemory = pickupMemory,
+            onOpenMerchantDetail = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
             onBack = { navController.popBackStack() },
             onEdit = { id -> navController.navigate(AppRoutes.editGroupActivity(id)) },
             onLogMeal = onLogMeal,

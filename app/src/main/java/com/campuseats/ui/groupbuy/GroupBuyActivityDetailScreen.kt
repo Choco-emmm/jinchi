@@ -1,6 +1,5 @@
 package com.campuseats.ui.groupbuy
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,7 +18,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -54,10 +52,10 @@ import com.campuseats.core.AppContainer
 import com.campuseats.core.Money
 import com.campuseats.core.VisionDecision
 import com.campuseats.order.OrderRecognitionService
-import com.campuseats.storage.ActivityChannelChoice
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.CaptureAuditLog
 import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
@@ -72,8 +70,7 @@ import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
-import com.campuseats.storage.displayTitle
-import com.campuseats.storage.resolveChannelEntry
+import com.campuseats.storage.WatchSource
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.components.JinchiCard
 import com.campuseats.ui.components.MealPhotoPreviewDialog
@@ -100,6 +97,8 @@ private sealed interface DetailActivityState {
     data class Ready(val activity: GroupBuyActivity) : DetailActivityState
 }
 
+private data class ActivityEntryContext(val audit: CaptureAuditLog?, val sources: List<WatchSource>)
+
 /**
  * 开团活动详情页宿主：负责订阅单场活动并执行确认无误、校园跟团/取餐、囤货入库、
  * 线上订单增删改与一键入库，将读写编排收拢在 groupbuy 特征包内。
@@ -117,6 +116,7 @@ fun GroupBuyActivityDetailHost(
     visionDecision: VisionDecision?,
     guide: ChannelGuideCoordinator,
     pickupMemory: (GroupBuyActivity) -> ActivityPickupMemory?,
+    onOpenMerchantDetail: (String) -> Unit,
     onBack: () -> Unit,
     onEdit: (String) -> Unit,
     onLogMeal: (MealRecordDraft) -> Unit,
@@ -143,17 +143,23 @@ fun GroupBuyActivityDetailHost(
         !it.isClosed && preferences.hostedReruns[it.id] != null
     } ?: false
 
-    val reason by produceState<String?>(null, activity) {
-        value = activity?.takeUnless { container.preferencesRepository.isActiveImportActivity(it.id) }
+    val entryContext by produceState<ActivityEntryContext?>(null, activity) {
+        value = null
+        val target = activity ?: return@produceState
+        val audit = target.takeUnless { container.preferencesRepository.isActiveImportActivity(it.id) }
             ?.let { container.captureAuditLogRepository.findLatestByActivityId(it.id) }
-            ?.let { audit ->
-                audit.title?.let { name ->
-                    "来源：$name" + (audit.hitKeyword?.let { " · 命中开团词「$it」" } ?: "")
-                }
-            }
+        container.watchSourceRepository.observeAll().collect { sources ->
+            value = ActivityEntryContext(audit, sources.filter { it.merchantId == target.merchantId })
+        }
     }
+    val audit = entryContext?.audit
     GroupBuyActivityDetailScreen(
-        captureReason = reason,
+        captureAudit = audit,
+        watchSources = entryContext?.sources,
+        onOpenMerchantDetail = { activity?.let { onOpenMerchantDetail(it.merchantId) } },
+        onCopyMerchantName = profile?.let { merchant ->
+            { guide.presentOutcome(container.channelLauncher.copyMerchantName(merchant.merchant.name)) }
+        },
         activity = activity,
         isLoading = state is DetailActivityState.Loading,
         merchants = merchants,
@@ -203,14 +209,8 @@ fun GroupBuyActivityDetailHost(
                 }
             }
         },
-        onLaunchChannel = {
-            val target = activity ?: return@GroupBuyActivityDetailScreen
-            val entry = target.resolveChannelEntry(profile?.channels.orEmpty())
-            if (entry != null) {
-                guide.launchChannel(entry, profile?.merchant?.name, skipGuide = preferences.copyGuideDirectJump)
-            } else {
-                onShowMessage(if (profile == null) "该商家已不存在" else "暂无可用渠道入口")
-            }
+        onLaunchChannel = { entry ->
+            guide.launchChannel(entry, profile?.merchant?.name, skipGuide = preferences.copyGuideDirectJump)
         },
         onJoinCampus = { pointId, note ->
             val target = activity ?: return@GroupBuyActivityDetailScreen
@@ -320,7 +320,10 @@ fun GroupBuyActivityDetailScreen(
     onBack: () -> Unit,
     onEdit: () -> Unit,
     onConfirmWithoutEditing: () -> Unit = {},
-    onLaunchChannel: () -> Unit = {},
+    onLaunchChannel: (ChannelEntry) -> Unit = {},
+    watchSources: List<WatchSource>? = emptyList(),
+    onOpenMerchantDetail: () -> Unit = {},
+    onCopyMerchantName: (() -> Unit)? = null,
     onJoinCampus: (String?, String?) -> Unit = { _, _ -> },
     onCompleteCampus: () -> Unit = {},
     onLogMeal: (MealRecordDraft) -> Unit = {},
@@ -332,7 +335,7 @@ fun GroupBuyActivityDetailScreen(
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onConfirmReceipt: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
-    captureReason: String? = null,
+    captureAudit: CaptureAuditLog? = null,
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
@@ -413,7 +416,6 @@ fun GroupBuyActivityDetailScreen(
             } else {
                 val stage = ActivityStageRules.derive(activity, nowEpochMillis, zoneId)
                 val isCampus = activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
-                val channelEntry = activity.resolveChannelEntry(channels)
 
                 Column(
                     modifier = Modifier
@@ -440,13 +442,21 @@ fun GroupBuyActivityDetailScreen(
                         merchantName = merchantName,
                         stage = stage,
                         orders = orders,
-                        channelEntry = channelEntry,
                         pickupPoints = pickupPoints,
                         zoneId = zoneId,
-                        onLaunchChannel = onLaunchChannel,
                     )
-                    captureReason?.let {
-                        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    watchSources?.let {
+                        ActivityDetailEntry(
+                            activity, channels, it, captureAudit?.title, onLaunchChannel,
+                            onOpenMerchantDetail, onCopyMerchantName,
+                        )
+                    }
+                    captureAudit?.title?.let { name ->
+                        Text(
+                            "来源：$name" + (captureAudit.hitKeyword?.let { " · 命中开团词「$it」" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     if (isCampus) {
@@ -684,10 +694,8 @@ private fun ReadOnlyActivityHeader(
     merchantName: String,
     stage: ActivityStage,
     orders: List<GroupBuyOrder>,
-    channelEntry: ChannelEntry?,
     pickupPoints: List<PickupPoint>,
     zoneId: ZoneId,
-    onLaunchChannel: () -> Unit,
 ) {
     val isCampus = activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
     JinchiCard(
@@ -818,33 +826,6 @@ private fun ReadOnlyActivityHeader(
                 }
             }
 
-            channelEntry?.let { entry ->
-                val prefix = if (activity.channelChoice is ActivityChannelChoice.Custom) {
-                    "本场入口："
-                } else {
-                    "原渠道："
-                }
-                Row(
-                    modifier = Modifier
-                        .clickable(onClick = onLaunchChannel)
-                        .padding(vertical = 2.dp)
-                        .testTag("activity_detail_channel"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                        tint = MaterialTheme.colorScheme.primary,
-                    )
-                    Text(
-                        text = "$prefix${entry.displayTitle()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
         }
     }
 }
