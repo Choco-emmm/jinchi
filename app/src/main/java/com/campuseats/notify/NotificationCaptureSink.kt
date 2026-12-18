@@ -26,6 +26,8 @@ data class HostedBatchRequest(
 data class HostedBatchResult(
     val outcome: GroupBuyCaptureOutcome,
     val byMessage: Map<String, GroupBuyCaptureOutcome> = emptyMap(),
+    /** 已按原文定位的落库失败，不让成功的同批消息跟着重跑。 */
+    val failedMessageIds: Set<String> = emptySet(),
 )
 
 /**

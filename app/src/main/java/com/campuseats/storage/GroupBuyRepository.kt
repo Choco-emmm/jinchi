@@ -595,7 +595,9 @@ class GroupBuyRepository(
         if (bookingKey != null && activityKey != null && bookingKey != activityKey) return false
 
         // 线上团购只按商家 + 未结束状态（+ 接龙标识）定位，用餐日与餐段都不参与归场。
-        if (activity.activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) return true
+        if (activity.activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
+            return bookingKey == null || bookingKey == activityKey
+        }
 
         if (mealDateEpochDay != null) {
             val activityDate = activity.mealDateEpochDay ?: activityDateEpochDay(activity, zone)
@@ -700,6 +702,14 @@ class GroupBuyRepository(
             }
             val mode = draft.activityMode ?: GroupBuyActivityMode.fromSupplyMode(profile.merchant.supplyMode)
 
+            // 无标识的补充不能任取第一场合并，也不能据此多建一场。
+            if (mode == GroupBuyActivityMode.ONLINE_GROUP_BUY && draft.bookingKey.isNullOrBlank()) {
+                val now = clock.nowEpochMillis()
+                val candidates = activityDao.listByMerchant(draft.merchantId).filter {
+                    it.activityMode == mode && !it.isClosed && (it.cutoffAtEpochMillis ?: Long.MAX_VALUE) > now
+                }
+                if (candidates.size > 1) return@withTransaction null
+            }
             findProtected(draft, mode)?.let { return@withTransaction WatchCaptureWrite(it, it) }
             findMergeable(draft, mode)?.let {
                 return@withTransaction WatchCaptureWrite(mergeCaptured(it, draft), it)
@@ -717,18 +727,13 @@ class GroupBuyRepository(
      * 正式预告自动写入：作用域与发团来源自动捕获一致；预告固定按线上团购形态落库，
      * 确认接单前保持待开团状态；关注状态与提醒设置不被自动捕获覆盖。
      */
-    suspend fun upsertPreviewCaptured(draft: GroupBuyActivityDraft): GroupBuyActivity? {
-        require(draft.merchantId.trim().isNotEmpty()) { "开团活动必须归属一个商家" }
-        findProtected(draft, GroupBuyActivityMode.ONLINE_GROUP_BUY)?.let { return it }
-        findMergeable(draft, GroupBuyActivityMode.ONLINE_GROUP_BUY)?.let { return mergeCaptured(it, draft) }
-        return upsert(
-            draft.copy(
-                autoCaptured = true,
-                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
-                bookingState = BookingState.UNKNOWN,
-            )
+    suspend fun upsertPreviewCaptured(draft: GroupBuyActivityDraft): GroupBuyActivity? =
+        upsertPreviewCapturedWithStatus(draft)?.activity
+
+    internal suspend fun upsertPreviewCapturedWithStatus(draft: GroupBuyActivityDraft): WatchCaptureWrite? =
+        upsertWatchCapturedWithStatus(
+            draft.copy(activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY, bookingState = BookingState.UNKNOWN),
         )
-    }
 
     /**
      * 托管合并更新：目标不存在 / 跨商家 / 跨场次作用域返回 null；命中人工保护
@@ -890,7 +895,7 @@ class GroupBuyRepository(
     /**
      * 去重 / 人工保护作用域：校园团餐按「同一商家 + 同一用餐日 + 同一用餐段 + 同一接龙」；
      * 两条独立接龙各持不同 [GroupBuyActivityDraft.bookingKey] 时分别成场，不合并。
-     * 线上团购及常驻外卖按「同一商家 + 同一日期」合并。归属含糊（用餐日 / 用餐段为 null）
+     * 线上团购按商家和明确接龙标识（含接龙日期）跨天合并。归属含糊（用餐日 / 用餐段为 null）
      * 的旧记录不参与精确归场拦截，保留待人工核实。
      */
     private fun matchesScope(

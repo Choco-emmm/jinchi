@@ -1287,6 +1287,7 @@ private fun inboxStatusLabel(status: InboxStatus): String = when (status) {
 
 private fun outcomeLabel(outcome: String): String = when (outcome) {
     "AutoPromoted" -> "已生成开团活动"
+    "ExistingActivity" -> "已匹配已有活动，未新增"
     "LeadCreated" -> "已捕获线索"
     "ClosedExisting" -> "已联动停接"
     "CutoffUpdated" -> "已更新截单时间"

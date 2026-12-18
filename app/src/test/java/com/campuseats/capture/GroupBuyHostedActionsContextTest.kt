@@ -15,6 +15,7 @@ import com.campuseats.parser.ParseInput
 import com.campuseats.parser.TokenUsage
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.storage.ActivityListAssembler
 import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.AiEgressAuditRepository
 import com.campuseats.storage.AiTokenUsageRepository
@@ -27,6 +28,7 @@ import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.InboxEnqueueRequest
+import com.campuseats.storage.InboxStatus
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantStance
@@ -97,10 +99,11 @@ class GroupBuyHostedActionsContextTest {
         name: String = "甜品商家A",
         sourceName: String = "甜品福利群",
         note: String? = null,
+        supplyMode: SupplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
     ) = merchants.createMerchant(
         MerchantDraft(
             name = name,
-            supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+            supplyMode = supplyMode,
             stance = MerchantStance.TO_EXPLORE,
             notes = note,
             channels = listOf(
@@ -164,6 +167,114 @@ class GroupBuyHostedActionsContextTest {
     )
 
     //region AC1：跨分钟接力消息拼接滑动上下文，拼出完整活动
+
+    @Test
+    fun onlineWeekendRelaysSurviveSeparateNotificationsAndForwarding() = runTest {
+        seedMerchantAndHostedSource(supplyMode = SupplyMode.ONLINE_BAKERY)
+        val model = FakeL2ParserClient()
+        val service = captureService(model)
+        val weekend = listOf("星期天接龙自提", "星期六接龙")
+        val counts = (weekend + "周日接龙自提").mapIndexed { index, text ->
+            clock.advanceByMillis(31_000) // 超过提醒冷却期，仍在本地聚合窗口内。
+            model.response = Result.success("""{"action":"CREATE","summary":"$text"}""")
+            val result = service.ingestHostedBatch(
+                HostedBatchRequest("甜品福利群", listOf(HostedBatchMessage("m$index", text, now, null, false)), emptyList()),
+            )
+            (result as GroupBuyCaptureOutcome.AutoPromoted).createdCount
+        }
+        assertThat(counts).containsExactly(1, 1, 0).inOrder()
+        val listed = groupBuys.observeActivities().first()
+        assertThat(listed.map { it.summary }).containsExactlyElementsIn(weekend)
+        val buckets = ActivityListAssembler.partition(listed, emptyMap(), emptySet(), now, clock.zoneId())
+        assertThat(buckets.pending).containsExactlyElementsIn(listed)
+        assertThat(listed.all { it.mealSlot == null && it.mealDateEpochDay == null }).isTrue()
+        assertThat(alerts.shown).hasSize(2)
+    }
+
+    @Test
+    fun onlineWeekendSupplementFollowsExplicitRelayNotAnotherGroupsGuessedTarget() = runTest {
+        val merchant = seedMerchantAndHostedSource(supplyMode = SupplyMode.ONLINE_BAKERY)
+        watchSources.save(
+            merchantId = merchant.merchant.id, sourceName = "甜品二群", sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, parseMode = ParseMode.AI_HOSTED,
+        )
+        val model = FakeL2ParserClient()
+        val service = captureService(model)
+        suspend fun send(group: String, text: String, json: String): GroupBuyCaptureOutcome {
+            model.response = Result.success(json)
+            return service.ingestHostedBatch(
+                HostedBatchRequest(group, listOf(HostedBatchMessage(text, text, now, null, false)), emptyList()),
+            )
+        }
+        send("甜品福利群", "星期天接龙自提", """{"action":"CREATE","summary":"星期天接龙自提"}""")
+        send("甜品二群", "星期六接龙", """{"action":"CREATE","summary":"星期六接龙"}""")
+        val before = groupBuys.observeActivities().first()
+        val saturday = before.single { it.summary == "星期六接龙" }
+        val sunday = before.single { it.summary == "星期天接龙自提" }
+        val update = send(
+            "甜品福利群", "周六接龙补菜单：贝果",
+            """{"action":"MERGE_UPDATE","targetActivityId":"${sunday.id}","summary":"周六接龙：贝果"}""",
+        ) as GroupBuyCaptureOutcome.AutoPromoted
+        assertThat(update.createdCount).isEqualTo(0)
+        assertThat(update.activities.single().id).isEqualTo(saturday.id)
+        send("甜品二群", "再加吐司", """{"action":"MERGE_UPDATE","targetActivityId":"${saturday.id}","summary":"吐司"}""")
+        send("甜品二群", "补充：今晚八点截单", """{"action":"CREATE","cutoffAt":"2025-10-09 20:00"}""")
+        assertThat(groupBuys.observeActivities().first()).containsExactly(sunday, update.activities.single())
+        assertThat(groupBuys.getActivity(saturday.id)?.summary).isEqualTo("周六接龙：贝果")
+    }
+
+    @Test
+    fun onlineWeekendBatchReportsOneInsertAndRetriesOnlyTheFailedMessage() = runTest {
+        seedMerchantAndHostedSource(supplyMode = SupplyMode.ONLINE_BAKERY)
+        val sunday = enqueue("甜品福利群", "sun", "星期天接龙自提", now)
+        clock.advanceByMillis(1_000)
+        val saturday = enqueue("甜品福利群", "sat", "星期六接龙", now)
+        val both = Result.success(
+            """{"actions":[{"action":"CREATE","summary":"星期六接龙"},{"action":"CREATE","summary":"星期天接龙自提"}]}""",
+        )
+        val model = FakeL2ParserClient(both)
+        val consumer = buildConsumer(model)
+        // 只让周六的真实 Room 写入失败，模型仍一次返回两条动作，顺序与通知相反。
+        val db = database.openHelper.writableDatabase
+        db.execSQL(
+            """CREATE TRIGGER reject_saturday BEFORE INSERT ON group_buy_activities
+                WHEN NEW.summary = '星期六接龙' BEGIN SELECT RAISE(ABORT, 'synthetic failure'); END""",
+        )
+        try {
+            consumer.processDue()
+        } finally {
+            db.execSQL("DROP TRIGGER reject_saturday")
+        }
+        assertThat(model.callCount).isEqualTo(1)
+        assertThat(inbox.findById(sunday.id)?.status).isEqualTo(InboxStatus.DONE)
+        assertThat(inbox.findById(saturday.id)?.status).isEqualTo(InboxStatus.FAILED)
+        val saved = groupBuys.observeActivities().first().single()
+        assertThat(saved.summary).isEqualTo("星期天接龙自提")
+        val logs = audit.observeLogs().first()
+        assertThat(logs.single { it.outcome == "AutoPromoted" }.activityId).isEqualTo(saved.id)
+        val failure = logs.single { it.outcome == "Failed" }
+        assertThat(failure.bodyPreview).isEqualTo("星期六接龙")
+        assertThat(failure.rejectReason).contains("新增 1 场")
+        assertThat(failure.rejectReason).contains("重新解析")
+
+        model.response = Result.success("""{"action":"CREATE","summary":"星期六接龙"}""")
+        clock.advanceByMillis(60_000)
+        consumer.resubmit(saturday.id)
+        consumer.processDue()
+        assertThat(model.calls.last().text.substringAfter("本次待处理新消息：").trim()).isEqualTo("星期六接龙")
+        assertThat(inbox.findById(saturday.id)?.status).isEqualTo(InboxStatus.DONE)
+        assertThat(groupBuys.observeActivities().first().map { it.summary }).containsExactly("星期天接龙自提", "星期六接龙")
+        assertThat(alerts.shown).hasSize(2)
+
+        clock.advanceByMillis(60_000)
+        model.response = both
+        enqueue("甜品福利群", "again1", "星期天接龙自提", now)
+        enqueue("甜品福利群", "again2", "星期六接龙", now)
+        consumer.processDue()
+        assertThat(groupBuys.observeActivities().first()).hasSize(2)
+        assertThat(audit.observeLogs().first().count { it.outcome == "AutoPromoted" }).isEqualTo(2)
+        assertThat(alerts.shown).hasSize(2)
+    }
 
     @Test
     fun cutoffExtensionReschedulesOnceAndKeepsExistingSessionWhenReplayed() = runTest {
