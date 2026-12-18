@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Card
@@ -29,6 +30,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,6 +97,7 @@ fun PantryTabContent(
     onImportPantryItems: suspend (List<PantryItemDraft>) -> Unit = {},
 ) {
     var showDepleted by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
     var screenshotUri by rememberSaveable { mutableStateOf<String?>(null) }
     val pickScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -113,7 +116,22 @@ fun PantryTabContent(
     val merchantNames = remember(merchants) {
         merchants.associate { it.merchant.id to it.merchant.name }
     }
-    val list = if (showDepleted) depleted else stock
+    val merchantSearchInfo = remember(merchants) {
+        merchants.associate { profile ->
+            profile.merchant.id to PantryMerchantSearchInfo(
+                name = profile.merchant.name,
+                aliases = profile.merchant.aliases,
+            )
+        }
+    }
+    val filteredStock = remember(stock, searchQuery, merchantSearchInfo) {
+        filterPantryItems(stock, searchQuery, merchantSearchInfo)
+    }
+    val filteredDepleted = remember(depleted, searchQuery, merchantSearchInfo) {
+        filterPantryItems(depleted, searchQuery, merchantSearchInfo)
+    }
+    val list = if (showDepleted) filteredDepleted else filteredStock
+    val searchActive = searchQuery.isNotBlank()
 
     Box(
         modifier = modifier
@@ -144,17 +162,37 @@ fun PantryTabContent(
 
             item {
                 Column(Modifier.fillMaxWidth()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pantry_search_input"),
+                        singleLine = true,
+                        label = { Text("搜索囤货") },
+                        placeholder = { Text("商品名、商家、别名或私人来源") },
+                        trailingIcon = {
+                            if (searchQuery.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.testTag("pantry_search_clear"),
+                                ) {
+                                    Icon(Icons.Default.Clear, contentDescription = "清除搜索")
+                                }
+                            }
+                        },
+                    )
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = !showDepleted,
                             onClick = { showDepleted = false },
-                            label = { Text("当前现货 ${stock.size}") },
+                            label = { Text("当前现货 ${filteredStock.size}") },
                             modifier = Modifier.testTag("pantry_toggle_stock"),
                         )
                         FilterChip(
                             selected = showDepleted,
                             onClick = { showDepleted = true },
-                            label = { Text("历史批次 ${depleted.size}") },
+                            label = { Text("历史批次 ${filteredDepleted.size}") },
                             modifier = Modifier.testTag("pantry_toggle_depleted"),
                         )
                     }
@@ -186,22 +224,40 @@ fun PantryTabContent(
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pantry_empty_state"),
                     ) {
                         Column(
                             modifier = Modifier.padding(24.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             Text(
-                                text = if (showDepleted) "还没有已耗尽的批次" else "当前没有现货",
+                                text = when {
+                                    searchActive -> "没有匹配的囤货"
+                                    showDepleted -> "还没有已耗尽的批次"
+                                    else -> "当前没有现货"
+                                },
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
                             )
                             Text(
-                                text = if (showDepleted) "耗尽的批次会收在这里，可一键再次补货入库。" else "把买回来的零售食品 / 团购到货按批次入库，跟踪存放方式、生产日期与到期日。",
+                                text = when {
+                                    searchActive -> "可以清除搜索后查看完整列表。"
+                                    showDepleted -> "耗尽的批次会收在这里，可一键再次补货入库。"
+                                    else -> "把买回来的零售食品 / 团购到货按批次入库，跟踪存放方式、生产日期与到期日。"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
+                            if (searchActive) {
+                                TextButton(
+                                    onClick = { searchQuery = "" },
+                                    modifier = Modifier.testTag("pantry_search_clear_empty"),
+                                ) {
+                                    Text("清除搜索")
+                                }
+                            }
                         }
                     }
                 }
@@ -459,4 +515,3 @@ private fun PantryConsumeNotice(
         }
     }
 }
-
