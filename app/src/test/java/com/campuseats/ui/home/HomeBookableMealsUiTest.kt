@@ -543,10 +543,10 @@ class HomeBookableMealsUiTest {
             pickupPointName = { id -> if (id == "point-east") "东门一食堂窗口" else null },
         )
 
-        composeRule.onNodeWithTag("home_bookable_cutoff_pickup-readable")
+        composeRule.onNodeWithTag("home_bookable_cutoff_pickup-readable", useUnmergedTree = true)
             .assertIsDisplayed()
             .assert(hasText("截单"))
-        composeRule.onNodeWithTag("home_bookable_pickup_pickup-readable")
+        composeRule.onNodeWithTag("home_bookable_pickup_pickup-readable", useUnmergedTree = true)
             .assertIsDisplayed()
             .assert(hasText("取餐 东门一食堂窗口"))
     }
