@@ -1,15 +1,19 @@
 package com.campuseats.ui.merchant
 
 import android.content.Context
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.Density
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
@@ -107,10 +111,28 @@ class MerchantQuickAddEntryUiTest {
         composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
 
         // 已有商家列表时「新增商家」入口仍可见可用：点击后打开同一建档表单。
-        composeRule.onNodeWithTag("fab_create_merchant").assertIsDisplayed()
-        composeRule.onNodeWithTag("fab_create_merchant").performClick()
+        val createEntryTag = if (
+            composeRule.onAllNodesWithTag("merchant_create_inline_action").fetchSemanticsNodes().isNotEmpty()
+        ) "merchant_create_inline_action" else "fab_create_merchant"
+        composeRule.onNodeWithTag(createEntryTag).assertIsDisplayed()
+        composeRule.onNodeWithTag(createEntryTag).performClick()
         composeRule.waitForTag("merchant_name_input").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("新开店")
+    }
+
+    @Test
+    fun merchantTab_largeTextMovesCreateActionOutOfTheFloatingLayer() {
+        composeRule.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, 1.4f)) {
+                CampusEatsApp(container = container)
+            }
+        }
+
+        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
+        composeRule.waitForTag("merchant_create_inline_action").assertIsDisplayed().performClick()
+        composeRule.waitForTag("merchant_name_input").assertIsDisplayed()
     }
 
     @Test

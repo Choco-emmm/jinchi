@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -192,9 +193,12 @@ class PantryMerchantQuickCreateUiTest {
         }
 
         composeRule.onNodeWithTag("merchant_card_$existingMerchantId").assertIsDisplayed()
-        composeRule.onNodeWithTag("fab_create_merchant").assertIsDisplayed()
+        val createEntryTag = if (
+            composeRule.onAllNodesWithTag("merchant_create_inline_action").fetchSemanticsNodes().isNotEmpty()
+        ) "merchant_create_inline_action" else "fab_create_merchant"
+        composeRule.onNodeWithTag(createEntryTag).assertIsDisplayed()
 
-        composeRule.onNodeWithTag("fab_create_merchant").performClick()
+        composeRule.onNodeWithTag(createEntryTag).performClick()
         assertThat(onCreateMerchantCalled).isTrue()
     }
 

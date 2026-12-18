@@ -66,6 +66,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -104,6 +106,8 @@ fun MerchantListScreen(
     var showGroupDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    val useInlineCreateAction = LocalDensity.current.fontScale >= 1.25f ||
+        LocalConfiguration.current.screenWidthDp <= 360
     val listState = rememberLazyListState()
     val activeFilterCount = listOf(
         filter.supplyMode != null,
@@ -147,13 +151,15 @@ fun MerchantListScreen(
             }
         },
         floatingActionButton = {
-            FloatingActionButton(
-                onClick = onCreateMerchant,
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.testTag("fab_create_merchant"),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = "新建商家")
+            if (!useInlineCreateAction) {
+                FloatingActionButton(
+                    onClick = onCreateMerchant,
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                    modifier = Modifier.testTag("fab_create_merchant"),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "新建商家")
+                }
             }
         },
     ) { innerPadding ->
@@ -271,6 +277,20 @@ fun MerchantListScreen(
                             modifier = Modifier.testTag("merchant_manage_groups"),
                         )
                     }
+                }
+            }
+
+            if (useInlineCreateAction) {
+                FilledTonalButton(
+                    onClick = onCreateMerchant,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .testTag("merchant_create_inline_action"),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("新建商家")
                 }
             }
 

@@ -107,7 +107,7 @@ class MerchantListScreen258UiTest {
 
         composeRule.onNodeWithTag("merchant_empty_state").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_empty_import_favorites").assertIsDisplayed().performClick()
-        composeRule.waitForTag("merchant_empty_import_group_list").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("merchant_empty_import_group_list").performScrollTo().assertIsDisplayed().performClick()
         assertThat(favoritesClicks).isEqualTo(1)
         assertThat(groupListClicks).isEqualTo(1)
     }
