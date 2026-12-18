@@ -736,6 +736,16 @@ class UserPreferencesRepository(
         }
     }
 
+    suspend fun removeAlternative(day: Long, slot: MealSlot, merchantId: String, activityId: String?) {
+        dataStore.edit { prefs ->
+            val saved = alternatives(prefs[KEY_ALTERNATIVES])
+            val remaining = saved.filterNot {
+                it.day == day && it.slot == slot && it.merchantId == merchantId && it.activityId == activityId
+            }
+            if (remaining.size != saved.size) prefs[KEY_ALTERNATIVES] = backupJson.encodeToString(remaining)
+        }
+    }
+
     override suspend fun readSpaceConfigs(): List<PantrySpaceConfigDto> {
         val prefs = observePreferences().first()
         return PantryStorageType.entries.mapNotNull { type ->

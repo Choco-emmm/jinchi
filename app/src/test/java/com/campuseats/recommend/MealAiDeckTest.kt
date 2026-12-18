@@ -56,4 +56,24 @@ class MealAiDeckTest {
         assertThat(deck.current(lunch, pool())).containsExactly(early)
         assertThat(deck.current(lunch, emptyList())).isEmpty()
     }
+    @Test
+    fun comparisonResponseThatArrivesAfterItsLastOptionExpiresIsDiscarded() = runTest {
+        var now = 99L
+        var available = listOf(early)
+        val gate = CompletableDeferred<Unit>()
+        val deck = MealAiDeck { now }
+        val pending = async {
+            deck.request(lunch, "compare", true, { available }) {
+                gate.await()
+                listOf(early)
+            }
+        }
+        testScheduler.runCurrent()
+        now = 100L
+        available = emptyList()
+        gate.complete(Unit)
+        assertThat(pending.await()).isFalse()
+        assertThat(deck.current(lunch, available)).isEmpty()
+    }
+
 }

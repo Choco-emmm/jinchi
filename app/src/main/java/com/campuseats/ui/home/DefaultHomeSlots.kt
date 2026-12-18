@@ -8,6 +8,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -34,6 +35,7 @@ import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.eat.DailyRecommendationHost
 import com.campuseats.ui.eat.DailyRecommendationSection
 import com.campuseats.ui.eat.WhatToEatSection
+import com.campuseats.ui.eat.mealAlternativeKeysForTarget
 import com.campuseats.ui.groupbuy.GroupBuyHomeSlots
 import com.campuseats.ui.groupbuy.UrgentGroupMealBanner
 import com.campuseats.ui.merchant.MerchantManagementTab
@@ -91,13 +93,19 @@ internal fun rememberDefaultHomeSlots(
     val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
     val aiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
+    val compareAiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
+    val latestTarget by rememberUpdatedState(target)
     val plans by remember(container) { container.preferencesRepository.observeTentativeMeals() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val eatFilters = deck.filters
     val alternatives by remember(container) {
         container.preferencesRepository.observeMealAlternatives()
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scopedAlternativeKeys = mealAlternativeKeysForTarget(
+        alternatives, mealTargetEpochDay, mealTargetSlot,
+    ).toSet()
+    val latestAlternativeKeys by rememberUpdatedState(scopedAlternativeKeys + deck.kept.map { it.profile.merchant.id to it.activityId })
     val recommendations = androidx.compose.runtime.key(eatFilters, mealTargetEpochDay, mealTargetSlot) {
         val flow = remember { container.recommendationService.observeRecommendations(eatFilters, mealTargetEpochDay, mealTargetSlot) }
         flow.collectAsStateWithLifecycle(initialValue = emptyList(), minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED).value
@@ -200,11 +208,18 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         eatDecisionContent = { merchants, targetEpochDay, targetSlot ->
+            val activities by remember(container) { container.groupBuyRepository.observeActivities() }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val pickupPoints by remember(container) { container.pickupPointRepository.observeAll() }
+                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val pickupPointNames = pickupPoints.associate { it.id to it.name }
+            val pickupLocations = activities.associate { activity ->
+                activity.id to (activity.offeredPickupPointIds.mapNotNull(pickupPointNames::get).joinToString("、")
+                    .ifBlank { activity.pickupPointRaw.orEmpty() })
+            }.filterValues { it.isNotBlank() }
             val plan = plans.find { it.day == targetEpochDay && it.slot == targetSlot }
             val past = plans.filter { it.day < todayEpochDay }.sortedByDescending { it.day }
             if (plan != null || past.isNotEmpty()) {
-                val activities by remember(container) { container.groupBuyRepository.observeActivities() }
-                    .collectAsStateWithLifecycle(initialValue = emptyList())
                 val now = rememberActivityStageTime(activities, container.clock)
                 var expanded by remember { mutableStateOf(false) }
                 if (past.isNotEmpty()) TextButton(onClick = { expanded = !expanded }) {
@@ -311,8 +326,7 @@ internal fun rememberDefaultHomeSlots(
                 onFiltersChange = { deck.filters = it },
                 state = deck,
                 zone = container.clock.zoneId(),
-                alternatives = alternatives.filter { it.day == targetEpochDay && it.slot == targetSlot }
-                    .map { it.merchantId to it.activityId },
+                alternatives = mealAlternativeKeysForTarget(alternatives, targetEpochDay, targetSlot),
                 onPlan = { pick ->
                     scope.launch {
                         val saved = container.groupBuyReminderScheduler.planMeal(
@@ -331,6 +345,59 @@ internal fun rememberDefaultHomeSlots(
                         container.preferencesRepository.keepAlternative(targetEpochDay, targetSlot, pick.profile.merchant.id, pick.activityId)
                     }
                 },
+                onRemoveAlternative = { (merchantId, activityId) ->
+                    scope.launch {
+                        container.preferencesRepository.removeAlternative(
+                            targetEpochDay, targetSlot, merchantId, activityId,
+                        )
+                    }
+                },
+                nowEpochMillis = container.clock.nowEpochMillis(),
+                onAskAiForAlternatives = { candidates, complete ->
+                    if (candidates.isEmpty()) {
+                        showMessage("本餐没有仍可选择的备选")
+                        complete(null)
+                    } else {
+                        scope.launch {
+                            val currentKeys = candidates.map { it.profile.merchant.id to it.activityId }.toSet()
+                            val candidateOptions = candidates.map {
+                                MealAiOption(it.profile.merchant.id, it.activityId, it.session?.cutoff)
+                            }
+                            val merchantCounts = candidateOptions.groupingBy { it.merchantId }.eachCount()
+                            val ok = compareAiDeck.request(
+                                target = target,
+                                context = "本餐备选比较:${target.epochDay}:${target.slot.name}",
+                                authorized = coordinator.aiAvailable,
+                                pool = { candidateOptions },
+                            ) { eligible ->
+                                val ids = eligible.mapTo(mutableSetOf()) { it.merchantId }
+                                val result = container.dailyRecommendationService.recommend(
+                                    slot = target.slot,
+                                    targetEpochDay = target.epochDay,
+                                    oneShotDemand = "从本餐备选中选择最合适的一家",
+                                    manual = true,
+                                    forceRefresh = true,
+                                    flipMerchantIds = ids,
+                                )
+                                if (result.source != RecommendationSource.AI) emptyList()
+                                else result.items.flatMap { item ->
+                                    eligible.filter { option ->
+                                        option.merchantId == item.profile.merchant.id &&
+                                            merchantCounts[option.merchantId] == 1
+                                    }
+                                }
+                            }
+                            val winner = if (ok && latestTarget == target) compareAiDeck.current(target, candidateOptions)
+                                .firstOrNull()?.let { it.merchantId to it.activityId }
+                                ?.takeIf { it in currentKeys && it in latestAlternativeKeys }
+                            else null
+                            if (winner == null) showMessage("本次 AI 比较未取得有效建议，可继续本地比较")
+                            complete(winner)
+                        }
+                    }
+                },
+                onReviewSession = { id -> navController.navigate(AppRoutes.groupActivityDetail(id)) },
+                pickupLocations = pickupLocations,
                 onSession = { id ->
                     scope.launch {
                         val activity = container.groupBuyRepository.getActivity(id)

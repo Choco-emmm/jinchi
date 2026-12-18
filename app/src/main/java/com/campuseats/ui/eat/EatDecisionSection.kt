@@ -128,13 +128,21 @@ fun EatDecisionSection(
     onPlan: ((Recommendation) -> Unit)? = null,
     onFlip: () -> Unit = {},
     onKeep: (Recommendation) -> Unit = {},
+    onRemoveAlternative: (Pair<String, String?>) -> Unit = {},
+    nowEpochMillis: Long = Long.MIN_VALUE,
+    onAskAiForAlternatives: (List<Recommendation>, (Pair<String, String?>?) -> Unit) -> Unit = { _, done -> done(null) },
     onSession: (String) -> Unit = {},
+    onReviewSession: (String) -> Unit = onSession,
+    pickupLocations: Map<String, String> = emptyMap(),
     weighted: Boolean = false,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ) {
     var index by state::cursor
     var history by state::history
     var view by remember(state) { mutableStateOf("") }
+    var comparing by remember(state) { mutableStateOf(false) }
+    var compareLoading by remember(state) { mutableStateOf(false) }
+    var aiCompareResult by remember(state) { mutableStateOf<Pair<String, String?>?>(null) }
     val pool = recommendations.filter {
         it.profile.merchant.stance != MerchantStance.AVOID &&
             (state.source == null || it.profile.merchant.supplyMode == state.source)
@@ -282,9 +290,49 @@ fun EatDecisionSection(
 
         if (index > 0) TextButton(onClick = { index--; view = "" }) { Text("上一张") }
         FlowRow {
+            TextButton(onClick = { comparing = true; aiCompareResult = null }, modifier = Modifier.testTag("meal_compare_alternatives")) {
+                Text("比较本餐备选（${saved.size}）")
+            }
             listOf("查看备选", "换条件", "美食灵感").forEach { label ->
                 TextButton(onClick = { view = if (view == label) "" else label }) { Text(label) }
             }
+        }
+        if (comparing) {
+            val valid = validMealAlternatives(saved, recommendations, nowEpochMillis)
+            MealAlternativeComparisonDialog(
+                alternatives = valid,
+                savedCount = saved.size,
+                unavailableKeys = saved.filter { key -> valid.none { it.profile.merchant.id == key.first && it.activityId == key.second } },
+                merchantNames = merchants.associate { it.merchant.id to it.merchant.name },
+                pickupLocations = pickupLocations,
+                zone = zone,
+                aiLoading = compareLoading,
+                aiResult = aiCompareResult,
+                onAskAi = {
+                    compareLoading = true
+                    onAskAiForAlternatives(valid) { result ->
+                        aiCompareResult = result
+                        compareLoading = false
+                    }
+                },
+                onDismissAiResult = { aiCompareResult = null },
+                onRemove = { item ->
+                    val key = item.profile.merchant.id to item.activityId
+                    state.kept = state.kept.filterNot { it.key == key }
+                    onRemoveAlternative(key)
+                },
+                onRemoveKey = { key ->
+                    state.kept = state.kept.filterNot { it.key == key }
+                    onRemoveAlternative(key)
+                },
+                onOpenMerchant = onOpenMerchant,
+                onReviewSession = onReviewSession,
+                onChoose = { item ->
+                    if (item.activityId != null) onSession(item.activityId)
+                    else onLaunch(item.profile)
+                },
+                onClose = { comparing = false },
+            )
         }
         if (view == "查看备选") {
             if (saved.isEmpty()) Text("本餐还没有备选")

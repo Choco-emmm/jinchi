@@ -29,7 +29,7 @@ internal data class MealDeckSummary(
 )
 
 /** One instance per target meal. Only revealed cards are committed to a round. */
-class MealDeck(
+class MealDeckPolicy(
     private val clock: Clock = SystemClock(),
     private val sample: () -> Double = { Random.nextDouble() },
 ) {

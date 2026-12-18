@@ -5,6 +5,8 @@ import com.campuseats.recommend.BookableMealActivity
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ExplorationLevel
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.MealAlternative
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.TestFixtures.merchantProfile
 import com.campuseats.testutil.FakeClock
@@ -25,7 +27,7 @@ class MealDeckTest {
         val new = card("新店").copy(score = 20.0)
         val pool = listOf(favorite, new, card("刚吃过").copy(score = -25.0))
         fun first(draw: Double, preference: ExplorationLevel = ExplorationLevel.BALANCED): String {
-            val deck = MealDeck(sample = { draw })
+            val deck = MealDeckPolicy(sample = { draw })
             deck.preference = preference
             deck.advance(pool)
             return deck.summary(pool).current!!.merchantName
@@ -49,7 +51,7 @@ class MealDeckTest {
             session("a", "牛肉面", "食堂"), session("b", "炒饭", "食堂"),
             session("c", "鸡丝面"), session("d", "寿司"),
         )
-        val deck = MealDeck(sample = { 0.0 })
+        val deck = MealDeckPolicy(sample = { 0.0 })
         val ids = List(4) {
             deck.advance(pool)
             deck.summary(pool).current!!.activityId
@@ -59,7 +61,7 @@ class MealDeckTest {
 
     @Test
     fun fourthCardStaysPutWhileNewSessionCanWinLastDrawAndClosedRoundStaysClosed() {
-        val deck = MealDeck(sample = { 0.99 })
+        val deck = MealDeckPolicy(sample = { 0.99 })
         val original = List(5) { card("店$it") }
         repeat(4) { deck.advance(original) }
         val updated = original + session("新开", "午餐")
@@ -79,7 +81,7 @@ class MealDeckTest {
 
     @Test
     fun reviewingAShortRoundCannotDealLateArrivalsUntilNextRoundAndKeepsAlternatives() {
-        val deck = MealDeck(sample = { 0.0 })
+        val deck = MealDeckPolicy(sample = { 0.0 })
         val pool = listOf(card("常吃"))
         deck.advance(pool)
         assertThat(deck.advance(pool, keep = true)).isEqualTo(pool.single())
@@ -98,7 +100,7 @@ class MealDeckTest {
     @Test
     fun cutoffIsCheckedEvenBeforeTheNextPoolEmission() {
         val clock = FakeClock(100L)
-        val deck = MealDeck(clock = clock, sample = { 0.0 })
+        val deck = MealDeckPolicy(clock = clock, sample = { 0.0 })
         val pool = listOf(session("早", "早场", "同店", 110L), session("晚", "晚场", "同店", 120L))
         deck.advance(pool)
         deck.advance(pool)
@@ -115,7 +117,7 @@ class MealDeckTest {
     @Test
     fun roundCountsOnlyDistinctEligibleCardsAndStopsWithoutCycling() {
         for ((count, expected) in listOf(43 to 5, 3 to 3, 0 to 0)) {
-            val deck = MealDeck(sample = { 0.0 })
+            val deck = MealDeckPolicy(sample = { 0.0 })
             val cards = List(count) { card("店$it") }
             val pool = cards + cards
             assertThat(deck.summary(pool).total).isEqualTo(expected)
@@ -133,4 +135,37 @@ class MealDeckTest {
             assertThat(deck.summary(pool).finished).isEqualTo(expected > 0)
         }
     }
+    @Test
+    fun comparisonOnlyIncludesSavedCurrentMealOptionsThatRemainBookable() {
+        val open = session("open", "本期菜单", "same", cutoff = 110L)
+        val closed = session("closed", "旧场菜单", "same", cutoff = 100L)
+        val avoided = session("avoided", "避雷场", "avoid", cutoff = 130L).copy(
+            profile = merchantProfile("avoid", "avoid", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, stance = MerchantStance.AVOID),
+        )
+        val saved = listOf("same" to "open", "same" to "closed", "avoid" to "avoided", "other-meal" to null)
+        val compared = validMealAlternatives(saved, listOf(open, closed, avoided, card("unsaved")), 100L)
+        assertThat(compared).containsExactly(open)
+    }
+
+    @Test
+    fun comparisonKeepsSameMerchantSessionsDistinctAndRequiresExactActivityKey() {
+        val morning = session("morning", "早餐菜单", "same", cutoff = 120L)
+        val dinner = session("dinner", "晚餐菜单", "same", cutoff = 120L)
+        val compared = validMealAlternatives(
+            listOf("same" to "dinner"), listOf(morning, dinner), 100L,
+        )
+        assertThat(compared).containsExactly(dinner)
+    }
+
+    @Test
+    fun alternativesAreIsolatedByTargetDateAndMealSlot() {
+        val records = listOf(
+            MealAlternative(20500L, MealSlot.LUNCH, "today-lunch", null),
+            MealAlternative(20501L, MealSlot.LUNCH, "tomorrow-lunch", "lunch-session"),
+            MealAlternative(20500L, MealSlot.DINNER, "today-dinner", "dinner-session"),
+        )
+        assertThat(mealAlternativeKeysForTarget(records, 20501L, MealSlot.LUNCH))
+            .containsExactly("tomorrow-lunch" to "lunch-session")
+    }
+
 }
