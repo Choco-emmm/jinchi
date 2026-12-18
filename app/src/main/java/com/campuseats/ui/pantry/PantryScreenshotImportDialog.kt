@@ -39,7 +39,6 @@ import com.campuseats.capture.MealPhotoPort
 import com.campuseats.capture.screenshotFingerprint
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
-import com.campuseats.core.VisionEntryDisabledReason
 import com.campuseats.order.OrderPrefill
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.MerchantProfile
@@ -55,6 +54,19 @@ import kotlinx.coroutines.launch
 
 /** 日期选择目标：[rowIndex] 为空表示批量作用于勾选行，否则定位到单行。 */
 private data class RowDateTarget(val rowIndex: Int?, val target: PantryDateTarget)
+
+@Composable
+internal fun PantryVisionGuidance(decision: VisionDecision.EntryDisabled, onOpenAiSettings: () -> Unit) {
+    Text(
+        decision.reason.disabledMessage,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    TextButton(
+        onClick = onOpenAiSettings,
+        modifier = Modifier.testTag("pantry_import_open_ai_settings"),
+    ) { Text("去「AI 模型设置」配置") }
+}
 
 /**
  * 囤货页「跟团订单截图识别」批量入库：复用订单识图与全局识图设置，选图后按商品逐行预填，
@@ -75,7 +87,7 @@ fun PantryScreenshotImportDialog(
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     /** 外部直接带入的识别结果；测试或已完成识图的入口使用。 */
     initialPrefill: OrderPrefill? = null,
-    /** 系统分享带入的已选图片 URI；进入表单后直接识别，不要求再次选图。 */
+    /** 囤货页选图或系统分享带入的图片 URI；进入清单后直接识别。 */
     initialImageUri: String? = null,
     manual: Boolean = false,
     orderMerchantId: String? = null,
@@ -100,6 +112,7 @@ fun PantryScreenshotImportDialog(
     var matchedSuggestedMerchantId by remember { mutableStateOf(initiallyMatchedMerchantId) }
     var openMerchantPickerRequest by remember { mutableStateOf(0) }
     var sourceLabel by remember { mutableStateOf("") }
+    var privateSourceChosen by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     var scanBusy by remember { mutableStateOf(false) }
     var imageHint by remember { mutableStateOf<String?>(null) }
@@ -117,7 +130,9 @@ fun PantryScreenshotImportDialog(
                     profile.merchant.aliases.any { it.equals(recognizedMerchant, ignoreCase = true) }
             }
             matchedSuggestedMerchantId = matches.singleOrNull()?.merchant?.id
-            if (merchantId == null && matches.size == 1) merchantId = matches.single().merchant.id
+            if (merchantId == null && !privateSourceChosen && sourceLabel.isBlank()) {
+                merchantId = matchedSuggestedMerchantId
+            }
         }
         val seeded = pantryImportRowsFromPrefill(prefill).map { it.copy(sourceScreenshotHash = screenshotHash) }
         if (seeded.isEmpty()) {
@@ -134,6 +149,7 @@ fun PantryScreenshotImportDialog(
         matchedSuggestedMerchantId = null
         scanBusy = true
         error = null
+        imageHint = null
         val saved = runCatching { photoPort.importCompressed(uri) }.getOrNull()
         if (saved == null) {
             scanBusy = false
@@ -275,23 +291,8 @@ fun PantryScreenshotImportDialog(
                     ) {
                         Text(if (scanBusy) "识别中…" else "从截图识别订单")
                     }
-                    when (visionDecision) {
-                        is VisionDecision.EntryDisabled -> {
-                            Text(
-                                if (visionDecision.reason == VisionEntryDisabledReason.NOT_CONFIGURED) {
-                                    "尚未配置 AI 模型：当前档位不能直传，可去配置或切回离线识别。"
-                                } else {
-                                    "当前模型不支持图片输入：可去配置或切回离线识别。"
-                                },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            TextButton(
-                                onClick = onOpenAiSettings,
-                                modifier = Modifier.testTag("pantry_import_open_ai_settings"),
-                            ) { Text("去「AI 模型设置」配置") }
-                        }
-                        null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
+                    if (visionDecision is VisionDecision.EntryDisabled) {
+                        PantryVisionGuidance(visionDecision, onOpenAiSettings)
                     }
                     imageHint?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -326,7 +327,14 @@ fun PantryScreenshotImportDialog(
                         }
                     }
 
-                    PantryPrivateSourceSection(merchantId, sourceLabel, { merchantId = null }, { sourceLabel = it })
+                    PantryPrivateSourceSection(
+                        merchantId, sourceLabel,
+                        onMerchantClear = {
+                            privateSourceChosen = true
+                            merchantId = null
+                        },
+                        onSourceLabelChange = { sourceLabel = it },
+                    )
                 }
                 if (unallocatedPaidCents != null && initialRows.isNotEmpty() && rows.any { it.orderRowIndex != null && it.priceText.isBlank() }) {
                     Text("部分商品缺价，可手动填写或按原始购入件数均摊整单实付。")
