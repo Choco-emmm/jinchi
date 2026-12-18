@@ -1722,6 +1722,15 @@ class NotificationOrchestratorTest {
                         assertThat(savePort.saved).containsExactly(target.id)
                         assertThat(alertPort.alerts).hasSize(case.expectedAlerts)
                         assertThat(dismissal.dismissed).isEmpty()
+                        // A new consumer cannot rely on the previous instance's banner cooldown.
+                        val restarted = NotificationCaptureOrchestrator(
+                            sink = repos.buildService(dismissal, savePort, alertPort),
+                            auditRepository = auditRepository,
+                            preferences = preferences,
+                        )
+                        restarted.handle(snap(title = case.title, text = case.body, id = 400 + index))
+                        assertThat(savePort.saved).containsExactly(target.id)
+                        assertThat(alertPort.alerts).hasSize(case.expectedAlerts)
                         // 未被定位的其他场次：停接状态与截单时刻原样保留。
                         seeded.filterNot { it.id == target.id }.forEach { other ->
                             val reloaded = repos.groupBuys.getActivity(other.id)!!

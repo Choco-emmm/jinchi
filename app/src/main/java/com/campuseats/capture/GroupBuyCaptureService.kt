@@ -1804,7 +1804,8 @@ class GroupBuyCaptureService(
     ) {
         if (original.cutoffAtEpochMillis == updated.cutoffAtEpochMillis &&
             original.cutoffIsEstimated == updated.cutoffIsEstimated &&
-            original.bookingState == updated.bookingState
+            original.bookingState == updated.bookingState &&
+            original.timeSource == updated.timeSource
         ) return
         activitySavedPort.onActivitySaved(updated.id)
         notifyAlert(
