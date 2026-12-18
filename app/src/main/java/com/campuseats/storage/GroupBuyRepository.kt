@@ -210,7 +210,7 @@ class GroupBuyRepository(
             null
         }
         // 预告（开订时刻在未来）在确认接单前保持 UNKNOWN，不默认成正在接单；
-        // 待核实活动（低置信度 / 缺关键时间）同样保留 UNKNOWN，交人工补全。
+        // 缺时刻的活动保留 UNKNOWN，明确存疑的开团意图须经核实，不能随开订时刻自动转正。
         val isFuturePreview = draft.openAtEpochMillis != null &&
             draft.openAtEpochMillis > now &&
             draft.bookingState != BookingState.ACCEPTING
@@ -538,7 +538,7 @@ class GroupBuyRepository(
     }
 
     /**
-     * 倒计时更新截单时间：仍记为正在接单；人工确认 / 已跟团 / 已跳过的受保护场次不被覆盖，
+     * 倒计时更新截单时间，不能消除开团意图的疑问。人工确认 / 已跟团 / 已跳过的受保护场次不被覆盖，
      * 返回 null 由编排层落待确认线索。
      */
     suspend fun applyCountdownCutoff(
@@ -551,7 +551,9 @@ class GroupBuyRepository(
             cutoffAtEpochMillis = cutoffAtEpochMillis,
             cutoffIsEstimated = false,
             timeSource = TimeSource.LOCAL_RULE,
-            bookingState = BookingState.ACCEPTING,
+            bookingState = if (existing.bookingState == BookingState.UNCERTAIN_INTENT) {
+                BookingState.UNCERTAIN_INTENT
+            } else BookingState.ACCEPTING,
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
         upsertActivity(entityOf(updated))
