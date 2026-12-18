@@ -2,6 +2,7 @@ package com.campuseats.recommend
 
 import com.campuseats.core.Money
 import com.campuseats.storage.MealRecord
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.orderedTimedThenUntimed
@@ -20,6 +21,7 @@ sealed interface RecommendationReason {
     data class RecentBad(val count: Int) : RecommendationReason
     data class ReferencePrice(val cents: Long) : RecommendationReason
     data class GroupMealClosing(val minutesLeft: Long) : RecommendationReason
+    data class SameMealSlotHistory(val slot: MealSlot, val count: Int) : RecommendationReason
     data object NeverEaten : RecommendationReason
     data object Favorite : RecommendationReason
     data object NewToExplore : RecommendationReason
@@ -30,6 +32,7 @@ sealed interface RecommendationReason {
         is RecentBad -> "近 14 天有 $count 次踩雷"
         is ReferencePrice -> "上次参考价 ${Money.formatYuan(cents)}"
         is GroupMealClosing -> if (minutesLeft <= 0L) "校园团餐正在截单" else "校园团餐 ${minutesLeft} 分钟后截单"
+        is SameMealSlotHistory -> "你记录过 ${count} 次${slot.displayName}用餐"
         NeverEaten -> "还没打过卡，正好试试"
         Favorite -> "你的「收藏」商家"
         NewToExplore -> "「待探」商家，换换口味"
@@ -83,6 +86,7 @@ class RecommendationEngine(
         antiRepeatMode: AntiRepeatMode = AntiRepeatMode.HARD_EXCLUDE,
         policy: RecommendationPoolPolicy = RecommendationPoolPolicy.DEFAULT,
         bookableMeals: List<BookableMealActivity> = emptyList(),
+        targetSlot: MealSlot? = null,
     ): List<Recommendation> {
         val recentFrom = nowEpochMillis - recentWindowDays * MILLIS_PER_DAY
         val bookableByMerchant = bookableMeals.groupBy { it.merchantId }
@@ -113,7 +117,7 @@ class RecommendationEngine(
                     AntiRepeatMode.HARD_EXCLUDE -> if (downgraded) return@mapNotNull null
                     AntiRepeatMode.DOWNGRAGE -> Unit
                 }
-                build(profile, records, recentFrom, cutOff, lastEatenAt, nowEpochMillis, downgraded)
+                build(profile, records, recentFrom, cutOff, lastEatenAt, nowEpochMillis, downgraded, targetSlot)
             }
             .sortedWith(
                 compareByDescending<Recommendation> { it.score }
@@ -137,6 +141,7 @@ class RecommendationEngine(
         lastEatenAt: Long?,
         now: Long,
         recentlyEatenWithinWindow: Boolean,
+        targetSlot: MealSlot?,
     ): Recommendation {
         // 14 天近期权重只统计带时间的记录；不记时间的补录记录跳过时间窗口计算。
         val recentGood = records.count {
@@ -173,8 +178,10 @@ class RecommendationEngine(
         if (recentBad > 0) reasons += RecommendationReason.RecentBad(recentBad)
 
         if (lastEatenAt == null) {
-            score += 8.0
-            reasons += RecommendationReason.NeverEaten
+            if (records.isEmpty()) {
+                score += 8.0
+                reasons += RecommendationReason.NeverEaten
+            }
         } else {
             val daysAgo = ((now - lastEatenAt).coerceAtLeast(0L)) / MILLIS_PER_DAY
             score += minOf(daysAgo * 2.0, 10.0)
@@ -182,6 +189,14 @@ class RecommendationEngine(
         }
 
         referencePrice?.let { reasons += RecommendationReason.ReferencePrice(it) }
+
+        val slotHistoryCount = targetSlot?.let { slot ->
+            records.count { it.mealSlot == slot && !it.excludeFromTasteProfile }
+        } ?: 0
+        if (slotHistoryCount > 0) {
+            score += slotHistoryCount * 3.0
+            reasons += RecommendationReason.SameMealSlotHistory(targetSlot!!, slotHistoryCount)
+        }
 
         if (urgentCutoff != null) {
             score += urgentBoost

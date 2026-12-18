@@ -69,19 +69,30 @@ class RecommendationService(
                 recordsByMerchant = recordList.assignedOnly().groupBy { it.merchantId!! },
                 urgentCutoffs = available.urgent,
                 filters = filters,
+                antiRepeatMode = if (targeted) AntiRepeatMode.DOWNGRAGE else AntiRepeatMode.HARD_EXCLUDE,
                 nowEpochMillis = clock.nowEpochMillis(),
                 todayEpochDay = clock.today().toEpochDay().toInt(),
                 policy = policy,
                 bookableMeals = available.meals,
+                targetSlot = targetSlot,
             )
             if (!targeted) return@combine ranked
             val byMerchant = available.meals.groupBy { it.merchantId }
             ranked.flatMap { pick ->
                 val matches = byMerchant[pick.profile.merchant.id].orEmpty()
                 if (matches.isEmpty()) listOf(pick) else matches.map { session ->
-                    pick.copy(session = session, urgentCutoffAtEpochMillis = session.urgentCutoff?.takeIf {
-                        it <= now + com.campuseats.storage.GroupBuyRepository.URGENT_WINDOW_MILLIS
-                    })
+                    val sessionCutoff = session.urgentCutoff?.takeIf {
+                        it > now && it <= now + com.campuseats.storage.GroupBuyRepository.URGENT_WINDOW_MILLIS
+                    }
+                    val reasons = pick.reasons.filterNot { it is RecommendationReason.GroupMealClosing } +
+                        listOfNotNull(sessionCutoff?.let {
+                            RecommendationReason.GroupMealClosing(((it - now) / 60_000L).coerceAtLeast(0L))
+                        })
+                    pick.copy(
+                        session = session,
+                        urgentCutoffAtEpochMillis = sessionCutoff,
+                        reasons = reasons,
+                    )
                 }
             }
         }

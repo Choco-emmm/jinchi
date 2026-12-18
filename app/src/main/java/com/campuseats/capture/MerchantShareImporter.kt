@@ -72,7 +72,9 @@ class MerchantShareImporter(
                         isPreferred = if (makePreferred) false else entry.isPreferred,
                     )
                 }
-            } + if (nameOnlyChannel == null) {
+            } + if (duplicate || nameOnlyChannel != null) {
+                emptyList()
+            } else {
                 listOf(
                     ChannelEntryDraft(
                         platform = candidate.platform,
@@ -81,8 +83,6 @@ class MerchantShareImporter(
                         isPreferred = makePreferred || existing.preferredChannel == null,
                     )
                 )
-            } else {
-                emptyList()
             },
         )
         return merchantRepository.updateMerchant(draft)

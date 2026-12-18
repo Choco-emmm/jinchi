@@ -20,5 +20,6 @@ class MerchantQuickCreateRetractionTest {
 
         assertThat(successCalled).isFalse()
         assertThat(reportedFailures).containsExactly(failure)
+        Unit
     }
 }

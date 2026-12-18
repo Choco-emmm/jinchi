@@ -18,7 +18,7 @@ class PantrySearchTest {
         name = "核桃",
         sourceLabel = "老家寄的",
     )
-    private val unrelatedItem = pantryItem("unrelated-item", "燕麦")
+    private val unrelatedItem = pantryItem("unrelated-item", "燕麦", merchantId = "other")
 
     @Test
     fun filtersByItemMerchantAliasAndPrivateSource() {
