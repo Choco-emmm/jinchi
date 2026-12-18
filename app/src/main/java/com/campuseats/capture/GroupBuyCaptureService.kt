@@ -158,7 +158,7 @@ private val HOSTED_ACTION_PROMPT = """
   "cutoffAt": "yyyy-M-d HH:mm 或空",
   "deliveryEnd": "配送结束，yyyy-M-d HH:mm 或空",
   "deliveryStart": "配送开始，不是开订或截单，yyyy-M-d HH:mm 或空",
-  "pickupAt": "取餐或配送结束，yyyy-M-d HH:mm 或空",
+  "pickupAt": "明确的取餐时间，yyyy-M-d HH:mm 或空",
   "pickupPointId": "命中的常用取餐点 id，没有则空",
   "pickupPointRaw": "原文取餐点描述",
   "summary": "面向用户的简短活动内容（如「周一午餐接龙」「新品司康开团」），严禁写入推理过程、动作名称、锁定规则说明或「未明确取餐点」等元描述，不要加「AI 推测·待核实：」前缀"
@@ -167,6 +167,7 @@ private val HOSTED_ACTION_PROMPT = """
 只要开订或截单时间已明确（含依据商家预订窗口推算），即使消息未写取餐点或取餐时间，confidence 仍标 HIGH；仅在开订与截单都无法推算，或无法确认该消息是否为开团通知时标 LOW；只能依据消息、历史上下文与已知事实，不要编造价格、时间或商家名；无法判定就 SKIP。
 若今日某场次已在「今日已截团/已结束活动」中，且本次是无日期的新开团通知，请结合商家的「预订窗口」与「发团规律说明」判断归入明日对应场次还是当日加开场次（动作 CREATE）；若仅为纯取餐提醒/到货通知则输出 SKIP。
 未来截单预告（通知中给出晚于当前时刻的截单/截团/截止时刻）：返回 MERGE_UPDATE，在目标既有活动上更新 cutoffAt；这类消息仍在接单，绝不返回 STOP_CLOSE。
+MERGE_UPDATE 只填写本次明确补充或变更的字段。补菜单时 summary 给出更新后的完整菜单摘要，改配送只填 deliveryStart 和 deliveryEnd，未变化的字段留空。
 纯到货 / 存柜 / 取餐通知（无开团动作、无价格商品、无截单时刻）：返回 SKIP，不新建活动。
 线上团购（快递发货形态）没有午 / 晚餐段概念，餐段留空，不要为其推断餐段。
 """.trimIndent()
@@ -737,6 +738,7 @@ class GroupBuyCaptureService(
                 watchId = watchId,
             )
             val writes = drafts.mapNotNull { groupBuyRepository.upsertWatchCapturedWithStatus(it) }
+            writes.forEach { syncReminder(it) }
             val activities = writes.map { it.activity }
             if (activities.isNotEmpty()) {
                 // 同身份、同用餐日的待核实线索随成场转为已自动捕获，离开收件箱但保留回溯证据。
@@ -1344,8 +1346,9 @@ class GroupBuyCaptureService(
                     if (rerunActivityId != null) {
                         val target = groupBuyRepository.getActivity(rerunActivityId)
                         if (target == null || target.isClosed || target.activityMode != draft.activityMode) continue
-                        val updated = groupBuyRepository.mergeCapturedActivity(target.id, draft) ?: continue
-                        return GroupBuyCaptureOutcome.AutoPromoted(listOf(updated))
+                        val write = groupBuyRepository.mergeCapturedWithStatus(target.id, draft) ?: continue
+                        syncReminder(write)
+                        return GroupBuyCaptureOutcome.AutoPromoted(listOf(write.activity))
                     }
                     val write = if (action.type == HostedActionType.MERGE_UPDATE) {
                         val targetId = action.targetActivityId
@@ -1357,13 +1360,17 @@ class GroupBuyCaptureService(
                         if (!appliedTargets.add(target.id)) continue
                         // 目标合法但跨场次（同日不同餐段 / 不同接龙）：不并入错误场次，也不丢 AI 解析结果，
                         // 清掉指向错误目标的 id 后按新建走既有去重链路，落到本场次或按作用域新建。
-                        groupBuyRepository.mergeCapturedActivity(target.id, draft)
-                            ?.let { GroupBuyRepository.WatchCaptureWrite(it, created = false) }
+                        groupBuyRepository.mergeCapturedWithStatus(target.id, draft)
                             ?: groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
                     } else {
                         groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
                     } ?: return fallback()
                     val activity = write.activity
+                    if (write.previous != null && write.previous.cutoffAtEpochMillis != activity.cutoffAtEpochMillis) {
+                        notifyCutoffChanged(write.previous, activity, profile.merchant.name, sourceKey)
+                    } else {
+                        syncReminder(write)
+                    }
                     leadRepository.markAutoCaptured(activity)
                     if (write.created) {
                         notifyAlert(
@@ -1438,8 +1445,10 @@ class GroupBuyCaptureService(
         } else {
             emptyList()
         }
+        // 补充消息只提交本次明确给出的字段，避免把默认值或历史时刻写成本场变更。
+        val updating = action.type == HostedActionType.MERGE_UPDATE
         val matchedRule = mealSlot?.let { slot -> configuredRules.firstOrNull { it.slot == slot } }
-        val recentSameSlot = if (isCampusMeal && mealSlot != null) {
+        val recentSameSlot = if (!updating && isCampusMeal && mealSlot != null) {
             groupBuyRepository.listRecentConfirmedByMerchantAndSlot(profile.merchant.id, mealSlot, 3)
         } else {
             emptyList()
@@ -1467,14 +1476,14 @@ class GroupBuyCaptureService(
             explicitPointIds = explicitPointIds,
             cutoffAtEpochMillis = resolvedAction.cutoffAtEpochMillis,
             mealDateEpochDay = if (isCampusMeal) mealDate else null,
-            matchedRule = matchedRule,
-            effectiveDefaultPointIds = effectiveDefaultPointIds,
+            matchedRule = matchedRule.takeUnless { updating },
+            effectiveDefaultPointIds = if (updating) emptyList() else effectiveDefaultPointIds,
             recentConfirmedSameSlot = if (isCampusMeal) recentSameSlot else emptyList(),
             zoneId = zone,
             mealSlot = mealSlot,
         )
         val rawSummary = action.summary?.takeIf { it.isNotBlank() }
-            ?: rawText.lineSequence().firstOrNull().orEmpty()
+            ?: if (updating) "" else rawText.lineSequence().firstOrNull().orEmpty()
         // 不再往摘要正文拼接「AI 推测·待核实：」前缀，界面以独立轻量徽章展示。
         val summary = sanitizeHostedSummary(rawSummary)
         val opening = resolvedAction.openAtEpochMillis?.let { proposed ->
@@ -1789,6 +1798,10 @@ class GroupBuyCaptureService(
         append("；归属商家：" + match.profile.merchant.name)
     }
 
+    private suspend fun syncReminder(write: GroupBuyRepository.WatchCaptureWrite) {
+        if (write.reminderChanged) activitySavedPort.onActivitySaved(write.activity.id)
+    }
+
     private suspend fun notifyCutoffChanged(
         original: GroupBuyActivity,
         updated: GroupBuyActivity,
@@ -1801,6 +1814,7 @@ class GroupBuyCaptureService(
             original.timeSource == updated.timeSource
         ) return
         activitySavedPort.onActivitySaved(updated.id)
+        if (ActivityStageRules.derive(updated, clock.nowEpochMillis(), clock.zoneId()) != ActivityStage.BOOKABLE) return
         notifyAlert(
             sourceKey = sourceKey,
             title = "截单更新 · $merchantName",

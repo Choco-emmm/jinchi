@@ -677,7 +677,14 @@ class GroupBuyRepository(
     suspend fun upsertWatchCaptured(draft: GroupBuyActivityDraft): GroupBuyActivity? =
         upsertWatchCapturedWithStatus(draft)?.activity
 
-    internal data class WatchCaptureWrite(val activity: GroupBuyActivity, val created: Boolean)
+    internal data class WatchCaptureWrite(val activity: GroupBuyActivity, val previous: GroupBuyActivity?) {
+        val created get() = previous == null
+        val reminderChanged get() = previous == null ||
+            previous.openAtEpochMillis != activity.openAtEpochMillis ||
+            previous.cutoffAtEpochMillis != activity.cutoffAtEpochMillis ||
+            previous.cutoffIsEstimated != activity.cutoffIsEstimated ||
+            previous.bookingState != activity.bookingState
+    }
 
     internal suspend fun upsertWatchCapturedWithStatus(draft: GroupBuyActivityDraft): WatchCaptureWrite? =
         database.withTransaction {
@@ -690,9 +697,9 @@ class GroupBuyRepository(
             }
             val mode = draft.activityMode ?: GroupBuyActivityMode.fromSupplyMode(profile.merchant.supplyMode)
 
-            findProtected(draft, mode)?.let { return@withTransaction WatchCaptureWrite(it, created = false) }
+            findProtected(draft, mode)?.let { return@withTransaction WatchCaptureWrite(it, it) }
             findMergeable(draft, mode)?.let {
-                return@withTransaction WatchCaptureWrite(mergeCaptured(it, draft), created = false)
+                return@withTransaction WatchCaptureWrite(mergeCaptured(it, draft), it)
             }
 
             // 该场次曾被用户删除：一次性抑制自动重建，标记命中即释放，不再落活动。
@@ -700,7 +707,7 @@ class GroupBuyRepository(
                 return@withTransaction null
             }
 
-            WatchCaptureWrite(upsert(draft.copy(autoCaptured = true, activityMode = mode)), created = true)
+            WatchCaptureWrite(upsert(draft.copy(autoCaptured = true, activityMode = mode)), null)
         }
 
     /**
@@ -730,18 +737,25 @@ class GroupBuyRepository(
      * 共用 [matchesScope]，保证「合并目标」和「归场规则」是同一套判定。
      */
     suspend fun mergeCapturedActivity(targetId: String, draft: GroupBuyActivityDraft): GroupBuyActivity? =
+        mergeCapturedWithStatus(targetId, draft)?.activity
+
+    internal suspend fun mergeCapturedWithStatus(targetId: String, draft: GroupBuyActivityDraft): WatchCaptureWrite? =
         database.withTransaction {
             val existing = activityDao.getById(targetId)?.toDomainWithLinks() ?: return@withTransaction null
             if (existing.merchantId != draft.merchantId || existing.isClosed) return@withTransaction null
             val mode = draft.activityMode ?: existing.activityMode
             if (!matchesScope(draft, mode, existing, clock.zoneId())) return@withTransaction null
-            mergeCaptured(existing, draft)
+            WatchCaptureWrite(mergeCaptured(existing, draft, targeted = true), existing)
         }
 
     private fun ordered(open: Long?, cutoff: Long?, pickup: Long?): Boolean =
         listOfNotNull(open, cutoff, pickup).zipWithNext().all { (a, b) -> a <= b }
 
-    private suspend fun mergeCaptured(existing: GroupBuyActivity, draft: GroupBuyActivityDraft): GroupBuyActivity {
+    private suspend fun mergeCaptured(
+        existing: GroupBuyActivity,
+        draft: GroupBuyActivityDraft,
+        targeted: Boolean = false,
+    ): GroupBuyActivity {
         // 锁定以用户显式编辑（manuallyEdited）或已结束处置为准；缺省 / 旧数据默认 MANUAL
         // 不代表人工手改，不能据此拦截后续精确时刻的合并升级。
         val protectedByUser = existing.manuallyEdited ||
@@ -752,18 +766,24 @@ class GroupBuyRepository(
         // 但已有明确时刻不被反向覆盖，人工值在上面的保护分支已先行拦截。
         val draftHasPreciseCutoff = draft.cutoffAtEpochMillis != null && !draft.cutoffIsEstimated
         val cutoffUpgraded = existing.cutoffIsEstimated && draftHasPreciseCutoff
-        // 两个明确截单时刻并存时取最早截单作为保守值；估算值被明确值单向覆盖。
+        // 明确指向本场的未来截单可延长或提前，普通重复开团仍取最早的明确时刻。
         val mergedCutoff = when {
+            targeted && !draft.cutoffIsEstimated && draft.cutoffAtEpochMillis != null &&
+                draft.cutoffAtEpochMillis > clock.nowEpochMillis() ->
+                draft.cutoffAtEpochMillis
             cutoffUpgraded -> draft.cutoffAtEpochMillis
             existing.cutoffAtEpochMillis != null && draft.cutoffAtEpochMillis != null ->
                 minOf(existing.cutoffAtEpochMillis, draft.cutoffAtEpochMillis)
             else -> existing.cutoffAtEpochMillis ?: draft.cutoffAtEpochMillis
         }
         val samePickup = existing.pickupAtEpochMillis == null || existing.pickupAtEpochMillis == draft.pickupAtEpochMillis
-        val deliveryStart = existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
+        val deliveryStart = if (targeted && draft.deliveryStartEpochMillis != null) draft.deliveryStartEpochMillis
+        else existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
             samePickup && (draft.pickupAtEpochMillis == null || it <= draft.pickupAtEpochMillis)
         }
-        val deliveryEnd = existing.deliveryEndEpochMillis ?: draft.deliveryEndEpochMillis?.takeIf {
+        val deliveryEnd = if (targeted && deliveryStart != null) {
+            draft.deliveryEndEpochMillis ?: existing.deliveryEndEpochMillis?.takeIf { it >= deliveryStart }
+        } else existing.deliveryEndEpochMillis ?: draft.deliveryEndEpochMillis?.takeIf {
             samePickup && deliveryStart != null && deliveryStart == draft.deliveryStartEpochMillis &&
                 it >= deliveryStart && (draft.pickupAtEpochMillis == null || it <= draft.pickupAtEpochMillis)
         }
@@ -772,13 +792,13 @@ class GroupBuyRepository(
             customEntry = existing.customEntry ?: draft.customEntry,
             openAtEpochMillis = existing.openAtEpochMillis ?: draft.openAtEpochMillis,
             cutoffAtEpochMillis = mergedCutoff,
-            cutoffIsEstimated = if (cutoffUpgraded) false else {
-                existing.cutoffIsEstimated && draft.cutoffIsEstimated
-            },
+            cutoffIsEstimated = if (mergedCutoff == existing.cutoffAtEpochMillis && !cutoffUpgraded) {
+                existing.cutoffIsEstimated
+            } else draft.cutoffIsEstimated,
             pickupAtEpochMillis = existing.pickupAtEpochMillis ?: draft.pickupAtEpochMillis,
             deliveryStartEpochMillis = deliveryStart,
             deliveryEndEpochMillis = deliveryEnd,
-            summary = existing.summary.ifBlank { draft.summary },
+            summary = if (targeted) draft.summary.ifBlank { existing.summary } else existing.summary.ifBlank { draft.summary },
             pickupPointRaw = existing.pickupPointRaw ?: draft.pickupPointRaw,
             // 归场键不含取餐点：同一场不同捕获候选点并集保留，主点不被新候选反向覆盖。
             providedPickupPointIds = (existing.providedPickupPointIds +
