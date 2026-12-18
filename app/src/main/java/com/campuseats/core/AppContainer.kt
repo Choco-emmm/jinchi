@@ -1,5 +1,7 @@
 package com.campuseats.core
 
+import kotlinx.coroutines.flow.map
+
 import android.content.Context
 import com.campuseats.capture.AndroidMealPhotoPort
 import com.campuseats.capture.GroupBuyActiveImportService
@@ -179,7 +181,10 @@ open class AppContainer(
     }
 
     val watchSourceRepository: com.campuseats.storage.WatchSourceRepository by lazy {
-        com.campuseats.storage.WatchSourceRepository(database, clock, preferencesRepository.observeGlobalKeywords())
+        com.campuseats.storage.WatchSourceRepository(
+            database, clock, preferencesRepository.observeGlobalKeywords(),
+            preferencesRepository.observePreferences().map { it.newSourceAtAll },
+        )
     }
 
     val groupBuyOrderRepository: GroupBuyOrderRepository by lazy {

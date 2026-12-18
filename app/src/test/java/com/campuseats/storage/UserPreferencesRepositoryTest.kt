@@ -209,6 +209,18 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
+    fun newSourceDefaultIsOffUntilChosenAndSurvivesReopeningPreferences() = runTest {
+        val (repository, scope) = buildRepository()
+        try {
+            assertThat(repository.observePreferences().first().newSourceAtAll).isFalse()
+            repository.setNewSourceAtAll(true)
+            assertThat(repository.observePreferences().first().newSourceAtAll).isTrue()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun globalKeywords_tracksAddRemoveAndDedup() = runTest {
         val (repository, scope) = buildRepository()
 

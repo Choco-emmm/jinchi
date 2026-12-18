@@ -55,6 +55,7 @@ data class UserPreferences(
     val defaultProvince: String? = null,
     /** 捕获到新活动 / 新线索时是否弹高优先级横幅（默认开启）。 */
     val captureAlertsEnabled: Boolean = true,
+    val newSourceAtAll: Boolean = false,
     /** 「多模态直传识图」总开关：开启后手动识图直接发压缩图片，不再每次弹脱敏确认。 */
     val orderVisionDirectEnabled: Boolean = false,
     /** 首次开启多模态时的隐私提示是否已确认（只弹一次）。 */
@@ -164,6 +165,7 @@ class UserPreferencesRepository(
             globalKeywords = resolveGlobalKeywords(prefs),
             defaultProvince = prefs[KEY_DEFAULT_PROVINCE]?.takeIf { it.isNotBlank() },
             captureAlertsEnabled = prefs[KEY_CAPTURE_ALERTS] ?: true,
+            newSourceAtAll = prefs[KEY_NEW_SOURCE_AT_ALL] ?: false,
             orderVisionDirectEnabled = prefs[KEY_ORDER_VISION_ENABLED] ?: false,
             orderVisionPrivacyAcknowledged = prefs[KEY_ORDER_VISION_ACK] ?: false,
             visionMode = prefs[KEY_VISION_MODE]
@@ -356,6 +358,10 @@ class UserPreferencesRepository(
     }
 
     /** 捕获横幅开关：关闭后仍正常写入活动 / 线索，只是不弹通知。 */
+    suspend fun setNewSourceAtAll(enabled: Boolean) {
+        dataStore.edit { it[KEY_NEW_SOURCE_AT_ALL] = enabled }
+    }
+
     suspend fun setCaptureAlertsEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_CAPTURE_ALERTS] = enabled }
     }
@@ -1103,6 +1109,7 @@ class UserPreferencesRepository(
         private val KEY_GLOBAL_KEYWORDS_JSON = stringPreferencesKey("global_keywords_json")
         private val KEY_SEED_FINGERPRINT = stringPreferencesKey("lexicon_seed_fingerprint")
         private val KEY_DEFAULT_PROVINCE = stringPreferencesKey("default_province")
+        private val KEY_NEW_SOURCE_AT_ALL = booleanPreferencesKey("new_source_at_all")
         private val KEY_CAPTURE_ALERTS = booleanPreferencesKey("capture_alerts_enabled")
         private val KEY_ORDER_VISION_ENABLED = booleanPreferencesKey("order_vision_direct_enabled")
         private val KEY_ORDER_VISION_ACK = booleanPreferencesKey("order_vision_privacy_acknowledged")

@@ -1,6 +1,7 @@
 package com.campuseats.ui
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -121,6 +122,15 @@ class WatchSourceSettingsUiTest {
     }
 
     @Test
+    fun newSourceDefaultsExplainMixedNotificationsAndStayLocal() {
+        render()
+        composeRule.onNodeWithText("新来源默认设置").performScrollTo().performClick()
+        composeRule.onNodeWithText("只影响之后添加的来源", substring = true).assertExists()
+        composeRule.onNodeWithText("配送", substring = true).assertExists()
+        composeRule.onNodeWithTag("new_source_at_all").assertIsOff()
+    }
+
+    @Test
     fun addsWatchSourceWithPickedMerchantAndType() {
         var added: Pair<Triple<String, String, WatchSourceType>, Pair<StoredKeywordList, List<String>>>? = null
         render(
@@ -214,6 +224,7 @@ class WatchSourceSettingsUiTest {
         )
 
         composeRule.onNodeWithTag("watch_manage_${"w-3".hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithText("AI 帮配").performScrollTo().assertExists()
         composeRule.onNodeWithText("取餐点：三饭、南门").performScrollTo()
         composeRule.onNodeWithTag("watch_points_${"w-3".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_point_edit_${"pp-1".hashCode()}").performClick()

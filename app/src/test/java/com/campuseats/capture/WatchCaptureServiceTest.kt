@@ -605,7 +605,9 @@ class WatchCaptureServiceTest {
         val first = merchant("甜品商家A")
         val second = merchant("甜品商家B")
         watchSources.save(first.merchant.id, "午团群", WatchSourceType.GROUP_CHAT)
-        watchSources.save(second.merchant.id, "午团 群", WatchSourceType.GROUP_CHAT)
+        // Reproduce a legacy duplicate without using the now guarded new-source flow.
+        val old = database.watchSourceDao().getAll().single()
+        database.watchSourceDao().upsert(old.copy(id = "legacy-other", merchantId = second.merchant.id, sourceName = "午团 群"))
 
         val outcome = service.ingestNotification(
             groupKey = "午团群",

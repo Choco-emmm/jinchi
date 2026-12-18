@@ -30,7 +30,7 @@ class WatchSourceBindingCoordinator internal constructor(
         pickupPointIds: List<String> = emptyList(),
         triggerMode: TriggerMode = TriggerMode.CONDITIONAL,
         parseMode: ParseMode = ParseMode.LOCAL_ONLY,
-        triggerAtAll: Boolean = false,
+        triggerAtAll: Boolean? = null,
         triggerSenders: List<String> = emptyList(),
         triggerAttachments: List<TriggerAttachmentKind> = emptyList(),
         triggerKeywords: List<String> = emptyList(),

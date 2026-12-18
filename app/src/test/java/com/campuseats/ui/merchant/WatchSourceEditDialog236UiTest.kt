@@ -80,11 +80,11 @@ class WatchSourceEditDialog236UiTest {
         composeRule.scrollAndClickTag("detail_source_card_0")
 
         // AC1: Two-step plain-language headings exist.
-        composeRule.onNodeWithText("第一步：什么时候触发").assertIsDisplayed()
+        composeRule.onNodeWithText("第一步：选择识别模式").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_source_edit_keywords")
             .performScrollTo()
             .assertTextContains("开团，接龙，下单")
-        composeRule.onNodeWithText("第二步：交给谁解析").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("第二步：设置触发条件").performScrollTo().assertIsDisplayed()
 
         // AC4: Fixed footer actions stay outside scroll body and displayed.
         composeRule.onNodeWithTag("detail_source_edit_footer").assertIsDisplayed()

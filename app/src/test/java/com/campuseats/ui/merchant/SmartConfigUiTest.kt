@@ -70,7 +70,7 @@ class SmartConfigUiTest {
         ui.waitForTag(SmartConfigTags.ANALYZE)
         ui.onNodeWithTag(SmartConfigTags.ANALYZE).assertIsNotEnabled()
         ui.onNodeWithText("配置模型后可用").assertExists()
-        ui.onNodeWithText("只要该群的关键开团消息能弹进系统通知栏", substring = true).assertExists()
+        ui.onNodeWithText("可先手动设置开团词，保留微信免打扰即可", substring = true).assertExists()
         receive(5)
         ui.waitForText("近 7 天 5 条通知")
         ui.waitForTag(SmartConfigTags.IGNORE)

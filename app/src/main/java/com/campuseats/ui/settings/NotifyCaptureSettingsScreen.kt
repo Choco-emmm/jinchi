@@ -105,6 +105,7 @@ fun NotifyCaptureSettingsScreen(
     ignoredSources: List<String>,
     watchSources: List<WatchSource> = emptyList(),
     sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
+    onNewSourceAtAll: (Boolean) -> Unit = {},
     merchants: List<MerchantProfile> = emptyList(),
     pickupPoints: List<PickupPoint> = emptyList(),
     captureAlertsEnabled: Boolean = true,
@@ -116,6 +117,7 @@ fun NotifyCaptureSettingsScreen(
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit = { _, _ -> },
     onUpdateWatchSupportedPoints: (String, List<String>) -> Unit = { _, _ -> },
     onOpenMerchant: (String) -> Unit = {},
+    smartConfig: @Composable (com.campuseats.storage.Merchant, WatchSource) -> Unit = { _, _ -> },
     globalKeywords: StoredKeywordList = StoredKeywordList(),
     auditLogs: List<CaptureAuditLog>,
     zoneId: ZoneId,
@@ -225,8 +227,22 @@ fun NotifyCaptureSettingsScreen(
                 onUpdateWatchKeywords = onUpdateWatchKeywords,
                 onUpdateWatchSupportedPoints = onUpdateWatchSupportedPoints,
                 onOpenMerchant = onOpenMerchant,
+                smartConfig = smartConfig,
             )
 
+            var defaultsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            TextButton(onClick = { defaultsOpen = !defaultsOpen }) { Text("新来源默认设置") }
+            if (defaultsOpen) {
+                SettingsCard(title = "本地识别 · 按条件筛选") {
+                    Text("只影响之后添加的来源。默认跟随全局词表，使用 AI 需要逐群确认。")
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("把 @所有人 也作为识别条件", Modifier.weight(1f))
+                        Switch(checked = sourcePreferences.newSourceAtAll, onCheckedChange = onNewSourceAtAll,
+                            modifier = Modifier.testTag("new_source_at_all"))
+                    }
+                    SourceFilterGuidance()
+                }
+            }
             KeywordLexiconEntryCard(globalKeywords, onOpenKeywordLexicon)
             var blocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -281,6 +297,7 @@ private fun WatchSourceCard(
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit,
     onUpdateWatchSupportedPoints: (String, List<String>) -> Unit,
     onOpenMerchant: (String) -> Unit,
+    smartConfig: @Composable (com.campuseats.storage.Merchant, WatchSource) -> Unit,
 ) {
     var sourceName by remember { mutableStateOf("") }
     var merchantId by remember { mutableStateOf<String?>(null) }
@@ -288,7 +305,7 @@ private fun WatchSourceCard(
     var selectedPointIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var triggerMode by remember { mutableStateOf(TriggerMode.CONDITIONAL) }
     var parseMode by remember { mutableStateOf(ParseMode.LOCAL_ONLY) }
-    var triggerAtAll by remember { mutableStateOf(false) }
+    var triggerAtAll by remember(manual) { mutableStateOf(sourcePreferences.newSourceAtAll) }
     var sendersDraft by remember { mutableStateOf("") }
     var attachmentsDraft by remember { mutableStateOf<Set<TriggerAttachmentKind>>(emptySet()) }
     var blocksDraft by remember(globalKeywords.block) { mutableStateOf(globalKeywords.block.joinToString("，")) }
@@ -328,7 +345,8 @@ private fun WatchSourceCard(
         if (merchants.isEmpty()) Text("请先添加商家，也可以从最近群聊选择并新建商家。")
         var options by remember { mutableStateOf(false) }
         Text(
-            if (options) "可为这个群单独选择触发条件和取餐点" else
+            if (parseMode == ParseMode.AI_HOSTED) "AI 托管 · 不限触发词，仍遵守屏蔽规则"
+            else if (options) "可为这个群单独选择触发条件和取餐点" else
                 "${triggerMode.displayName} · ${parseMode.displayName} · 默认跟随全局词表",
             style = MaterialTheme.typography.bodySmall,
         )
@@ -336,21 +354,8 @@ private fun WatchSourceCard(
             Text(if (options) "收起更多设置" else "触发条件、AI 与取餐点")
         }
         if (options) {
-            if (parseMode == ParseMode.LOCAL_ONLY) {
-                Text("触发方式", style = MaterialTheme.typography.labelMedium)
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TriggerMode.entries.forEach { option ->
-                    FilterChip(
-                        selected = triggerMode == option,
-                        onClick = { triggerMode = option },
-                        label = { Text(option.displayName) },
-                        modifier = Modifier.testTag("watch_trigger_mode_${option.name}"),
-                    )
-                }
-            }
-            }
             Text("解析方式", style = MaterialTheme.typography.labelMedium)
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 ParseMode.entries.forEach { option ->
                     FilterChip(
                         selected = parseMode == option,
@@ -365,6 +370,19 @@ private fun WatchSourceCard(
             }
 
             SourceParseModeExplanation(parseMode)
+            if (parseMode == ParseMode.LOCAL_ONLY) {
+                Text("触发方式", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    TriggerMode.entries.forEach { option ->
+                        FilterChip(
+                            selected = triggerMode == option,
+                            onClick = { triggerMode = option },
+                            label = { Text(option.displayName) },
+                            modifier = Modifier.testTag("watch_trigger_mode_${option.name}"),
+                        )
+                    }
+                }
+            }
             if (parseMode == ParseMode.AI_HOSTED || triggerMode == TriggerMode.ANY_NOTIFICATION) {
                 HostedSenderField(sendersDraft, { sendersDraft = it }, "watch_hosted_senders")
             } else if (triggerMode == TriggerMode.CONDITIONAL) {
@@ -507,7 +525,7 @@ private fun WatchSourceCard(
                     )
                     sourceName = ""
                     selectedPointIds = emptySet()
-                    triggerAtAll = false
+                    triggerAtAll = sourcePreferences.newSourceAtAll
                     sendersDraft = ""
                     attachmentsDraft = emptySet()
                     blocksDraft = globalKeywords.block.joinToString("，")
@@ -597,6 +615,13 @@ private fun WatchSourceCard(
                     )
                 }
                 if (editing) {
+                    var showSmartConfig by remember(source.id) { mutableStateOf(false) }
+                    if (ownerMerchant != null) {
+                        TextButton(onClick = { showSmartConfig = !showSmartConfig }) {
+                            Text(if (showSmartConfig) "收起 AI 帮配" else "AI 帮配")
+                        }
+                        if (showSmartConfig) smartConfig(ownerMerchant, source)
+                    }
                     val inheritedCount = source.keywordList.followsGlobal.orEmpty().size
                     Text(
                         when (inheritedCount) {
@@ -821,6 +846,21 @@ private fun WatchSourceCard(
                         .heightIn(max = 520.dp)
                         .verticalScroll(rememberScrollState()),
                 ) {
+                    Text("识别模式", style = MaterialTheme.typography.titleSmall)
+                    SourceParseModeExplanation(draftParse)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ParseMode.entries.forEach { option ->
+                            FilterChip(
+                                selected = draftParse == option,
+                                onClick = {
+                                    draftParse = option
+                                    if (option == ParseMode.AI_ENHANCED) draftMode = TriggerMode.CONDITIONAL
+                                },
+                                label = { Text(option.displayName) },
+                                modifier = Modifier.testTag("watch_trigger_edit_parse_${option.name}"),
+                            )
+                        }
+                    }
                     Text("什么时候触发", style = MaterialTheme.typography.titleSmall)
                     Text(
                         if (draftParse == ParseMode.AI_HOSTED || draftMode == TriggerMode.ANY_NOTIFICATION) {
@@ -831,7 +871,7 @@ private fun WatchSourceCard(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (draftParse == ParseMode.LOCAL_ONLY) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (draftParse == ParseMode.LOCAL_ONLY) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TriggerMode.entries.forEach { option ->
                             FilterChip(
                                 selected = draftMode == option,
@@ -890,21 +930,6 @@ private fun WatchSourceCard(
                                 .fillMaxWidth()
                                 .testTag("watch_trigger_edit_keywords"),
                         )
-                    }
-                    Text("识别模式", style = MaterialTheme.typography.titleSmall)
-                    SourceParseModeExplanation(draftParse)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ParseMode.entries.forEach { option ->
-                            FilterChip(
-                                selected = draftParse == option,
-                                onClick = {
-                                    draftParse = option
-                                    if (option == ParseMode.AI_ENHANCED) draftMode = TriggerMode.CONDITIONAL
-                                },
-                                label = { Text(option.displayName) },
-                                modifier = Modifier.testTag("watch_trigger_edit_parse_${option.name}"),
-                            )
-                        }
                     }
                 }
             },
@@ -968,10 +993,20 @@ private fun WatchSource.pickupPointSummary(
 }
 
 @Composable
+internal fun SourceFilterGuidance() {
+    Text(
+        "免打扰群也可能收到配送和促销提醒。优先选「开始接龙」等开团用语，只有收到的几乎都是开团通知时才考虑收到即识别。",
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+@Composable
 internal fun SourceParseModeExplanation(mode: ParseMode) {
+    if (mode == ParseMode.LOCAL_ONLY) SourceFilterGuidance()
     val summary = when (mode) {
         ParseMode.LOCAL_ONLY -> "只在本机识别，可离线使用，不产生模型费用。"
-        ParseMode.AI_ENHANCED -> "先在本机筛选疑似团餐消息，再将符合条件的消息和上下文发给你配置的 AI 服务，可能产生费用。"
+        ParseMode.AI_ENHANCED -> "先在本机筛选疑似团餐消息，再将符合条件的消息和上下文发给你配置的 AI 服务，可能产生费用。没有触发标记的首条消息可能会被筛掉。"
         ParseMode.AI_HOSTED -> "把今吃收到的这个来源的新消息和近期上下文发给你配置的 AI 服务，无需命中触发词。AI 会判断开团、截团、菜单和配送变化，可能产生更多模型费用。"
     }
     Text(

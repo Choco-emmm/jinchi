@@ -28,6 +28,7 @@ internal fun SmartConfigSection(
     configured: Boolean,
     onIgnore: () -> Unit,
     showMessage: (String) -> Unit,
+    sourceDetail: Boolean = false,
 ) {
     if (sources.isEmpty()) return
     val scope = rememberCoroutineScope()
@@ -40,11 +41,11 @@ internal fun SmartConfigSection(
     }.collectAsState(initial = null)
     val samples = counts ?: return
     fun count(source: WatchSource) = samples[BoundSourceMatcher.normalizeName(source.sourceName)] ?: 0
-    val total = samples.values.sum()
+    val total = if (sourceDetail) sources.sumOf(::count) else samples.values.sum()
     // 引导只看「该商家近 7 天累计样本」：绑定新群时会复制含内置屏蔽词的全局词表，
     // 若要求屏蔽词为空、或要求单群各自满 5 条，都会让刚绑定的新群永远看不到引导。
     val eligible = sources.filter { count(it) > 0 }
-    val guide = dismissed == false && merchant.bookingWindowRules.isEmpty() &&
+    val guide = !sourceDetail && dismissed == false && merchant.bookingWindowRules.isEmpty() &&
         total >= GUIDE_MIN_SAMPLES && eligible.isNotEmpty()
 
     var targetId by remember(merchant.id) { mutableStateOf<String?>(null) }
@@ -106,7 +107,7 @@ internal fun SmartConfigSection(
             Text("近 7 天 $total 条通知", style = MaterialTheme.typography.titleSmall)
             if (total == 0) {
                 Text(
-                    "只要该群的关键开团消息能弹进系统通知栏（如免打扰群靠 @所有人 / 群公告通知，或临时关免打扰观察几天），攒够近期通知即可一键生成配置。",
+                    "暂时没有可分析的样本。可先手动设置开团词，保留微信免打扰即可。今吃只能分析实际收到的通知。",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

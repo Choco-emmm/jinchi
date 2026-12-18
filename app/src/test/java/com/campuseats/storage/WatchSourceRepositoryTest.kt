@@ -70,6 +70,52 @@ class WatchSourceRepositoryTest {
     }
 
     @Test
+    fun renameCannotRedirectAGroupAndDuplicateBindingPreservesPickupPoints() = runTest {
+        seedMerchant("a")
+        seedPoint("gate", "南门")
+        val morning = repository.save("a", "早饭群", WatchSourceType.GROUP_CHAT, pickupPointIds = listOf("gate"))
+        val noon = repository.save("a", "午饭群", WatchSourceType.GROUP_CHAT)
+        val duplicate = repository.save("a", "早饭群", WatchSourceType.GROUP_CHAT)
+        assertThat(duplicate.pickupPointIds).containsExactly("gate")
+        val failure = runCatching { repository.updateSource(noon.id, "早 饭群", noon.keywordList) }
+        assertThat(failure.exceptionOrNull()).hasMessageThat().contains("已绑定")
+        assertThat(repository.observeAll().first()).containsExactly(morning, noon)
+    }
+
+    @Test
+    fun changingDefaultsOnlyAffectsNewBindingsAndNeverGrantsAi() = runTest {
+        seedMerchant("a")
+        val atAll = MutableStateFlow(false)
+        val bindings = WatchSourceRepository(database, clock, globalKeywords, atAll)
+        bindings.save("a", "早餐群", WatchSourceType.GROUP_CHAT)
+        atAll.value = true
+        val result = bindings.bindGroupListSources(
+            listOf(GroupListSourceDraft("a", "早餐群"), GroupListSourceDraft("a", "晚餐群")),
+            StoredKeywordList.seed(),
+        )
+        assertThat(result.map { it.triggerAtAll }).containsExactly(false, true).inOrder()
+        assertThat(result.all { it.parseMode == ParseMode.LOCAL_ONLY && it.triggerMode == TriggerMode.CONDITIONAL }).isTrue()
+        val manual = bindings.save("a", "午餐群", WatchSourceType.GROUP_CHAT, triggerAtAll = false)
+        assertThat(manual.triggerAtAll).isFalse()
+    }
+
+    @Test
+    fun allBindingRoutesRejectReassigningAnotherMerchantsGroupWithoutPartialWrites() = runTest {
+        seedMerchant("a")
+        seedMerchant("b")
+        val first = repository.save("a", "南门早餐群", WatchSourceType.GROUP_CHAT)
+        val batch = runCatching {
+            repository.bindGroupListSources(listOf(
+                GroupListSourceDraft("b", "晚饭群"), GroupListSourceDraft("b", " 南门早餐群 "),
+            ), StoredKeywordList.seed())
+        }
+        assertThat(batch.exceptionOrNull()).hasMessageThat().contains("已绑定")
+        val manual = runCatching { repository.save("b", "南门早餐群", WatchSourceType.GROUP_CHAT) }
+        assertThat(manual.exceptionOrNull()).hasMessageThat().contains("已绑定")
+        assertThat(repository.observeAll().first()).containsExactly(first)
+    }
+
+    @Test
     fun saveToggleUpdateKeywordsDeleteRoundTrip() = runTest {
         seedMerchant("m-1")
         val saved = repository.save(

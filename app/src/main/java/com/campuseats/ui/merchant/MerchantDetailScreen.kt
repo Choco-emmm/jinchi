@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.PlatformSchemes
+import com.campuseats.ui.settings.triggerParseSummary
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.StoredKeywordList
@@ -568,11 +569,7 @@ fun MerchantDetailScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 Text(
-                                    when {
-                                        source.needsAiReview -> "智能增强 · 暂停外发，请复核触发条件"
-                                        source.parseMode == ParseMode.AI_HOSTED -> "AI 托管 · 不限触发词"
-                                        else -> "${source.triggerMode.displayName} · ${source.parseMode.displayName}"
-                                    },
+                                    source.triggerParseSummary(),
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.testTag("detail_source_mode_summary_$index"),
@@ -1553,7 +1550,27 @@ private fun WatchSourceEditDialog(
                     )
 
                     Text(
-                        text = "第一步：什么时候触发",
+                        text = "第一步：选择识别模式",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    com.campuseats.ui.settings.SourceParseModeExplanation(draftParse)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        ParseMode.entries.forEach { option ->
+                            FilterChip(
+                                selected = draftParse == option,
+                                onClick = {
+                                    draftParse = option
+                                    if (option == ParseMode.AI_ENHANCED) draftMode = TriggerMode.CONDITIONAL
+                                },
+                                label = { Text(option.displayName) },
+                                modifier = Modifier.testTag("detail_source_edit_parse_${option.name}"),
+                            )
+                        }
+                    }
+
+                    Text(
+                        text = "第二步：设置触发条件",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -1566,7 +1583,7 @@ private fun WatchSourceEditDialog(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
-                    if (draftParse == ParseMode.LOCAL_ONLY) Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (draftParse == ParseMode.LOCAL_ONLY) FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         TriggerMode.entries.forEach { option ->
                             FilterChip(
                                 selected = draftMode == option,
@@ -1634,26 +1651,6 @@ private fun WatchSourceEditDialog(
                                         .testTag("detail_source_edit_attachment_${option.name}"),
                                 )
                             }
-                        }
-                    }
-
-                    Text(
-                        text = "第二步：交给谁解析",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    com.campuseats.ui.settings.SourceParseModeExplanation(draftParse)
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        ParseMode.entries.forEach { option ->
-                            FilterChip(
-                                selected = draftParse == option,
-                                onClick = {
-                                    draftParse = option
-                                    if (option == ParseMode.AI_ENHANCED) draftMode = TriggerMode.CONDITIONAL
-                                },
-                                label = { Text(option.displayName, maxLines = 1, softWrap = false) },
-                                modifier = Modifier.testTag("detail_source_edit_parse_${option.name}"),
-                            )
                         }
                     }
 

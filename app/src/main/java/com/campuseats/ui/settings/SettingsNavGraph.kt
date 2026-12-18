@@ -174,6 +174,17 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
         }
         NotifyCaptureSettingsScreen(
             sourcePreferences = preferences,
+            smartConfig = { merchant, source ->
+                androidx.compose.runtime.key(source.id) {
+                    com.campuseats.ui.merchant.SmartConfigSection(
+                        container, merchant, listOf(source),
+                        configured = preferences.l2BaseUrl.isNotBlank() && preferences.l2ModelName.isNotBlank() &&
+                            !container.l2SecretStore.read().isNullOrBlank(),
+                        onIgnore = {}, showMessage = showMessage, sourceDetail = true,
+                    )
+                }
+            },
+            onNewSourceAtAll = { enabled -> scope.launch { container.preferencesRepository.setNewSourceAtAll(enabled) } },
             permissionGranted = granted,
             settingsUnavailable = settingsUnavailable && !(granted && connected),
             listenerConnected = connected,

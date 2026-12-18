@@ -72,6 +72,7 @@ class WatchSourceRepository(
     private val database: CampusEatsDatabase,
     private val clock: com.campuseats.core.Clock,
     private val globalKeywords: Flow<StoredKeywordList?> = flowOf(null),
+    private val newSourceAtAll: Flow<Boolean> = flowOf(false),
 ) {
     private val dao = database.watchSourceDao()
     private val linkDao = database.sourcePickupPointDao()
@@ -174,6 +175,16 @@ class WatchSourceRepository(
         }
     }
 
+    private suspend fun existingBinding(merchantId: String, name: String): WatchSourceEntity? {
+        val key = BoundSourceMatcher.normalizeName(name)
+        require(key.isNotEmpty()) { "请填写可以区分来源的会话名" }
+        val matches = dao.getAll().filter { BoundSourceMatcher.normalizeName(it.sourceName) == key }
+        require(matches.size <= 1 && matches.all { it.merchantId == merchantId }) {
+            "「$name」已绑定其他商家，请先到发团来源核对并解绑"
+        }
+        return matches.singleOrNull()
+    }
+
     suspend fun save(
         merchantId: String,
         sourceName: String,
@@ -182,17 +193,14 @@ class WatchSourceRepository(
         pickupPointIds: List<String> = emptyList(),
         signalCreatesActivity: Boolean = false,
         triggerMode: TriggerMode = TriggerMode.CONDITIONAL,
-        triggerAtAll: Boolean = false,
+        triggerAtAll: Boolean? = null,
         triggerSenders: List<String> = emptyList(),
         triggerAttachments: List<TriggerAttachmentKind> = emptyList(),
         triggerKeywords: List<String> = emptyList(),
         parseMode: ParseMode = ParseMode.LOCAL_ONLY,
-    ): WatchSource {
+    ): WatchSource = database.withTransaction {
         val normalized = sourceName.trim()
-        val existing = dao.getAll().firstOrNull {
-            it.merchantId == merchantId && BoundSourceMatcher.normalizeName(it.sourceName) ==
-                BoundSourceMatcher.normalizeName(normalized)
-        }
+        val existing = existingBinding(merchantId, normalized)
         val global = globalKeywords.first()
         val cleanedTriggerKw = triggerKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val defaults = global ?: StoredKeywordList.seed()
@@ -209,7 +217,7 @@ class WatchSourceRepository(
         }
         val resolvedTriggerMode = if (signalCreatesActivity) TriggerMode.ANY_NOTIFICATION else triggerMode
         val entity = WatchSourceEntity(
-            id = existing?.id ?: "ws-${clock.nowEpochMillis()}-${normalized.hashCode()}",
+            id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
             merchantId = merchantId,
             sourceName = normalized,
             sourceType = sourceType,
@@ -218,7 +226,7 @@ class WatchSourceRepository(
             keywordList = existing?.keywordList ?: resolvedKeywordList.forStorage(global),
             signalCreatesActivity = false,
             triggerMode = existing?.triggerMode ?: resolvedTriggerMode,
-            triggerAtAll = existing?.triggerAtAll ?: triggerAtAll,
+            triggerAtAll = existing?.triggerAtAll ?: triggerAtAll ?: newSourceAtAll.first(),
             triggerSenders = existing?.triggerSenders ?: triggerSenders.map { it.trim() }.filter { it.isNotEmpty() },
             triggerAttachments = existing?.triggerAttachments
                 ?: triggerAttachments.map { it.name }.distinct(),
@@ -228,8 +236,8 @@ class WatchSourceRepository(
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: clock.nowEpochMillis(),
         )
         dao.upsert(entity)
-        replaceSupportedPointIds(entity.id, pickupPointIds)
-        return entity.toDomain(linkDao.listPointIdsForSource(entity.id), global)
+        if (existing == null) replaceSupportedPointIds(entity.id, pickupPointIds)
+        entity.toDomain(linkDao.listPointIdsForSource(entity.id), global)
     }
 
     /**
@@ -241,19 +249,16 @@ class WatchSourceRepository(
         drafts: List<GroupListSourceDraft>,
         globalKeywords: StoredKeywordList,
     ): List<WatchSource> {
+        val atAll = newSourceAtAll.first()
         require(drafts.isNotEmpty()) { "请至少保留一个绑定的发团来源" }
         return database.withTransaction {
-            drafts.map { draft ->
+            drafts.distinctBy { it.merchantId to BoundSourceMatcher.normalizeName(it.sourceName) }.map { draft ->
                 val normalized = draft.sourceName.trim()
                 require(normalized.isNotEmpty()) { "会话名不能为空" }
-                val existing = dao.getAll().firstOrNull {
-                    it.merchantId == draft.merchantId &&
-                        BoundSourceMatcher.normalizeName(it.sourceName) ==
-                            BoundSourceMatcher.normalizeName(normalized)
-                }
+                val existing = existingBinding(draft.merchantId, normalized)
                 val now = clock.nowEpochMillis()
                 val entity = WatchSourceEntity(
-                    id = existing?.id ?: "ws-$now-${normalized.hashCode()}",
+                    id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
                     merchantId = draft.merchantId,
                     sourceName = normalized,
                     sourceType = WatchSourceType.GROUP_CHAT,
@@ -262,7 +267,7 @@ class WatchSourceRepository(
                     keywordList = existing?.keywordList ?: globalKeywords.normalized().forStorage(globalKeywords),
                     signalCreatesActivity = existing?.signalCreatesActivity ?: false,
                     triggerMode = existing?.triggerMode ?: TriggerMode.CONDITIONAL,
-                    triggerAtAll = existing?.triggerAtAll ?: false,
+                    triggerAtAll = existing?.triggerAtAll ?: atAll,
                     triggerSenders = existing?.triggerSenders ?: emptyList(),
                     triggerAttachments = existing?.triggerAttachments ?: emptyList(),
                     triggerKeywords = existing?.triggerKeywords ?: globalKeywords.normalized().open,
@@ -282,10 +287,17 @@ class WatchSourceRepository(
         keywordList: StoredKeywordList,
         pickupPointIds: List<String> = emptyList(),
     ) = writeLock.withLock {
-        val existing = dao.get(id) ?: return@withLock
         val normalized = keywordList.normalized().forStorage(globalKeywords.first())
-        dao.upsert(existing.withEditedWords(normalized).copy(sourceName = sourceName.trim()))
-        replaceSupportedPointIds(id, pickupPointIds)
+        database.withTransaction {
+            val existing = dao.get(id) ?: return@withTransaction
+            val name = sourceName.trim()
+            if (name != existing.sourceName) {
+                val match = existingBinding(existing.merchantId, name)
+                require(match == null || match.id == id) { "「$name」已绑定，请选择其他群聊" }
+            }
+            dao.upsert(existing.withEditedWords(normalized).copy(sourceName = name))
+            replaceSupportedPointIds(id, pickupPointIds)
+        }
     }
 
     suspend fun setEnabled(id: String, enabled: Boolean) = writeLock.withLock {
