@@ -14,6 +14,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -102,6 +105,7 @@ fun PantryScreenshotImportDialog(
     var imageHint by remember { mutableStateOf<String?>(null) }
     var datePicker by remember { mutableStateOf<RowDateTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var expandedRows by remember { mutableStateOf(emptySet<Int>()) }
     val scope = rememberCoroutineScope()
 
     fun applyPrefill(prefill: OrderPrefill, screenshotHash: String? = null) {
@@ -343,126 +347,193 @@ fun PantryScreenshotImportDialog(
                 }
                 val selected = batchRows()
                 if (rows.isNotEmpty()) {
-                    FilterChip(
-                        selected = selected.size == rows.size,
-                        onClick = { rows = rows.map { it.copy(selected = selected.size != rows.size) } },
-                        label = { Text("全选 · 已选 ${selected.size}/${rows.size}") },
-                        modifier = Modifier.testTag("pantry_import_select_all"),
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column {
+                            Text("商品清单", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "已选 ${selected.size} / ${rows.size} 件",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        TextButton(
+                            onClick = { rows = rows.map { it.copy(selected = selected.size != rows.size) } },
+                            modifier = Modifier.testTag("pantry_import_select_all"),
+                        ) { Text(if (selected.size == rows.size) "取消全选" else "全选") }
+                    }
                 }
                 if (rows.isEmpty()) {
                     Text(
-                        "选图后商品会逐行列在这里；也可以点下方「＋ 添加商品」手填。",
+                        "选图后商品会显示在这里；也可以手动添加商品。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
 
                 rows.forEachIndexed { index, row ->
-                    Column(Modifier.fillMaxWidth().testTag("pantry_import_row_$index")) {
-                        FlowRow {
-                            FilterChip(
-                                selected = row.selected,
-                                onClick = { updateRow(index, row.copy(selected = !row.selected)) },
-                                label = { Text(if (row.selected) "✓ 已选 ${index + 1}" else "勾选 ${index + 1}") },
-                                modifier = Modifier.testTag("pantry_import_check_$index"),
-                            )
-                            TextButton(
-                                onClick = { rows = rows.filterIndexed { i, _ -> i != index } },
-                                modifier = Modifier.testTag("pantry_import_remove_$index"),
-                            ) { Text("删除") }
-                        }
-                        @Composable
-                        fun field(label: String, tag: String, text: String, change: (String) -> PantryImportRow) {
-                            OutlinedTextField(
-                                value = text,
-                                onValueChange = { updateRow(index, change(it)); error = null },
-                                label = { Text(label) }, singleLine = true,
-                                keyboardOptions = KeyboardOptions(keyboardType = when (tag) {
-                                    "qty", "reminder", "life" -> KeyboardType.Number
-                                    "price" -> KeyboardType.Decimal
-                                    else -> KeyboardType.Text
-                                }),
-                                modifier = Modifier.fillMaxWidth().testTag(if (manual && tag == "name" && index == 0) "pantry_name_input" else "pantry_import_${tag}_$index"),
-                            )
-                        }
-                        field("品名", "name", row.name) { row.copy(name = it) }
-                        field("数量", "qty", row.quantityText) { row.copy(quantityText = it) }
-                        Row {
-                            val qty = row.quantityText.toIntOrNull() ?: 0
-                            TextButton(
-                                enabled = qty > 1,
-                                onClick = { updateRow(index, row.copy(quantityText = (qty - 1).toString())) },
-                                modifier = Modifier.testTag("pantry_import_minus_$index"),
-                            ) { Text("−1") }
-                            TextButton(
-                                enabled = qty < Int.MAX_VALUE,
-                                onClick = { updateRow(index, row.copy(quantityText = (qty + 1).toString())) },
-                                modifier = Modifier.testTag("pantry_import_plus_$index"),
-                            ) { Text("＋1") }
-                        }
-                        field("单位", "unit", row.unit) { row.copy(unit = it) }
-                        if (orderMerchantId != null && row.purchasedText.isNotEmpty()) { Text("购入 ${row.purchasedText} ${row.unit}") } else if (row.priceIsTotal || row.purchasedText.isNotEmpty()) {
-                            field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it, allocatedPaidCents = null) }
-                        }
-                        field(if (row.priceIsTotal) "商品总价(元)" else "单价(元)", "price", row.priceText) {
-                            row.copy(priceText = it, allocatedPaidCents = null)
-                        }
-                        TextButton(onClick = {
-                            val count = row.purchasedText.ifBlank { row.quantityText }.toIntOrNull()
-                            val price = com.campuseats.core.Money.parseYuanToCents(row.priceText)
-                            if (count == null || count <= 0 || (price == null && row.priceText.isNotBlank()) ||
-                                (price != null && (price < 0 || (!row.priceIsTotal && price > Long.MAX_VALUE / count)))
+                    val expanded = index in expandedRows
+                    Card(
+                        modifier = Modifier.fillMaxWidth().testTag("pantry_import_row_$index"),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+                    ) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                error = "请先核对购入数量和价格"
-                            } else {
-                                val converted = price?.let {
-                                    if (row.priceIsTotal) it / count + if ((it % count) * 2 >= count) 1 else 0
-                                    else it * count
+                                Checkbox(
+                                    checked = row.selected,
+                                    onCheckedChange = { updateRow(index, row.copy(selected = it)) },
+                                    modifier = Modifier.testTag("pantry_import_check_$index"),
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        row.name.ifBlank { "未命名商品" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = if (row.name.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        "${row.quantityText.ifBlank { "0" }} ${row.unit.ifBlank { "件" }} · ${if (row.priceText.isBlank()) "未填写价格" else "¥${row.priceText}"}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 }
-                                updateRow(index, row.copy(
-                                    priceIsTotal = !row.priceIsTotal, purchasedText = count.toString(),
-                                    priceText = com.campuseats.core.Money.formatYuanPlain(converted),
-                                ))
+                                TextButton(
+                                    onClick = {
+                                        rows = rows.filterIndexed { i, _ -> i != index }
+                                        expandedRows = emptySet()
+                                    },
+                                    modifier = Modifier.testTag("pantry_import_remove_$index"),
+                                ) { Text("删除") }
                             }
-                        }) { Text(if (row.priceIsTotal) "切换为单价" else "切换为商品总价") }
-                        field("保质期（从生产日算）", "life", row.life) { row.copy(life = it, expiresOn = null) }
-                        FlowRow {
-                            listOf(false, true).forEach { months ->
-                                FilterChip(selected = row.months == months, onClick = { updateRow(index, row.copy(months = months)) },
-                                    label = { Text(if (months) "月" else "天") })
+
+                            @Composable
+                            fun field(label: String, tag: String, text: String, change: (String) -> PantryImportRow) {
+                                OutlinedTextField(
+                                    value = text,
+                                    onValueChange = { updateRow(index, change(it)); error = null },
+                                    label = { Text(label) }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = when (tag) {
+                                        "qty", "reminder", "life", "purchased" -> KeyboardType.Number
+                                        "price" -> KeyboardType.Decimal
+                                        else -> KeyboardType.Text
+                                    }),
+                                    modifier = Modifier.fillMaxWidth().testTag(if (manual && tag == "name" && index == 0) "pantry_name_input" else "pantry_import_${tag}_$index"),
+                                )
+                            }
+
+                            field("商品名称", "name", row.name) { row.copy(name = it) }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = row.quantityText,
+                                    onValueChange = { updateRow(index, row.copy(quantityText = it)); error = null },
+                                    label = { Text("数量") }, singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    modifier = Modifier.weight(1f).testTag("pantry_import_qty_$index"),
+                                )
+                                OutlinedTextField(
+                                    value = row.unit,
+                                    onValueChange = { updateRow(index, row.copy(unit = it)); error = null },
+                                    label = { Text("单位") }, singleLine = true,
+                                    modifier = Modifier.weight(1f).testTag("pantry_import_unit_$index"),
+                                )
+                            }
+                            field(if (row.priceIsTotal) "商品总价（元）" else "单价（元）", "price", row.priceText) {
+                                row.copy(priceText = it, allocatedPaidCents = null)
+                            }
+                            TextButton(onClick = {
+                                val count = row.purchasedText.ifBlank { row.quantityText }.toIntOrNull()
+                                val price = com.campuseats.core.Money.parseYuanToCents(row.priceText)
+                                if (count == null || count <= 0 || (price == null && row.priceText.isNotBlank()) ||
+                                    (price != null && (price < 0 || (!row.priceIsTotal && price > Long.MAX_VALUE / count)))
+                                ) {
+                                    error = "请先核对购入数量和价格"
+                                } else {
+                                    val converted = price?.let {
+                                        if (row.priceIsTotal) it / count + if ((it % count) * 2 >= count) 1 else 0
+                                        else it * count
+                                    }
+                                    updateRow(index, row.copy(
+                                        priceIsTotal = !row.priceIsTotal, purchasedText = count.toString(),
+                                        priceText = com.campuseats.core.Money.formatYuanPlain(converted),
+                                    ))
+                                }
+                            }) { Text(if (row.priceIsTotal) "按单价填写" else "按商品总价填写") }
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(
+                                    enabled = (row.quantityText.toIntOrNull() ?: 0) > 1,
+                                    onClick = { updateRow(index, row.copy(quantityText = ((row.quantityText.toIntOrNull() ?: 1) - 1).toString())) },
+                                    modifier = Modifier.testTag("pantry_import_minus_$index"),
+                                ) { Text("− 减少") }
+                                TextButton(
+                                    enabled = (row.quantityText.toIntOrNull() ?: 0) < Int.MAX_VALUE,
+                                    onClick = { updateRow(index, row.copy(quantityText = ((row.quantityText.toIntOrNull() ?: 0) + 1).toString())) },
+                                    modifier = Modifier.testTag("pantry_import_plus_$index"),
+                                ) { Text("＋ 增加") }
+                            }
+                            TextButton(
+                                onClick = {
+                                    expandedRows = if (expanded) expandedRows - index else expandedRows + index
+                                },
+                                modifier = Modifier.testTag("pantry_import_details_$index"),
+                            ) { Text(if (expanded) "收起存放和提醒设置" else "存放、日期和提醒设置") }
+
+                            if (expanded) {
+                                if (orderMerchantId != null && row.purchasedText.isNotEmpty()) {
+                                    Text("订单购入数量：${row.purchasedText} ${row.unit}", style = MaterialTheme.typography.bodySmall)
+                                } else if (row.priceIsTotal || row.purchasedText.isNotEmpty()) {
+                                    field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it, allocatedPaidCents = null) }
+                                }
+                                field("保质期（从生产日算）", "life", row.life) { row.copy(life = it, expiresOn = null) }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(false, true).forEach { months ->
+                                        FilterChip(
+                                            selected = row.months == months,
+                                            onClick = { updateRow(index, row.copy(months = months)) },
+                                            label = { Text(if (months) "月" else "天") },
+                                        )
+                                    }
+                                }
+                                field("提前提醒天数", "reminder", row.reminder) { row.copy(reminder = it) }
+                                field("备注", "note", row.note) { row.copy(note = it) }
+                                Text("存放位置", style = MaterialTheme.typography.labelMedium)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PantryStorageType.entries.forEach { option ->
+                                        FilterChip(
+                                            selected = row.storageType == option,
+                                            onClick = { updateRow(index, row.copy(storageType = option)) },
+                                            label = { Text(option.displayName) },
+                                            modifier = Modifier.testTag("pantry_import_storage_${index}_${option.name}"),
+                                        )
+                                    }
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    PantryDateButton(
+                                        label = "生产日期",
+                                        epochDay = row.producedOn,
+                                        onClick = { datePicker = RowDateTarget(index, PantryDateTarget.PRODUCED) },
+                                        onClear = { updateRow(index, row.copy(producedOn = null)) },
+                                        tag = "pantry_import_produced_$index",
+                                        clearTag = "pantry_import_produced_clear_$index",
+                                    )
+                                    PantryDateButton(
+                                        label = "到期日",
+                                        epochDay = row.expiresOn,
+                                        onClick = { datePicker = RowDateTarget(index, PantryDateTarget.EXPIRES) },
+                                        onClear = { updateRow(index, row.copy(expiresOn = null)) },
+                                        tag = "pantry_import_expires_$index",
+                                        clearTag = "pantry_import_expires_clear_$index",
+                                    )
+                                }
                             }
                         }
-                        field("提前提醒天数", "reminder", row.reminder) { row.copy(reminder = it) }
-                        field("备注", "note", row.note) { row.copy(note = it) }
-                    }
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        PantryStorageType.entries.forEach { option ->
-                            FilterChip(
-                                selected = row.storageType == option,
-                                onClick = { updateRow(index, row.copy(storageType = option)) },
-                                label = { Text(option.displayName) },
-                                modifier = Modifier.testTag("pantry_import_storage_${index}_${option.name}"),
-                            )
-                        }
-                        PantryDateButton(
-                            label = "生产日期",
-                            epochDay = row.producedOn,
-                            onClick = { datePicker = RowDateTarget(index, PantryDateTarget.PRODUCED) },
-                            onClear = { updateRow(index, row.copy(producedOn = null)) },
-                            tag = "pantry_import_produced_$index",
-                            clearTag = "pantry_import_produced_clear_$index",
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
-                        PantryDateButton(
-                            label = "到期日",
-                            epochDay = row.expiresOn,
-                            onClick = { datePicker = RowDateTarget(index, PantryDateTarget.EXPIRES) },
-                            onClear = { updateRow(index, row.copy(expiresOn = null)) },
-                            tag = "pantry_import_expires_$index",
-                            clearTag = "pantry_import_expires_clear_$index",
-                            modifier = Modifier.padding(start = 4.dp),
-                        )
                     }
                 }
 
@@ -491,7 +562,7 @@ fun PantryScreenshotImportDialog(
                             )
                         }
                     }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         PantryDateButton(
                             label = "生产日期",
                             epochDay = batchRows().map { it.producedOn }.distinct().singleOrNull(),
@@ -499,7 +570,7 @@ fun PantryScreenshotImportDialog(
                             onClear = { rows = rows.map { if (it.selected) it.copy(producedOn = null) else it } },
                             tag = "pantry_import_batch_produced",
                             clearTag = "pantry_import_batch_produced_clear",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         PantryDateButton(
                             label = "到期日",
@@ -508,7 +579,7 @@ fun PantryScreenshotImportDialog(
                             onClear = { rows = rows.map { if (it.selected) it.copy(expiresOn = null) else it } },
                             tag = "pantry_import_batch_expires",
                             clearTag = "pantry_import_batch_expires_clear",
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.fillMaxWidth(),
                         )
                     }
 

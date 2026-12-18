@@ -166,6 +166,21 @@ class PantryScreenshotImportUiTest {
     }
 
     @Test
+    fun importRowsKeepCoreFieldsVisibleAndCollapseOptionalDetails() {
+        mount(prefill(OrderPrefillItem("贝果", quantity = 2, unitPriceCents = 1200))) { }
+
+        composeRule.onNodeWithTag("pantry_import_row_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_name_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_qty_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_price_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_storage_0_FRIDGE").assertDoesNotExist()
+
+        click("pantry_import_details_0")
+        composeRule.onNodeWithTag("pantry_import_storage_0_FRIDGE").assertExists()
+        composeRule.onNodeWithTag("pantry_import_life_0").assertExists()
+    }
+
+    @Test
     fun recognizedMerchantMatchesExistingMerchantAutomatically() {
         mount(
             OrderPrefill(
@@ -276,6 +291,7 @@ class PantryScreenshotImportUiTest {
         click("pantry_import_merchant_chip_$merchantId")
         click("pantry_import_batch_storage_FRIDGE")
         // 逐件把第一行改成冷冻，第二行沿用批量冷藏。
+        click("pantry_import_details_0")
         click("pantry_import_storage_0_FREEZER")
 
         click("pantry_import_confirm")
@@ -445,6 +461,7 @@ class PantryScreenshotImportUiTest {
         assertThat(batches).isEmpty()
         click("pantry_import_check_1")
         click("pantry_import_batch_storage_FREEZER")
+        click("pantry_import_details_1")
         typeField("pantry_source_label_input", "朋友送的")
         typeField("pantry_import_note_1", "先吃")
         repeat(2) { click("pantry_import_confirm") }

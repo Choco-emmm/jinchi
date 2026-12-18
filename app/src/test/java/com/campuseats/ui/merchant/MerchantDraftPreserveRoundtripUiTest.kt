@@ -177,6 +177,7 @@ class MerchantDraftPreserveRoundtripUiTest {
         composeRule.waitForTag("pantry_name_input").performTextInput("冷冻贝果")
         typeField("pantry_import_qty_0", "3")
         typeField("pantry_import_unit_0", "盒")
+        composeRule.onNodeWithTag("pantry_import_details_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("pantry_import_storage_0_FREEZER").performScrollTo().performClick()
         setProducedDate()
         setExpiresDate()
@@ -244,6 +245,7 @@ class MerchantDraftPreserveRoundtripUiTest {
         composeRule.waitForTag("pantry_name_input").performTextInput("冷藏酸奶")
         typeField("pantry_import_qty_0", "2")
         typeField("pantry_import_unit_0", "瓶")
+        composeRule.onNodeWithTag("pantry_import_details_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("pantry_import_storage_0_FRIDGE").performScrollTo().performClick()
         composeRule.waitForIdle()
 
