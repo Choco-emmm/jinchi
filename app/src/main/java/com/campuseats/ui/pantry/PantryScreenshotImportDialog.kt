@@ -83,7 +83,17 @@ fun PantryScreenshotImportDialog(
             initialPrefill?.let { pantryImportRowsFromPrefill(it) } ?: initialRows,
         )
     }
-    var merchantId by remember { mutableStateOf(orderMerchantId) }
+    val initiallyRecognizedMerchant = initialPrefill?.merchantName?.trim()?.takeIf { it.isNotEmpty() }
+    val initiallyMatchedMerchantId = initiallyRecognizedMerchant?.let { name ->
+        merchants.filter { profile ->
+            profile.merchant.name.equals(name, ignoreCase = true) ||
+                profile.merchant.aliases.any { it.equals(name, ignoreCase = true) }
+        }.singleOrNull()?.merchant?.id
+    }
+    var merchantId by remember { mutableStateOf(orderMerchantId ?: initiallyMatchedMerchantId) }
+    var suggestedMerchantName by remember { mutableStateOf(initiallyRecognizedMerchant.orEmpty()) }
+    var matchedSuggestedMerchantId by remember { mutableStateOf(initiallyMatchedMerchantId) }
+    var openMerchantPickerRequest by remember { mutableStateOf(0) }
     var sourceLabel by remember { mutableStateOf("") }
     var submitted by remember { mutableStateOf(false) }
     var scanBusy by remember { mutableStateOf(false) }
@@ -93,6 +103,16 @@ fun PantryScreenshotImportDialog(
     val scope = rememberCoroutineScope()
 
     fun applyPrefill(prefill: OrderPrefill) {
+        val recognizedMerchant = prefill.merchantName?.trim()?.takeIf { it.isNotEmpty() }
+        if (recognizedMerchant != null) {
+            suggestedMerchantName = recognizedMerchant
+            val matches = merchants.filter { profile ->
+                profile.merchant.name.equals(recognizedMerchant, ignoreCase = true) ||
+                    profile.merchant.aliases.any { it.equals(recognizedMerchant, ignoreCase = true) }
+            }
+            matchedSuggestedMerchantId = matches.singleOrNull()?.merchant?.id
+            if (merchantId == null && matches.size == 1) merchantId = matches.single().merchant.id
+        }
         val seeded = pantryImportRowsFromPrefill(prefill)
         if (seeded.isEmpty()) {
             imageHint = "未识别到商品，可追加截图或手填"
@@ -104,6 +124,8 @@ fun PantryScreenshotImportDialog(
 
     suspend fun recognizeUri(uri: String) {
         if (photoPort == null || recognition == null) return
+        suggestedMerchantName = ""
+        matchedSuggestedMerchantId = null
         scanBusy = true
         val saved = runCatching { photoPort.importCompressed(uri) }.getOrNull()
         if (saved == null) {
@@ -235,7 +257,7 @@ fun PantryScreenshotImportDialog(
                     }
                 }
 
-                if (orderMerchantId == null && (rows.isNotEmpty() || imageHint == null)) {
+                if (orderMerchantId == null && (rows.isNotEmpty() || imageHint == null || suggestedMerchantName.isNotBlank())) {
                     MerchantSelectorField(
                         merchants = merchants,
                         selectedMerchantId = merchantId,
@@ -243,7 +265,25 @@ fun PantryScreenshotImportDialog(
                         onSelect = { merchantId = it },
                         quickCreate = onQuickCreateMerchant,
                         tagPrefix = if (manual) "pantry_merchant" else "pantry_import_merchant",
+                        suggestedName = suggestedMerchantName,
+                        openRequest = openMerchantPickerRequest,
+                        quickCreateDefaultSupplyMode = SupplyMode.RETAIL_BRAND,
                     )
+                    if (suggestedMerchantName.isNotBlank()) {
+                        val matchedMerchant = merchants.firstOrNull { it.merchant.id == matchedSuggestedMerchantId }
+                        val message = when {
+                            matchedMerchant == null -> "截图识别到商家「$suggestedMerchantName」，还没有匹配到现有商家。"
+                            merchantId == matchedMerchant.merchant.id -> "截图识别到「$suggestedMerchantName」，已匹配到现有商家「${matchedMerchant.merchant.name}」。"
+                            else -> "截图识别到「$suggestedMerchantName」，当前选择的是「${merchants.firstOrNull { it.merchant.id == merchantId }?.merchant?.name ?: "未选择商家"}」。"
+                        }
+                        Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (matchedMerchant == null || merchantId != matchedMerchant.merchant.id) {
+                            TextButton(
+                                onClick = { openMerchantPickerRequest++ },
+                                modifier = Modifier.testTag("pantry_import_match_or_create_merchant"),
+                            ) { Text("选择已有商家或顺手新建") }
+                        }
+                    }
 
                     PantryPrivateSourceSection(merchantId, sourceLabel, { merchantId = null }, { sourceLabel = it })
                 }

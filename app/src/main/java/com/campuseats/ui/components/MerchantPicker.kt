@@ -32,6 +32,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,8 +70,14 @@ fun MerchantSelectorField(
     quickCreate: (suspend (name: String, supplyMode: SupplyMode) -> String?)? = null,
     tagPrefix: String = "merchant_picker",
     suggestedName: String = "",
+    openRequest: Int = 0,
+    quickCreateDefaultSupplyMode: SupplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
 ) {
     var sheetVisible by rememberSaveable { mutableStateOf(false) }
+
+    LaunchedEffect(openRequest) {
+        if (openRequest > 0) sheetVisible = true
+    }
 
     val selected = merchants.firstOrNull { it.merchant.id == selectedMerchantId }
     val quickPicks = remember(merchants, selectedMerchantId, recentMerchantIds) {
@@ -115,6 +122,7 @@ fun MerchantSelectorField(
             tagPrefix = tagPrefix,
             title = "选择商家",
             suggestedName = suggestedName,
+            quickCreateDefaultSupplyMode = quickCreateDefaultSupplyMode,
         )
     }
 }
@@ -140,10 +148,14 @@ fun MerchantPickerSheet(
     /** 提供后在面板底部展示「暂不绑定商家」入口（未归属餐流程，#208）。 */
     onSkip: (() -> Unit)? = null,
     suggestedName: String = "",
+    quickCreateDefaultSupplyMode: SupplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showQuickCreate by rememberSaveable { mutableStateOf(false) }
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    LaunchedEffect(suggestedName) {
+        if (searchQuery.isBlank() && suggestedName.isNotBlank()) searchQuery = suggestedName.trim()
+    }
     val filtered = remember(searchQuery, merchants) {
         val query = searchQuery.trim()
         if (query.isEmpty()) {
@@ -256,6 +268,7 @@ fun MerchantPickerSheet(
     if (showQuickCreate && quickCreate != null) {
         QuickCreateMerchantDialog(
             defaultName = searchQuery.trim().ifBlank { suggestedName },
+            defaultSupplyMode = quickCreateDefaultSupplyMode,
             tagPrefix = tagPrefix,
             onDismiss = { showQuickCreate = false },
             onCreate = { name, mode -> quickCreate.invoke(name, mode) },
@@ -306,13 +319,14 @@ private fun MerchantPickerRow(
 @Composable
 private fun QuickCreateMerchantDialog(
     defaultName: String,
+    defaultSupplyMode: SupplyMode,
     tagPrefix: String,
     onDismiss: () -> Unit,
     onCreate: suspend (String, SupplyMode) -> String?,
     onCreated: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf(defaultName) }
-    var mode by remember { mutableStateOf<SupplyMode>(SupplyMode.CAMPUS_GROUP_MEAL) }
+    var mode by remember { mutableStateOf(defaultSupplyMode) }
     var error by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()

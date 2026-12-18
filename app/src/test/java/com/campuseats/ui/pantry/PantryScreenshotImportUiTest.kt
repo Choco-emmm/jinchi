@@ -2,6 +2,8 @@ package com.campuseats.ui.pantry
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -161,6 +163,45 @@ class PantryScreenshotImportUiTest {
         assertThat(persisted).hasSize(1)
         assertThat(persisted.single().merchantId).isEqualTo(merchantId)
         assertThat(persisted.single().itemName).isEqualTo("原味贝果")
+    }
+
+    @Test
+    fun recognizedMerchantMatchesExistingMerchantAutomatically() {
+        mount(
+            OrderPrefill(
+                items = listOf(OrderPrefillItem("贝果", quantity = 1, unitPriceCents = 1000)),
+                merchantName = "面包房",
+            ),
+        ) { }
+
+        composeRule.onNodeWithTag("pantry_import_merchant_selected")
+            .assertTextContains("面包房")
+        composeRule.onNodeWithTag("pantry_import_match_or_create_merchant").assertDoesNotExist()
+    }
+
+    @Test
+    fun unmatchedRecognizedMerchantCanSeedExistingOrNewMerchantPicker() {
+        mount(
+            OrderPrefill(
+                items = listOf(OrderPrefillItem("贝果", quantity = 1, unitPriceCents = 1000)),
+                merchantName = "新面包屋",
+            ),
+            onQuickCreate = { _, _ -> null },
+        ) { }
+
+        composeRule.onNodeWithTag("pantry_import_match_or_create_merchant")
+            .assertIsDisplayed()
+            .performScrollTo()
+            .performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pantry_import_merchant_search")
+            .assertTextContains("新面包屋")
+        composeRule.onNodeWithTag("pantry_import_merchant_quick_create").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pantry_import_merchant_new_name")
+            .assertTextContains("新面包屋")
+        composeRule.onNodeWithTag("pantry_import_merchant_new_mode_${SupplyMode.RETAIL_BRAND.code}")
+            .assertIsSelected()
     }
 
     @Test

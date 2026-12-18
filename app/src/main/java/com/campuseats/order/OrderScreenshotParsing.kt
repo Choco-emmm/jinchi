@@ -12,10 +12,11 @@ data class OrderPrefill(
     val shipDateEpochDay: Long? = null,
     val courier: CourierType? = null,
     val origin: String? = null,
+    val merchantName: String? = null,
 ) {
     val isEmpty: Boolean
         get() = items.isEmpty() && totalPaidCents == null && shipDateEpochDay == null &&
-            courier == null && origin == null
+            courier == null && origin == null && merchantName == null
 }
 
 data class OrderPrefillItem(
@@ -44,6 +45,7 @@ object OrderOfflineParser {
     )
     private val shortDateRegex = Regex("""(?:发货|发出|寄出)[^\d]{0,6}(\d{1,2})[-/.月](\d{1,2})""")
     private val originRegex = Regex("""(?:发货地|发出地|从)\s*[:：]?\s*([一-龥]{2,10})""")
+    private val merchantRegex = Regex("""(?:商家名称|商家|店铺名称|店铺|团购店)\s*[:：]\s*([^\r\n，,。]{2,30})""")
 
     fun parse(text: String, today: LocalDate): OrderPrefill {
         val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toList()
@@ -94,6 +96,7 @@ object OrderOfflineParser {
             shipDateEpochDay = date?.toEpochDay(),
             courier = courier,
             origin = originRegex.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() },
+            merchantName = merchantRegex.find(text)?.groupValues?.get(1)?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -169,8 +172,9 @@ object OrderAiResultParser {
             shipDateEpochDay = ship?.toEpochDay(),
             courier = courier,
             origin = text("origin"),
+            merchantName = text("merchantName") ?: text("merchant"),
         )
-        return prefill.takeIf { it.items.isNotEmpty() || it.totalPaidCents != null }
+        return prefill.takeIf { it.items.isNotEmpty() || it.totalPaidCents != null || it.merchantName != null }
     }
 
     private fun extractJsonObject(raw: String): String? {

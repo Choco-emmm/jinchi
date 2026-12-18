@@ -135,15 +135,15 @@ class OrderRecognitionService(
         const val ORDER_SYSTEM_PROMPT =
             "你是团购订单截图解析器。只输出一个 JSON 对象，不要 Markdown、不要解释。" +
                 "字段：items 数组（每项 name、quantity、unitPriceCents 整数分）、totalPaidCents（整数分）、" +
-                "shipDate（yyyy-MM-dd）、courier（顺丰特快/冷链、中通、圆通、韵达、京东、普通快递之一）、origin。" +
+                "shipDate（yyyy-MM-dd）、courier（顺丰特快/冷链、中通、圆通、韵达、京东、普通快递之一）、origin、merchantName。" +
                 "shipDate 只填发货/发出/寄出日期；截单、开团、取餐时间不要填进 shipDate。" +
                 "文本或截图里出现快递公司名（中通、圆通、韵达、顺丰、京东等）时填 courier，只写公司名也要填。" +
-                "只使用截图中明确出现的商品、单价、金额和日期；看不清或没有的字段直接省略，严禁猜测或编造。"
+                "merchantName 只填截图明确标出的商家/店铺名称，不能把商品名、平台名或收货人当商家；只使用截图明确出现的信息，看不清或没有的字段直接省略，严禁猜测或编造。"
 
         const val VISION_PROMPT =
             "请识别这张团购订单截图，只输出 JSON：{\"items\":[{\"name\":\"品名\",\"quantity\":1," +
                 "\"unitPriceCents\":1800}],\"totalPaidCents\":3600,\"shipDate\":\"2025-10-10\"," +
-                "\"courier\":\"顺丰特快/冷链\",\"origin\":\"杭州\"}。" +
-                "截图没写的字段请省略，绝不猜测或编造。"
+                "\"courier\":\"顺丰特快/冷链\",\"origin\":\"杭州\",\"merchantName\":\"商家名称\"}。" +
+                "merchantName 仅在截图明确出现商家或店铺名称时填写，不要用商品名或平台名代替。截图没写的字段请省略，绝不猜测或编造。"
     }
 }

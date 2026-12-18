@@ -16,6 +16,7 @@ class OrderScreenshotParsingTest {
             发货 2025-10-12
             顺丰冷链
             发货地：杭州
+            店铺名称：麦香面包坊
         """.trimIndent()
 
         val prefill = OrderOfflineParser.parse(text, today = LocalDate.of(2025, 10, 1))
@@ -31,6 +32,7 @@ class OrderScreenshotParsingTest {
         assertThat(prefill.shipDateEpochDay).isEqualTo(LocalDate.of(2025, 10, 12).toEpochDay())
         assertThat(prefill.courier).isEqualTo(CourierType.SF_EXPRESS_COLD)
         assertThat(prefill.origin).isEqualTo("杭州")
+        assertThat(prefill.merchantName).isEqualTo("麦香面包坊")
     }
 
     @Test
@@ -52,6 +54,7 @@ class OrderScreenshotParsingTest {
         assertThat(prefill.shipDateEpochDay).isNull()
         assertThat(prefill.courier).isNull()
         assertThat(prefill.origin).isNull()
+        assertThat(prefill.merchantName).isNull()
         assertThat(prefill.isEmpty).isTrue()
     }
 
@@ -61,7 +64,7 @@ class OrderScreenshotParsingTest {
             好的，结果如下：
             ```json
             {"items":[{"name":"吐司","unitPriceCents":1380}],"totalYuan":27.6,
-             "shipDate":"10-12","courier":"顺丰冷链","origin":"杭州"}
+             "shipDate":"10-12","courier":"顺丰冷链","origin":"杭州","merchantName":"麦香面包坊"}
             ```
         """.trimIndent()
 
@@ -75,6 +78,16 @@ class OrderScreenshotParsingTest {
         assertThat(prefill.shipDateEpochDay).isEqualTo(LocalDate.of(2025, 10, 12).toEpochDay())
         assertThat(prefill.courier).isEqualTo(CourierType.SF_EXPRESS_COLD)
         assertThat(prefill.origin).isEqualTo("杭州")
+        assertThat(prefill.merchantName).isEqualTo("麦香面包坊")
+    }
+
+    @Test
+    fun aiParserCanReturnMerchantSuggestionWithoutInventingItems() {
+        val parsed = OrderAiResultParser.parse("""{"merchantName":"麦香面包坊"}""", today)
+
+        assertThat(parsed).isNotNull()
+        assertThat(requireNotNull(parsed).merchantName).isEqualTo("麦香面包坊")
+        assertThat(requireNotNull(parsed).items).isEmpty()
     }
 
     @Test
