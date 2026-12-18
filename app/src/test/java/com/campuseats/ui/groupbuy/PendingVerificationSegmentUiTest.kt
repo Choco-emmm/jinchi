@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.BookingState
+import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivity
@@ -17,6 +18,7 @@ import com.campuseats.storage.Merchant
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.TimeSource
 import com.campuseats.testutil.setScrollableThemedContent
 import com.campuseats.testutil.waitForText
 import org.junit.Rule
@@ -155,6 +157,21 @@ class PendingVerificationSegmentUiTest {
         // 首页兜底直达预选「待核实」：无需手动点分段，待核实活动直接可见。
         rule.onNodeWithText("AI 推测·待核实：缺时间团").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("可订贝果").assertDoesNotExist()
+    }
+
+    @Test
+    fun waitingForGroupKeepsReviewEntryWithoutBookingOrReminderActions() {
+        val waiting = activity("lunch", "明天午餐接龙", BookingState.UNKNOWN, null, null).copy(
+            timeSource = TimeSource.AI,
+            mealDateEpochDay = java.time.LocalDate.of(2025, 10, 10).toEpochDay(),
+            mealSlot = CampusMealSlot.LUNCH,
+            followed = true,
+        )
+        mount(listOf(waiting), initialSegment = ActivityListSegment.PENDING_VERIFICATION)
+        rule.waitForText("等待群里补充").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("查看与核实").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("record_order_lunch").assertDoesNotExist()
+        rule.onNodeWithTag("card_main_preview_reminder_lunch").assertDoesNotExist()
     }
 
     @Test

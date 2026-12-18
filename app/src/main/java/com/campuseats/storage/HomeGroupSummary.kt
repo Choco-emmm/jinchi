@@ -130,13 +130,16 @@ object HomeGroupSummary {
     const val HOME_PENDING_VERIFICATION_WINDOW_MILLIS = DAY_MILLIS
 
     /**
-     * 首页待核实兜底准入：未关闭、落库未满 24 小时，且阶段派生为待核实。
-     * 超过 24 小时或已关闭后不再出现在首页兜底区。
+     * 首页仅提示近期需要人判断的活动；等群消息补时间的活动仍在开团管理。
      */
-    fun isHomePendingVerification(activity: GroupBuyActivity, nowMillis: Long): Boolean {
-        if (activity.isClosed) return false
+    fun isHomePendingVerification(
+        activity: GroupBuyActivity,
+        nowMillis: Long,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): Boolean {
+        if (!activity.acceptsReminders || ActivityStageRules.waitingForSupplement(activity)) return false
         if (nowMillis - activity.createdAtEpochMillis > HOME_PENDING_VERIFICATION_WINDOW_MILLIS) return false
-        return ActivityStageRules.derive(activity, nowMillis) == ActivityStage.PENDING_VERIFICATION
+        return ActivityStageRules.derive(activity, nowMillis, zoneId) == ActivityStage.PENDING_VERIFICATION
     }
 
     /** 用餐日卡片文案：今天 / 明天 / M月d日。 */

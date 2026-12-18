@@ -1,6 +1,7 @@
 package com.campuseats.parser
 
 import com.campuseats.core.Clock
+import com.campuseats.storage.MealIdentity
 import com.campuseats.storage.MealSlotTimeGuard
 import com.campuseats.storage.toMealSlot
 import java.time.LocalDate
@@ -54,6 +55,13 @@ object GroupBuyTimeParser {
                 else -> day
             }
         }.distinct().singleOrNull()
+
+    /** 只认与餐段同句的日期，例如「明天午餐，今晚截止」的用餐日是明天。 */
+    internal fun declaredMealDay(text: String, receivedDay: LocalDate): Long? =
+        text.lineSequence().flatMap { it.split(CLAUSE_DELIMITERS) }
+            .filter { MealIdentity.declaredMeal(it) != null }
+            .mapNotNull { resolveDate(it, receivedDay)?.date?.toEpochDay() }
+            .distinct().singleOrNull()
 
     private val RANGE_TIME = Regex(
         """([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?\s*[—–\-~至到]\s*([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?"""

@@ -129,7 +129,7 @@ class GroupBuyRepository(
 
     fun GroupBuyActivity.isUrgentAt(now: Long): Boolean {
         if (activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) return false
-        if (!acceptsReminders) return false
+        if (!acceptsReminders || cutoffIsEstimated) return false
         if (ActivityStageRules.derive(this, now, clock.zoneId()) != ActivityStage.BOOKABLE) return false
         val cutoff = cutoffAtEpochMillis ?: return false
         return cutoff > now && cutoff <= now + URGENT_WINDOW_MILLIS
@@ -487,7 +487,8 @@ class GroupBuyRepository(
                         java.time.Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay()
                     }
                 val isToday = activityDay == today
-                val isCutoffPassed = activity.cutoffAtEpochMillis != null && activity.cutoffAtEpochMillis <= now
+                val isCutoffPassed = !activity.cutoffIsEstimated &&
+                    activity.cutoffAtEpochMillis != null && activity.cutoffAtEpochMillis <= now
                 isToday && (activity.isClosed || isCutoffPassed)
             }
     }
@@ -706,7 +707,8 @@ class GroupBuyRepository(
             if (mode == GroupBuyActivityMode.ONLINE_GROUP_BUY && draft.bookingKey.isNullOrBlank()) {
                 val now = clock.nowEpochMillis()
                 val candidates = activityDao.listByMerchant(draft.merchantId).filter {
-                    it.activityMode == mode && !it.isClosed && (it.cutoffAtEpochMillis ?: Long.MAX_VALUE) > now
+                    it.activityMode == mode && !it.isClosed &&
+                        (it.cutoffIsEstimated || (it.cutoffAtEpochMillis ?: Long.MAX_VALUE) > now)
                 }
                 if (candidates.size > 1) return@withTransaction null
             }
@@ -752,6 +754,12 @@ class GroupBuyRepository(
             val existing = activityDao.getById(targetId)?.toDomainWithLinks() ?: return@withTransaction null
             if (existing.merchantId != draft.merchantId || existing.isClosed) return@withTransaction null
             val mode = draft.activityMode ?: existing.activityMode
+            if (existing.activityMode != mode) return@withTransaction null
+            // 迟到的补充不能把已截单的原场次重新开放，也不能经“跨场”兜底另建一场。
+            val stage = ActivityStageRules.derive(existing, clock.nowEpochMillis(), clock.zoneId())
+            if (stage == ActivityStage.CUTOFF || stage == ActivityStage.ENDED) {
+                return@withTransaction WatchCaptureWrite(existing, existing)
+            }
             if (!matchesScope(draft, mode, existing, clock.zoneId())) return@withTransaction null
             WatchCaptureWrite(mergeCaptured(existing, draft, targeted = true), existing)
         }
@@ -776,6 +784,7 @@ class GroupBuyRepository(
         val cutoffUpgraded = existing.cutoffIsEstimated && draftHasPreciseCutoff
         // 明确指向本场的未来截单可延长或提前，普通重复开团仍取最早的明确时刻。
         val mergedCutoff = when {
+            draft.cutoffIsEstimated && existing.cutoffAtEpochMillis != null -> existing.cutoffAtEpochMillis
             targeted && !draft.cutoffIsEstimated && draft.cutoffAtEpochMillis != null &&
                 draft.cutoffAtEpochMillis > clock.nowEpochMillis() ->
                 draft.cutoffAtEpochMillis
@@ -797,9 +806,11 @@ class GroupBuyRepository(
         }
         val merged = existing.copy(
             // 同场补充消息可以省略时间。只有明确指向本场的意图纠正才暂停原有接单状态。
-            bookingState = if (targeted && draft.bookingState == BookingState.UNCERTAIN_INTENT) {
-                BookingState.UNCERTAIN_INTENT
-            } else existing.bookingState,
+            bookingState = when {
+                targeted && draft.bookingState == BookingState.UNCERTAIN_INTENT -> BookingState.UNCERTAIN_INTENT
+                targeted && draft.bookingState == BookingState.ACCEPTING -> BookingState.ACCEPTING
+                else -> existing.bookingState
+            },
             channelEntryId = existing.channelEntryId ?: draft.channelEntryId,
             customEntry = existing.customEntry ?: draft.customEntry,
             openAtEpochMillis = existing.openAtEpochMillis ?: draft.openAtEpochMillis,
@@ -882,14 +893,14 @@ class GroupBuyRepository(
         now: Long,
     ): Boolean {
         val cutoff = activity.cutoffAtEpochMillis ?: return false
-        if (cutoff > now) return false
+        if (activity.cutoffIsEstimated || cutoff > now) return false
         return mode == GroupBuyActivityMode.ONLINE_GROUP_BUY || activity.createdAtEpochMillis < cutoff
     }
 
     /** 线上团购进行中：未关闭，且未过截单；截单时刻为空视为仍在接单。 */
     private fun onlineInProgress(activity: GroupBuyActivity, now: Long): Boolean {
         val cutoff = activity.cutoffAtEpochMillis ?: return true
-        return cutoff > now
+        return activity.cutoffIsEstimated || cutoff > now
     }
 
     /**
@@ -1050,6 +1061,7 @@ class GroupBuyRepository(
         val updated = existing.copy(
             bookingState = BookingState.ACCEPTING,
             manuallyEdited = true,
+            cutoffIsEstimated = false,
             openAtEpochMillis = existing.openAtEpochMillis
                 ?: if (needsOpenBackfill) minOf(existing.createdAtEpochMillis, now) else null,
             updatedAtEpochMillis = now,
@@ -1074,7 +1086,7 @@ class GroupBuyRepository(
                 val pickupMinute = it.pickupAtEpochMillis?.let { millis ->
                     java.time.Instant.ofEpochMilli(millis).atZone(zone).toLocalTime().toSecondOfDay() / 60
                 }
-                it.bookingState != BookingState.UNKNOWN &&
+                it.bookingState != BookingState.UNKNOWN && it.bookingState != BookingState.UNCERTAIN_INTENT &&
                     !it.cutoffIsEstimated && it.timeSource != TimeSource.ESTIMATE &&
                     timeline.zipWithNext().all { (first, second) -> first <= second } &&
                     (pickupMinute == null || !MealSlotTimeGuard.isPickupInverted(slot, pickupMinute)) &&

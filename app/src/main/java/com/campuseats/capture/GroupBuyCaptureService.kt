@@ -53,6 +53,7 @@ import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.BoundSourceMatch
 import com.campuseats.storage.BoundSourceMatcher
+import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.effectiveKeywordList
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.CaptureLeadSource
@@ -170,6 +171,7 @@ private val HOSTED_ACTION_PROMPT = """
   "summary": "面向用户的简短活动内容（如「周一午餐接龙」「新品司康开团」），严禁写入推理过程、动作名称、锁定规则说明或「未明确取餐点」等元描述，不要加「AI 推测·待核实：」前缀"
 }
 校园团餐消息本身就是已发接龙或开团、原文没有明确未来开订时刻时，openAt 使用消息收到时刻，不要照抄预订窗口的常规开订时刻。线上团购预告和明确的未来开订时间按原文保留。
+只有场次标题（如「明天午餐接龙」）而无接单证据和可靠时间时，CREATE 保留场次，开订和截单留空，不套用上次截单。明确同场的「已开，今晚八点截止」应 MERGE_UPDATE 到原活动，按原文给出实际截单日期时间，即使已过也不要顺延。截单日不是用餐日。多场归属不明时 SKIP，不猜目标。
 只要开订或截单时间已明确（含依据商家预订窗口推算），即使消息未写取餐点或取餐时间，confidence 仍标 HIGH；仅在开订与截单都无法推算，或无法确认该消息是否为开团通知时标 LOW。
 有疑似开团证据但无法确认开团意图时，openingIntentUncertain 必须为 true，即使已有开订或截单时刻。MERGE_UPDATE 仅在新证据使目标场次本身是否开团存疑时设为 true。普通补充消息、缺少取餐信息或单纯缺时刻均为 false。没有开团依据就 SKIP，不要编造价格、时间或商家名。
 若今日某场次已在「今日已截团/已结束活动」中，且本次是无日期的新开团通知，请结合商家的「预订窗口」与「发团规律说明」判断归入明日对应场次还是当日加开场次（动作 CREATE）；若仅为纯取餐提醒/到货通知则输出 SKIP。
@@ -225,12 +227,16 @@ class GroupBuyCaptureService(
     /** 托管重试退避延迟接缝；默认零延迟，测试可注入确定性退避。 */
     private val hostedRetryDelay: suspend (attempt: Int) -> Unit = { },
     private val ignoredSourcesProvider: suspend () -> List<String> = { emptyList() },
+    private val captureAudit: CaptureAuditLogRepository? = null,
 ) : NotificationCaptureSink {
 
     /** 同来源 30 秒内的重复横幅合并，避免群消息连发刷屏。 */
     private val lastAlertAtBySource = mutableMapOf<String, Long>()
     private val aggregateSources = mutableMapOf<String, WatchSource?>()
     private val hostedReruns = Mutex()
+    private val mealRelayTitle = Regex(
+        """(?:[^：:\n]+[：:])?\s*(?:今天|今日|明天|明日|后天|(?:周|星期)[一二三四五六日天])\s*[早午晚][餐饭]\s*接龙[。！!]?""",
+    )
 
     /** 截屏快捷导入：按三档策略直传 AI 或走离线 OCR，识别文本后进入与通知消息相同的解析 / 入库管线。 */
     suspend fun analyzeScreenshot(imageUri: String): Result<GroupBuyCaptureResult> {
@@ -475,11 +481,7 @@ class GroupBuyCaptureService(
         if (!FulfillmentNoticeDetector.isDeliveryChange(body)) return null
         val meal = declaredMeal(body) ?: return null
         // 队列跨午夜重放时，「明天」以通知送达时刻为准。
-        val receiptClock = object : Clock {
-            override fun nowEpochMillis() = receivedAt
-            override fun zoneId() = clock.zoneId()
-        }
-        val slot = GroupBuyTimeParser.parse(body, receiptClock).singleOrNull() ?: return null
+        val slot = GroupBuyTimeParser.parse(body, receiptClock(receivedAt)).singleOrNull() ?: return null
         val minute = slot.pickupMinuteOfDay ?: return null
         if (!slot.hasExplicitDate || slot.deliveryStartMinute != null || slot.pickupNeedsReview) return null
         return groupBuyRepository.updateUniqueDelivery(
@@ -889,6 +891,11 @@ class GroupBuyCaptureService(
     private fun GroupBuyCaptureOutcome.forMessage(index: Int): GroupBuyCaptureOutcome =
         if (index > 0 && this is GroupBuyCaptureOutcome.AutoPromoted) copy(createdCount = 0) else this
 
+    private fun receiptClock(receivedAt: Long) = object : Clock {
+        override fun nowEpochMillis() = receivedAt
+        override fun zoneId() = clock.zoneId()
+    }
+
     private fun receivedDay(epochMillis: Long): LocalDate =
         Instant.ofEpochMilli(epochMillis).atZone(clock.zoneId()).toLocalDate()
 
@@ -1068,6 +1075,7 @@ class GroupBuyCaptureService(
             todayClosedActivities = todayClosedActivities,
             redactedHistory = outboundHistory,
             redactedBody = outboundCurrent,
+            receivedAt = current.maxOf { it.epochMillis },
             profileContext = profileContext,
             recentConfirmedActivities = recentConfirmedActivities,
             lastPickupPointName = lastPickupPointName,
@@ -1255,6 +1263,7 @@ class GroupBuyCaptureService(
         todayClosedActivities: List<GroupBuyActivity>,
         redactedHistory: String,
         redactedBody: String,
+        receivedAt: Long = clock.nowEpochMillis(),
         profileContext: String = "",
         recentConfirmedActivities: List<GroupBuyActivity> = emptyList(),
         lastPickupPointName: String? = null,
@@ -1268,7 +1277,10 @@ class GroupBuyCaptureService(
                 ?.toString() ?: "日期待补"
             val slot = activity.mealSlot?.displayName.orEmpty()
             val summary = activity.summary.ifBlank { "未填摘要" }
-            "· [${activity.id}] $date $slot：$summary"
+            val pending = if (ActivityStageRules.derive(activity, clock.nowEpochMillis(), zone) ==
+                ActivityStage.PENDING_VERIFICATION
+            ) "（待核实）" else ""
+            "· [${activity.id}] $date $slot$pending：$summary"
         }
         val closedLines = todayClosedActivities.map { activity ->
             val slot = activity.mealSlot?.displayName.orEmpty()
@@ -1315,6 +1327,7 @@ class GroupBuyCaptureService(
             if (redactedHistory.isNotBlank()) {
                 append("\n历史上下文（此前通知，仅供参考）：\n").append(redactedHistory)
             }
+            append("\n通知收到时间：").append(receivedDay(receivedAt)).append(' ').append(formatHHmm(receivedAt, zone))
             append("\n本次待处理新消息：\n").append(redactedBody)
         }
     }
@@ -1374,6 +1387,18 @@ class GroupBuyCaptureService(
         return parts.joinToString("｜")
     }
 
+    /** 多群且本条没有场次标识时，只认本机创建审计可追溯到当前来源的活动。 */
+    private suspend fun sameHostedSource(activity: GroupBuyActivity, sourceKey: String?): Boolean {
+        val sources = watchSources?.listForMerchant(activity.merchantId).orEmpty()
+        if (sources.size <= 1) return true
+        val audit = captureAudit?.findLatestByActivityId(activity.id) ?: return false
+        val origin = audit.title ?: return false
+        val source = (BoundSourceMatcher.resolve(origin, sources.filter { it.enabled }) as? BoundSourceMatch.Bound)
+            ?.source ?: return false
+        return source.createdAtEpochMillis <= audit.createdAtEpochMillis &&
+            BoundSourceMatcher.normalizeName(origin) == BoundSourceMatcher.normalizeName(sourceKey.orEmpty())
+    }
+
     /**
      * 按顺序原子执行托管动作列表：新建 / 合并更新 / 纯停接关单走既有仓储与关单链路；跳过不落库。
      * 同一批次内按目标活动 id 与归场键去重；重复消费 / 重试由仓储作用域归并兜底，不产生重复开团活动。
@@ -1402,17 +1427,50 @@ class GroupBuyCaptureService(
         if (online && rerunActivityId == null && relayKey == null && relays.size > 1) {
             return GroupBuyCaptureOutcome.Ignored
         }
+        // 仅用本次原文筛选场次，不把模型回填的摘要、目标 id 或截单日当作分场证据。
+        // 调用模型期间其他群也可能新增活动，写入前重新读取。
+        val mealDay = GroupBuyTimeParser.declaredMealDay(mergedText, receivedDay(receivedAt))
+        val meal = declaredMeal(mergedText)
+        val key = BookingIdentityKey.fromText(mergedText)
+        val campus = if (!online && rerunActivityId == null) {
+            groupBuyRepository.locateOpenActivities(profile.merchant.id, mealDay, meal, key)
+                .filter { activity ->
+                    activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
+                        (key == null || activity.bookingKey == key) &&
+                        (meal == null || activity.mealSlot == meal) &&
+                        ActivityStageRules.derive(activity, clock.nowEpochMillis(), clock.zoneId()) !in
+                        setOf(ActivityStage.CUTOFF, ActivityStage.ENDED)
+                }
+        } else emptyList()
+        val session = campus.singleOrNull()
+        val identified = key != null || mealDay != null && meal != null
+        // 只有场次标题、没有对应锁定窗口时，模型不能擅自把收到时间或历史截单当作本期事实。
+        val titleOnly = !online && meal != null && mealRelayTitle.matches(mergedText.trim()) &&
+            profile.merchant.bookingWindowRules.none { it.isConfigured && it.slot == meal }
+        val ambiguous = campus.size > 1 || session != null && !identified && !sameHostedSource(session, sourceKey)
+        val pending = session?.takeIf {
+            it.id in knownIds && ActivityStageRules.derive(it, clock.nowEpochMillis(), clock.zoneId()) ==
+                ActivityStage.PENDING_VERIFICATION
+        }
+        // 送达与处理可能跨截单甚至跨日；明确写出的截止日期优先于模型顺延的日期。
+        val statedCutoff = if (pending != null && actions.size == 1) {
+            GroupBuyTimeParser.parse(mergedText, receiptClock(receivedAt)).mapNotNull { slot ->
+                slot.cutoffMinuteOfDay?.takeIf { slot.hasExplicitDate }?.let { slot.millis(clock.zoneId(), it) }
+            }.distinct().singleOrNull()
+        } else null
         val landed = linkedMapOf<String, GroupBuyActivity>()
         var createdCount = 0
         val closed = mutableListOf<GroupBuyActivity>()
         val appliedTargets = mutableSetOf<String>()
 
-        for (action in actions) {
+        for (parsed in actions) {
             if (!stillAuthorized()) break
+            val action = if (titleOnly) parsed.copy(openAtEpochMillis = null, cutoffAtEpochMillis = null) else parsed
             when (action.type) {
                 HostedActionType.SKIP -> continue
                 HostedActionType.STOP_CLOSE -> {
                     if (rerunActivityId != null) continue
+                    if (ambiguous) continue
                     // 回指目标只接受上下文中出现过的进行中活动 id；缺失时按唯一定位兜底。
                     val target = when {
                         relayKey != null -> owner
@@ -1420,7 +1478,8 @@ class GroupBuyCaptureService(
                             ?.takeIf { it.id in knownIds }
                         else -> openActivities.singleOrNull()
                     }
-                    if (target == null || target.merchantId != profile.merchant.id) continue
+                    if (target == null || target.merchantId != profile.merchant.id || target.manuallyEdited) continue
+                    if (session != null && target.id != session.id) continue
                     val requested = declaredMeal(mergedText) ?: declaredMeal(action.summary.orEmpty())
                     if (requested != null && target.mealSlot != requested) continue
                     if (!appliedTargets.add(target.id)) continue
@@ -1434,12 +1493,27 @@ class GroupBuyCaptureService(
                     if (rerunActivityId != null && action.targetActivityId != null &&
                         action.targetActivityId != rerunActivityId
                     ) continue
-                    // 补充消息不必重复既有时刻，开团意图存疑由模型独立声明。
-                    val verificationPending = action.type == HostedActionType.CREATE &&
-                        action.hasNoBookingTime()
+                    val update = action.type == HostedActionType.MERGE_UPDATE
+                    val openingNotice = mergedText.contains("已开") || mergedText.contains("已经开")
+                    val timeOnly = action.pickupAtEpochMillis == null &&
+                        (action.cutoffAtEpochMillis != null || openingNotice)
+                    if (ambiguous && (update || timeOnly)) continue
+                    // 仅在明确同场且有订餐证据时纠正误报的新建；单纯菜单/配送变更不确认开团。
+                    val supplement = !update && pending != null && action.pickupAtEpochMillis == null &&
+                        action.confidence == HostedConfidence.HIGH && (openingNotice || identified) &&
+                        (!action.hasNoBookingTime() || statedCutoff != null)
+                    val effectiveAction = if (pending != null && (supplement || update)) {
+                        action.copy(
+                            type = HostedActionType.MERGE_UPDATE,
+                            targetActivityId = action.targetActivityId ?: pending.id,
+                            cutoffAtEpochMillis = statedCutoff ?: action.cutoffAtEpochMillis,
+                        )
+                    } else action
+                    val verificationPending = effectiveAction.type == HostedActionType.CREATE &&
+                        effectiveAction.hasNoBookingTime()
                     val draft = hostedDraft(
                         profile = profile,
-                        action = action,
+                        action = effectiveAction,
                         rawText = mergedText,
                         receivedAt = receivedAt,
                         verificationPending = verificationPending,
@@ -1454,17 +1528,29 @@ class GroupBuyCaptureService(
                         syncReminder(write)
                         return GroupBuyCaptureOutcome.AutoPromoted(listOf(write.activity), createdCount = 0)
                     }
-                    val write = if (action.type == HostedActionType.MERGE_UPDATE) {
-                        val targetId = owner?.id ?: action.targetActivityId
+                    val write = if (effectiveAction.type == HostedActionType.MERGE_UPDATE) {
+                        val targetId = owner?.id ?: effectiveAction.targetActivityId ?: session?.id
                         val target = targetId?.let { groupBuyRepository.getActivity(it) }
                         // 未知 / 跨商家 / 已关闭 / 不在上下文内的目标 id 一律视为非法，回退本地兜底。
                         if (targetId == null || target == null ||
                             target.merchantId != profile.merchant.id || target.isClosed || target.id !in knownIds
                         ) return fallback()
+                        if (session != null && session.id != target.id) continue
                         if (!appliedTargets.add(target.id)) continue
+                        // 前晚开订/截单不改变次日的用餐场次。补菜单和改配送不代表意图已核实。
+                        val sameMeal = target.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
+                            target.id == session?.id && draft.pickupAtEpochMillis == null
+                        val confirmed = !draft.pendingVerification && action.confidence == HostedConfidence.HIGH &&
+                            (draft.openAtEpochMillis != null || draft.cutoffAtEpochMillis != null &&
+                                (target.bookingState != BookingState.UNCERTAIN_INTENT || openingNotice))
+                        val change = draft.copy(
+                            mealDateEpochDay = target.mealDateEpochDay.takeIf { sameMeal } ?: draft.mealDateEpochDay,
+                            mealSlot = target.mealSlot.takeIf { sameMeal } ?: draft.mealSlot,
+                            bookingState = if (confirmed) BookingState.ACCEPTING else draft.bookingState,
+                        )
                         // 目标合法但跨场次（同日不同餐段 / 不同接龙）：不并入错误场次，也不丢 AI 解析结果，
                         // 清掉指向错误目标的 id 后按新建走既有去重链路，落到本场次或按作用域新建。
-                        groupBuyRepository.mergeCapturedWithStatus(target.id, draft)
+                        groupBuyRepository.mergeCapturedWithStatus(target.id, change)
                             ?: groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
                     } else {
                         groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
@@ -1519,7 +1605,7 @@ class GroupBuyCaptureService(
         val mode = GroupBuyActivityMode.fromSupplyMode(supplyMode)
         val isCampusMeal = mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
         val zone = clock.zoneId()
-        val explicitDateEpochDays = GroupBuyTimeParser.parse(rawText, clock)
+        val explicitDateEpochDays = GroupBuyTimeParser.parse(rawText, receiptClock(receivedAt))
             .filter { it.hasExplicitDate }
             .map { it.dateEpochDay }
             .distinct()
@@ -1539,6 +1625,7 @@ class GroupBuyCaptureService(
         } else null
         val mealDate = if (unresolvedDateConflict) null else {
             resolvedAction.pickupAtEpochMillis?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+                ?: GroupBuyTimeParser.declaredMealDay(rawText, receivedDay(receivedAt))
                 ?: explicitDateEpochDays.singleOrNull()
                 ?: window?.mealDateEpochDay
                 ?: anchor?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
@@ -2112,7 +2199,7 @@ class GroupBuyCaptureService(
             channelEntryId = match.profile.preferredChannel?.id,
             openAtEpochMillis = openAt,
             cutoffAtEpochMillis = cutoffAt,
-            cutoffIsEstimated = cutoffEstimated,
+            cutoffIsEstimated = cutoffEstimated || cutoffFromHistory,
             pickupAtEpochMillis = pickupAt,
             deliveryStartEpochMillis = at(slot?.deliveryStartMinute),
             deliveryEndEpochMillis = at(slot?.deliveryEndMinute) ?: pickupAt.takeIf { slot?.deliveryStartMinute != null },

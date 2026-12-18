@@ -26,11 +26,19 @@ object ActivityStageRules {
     /** 校园团餐截单超过该天数且没有未完成订单时沉入历史分区。 */
     const val ARCHIVE_CUTOFF_DAYS = 7L
 
+    /** 仅供待核实活动区分展示：托管已定位场次，只缺本期订餐时间，不催用户填表。 */
+    fun waitingForSupplement(activity: GroupBuyActivity): Boolean =
+        !activity.manuallyEdited && activity.timeSource == TimeSource.AI &&
+            activity.bookingState == BookingState.UNKNOWN &&
+            activity.openAtEpochMillis == null && activity.cutoffAtEpochMillis == null &&
+            (activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY ||
+                activity.mealDateEpochDay != null && activity.mealSlot != null)
+
     /**
      * 阶段派生优先级（从上往下第一条命中即生效）：
      * 1. [GroupBuyActivity.isClosed] → 已结束
      * 2. 取餐时刻存在且已过 → 已结束
-     * 3. 截单时刻存在且已过 → 已截单
+     * 3. 明确截单时刻已过 → 已截单；仅预计截单已过 → 待核实（不自动结团）
      * 4. 预订状态为 CLOSED 且截单时刻为空 → 已截单
      * 5. 未过期但开团意图存疑 → 待核实
      * 6. 开订时刻存在且未到 → 待开订
@@ -46,14 +54,15 @@ object ActivityStageRules {
     ): ActivityStage {
         if (activity.isClosed) return ActivityStage.ENDED
         activity.pickupAtEpochMillis?.let { if (it <= nowMillis) return ActivityStage.ENDED }
-        activity.cutoffAtEpochMillis?.let { if (it <= nowMillis) return ActivityStage.CUTOFF }
-        if (activity.bookingState == BookingState.CLOSED && activity.cutoffAtEpochMillis == null) {
+        val confirmedCutoff = activity.cutoffAtEpochMillis.takeUnless { activity.cutoffIsEstimated }
+        if (confirmedCutoff != null && confirmedCutoff <= nowMillis) return ActivityStage.CUTOFF
+        if (activity.bookingState == BookingState.CLOSED && confirmedCutoff == null) {
             return ActivityStage.CUTOFF
         }
         // #259：校园团餐缺失截单与取餐时刻时，过用餐日次日 00:00（或无用餐日满 24h）自动沉入已结束；
         // 线上团购等待周期长，不受此限。
         if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
-            activity.cutoffAtEpochMillis == null &&
+            confirmedCutoff == null &&
             activity.pickupAtEpochMillis == null
         ) {
             val expired = activity.mealDateEpochDay?.let { mealDay ->
@@ -66,6 +75,9 @@ object ActivityStageRules {
             if (expired) return ActivityStage.ENDED
         }
         if (activity.bookingState == BookingState.UNCERTAIN_INTENT) return ActivityStage.PENDING_VERIFICATION
+        if (activity.cutoffIsEstimated && activity.cutoffAtEpochMillis != null &&
+            (activity.openAtEpochMillis == null || activity.cutoffAtEpochMillis <= nowMillis)
+        ) return ActivityStage.PENDING_VERIFICATION
         activity.openAtEpochMillis?.let { if (it > nowMillis) return ActivityStage.UPCOMING }
 
         val openReached = activity.openAtEpochMillis != null && activity.openAtEpochMillis <= nowMillis
@@ -103,7 +115,7 @@ object ActivityStageRules {
         nowMillis: Long,
     ): Boolean {
         if (activity.activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) return false
-        val cutoff = activity.cutoffAtEpochMillis ?: return false
+        val cutoff = activity.cutoffAtEpochMillis?.takeUnless { activity.cutoffIsEstimated } ?: return false
         if (cutoff > nowMillis - ARCHIVE_CUTOFF_DAYS * DAY_MILLIS) return false
         return orders.none { it.awaitsReceipt(importedOrderIds) }
     }
@@ -191,6 +203,10 @@ object ActivityListAssembler {
         // 待核实与可订中互斥；「全部」保留全部未归档活动（含待核实）。
         val pending = active
             .filter { ActivityStageRules.derive(it, nowMillis, zone) == ActivityStage.PENDING_VERIFICATION }
+            .sortedWith(compareBy(
+                { ActivityStageRules.waitingForSupplement(it) },
+                { if (it.cutoffIsEstimated) Long.MAX_VALUE else it.cutoffAtEpochMillis ?: Long.MAX_VALUE },
+            ))
         return ActivityListBucket(bookable = bookable, pending = pending, all = active, history = history)
     }
 }

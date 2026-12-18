@@ -449,10 +449,10 @@ private fun CampusEatsContent(
             }.sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
         }
 
-        // 首页「待核实开团」兜底：近 24 小时新落库的待核实活动；超过 24 小时或已关闭自动退出。
+        // 首页只统计需判断的场次，等待群里补充的活动留在开团管理。
         val homePendingVerificationActivities = remember(groupBuyActivities, stageTime) {
             val now = container.clock.nowEpochMillis()
-            groupBuyActivities.filter { HomeGroupSummary.isHomePendingVerification(it, now) }
+            groupBuyActivities.filter { HomeGroupSummary.isHomePendingVerification(it, now, container.clock.zoneId()) }
         }
 
         val pendingPickupEntries = remember(groupBuyActivities, groupBuyOrders, merchantNames, pickupPoints) {

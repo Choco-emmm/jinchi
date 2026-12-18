@@ -21,7 +21,7 @@ class GroupBuyBookableActivityProvider(
                     cutoff = activity.cutoffAtEpochMillis,
                     pickup = activity.pickupAtEpochMillis,
                     summary = activity.summary,
-                    urgentCutoff = activity.cutoffAtEpochMillis.takeIf { activity.acceptsReminders },
+                    urgentCutoff = activity.cutoffAtEpochMillis.takeIf { activity.acceptsReminders && !activity.cutoffIsEstimated },
                     merchantId = activity.merchantId,
                     mealDateEpochDay = repository.displayMealDay(activity),
                     mealSlot = activity.mealSlot,

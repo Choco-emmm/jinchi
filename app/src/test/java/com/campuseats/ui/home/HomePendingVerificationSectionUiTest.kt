@@ -61,8 +61,7 @@ class HomePendingVerificationSectionUiTest {
 
         rule.onNodeWithTag("home_pending_verification").assertIsDisplayed()
         rule.onNodeWithText("待核实开团").assertIsDisplayed()
-        rule.onNodeWithText("时间待补").assertIsDisplayed()
-        rule.onNodeWithText("有 2 场待核实开团，去补全时间 →").assertIsDisplayed()
+        rule.onNodeWithText("有 2 场需要你判断，去核实 →").assertIsDisplayed()
 
         rule.onNodeWithTag("home_pending_verification").performClick()
         rule.runOnIdle { assertThat(clickedIds).containsExactly("go") }

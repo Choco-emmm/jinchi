@@ -3,6 +3,7 @@ package com.campuseats.capture
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.groupbuy.GroupBuyBookableActivityProvider
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.parser.AiModule
@@ -15,11 +16,17 @@ import com.campuseats.parser.ParseInput
 import com.campuseats.parser.TokenUsage
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.recommend.MealAiDeck
+import com.campuseats.recommend.MealAiOption
+import com.campuseats.recommend.MealAiTarget
+import com.campuseats.reminder.GroupBuyReminderPlanner
 import com.campuseats.storage.ActivityListAssembler
+import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.AiEgressAuditRepository
 import com.campuseats.storage.AiTokenUsageRepository
 import com.campuseats.storage.BookingState
+import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
@@ -27,8 +34,10 @@ import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyRepository
+import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.InboxEnqueueRequest
 import com.campuseats.storage.InboxStatus
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantStance
@@ -148,6 +157,7 @@ class GroupBuyHostedActionsContextTest {
         watchSources = watchSources,
         l2Client = l2,
         activitySavedPort = saved,
+        captureAudit = audit,
         alerts = alerts,
     )
 
@@ -167,6 +177,172 @@ class GroupBuyHostedActionsContextTest {
     )
 
     //region AC1：跨分钟接力消息拼接滑动上下文，拼出完整活动
+
+    private fun tonightAtEight() = clock.today().atTime(20, 0).atZone(clock.zoneId()).toInstant().toEpochMilli()
+
+    private suspend fun postHosted(
+        text: String,
+        json: String,
+        group: String = "甜品福利群",
+    ): GroupBuyCaptureOutcome {
+        val service = captureService(FakeL2ParserClient(Result.success(json)))
+        return service.ingestHostedBatch(
+            HostedBatchRequest(group, listOf(HostedBatchMessage(text, text, now, null, false)), emptyList()),
+        )
+    }
+
+    @Test
+    fun waitingLunchBecomesBookableOnSameIdUntilTonightEvenWithoutPickup() = runTest {
+        seedMerchantAndHostedSource()
+        val cutoff = tonightAtEight()
+        // 标题本身不确认已开；模拟模型照抄收到时刻和历史截单。
+        val model = FakeL2ParserClient(Result.success(
+            """{"action":"CREATE","summary":"明天午餐接龙","openAt":"2025-10-09 16:53","cutoffAt":"2025-10-10 11:30"}""",
+        ))
+        val consumer = buildConsumer(model)
+        val candidates = GroupBuyBookableActivityProvider(groupBuys).observeBookableMeals()
+        val target = MealAiTarget(clock.today().plusDays(1).toEpochDay(), MealSlot.LUNCH)
+        val deck = MealAiDeck { now }
+        suspend fun options() = candidates.first().map { MealAiOption(it.merchantId, it.activityId, it.cutoff) }
+        suspend fun buckets() = ActivityListAssembler.partition(
+            groupBuys.getAllActivities(), emptyMap(), emptySet(), now, clock.zoneId(),
+        )
+        enqueue("甜品福利群", "first", "明天午餐接龙", now)
+        consumer.processDue()
+        val waiting = groupBuys.getAllActivities().single()
+        assertThat(waiting.mealDateEpochDay).isEqualTo(clock.today().plusDays(1).toEpochDay())
+        assertThat(waiting.mealSlot).isEqualTo(CampusMealSlot.LUNCH)
+        assertThat(ActivityStageRules.waitingForSupplement(waiting)).isTrue()
+        assertThat(buckets().pending).containsExactly(waiting)
+        assertThat(buckets().bookable).isEmpty()
+        assertThat(HomeGroupSummary.isHomePendingVerification(waiting, now, clock.zoneId())).isFalse()
+        assertThat(candidates.first()).isEmpty()
+        assertThat(GroupBuyReminderPlanner.triggers(waiting, 5, now)).isEmpty()
+        val initial = options()
+        assertThat(deck.request(target, "", true, { initial }) { error("待核实不应请求推荐") }).isFalse()
+
+        clock.advanceByMillis(120_000)
+        model.response = Result.success(
+            """{"action":"MERGE_UPDATE","targetActivityId":"${waiting.id}","cutoffAt":"2025-10-09 20:00"}""",
+        )
+        enqueue("甜品福利群", "second", "已开，今晚八点截止", now)
+        consumer.processDue()
+        val saved = requireNotNull(groupBuys.observeActivity(waiting.id).first())
+        assertThat(groupBuys.getAllActivities()).containsExactly(saved)
+        assertThat(saved.mealDateEpochDay).isEqualTo(waiting.mealDateEpochDay)
+        assertThat(saved.mealSlot).isEqualTo(waiting.mealSlot)
+        assertThat(saved.pickupAtEpochMillis).isNull()
+        assertThat(saved.offeredPickupPointIds).isEmpty()
+        assertThat(saved.cutoffAtEpochMillis).isEqualTo(cutoff)
+        assertThat(saved.bookingState).isEqualTo(BookingState.ACCEPTING)
+        assertThat(GroupBuyReminderPlanner.triggers(saved, 5, now)).hasSize(1)
+        val available = options()
+        assertThat(deck.request(target, "", true, { available }) { it }).isTrue()
+        clock.setMillis(cutoff - 1)
+        assertThat(deck.current(target, available).single().activityId).isEqualTo(waiting.id)
+        assertThat(buckets().bookable).containsExactly(saved)
+        assertThat(buckets().pending).isEmpty()
+        assertThat(HomeGroupSummary.isHomeBookable(saved, now, clock.zoneId())).isTrue()
+        assertThat(candidates.first().map { it.activityId }).containsExactly(waiting.id)
+        clock.advanceByMillis(1)
+        assertThat(buckets().history).containsExactly(saved)
+        assertThat(deck.current(target, available)).isEmpty()
+        assertThat(ActivityStageRules.derive(saved, now, clock.zoneId())).isEqualTo(ActivityStage.CUTOFF)
+        assertThat(HomeGroupSummary.isHomeBookable(saved, now, clock.zoneId())).isFalse()
+        assertThat(candidates.first()).isEmpty()
+        assertThat(GroupBuyReminderPlanner.triggers(saved, 5, now)).isEmpty()
+    }
+
+    @Test
+    fun lateSupplementLandsInHistoryAndReplayCannotReopenIt() = runTest {
+        seedMerchantAndHostedSource()
+        postHosted("明天午餐接龙", """{"action":"CREATE"}""")
+        val waiting = groupBuys.getAllActivities().single()
+        clock.setMillis(tonightAtEight() + 1)
+        val update = postHosted("已开，今晚八点截止",
+            """{"action":"MERGE_UPDATE","targetActivityId":"${waiting.id}","cutoffAt":"2025-10-09 20:00"}""",
+        ) as GroupBuyCaptureOutcome.AutoPromoted
+        assertThat(update.createdCount).isEqualTo(0)
+        postHosted("已开，今晚九点截止",
+            """{"action":"MERGE_UPDATE","targetActivityId":"${waiting.id}","cutoffAt":"2025-10-09 21:00"}""",
+        )
+        val saved = groupBuys.getAllActivities().single()
+        assertThat(saved.id).isEqualTo(waiting.id)
+        assertThat(saved.cutoffAtEpochMillis).isEqualTo(tonightAtEight())
+        val sections = ActivityListAssembler.partition(listOf(saved), emptyMap(), emptySet(), now, clock.zoneId())
+        assertThat(sections.history).containsExactly(saved)
+        assertThat(sections.bookable).isEmpty()
+        assertThat(GroupBuyReminderPlanner.triggers(saved, 5, now)).isEmpty()
+        assertThat(alerts.shown).hasSize(1)
+    }
+
+    @Test
+    fun guessedTargetCannotChooseBetweenTwoGroupsButExplicitMealCanResolveUncertainIntent() = runTest {
+        val merchant = seedMerchantAndHostedSource()
+        watchSources.save(
+            merchantId = merchant.merchant.id, sourceName = "甜品二群", sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, parseMode = ParseMode.AI_HOSTED,
+        )
+        postHosted("明天午餐接龙", """{"action":"CREATE","openingIntentUncertain":true}""")
+        val lunch = groupBuys.getAllActivities().single()
+        postHosted("明天晚餐接龙", """{"action":"CREATE"}""", "甜品二群")
+        val before = groupBuys.getAllActivities()
+        assertThat(before).hasSize(2)
+        assertThat(before.filter { HomeGroupSummary.isHomePendingVerification(it, now, clock.zoneId()) })
+            .containsExactly(lunch)
+        val guessed = """{"action":"MERGE_UPDATE","targetActivityId":"${lunch.id}","cutoffAt":"2025-10-09 20:00"}"""
+        postHosted("已开，今晚八点截止", guessed, "甜品二群")
+        postHosted("已开，今晚八点截止", """{"action":"CREATE","cutoffAt":"2025-10-09 20:00"}""")
+        assertThat(groupBuys.getAllActivities()).containsExactlyElementsIn(before)
+        postHosted("明天午餐已开，今晚八点截止", guessed)
+        val after = groupBuys.getAllActivities()
+        assertThat(after.single { it.id != lunch.id }).isEqualTo(before.single { it.id != lunch.id })
+        val verified = after.single { it.id == lunch.id }
+        assertThat(HomeGroupSummary.isHomeBookable(verified, now, clock.zoneId())).isTrue()
+        assertThat(after.none { HomeGroupSummary.isHomePendingVerification(it, now, clock.zoneId()) }).isTrue()
+    }
+
+    @Test
+    fun timeOnlyNoticeFromAnotherGroupCannotClaimEvenASinglePendingLunch() = runTest {
+        val merchant = seedMerchantAndHostedSource()
+        watchSources.save(
+            merchantId = merchant.merchant.id, sourceName = "甜品二群", sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, parseMode = ParseMode.AI_HOSTED,
+        )
+        val model = FakeL2ParserClient(Result.success("""{"action":"CREATE"}"""))
+        val consumer = buildConsumer(model)
+        enqueue("甜品福利群", "lunch", "明天午餐接龙", now)
+        consumer.processDue()
+        val waiting = groupBuys.getAllActivities().single()
+        clock.advanceByMillis(120_000)
+        model.response = Result.success("""{"action":"MERGE_UPDATE","targetActivityId":"${waiting.id}","cutoffAt":"2025-10-09 20:00"}""")
+        enqueue("甜品二群", "wrong-group", "已开，今晚八点截止", now)
+        consumer.processDue()
+        assertThat(groupBuys.getAllActivities()).containsExactly(waiting)
+        clock.advanceByMillis(120_000)
+        model.response = Result.success("""{"action":"CREATE","cutoffAt":"2025-10-10 20:00"}""")
+        enqueue("甜品福利群", "correct-group", "已开，今晚八点截止", now)
+        consumer.processDue()
+        val updated = groupBuys.getAllActivities().single()
+        assertThat(updated.id).isEqualTo(waiting.id)
+        assertThat(updated.cutoffAtEpochMillis).isEqualTo(tonightAtEight())
+    }
+
+    @Test
+    fun manualCorrectionBetweenMessagesIsNotOverwritten() = runTest {
+        seedMerchantAndHostedSource()
+        postHosted("明天午餐接龙", """{"action":"CREATE"}""")
+        val waiting = groupBuys.getAllActivities().single()
+        val corrected = groupBuys.upsert(GroupBuyActivityDraft(
+            id = waiting.id, merchantId = waiting.merchantId, summary = "手改午餐", pickupPointRaw = "东门",
+            mealDateEpochDay = waiting.mealDateEpochDay, mealSlot = waiting.mealSlot,
+            cutoffAtEpochMillis = tonightAtEight() - 60_000, bookingState = BookingState.ACCEPTING,
+        ))
+        postHosted("已开，今晚八点截止",
+            """{"action":"MERGE_UPDATE","targetActivityId":"${waiting.id}","cutoffAt":"2025-10-09 20:00"}""",
+        )
+        assertThat(groupBuys.getAllActivities()).containsExactly(corrected)
+    }
 
     @Test
     fun onlineWeekendRelaysSurviveSeparateNotificationsAndForwarding() = runTest {

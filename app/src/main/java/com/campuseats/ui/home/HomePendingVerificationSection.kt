@@ -26,7 +26,7 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.storage.GroupBuyActivity
 
 /**
- * 首页「待核实开团」兜底提示：近 24 小时新落库、缺时间信息或 AI 低置信度、尚未归档的活动。
+ * 首页仅提示近期需要用户判断的活动。
  * 点击跳到开团页并预选「待核实」分段；超过 24 小时或已关闭后由准入规则自动退出本区块。
  */
 @Composable
@@ -59,24 +59,14 @@ fun HomePendingVerificationSection(
                 modifier = Modifier.size(20.dp),
             )
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "待核实开团",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                    )
-                    Text(
-                        text = "时间待补",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
                 Text(
-                    text = "有 ${activities.size} 场待核实开团，去补全时间 →",
+                    text = "待核实开团",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                Text(
+                    text = "有 ${activities.size} 场需要你判断，去核实 →",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

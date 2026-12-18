@@ -1372,7 +1372,7 @@ private fun ActivityCard(
                     if (cutoff != null) {
                         if (isNotEmpty()) append(" · ")
                         append("截单 ${GroupBuyTimes.instantText(cutoff, zoneId)}")
-                        if (activity.cutoffIsEstimated) append("（推算）")
+                        if (activity.cutoffIsEstimated) append("（预计）")
                     } else {
                         if (isNotEmpty()) append(" · ")
                         append(GroupBuyTimes.cutoffMissingLabel(activity.bookingState))
@@ -1404,7 +1404,8 @@ private fun ActivityCard(
                 )
                 if (stage == ActivityStage.PENDING_VERIFICATION) {
                     StatusPill(
-                        text = ActivityStage.PENDING_VERIFICATION.displayName,
+                        text = if (ActivityStageRules.waitingForSupplement(activity)) "等待群里补充"
+                        else ActivityStage.PENDING_VERIFICATION.displayName,
                         containerColor = MaterialTheme.colorScheme.tertiaryContainer,
                         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
                         textModifier = Modifier.testTag("activity_pending_badge_${activity.id}"),
@@ -1412,7 +1413,8 @@ private fun ActivityCard(
                 }
             }
 
-            if (stage == ActivityStage.BOOKABLE && minutesLeft != null && minutesLeft in 0..30 && activity.acceptsReminders &&
+            if (stage == ActivityStage.BOOKABLE && !activity.cutoffIsEstimated &&
+                minutesLeft != null && minutesLeft in 0..30 && activity.acceptsReminders &&
                 activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
             ) {
                 Text(
@@ -1534,7 +1536,9 @@ private fun ActivityCard(
             // 主操作随主状态唯一：待开团关注 / 设提醒，可订记跟团，已跟团查看订单与取餐。
             val backfill = activity.disposition != GroupBuyDisposition.JOINED &&
                 (stage == ActivityStage.CUTOFF || stage == ActivityStage.ENDED)
-            when (if (backfill) ActivityCardState.BOOKABLE else cardState) {
+            if (stage == ActivityStage.PENDING_VERIFICATION && cardState != ActivityCardState.JOINED) {
+                OutlinedButton(onClick = onClick) { Text("查看与核实") }
+            } else when (if (backfill) ActivityCardState.BOOKABLE else cardState) {
                 ActivityCardState.UPCOMING_PREVIEW -> {
                     if (!activity.followed) {
                         FilledTonalButton(

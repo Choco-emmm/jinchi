@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.storage.ActivityStage
+import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.GroupBuyActivityDraft
@@ -228,6 +230,19 @@ class ZeroBlockActivityCaptureTest {
             .isEqualTo(today.atTime(12, 0).atZone(zone).toInstant().toEpochMilli())
         assertThat(activity.timeSource).isEqualTo(TimeSource.HISTORY)
         assertThat(activity.summary).contains("参考上次")
+        assertThat(activity.cutoffIsEstimated).isTrue()
+        clock.setMillis(requireNotNull(activity.cutoffAtEpochMillis))
+        assertThat(ActivityStageRules.derive(activity, now, zone)).isEqualTo(ActivityStage.PENDING_VERIFICATION)
+        assertThat(ActivityStageRules.isInHistory(activity, emptyList(), emptySet(), now, zone)).isFalse()
+        val precise = requireNotNull(groupBuys.upsertWatchCaptured(GroupBuyActivityDraft(
+            merchantId = target.merchant.id, mealDateEpochDay = activity.mealDateEpochDay,
+            mealSlot = activity.mealSlot, cutoffAtEpochMillis = now + 10 * 60_000L, timeSource = TimeSource.LOCAL_RULE,
+        )))
+        assertThat(precise.id).isEqualTo(activity.id)
+        assertThat(precise.cutoffIsEstimated).isFalse()
+        assertThat(ActivityStageRules.derive(precise, now, zone)).isEqualTo(ActivityStage.BOOKABLE)
+        clock.advanceByMillis(10 * 60_000L)
+        assertThat(ActivityStageRules.derive(precise, now, zone)).isEqualTo(ActivityStage.CUTOFF)
     }
 
     // AC5b：无同餐段历史时按当前时刻开团，截单 / 取餐留空，不标参考上次。

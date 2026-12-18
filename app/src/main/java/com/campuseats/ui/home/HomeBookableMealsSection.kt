@@ -158,7 +158,7 @@ private fun BookableMealRow(
         activity.mealSlot?.displayName ?: "未指定"
     } else null
     val cutoffLabel = activity.cutoffAtEpochMillis
-        ?.let { "截单 ${GroupBuyTimes.instantText(it, zoneId)}" }
+        ?.let { (if (activity.cutoffIsEstimated) "预计截单 " else "截单 ") + GroupBuyTimes.instantText(it, zoneId) }
         ?: GroupBuyTimes.cutoffMissingLabel(activity.bookingState)
 
     Row(

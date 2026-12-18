@@ -450,6 +450,7 @@ open class AppContainer(
                 preferencesRepository.observePreferences().first().mutedUnboundGroups.toSet()
             },
             hostedRerunStore = preferencesRepository,
+            captureAudit = captureAuditLogRepository,
             resolveVision = { visionEnvironmentResolver.current() },
             l2Client = l2Client,
             imageDataUrlProvider = { imageDataUrlProvider(it) },

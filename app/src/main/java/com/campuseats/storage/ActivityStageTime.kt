@@ -15,7 +15,7 @@ internal fun nextActivityChange(activities: List<GroupBuyActivity>, clock: Clock
         consider(activity.cutoffAtEpochMillis?.minus(GroupBuyRepository.URGENT_WINDOW_MILLIS))
         consider(activity.cutoffAtEpochMillis)
         consider(activity.pickupAtEpochMillis)
-        if (activity.mealDateEpochDay == null && activity.cutoffAtEpochMillis == null &&
+        if (activity.mealDateEpochDay == null && (activity.cutoffAtEpochMillis == null || activity.cutoffIsEstimated) &&
             activity.pickupAtEpochMillis == null
         ) {
             consider(activity.createdAtEpochMillis + DAY_MILLIS)

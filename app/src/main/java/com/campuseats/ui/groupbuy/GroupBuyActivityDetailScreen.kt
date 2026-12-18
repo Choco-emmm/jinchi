@@ -429,6 +429,7 @@ fun GroupBuyActivityDetailScreen(
 
                     if (stage == ActivityStage.PENDING_VERIFICATION) {
                         PendingVerificationBar(
+                            waiting = ActivityStageRules.waitingForSupplement(activity),
                             onConfirmOk = onConfirmWithoutEditing,
                             onEditComplete = onEdit,
                         )
@@ -637,6 +638,7 @@ private fun HostedRerunBar(onRetry: () -> Unit) {
 
 @Composable
 private fun PendingVerificationBar(
+    waiting: Boolean,
     onConfirmOk: () -> Unit,
     onEditComplete: () -> Unit,
 ) {
@@ -652,7 +654,8 @@ private fun PendingVerificationBar(
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "该活动处于待核实阶段：可直接确认时间与内容无误，或前往编辑补全。",
+                text = if (waiting) "等待群里补充开订或截单时间。已有准确信息也可以手动补全。"
+                else "该活动处于待核实阶段：可直接确认时间与内容无误，或前往编辑补全。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onTertiaryContainer,
             )
@@ -743,7 +746,7 @@ private fun ReadOnlyActivityHeader(
                     if (cutoff != null) {
                         if (isNotEmpty()) append(" · ")
                         append("截单 ${GroupBuyTimes.instantText(cutoff, zoneId)}")
-                        if (activity.cutoffIsEstimated) append("（推算）")
+                        if (activity.cutoffIsEstimated) append("（预计）")
                     } else {
                         if (isNotEmpty()) append(" · ")
                         append(GroupBuyTimes.cutoffMissingLabel(activity.bookingState))
