@@ -18,8 +18,8 @@ import java.time.format.DateTimeFormatter
 enum class HostedActionType { CREATE, MERGE_UPDATE, STOP_CLOSE, SKIP }
 
 /**
- * 模型对本次动作结论的置信度：[HIGH] 字段与时间判断可靠；[LOW] 存疑或缺关键时间，
- * 落地时直落「待核实」开团活动，不再分流捕获线索。
+ * 模型对本次动作结论的置信度。单凭 [LOW] 不能区分取餐信息缺失和开团意图存疑，
+ * 后者由 [HostedAction.openingIntentUncertain] 明确表达。
  */
 enum class HostedConfidence { HIGH, LOW }
 
@@ -49,6 +49,8 @@ data class HostedAction(
     val confidence: HostedConfidence = HostedConfidence.HIGH,
     val deliveryStartEpochMillis: Long? = null,
     val deliveryEndEpochMillis: Long? = null,
+    /** 模型明确无法确认开团意图，与缺少时间或取餐信息分开。 */
+    val openingIntentUncertain: Boolean = false,
 )
 
 /**
@@ -114,6 +116,7 @@ object HostedActionParser {
             pickupPointRaw = pickupPointRaw,
             summary = summary,
             confidence = confidence,
+            openingIntentUncertain = obj.text("openingIntentUncertain").equals("true", ignoreCase = true),
         )
     }
 

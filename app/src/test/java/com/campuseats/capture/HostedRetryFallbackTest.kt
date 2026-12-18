@@ -16,6 +16,7 @@ import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyRepository
+import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.HostedRerunMarker
 import com.campuseats.storage.HostedRerunMessage
 import com.campuseats.storage.MerchantDraft
@@ -287,6 +288,60 @@ class HostedRetryFallbackTest {
         assertThat(landed.map { it.id }).contains(fallbackActivity.id)
         assertThat(preferences.getHostedRerun(fallbackActivity.id)).isNull()
         assertThat(alerts.shown).hasSize(1)
+    }
+
+    @Test
+    fun uncertainOpeningStaysPendingThroughOpeningTimeAndLocalCutoffCorrection() = runTest {
+        seedHostedMerchant("面包店")
+        val service = newService(FakeL2ParserClient(
+            response = Result.success(
+                """{"action":"CREATE","openingIntentUncertain":true,"openAt":"2026-12-14 13:00",
+                    "cutoffAt":"2026-12-14 21:00","summary":"面包预告"}""",
+            ),
+        ))
+        service.ingestHostedBatch(hostedRequest("面包店群", "面包店今天 13:00 好像会开团"))
+        val preview = groupBuys.getAllActivities().single()
+        assertThat(HomeGroupSummary.isHomePendingVerification(preview, clock.nowEpochMillis())).isTrue()
+
+        clock.advanceByMillis(60 * 60_000L)
+        assertThat(groupBuys.promoteDuePreviews(clock.nowEpochMillis())).isEmpty()
+        val offline = newService(FakeL2ParserClient(Result.failure(IllegalStateException("offline"))))
+        offline.ingestHostedBatch(hostedRequest("面包店群", "面包店：今晚 20:30 截单啦"))
+        val pending = groupBuys.getAllActivities().single()
+        assertThat(pending.id).isEqualTo(preview.id)
+        assertThat(pending.cutoffAtEpochMillis).isEqualTo(epochMillis(dec14, 20, 30))
+        assertThat(HomeGroupSummary.isHomePendingVerification(pending, clock.nowEpochMillis())).isTrue()
+        clock.advanceByMillis(8 * 60 * 60_000L)
+        val expired = groupBuys.confirmWithoutEditing(pending.id)
+        assertThat(HomeGroupSummary.isHomeOnlineOverview(expired, clock.nowEpochMillis(), zone)).isFalse()
+    }
+
+    @Test
+    fun retryWithoutModelTargetAppliesIntentCorrectionToTheOriginalSessionOnly() = runTest {
+        val merchantId = seedHostedMerchant("面包店")
+        val original = requireNotNull(groupBuys.upsertAutoCaptured(
+            GroupBuyActivityDraft(
+                merchantId = merchantId, activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = epochMillis(dec14, 10, 0), cutoffAtEpochMillis = epochMillis(dec14, 23, 0),
+            ),
+        ))
+        val service = newService(FakeL2ParserClient(
+            script = List(3) { Result.failure(SocketTimeoutException()) },
+            response = Result.success(
+                """{"action":"CREATE","openingIntentUncertain":true,"cutoffAt":"2026-12-14 20:30"}""",
+            ),
+        ))
+        service.ingestHostedBatch(hostedRequest("面包店群", "面包店：今晚 20:30 截单啦"))
+        val fallback = groupBuys.getAllActivities().single()
+        assertThat(HomeGroupSummary.isHomeOnlineOverview(fallback, clock.nowEpochMillis(), zone)).isTrue()
+
+        service.retryHostedActivity(original.id)
+
+        val pending = groupBuys.getAllActivities().single()
+        assertThat(pending.id).isEqualTo(original.id)
+        assertThat(HomeGroupSummary.isHomePendingVerification(pending, clock.nowEpochMillis())).isTrue()
+        assertThat(HomeGroupSummary.isHomeOnlineOverview(pending, clock.nowEpochMillis(), zone)).isFalse()
+        assertThat(preferences.getHostedRerun(original.id)).isNull()
     }
 
     @Test
