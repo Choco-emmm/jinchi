@@ -1535,6 +1535,26 @@ class CampusEatsMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migration39To40CreatesEmptyPublicTemplateStoreWithoutCreatingSources() {
+        helper.createDatabase(DB_NAME_39_40, 39).close()
+        val db = helper.runMigrationsAndValidate(
+            DB_NAME_39_40,
+            40,
+            true,
+            CampusEatsDatabase.MIGRATION_39_40,
+        )
+        db.query("SELECT COUNT(*) FROM public_group_templates").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getInt(0)).isEqualTo(0)
+        }
+        db.query("SELECT COUNT(*) FROM watch_sources").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getInt(0)).isEqualTo(0)
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB_NAME = "migration-7-8-test"
         const val DB_NAME_8_9 = "migration-8-9-test"
@@ -1565,5 +1585,6 @@ class CampusEatsMigrationTest {
         const val DB_NAME_31_32 = "migration-31-32-test"
         const val DB_NAME_33_34 = "migration-33-34-test"
         const val DB_NAME_38_39 = "migration-38-39-test"
+        const val DB_NAME_39_40 = "migration-39-40-test"
     }
 }

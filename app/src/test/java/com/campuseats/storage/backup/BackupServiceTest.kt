@@ -244,6 +244,69 @@ class BackupServiceTest {
         assertThat(json).doesNotContain("旧版全局")
     }
 
+    @Test
+    fun publicGroupTemplatesStayUnboundOnImportAndApplyOnlyAfterExplicitBindingChoice() = runTest {
+        seedSampleData()
+        val sourceRepository = WatchSourceRepository(database, clock, flowOf(StoredKeywordList.seed()))
+        sourceRepository.save(
+            "merchant-shared-1", "实际来源五群", WatchSourceType.GROUP_CHAT,
+            keywordList = StoredKeywordList(
+                open = listOf("本地开团词"), stop = listOf("本地停接词"), block = listOf("本地屏蔽词"),
+                followsGlobal = emptySet(),
+            ),
+            triggerKeywords = listOf("明确触发条件"),
+        )
+        val exported = service.rulePackCatalog().preview(setOf("merchant-shared-1"))
+        assertThat(exported.merchants.single().groupTemplates).hasSize(1)
+        assertThat(exported.encode()).doesNotContain("triggerSenders")
+        assertThat(exported.encode()).doesNotContain("AI_HOSTED")
+
+        val target = newInMemoryDb()
+        try {
+            val targetService = BackupService(target, clock, MerchantRepository(target, clock))
+            val preview = targetService.previewTemplate(exported.encode().toByteArray())
+            targetService.confirmTemplate(preview, preview.selectableIds)
+            val targetMerchant = target.merchantDao().getAllMerchants().single()
+            val templates = target.publicGroupTemplateDao().listForMerchant(targetMerchant.id)
+            assertThat(templates).hasSize(1)
+            assertThat(target.watchSourceDao().getAll()).isEmpty()
+            assertThat(target.watchSourceDao().getAll().map { it.sourceName }).doesNotContain("实际来源五群")
+
+            val global = StoredKeywordList(open = listOf("后来全局开团词"), stop = listOf("后来全局停接词"))
+            val targetSources = WatchSourceRepository(target, clock, flowOf(global))
+            val ordinary = targetSources.bindGroupListSources(
+                listOf(com.campuseats.storage.GroupListSourceDraft(targetMerchant.id, "实际新第六群")), global,
+            ).single()
+            assertThat(ordinary.sourceName).isEqualTo("实际新第六群")
+            assertThat(ordinary.keywordList.open).containsExactly("后来全局开团词")
+            assertThat(ordinary.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+            assertThat(ordinary.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
+
+            val optedIn = targetSources.bindGroupListSources(
+                listOf(
+                    com.campuseats.storage.GroupListSourceDraft(
+                        targetMerchant.id, "我选的第六群", templates.single().id,
+                    ),
+                ),
+                global,
+            ).single()
+            assertThat(optedIn.keywordList.open).containsExactly("后来全局开团词", "本地开团词").inOrder()
+            assertThat(optedIn.keywordList.stop).containsExactly("后来全局停接词", "本地停接词").inOrder()
+            assertThat(optedIn.keywordList.block).containsExactly("本地屏蔽词")
+        assertThat(optedIn.triggerKeywords).contains("本地开团词")
+            assertThat(optedIn.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+            assertThat(optedIn.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
+            assertThat(target.watchSourceDao().getAll().map { it.sourceName }).containsExactly(
+                "实际新第六群", "我选的第六群",
+            ).inOrder()
+
+            val repeatedPreview = targetService.previewTemplate(exported.encode().toByteArray())
+            assertThat(repeatedPreview.selectableIds).isEmpty()
+        } finally {
+            target.close()
+        }
+    }
+
     private suspend fun seedSampleData() {
         val group = merchants.createGroup("午饭")
         val merchant = merchants.createMerchant(

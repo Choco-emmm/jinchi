@@ -38,6 +38,7 @@ import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEntryDisabledReason
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.ui.components.MerchantSelectorField
 import kotlinx.coroutines.launch
 
@@ -47,6 +48,7 @@ private data class GroupListRowState(
     val name: String,
     val merchantId: String? = null,
     val bindAsSource: Boolean = true,
+    val publicTemplateId: String? = null,
 )
 
 /**
@@ -64,6 +66,7 @@ fun GroupListImportDialog(
     onDismiss: () -> Unit,
     onConfirm: (List<GroupListDecision>) -> Unit,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
+    publicTemplates: Map<String, List<PublicGroupTemplateEntity>> = emptyMap(),
     /** 系统分享 / 路由带入的已选图片 URI；进入表单后直接识别，不要求再次选图。 */
     initialImageUri: String? = null,
 ) {
@@ -131,6 +134,7 @@ fun GroupListImportDialog(
                 name = row.name.trim(),
                 merchantId = row.merchantId,
                 bindAsSource = row.bindAsSource,
+                publicTemplateId = row.publicTemplateId,
             )
         }
         val incomplete = decisions.filter { it.selected && (it.name.isEmpty() || it.merchantId == null) }
@@ -245,6 +249,15 @@ fun GroupListImportDialog(
                                 "绑定为发团来源",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (row.bindAsSource) {
+                            val templates = publicTemplates[row.merchantId].orEmpty()
+                            if (templates.isNotEmpty()) PublicTemplatePicker(
+                                templates = templates,
+                                selectedId = row.publicTemplateId,
+                                onSelect = { id -> updateRow(index) { r -> r.copy(publicTemplateId = id) } },
+                                tagPrefix = "group_list_template_$index",
                             )
                         }
                     }

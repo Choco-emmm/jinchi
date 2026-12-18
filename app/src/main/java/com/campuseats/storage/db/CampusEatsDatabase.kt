@@ -34,6 +34,7 @@ import com.campuseats.storage.ChannelPlatform
         MerchantSuspectedRuleEntity::class,
         DurableInboxEntity::class,
         MerchantLearningSampleEntity::class,
+        PublicGroupTemplateEntity::class,
     ],
     // #45 订单/备注；#46 物流与日历；#54 特别关注；#55 订单回看附图，升到 11。
     // #78 渠道平台统一「小程序」升到 14；用餐时间可空 + 六档餐段升到 15。
@@ -56,7 +57,7 @@ import com.campuseats.storage.ChannelPlatform
     // #246 商家学习反馈样本表（纠偏 / 核实 / 确认 / 误判 / 落库佐证），升到 32。
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
-    version = 39,
+    version = 40,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -82,6 +83,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun merchantSuspectedRuleDao(): MerchantSuspectedRuleDao
     abstract fun durableInboxDao(): DurableInboxDao
     abstract fun merchantLearningSampleDao(): MerchantLearningSampleDao
+    abstract fun publicGroupTemplateDao(): PublicGroupTemplateDao
 
     companion object {
         private const val DB_NAME = "campus_eats.db"
@@ -1028,6 +1030,31 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /** 39 → 40：共享群模板独立存放，绝不推导或创建实际群绑定。 */
+        internal val MIGRATION_39_40 = object : Migration(39, 40) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `public_group_templates` (
+                        `id` TEXT NOT NULL,
+                        `merchantId` TEXT NOT NULL,
+                        `referenceName` TEXT NOT NULL,
+                        `referenceKey` TEXT NOT NULL,
+                        `triggerAtAll` INTEGER NOT NULL,
+                        `triggerAttachments` TEXT NOT NULL,
+                        `triggerKeywords` TEXT NOT NULL,
+                        `keywordList` TEXT NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_public_group_templates_merchantId` ON `public_group_templates` (`merchantId`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_public_group_templates_merchantId_referenceKey` ON `public_group_templates` (`merchantId`, `referenceKey`)")
+            }
+        }
+
         internal val MIGRATION_37_38 = object : Migration(37, 38) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `group_buy_activities` ADD COLUMN `deliveryEndEpochMillis` INTEGER")
@@ -1128,6 +1155,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_36_37,
                     MIGRATION_37_38,
                     MIGRATION_38_39,
+                    MIGRATION_39_40,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

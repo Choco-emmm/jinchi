@@ -16,6 +16,7 @@ import com.campuseats.storage.db.MerchantGroupCrossRef
 import com.campuseats.storage.db.MerchantPickupPointEntity
 import com.campuseats.storage.db.MerchantWithRelations
 import com.campuseats.storage.db.PickupPointEntity
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -31,6 +32,7 @@ data class TemplateMerchantDiff internal constructor(
     val channels: List<RulePackChannel>,
     val groups: List<String>,
     val pickupPoints: List<String>,
+    val missingGroupTemplates: List<GroupRuleTemplate>,
     internal val target: MerchantWithRelations?,
     private val defaults: List<String>,
 ) {
@@ -129,6 +131,17 @@ internal fun RulePack.validated(): RulePack {
                 .map { it.checkedWindow() }.distinctBy { it.copy(id = "") },
             groups = cleanNames(row.groups),
             pickupPoints = cleanNames(row.pickupPoints),
+            groupTemplates = row.groupTemplates.map { template ->
+                require(template.referenceName.isNotBlank())
+                template.copy(
+                    referenceName = template.referenceName.trim(),
+                    triggerKeywords = cleanNames(template.triggerKeywords),
+                    open = cleanNames(template.open),
+                    stop = cleanNames(template.stop),
+                    block = cleanNames(template.block),
+                    triggerAttachments = template.triggerAttachments.distinct(),
+                )
+            }.distinctBy { normalizeName(it.referenceName) },
             channels = row.channels.filter { it.platform in TEMPLATE_CHANNEL_PLATFORMS }.map {
                 it.copy(
                     label = it.label.trim().ifEmpty { it.platform.displayName },
@@ -156,6 +169,10 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
     val defaults = merchantPickupPointDao().listAll().groupBy { it.merchantId }
     val keys = pack.merchants.map { matchKeys(it.name, it.aliases) }
     val candidates = keys.map { names -> names.flatMap { index[it].orEmpty() }.toSet() }
+    val publicTemplates = pack.merchants.indices.associate { index ->
+        val targetId = candidates[index].singleOrNull()
+        index to (targetId?.let { publicGroupTemplateDao().listForMerchant(it) } ?: emptyList())
+    }
     val nameUses = keys.flatten().groupingBy { it }.eachCount()
     val targetUses = candidates.flatten().groupingBy { it }.eachCount()
 
@@ -172,8 +189,10 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
         val missingGroups = row.groups.filterNot { normalizeName(it) in knownGroups }
         val localPoints = defaults[target?.merchant?.id].orEmpty().map { it.pickupPointId }
         val points = if (localPoints.isEmpty()) row.pickupPoints else emptyList()
+        val knownTemplateNames = publicTemplates[i].orEmpty().map { it.referenceKey }.toSet()
+        val missingTemplates = row.groupTemplates.filterNot { normalizeName(it.referenceName) in knownTemplateNames }
         val diff = TemplateMerchantDiff(
-            i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, missingGroups, points, target, localPoints,
+            i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, missingGroups, points, missingTemplates, target, localPoints,
         )
         val status = when {
             keys[i].isEmpty() || keys[i].any { nameUses.getValue(it) > 1 } ||
@@ -181,6 +200,7 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
             target == null -> TemplateDiffStatus.ADD
             missingChannels.isNotEmpty() || missingGroups.isNotEmpty() || points.isNotEmpty() ||
                 diff.missingWindows.isNotEmpty() || diff.missingRuleNote != null -> TemplateDiffStatus.FILL
+            missingTemplates.isNotEmpty() -> TemplateDiffStatus.FILL
             else -> TemplateDiffStatus.SKIP
         }
         diff.copy(status = status)
@@ -246,6 +266,24 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
                 created
             }
             MerchantPickupPointEntity(id, point.id, index)
+        })
+        publicGroupTemplateDao().upsertAll(diff.missingGroupTemplates.map { template ->
+            val key = normalizeName(template.referenceName)
+            PublicGroupTemplateEntity(
+                id = UUID.nameUUIDFromBytes("$id|$key".toByteArray()).toString(),
+                merchantId = id,
+                referenceName = template.referenceName,
+                referenceKey = key,
+                triggerAtAll = template.triggerAtAll,
+                triggerAttachments = template.triggerAttachments.map { it.name },
+                triggerKeywords = template.triggerKeywords,
+                keywordList = com.campuseats.parser.StoredKeywordList(
+                    open = template.open.ifEmpty { template.triggerKeywords },
+                    stop = template.stop,
+                    block = template.block,
+                    followsGlobal = emptySet(),
+                ),
+            )
         })
     }
     summary

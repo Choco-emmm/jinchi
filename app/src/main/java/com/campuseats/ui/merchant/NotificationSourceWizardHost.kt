@@ -16,6 +16,7 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.time.ZoneId
@@ -43,6 +44,8 @@ class NotificationSourceWizardHostState(
         private set
     var candidates by mutableStateOf<List<ActiveNotificationSourceItem>>(emptyList())
         private set
+    var publicTemplates by mutableStateOf<Map<String, List<PublicGroupTemplateEntity>>>(emptyMap())
+        private set
 
     val zoneId: ZoneId get() = container.clock.zoneId()
 
@@ -63,6 +66,12 @@ class NotificationSourceWizardHostState(
             ignoredSources = ignoredSources,
             clock = container.clock,
         )
+    }
+
+    suspend fun refreshPublicTemplates() {
+        publicTemplates = activeMerchants.associate { profile ->
+            profile.merchant.id to container.watchSourceRepository.publicGroupTemplates(profile.merchant.id)
+        }
     }
 
     fun confirm(drafts: List<GroupListSourceDraft>) {
@@ -106,9 +115,10 @@ fun rememberNotificationSourceWizardHost(
     }
     state.activeMerchants = activeMerchants
     state.globalKeywords = preferences.globalKeywords
-    LaunchedEffect(state.open, auditLogs, watchSources, preferences.ignoredSources) {
+    LaunchedEffect(state.open, auditLogs, watchSources, preferences.ignoredSources, activeMerchants) {
         if (state.open) {
             state.refresh(auditLogs, watchSources, preferences.ignoredSources.toSet())
+            state.refreshPublicTemplates()
         }
     }
     return state
@@ -121,6 +131,7 @@ fun NotificationSourceWizardHost(state: NotificationSourceWizardHostState) {
     NotificationSourceWizardDialog(
         candidates = state.candidates,
         merchants = state.activeMerchants,
+        publicTemplates = state.publicTemplates,
         zoneId = state.zoneId,
         onQuickCreateMerchant = state.onQuickCreateMerchant,
         onConfirm = state::confirm,

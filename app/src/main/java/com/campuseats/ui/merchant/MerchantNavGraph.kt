@@ -258,6 +258,14 @@ internal fun NavGraphBuilder.merchantDestinations(
         val groupBuyActivities = currentGroupBuyActivities()
         val preferences = currentPreferences()
         val activeMerchants = currentActiveMerchants()
+        var publicTemplates by remember {
+            mutableStateOf<Map<String, List<com.campuseats.storage.db.PublicGroupTemplateEntity>>>(emptyMap())
+        }
+        LaunchedEffect(activeMerchants) {
+            publicTemplates = activeMerchants.associate { profile ->
+                profile.merchant.id to container.watchSourceRepository.publicGroupTemplates(profile.merchant.id)
+            }
+        }
         val merchantId = backStackEntry.arguments?.getString("merchantId").orEmpty()
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
@@ -604,12 +612,19 @@ internal fun NavGraphBuilder.groupListImportDestination(
             defaultValue = ""
         }),
     ) { backStackEntry ->
+        var publicTemplates by remember { mutableStateOf<Map<String, List<com.campuseats.storage.db.PublicGroupTemplateEntity>>>(emptyMap()) }
         val visionDecision = currentVisionDecision()
         val preferences = currentPreferences()
         val activeMerchants = currentActiveMerchants()
+        LaunchedEffect(activeMerchants) {
+            publicTemplates = activeMerchants.associate { profile ->
+                profile.merchant.id to container.watchSourceRepository.publicGroupTemplates(profile.merchant.id)
+            }
+        }
         val imageUri = backStackEntry.arguments?.getString("uri").orEmpty()
         GroupListImportDialog(
             merchants = activeMerchants,
+            publicTemplates = publicTemplates,
             recognition = container.groupListImportService,
             photoPort = container.mealPhotoPort,
             visionDecision = visionDecision,

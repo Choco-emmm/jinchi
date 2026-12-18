@@ -137,7 +137,11 @@ class GroupListImportService(
             }
             val dedupKey = "$merchantId|${GroupListParser.normalizeName(name)}"
             if (seen.add(dedupKey)) {
-                entries += GroupListSourceDraft(merchantId = merchantId, sourceName = name)
+                entries += GroupListSourceDraft(
+                    merchantId = merchantId,
+                    sourceName = name,
+                    publicTemplateId = decision.publicTemplateId,
+                )
             } else {
                 skipped += 1
             }

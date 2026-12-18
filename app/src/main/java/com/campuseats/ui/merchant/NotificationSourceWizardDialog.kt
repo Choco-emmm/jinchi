@@ -9,6 +9,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -28,6 +30,7 @@ import com.campuseats.notify.ActiveNotificationSourceItem
 import com.campuseats.storage.GroupListSourceDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.ui.components.MerchantSelectorField
 import java.time.Instant
 import java.time.ZoneId
@@ -37,6 +40,7 @@ private data class WizardRowState(
     val selected: Boolean = false,
     val candidate: ActiveNotificationSourceItem,
     val merchantId: String? = null,
+    val publicTemplateId: String? = null,
 )
 
 /**
@@ -49,6 +53,7 @@ private data class WizardRowState(
 fun NotificationSourceWizardDialog(
     candidates: List<ActiveNotificationSourceItem>,
     merchants: List<MerchantProfile>,
+    publicTemplates: Map<String, List<PublicGroupTemplateEntity>> = emptyMap(),
     zoneId: ZoneId,
     onQuickCreateMerchant: (suspend (name: String, SupplyMode) -> String?)?,
     onConfirm: (List<GroupListSourceDraft>) -> Unit,
@@ -79,6 +84,7 @@ fun NotificationSourceWizardDialog(
                     GroupListSourceDraft(
                         merchantId = row.merchantId!!,
                         sourceName = row.candidate.groupName.trim(),
+                        publicTemplateId = row.publicTemplateId,
                     )
                 },
             )
@@ -153,6 +159,15 @@ fun NotificationSourceWizardDialog(
                             quickCreate = onQuickCreateMerchant,
                             tagPrefix = "wizard_merchant_$index",
                         )
+                        if (row.selected) {
+                            val templates = publicTemplates[row.merchantId].orEmpty()
+                            if (templates.isNotEmpty()) PublicTemplatePicker(
+                                templates = templates,
+                                selectedId = row.publicTemplateId,
+                                onSelect = { id -> updateRow(index) { it.copy(publicTemplateId = id) } },
+                                tagPrefix = "wizard_template_$index",
+                            )
+                        }
                     }
                 }
 
@@ -179,6 +194,46 @@ fun NotificationSourceWizardDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
+}
+
+@Composable
+internal fun PublicTemplatePicker(
+    templates: List<PublicGroupTemplateEntity>,
+    selectedId: String?,
+    onSelect: (String?) -> Unit,
+    tagPrefix: String,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val selected = templates.firstOrNull { it.id == selectedId }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("${tagPrefix}_select")) {
+            Text(selected?.let { "套用参考规则：${it.referenceName}" } ?: "参考规则（可选）")
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text("不套用参考规则") }, onClick = { onSelect(null); expanded = false })
+            templates.forEach { template ->
+                DropdownMenuItem(
+                    text = { Text(template.referenceName) },
+                    onClick = { onSelect(template.id); expanded = false },
+                )
+            }
+        }
+        selected?.let { template ->
+            val words = listOf(
+                template.keywordList.open.takeIf { it.isNotEmpty() }?.let { "开团词：${it.joinToString("、")}" },
+                template.keywordList.stop.takeIf { it.isNotEmpty() }?.let { "停接词：${it.joinToString("、")}" },
+                template.keywordList.block.takeIf { it.isNotEmpty() }?.let { "屏蔽词：${it.joinToString("、")}" },
+                template.triggerKeywords.takeIf { it.isNotEmpty() }?.let { "触发词：${it.joinToString("、")}" },
+                template.triggerAttachments.takeIf { it.isNotEmpty() }?.let { "附件：${it.joinToString("、")}" },
+            ).filterNotNull()
+            Text(
+                words.ifEmpty { listOf("此模板没有额外规则") }.joinToString("；"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("仅添加以上规则，保持本地识别", style = MaterialTheme.typography.bodySmall)
+        }
+    }
 }
 
 private fun formatActiveTime(millis: Long, zone: ZoneId): String {

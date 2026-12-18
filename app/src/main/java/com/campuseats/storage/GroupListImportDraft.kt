@@ -7,4 +7,6 @@ package com.campuseats.storage
 data class GroupListSourceDraft(
     val merchantId: String,
     val sourceName: String,
+    /** Explicit opt-in to reuse one imported public template. */
+    val publicTemplateId: String? = null,
 )

@@ -11,6 +11,7 @@ import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CompletableDeferred
@@ -97,6 +98,78 @@ class WatchSourceRepositoryTest {
         assertThat(result.all { it.parseMode == ParseMode.LOCAL_ONLY && it.triggerMode == TriggerMode.CONDITIONAL }).isTrue()
         val manual = bindings.save("a", "午餐群", WatchSourceType.GROUP_CHAT, triggerAtAll = false)
         assertThat(manual.triggerAtAll).isFalse()
+    }
+
+    @Test
+    fun publicTemplateIsUnboundUntilExplicitlySelectedAndThenOnlyAddsAllowedRules() = runTest {
+        seedMerchant("a")
+        seedMerchant("b")
+        val global = StoredKeywordList(
+            open = listOf("全局开团", "被排除词"),
+            stop = listOf("全局停接"),
+            block = listOf("全局屏蔽"),
+        )
+        globalKeywords.value = global
+        database.publicGroupTemplateDao().upsertAll(
+            listOf(
+                PublicGroupTemplateEntity(
+                    id = "public-6",
+                    merchantId = "a",
+                    referenceName = "参考第六群",
+                    referenceKey = "参考第六群",
+                    triggerAtAll = true,
+                    triggerAttachments = listOf(TriggerAttachmentKind.IMAGE.name),
+                    triggerKeywords = listOf("模板触发词"),
+                    keywordList = StoredKeywordList(
+                        open = listOf("模板开团词", "被排除词"),
+                        stop = listOf("模板停接词"),
+                        block = listOf("模板屏蔽词"),
+                        followsGlobal = emptySet(),
+                    ),
+                ),
+            ),
+        )
+
+        val plain = repository.bindGroupListSources(
+            listOf(GroupListSourceDraft("a", "实际新群")),
+            global,
+        ).single()
+        assertThat(database.watchSourceDao().getAll().map { it.sourceName }).containsExactly("实际新群")
+        assertThat(plain.keywordList.open).containsExactly("全局开团", "被排除词").inOrder()
+        assertThat(plain.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+        assertThat(plain.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
+        repository.updateKeywordList(
+            plain.id,
+            plain.keywordList.copy(
+                open = listOf("全局开团"),
+                globalExclusions = com.campuseats.parser.KeywordCategoryOverrides(open = listOf("被排除词")),
+            ),
+        )
+
+        val selected = repository.bindGroupListSources(
+            listOf(GroupListSourceDraft("a", "实际新群", "public-6")),
+            global,
+        ).single()
+        assertThat(selected.keywordList.open).containsExactly("全局开团", "模板开团词").inOrder()
+        assertThat(selected.keywordList.stop).containsExactly("全局停接", "模板停接词").inOrder()
+        assertThat(selected.keywordList.block).containsExactly("全局屏蔽", "模板屏蔽词").inOrder()
+        assertThat(selected.keywordList.open).doesNotContain("模板触发词")
+        assertThat(selected.triggerKeywords).contains("模板开团词")
+        assertThat(selected.triggerAtAll).isTrue()
+        assertThat(selected.triggerAttachments).containsExactly(TriggerAttachmentKind.IMAGE)
+        assertThat(selected.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+        assertThat(database.watchSourceDao().getAll().map { it.sourceName }).containsExactly("实际新群")
+
+        repository.bindGroupListSources(
+            listOf(GroupListSourceDraft("a", "实际新群", "public-6")),
+            global,
+        )
+        val repeated = repository.listForMerchant("a").single { it.sourceName == "实际新群" }
+        assertThat(repeated.keywordList.open.count { it == "模板开团词" }).isEqualTo(1)
+        assertThat(repeated.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+        assertThat(runCatching {
+            repository.bindGroupListSources(listOf(GroupListSourceDraft("b", "错商家", "public-6")), global)
+        }.exceptionOrNull()).hasMessageThat().contains("不属于所选商家")
     }
 
     @Test

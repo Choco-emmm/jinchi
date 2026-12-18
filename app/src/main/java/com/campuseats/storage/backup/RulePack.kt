@@ -98,6 +98,9 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
         .groupBy { it.merchantId }
     val points = pickupPointDao().getAll().associate { it.id to it.name }
     val defaults = merchantPickupPointDao().listAll().groupBy { it.merchantId }
+    val publicTemplates = merchantDao().getAllMerchants().associate { merchant ->
+        merchant.id to publicGroupTemplateDao().listForMerchant(merchant.id)
+    }
     val choices = merchantDao().getAllMerchants().filter { it.deletedAtEpochMillis == null }.map {
         val merchant = it.toDomain()
         val id = merchant.id
@@ -119,12 +122,26 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
                 bookingWindowRules = merchant.bookingWindowRules.mapIndexed { index, rule ->
                     rule.copy(id = "window-$index")
                 },
-                groupTemplates = chats.map { chat -> chat.publicTemplate() },
+                groupTemplates = (chats.map { chat -> chat.publicTemplate() } + publicTemplates[id].orEmpty().map { template ->
+                    GroupRuleTemplate(
+                        referenceName = template.referenceName,
+                        triggerAtAll = template.triggerAtAll,
+                        triggerAttachments = template.triggerAttachments.mapNotNull { raw ->
+                            runCatching { TriggerAttachmentKind.valueOf(raw) }.getOrNull()
+                        },
+                        triggerKeywords = template.triggerKeywords,
+                        open = template.keywordList.open,
+                        stop = template.keywordList.stop,
+                        block = template.keywordList.block,
+                    )
+                }).distinctBy { normalizeTemplateName(it.referenceName) },
             ),
         )
     }
     RulePackCatalog(choices, now)
 }
+
+private fun normalizeTemplateName(value: String) = value.trim().lowercase().filter(Char::isLetterOrDigit)
 
 private fun WatchSourceEntity.publicTemplate(): GroupRuleTemplate {
     // Old rows have no provenance marker, so their words may be copied global preferences.

@@ -63,6 +63,14 @@ fun RulePackImportPreviewScreen(
                         }
                         diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
                         diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
+                        diff.missingGroupTemplates.forEach { template ->
+                            val ruleCount = template.open.size + template.stop.size + template.block.size +
+                                template.triggerAttachments.size + if (template.triggerAtAll) 1 else 0
+                            Text(
+                                "可选参考群规则 ${template.referenceName} · $ruleCount 项，绑定新群时再选择套用",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                        }
                         if (diff.status != TemplateDiffStatus.AMBIGUOUS) {
                             val style = MaterialTheme.typography.bodySmall
                             diff.missingWindows.forEach { rule ->

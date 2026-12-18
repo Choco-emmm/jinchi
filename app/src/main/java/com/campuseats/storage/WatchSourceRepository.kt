@@ -9,6 +9,7 @@ import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.SourcePickupPointEntity
 import com.campuseats.storage.db.WatchSourceEntity
+import com.campuseats.storage.db.PublicGroupTemplateEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
@@ -257,6 +258,20 @@ class WatchSourceRepository(
                 require(normalized.isNotEmpty()) { "会话名不能为空" }
                 val existing = existingBinding(draft.merchantId, normalized)
                 val now = clock.nowEpochMillis()
+                val template = draft.publicTemplateId?.let { templateId ->
+                    checkNotNull(database.publicGroupTemplateDao().get(templateId)) { "共享群模板已不存在，请重新选择" }
+                        .also { check(it.merchantId == draft.merchantId) { "共享群模板不属于所选商家" } }
+                }
+                val baseKeywords = existing?.resolvedWords(globalKeywords)
+                    ?: globalKeywords.normalized().copy(followsGlobal = LocalKeywordCategory.entries.toSet())
+                val templateKeywords = template?.keywordList ?: StoredKeywordList()
+                fun allowedAdditions(category: LocalKeywordCategory): List<String> =
+                    templateKeywords.words(category).filterNot { it in baseKeywords.globalExclusions.words(category) }
+                var mergedKeywords = baseKeywords
+                LocalKeywordCategory.entries.forEach { category ->
+                    allowedAdditions(category).forEach { word -> mergedKeywords = mergedKeywords.addWord(category, word) }
+                }
+                mergedKeywords = mergedKeywords.forStorage(globalKeywords)
                 val entity = WatchSourceEntity(
                     id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
                     merchantId = draft.merchantId,
@@ -264,13 +279,14 @@ class WatchSourceRepository(
                     sourceType = WatchSourceType.GROUP_CHAT,
                     enabled = existing?.enabled ?: true,
                     ignoredKeywords = existing?.ignoredKeywords ?: emptyList(),
-                    keywordList = existing?.keywordList ?: globalKeywords.normalized().forStorage(globalKeywords),
+                    keywordList = mergedKeywords,
                     signalCreatesActivity = existing?.signalCreatesActivity ?: false,
                     triggerMode = existing?.triggerMode ?: TriggerMode.CONDITIONAL,
-                    triggerAtAll = existing?.triggerAtAll ?: atAll,
+                    triggerAtAll = (existing?.triggerAtAll ?: atAll) || (template?.triggerAtAll == true),
                     triggerSenders = existing?.triggerSenders ?: emptyList(),
-                    triggerAttachments = existing?.triggerAttachments ?: emptyList(),
-                    triggerKeywords = existing?.triggerKeywords ?: globalKeywords.normalized().open,
+                    triggerAttachments = ((existing?.triggerAttachments ?: emptyList()) +
+                        template?.triggerAttachments.orEmpty()).distinct(),
+                    triggerKeywords = mergedKeywords.open,
                     parseMode = existing?.parseMode ?: ParseMode.LOCAL_ONLY,
                     lastPickupPointId = existing?.lastPickupPointId,
                     createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
@@ -280,6 +296,9 @@ class WatchSourceRepository(
             }
         }
     }
+
+    suspend fun publicGroupTemplates(merchantId: String): List<PublicGroupTemplateEntity> =
+        database.publicGroupTemplateDao().listForMerchant(merchantId)
 
     suspend fun updateSource(
         id: String,

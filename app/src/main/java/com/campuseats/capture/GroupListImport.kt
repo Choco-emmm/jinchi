@@ -41,6 +41,7 @@ data class GroupListDecision(
     val name: String,
     val merchantId: String?,
     val bindAsSource: Boolean,
+    val publicTemplateId: String? = null,
 )
 
 /** 批量写入汇总：[bound] 为本轮新建 / 复用的发团来源数，[skipped] 为未纳入或不绑定条数。 */
