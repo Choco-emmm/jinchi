@@ -7,6 +7,9 @@ import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MealRecordRepository
+import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.MealPlanningScene
+import com.campuseats.storage.MealPlanningSource
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealSentiment
@@ -110,6 +113,57 @@ class RecommendationServiceTest {
             ),
         )
     )
+
+    @Test
+    fun targetAppliesScenesAndSourcesAndKeepsRecentlyEatenOptionsBehindBetterMatches() = runTest {
+        val campus = merchant("食堂", mode = SupplyMode.CAMPUS_GROUP_MEAL)
+        bookableToday(campus.merchant.id)
+        val recent = merchant("昨天吃过")
+        merchant("新店")
+        records.upsert(MealRecordDraft(merchantId = recent.merchant.id, eatenAtEpochMillis = clock.nowEpochMillis() - day))
+        val planning = MealPlanningPreferences()
+        suspend fun choices(settings: MealPlanningPreferences) = service.observeRecommendations(
+            targetEpochDay = clock.today().toEpochDay(), targetSlot = MealSlot.LUNCH, planning = settings,
+        ).first().map { it.merchantName }
+        assertThat(choices(planning.copy(enabledScenes = setOf(MealPlanningScene.DELIVERY))))
+            .containsExactly("新店", "昨天吃过").inOrder()
+        assertThat(choices(planning.copy(preferredSources = setOf(MealPlanningSource.CAMPUS_GROUP_MEAL))))
+            .containsExactly("食堂")
+        assertThat(choices(planning.copy(preferredSources = emptySet()))).isEmpty()
+    }
+
+    @Test
+    fun sameSlotHistoryHelpsAndUntimedRecordsDoNotBecomeNeverEatenClaims() = runTest {
+        val regular = merchant("午餐常点", stance = MerchantStance.NEUTRAL)
+        val other = merchant("晚餐常点", stance = MerchantStance.NEUTRAL)
+        val untimed = merchant("补录", stance = MerchantStance.NEUTRAL)
+        for ((shop, slot) in listOf(regular to MealSlot.LUNCH, other to MealSlot.DINNER)) {
+            records.upsert(MealRecordDraft(
+                merchantId = shop.merchant.id, eatenAtEpochMillis = clock.nowEpochMillis() - 5 * day, mealSlot = slot,
+            ))
+        }
+        records.upsert(MealRecordDraft(merchantId = untimed.merchant.id, itemNames = listOf("套餐")))
+        suspend fun picks(slot: MealSlot) = service.observeRecommendations(
+            targetEpochDay = clock.today().toEpochDay(), targetSlot = slot,
+        ).first()
+        val lunch = picks(MealSlot.LUNCH)
+        assertThat(lunch.first().merchantName).isEqualTo("午餐常点")
+        assertThat(picks(MealSlot.DINNER).first().merchantName).isEqualTo("晚餐常点")
+        assertThat(lunch.single { it.merchantName == "补录" }.reasonTexts).isEmpty()
+    }
+
+    @Test
+    fun sameMerchantSessionsDoNotBorrowEachOthersCutoffReason() = runTest {
+        val shop = merchant("食堂", mode = SupplyMode.CAMPUS_GROUP_MEAL).merchant.id
+        val today = clock.today().toEpochDay()
+        bookable.meals.value = listOf(
+            BookableMealActivity(shop, today, CampusMealSlot.LUNCH, "early", clock.nowEpochMillis() + 60_000L),
+            BookableMealActivity(shop, today, CampusMealSlot.LUNCH, "later"),
+        )
+        val picks = service.observeRecommendations(targetEpochDay = today, targetSlot = MealSlot.LUNCH).first()
+        assertThat(picks.single { it.activityId == "early" }.reasonTexts).contains("校园团餐 1 分钟后截单")
+        assertThat(picks.single { it.activityId == "later" }.reasonTexts.any { "截单" in it }).isFalse()
+    }
 
     @Test
     fun targetDoesNotBorrowAnotherMealOrItsUrgency() = runTest {

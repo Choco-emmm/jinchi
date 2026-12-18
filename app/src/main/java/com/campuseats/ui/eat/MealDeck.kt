@@ -1,0 +1,171 @@
+package com.campuseats.ui.eat
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.campuseats.core.Clock
+import com.campuseats.core.SystemClock
+import com.campuseats.recommend.Recommendation
+import com.campuseats.recommend.RecommendationFilters
+import com.campuseats.storage.ExplorationLevel
+import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.SupplyMode
+import kotlin.random.Random
+
+internal val Recommendation.key get() = profile.merchant.id to activityId
+private const val ROUND_LIMIT = 5
+
+internal data class MealDeckSummary(
+    val current: Recommendation?,
+    val live: Recommendation?,
+    val position: Int,
+    val total: Int,
+    val finished: Boolean,
+    val canGoBack: Boolean,
+    val alternatives: List<Pair<String, String?>>,
+    val newAlternatives: Int,
+    val roundsWithoutNewAlternatives: Int,
+)
+
+/** One instance per target meal. Only revealed cards are committed to a round. */
+class MealDeck(
+    private val clock: Clock = SystemClock(),
+    private val sample: () -> Double = { Random.nextDouble() },
+) {
+    private var history by mutableStateOf(emptyList<Recommendation>())
+    private var cursor by mutableIntStateOf(-1)
+    private var finished by mutableStateOf(false)
+    private val seen = mutableSetOf<Pair<String, String?>>()
+    private var kept by mutableStateOf(emptyList<Pair<String, String?>>())
+    private var additions by mutableIntStateOf(0)
+    private var priorEmptyRounds by mutableIntStateOf(0)
+    internal var filters by mutableStateOf(RecommendationFilters())
+    internal var source by mutableStateOf<SupplyMode?>(null)
+    internal var preference by mutableStateOf(ExplorationLevel.BALANCED)
+    internal var aiOrder by mutableStateOf(emptyList<Pair<String, String?>>())
+        private set
+    internal var aiLoading by mutableStateOf(false)
+
+    internal fun applyAiOrder(keys: List<Pair<String, String?>>) {
+        aiOrder = keys
+    }
+
+    internal fun eligible(recommendations: List<Recommendation>): List<Recommendation> {
+        val now = clock.nowEpochMillis()
+        return recommendations.filter { card ->
+            val merchant = card.profile.merchant
+            merchant.stance != MerchantStance.AVOID && (source == null || merchant.supplyMode == source) &&
+                (card.session?.cutoff?.let { it > now } ?: true)
+        }.distinctBy { it.key }
+    }
+
+    private fun remaining(pool: List<Recommendation>) = pool
+        .filter { card -> history.none { it.key == card.key } }
+
+    internal fun summary(
+        recommendations: List<Recommendation>,
+        alternatives: List<Pair<String, String?>> = emptyList(),
+    ): MealDeckSummary {
+        val pool = eligible(recommendations)
+        val shown = history.getOrNull(cursor)
+        val live = pool.firstOrNull { it.key == shown?.key }
+        val total = if (finished) history.size else minOf(ROUND_LIMIT, history.size + remaining(pool).size)
+        return MealDeckSummary(
+            current = live ?: shown, live = live, position = minOf(cursor + 1, total), total = total,
+            finished = finished, canGoBack = cursor > 0, alternatives = (alternatives + kept).distinct(),
+            newAlternatives = additions,
+            roundsWithoutNewAlternatives = when {
+                additions > 0 -> 0
+                finished -> priorEmptyRounds + 1
+                else -> priorEmptyRounds
+            },
+        )
+    }
+
+    internal fun previous() {
+        if (cursor > 0) cursor--
+    }
+
+    internal fun nextRound() {
+        if (additions > 0) priorEmptyRounds = 0 else if (finished) priorEmptyRounds++
+        additions = 0
+        history = emptyList()
+        cursor = -1
+        finished = false
+    }
+
+    internal fun removeAlternative(key: Pair<String, String?>) {
+        kept = kept - key
+    }
+
+    /** Returns only a newly kept, still eligible card for persistence by the host. */
+    internal fun advance(
+        recommendations: List<Recommendation>,
+        keep: Boolean = false,
+        alternatives: List<Pair<String, String?>> = emptyList(),
+    ): Recommendation? {
+        val pool = eligible(recommendations)
+        val shown = history.getOrNull(cursor)
+        val added = if (keep) pool.find { it.key == shown?.key && it.key !in alternatives && it.key !in kept } else null
+        if (added != null) {
+            kept = kept + added.key
+            additions++
+        }
+        if (cursor + 1 < history.size) {
+            cursor++
+            return added
+        }
+        val choices = if (finished || history.size >= ROUND_LIMIT) emptyList() else remaining(pool)
+        if (choices.isEmpty()) {
+            if (history.isNotEmpty()) {
+                cursor = history.size
+                finished = true
+            }
+            return added
+        }
+        val pick = draw(choices.filter { it.key !in seen }.ifEmpty { choices })
+        cursor = history.size
+        history += pick
+        seen += pick.key
+        return added
+    }
+
+    private fun draw(choices: List<Recommendation>): Recommendation {
+        aiOrder.firstNotNullOfOrNull { key -> choices.find { it.key == key } }?.let { return it }
+        val merchants = history.map { it.profile.merchant.id }
+        val otherShops = choices.filter { it.profile.merchant.id !in merchants }.ifEmpty { choices }
+        val categories = history.flatMapTo(mutableSetOf()) { it.categories() }
+        val varied = otherShops.filter { card -> card.categories().none { it in categories } }
+            .ifEmpty { otherShops }
+        val scores = varied.map { card ->
+            val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
+            val preferred = when (preference) {
+                ExplorationLevel.BALANCED -> false
+                ExplorationLevel.CAUTIOUS -> familiar
+                ExplorationLevel.ADVENTUROUS -> !familiar
+            }
+            card to card.score + if (preferred) 40.0 else 0.0
+        }
+        // First draw stays within two good reviews of the strongest match.
+        // Subsequent draws leave room for lower-ranked options.
+        val threshold = if (history.isEmpty()) scores.maxOf { it.second } - 20.0 else Double.NEGATIVE_INFINITY
+        val weights = scores.filter { it.second >= threshold }
+            .map { (card, score) -> card to (score + 56.0).coerceAtLeast(1.0) }
+        var ticket = sample() * weights.sumOf { it.second }
+        for ((card, weight) in weights) {
+            ticket -= weight
+            if (ticket < 0) return card
+        }
+        return weights.last().first
+    }
+}
+
+// A diversity hint only. Never present inferred categories as menu or price evidence.
+private val foodTypes = Regex("面包|贝果|吐司|寿司|沙拉|轻食|汉堡|披萨|饺子|馄饨|麻辣烫|米粉|米线|面|饭|粥|饼")
+
+private fun Recommendation.categories(): Set<String> = buildSet {
+    profile.groups.forEach { add(it.id) }
+    val description = session?.summary?.takeIf { it.isNotBlank() } ?: merchantName
+    foodTypes.findAll(description).forEach { add(it.value) }
+}
