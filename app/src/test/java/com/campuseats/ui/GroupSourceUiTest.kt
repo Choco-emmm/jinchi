@@ -240,7 +240,7 @@ class GroupSourceUiTest {
 
         // 确认新增弹窗已关闭，再返回我的 → 通知监听设置
         composeRule.onNodeWithTag("detail_source_add_confirm").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithTag("merchant_detail_back").performClick()
         composeRule.waitForIdle()
         composeRule.waitForTag("tab_MERCHANTS").assertIsDisplayed()
         composeRule.waitForTag("tab_PROFILE").assertIsDisplayed()
