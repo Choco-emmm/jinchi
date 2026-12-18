@@ -654,7 +654,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("detail_order_0_photo_0").performScrollTo().performClick()
         composeRule.waitForTag("photo_preview_dialog").assertIsDisplayed()
         composeRule.onNodeWithText("第 1 / 1 张").assertIsDisplayed()
-        composeRule.onNodeWithTag("photo_preview_close").performClick()
+        composeRule.onNodeWithTag("photo_preview_close").assertIsDisplayed().performClick()
         composeRule.waitForCondition("photo preview dialog dismissal") {
             composeRule.onAllNodesWithTag("photo_preview_dialog").fetchSemanticsNodes().isEmpty()
         }
