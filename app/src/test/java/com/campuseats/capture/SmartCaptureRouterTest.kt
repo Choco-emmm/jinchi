@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
+import com.campuseats.parser.AiModule
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MerchantRepository
@@ -52,6 +53,7 @@ class SmartCaptureRouterTest {
     private lateinit var secretStore: FakeSecretStore
     private lateinit var classifyL2: FakeL2ParserClient
     private lateinit var dataStoreScope: CoroutineScope
+    private var readImage: suspend (String) -> String? = { "data:image/jpeg;base64,TEST" }
     private var env: VisionEnvironment = offlineEnv()
 
     private val router: SmartCaptureRouter by lazy {
@@ -62,7 +64,7 @@ class SmartCaptureRouterTest {
             clock = FakeClock(1_760_000_000_000L),
             resolveVision = { env },
             l2Client = classifyL2,
-            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+            imageDataUrlProvider = { readImage(it) },
         )
         val mealService = MealCaptureService(
             ocrEngine = ocrEngine,
@@ -70,19 +72,21 @@ class SmartCaptureRouterTest {
             clock = FakeClock(1_760_000_000_000L),
             resolveVision = { env },
             l2Client = classifyL2,
+            imageDataUrlProvider = { readImage(it) },
         )
         val orderService = com.campuseats.order.OrderRecognitionService(
             ocrEngine = ocrEngine,
             l2Client = classifyL2,
             clock = FakeClock(1_760_000_000_000L),
             resolveVision = { env },
-            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+            imageDataUrlProvider = { readImage(it) },
         )
         val favoritesService = FavoritesImportService(
             ocrEngine = ocrEngine,
             merchants = merchants,
             preferences = preferences,
             secretStore = secretStore,
+            imageDataUrlProvider = { readImage(it) },
             l2Client = classifyL2,
             resolveVision = { env },
         )
@@ -91,6 +95,7 @@ class SmartCaptureRouterTest {
             mealService = mealService,
             orderService = orderService,
             favoritesService = favoritesService,
+            imageDataUrlProvider = { readImage(it) },
             l2Client = classifyL2,
             resolveVision = { env },
         )
@@ -139,6 +144,7 @@ class SmartCaptureRouterTest {
         configured = true,
         support = VisionSupport.SUPPORTED,
         isOnline = true,
+        visionPrivacyAcknowledged = true,
     )
 
     private fun offlineEnv() = VisionEnvironment(
@@ -150,6 +156,137 @@ class SmartCaptureRouterTest {
 
     private fun respondClassifier(intent: String, confidence: Double = 0.9) {
         classifyL2.response = Result.success("""{"intent":"$intent","confidence":$confidence}""")
+    }
+
+    @Test
+    fun imageClassificationAndOrderRecognitionOnlySendVisionData() = runTest {
+        env = aiEnv()
+        respondClassifier("ORDER")
+        for (source in listOf("content://gallery/123", "/data/user/0/private.jpg")) {
+            classifyL2.calls.clear()
+            router.routeImage(source)
+            assertThat(classifyL2.calls).hasSize(2)
+            classifyL2.calls.forEach { request ->
+                assertThat(request.imageUri).isEqualTo("data:image/jpeg;base64,TEST")
+                assertThat(request.module).isEqualTo(AiModule.VISION)
+                assertThat(request.toString()).doesNotContain(source)
+            }
+        }
+    }
+
+    @Test
+    fun explicitGroupScreenshotIsOneVisionRequestWithoutClassification() = runTest {
+        env = aiEnv()
+        router.routeImages(listOf("content://gallery/photo"), ContextHint.GROUP_BUY, explicit = true)
+        assertThat(classifyL2.calls.single().module).isEqualTo(AiModule.VISION)
+        assertThat(classifyL2.calls.single().imageUri).isEqualTo("data:image/jpeg;base64,TEST")
+    }
+
+    @Test
+    fun unreadableImageOffersRecoveryWithoutSendingAnEmptyOrLocalReference() = runTest {
+        env = aiEnv()
+        val source = "content://private/photo"
+        for (data in listOf(null, "", "data:image/jpeg;base64,", source, "/data/private.png", "throws")) {
+            readImage = { if (data == "throws") throw SecurityException(source) else data }
+            val result = router.routeImage(source) as SmartCaptureResult.NeedsKindSelection
+            assertThat(result.reason).contains("读取")
+            assertThat(result.reason).doesNotContain(source)
+        }
+        readImage = { source }
+        for (kind in CaptureKind.entries) {
+            router.routeImages(listOf(source), kind.asHint(), explicit = true)
+        }
+        assertThat(classifyL2.calls).isEmpty()
+    }
+
+    @Test
+    fun timeoutAndUncertainClassificationsDoNotGuessOrRecognize() = runTest {
+        env = aiEnv()
+        classifyL2.response = Result.failure(java.net.SocketTimeoutException("private detail"))
+        val timeout = router.routeImage("uri") as SmartCaptureResult.NeedsKindSelection
+        assertThat(timeout.reason).contains("超时")
+        assertThat(timeout.reason).doesNotContain("private detail")
+
+        classifyL2.response = Result.success("")
+        val empty = router.routeImage("uri") as SmartCaptureResult.NeedsKindSelection
+        assertThat(empty.reason).contains("未能判断")
+        respondClassifier("GROUP_BUY", confidence = 0.2)
+        assertThat(router.routeImage("uri")).isInstanceOf(SmartCaptureResult.NeedsKindSelection::class.java)
+        assertThat(classifyL2.calls).hasSize(3)
+        assertThat(ocrEngine.requestedUris).isEmpty()
+    }
+
+    @Test
+    fun visionGateRunsBeforeReadingOrSendingAndAiOnlyNeverSilentlyUsesOcr() = runTest {
+        var reads = 0
+        readImage = { reads++; "data:image/jpeg;base64,TEST" }
+        for (local in listOf(
+            aiEnv().copy(mode = VisionMode.OFFLINE_ONLY), aiEnv().copy(isOnline = false),
+            aiEnv().copy(configured = false), aiEnv().copy(support = VisionSupport.UNKNOWN),
+        )) {
+            env = local
+            val result = router.routeImage("uri") as SmartCaptureResult.NeedsKindSelection
+            assertThat(result.reason).contains("本地识别")
+        }
+        env = aiEnv().copy(mode = VisionMode.AI_ONLY, support = VisionSupport.NOT_SUPPORTED)
+        val disabled = router.routeImage("uri") as SmartCaptureResult.NeedsKindSelection
+        assertThat(disabled.reason).contains("不支持图片")
+        assertThat(disabled.canRecognize).isFalse()
+        assertThat(reads).isEqualTo(0)
+        assertThat(classifyL2.calls).isEmpty()
+        assertThat(ocrEngine.requestedUris).isEmpty()
+
+        env = env.copy(support = VisionSupport.UNKNOWN)
+        router.routeImage("uri")
+        assertThat(classifyL2.calls.single().module).isEqualTo(AiModule.VISION)
+    }
+
+    @Test
+    fun configuredWithoutImageConsentAllowsOnlyLocalContinuationEvenAfterChoosingOrder() = runTest {
+        env = aiEnv().copy(visionPrivacyAcknowledged = false)
+        val source = "content://private/photo"
+        val prompt = router.routeImage(source) as SmartCaptureResult.NeedsKindSelection
+        assertThat(prompt.reason).contains("本地识别")
+        val result = router.routeImages(listOf(source), ContextHint.ORDER, explicit = true) as SmartCaptureResult.Routed
+        assertThat(result.payload?.order).isNotNull()
+        assertThat(ocrEngine.requestedUris).containsExactly(source)
+        env = env.copy(mode = VisionMode.AI_ONLY)
+        val disabled = router.routeImage(source) as SmartCaptureResult.NeedsKindSelection
+        assertThat(disabled.reason).contains("授权")
+        assertThat(disabled.canRecognize).isFalse()
+        assertThat(classifyL2.calls).isEmpty()
+    }
+
+    @Test
+    fun textStaysTextAndExplicitFavoritesWorkLocallyWithAModelConfigured() = runTest {
+        env = aiEnv()
+        respondClassifier("MEAL")
+        router.routeText("实付 ¥27.60 13800138000")
+        val request = classifyL2.calls.single()
+        assertThat(request.imageUri).isNull()
+        assertThat(request.module).isEqualTo(AiModule.MANUAL_TEXT)
+        assertThat(request.text).doesNotContain("13800138000")
+
+        preferences.updateL2Config("https://example.test", "demo")
+        env = aiEnv().copy(mode = VisionMode.OFFLINE_ONLY)
+        val local = router.routeText("美团收藏\n半糖烘焙", ContextHint.FAVORITES, explicit = true)
+            as SmartCaptureResult.Routed
+        assertThat(local.payload?.favorites?.candidates?.map { it.name }).containsExactly("半糖烘焙")
+        assertThat(classifyL2.calls).hasSize(1)
+    }
+
+    @Test
+    fun reselectingFavoritesAfterNoResultRecognizesEveryOriginalPhotoInOrder() = runTest {
+        env = aiEnv()
+        val photos = listOf("content://gallery/b", "content://gallery/a")
+        val first = "data:image/jpeg;base64,Qg=="
+        val second = "data:image/jpeg;base64,QQ=="
+        readImage = { if (it == photos.first()) first else second }
+        classifyL2.script = listOf(Result.success(""), Result.success("美团\n半糖烘焙"), Result.success("美团\n深夜食堂"))
+        assertThat(router.routeImages(photos)).isInstanceOf(SmartCaptureResult.NeedsKindSelection::class.java)
+        val result = router.routeImages(photos, ContextHint.FAVORITES, explicit = true) as SmartCaptureResult.Routed
+        assertThat(result.payload?.favorites?.candidates?.map { it.name }).containsExactly("半糖烘焙", "深夜食堂").inOrder()
+        assertThat(classifyL2.calls.map { it.imageUri }).containsExactly(first, first, second).inOrder()
     }
 
     @Test

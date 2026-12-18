@@ -51,7 +51,7 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.ui.capture.CaptureRedirectBanner
-import com.campuseats.ui.capture.KindPickerRow
+import com.campuseats.ui.capture.CapturePurposeSheet
 import com.campuseats.ui.capture.MealL2AssistUi
 import com.campuseats.ui.capture.SmartCaptureDialogs
 import com.campuseats.ui.capture.rememberImportPickers
@@ -573,11 +573,9 @@ private fun CampusEatsContent(
         val currentHomeSlots by rememberUpdatedState(homeSlots ?: defaultSlots)
 
         val scenes = preferences.mealPlanning.enabledScenes
-        val groupsEnabled = com.campuseats.storage.MealPlanningScene.GROUP_BUYS in scenes
         val pantryEnabled = com.campuseats.storage.MealPlanningScene.PANTRY in scenes
         SmartCaptureDialogs(
-            groupsEnabled = groupsEnabled,
-            pantryEnabled = pantryEnabled,
+            scenes = scenes,
             captureHost = captureHost,
             quickImportHint = quickImportHint,
             onHintChange = { quickImportHint = it },
@@ -917,19 +915,35 @@ private fun CampusEatsContent(
                             modifier = Modifier.statusBarsPadding().testTag("capture_change_purpose"),
                         ) { androidx.compose.material3.Text("用原图改选用途") }
                     }
-                    if (inCapture) captureHost.captureRedirect?.let { redirect ->
+                    if (inCapture && !captureHost.captureKindPickerOpen && captureHost.task.status == null) captureHost.captureRedirect?.let { redirect ->
                         CaptureRedirectBanner(
                             redirect = redirect,
                             onSwitchBack = { redirect.originalHint.asKind()?.let { captureHost.recaptureAs(it) } },
                             onDismiss = captureHost::dismissRedirect,
                         )
                     }
-                    if (captureHost.captureKindPickerOpen) {
-                        KindPickerRow(
-                            groupsEnabled = groupsEnabled,
+                    captureHost.selection?.let { selection ->
+                        val pantry = pantryEnabled && captureHost.selectingImage
+                        CapturePurposeSheet(
+                            reason = selection.reason,
+                            canRecognize = selection.canRecognize,
+                            scenes = scenes,
                             onPick = { captureHost.recaptureAs(it) },
-                            onPantry = if (pantryEnabled && captureHost.pendingCaptureInput?.isImage == true) captureHost::importPendingPantry else null,
+                            onPantry = if (pantry) captureHost::importPendingPantry else null,
                             onCancel = captureHost::dismissPicker,
+                            onManual = { kind ->
+                                captureHost.chooseManual()
+                                navigateCapture(when (kind) {
+                                    CaptureKind.MEAL -> AppRoutes.newUnboundMealRecord()
+                                    CaptureKind.ORDER -> AppRoutes.SHARE_ORDER
+                                    CaptureKind.GROUP_BUY -> AppRoutes.newGroupActivity()
+                                    CaptureKind.FAVORITES -> AppRoutes.newMerchant()
+                                })
+                            },
+                            onManualPantry = if (pantry) ({
+                                captureHost.chooseManual()
+                                navigateCapture(AppRoutes.pantryImport(""))
+                            }) else null,
                         )
                     }
                     NavHost(
@@ -939,6 +953,10 @@ private fun CampusEatsContent(
                     ) {
                         registerDestinations()
                     }
+                    androidx.activity.compose.BackHandler(
+                        enabled = captureHost.task.status != null && !captureHost.task.minimized,
+                        onBack = captureHost.task::cancel,
+                    )
                 }
 
                 if (mealMerchantPickerVisible) {

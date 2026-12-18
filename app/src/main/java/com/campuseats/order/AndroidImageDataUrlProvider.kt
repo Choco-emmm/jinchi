@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Base64
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.io.InputStream
@@ -19,7 +21,11 @@ import java.io.InputStream
 class AndroidImageDataUrlProvider(
     private val context: Context,
 ) {
-    suspend fun toDataUrl(source: String): String? = runCatching {
+    suspend fun toDataUrl(source: String): String? = withContext(Dispatchers.IO) {
+        encode(source)
+    }
+
+    private fun encode(source: String): String? = runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         openStream(source)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
@@ -40,6 +46,7 @@ class AndroidImageDataUrlProvider(
             bitmap.compress(Bitmap.CompressFormat.JPEG, quality, output)
         }
         bitmap.recycle()
+        if (output.size() == 0) return null
         "data:image/jpeg;base64," + Base64.encodeToString(output.toByteArray(), Base64.NO_WRAP)
     }.getOrNull()
 

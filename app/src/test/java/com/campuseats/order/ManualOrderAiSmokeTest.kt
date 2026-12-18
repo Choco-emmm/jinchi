@@ -58,7 +58,7 @@ class ManualOrderAiSmokeTest {
             transport = transport,
         ),
         clock = FakeClock(1_760_000_000_000L),
-        resolveVision = { VisionEnvironment(VisionMode.AUTO, configured = true, VisionSupport.SUPPORTED, isOnline = true) },
+        resolveVision = { VisionEnvironment(VisionMode.AUTO, configured = true, VisionSupport.SUPPORTED, isOnline = true, visionPrivacyAcknowledged = true) },
         imageDataUrlProvider = { path ->
             val bytes = File(path).readBytes()
             "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes)

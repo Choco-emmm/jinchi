@@ -5,6 +5,7 @@ import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
+import com.campuseats.core.readVisionImage
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.ByokConfig
@@ -19,6 +20,7 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import java.util.UUID
 
@@ -45,7 +47,7 @@ class FavoritesImportService(
         }
         val env = resolveVision?.invoke()
             ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
+        val decision = VisionRecognitionPolicy.decideImage(env)
         return when (decision) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
@@ -79,21 +81,23 @@ class FavoritesImportService(
     }
 
     private suspend fun parseImage(imageUris: List<String>): Result<FavoritesImportAnalysis> {
-        // 多图直传取首张作为主图；其余截图由离线 OCR 兜底路径覆盖。
-        val dataUrl = imageDataUrlProvider(imageUris.first())
-            ?: return Result.failure(IllegalStateException("图片读取失败"))
-        val parsed = runCatching {
-            val result = l2Client.parse(
-                ParseInput(
-                    systemPrompt = FAVORITES_SYSTEM_PROMPT,
-                    imageUri = dataUrl,
-                    text = "",
-                    module = AiModule.VISION,
-                ),
+        val texts = mutableListOf<String>()
+        for (uri in imageUris) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val dataUrl = readVisionImage(uri, imageDataUrlProvider)
+                ?: return Result.failure(IllegalStateException("图片读取失败"))
+            val request = ParseInput(
+                systemPrompt = FAVORITES_SYSTEM_PROMPT,
+                imageUri = dataUrl,
+                text = "",
+                module = AiModule.VISION,
             )
-            FavoritesImportParser.parse(listOf(result.getOrThrow()))
-        }.getOrElse { return Result.failure(it) }
-        return Result.success(parsed)
+            texts += runCatching { l2Client.parse(request).getOrThrow() }.getOrElse {
+                if (it is kotlinx.coroutines.CancellationException) throw it
+                return Result.failure(it)
+            }
+        }
+        return Result.success(FavoritesImportParser.parse(texts))
     }
 
     /** 用库内商家名称与别名给出「合并补充平台入口」建议。 */

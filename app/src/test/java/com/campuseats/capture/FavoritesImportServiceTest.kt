@@ -298,7 +298,7 @@ class FavoritesImportServiceTest {
         configured: Boolean = true,
         support: VisionSupport = VisionSupport.SUPPORTED,
         online: Boolean = true,
-    ) = VisionEnvironment(mode, configured, support, online)
+    ) = VisionEnvironment(mode, configured, support, online, visionPrivacyAcknowledged = true)
 
     private fun visionService(env: VisionEnvironment, l2: FakeL2ParserClient) =
         FavoritesImportService(

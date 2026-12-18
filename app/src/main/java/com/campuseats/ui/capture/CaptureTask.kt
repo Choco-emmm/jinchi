@@ -53,7 +53,7 @@ internal class CaptureTask(
                     status = "识别失败，可重试或改选用途"
                 } else {
                     output = result
-                    status = "识别完成"
+                    status = if (result is SmartCaptureResult.NeedsKindSelection) "等待选择用途" else "识别完成"
                 }
             } catch (e: CancellationException) {
                 if (token == generation) clear()
