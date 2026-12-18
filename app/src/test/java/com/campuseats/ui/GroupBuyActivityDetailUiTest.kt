@@ -10,6 +10,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.SemanticsActions
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -654,7 +655,8 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("detail_order_0_photo_0").performScrollTo().performClick()
         composeRule.waitForTag("photo_preview_dialog").assertIsDisplayed()
         composeRule.onNodeWithText("第 1 / 1 张").assertIsDisplayed()
-        composeRule.onNodeWithTag("photo_preview_close").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("photo_preview_close").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForCondition("photo preview dialog dismissal") {
             composeRule.onAllNodesWithTag("photo_preview_dialog").fetchSemanticsNodes().isEmpty()
         }
