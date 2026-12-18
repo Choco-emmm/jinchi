@@ -134,6 +134,26 @@ class GroupListImportServiceTest {
     }
 
     @Test
+    fun buildPreview_leavesSameNameMerchantAmbiguousInsteadOfChoosingFirst() = runTest {
+        val sameName = merchants.createMerchant(
+            MerchantDraft(
+                name = "三饭栗子泥面包团",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                stance = MerchantStance.TO_EXPLORE,
+                channels = emptyList(),
+            ),
+        )
+        val analysis = GroupListParser.parse(listOf("三饭栗子泥面包团"))
+
+        val preview = service.buildPreview(analysis).single()
+
+        assertThat(preview.existingMerchantId).isNull()
+        assertThat(preview.existingMerchantName).isNull()
+        assertThat(preview.name).isEqualTo("三饭栗子泥面包团")
+        assertThat(sameName.merchant.id).isNotEqualTo(existingMerchantId)
+    }
+
+    @Test
     fun repeatImport_reusesExistingSource_keepsEnabledAndSnapshot() = runTest {
         ocrEngine.text = "三饭栗子泥面包团\n北门手作吐司群"
         val preview = service.buildPreview(service.analyze(listOf("uri-list")).getOrThrow())

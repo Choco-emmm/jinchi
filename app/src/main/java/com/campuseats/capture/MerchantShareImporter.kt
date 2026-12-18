@@ -15,13 +15,21 @@ class MerchantShareImporter(
     private val merchantRepository: MerchantRepository,
 ) {
     /**
-     * 把候选入口追加到已有商家（保留原有渠道与自定义分组），新入口默认设为首选。
+     * 把候选入口追加到已有商家并保留人工首选；只有显式传入 [makePreferred] 才更改默认入口。
      */
-    suspend fun attachToExisting(candidate: SharedChannelCandidate, merchantId: String): MerchantProfile {
+    suspend fun attachToExisting(
+        candidate: SharedChannelCandidate,
+        merchantId: String,
+        makePreferred: Boolean = false,
+    ): MerchantProfile {
         val existing = requireNotNull(merchantRepository.observeMerchant(merchantId).first()) { "商家不存在" }
 
         val duplicate = existing.channels.any { it.rawTarget == candidate.rawTarget }
-        if (duplicate) return existing
+        if (duplicate &&
+            (!makePreferred || existing.channels.first { it.rawTarget == candidate.rawTarget }.isPreferred)
+        ) {
+            return existing
+        }
 
         // 收藏截图批量导入只留下店名占位；后续分享到该店的口令/链接时补全同平台入口而不是新增重复渠道。
         val nameOnlyChannel = existing.channels.firstOrNull { channel ->
@@ -39,13 +47,21 @@ class MerchantShareImporter(
             noteUrl = existing.merchant.noteUrl,
             groupIds = existing.groups.map { it.id }.toSet(),
             channels = existing.channels.map { entry ->
-                if (nameOnlyChannel != null && entry.id == nameOnlyChannel.id) {
+                if (duplicate && entry.rawTarget == candidate.rawTarget) {
+                    ChannelEntryDraft(
+                        id = entry.id,
+                        platform = entry.platform,
+                        label = entry.label,
+                        rawTarget = entry.rawTarget,
+                        isPreferred = makePreferred || entry.isPreferred,
+                    )
+                } else if (nameOnlyChannel != null && entry.id == nameOnlyChannel.id) {
                     ChannelEntryDraft(
                         id = entry.id,
                         platform = candidate.platform,
                         label = candidate.label.ifBlank { entry.label },
                         rawTarget = candidate.rawTarget,
-                        isPreferred = true,
+                        isPreferred = makePreferred || entry.isPreferred || existing.preferredChannel == null,
                     )
                 } else {
                     ChannelEntryDraft(
@@ -53,7 +69,7 @@ class MerchantShareImporter(
                         platform = entry.platform,
                         label = entry.label,
                         rawTarget = entry.rawTarget,
-                        isPreferred = false,
+                        isPreferred = if (makePreferred) false else entry.isPreferred,
                     )
                 }
             } + if (nameOnlyChannel == null) {
@@ -62,7 +78,7 @@ class MerchantShareImporter(
                         platform = candidate.platform,
                         label = candidate.label,
                         rawTarget = candidate.rawTarget,
-                        isPreferred = true,
+                        isPreferred = makePreferred || existing.preferredChannel == null,
                     )
                 )
             } else {

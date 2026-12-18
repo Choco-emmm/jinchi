@@ -95,12 +95,15 @@ class GroupListImportService(
         val existing = merchants.observeMerchants().first()
         return analysis.candidates.map { candidate ->
             val normalized = GroupListParser.normalizeName(candidate.name)
-            val match = existing.firstOrNull { profile ->
+            // A screenshot row can suggest a merchant only when its name/alias identifies
+            // exactly one profile. Never let repository order decide between same-name merchants.
+            val matches = existing.filter { profile ->
                 GroupListParser.normalizeName(profile.merchant.name) == normalized ||
                     profile.merchant.aliases.any {
                         GroupListParser.normalizeName(it) == normalized
                     }
             }
+            val match = matches.singleOrNull()
             GroupListPreviewItem(
                 key = GroupListParser.candidateKey(candidate.name),
                 name = candidate.name,

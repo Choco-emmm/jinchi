@@ -55,7 +55,7 @@ class MerchantShareImporterTest {
     }
 
     @Test
-    fun attachToExisting_appendsChannelKeepsGroupsAndMakesItPreferred() = runTest {
+    fun attachToExisting_appendsChannelKeepsGroupsAndPreservesManualPreferredChannel() = runTest {
         val group = merchants.createGroup("午饭")
         val existing = merchants.createMerchant(
             MerchantDraft(
@@ -78,12 +78,69 @@ class MerchantShareImporterTest {
         val updated = importer.attachToExisting(meituanCandidate, existing.merchant.id)
 
         assertThat(updated.channels).hasSize(2)
-        assertThat(updated.preferredChannel?.rawTarget).isEqualTo("https://dpurl.cn/AbCdEf")
+        assertThat(updated.preferredChannel?.rawTarget).isEqualTo("https://dpurl.cn/Old")
         assertThat(updated.merchant.aliases).containsExactly("甜品A")
         assertThat(updated.groups.map { it.id }).containsExactly(group.id)
         assertThat(updated.merchant.stance).isEqualTo(MerchantStance.FAVORITE)
-        // 旧入口不被删除，只让位首选
+        // 旧入口不被删除，人工首选保持不变
         assertThat(updated.channels.map { it.rawTarget }).contains("https://dpurl.cn/Old")
+    }
+
+    @Test
+    fun attachToExisting_changesPreferredOnlyWhenExplicitlyRequested() = runTest {
+        val existing = merchants.createMerchant(
+            MerchantDraft(
+                name = "甜品商家A",
+                supplyMode = SupplyMode.DELIVERY,
+                stance = MerchantStance.FAVORITE,
+                channels = listOf(
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.MEITUAN,
+                        label = "人工首选",
+                        rawTarget = "https://dpurl.cn/Manual",
+                        isPreferred = true,
+                    ),
+                ),
+            ),
+        )
+
+        val attached = importer.attachToExisting(meituanCandidate, existing.merchant.id)
+        val promoted = importer.attachToExisting(meituanCandidate, existing.merchant.id, makePreferred = true)
+
+        assertThat(attached.preferredChannel?.rawTarget).isEqualTo("https://dpurl.cn/Manual")
+        assertThat(promoted.preferredChannel?.rawTarget).isEqualTo(meituanCandidate.rawTarget)
+        assertThat(promoted.channels).hasSize(2)
+    }
+
+    @Test
+    fun duplicateAttachDoesNotChangePreferredChannelUnlessExplicitlyRequested() = runTest {
+        val existing = merchants.createMerchant(
+            MerchantDraft(
+                name = "甜品商家A",
+                supplyMode = SupplyMode.DELIVERY,
+                stance = MerchantStance.FAVORITE,
+                channels = listOf(
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.MEITUAN,
+                        label = "人工首选",
+                        rawTarget = "https://dpurl.cn/Manual",
+                        isPreferred = true,
+                    ),
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.MEITUAN,
+                        label = "已有入口",
+                        rawTarget = meituanCandidate.rawTarget,
+                    ),
+                ),
+            ),
+        )
+
+        val unchanged = importer.attachToExisting(meituanCandidate, existing.merchant.id)
+        val promoted = importer.attachToExisting(meituanCandidate, existing.merchant.id, makePreferred = true)
+
+        assertThat(unchanged.preferredChannel?.rawTarget).isEqualTo("https://dpurl.cn/Manual")
+        assertThat(promoted.channels).hasSize(2)
+        assertThat(promoted.preferredChannel?.rawTarget).isEqualTo(meituanCandidate.rawTarget)
     }
 
     @Test
