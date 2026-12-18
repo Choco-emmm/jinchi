@@ -93,6 +93,17 @@ fun SwipeDismissSnackbarHost(
     }
 }
 
+/** 把撤销归档结果交回提示层；归档失败时调用方仍可继续当前表单流程。 */
+internal suspend fun performQuickCreateRetraction(
+    archiveMerchant: suspend () -> Unit,
+    onSuccess: () -> Unit,
+    onFailure: (Throwable) -> Unit,
+) {
+    runCatching { archiveMerchant() }
+        .onSuccess { onSuccess() }
+        .onFailure { onFailure(it) }
+}
+
 /** 面板内快捷新建成功后的短提示；不处理时商家保持正常可用。 */
 fun quickCreateRetractionMessage(merchantName: String): String =
     "已添加『$merchantName』"
