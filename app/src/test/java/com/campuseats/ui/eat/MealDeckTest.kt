@@ -136,6 +136,31 @@ class MealDeckTest {
         }
     }
     @Test
+    fun temporaryTasteHelpAppearsAfterTwoEmptyRoundsAndSkipIsRemembered() {
+        val deck = MealDeck()
+        deck.finishRound()
+        assertThat(deck.roundsWithoutNewAlternatives).isEqualTo(1)
+        deck.startNextRound()
+        deck.finishRound()
+        assertThat(deck.roundsWithoutNewAlternatives).isEqualTo(2)
+        deck.dismissGuidance()
+        deck.startNextRound()
+        deck.finishRound()
+        assertThat(deck.guidanceDismissed).isTrue()
+        assertThat(deck.roundsWithoutNewAlternatives).isEqualTo(3)
+    }
+
+    @Test
+    fun addingAnAlternativeResetsTheConsecutiveEmptyRoundCounter() {
+        val deck = MealDeck()
+        deck.finishRound()
+        deck.startNextRound()
+        deck.recordNewAlternative()
+        deck.finishRound()
+        assertThat(deck.roundsWithoutNewAlternatives).isEqualTo(0)
+    }
+
+    @Test
     fun comparisonOnlyIncludesSavedCurrentMealOptionsThatRemainBookable() {
         val open = session("open", "本期菜单", "same", cutoff = 110L)
         val closed = session("closed", "旧场菜单", "same", cutoff = 100L)

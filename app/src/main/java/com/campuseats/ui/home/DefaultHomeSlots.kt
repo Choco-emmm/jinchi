@@ -289,6 +289,28 @@ internal fun rememberDefaultHomeSlots(
                 merchants = merchants,
                 onFiltersChange = { deck.filters = it },
                 state = deck,
+                onAskAiForRound = { phrase ->
+                    deck.temporaryDemand = phrase
+                    coordinator.oneShotInput = phrase
+                    deck.aiLoading = true
+                    scope.launch {
+                        try {
+                            val ok = aiDeck.request(target, phrase, coordinator.aiAvailable, { latest.value }) { eligible ->
+                                val result = container.dailyRecommendationService.recommend(
+                                    slot = target.slot, targetEpochDay = target.epochDay,
+                                    oneShotDemand = phrase, manual = true, forceRefresh = true,
+                                    flipMerchantIds = eligible.mapTo(mutableSetOf()) { it.merchantId },
+                                )
+                                if (result.source != RecommendationSource.AI) emptyList()
+                                else result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
+                            }
+                            deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId })
+                            if (!ok) showMessage("本次未取得 AI 建议，仍可用本地条件翻牌")
+                        } finally {
+                            deck.aiLoading = false
+                        }
+                    }
+                },
                 zone = container.clock.zoneId(),
                 alternatives = mealAlternativeKeysForTarget(alternatives, targetEpochDay, targetSlot),
                 onFlip = {

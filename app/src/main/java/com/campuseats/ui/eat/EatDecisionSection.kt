@@ -41,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -83,6 +84,8 @@ import com.campuseats.ui.theme.WarmDeckBackRight
 import com.campuseats.ui.theme.WarmDeckPaper
 import com.campuseats.ui.theme.tabularNumerals
 
+private const val VISIBLE_CARDS_PER_ROUND = 5
+
 class MealDeck {
     internal var history by mutableStateOf(emptyList<Recommendation>())
     internal var aiOrder by mutableStateOf(emptyList<Pair<String, String?>>())
@@ -96,10 +99,40 @@ class MealDeck {
     internal var preference by mutableStateOf("均衡")
     internal var source by mutableStateOf<SupplyMode?>(null)
     internal var filters by mutableStateOf(RecommendationFilters())
+    internal var roundFinished by mutableStateOf(false)
+        private set
+    internal var roundsWithoutNewAlternatives by mutableIntStateOf(0)
+        private set
+    internal var guidanceDismissed by mutableStateOf(false)
+    internal var temporaryDemand by mutableStateOf("")
+    internal val seen = mutableSetOf<Pair<String, String?>>()
+
+    internal fun finishRound() {
+        if (roundFinished) return
+        roundFinished = true
+        roundsWithoutNewAlternatives = if (newAlternativeAdded) 0 else roundsWithoutNewAlternatives + 1
+        newAlternativeAdded = false
+    }
+
+    internal fun startNextRound() {
+        if (!roundFinished) return
+        history = emptyList()
+        cursor = -1
+        roundFinished = false
+    }
+
+    internal fun dismissGuidance() {
+        guidanceDismissed = true
+    }
+
+    private var newAlternativeAdded = false
+    internal fun recordNewAlternative() { newAlternativeAdded = true }
 
     internal fun reset() {
         history = emptyList()
         cursor = -1
+        roundFinished = false
+        seen.clear()
     }
 }
 
@@ -130,6 +163,7 @@ fun EatDecisionSection(
     onRemoveAlternative: (Pair<String, String?>) -> Unit = {},
     nowEpochMillis: Long = Long.MIN_VALUE,
     onAskAiForAlternatives: (List<Recommendation>, (Pair<String, String?>?) -> Unit) -> Unit = { _, done -> done(null) },
+    onAskAiForRound: (String) -> Unit = {},
     onSession: (String) -> Unit = {},
     onReviewSession: (String) -> Unit = onSession,
     pickupLocations: Map<String, String> = emptyMap(),
@@ -146,7 +180,8 @@ fun EatDecisionSection(
         it.profile.merchant.stance != MerchantStance.AVOID &&
             (state.source == null || it.profile.merchant.supplyMode == state.source)
     }
-    val unseen = pool.filter { item -> history.none { it.key == item.key } }
+    val available = pool.filter { item -> history.none { it.key == item.key } }
+    val unseen = available.filter { it.key !in state.seen }
     val shown = history.getOrNull(index)
     val live = pool.firstOrNull { it.key == shown?.key }
     val current = live ?: shown
@@ -156,6 +191,7 @@ fun EatDecisionSection(
         onFlip()
         if (keep && live != null && live.key !in saved) {
             state.kept += live
+            state.recordNewAlternative()
             onKeep(live)
         }
         if (index >= 0) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -164,15 +200,24 @@ fun EatDecisionSection(
             index = forward
             return
         }
+        if (state.roundFinished) return
         index = history.size
-        if (unseen.isNotEmpty()) {
-            val prioritized = state.aiOrder.firstNotNullOfOrNull { key -> unseen.find { it.key == key } }
-            val pick = prioritized ?: if (!weighted && state.preference == "均衡") unseen.first() else unseen.minBy { card ->
+        if (history.size >= VISIBLE_CARDS_PER_ROUND || available.isEmpty()) {
+            state.finishRound()
+            return
+        }
+        val choices = unseen.ifEmpty { available }
+        if (choices.isNotEmpty()) {
+            val prioritized = state.aiOrder.firstNotNullOfOrNull { key -> choices.find { it.key == key } }
+            val pick = prioritized ?: if (!weighted && state.preference == "均衡") choices.first() else choices.minBy { card ->
                 val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
                 val boost = if (state.preference == (if (familiar) "熟悉" else "尝新")) 3 else 1
                 -kotlin.math.ln(1.0 - kotlin.random.Random.nextDouble()) / ((card.score + 50).coerceAtLeast(1.0) * boost)
             }
             history += pick
+            state.seen += pick.key
+        } else {
+            state.finishRound()
         }
     }
     if (merchants.isEmpty() && history.isEmpty() && saved.isEmpty()) {
@@ -193,6 +238,55 @@ fun EatDecisionSection(
             }
         } else if (current == null) {
             Text("这轮翻完了")
+            val availableAlternatives = validMealAlternatives(saved, recommendations, nowEpochMillis)
+            when (availableAlternatives.size) {
+                0 -> Text("还没有可用备选，可以再来一组")
+                1 -> Text("已留备选：${availableAlternatives.single().merchantName}")
+                else -> Text("已有 ${availableAlternatives.size} 个可用备选，可以集中比较")
+            }
+            FlowRow {
+                if (availableAlternatives.isNotEmpty()) TextButton(
+                    onClick = { comparing = true; aiCompareResult = null },
+                    modifier = Modifier.testTag("meal_compare_alternatives"),
+                ) { Text(if (availableAlternatives.size == 1) "查看这项备选" else "比较本餐备选（${availableAlternatives.size}）") }
+                TextButton(onClick = { state.startNextRound(); view = "" }, modifier = Modifier.testTag("meal_next_round")) {
+                    Text(if (availableAlternatives.isEmpty()) "再来一组" else "继续翻牌")
+                }
+            }
+            if (state.roundsWithoutNewAlternatives >= 2 && !state.guidanceDismissed) {
+                Column(Modifier.testTag("meal_temporary_taste_help"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("想换个口味吗？这些条件只影响本餐。")
+                    OutlinedTextField(
+                        value = state.temporaryDemand,
+                        onValueChange = { state.temporaryDemand = it },
+                        label = { Text("用一句话描述这餐想吃什么") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("meal_temporary_demand"),
+                    )
+                    if (state.temporaryDemand.isNotBlank()) TextButton(
+                        onClick = { onAskAiForRound(state.temporaryDemand.trim()) },
+                        enabled = !state.aiLoading,
+                        modifier = Modifier.testTag("meal_temporary_ai_request"),
+                    ) { Text(if (state.aiLoading) "正在安排…" else "让 AI 按这句话排牌") }
+                    FlowRow {
+                        listOf("熟悉", "均衡", "尝新").forEach { label ->
+                            FilterChip(state.preference == label, {
+                                state.preference = label
+                                state.dismissGuidance()
+                            }, { Text(label) })
+                        }
+                        listOf(SupplyMode.DELIVERY, SupplyMode.CAMPUS_GROUP_MEAL).forEach { mode ->
+                            FilterChip(state.source == mode, {
+                                state.source = mode.takeUnless { it == state.source }
+                                state.dismissGuidance()
+                            }, { Text(if (mode == SupplyMode.DELIVERY) "只看外卖" else "只看团餐") })
+                        }
+                    }
+                    TextButton(onClick = { state.dismissGuidance() }, modifier = Modifier.testTag("meal_skip_taste_help")) {
+                        Text("先不用")
+                    }
+                }
+            }
             Button(onClick = { state.reset(); view = "" }) { Text("重新洗牌") }
         } else MerchantDeck(pool.size) {
             Column(
@@ -219,7 +313,7 @@ fun EatDecisionSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Text(
-                        text = "${index + 1} / ${history.size + unseen.size}",
+                        text = "${index + 1} / ${minOf(VISIBLE_CARDS_PER_ROUND, history.size + unseen.size)}",
                         style = MaterialTheme.typography.labelMedium.tabularNumerals(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -330,18 +424,19 @@ fun EatDecisionSection(
         }
         if (view == "查看备选") {
             if (saved.isEmpty()) Text("本餐还没有备选")
+            val bookableKeys = validMealAlternatives(saved, recommendations, nowEpochMillis).map { it.key }.toSet()
             saved.forEach { key ->
                 val card = recommendations.firstOrNull { it.key == key }
                 val name = merchants.find { it.merchant.id == key.first }?.merchant?.name ?: "原商家"
-                if (card == null) Text("$name · 当前不可选")
+                if (card == null || key !in bookableKeys) Text("$name · 已过期，仅供回看")
                 else TextButton(onClick = {
-                    if (history.none { it.key == key }) history += card
+                    if (history.none { it.key == key } && history.size < VISIBLE_CARDS_PER_ROUND) history += card
                     index = history.indexOfFirst { it.key == key }
                     view = ""
                 }) { Text(name) }
             }
         }
-        if (view == "换条件" || index < 0) {
+        if (view == "换条件" || index < 0 && !state.roundFinished) {
             FlowRow {
                 listOf("熟悉", "均衡", "尝新").forEach { label ->
                     FilterChip(state.preference == label, { state.preference = label; state.reset() }, { Text(label) })
