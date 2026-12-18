@@ -9,6 +9,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
+class ScreenshotAlreadyImported(val hashes: Set<String>) : IllegalArgumentException("截图已入库")
+
 /**
  * 囤货条目仓库：批次级独立管理，现货按到期日从近到远排序（过期 / 临期置顶，
  * 无到期日靠后），归零写入耗尽时间并移出现货，扣减前留快照支持撤销。
@@ -108,6 +110,12 @@ class PantryRepository(
         return database.withTransaction {
             source.merchantId?.let {
                 requireNotNull(merchantDao.getMerchantWithRelations(it)) { "商家不存在，无法入库" }
+            }
+            val screenshotHashes = normalized.mapNotNull { it.sourceScreenshotHash }.toSet()
+            if (screenshotHashes.isNotEmpty()) {
+                val alreadyImported = dao.getAll().mapNotNull { it.sourceScreenshotHash }.toSet()
+                val duplicates = screenshotHashes intersect alreadyImported
+                if (duplicates.isNotEmpty()) throw ScreenshotAlreadyImported(duplicates)
             }
             val now = clock.nowEpochMillis()
             normalized.map { persistDraft(it, now) }

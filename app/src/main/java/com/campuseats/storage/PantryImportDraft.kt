@@ -24,6 +24,7 @@ data class PantryImportRow(
     val priceIsTotal: Boolean = false,
     val orderRowIndex: Int? = null,
     val allocatedPaidCents: Long? = null,
+    val sourceScreenshotHash: String? = null,
 )
 
 /**
@@ -75,6 +76,7 @@ fun buildPantryImportDrafts(
             row.priceText.isNotBlank() && (price == null || price < 0) -> errors += "第 ${index + 1} 条单价有误"
             else -> drafts += PantryItemDraft(
                 merchantId = merchantId,
+                sourceScreenshotHash = row.sourceScreenshotHash,
                 itemName = cleanedName,
                 quantity = qty,
                 purchasedQuantity = purchased,

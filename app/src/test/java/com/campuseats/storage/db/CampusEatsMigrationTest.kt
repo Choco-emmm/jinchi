@@ -1510,6 +1510,31 @@ class CampusEatsMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migration38To39AddsScreenshotFingerprintAndPreservesPantryRows() {
+        helper.createDatabase(DB_NAME_38_39, 38).apply {
+            execSQL(
+                "INSERT INTO pantry_items (id, merchantId, itemName, quantity, unit, storageType, " +
+                    "reminderDaysBefore, createdAtEpochMillis, updatedAtEpochMillis) " +
+                    "VALUES ('p-1', NULL, '旧囤货', 1, '份', 'FRIDGE', 7, 1, 1)",
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(
+            DB_NAME_38_39,
+            39,
+            true,
+            CampusEatsDatabase.MIGRATION_38_39,
+        )
+        db.query("SELECT itemName, sourceScreenshotHash FROM pantry_items WHERE id = 'p-1'").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getString(0)).isEqualTo("旧囤货")
+            assertThat(cursor.isNull(1)).isTrue()
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB_NAME = "migration-7-8-test"
         const val DB_NAME_8_9 = "migration-8-9-test"
@@ -1539,5 +1564,6 @@ class CampusEatsMigrationTest {
         const val DB_NAME_30_31 = "migration-30-31-test"
         const val DB_NAME_31_32 = "migration-31-32-test"
         const val DB_NAME_33_34 = "migration-33-34-test"
+        const val DB_NAME_38_39 = "migration-38-39-test"
     }
 }

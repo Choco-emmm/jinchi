@@ -328,6 +328,15 @@ class PantryScreenshotImportUiTest {
         }
     }
 
+    private class SameContentPhotoPort(private val file: java.io.File) : MealPhotoPort {
+        val requestedUris = mutableListOf<String>()
+        override suspend fun importCompressed(imageUri: String): String {
+            requestedUris += imageUri
+            file.writeBytes(byteArrayOf(1, 2, 3, 4, 5))
+            return file.absolutePath
+        }
+    }
+
     private fun offlineRecognition(ocr: FakeOcrEngine): OrderRecognitionService = OrderRecognitionService(
         ocrEngine = ocr,
         l2Client = FakeL2ParserClient(),
@@ -447,6 +456,35 @@ class PantryScreenshotImportUiTest {
         assertThat(saved.note).isEqualTo("先吃")
         assertThat(saved.sourceLabel).isEqualTo("朋友送的")
     }
+    @Test
+    fun sameFileAtDifferentUrisDoesNotAppendAnotherCopy() {
+        val uri = androidx.compose.runtime.mutableStateOf("content://demo/1")
+        val ocr = FakeOcrEngine("贝果 x2 ¥12.00")
+        val photos = SameContentPhotoPort(tempFolder.newFile("same-screenshot.jpg"))
+        composeRule.setThemedContent {
+            PantryScreenshotImportDialog(
+                merchants = emptyList(),
+                todayEpochDay = TODAY,
+                recognition = offlineRecognition(ocr),
+                photoPort = photos,
+                visionDecision = null,
+                onOpenAiSettings = {},
+                onDismiss = {},
+                onConfirm = {},
+                initialImageUri = uri.value,
+            )
+        }
+        composeRule.waitForCondition("first screenshot") {
+            composeRule.onAllNodes(hasTestTag("pantry_import_name_0")).fetchSemanticsNodes().isNotEmpty()
+        }
+        typeField("pantry_import_name_0", "已校对")
+        composeRule.runOnIdle { uri.value = "content://demo/copy" }
+        composeRule.waitForText("这张截图已在清单中，未重复添加")
+        composeRule.onNodeWithTag("pantry_import_row_1").assertDoesNotExist()
+        assertThat(photos.requestedUris).containsExactly("content://demo/1", "content://demo/copy").inOrder()
+        assertThat(ocr.requestedUris).hasSize(1)
+    }
+
     @Test
     fun secondScreenshotKeepsEditedFirstRow() {
         val uri = androidx.compose.runtime.mutableStateOf("content://demo/1")

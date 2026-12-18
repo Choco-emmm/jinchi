@@ -102,6 +102,7 @@ data class PantryItemDraft(
     val reminderDaysBefore: Int = PantryItem.DEFAULT_REMINDER_DAYS_BEFORE,
     val referencePriceCents: Long? = null,
     val sourceOrderId: String? = null,
+    val sourceScreenshotHash: String? = null,
     val note: String? = null,
     val sourceLabel: String? = null,
     val purchasedQuantity: Int? = null,

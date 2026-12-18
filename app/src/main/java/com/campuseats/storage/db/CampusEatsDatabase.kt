@@ -56,7 +56,7 @@ import com.campuseats.storage.ChannelPlatform
     // #246 商家学习反馈样本表（纠偏 / 核实 / 确认 / 误判 / 落库佐证），升到 32。
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
-    version = 38,
+    version = 39,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1021,6 +1021,13 @@ abstract class CampusEatsDatabase : RoomDatabase() {
         }
 
         /** 37 → 38：配送结束与实际取餐分开，旧记录仍以取餐时刻作为区间终点。 */
+        internal val MIGRATION_38_39 = object : Migration(38, 39) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `pantry_items` ADD COLUMN `sourceScreenshotHash` TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_pantry_items_sourceScreenshotHash` ON `pantry_items` (`sourceScreenshotHash`)")
+            }
+        }
+
         internal val MIGRATION_37_38 = object : Migration(37, 38) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE `group_buy_activities` ADD COLUMN `deliveryEndEpochMillis` INTEGER")
@@ -1120,6 +1127,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_35_36,
                     MIGRATION_36_37,
                     MIGRATION_37_38,
+                    MIGRATION_38_39,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

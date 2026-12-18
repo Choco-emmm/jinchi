@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.Flow
     indices = [
         Index(value = ["merchantId"]),
         Index(value = ["expiresOnEpochDay"]),
+        Index(value = ["sourceScreenshotHash"]),
     ],
 )
 data class PantryItemEntity(
@@ -49,6 +50,7 @@ data class PantryItemEntity(
     val purchasedQuantity: Int? = null,
     val initialStockQuantity: Int? = null,
     val allocatedPaidCents: Long? = null,
+    val sourceScreenshotHash: String? = null,
 ) {
     fun toDomain(): PantryItem = PantryItem(
         id = id,
@@ -88,6 +90,7 @@ data class PantryItemEntity(
                 purchasedQuantity = if (existing == null) draft.purchasedQuantity ?: draft.quantity else existing.purchasedQuantity,
                 initialStockQuantity = if (existing == null) draft.quantity else existing.initialStockQuantity,
                 allocatedPaidCents = if (existing == null) draft.allocatedPaidCents else existing.allocatedPaidCents,
+                sourceScreenshotHash = draft.sourceScreenshotHash ?: existing?.sourceScreenshotHash,
                 sourceOrderId = draft.sourceOrderId,
                 note = draft.note,
                 sourceLabel = draft.sourceLabel,

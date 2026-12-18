@@ -248,6 +248,53 @@ class PantryScreenshotImportRepositoryTest {
         assertThat(requireNotNull(orders.getOrder(order.id))).isEqualTo(orderBefore)
     }
     @Test
+    fun screenshotReplayAfterDatabaseReopenIsRejectedAtomically() = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val name = "pantry-screenshot-retry-test.db"
+        context.deleteDatabase(name)
+        suspend fun withReopenedDatabase(block: suspend (CampusEatsDatabase) -> Unit) {
+            val reopened = Room.databaseBuilder(context, CampusEatsDatabase::class.java, name)
+                .allowMainThreadQueries()
+                .build()
+            try {
+                block(reopened)
+            } finally {
+                reopened.close()
+            }
+        }
+        val original = PantryItemDraft(
+            itemName = "面包", quantity = 1, unit = "份", storageType = PantryStorageType.FRIDGE,
+            sourceScreenshotHash = "a".repeat(64),
+        )
+        val batch = listOf(original, original.copy(itemName = "吐司"))
+        try {
+            withReopenedDatabase { db ->
+                val repository = PantryRepository(db, clock)
+                db.openHelper.writableDatabase.execSQL(
+                    """CREATE TRIGGER abort_toast BEFORE INSERT ON pantry_items WHEN NEW.itemName='吐司'
+                       BEGIN SELECT RAISE(ABORT, 'simulated failure'); END""",
+                )
+                assertThat(runCatching { repository.importPantryItems(batch) }.isFailure).isTrue()
+                assertThat(repository.observeAll().first()).isEmpty()
+                db.openHelper.writableDatabase.execSQL("DROP TRIGGER abort_toast")
+                val saved = repository.importPantryItems(batch)
+                repository.upsert(original.copy(id = saved.first().id, itemName = "校对过", sourceScreenshotHash = null))
+                repository.consumeOne(saved.last().id)
+            }
+            withReopenedDatabase { db ->
+                val repository = PantryRepository(db, clock)
+                val changed = original.copy(sourceScreenshotHash = "b".repeat(64))
+                val replay = runCatching { repository.importPantryItems(listOf(changed, original)) }
+                assertThat(replay.exceptionOrNull()).isInstanceOf(ScreenshotAlreadyImported::class.java)
+                assertThat(repository.observeAll().first().map { it.itemName }).containsExactly("校对过", "吐司")
+                assertThat(repository.importPantryItems(listOf(changed, original.copy(sourceScreenshotHash = null)))).hasSize(2)
+            }
+        } finally {
+            context.deleteDatabase(name)
+        }
+    }
+
+    @Test
     fun failedOrderCanRetryButDoubleSubmitDoesNotAddStock() = runTest {
         val (merchant, _, order) = setupMerchantActivityAndOrder()
         val row = PantryItemDraft(merchantId = merchant.merchant.id, itemName = "奶", quantity = 2, unit = "瓶", storageType = PantryStorageType.FRIDGE)

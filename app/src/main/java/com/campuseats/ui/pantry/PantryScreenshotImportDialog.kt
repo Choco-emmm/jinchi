@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.MealPhotoPort
+import com.campuseats.capture.screenshotFingerprint
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEntryDisabledReason
@@ -103,7 +104,7 @@ fun PantryScreenshotImportDialog(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
-    fun applyPrefill(prefill: OrderPrefill) {
+    fun applyPrefill(prefill: OrderPrefill, screenshotHash: String? = null) {
         val recognizedMerchant = prefill.merchantName?.trim()?.takeIf { it.isNotEmpty() }
         if (recognizedMerchant != null) {
             suggestedMerchantName = recognizedMerchant
@@ -114,7 +115,7 @@ fun PantryScreenshotImportDialog(
             matchedSuggestedMerchantId = matches.singleOrNull()?.merchant?.id
             if (merchantId == null && matches.size == 1) merchantId = matches.single().merchant.id
         }
-        val seeded = pantryImportRowsFromPrefill(prefill)
+        val seeded = pantryImportRowsFromPrefill(prefill).map { it.copy(sourceScreenshotHash = screenshotHash) }
         if (seeded.isEmpty()) {
             imageHint = "未识别到商品，可追加截图或手填"
         } else {
@@ -128,10 +129,17 @@ fun PantryScreenshotImportDialog(
         suggestedMerchantName = ""
         matchedSuggestedMerchantId = null
         scanBusy = true
+        error = null
         val saved = runCatching { photoPort.importCompressed(uri) }.getOrNull()
         if (saved == null) {
             scanBusy = false
             imageHint = "这张截图读取失败，换一张试试"
+            return
+        }
+        val fingerprint = screenshotFingerprint(saved)
+        if (fingerprint != null && rows.any { it.sourceScreenshotHash == fingerprint }) {
+            scanBusy = false
+            error = "这张截图已在清单中，未重复添加"
             return
         }
         val result = try { recognition.recognize(saved) } finally { scanBusy = false }
@@ -144,7 +152,7 @@ fun PantryScreenshotImportDialog(
             return
         }
         recognized.fallbackHint?.let { imageHint = it }
-        applyPrefill(recognized.aiPrefill ?: recognized.offline)
+        applyPrefill(recognized.aiPrefill ?: recognized.offline, fingerprint)
     }
 
     val pickScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
@@ -183,9 +191,13 @@ fun PantryScreenshotImportDialog(
                         onConfirm(drafts.map { it.copy(sourceLabel = label) })
                     } catch (cancelled: CancellationException) {
                         throw cancelled
-                    } catch (_: Exception) {
+                    } catch (failure: Exception) {
                         submitted = false
-                        error = "入库失败，未保存任何商品，请重试"
+                        error = if (failure is com.campuseats.storage.ScreenshotAlreadyImported) {
+                            "这张截图已在清单中，未重复添加"
+                        } else {
+                            "入库失败，未保存任何商品，请重试"
+                        }
                         return@launch
                     }
                     onDismiss()
