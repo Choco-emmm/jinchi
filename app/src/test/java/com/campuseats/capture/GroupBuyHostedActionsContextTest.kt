@@ -3,6 +3,8 @@ package com.campuseats.capture
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.notify.HostedBatchMessage
+import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.AuditedL2Transport
 import com.campuseats.parser.ByokConfig
@@ -129,7 +131,10 @@ class GroupBuyHostedActionsContextTest {
         watchSources = watchSources,
     )
 
-    private fun captureService(l2: L2ParserClient) = GroupBuyCaptureService(
+    private fun captureService(
+        l2: L2ParserClient,
+        saved: GroupBuyActivitySavePort = NoOpGroupBuyActivitySavePort,
+    ) = GroupBuyCaptureService(
         ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
@@ -137,6 +142,7 @@ class GroupBuyHostedActionsContextTest {
         clock = clock,
         watchSources = watchSources,
         l2Client = l2,
+        activitySavedPort = saved,
     )
 
     /** 真实审计出口链：AuditedL2Transport 装饰 FakeL2Transport，写外发审计与 Token 统计。 */
@@ -155,6 +161,35 @@ class GroupBuyHostedActionsContextTest {
     )
 
     //region AC1：跨分钟接力消息拼接滑动上下文，拼出完整活动
+
+    @Test
+    fun cutoffExtensionReschedulesOnceAndKeepsExistingSessionWhenReplayed() = runTest {
+        seedMerchantAndHostedSource()
+        val saves = mutableListOf<String>()
+        val model = FakeL2ParserClient(Result.success(
+            """{"action":"CREATE","cutoffAt":"2025-10-10 11:00","pickupAt":"2025-10-10 12:00","summary":"午餐鸡排饭"}""",
+        ))
+        val service = captureService(model, object : GroupBuyActivitySavePort {
+            override suspend fun onActivitySaved(activityId: String) {
+                saves += activityId
+            }
+        })
+        suspend fun send(id: String, body: String) = service.ingestHostedBatch(
+            HostedBatchRequest("甜品福利群", listOf(HostedBatchMessage(id, body, now, null, false)), emptyList()),
+        )
+        send("start", "明天午餐鸡排饭开团，11:00截单，12:00取餐")
+        val first = groupBuys.observeActivities().first().single()
+        model.response = Result.success(
+            """{"action":"MERGE_UPDATE","targetActivityId":"${first.id}","cutoffAt":"2025-10-10 11:30"}""",
+        )
+        repeat(2) { send("later", "明天午餐延长到11:30截单") }
+        val saved = groupBuys.observeActivity(first.id).first()!!
+        assertThat(saved.cutoffAtEpochMillis).isEqualTo(first.cutoffAtEpochMillis!! + 30 * 60_000L)
+        assertThat(saved.summary).isEqualTo(first.summary)
+        assertThat(saved.pickupAtEpochMillis).isEqualTo(first.pickupAtEpochMillis)
+        assertThat(groupBuys.observeActivities().first()).containsExactly(saved)
+        assertThat(saves).containsExactly(first.id, first.id)
+    }
 
     @Test
     fun hostedSeparatesLockerNoticeAndPrefersDeclaredMealToCutoff() = runTest {

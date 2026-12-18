@@ -744,6 +744,7 @@ class GroupBuyCaptureService(
                 watchId = watchId,
             )
             val writes = drafts.mapNotNull { groupBuyRepository.upsertWatchCapturedWithStatus(it) }
+            writes.forEach { syncReminder(it) }
             val activities = writes.map { it.activity }
             if (activities.isNotEmpty()) {
                 // 同身份、同用餐日的待核实线索随成场转为已自动捕获，离开收件箱但保留回溯证据。
@@ -1351,8 +1352,9 @@ class GroupBuyCaptureService(
                     if (rerunActivityId != null) {
                         val target = groupBuyRepository.getActivity(rerunActivityId)
                         if (target == null || target.isClosed || target.activityMode != draft.activityMode) continue
-                        val updated = groupBuyRepository.mergeCapturedActivity(target.id, draft) ?: continue
-                        return GroupBuyCaptureOutcome.AutoPromoted(listOf(updated))
+                        val write = groupBuyRepository.mergeCapturedWithStatus(target.id, draft) ?: continue
+                        syncReminder(write)
+                        return GroupBuyCaptureOutcome.AutoPromoted(listOf(write.activity))
                     }
                     val write = if (action.type == HostedActionType.MERGE_UPDATE) {
                         val targetId = action.targetActivityId
@@ -1364,13 +1366,13 @@ class GroupBuyCaptureService(
                         if (!appliedTargets.add(target.id)) continue
                         // 目标合法但跨场次（同日不同餐段 / 不同接龙）：不并入错误场次，也不丢 AI 解析结果，
                         // 清掉指向错误目标的 id 后按新建走既有去重链路，落到本场次或按作用域新建。
-                        groupBuyRepository.mergeCapturedActivity(target.id, draft)
-                            ?.let { GroupBuyRepository.WatchCaptureWrite(it, created = false) }
+                        groupBuyRepository.mergeCapturedWithStatus(target.id, draft)
                             ?: groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
                     } else {
                         groupBuyRepository.upsertWatchCapturedWithStatus(draft.copy(id = null))
                     } ?: return fallback()
                     val activity = write.activity
+                    syncReminder(write)
                     leadRepository.markAutoCaptured(activity)
                     if (write.created) {
                         notifyAlert(
@@ -1794,6 +1796,10 @@ class GroupBuyCaptureService(
         if (evidence.priceOrMenu) clues += "价格/菜单片段"
         if (clues.isNotEmpty()) append("；依据：" + clues.joinToString("、"))
         append("；归属商家：" + match.profile.merchant.name)
+    }
+
+    private suspend fun syncReminder(write: GroupBuyRepository.WatchCaptureWrite) {
+        if (write.reminderChanged) activitySavedPort.onActivitySaved(write.activity.id)
     }
 
     private suspend fun notifyCutoffChanged(
