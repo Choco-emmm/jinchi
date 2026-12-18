@@ -143,6 +143,28 @@ class GroupBuyAutofillAndHosted268Test {
     )
 
     @Test
+    fun newlyBoundGroupUsesItsOwnPickupPointAndLocalConditions() = runTest {
+        val id = configureLunch(ParseMode.LOCAL_ONLY)
+        val group = "幸福小院六群"
+        val source = watchSources.bindGroupListSources(
+            listOf(com.campuseats.storage.GroupListSourceDraft(id, group)),
+            com.campuseats.parser.StoredKeywordList(open = listOf("开始接龙"), block = listOf("抽奖")),
+        ).single()
+        assertThat(source.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
+        assertThat(source.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+        watchSources.replaceSupportedPointIds(source.id, listOf("gate"))
+        val transport = FakeL2Transport()
+        val capture = service(transport)
+        capture.ingestNotification(group, "skip", "午餐开始接龙，参与抽奖", clock.nowEpochMillis())
+        assertThat(groupBuys.getAllActivities()).isEmpty()
+        capture.ingestNotification(group, "ok", "明天午餐开始接龙，10:30 截单", clock.nowEpochMillis())
+        val activity = groupBuys.getAllActivities().single()
+        assertThat(activity.merchantId).isEqualTo(id)
+        assertThat(activity.providedPickupPointIds).containsExactly("gate")
+        assertThat(transport.requests).isEmpty()
+    }
+
+    @Test
     fun localDeliveryRangeUsesWindowCutoffAndOpensImmediately() = runTest {
         configureLunch(ParseMode.LOCAL_ONLY)
         clock.setMillis(epochMillis(dec14.plusDays(1), 18, 20))
