@@ -5,8 +5,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionEntryDisabledException
+import com.campuseats.core.VisionEntryDisabledReason
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
+import com.campuseats.parser.AiModule
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantRepository
@@ -71,7 +73,10 @@ class GroupListImportServiceTest {
         database.close()
     }
 
-    private fun offlineService(env: VisionEnvironment? = null): GroupListImportService =
+    private fun offlineService(
+        env: VisionEnvironment? = null,
+        imageProvider: suspend (String) -> String? = { "data:image/jpeg;base64,TEST" },
+    ): GroupListImportService =
         GroupListImportService(
             ocrEngine = ocrEngine,
             merchants = merchants,
@@ -85,6 +90,7 @@ class GroupListImportServiceTest {
                     isOnline = true,
                 )
             },
+            imageDataUrlProvider = imageProvider,
         )
 
     private fun decision(
@@ -178,6 +184,65 @@ class GroupListImportServiceTest {
         assertThat(failure.isFailure).isTrue()
         assertThat(failure.exceptionOrNull()).hasMessageThat().contains("归属商家")
         assertThat(watchSources.observeAll().first()).isEmpty()
+    }
+
+    @Test
+    fun aiVision_sendsValidatedDataUrlWithVisionModule() = runTest {
+        val env = VisionEnvironment(
+            VisionMode.AI_ONLY,
+            configured = true,
+            support = VisionSupport.SUPPORTED,
+            isOnline = true,
+            visionPrivacyAcknowledged = true,
+        )
+        val subject = offlineService(env) { uri ->
+            assertThat(uri).isEqualTo("content://groups/list")
+            "data:image/jpeg;base64,TEST"
+        }
+
+        assertThat(subject.analyze(listOf("content://groups/list")).isSuccess).isTrue()
+        assertThat(l2Client.calls).hasSize(1)
+        assertThat(l2Client.calls.single().imageUri).isEqualTo("data:image/jpeg;base64,TEST")
+        assertThat(l2Client.calls.single().module).isEqualTo(AiModule.VISION)
+        assertThat(ocrEngine.requestedUris).isEmpty()
+    }
+
+    @Test
+    fun invalidImageDataUrl_failsWithoutCallingL2() = runTest {
+        val env = VisionEnvironment(
+            VisionMode.AI_ONLY,
+            configured = true,
+            support = VisionSupport.SUPPORTED,
+            isOnline = true,
+            visionPrivacyAcknowledged = true,
+        )
+        val subject = offlineService(env) { "content://groups/list" }
+
+        val result = subject.analyze(listOf("content://groups/list"))
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(l2Client.callCount).isEqualTo(0)
+        assertThat(ocrEngine.requestedUris).isEmpty()
+    }
+
+    @Test
+    fun missingImageConsent_disablesAiWithoutOcrOrL2Call() = runTest {
+        val env = VisionEnvironment(
+            VisionMode.AI_ONLY,
+            configured = true,
+            support = VisionSupport.SUPPORTED,
+            isOnline = true,
+            visionPrivacyAcknowledged = false,
+        )
+        val subject = offlineService(env)
+
+        val result = subject.analyze(listOf("content://groups/list"))
+
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat((result.exceptionOrNull() as VisionEntryDisabledException).reason)
+            .isEqualTo(VisionEntryDisabledReason.NOT_AUTHORIZED)
+        assertThat(ocrEngine.requestedUris).isEmpty()
+        assertThat(l2Client.callCount).isEqualTo(0)
     }
 
     @Test

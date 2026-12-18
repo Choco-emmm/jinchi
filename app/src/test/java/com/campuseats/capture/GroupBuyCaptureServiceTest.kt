@@ -19,6 +19,7 @@ import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionEntryDisabledException
+import com.campuseats.core.VisionEntryDisabledReason
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.storage.WatchSourceRepository
@@ -33,6 +34,7 @@ import com.campuseats.testutil.FakeCalendarPort
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeGroupBuyReminderPort
 import com.campuseats.testutil.FakeL2ParserClient
+import com.campuseats.parser.AiModule
 import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -111,9 +113,13 @@ class GroupBuyCaptureServiceTest {
         configured: Boolean = true,
         support: VisionSupport = VisionSupport.SUPPORTED,
         online: Boolean = true,
-    ) = VisionEnvironment(mode, configured, support, online)
+    ) = VisionEnvironment(mode, configured, support, online, visionPrivacyAcknowledged = true)
 
-    private fun visionService(env: VisionEnvironment, l2: FakeL2ParserClient) =
+    private fun visionService(
+        env: VisionEnvironment,
+        l2: FakeL2ParserClient,
+        imageProvider: suspend (String) -> String? = { "data:image/jpeg;base64,TEST" },
+    ) =
         GroupBuyCaptureService(
             ocrEngine = ocrEngine,
             merchants = merchants,
@@ -122,7 +128,7 @@ class GroupBuyCaptureServiceTest {
             clock = clock,
             resolveVision = { env },
             l2Client = l2,
-            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+            imageDataUrlProvider = imageProvider,
         )
 
     private val aiGroupText = "甜品商家A：明天 12:00 开团下单"
@@ -138,7 +144,34 @@ class GroupBuyCaptureServiceTest {
         assertThat(result.isSuccess).isTrue()
         assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(l2.callCount).isEqualTo(1)
+        assertThat(l2.calls.single().imageUri).isEqualTo("data:image/jpeg;base64,TEST")
+        assertThat(l2.calls.single().module).isEqualTo(AiModule.VISION)
         assertThat(result.getOrThrow().fallbackHint).isNull()
+    }
+
+    @Test
+    fun invalidVisionImage_failsWithoutSendingSourceUriToL2() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(aiGroupText))
+        val subject = visionService(visionEnv(VisionMode.AI_ONLY), l2) { "content://gb/private-image" }
+
+        val result = subject.analyzeScreenshot("content://gb/private-image")
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(l2.callCount).isEqualTo(0)
+        assertThat(ocrEngine.requestedUris).isEmpty()
+    }
+
+    @Test
+    fun missingImageConsent_disablesAiWithoutOcrOrL2Call() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(aiGroupText))
+        val env = visionEnv(VisionMode.AI_ONLY).copy(visionPrivacyAcknowledged = false)
+        val result = visionService(env, l2).analyzeScreenshot("content://gb/no-consent")
+
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat((result.exceptionOrNull() as VisionEntryDisabledException).reason)
+            .isEqualTo(VisionEntryDisabledReason.NOT_AUTHORIZED)
+        assertThat(ocrEngine.requestedUris).isEmpty()
+        assertThat(l2.callCount).isEqualTo(0)
     }
 
     @Test

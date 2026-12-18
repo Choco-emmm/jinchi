@@ -146,6 +146,7 @@ class HostedContextAndCutoff238Test {
                     configured = true,
                     support = VisionSupport.SUPPORTED,
                     isOnline = true,
+                    visionPrivacyAcknowledged = true,
                 )
             },
             imageDataUrlProvider = { "data:image/jpeg;base64,AAAA" },

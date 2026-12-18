@@ -6,6 +6,7 @@ import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
 import com.campuseats.core.VisionSupport
+import com.campuseats.core.readVisionImage
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseInput
@@ -38,7 +39,7 @@ class GroupListImportService(
         }
         val env = resolveVision?.invoke()
             ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
+        val decision = VisionRecognitionPolicy.decideImage(env)
         return when (decision) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
@@ -73,7 +74,7 @@ class GroupListImportService(
 
     private suspend fun parseImage(imageUris: List<String>): Result<GroupListAnalysis> {
         // 多图直传取首张作为主图；其余截图由离线 OCR 兜底路径覆盖。
-        val dataUrl = imageDataUrlProvider(imageUris.first())
+        val dataUrl = readVisionImage(imageUris.first(), imageDataUrlProvider)
             ?: return Result.failure(IllegalStateException("图片读取失败"))
         val parsed = runCatching {
             val result = l2Client.parse(

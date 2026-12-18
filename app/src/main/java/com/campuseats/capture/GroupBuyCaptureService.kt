@@ -7,6 +7,7 @@ import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
 import com.campuseats.core.VisionSupport
+import com.campuseats.core.readVisionImage
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.notify.HostedBatchResult
@@ -242,7 +243,7 @@ class GroupBuyCaptureService(
     suspend fun analyzeScreenshot(imageUri: String): Result<GroupBuyCaptureResult> {
         val env = resolveVision?.invoke()
             ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
+        val decision = VisionRecognitionPolicy.decideImage(env)
         return when (decision) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
@@ -280,7 +281,7 @@ class GroupBuyCaptureService(
 
     private suspend fun parseImage(imageUri: String, merchantId: String? = null): Result<GroupBuyCaptureResult> {
         val client = l2Client ?: return Result.failure(IllegalStateException("AI 客户端未装配"))
-        val dataUrl = imageDataUrlProvider(imageUri)
+        val dataUrl = readVisionImage(imageUri, imageDataUrlProvider)
             ?: return Result.failure(IllegalStateException("图片读取失败"))
         val visionContext = buildVisionMerchantContext(merchantId)
         val text = runCatching {

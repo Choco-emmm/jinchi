@@ -106,7 +106,7 @@ class FutureCutoffCaptureTest {
         watchSources = watchSources,
         l2Client = l2Client,
         resolveVision = {
-            VisionEnvironment(VisionMode.AUTO, configured = true, VisionSupport.SUPPORTED, isOnline = true)
+            VisionEnvironment(VisionMode.AUTO, configured = true, VisionSupport.SUPPORTED, isOnline = true, visionPrivacyAcknowledged = true)
         },
         imageDataUrlProvider = { "data:image/jpeg;base64,AAAA" },
     )
