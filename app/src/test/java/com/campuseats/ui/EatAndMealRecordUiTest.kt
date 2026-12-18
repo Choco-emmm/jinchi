@@ -117,7 +117,7 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("点牌揭晓").performScrollTo().performClick()
         composeRule.runOnIdle { deck.applyAiOrder(listOf("a" to null, "c" to null)) }
         composeRule.onNodeWithText("第一家").assertExists()
-        composeRule.onNodeWithText("留作备选").performScrollTo().performClick()
+        composeRule.onNodeWithText("留备选").performScrollTo().performClick()
         composeRule.onNodeWithText("第三家").assertExists()
         composeRule.runOnIdle { deck.applyAiOrder(emptyList()) }
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()
@@ -153,7 +153,7 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()
         composeRule.onNodeWithText("已失效，仅供回看").assertExists()
         composeRule.onNodeWithTag("eat_choose_button").assertDoesNotExist()
-        composeRule.onNodeWithText("留作备选").assertDoesNotExist()
+        composeRule.onNodeWithText("留备选").assertDoesNotExist()
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
         assertThat(opened).containsExactly("later")
@@ -205,6 +205,11 @@ class EatAndMealRecordUiTest {
         }
 
         composeRule.onNodeWithTag("eat_recommendation_card").assertIsDisplayed()
+        composeRule.onNodeWithText("暂定这餐").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_plan_meal").assertDoesNotExist()
+        composeRule.onNodeWithText("换一家").assertExists()
+        composeRule.onNodeWithText("留备选").assertExists()
+        composeRule.onNodeWithText("详情").assertExists()
         composeRule.onNodeWithText("翻牌商家A").assertDoesNotExist()
         composeRule.onNodeWithText("点牌揭晓").performClick()
         composeRule.onNodeWithText("翻牌商家A").assertIsDisplayed()
@@ -212,14 +217,14 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("· 上次参考价 ¥16.80").assertIsDisplayed()
         composeRule.onAllNodesWithText("#午饭").onFirst().assertIsDisplayed()
 
-        // 「换下一家」翻牌
+        // 「换一家」翻牌
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.waitForText("翻牌商家B").assertIsDisplayed()
         composeRule.onNodeWithText("· 还没打过卡，正好试试").assertIsDisplayed()
 
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()
         composeRule.waitForText("翻牌商家A").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("留作备选").performScrollTo().performClick()
+        composeRule.onNodeWithText("留备选").performScrollTo().performClick()
         composeRule.waitForText("翻牌商家B").performScrollTo().assertIsDisplayed()
         // 「就吃它」把当前商家交给上层 ChannelLauncher
         composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
@@ -233,7 +238,7 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("翻牌商家A").assertExists()
         composeRule.onNodeWithText("重新洗牌").assertExists()
         composeRule.onNodeWithText("换条件").assertExists()
-        composeRule.onNodeWithText("美食灵感").assertExists()
+        composeRule.onNodeWithText("美食灵感").assertDoesNotExist()
     }
 
     @Test

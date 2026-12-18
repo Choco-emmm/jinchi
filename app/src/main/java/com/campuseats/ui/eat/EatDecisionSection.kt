@@ -125,7 +125,6 @@ fun EatDecisionSection(
     onOpenMerchantList: () -> Unit,
     state: MealDeck = remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
-    onPlan: ((Recommendation) -> Unit)? = null,
     onFlip: () -> Unit = {},
     onKeep: (Recommendation) -> Unit = {},
     onRemoveAlternative: (Pair<String, String?>) -> Unit = {},
@@ -250,7 +249,7 @@ fun EatDecisionSection(
                         ) {
                             Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("换下一家")
+                            Text("换一家")
                         }
                         if (live != null && (live.activityId != null || live.profile.merchant.supplyMode == SupplyMode.DELIVERY)) Button(
                             onClick = { live.activityId?.let(onSession) ?: onLaunch(live.profile) },
@@ -272,18 +271,13 @@ fun EatDecisionSection(
 
                 if (live == null) Text("已失效，仅供回看")
                 else FlowRow {
-                    Button(onClick = { next(true) }) { Text("留作备选") }
-                    if (onPlan != null && (live.activityId != null || live.profile.merchant.supplyMode == SupplyMode.DELIVERY)) {
-                        TextButton(onClick = { onPlan(live) }, modifier = Modifier.testTag("eat_plan_meal")) {
-                            Text("暂定这餐")
-                        }
-                    }
+                    Button(onClick = { next(true) }) { Text("留备选") }
                 }
                 if (live != null) TextButton(
                     onClick = { onOpenMerchant(current.profile.merchant.id) },
                     modifier = Modifier.testTag("eat_open_merchant_button"),
                 ) {
-                    Text("看详情 / 记一餐")
+                    Text("详情")
                 }
             }
         }
@@ -293,7 +287,7 @@ fun EatDecisionSection(
             TextButton(onClick = { comparing = true; aiCompareResult = null }, modifier = Modifier.testTag("meal_compare_alternatives")) {
                 Text("比较本餐备选（${saved.size}）")
             }
-            listOf("查看备选", "换条件", "美食灵感").forEach { label ->
+            listOf("查看备选", "换条件").forEach { label ->
                 TextButton(onClick = { view = if (view == label) "" else label }) { Text(label) }
             }
         }
@@ -347,7 +341,6 @@ fun EatDecisionSection(
                 }) { Text(name) }
             }
         }
-        if (view == "美食灵感") Text("想吃清爽的？试试汤面。想吃香脆的？看看烤饼。")
         if (view == "换条件" || index < 0) {
             FlowRow {
                 listOf("熟悉", "均衡", "尝新").forEach { label ->

@@ -119,14 +119,9 @@ fun ProfileTabBody(
             tag = "profile_pool_rules",
             onClick = onOpenPoolRules,
         )
-        Text(
-            "选餐习惯",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
         ProfileEntryCard(
-            title = "功能模块、选餐习惯与首页展示",
-            description = "选择常用场景、常吃餐次、首页区块和优先来源。隐藏入口会保留数据和提醒。",
+            title = "首页模块和显示顺序",
+            description = "选择首页展示的功能模块并调整今日首页顺序。",
             tag = "profile_meal_planning",
             onClick = onOpenMealPlanningPreferences,
         )

@@ -341,7 +341,6 @@ fun HomeScreen(
                         onOpenNotifySettings, onStartupBind, openPantry, onOpenBackup, onStartupDismiss)
                 }),
                 mealPlanningOnboardingPending = mealPlanningOnboardingPending,
-                onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
                 onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
                 onRestore = onOpenBackup,
                 onNotify = onOpenNotifySettings,
@@ -498,7 +497,6 @@ private fun TodayActionHomeBody(
     onHomeSectionUse: (MealHomeSection) -> Unit,
     startupCard: (@Composable (() -> Unit) -> Unit)?,
     mealPlanningOnboardingPending: Boolean,
-    onOpenMealPlanningPreferences: () -> Unit,
     onSkipMealPlanningOnboarding: () -> Unit,
     onRestore: () -> Unit,
     onNotify: () -> Unit,
@@ -532,7 +530,6 @@ private fun TodayActionHomeBody(
         if (mealPlanningOnboardingPending) {
             item {
                 MealPlanningOnboardingCard(
-                    onOpenPreferences = onOpenMealPlanningPreferences,
                     onSkip = onSkipMealPlanningOnboarding,
                     onRestore = onRestore,
                     onNotify = onNotify,
@@ -692,7 +689,6 @@ private fun MealPlanningOnboardingCard(
     onRestore: () -> Unit,
     onNotify: () -> Unit,
     onOpenModel: () -> Unit,
-    onOpenPreferences: () -> Unit,
     onSkip: () -> Unit,
 ) {
     Card(
@@ -704,19 +700,14 @@ private fun MealPlanningOnboardingCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("让首页更懂你", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("开始使用今吃", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                "先选常吃的餐次，或直接手动体验。想自动追踪群里的开团消息时，再接入通知。",
+                "可以先逛逛，也可以恢复个人备份或接入群通知。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onOpenPreferences, modifier = Modifier.testTag("meal_planning_onboarding_setup")) {
-                    Text("设置习惯")
-                }
-                OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
-                    Text("先逛逛")
-                }
+            OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
+                Text("先逛逛")
             }
             TextButton(onClick = onRestore, modifier = Modifier.testTag("onboarding_restore")) {
                 Text("已有个人备份？去恢复")

@@ -250,7 +250,7 @@ class HomeHierarchyUiTest {
     }
 
     @Test
-    fun disablingAllScenesKeepsPickupAndSettingsButRemovesFeatureEntrances() {
+    fun disablingAllScenesKeepsPickupAndHomeSettingsButRemovesFeatureEntrances() {
         mountHome(
             merchants = emptyList(),
             pending = listOf(pendingEntry("m-a", "一号食堂")),

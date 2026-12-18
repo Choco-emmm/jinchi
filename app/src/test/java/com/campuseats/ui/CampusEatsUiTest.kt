@@ -124,7 +124,7 @@ class CampusEatsUiTest {
     }
 
     @Test
-    fun freshInstallCanSkipMealOnboardingAndReopenSettings() {
+    fun freshInstallCanSkipOnboardingAndHomeSettingsStayAvailable() {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("meal_planning_onboarding_skip").performClick()
         composeRule.waitForCondition("跳过后不再展示引导") {
@@ -132,8 +132,27 @@ class CampusEatsUiTest {
         }
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.waitForTag("profile_meal_planning").performScrollTo().performClick()
-        composeRule.waitForTag("meal_scene_group_buys").assertIsDisplayed()
-        composeRule.onNodeWithTag("meal_scene_pantry").performScrollTo().assertIsDisplayed()
+        composeRule.waitForTag("meal_home_section_flip_cards").assertIsDisplayed()
+        composeRule.onNodeWithText("首页设置").assertIsDisplayed()
+        composeRule.onNodeWithText("帮我安排", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("usual_meal_slot_lunch").assertDoesNotExist()
+    }
+
+    @Test
+    fun legacyTentativeMealStaysStoredButIsHiddenFromHome() {
+        val oldPlan = com.campuseats.storage.TentativeMeal(
+            day = 20_500L,
+            slot = com.campuseats.storage.MealSlot.LUNCH,
+            merchantId = "legacy-merchant",
+        )
+        runBlocking { container.preferencesRepository.planMeal(oldPlan) }
+
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("meal_target_selector")
+        composeRule.onNodeWithText("暂定", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("过去的安排", substring = true).assertDoesNotExist()
+        assertThat(runBlocking { container.preferencesRepository.observeTentativeMeals().first() })
+            .containsExactly(oldPlan)
     }
 
     @Test

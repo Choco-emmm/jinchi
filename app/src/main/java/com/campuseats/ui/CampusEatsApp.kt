@@ -652,7 +652,6 @@ private fun CampusEatsContent(
                     onMealTargetSlotChange = { mealTargetSlot = it },
                     mealPlanningOnboardingPending = firstSteps.welcome,
                     onOpenMealPlanningPreferences = {
-                        firstSteps.configure()
                         navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES)
                     },
                     onSkipMealPlanningOnboarding = firstSteps.skip,
