@@ -1,53 +1,59 @@
 package com.campuseats.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 
-// Material 3 Warm Food Palette (Variant B)
-val WarmBackground = Color(0xFFFCF8F5)
-val WarmSurface = Color(0xFFFFFFFF)
-val WarmSurfaceVariant = Color(0xFFF4ECE6)
-val WarmSurfaceContainer = Color(0xFFF7F1EC)
-val WarmOutline = Color(0xFFE2D5CC)
-val WarmOnSurface = Color(0xFF221A15)
-val WarmOnSurfaceVariant = Color(0xFF6C5D54)
+// P1「现烤吐司」与橘饱（D1）共用的原色。亮橙配可可色图标，正文和文字按钮使用深浅适配色。
+internal val ToastOrange = Color(0xFFFF592E)
+internal val ToastCocoa = Color(0xFF302019)
+internal val ToastGold = Color(0xFFFFCA39)
+internal val ToastPea = Color(0xFF7CA664)
 
-val WarmPrimary = Color(0xFFC85A2B)
-val WarmOnPrimary = Color(0xFFFFFFFF)
-val WarmPrimaryContainer = Color(0xFFFFDFD2)
-val WarmOnPrimaryContainer = Color(0xFF5C1F06)
+val WarmBackground = Color(0xFFFFF3D9)
+val WarmSurface = Color(0xFFFFFAF0)
+val WarmSurfaceVariant = Color(0xFFF3E1CB)
+val WarmSurfaceContainer = Color(0xFFFFECCE)
+val WarmOutline = Color(0xFF907563)
+val WarmOnSurface = ToastCocoa
+val WarmOnSurfaceVariant = Color(0xFF665044)
 
-val WarmSecondary = Color(0xFF5E6B4C)
-val WarmOnSecondary = Color(0xFFFFFFFF)
-val WarmSecondaryContainer = Color(0xFFE2EDD2)
-val WarmOnSecondaryContainer = Color(0xFF243016)
+val WarmPrimary = Color(0xFFA9320D)
+val WarmOnPrimary = WarmSurface
+val WarmPrimaryContainer = Color(0xFFFFDCCD)
+val WarmOnPrimaryContainer = Color(0xFF602007)
+
+val WarmSecondary = Color(0xFF40612F)
+val WarmOnSecondary = WarmSurface
+val WarmSecondaryContainer = ToastPea.copy(alpha = 0.20f).compositeOver(WarmSurface)
+val WarmOnSecondaryContainer = Color(0xFF203B17)
 
 // Semantic Accents
-val AccentUrgent = Color(0xFFC62828)
+val AccentUrgent = Color(0xFFAE1C24)
 val AccentUrgentContainer = Color(0xFFFFEBEE)
-val AccentAmber = Color(0xFFB25E09)
+val AccentAmber = Color(0xFF854600)
 val AccentAmberContainer = Color(0xFFFFF3E0)
 val AccentBlue = Color(0xFF1565C0)
 val AccentBlueContainer = Color(0xFFE3F2FD)
 val AccentPurple = Color(0xFF6A1B9A)
 val AccentPurpleContainer = Color(0xFFF3E5F5)
 
-// Material 3 Warm Roasted-Coffee Dark Palette
-val DarkBackground = Color(0xFF15100D)
-val DarkSurface = Color(0xFF231B17)
-val DarkSurfaceVariant = Color(0xFF2E2520)
-val DarkSurfaceContainer = Color(0xFF1C1512)
-val DarkOutline = Color(0xFF4A3C34)
-val DarkOnSurface = Color(0xFFF2E7DF)
-val DarkOnSurfaceVariant = Color(0xFFC0AEA2)
+// P1 深色预览的底色、文字与高层容器，普通卡片在底色和高层容器之间。
+val DarkBackground = Color(0xFF302721)
+val DarkSurface = Color(0xFF43362E)
+val DarkSurfaceVariant = Color(0xFF51433A)
+val DarkSurfaceContainer = Color(0xFF3B3029)
+val DarkOutline = Color(0xFFB29B8B)
+val DarkOnSurface = Color(0xFFFFF8E2)
+val DarkOnSurfaceVariant = Color(0xFFE4D2C1)
 
-val DarkPrimary = Color(0xFFE8825A)
+val DarkPrimary = Color(0xFFFFB093)
 val DarkOnPrimary = Color(0xFF3B1204)
 val DarkPrimaryContainer = Color(0xFF6B2A11)
 val DarkOnPrimaryContainer = Color(0xFFFFDCCB)
 
-val DarkSecondary = Color(0xFFBFCBA6)
+val DarkSecondary = Color(0xFFC0E2A5)
 val DarkOnSecondary = Color(0xFF2A3320)
-val DarkSecondaryContainer = Color(0xFF3E4A2D)
+val DarkSecondaryContainer = ToastPea.copy(alpha = 0.26f).compositeOver(DarkBackground)
 val DarkOnSecondaryContainer = Color(0xFFDBE7C6)
 
 // Dark Semantic Accents
