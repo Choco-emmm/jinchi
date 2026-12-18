@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -64,6 +65,7 @@ import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.campuseats.ui.groupbuy.GroupBuysAndLeadsSection
@@ -653,7 +655,9 @@ class GroupBuyActivityDetailUiTest {
         composeRule.waitForTag("photo_preview_dialog").assertIsDisplayed()
         composeRule.onNodeWithText("第 1 / 1 张").assertIsDisplayed()
         composeRule.onNodeWithTag("photo_preview_close").performClick()
-        composeRule.onNodeWithTag("photo_preview_dialog").assertDoesNotExist()
+        composeRule.waitForCondition("photo preview dialog dismissal") {
+            composeRule.onAllNodesWithTag("photo_preview_dialog").fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test

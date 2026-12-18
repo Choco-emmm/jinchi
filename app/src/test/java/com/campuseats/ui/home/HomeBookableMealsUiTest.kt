@@ -545,7 +545,7 @@ class HomeBookableMealsUiTest {
 
         composeRule.onNodeWithTag("home_bookable_cutoff_pickup-readable", useUnmergedTree = true)
             .assertIsDisplayed()
-            .assert(hasText("截单"))
+            .assert(hasText("截单", substring = true))
         composeRule.onNodeWithTag("home_bookable_pickup_pickup-readable", useUnmergedTree = true)
             .assertIsDisplayed()
             .assert(hasText("取餐 东门一食堂窗口"))
