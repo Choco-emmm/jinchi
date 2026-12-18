@@ -69,7 +69,7 @@ class PantrySearchUiTest {
     @Test
     fun quickActionReceivesTheFilteredBatch() {
         var consumed: PantryItem? = null
-        setPantryContent(onConsume = { consumed = it })
+        setPantryContent(onConsume = { consumed = it; true })
 
         composeRule.onNodeWithTag("pantry_search_input").performTextInput("麦香坊")
         composeRule.onNodeWithTag("pantry_consume_current").performClick()
@@ -77,7 +77,7 @@ class PantrySearchUiTest {
         org.junit.Assert.assertSame(currentBatch, consumed)
     }
 
-    private fun setPantryContent(onConsume: (PantryItem) -> Unit = {}) {
+    private fun setPantryContent(onConsume: suspend (PantryItem) -> Boolean = { true }) {
         composeRule.setThemedContent {
             PantryTabContent(
                 stock = listOf(currentBatch, otherCurrentBatch),
@@ -87,7 +87,7 @@ class PantrySearchUiTest {
                 todayEpochDay = 20_000,
                 contentPadding = PaddingValues(0.dp),
                 onConsume = onConsume,
-                onUndo = {},
+                onUndo = { true },
                 onSaveDraft = {},
                 onEditStock = { _, _ -> },
                 onOpenMerchant = {},

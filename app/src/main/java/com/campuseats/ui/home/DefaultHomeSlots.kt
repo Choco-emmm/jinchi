@@ -457,8 +457,8 @@ internal fun rememberDefaultHomeSlots(
                 todayEpochDay = todayEpochDay,
                 contentPadding = contentPadding,
                 modifier = bodyModifier,
-                onConsume = pantryTracked::consumePantry,
-                onUndo = pantryTracked::undoPantry,
+                onConsume = pantryTracked::consumePantryAndAwait,
+                onUndo = pantryTracked::undoPantryAndAwait,
                 onSaveDraft = pantryTracked::savePantryDraft,
                 onEditStock = { original, draft ->
                     val saved = container.pantryRepository.editStock(original, draft)

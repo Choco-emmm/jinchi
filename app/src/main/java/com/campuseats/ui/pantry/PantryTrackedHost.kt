@@ -63,9 +63,15 @@ class PantryTrackedHost internal constructor(
         scope.launch { container.pantryRepository.consumeOne(item.id) }
     }
 
+    suspend fun consumePantryAndAwait(item: PantryItem): Boolean =
+        container.pantryRepository.consumeOne(item.id) != null
+
     fun undoPantry(itemId: String) {
         scope.launch { container.pantryRepository.undoLastConsumption(itemId) }
     }
+
+    suspend fun undoPantryAndAwait(itemId: String): Boolean =
+        container.pantryRepository.undoLastConsumption(itemId)
 
     fun logPantryMeal(item: PantryItem) {
         val merchantId = item.merchantId

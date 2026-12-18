@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -61,6 +62,7 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.expiryRelativeLabel
 import com.campuseats.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
@@ -75,8 +77,8 @@ fun PantryTabContent(
     replenishment: List<ReplenishmentEntry>,
     todayEpochDay: Int,
     contentPadding: PaddingValues,
-    onConsume: (PantryItem) -> Unit,
-    onUndo: (String) -> Unit,
+    onConsume: suspend (PantryItem) -> Boolean,
+    onUndo: suspend (String) -> Boolean,
     onSaveDraft: (PantryItemDraft) -> Unit,
     onEditStock: suspend (PantryItem, PantryItemDraft) -> Unit,
     onOpenMerchant: (String) -> Unit,
@@ -105,6 +107,7 @@ fun PantryTabContent(
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
+    val actionScope = rememberCoroutineScope()
 
     LaunchedEffect(notice) {
         if (notice != null) {
@@ -270,8 +273,9 @@ fun PantryTabContent(
                     todayEpochDay = todayEpochDay,
                     depleted = showDepleted,
                     onConsume = {
-                        onConsume(item)
-                        notice = item
+                        actionScope.launch {
+                            if (onConsume(item)) notice = item
+                        }
                     },
                     onOpenEditor = { editorItem = item },
                     onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
@@ -285,8 +289,9 @@ fun PantryTabContent(
             PantryConsumeNotice(
                 item = current,
                 onUndo = {
-                    onUndo(current.id)
-                    notice = null
+                    actionScope.launch {
+                        if (onUndo(current.id)) notice = null
+                    }
                 },
                 onLogMeal = {
                     onLogMeal(current)
