@@ -1,5 +1,7 @@
 package com.campuseats.ui.pantry
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -94,7 +96,10 @@ fun PantryTabContent(
     var showDepleted by rememberSaveable { mutableStateOf(false) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
     var manual by rememberSaveable { mutableStateOf(false) }
-    var showImport by rememberSaveable { mutableStateOf(false) }
+    var screenshotUri by rememberSaveable { mutableStateOf<String?>(null) }
+    val pickScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) screenshotUri = uri.toString()
+    }
     var editing by remember { mutableStateOf<PantryItem?>(null) }
     var restockFrom by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
@@ -156,22 +161,23 @@ fun PantryTabContent(
                     }
                     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
-                            onClick = { manual = false; showImport = true },
+                            onClick = { pickScreenshot.launch("image/*") },
+                            enabled = recognition != null && photoPort != null && visionDecision !is VisionDecision.EntryDisabled,
                             modifier = Modifier.testTag("pantry_import_button"),
                         ) {
                             Text("截图识别")
                         }
                         TextButton(
-                            onClick = {
-                                manual = true
-                                showImport = true
-                            },
+                            onClick = { manual = true },
                             modifier = Modifier.testTag("pantry_add_button"),
                         ) {
                             Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text("入库")
                         }
+                    }
+                    if (visionDecision is VisionDecision.EntryDisabled) {
+                        PantryVisionGuidance(visionDecision, onOpenAiSettings)
                     }
                 }
             }
@@ -261,9 +267,10 @@ fun PantryTabContent(
         )
     }
 
-    if (showImport) {
+    if (manual || screenshotUri != null) {
         PantryScreenshotImportDialog(
             manual = manual,
+            initialImageUri = screenshotUri,
             initialRows = if (manual) listOf(
                 com.campuseats.storage.PantryImportRow(name = "", quantityText = "1", unit = "份", priceText = "", storageType = PantryStorageType.FRIDGE),
             ) else emptyList(),
@@ -273,7 +280,10 @@ fun PantryTabContent(
             photoPort = photoPort,
             visionDecision = visionDecision,
             onOpenAiSettings = onOpenAiSettings,
-            onDismiss = { showImport = false },
+            onDismiss = {
+                manual = false
+                screenshotUri = null
+            },
             onConfirm = onImportPantryItems,
             onQuickCreateMerchant = onQuickCreateMerchant,
         )
