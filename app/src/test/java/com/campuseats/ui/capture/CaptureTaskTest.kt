@@ -51,6 +51,7 @@ class CaptureTaskTest {
         task.minimize()
         advanceUntilIdle()
         assertThat(task.ready).isTrue()
+        assertThat(task.status).isEqualTo("等待选择用途")
         assertThat(delivered).isEmpty()
         task.resume()
         task.resume()

@@ -2,11 +2,11 @@ package com.campuseats.ui.capture
 
 import androidx.compose.runtime.Composable
 import com.campuseats.capture.ContextHint
+import com.campuseats.storage.MealPlanningScene
 
 @Composable
 internal fun SmartCaptureDialogs(
-    groupsEnabled: Boolean,
-    pantryEnabled: Boolean,
+    scenes: Set<MealPlanningScene>,
     captureHost: SmartCaptureHostState,
     quickImportHint: ContextHint?,
     onHintChange: (ContextHint?) -> Unit,
@@ -32,8 +32,7 @@ internal fun SmartCaptureDialogs(
     // 顶栏全局「+」面板：选图 / 拍照 / 粘贴群文本。
     if (captureHost.smartCaptureSheetOpen) {
         SmartCaptureSheet(
-            groupsEnabled = groupsEnabled,
-            pantryEnabled = pantryEnabled,
+            scenes = scenes,
             selected = captureHost.purpose,
             pantry = captureHost.forPantry,
             onPurpose = captureHost::choosePurpose,

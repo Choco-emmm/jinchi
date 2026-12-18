@@ -367,6 +367,16 @@ internal fun NavGraphBuilder.merchantDestinations(
                 val outcome = container.channelLauncher.launchNoteUrl(url)
                 showMessage(outcome.message)
             },
+            takeoutEntry = { detail ->
+                MerchantTakeoutEntry(
+                    profile = detail,
+                    launcher = container.channelLauncher,
+                    skipGuide = preferences.copyGuideDirectJump,
+                    scope = scope,
+                    showMessage = showMessage,
+                    present = guide::presentOutcome,
+                )
+            },
             watchSources = watchSources.filter { it.merchantId == merchantId },
             smartConfig = { detail, sources ->
                 SmartConfigSection(

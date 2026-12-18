@@ -6,7 +6,9 @@ import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
+import com.campuseats.core.readVisionImage
 import com.campuseats.core.VisionSupport
+import com.campuseats.parser.AiModule
 import com.campuseats.parser.GroupBuyActiveAiParser
 import com.campuseats.parser.GroupBuyActiveDraft
 import com.campuseats.parser.GroupBuyL1Parser
@@ -85,7 +87,7 @@ class GroupBuyActiveImportService(
     /** 主动识图：图片经三档决策后结构化解析。 */
     suspend fun analyzeImage(imageUri: String): Result<GroupBuyActiveOutcome> {
         val env = currentEnv()
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
+        val decision = VisionRecognitionPolicy.decideImage(env)
         return when (decision) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
@@ -124,7 +126,7 @@ class GroupBuyActiveImportService(
         fallback: Boolean,
     ): Result<GroupBuyActiveOutcome> {
         val client = l2Client ?: return Result.failure(IllegalStateException("AI 客户端未装配"))
-        val dataUrl = imageUri?.let { imageDataUrlProvider(it) }
+        val dataUrl = imageUri?.let { readVisionImage(it, imageDataUrlProvider) }
         if (imageUri != null && dataUrl == null) {
             return Result.failure(IllegalStateException("图片读取失败"))
         }
@@ -143,6 +145,7 @@ class GroupBuyActiveImportService(
             val input = ParseInput(
                 systemPrompt = GROUP_BUY_STRUCTURED_PROMPT,
                 imageUri = dataUrl,
+                module = if (dataUrl != null) AiModule.VISION else AiModule.MANUAL_TEXT,
                 text = enrichedText,
             )
             client.parse(input).getOrThrow()

@@ -1,16 +1,27 @@
 package com.campuseats.ui.pantry
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.core.app.ActivityOptionsCompat
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
@@ -36,7 +47,9 @@ import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForCondition
+import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
+import com.campuseats.ui.CampusEatsApp
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -65,6 +78,8 @@ class PantryScreenshotImportUiTest {
     private lateinit var database: CampusEatsDatabase
     private lateinit var container: AppContainer
     private var merchantId: String = ""
+    private val picker = ImagePicker()
+    private val ocr = FakeOcrEngine()
 
     private companion object {
         const val TODAY = 20_000
@@ -83,6 +98,11 @@ class PantryScreenshotImportUiTest {
             database = database,
             preferencesRepository = UserPreferencesRepository(dataStore),
             externalLaunchPort = FakeExternalLaunchPort(),
+            mealPhotoPort = object : MealPhotoPort {
+                override suspend fun importCompressed(imageUri: String) =
+                    tempFolder.newFile().apply { writeText(imageUri) }.absolutePath
+            },
+            ocrEngine = ocr,
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
@@ -99,6 +119,125 @@ class PantryScreenshotImportUiTest {
     }
 
     private fun allItems() = runBlocking { database.pantryItemDao().getAll() }
+
+    private class ImagePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
+        override val activityResultRegistry get() = this
+        var pending: Int? = null
+
+        override fun <I, O> onLaunch(
+            requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?,
+        ) {
+            assertThat(input).isEqualTo("image/*")
+            check(pending == null)
+            pending = requestCode
+        }
+
+        fun finish(image: String?) {
+            val request = checkNotNull(pending)
+            pending = null
+            if (image == null) dispatchResult(request, Activity.RESULT_CANCELED, null)
+            else dispatchResult(request, Activity.RESULT_OK, Intent().setData(Uri.parse(image)))
+        }
+    }
+
+    private fun openPantry() {
+        composeRule.setContent {
+            CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) {
+                CampusEatsApp(container = container)
+            }
+        }
+        composeRule.waitForTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_import_button").performScrollTo()
+    }
+
+    @Test
+    fun cancelScreenshotPickerStaysOnHistoryWithoutOpeningChecklist() {
+        openPantry()
+        composeRule.onNodeWithTag("pantry_toggle_depleted").performScrollTo().performClick()
+        click("pantry_import_button")
+        composeRule.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
+        composeRule.runOnIdle { picker.finish(null) }
+        composeRule.onNodeWithTag("pantry_toggle_depleted").assertIsSelected()
+        composeRule.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
+        assertThat(ocr.requestedUris).isEmpty()
+        assertThat(allItems()).isEmpty()
+    }
+
+    @Test
+    fun unavailableAiOnlyShowsSettingsAndKeepsManualEntryAvailable() {
+        runBlocking { container.preferencesRepository.setVisionMode(VisionMode.AI_ONLY) }
+        openPantry()
+        composeRule.waitForTag("pantry_import_open_ai_settings").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_import_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("pantry_add_button").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_name_input").assertExists()
+        composeRule.onNodeWithTag("pantry_import_scan").assertIsNotEnabled()
+        assertThat(picker.pending).isNull()
+    }
+
+    @Test
+    fun manualEntryKeepsPrivateSourceWhenAppendingAMatchedScreenshot() {
+        openPantry()
+        composeRule.onNodeWithTag("pantry_add_button").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_name_input").performTextInput("核桃")
+        assertThat(picker.pending).isNull()
+        composeRule.onNodeWithTag("pantry_source_label_input")
+            .assertTextContains("老家寄的", substring = true)
+            .performTextInput("老妈寄的")
+
+        ocr.text = "商家：面包房\n吐司 x1 ¥8.00"
+        click("pantry_import_scan")
+        composeRule.runOnIdle { picker.finish("content://demo/extra") }
+        composeRule.waitForTag("pantry_import_name_1").assertTextContains("吐司")
+        composeRule.onNodeWithTag("pantry_source_label_input").assertTextContains("老妈寄的")
+        click("pantry_save_button")
+        composeRule.waitForText("当前现货 2")
+        val items = allItems()
+        assertThat(items.map { it.itemName }).containsExactly("核桃", "吐司")
+        items.forEach {
+            assertThat(it.merchantId).isNull()
+            assertThat(it.sourceLabel).isEqualTo("老妈寄的")
+        }
+        assertThat(runBlocking { container.merchantRepository.observeMerchants().first() }).hasSize(1)
+    }
+
+    @Test
+    fun pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches() {
+        openPantry()
+        ocr.text = "贝果 x2 ¥12.00"
+        click("pantry_import_button")
+        composeRule.runOnIdle { picker.finish("content://demo/first") }
+        composeRule.waitForTag("pantry_import_name_0").assertTextContains("贝果")
+        assertThat(ocr.requestedUris).hasSize(1)
+        typeField("pantry_import_name_0", "红豆贝果")
+
+        ocr.failWith = IllegalStateException("模拟 OCR 失败")
+        click("pantry_import_scan")
+        composeRule.runOnIdle { picker.finish("content://demo/second") }
+        composeRule.waitForText("模拟 OCR 失败")
+        assertThat(allItems()).isEmpty()
+        ocr.failWith = null
+        ocr.text = "吐司 x1 ¥8.00"
+        click("pantry_import_scan")
+        composeRule.runOnIdle { picker.finish("content://demo/second") }
+        composeRule.waitForTag("pantry_import_name_1").assertTextContains("吐司")
+        composeRule.onNodeWithText("模拟 OCR 失败").assertDoesNotExist()
+        composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("红豆贝果")
+        click("pantry_import_confirm")
+        composeRule.waitForText("当前现货 2")
+
+        click("group_subtab_GROUP")
+        click("group_subtab_PANTRY")
+        composeRule.waitForText("当前现货 2")
+        click("pantry_import_button")
+        composeRule.runOnIdle { picker.finish("content://demo/second") }
+        composeRule.waitForTag("pantry_import_name_0").assertTextContains("吐司")
+        click("pantry_import_confirm")
+        composeRule.waitForText("这张截图已在清单中，未重复添加")
+        composeRule.onNodeWithTag("pantry_import_cancel").performClick()
+        assertThat(allItems().map { it.itemName }).containsExactly("红豆贝果", "吐司")
+    }
 
     private fun click(tag: String) {
         val node = composeRule.onNodeWithTag(tag)

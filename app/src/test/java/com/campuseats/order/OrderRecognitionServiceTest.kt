@@ -38,7 +38,7 @@ class OrderRecognitionServiceTest {
             ocrEngine = ocr,
             l2Client = l2,
             clock = FakeClock(1_760_000_000_000L),
-            resolveVision = { VisionEnvironment(mode, configured, support, isOnline) },
+            resolveVision = { VisionEnvironment(mode, configured, support, isOnline, visionPrivacyAcknowledged = true) },
             imageDataUrlProvider = provider,
         ),
         ocr,

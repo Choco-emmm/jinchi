@@ -18,7 +18,8 @@ enum class ChannelLaunchStatus {
  * 引导跳转待确认上下文：确认后由 [ChannelLauncher.launchConfirmed] 拉起目标 App。
  */
 data class LaunchGuide(
-    val entry: ChannelEntry,
+    /** 仅按店名搜索时没有渠道入口。 */
+    val entry: ChannelEntry?,
     val appPackage: String,
     val appName: String,
     val copiedLabel: String,
@@ -37,6 +38,26 @@ data class ChannelLaunchOutcome(
 class ChannelLauncher(
     private val port: ExternalLaunchPort,
 ) {
+    companion object {
+        val takeoutPlatforms = listOf(ChannelPlatform.MEITUAN, ChannelPlatform.TAOBAO_SHANGOU)
+    }
+
+    fun copyMerchantName(name: String): ChannelLaunchOutcome {
+        port.copyToClipboard("店名", name)
+        return ChannelLaunchOutcome(ChannelLaunchStatus.COPIED_ONLY, LaunchCopy.copiedToClipboard("店名"))
+    }
+
+    fun searchTakeout(name: String, platform: ChannelPlatform, skipGuide: Boolean = false): ChannelLaunchOutcome {
+        require(platform in takeoutPlatforms)
+        val appPackage = requireNotNull(platform.targetPackage)
+        val appName = platform.displayName
+        return if (skipGuide) {
+            copyAndLaunchApp("店名", name, appPackage, appName)
+        } else {
+            awaitingGuide(null, appPackage, appName, "店名", name, "前往$appName")
+        }
+    }
+
     fun launchPreferred(profile: MerchantProfile, skipGuide: Boolean = false): ChannelLaunchOutcome {
         val preferred = profile.preferredChannel
             ?: return ChannelLaunchOutcome(ChannelLaunchStatus.FAILED, LaunchCopy.MISSING_PREFERRED_CHANNEL)
@@ -360,7 +381,7 @@ class ChannelLauncher(
 
     /** 复制待粘贴内容并构造待确认引导：确认前不拉起外部 App。 */
     private fun awaitingGuide(
-        entry: ChannelEntry,
+        entry: ChannelEntry?,
         appPackage: String,
         appName: String,
         copiedLabel: String,

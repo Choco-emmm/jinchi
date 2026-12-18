@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import com.campuseats.capture.CaptureKind
 import com.campuseats.capture.CaptureRedirect
 import com.campuseats.capture.ContextHint
+import com.campuseats.storage.MealPlanningScene
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -48,11 +49,16 @@ class SmartCaptureBarsUiTest {
     }
 
     @Test
-    fun kindPickerRowExposesAllFourCaptureKinds() {
+    fun purposeSheetExposesAllFourCaptureKinds() {
         val picked = mutableStateOf<CaptureKind?>(null)
 
         composeRule.setContent {
-            KindPickerRow(onPick = { picked.value = it })
+            CapturePurposeSheet(
+                scenes = MealPlanningScene.entries.toSet(),
+                onPick = { picked.value = it },
+                onCancel = {},
+                onManual = {},
+            )
         }
 
         composeRule.onNodeWithTag("capture_kind_picker").assertIsDisplayed()
