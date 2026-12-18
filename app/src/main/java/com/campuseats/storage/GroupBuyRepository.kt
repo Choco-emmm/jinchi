@@ -777,10 +777,13 @@ class GroupBuyRepository(
             else -> existing.cutoffAtEpochMillis ?: draft.cutoffAtEpochMillis
         }
         val samePickup = existing.pickupAtEpochMillis == null || existing.pickupAtEpochMillis == draft.pickupAtEpochMillis
-        val deliveryStart = existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
+        val deliveryStart = if (targeted && draft.deliveryStartEpochMillis != null) draft.deliveryStartEpochMillis
+        else existing.deliveryStartEpochMillis ?: draft.deliveryStartEpochMillis?.takeIf {
             samePickup && (draft.pickupAtEpochMillis == null || it <= draft.pickupAtEpochMillis)
         }
-        val deliveryEnd = existing.deliveryEndEpochMillis ?: draft.deliveryEndEpochMillis?.takeIf {
+        val deliveryEnd = if (targeted && deliveryStart != null) {
+            draft.deliveryEndEpochMillis ?: existing.deliveryEndEpochMillis?.takeIf { it >= deliveryStart }
+        } else existing.deliveryEndEpochMillis ?: draft.deliveryEndEpochMillis?.takeIf {
             samePickup && deliveryStart != null && deliveryStart == draft.deliveryStartEpochMillis &&
                 it >= deliveryStart && (draft.pickupAtEpochMillis == null || it <= draft.pickupAtEpochMillis)
         }
@@ -789,13 +792,13 @@ class GroupBuyRepository(
             customEntry = existing.customEntry ?: draft.customEntry,
             openAtEpochMillis = existing.openAtEpochMillis ?: draft.openAtEpochMillis,
             cutoffAtEpochMillis = mergedCutoff,
-            cutoffIsEstimated = if (cutoffUpgraded) false else {
-                existing.cutoffIsEstimated && draft.cutoffIsEstimated
-            },
+            cutoffIsEstimated = if (mergedCutoff == existing.cutoffAtEpochMillis && !cutoffUpgraded) {
+                existing.cutoffIsEstimated
+            } else draft.cutoffIsEstimated,
             pickupAtEpochMillis = existing.pickupAtEpochMillis ?: draft.pickupAtEpochMillis,
             deliveryStartEpochMillis = deliveryStart,
             deliveryEndEpochMillis = deliveryEnd,
-            summary = existing.summary.ifBlank { draft.summary },
+            summary = if (targeted) draft.summary.ifBlank { existing.summary } else existing.summary.ifBlank { draft.summary },
             pickupPointRaw = existing.pickupPointRaw ?: draft.pickupPointRaw,
             // 归场键不含取餐点：同一场不同捕获候选点并集保留，主点不被新候选反向覆盖。
             providedPickupPointIds = (existing.providedPickupPointIds +

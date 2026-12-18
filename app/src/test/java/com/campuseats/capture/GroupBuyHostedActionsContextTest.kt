@@ -131,6 +131,8 @@ class GroupBuyHostedActionsContextTest {
         watchSources = watchSources,
     )
 
+    private val alerts = FakeCaptureAlertPort()
+
     private fun captureService(
         l2: L2ParserClient,
         saved: GroupBuyActivitySavePort = NoOpGroupBuyActivitySavePort,
@@ -143,6 +145,7 @@ class GroupBuyHostedActionsContextTest {
         watchSources = watchSources,
         l2Client = l2,
         activitySavedPort = saved,
+        alerts = alerts,
     )
 
     /** 真实审计出口链：AuditedL2Transport 装饰 FakeL2Transport，写外发审计与 Token 统计。 */
@@ -182,13 +185,50 @@ class GroupBuyHostedActionsContextTest {
         model.response = Result.success(
             """{"action":"MERGE_UPDATE","targetActivityId":"${first.id}","cutoffAt":"2025-10-10 11:30"}""",
         )
-        repeat(2) { send("later", "明天午餐延长到11:30截单") }
+        repeat(2) {
+            clock.advanceByMillis(60_000)
+            send("later", "明天午餐延长到11:30截单")
+        }
         val saved = groupBuys.observeActivity(first.id).first()!!
         assertThat(saved.cutoffAtEpochMillis).isEqualTo(first.cutoffAtEpochMillis!! + 30 * 60_000L)
         assertThat(saved.summary).isEqualTo(first.summary)
         assertThat(saved.pickupAtEpochMillis).isEqualTo(first.pickupAtEpochMillis)
         assertThat(groupBuys.observeActivities().first()).containsExactly(saved)
         assertThat(saves).containsExactly(first.id, first.id)
+        assertThat(alerts.shown.map { it.title }).containsExactly("开团捕获 · 甜品商家A", "截单更新 · 甜品商家A")
+    }
+
+    @Test
+    fun targetedMenuAndDeliveryChangesKeepTheSameWatchedLunchAndItsTimes() = runTest {
+        seedMerchantAndHostedSource()
+        val model = FakeL2ParserClient()
+        val consumer = buildConsumer(model)
+        suspend fun send(id: String, text: String, json: String) {
+            model.response = Result.success(json)
+            enqueue("甜品福利群", id, text, now)
+            consumer.processDue()
+            clock.advanceByMillis(60_000)
+        }
+        send("open", "明天午餐开团，11点截，11:30开始配送，12点取餐",
+            """{"action":"CREATE","summary":"午餐","cutoffAt":"2025-10-10 11:00",
+              "deliveryStart":"2025-10-10 11:30","pickupAt":"2025-10-10 12:00"}""")
+        val lunch = groupBuys.observeActivities().first().single()
+        groupBuys.setFollowed(lunch.id, true)
+        send("menu", "补菜单，鸡排饭和蛋炒饭",
+            """{"action":"MERGE_UPDATE","targetActivityId":"${lunch.id}","summary":"鸡排饭和蛋炒饭"}""")
+        send("delivery", "午餐配送延后至11:40至11:55",
+            """{"action":"MERGE_UPDATE","targetActivityId":"${lunch.id}",
+              "deliveryStart":"2025-10-10 11:40","deliveryEnd":"2025-10-10 11:55"}""")
+
+        val saved = groupBuys.observeActivity(lunch.id).first()!!
+        assertThat(saved.summary).isEqualTo("鸡排饭和蛋炒饭")
+        assertThat(saved.deliveryStartEpochMillis).isEqualTo(lunch.deliveryStartEpochMillis!! + 10 * 60_000L)
+        assertThat(saved.deliveryEndEpochMillis).isEqualTo(lunch.pickupAtEpochMillis!! - 5 * 60_000L)
+        assertThat(saved.pickupAtEpochMillis).isEqualTo(lunch.pickupAtEpochMillis)
+        assertThat(saved.cutoffAtEpochMillis).isEqualTo(lunch.cutoffAtEpochMillis)
+        assertThat(saved.disposition).isEqualTo(GroupBuyDisposition.WATCHING)
+        assertThat(groupBuys.observeActivities().first()).containsExactly(saved)
+        assertThat(alerts.shown).hasSize(1)
     }
 
     @Test
