@@ -286,6 +286,7 @@ class ModelSettingsScreenTest {
         composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextInput("https://api.example.com/v1")
         composeRule.onNodeWithTag("model_model").performTextInput("demo-model")
+        composeRule.onNodeWithTag("model_key").performTextInput("test-key")
         composeRule.onNodeWithTag("model_test_vision").performScrollTo().assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.OnClick)
 

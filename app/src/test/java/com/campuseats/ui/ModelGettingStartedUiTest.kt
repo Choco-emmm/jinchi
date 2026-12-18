@@ -138,7 +138,10 @@ class ModelGettingStartedUiTest {
         ui.setContent { CampusEatsApp(app) }
         ui.waitForTag("tab_PROFILE").performClick()
         click("profile_byok")
+        ui.waitForCondition("首页推荐请求已记录") { transport.requests.isNotEmpty() }
+        transport.requests.clear()
         click("model_preset_openai")
+        ui.onNodeWithTag("model_preset_openai").assertIsSelected()
         click("model_test_connection")
         ui.waitForTag("model_error").assertTextContains("API Key", substring = true)
         click("model_save")

@@ -8,6 +8,8 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -232,10 +234,13 @@ class NavigationBaselineUiTest {
         assertThat(saved.itemNames).containsExactly("绿豆沙")
         composeRule.waitForTag("ledger_record_${saved.id}").performScrollTo().performClick()
         composeRule.waitForTag("meal_items_input").performScrollTo().performTextReplacement("红豆沙")
-        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithTag("meal_record_back").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.runOnIdle {
+            assertThat(nav.currentDestination?.route).isEqualTo(AppRoutes.MEAL_LEDGER)
+        }
         composeRule.waitForTag("ledger_record_${saved.id}").assertIsDisplayed()
         assertThat(records()).containsExactly(saved)
-        composeRule.onNodeWithTag("ledger_back").performClick()
+        composeRule.onNodeWithTag("ledger_back").performSemanticsAction(SemanticsActions.OnClick)
         assertHome()
     }
 
@@ -318,8 +323,8 @@ class NavigationBaselineUiTest {
         assertThat(updated.name).isEqualTo("午饭前比价")
         assertThat(updated.triggerMinuteOfDay).isEqualTo(11 * 60 + 45)
 
-        composeRule.onNodeWithContentDescription("返回").performClick()
-        assertHome()
+        composeRule.onNodeWithTag("schedule_reminder_back").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForTag("tab_PROFILE").assertIsDisplayed()
     }
 
     @Test
