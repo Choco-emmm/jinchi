@@ -19,15 +19,20 @@ internal class MerchantActions(
     val quickCreateMerchant: suspend (String, SupplyMode) -> String? = { name, mode ->
         runCatching { container.merchantRepository.createQuickMerchant(name, mode) }
             .onSuccess { created ->
+                snackbarHostState.currentSnackbarData?.dismiss()
                 scope.launch {
                     snackbarHostState.showQuickCreateRetraction(created) { merchantId ->
                         scope.launch {
-                            runCatching { container.merchantRepository.setArchived(merchantId, true) }
-                                .onSuccess {
+                            performQuickCreateRetraction(
+                                archiveMerchant = {
+                                    container.merchantRepository.setArchived(merchantId, true)
+                                },
+                                onSuccess = {
                                     dailyHost.markDirty()
-                                    showMessage("已撤回新建商家")
-                                }
-                                .onFailure { showMessage(it.message ?: "撤回新建商家失败") }
+                                    showMessage("已撤销新建商家")
+                                },
+                                onFailure = { showMessage(it.message ?: "撤销新建商家失败") },
+                            )
                         }
                     }
                 }

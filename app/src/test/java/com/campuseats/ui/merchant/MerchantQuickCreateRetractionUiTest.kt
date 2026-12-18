@@ -4,11 +4,14 @@ import android.content.Context
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeRight
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
@@ -130,9 +133,9 @@ class MerchantQuickCreateRetractionUiTest {
         assertThat(merchantsNow().map { it.merchant.name }).contains("填错的奶茶店")
 
         // 撤回入口是非阻塞 Snackbar：出现提示与「撤回」动作。
-        composeRule.waitForNode(hasText("已新建商家", substring = true))
-        composeRule.onNodeWithText("撤回").assertExists()
-        composeRule.onNodeWithText("撤回").performClick()
+        composeRule.waitForNode(hasText("已添加『填错的奶茶店』"))
+        composeRule.onNodeWithText("撤销").assertExists()
+        composeRule.onNodeWithText("撤销").performClick()
         composeRule.waitForIdle()
 
         composeRule.waitUntil(timeoutMillis = 10_000L) {
@@ -168,16 +171,41 @@ class MerchantQuickCreateRetractionUiTest {
         composeRule.waitForTag("pantry_merchant_open").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.waitForTag("pantry_merchant_quick_create").performClick()
+        composeRule.waitForTag("pantry_merchant_new_name").performTextInput("先建的面馆")
+        composeRule.onNodeWithTag("pantry_merchant_new_confirm").performClick()
+        composeRule.waitForNode(hasText("已添加『先建的面馆』"))
+
+        // 连续第二次新建时替换第一条提示，不补播旧消息。
+        composeRule.waitForTag("pantry_merchant_open").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_merchant_quick_create").performClick()
         composeRule.waitForTag("pantry_merchant_new_name").performTextInput("新建的面馆")
         composeRule.onNodeWithTag("pantry_merchant_new_confirm").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitForCondition("latest quick create feedback replaces previous feedback") {
+            composeRule.onAllNodesWithTag("pantry_merchant_new_name").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithText("已添加『新建的面馆』").fetchSemanticsNodes().isNotEmpty()
+        }
+        assertThat(composeRule.onAllNodesWithText("已添加『先建的面馆』").fetchSemanticsNodes()).isEmpty()
 
-        // 不点「撤回」直接关掉提示（右滑 / 关闭图标路径等价于不处理），商家保持可选用。
-        composeRule.waitForNode(hasText("已新建商家", substring = true))
+        // 提示可通过横向滑动主动划掉；划掉不会归档新商家。
+        composeRule.onNodeWithText("已添加『新建的面馆』").performTouchInput { swipeRight() }
+        composeRule.waitForCondition("swiped quick create feedback is dismissed") {
+            composeRule.onAllNodesWithText("已添加『新建的面馆』").fetchSemanticsNodes().isEmpty()
+        }
+
+        // 后续新建提示自然超时也不会归档商家。
+        composeRule.waitForTag("pantry_merchant_open").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_merchant_quick_create").performClick()
+        composeRule.waitForTag("pantry_merchant_new_name").performTextInput("超时保留的面馆")
+        composeRule.onNodeWithTag("pantry_merchant_new_confirm").performClick()
+        composeRule.waitForNode(hasText("已添加『超时保留的面馆』"))
         composeRule.mainClock.advanceTimeBy(15_000L)
         composeRule.waitForIdle()
 
+        assertThat(archivedMerchantNames()).doesNotContain("先建的面馆")
         assertThat(archivedMerchantNames()).doesNotContain("新建的面馆")
-        assertThat(merchantsNow().map { it.merchant.name }).contains("新建的面馆")
+        assertThat(archivedMerchantNames()).doesNotContain("超时保留的面馆")
+        assertThat(merchantsNow().map { it.merchant.name }).containsAtLeast(
+            "先建的面馆", "新建的面馆", "超时保留的面馆",
+        )
     }
 }

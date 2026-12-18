@@ -5,12 +5,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
-import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -25,6 +23,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
@@ -81,6 +80,7 @@ import com.campuseats.ui.home.rememberDefaultHomeSlots
 import com.campuseats.ui.meal.mealDestinations
 import com.campuseats.ui.meal.pantryImportDestination
 import com.campuseats.ui.merchant.MerchantActions
+import com.campuseats.ui.merchant.SwipeDismissSnackbarHost
 import com.campuseats.ui.merchant.NotificationSourceWizardHost
 import com.campuseats.ui.merchant.groupListImportDestination
 import com.campuseats.ui.merchant.merchantDestinations
@@ -889,10 +889,15 @@ private fun CampusEatsContent(
         Scaffold(
             contentWindowInsets = WindowInsets(0.dp),
             snackbarHost = {
-                SnackbarHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.navigationBarsPadding(),
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .statusBarsPadding()
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    SwipeDismissSnackbarHost(hostState = snackbarHostState)
+                }
             },
         ) { outerPadding ->
             Box(
