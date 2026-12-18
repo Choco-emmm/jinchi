@@ -932,6 +932,77 @@ class GroupBuyRepositoryTest {
     }
 
     @Test
+    fun continuationDoesNotRewriteHistoryOrRenewFromAReplay() = runTest {
+        val merchant = createMerchant("合成线上店")
+        val original = repository.upsertAutoCaptured(GroupBuyActivityDraft(
+            merchantId = merchant.merchant.id, activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+            openAtEpochMillis = now - 80 * 3600000L, bookingState = BookingState.ACCEPTING, summary = "原始开团",
+        ))!!
+        assertThat(repository.resumeOnlinePeriod(original.id, now, "可以继续接单")).isNotNull()
+        val reloaded = GroupBuyRepository(database, clock)
+        val active = reloaded.observePendingOnlineActivities().first().single()
+        assertThat(active.summary).isEqualTo(original.summary)
+        assertThat(active.openAtEpochMillis).isEqualTo(original.openAtEpochMillis)
+        assertThat(active.cutoffAtEpochMillis).isNull()
+        clock.advanceByMillis(72 * 3600000L)
+        assertThat(reloaded.resumeOnlinePeriod(original.id, now, "可以 继续接单")).isNull()
+        assertThat(reloaded.observePendingOnlineActivities().first()).isEmpty()
+    }
+
+    @Test
+    fun conflictingBurstKeepsSupportedDateAndManualDecisionsWithoutDeletingRecords() = runTest {
+        val merchant = createMerchant("合成配送店")
+        val first = repository.upsert(GroupBuyActivityDraft(merchantId = merchant.merchant.id,
+            summary = "周六配送｜上限30份", openAtEpochMillis = now, bookingState = BookingState.ACCEPTING))
+        val saturday = clock.today().with(java.time.temporal.TemporalAdjusters.nextOrSame(java.time.DayOfWeek.SATURDAY))
+        val rows = listOf(0, 16, 14).mapIndexed { index, offset -> first.copy(
+            id = "row$index", mealDateEpochDay = saturday.plusDays(offset.toLong()).toEpochDay(),
+            timeSource = if (index == 2) TimeSource.ESTIMATE else TimeSource.LOCAL_RULE,
+            manuallyEdited = false, createdAtEpochMillis = now + index * 19L,
+        ) }
+        fun projected(values: List<GroupBuyActivity>) = OnlineSessionEvidence.project(values, emptyMap(), clock.zoneId())
+        assertThat(projected(rows).map { it.conflictingRelayEvidence }).containsExactly(false, true, true).inOrder()
+        assertThat(projected(rows.map { it.copy(manuallyEdited = true) }).none { it.conflictingRelayEvidence }).isTrue()
+        assertThat(projected(rows.map { it.copy(disposition = GroupBuyDisposition.JOINED) }).none { it.conflictingRelayEvidence }).isTrue()
+        assertThat(projected(rows.map { it.copy(summary = "周六团、周日团") }).none { it.conflictingRelayEvidence }).isTrue()
+    }
+
+    @Test
+    fun onlineAcceptingActivityFallsBackToPendingAfterSeventyTwoHoursUnlessCutoffIsKnown() = runTest {
+        val merchant = createMerchant("线上团购时效")
+        val active = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = now - 60_000L,
+                bookingState = BookingState.ACCEPTING,
+                summary = "默认活跃期边界",
+            ),
+        )
+        val withReliableCutoff = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = now - 60_000L,
+                cutoffAtEpochMillis = now + 5 * 24 * 60 * 60 * 1000L,
+                bookingState = BookingState.ACCEPTING,
+                summary = "明确截单优先",
+            ),
+        )
+
+        val duration = OnlineSessionEvidence.duration("开团后4天截团")
+        assertThat(duration).isEqualTo(96L * 3600000)
+        assertThat(OnlineSessionEvidence.duration("可能开团后4天截团")).isNull()
+        clock.advanceByMillis(72L * 60L * 60L * 1000L)
+        assertThat(ActivityStageRules.derive(active.copy(onlineWindowMillis = duration), now)).isEqualTo(ActivityStage.BOOKABLE)
+        assertThat(repository.observePendingOnlineActivities().first().map { it.id }).containsExactly(withReliableCutoff.id)
+
+        assertThat(ActivityStageRules.derive(active, now)).isEqualTo(ActivityStage.PENDING_VERIFICATION)
+        assertThat(ActivityStageRules.derive(withReliableCutoff, now)).isEqualTo(ActivityStage.BOOKABLE)
+        assertThat(active.cutoffAtEpochMillis).isNull()
+    }
+
+    @Test
     fun confirmWithoutEditing_exitsPendingVerificationCleanly() = runTest {
         val merchant = createMerchant("核实商家")
         val noTimes = repository.upsert(

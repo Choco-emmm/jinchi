@@ -65,6 +65,50 @@ class SmartConfigUiTest {
         }
     }
 
+    @Test fun libraryRestoresQueryFilterAndScrolledCardAfterDetail() {
+        val ids = runBlocking {
+            (1..12).map { index ->
+                app.merchantRepository.createMerchant(MerchantDraft(name = "样本店$index", supplyMode = SupplyMode.DELIVERY, channels = emptyList())).merchant.id
+            }
+        }
+        ui.setContent { CampusEatsApp(container = app) }
+        ui.waitForTag("tab_MERCHANTS").performClick()
+        ui.waitForTag("merchant_search_input").performTextReplacement("样本")
+        ui.waitForTag("merchant_filter_include_archived").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForNode(hasTestTag("merchant_filter_active_badge"), useUnmergedTree = true)
+        val card = "merchant_card_${ids[6]}"
+        ui.onNodeWithTag("merchant_list").performScrollToNode(hasTestTag(card))
+        val top = ui.waitForTag(card).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
+        ui.onNodeWithTag(card).performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForTag("merchant_search_input").assertTextContains("样本")
+        ui.waitForNode(hasTestTag("merchant_filter_active_badge"), useUnmergedTree = true)
+        assertThat(ui.waitForTag(card).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top).isWithin(1f).of(top)
+        assertThat(client.calls).isEmpty()
+    }
+
+    @Test fun libraryCountsCombinedSamplesAndOpensWithoutAnalysis() {
+        runBlocking {
+            app.preferencesRepository.updateL2Config("https://example.org", "model")
+            secret.write("test")
+        }
+        val id = openDetail(secondGroup = true)
+        receive(3)
+        ui.waitForText("近 7 天 4 条通知")
+        ui.onNodeWithContentDescription("返回").performClick()
+        ui.waitForTag("merchant_card_$id")
+        ui.onNodeWithTag("smart_library_count").assertDoesNotExist()
+        runBlocking { app.durableInboxRepository.enqueue(InboxEnqueueRequest("晚餐群", "extra", "晚餐加场", clock.nowEpochMillis())) }
+        ui.waitForTag("smart_library_count").assertTextContains("1 家商家可智能配置")
+        ui.waitForTag("smart_shop_$id").performScrollTo().performClick()
+        ui.waitForTag(SmartConfigTags.GUIDE_ANALYZE).assertExists()
+        assertThat(client.calls).isEmpty()
+        ui.onNodeWithContentDescription("返回").performClick()
+        ui.waitForTag("smart_ignore_$id").performScrollTo().performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithTag("smart_shop_$id").fetchSemanticsNodes().isEmpty() }
+        assertThat(client.calls).isEmpty()
+    }
+
     @Test fun missingModelStillShowsLiveCountAndDismissibleGuidance() {
         val id = openDetail()
         ui.waitForTag(SmartConfigTags.ANALYZE)
@@ -103,11 +147,11 @@ class SmartConfigUiTest {
         ui.onNodeWithTag(SmartConfigTags.ANALYZE).assertIsEnabled().performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         ui.waitForText("应用已选")
         assertThat(client.calls.single().text).doesNotContain("今日午餐")
-        ui.onNodeWithText("每天开团 → 周五开团").assertIsOff().performScrollTo().performClick()
+        ui.onNodeWithText("每天开团 → 周五开团").assertDoesNotExist()
         ui.waitForText("广告推送").assertIsOn().performScrollTo().performClick()
         ui.onNodeWithText("应用已选").performClick()
-        ui.waitForText("已应用 2 项智能配置")
-        ui.waitForText("周五开团")
+        ui.waitForText("已应用 1 项智能配置")
+        assertThat(runBlocking { app.merchantRepository.getMerchant(merchantId)!!.merchant.ruleNote }).isEqualTo("每天开团")
         val groups = runBlocking { app.watchSourceRepository.listForMerchant(merchantId) }
         val words = groups.single { it.sourceName == "晚餐群" }.keywordList
         assertThat(words.open).contains("开饭啦")
@@ -134,7 +178,7 @@ class SmartConfigUiTest {
             app.preferencesRepository.updateL2Config("https://example.org", "model")
             secret.write("test")
         }
-        client.response = Result.success("""{"ruleNote":"周五开团"}""")
+        client.response = Result.success("""{"addOpenKeywords":["开饭啦"]}""")
         openDetail(secondGroup = true) // 已收到 1 条晚餐群通知。
         val lunchCount = 2
         val dinnerCount = GUIDE_MIN_SAMPLES - lunchCount
@@ -171,7 +215,7 @@ class SmartConfigUiTest {
             app.preferencesRepository.updateL2Config("https://example.org", "model")
             secret.write("test")
         }
-        client.response = Result.success("""{"ruleNote":"周五开团"}""")
+        client.response = Result.success("""{"addOpenKeywords":["开饭啦"]}""")
         val merchantId = openDetail(secondGroup = true)
         runBlocking {
             val lunch = app.watchSourceRepository.listForMerchant(merchantId).single { it.sourceName == "午餐群" }

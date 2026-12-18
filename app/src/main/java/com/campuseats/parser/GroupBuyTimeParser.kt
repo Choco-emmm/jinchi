@@ -72,7 +72,7 @@ object GroupBuyTimeParser {
     private val CLAUSE_DELIMITERS = Regex("[，,；;、。!?！？]")
 
     /** 紧邻这些单位的数字是金额 / 份数 / 人数 / 倒计时，不构成月日候选。 */
-    private val NON_DATE_UNIT_PREFIX = Regex("""^(?:元|块|¥|￥|份|人|个|盒|斤|两|分钟|秒)""")
+    private val NON_DATE_UNIT_PREFIX = Regex("""^(?:元|块|¥|￥|份|人|个|盒|斤|两|分钟|秒|公斤|千克|克|kg|g)""", RegexOption.IGNORE_CASE)
 
     /** 餐段复合名词含「下午 / 午」字样，判断 12 小时制时段移位时需先屏蔽，避免把上午截团误移到夜间。 */
     private val MEAL_SLOT_NOUNS = Regex("""下午餐|下午茶""")
@@ -132,8 +132,17 @@ object GroupBuyTimeParser {
             .toList()
         // 整条通知里出现的第一个明确日期作为缺日期分句的归属锚点；
         // 分句自身带明确日期时优先用自身，锚点只补缺，不静默落到通知当天。
-        val anchor = clauses.firstNotNullOfOrNull { resolveDate(it, today)?.date }
-        val rawParsed = clauses.flatMap { clause -> parseClause(clause, today, anchor, sendMinuteOfDay) }
+        // 配送标题只有一个明确星期时，价目、规格、接龙编号里的小数不是新的邀约。
+        // 独立的开团、截单、餐段或履约日期仍保留自己的作用域。
+        val deliveryHeader = Regex("""(?:周|星期)[一二三四五六日天]\s*(?:配送|派送|自提|送达)""")
+        val anchored = clauses.filter { deliveryHeader.containsMatchIn(it) }.singleOrNull()
+        val sessionWords = Regex("开团|接龙|截单|截止|开订|配送|派送|自提|送达|取餐|午餐|晚餐|早餐|报名|预订")
+        val temporalClauses = if (anchored == null) clauses else clauses.filterNot {
+            DOT_DAY.containsMatchIn(it) && !sessionWords.containsMatchIn(it) && !WEEKDAY.containsMatchIn(it) &&
+                !MONTH_DAY.containsMatchIn(it) && !SINGLE_TIME.containsMatchIn(it)
+        }
+        val anchor = temporalClauses.firstNotNullOfOrNull { resolveDate(it, today)?.date }
+        val rawParsed = temporalClauses.flatMap { clause -> parseClause(clause, today, anchor, sendMinuteOfDay) }
         val explicitBucketsByDay = rawParsed
             .mapNotNull { item -> item.explicitBucket?.let { item.slot.dateEpochDay to it } }
             .groupBy({ it.first }, { it.second })

@@ -87,6 +87,7 @@ internal fun NavGraphBuilder.merchantDestinations(
             container = container,
             groups = groups,
             onOpenDetail = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
+            onOpenSmart = { id -> navController.navigate(AppRoutes.merchantDetail(id) + "?smart=true") },
             onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
             onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
             onCreateMerchant = { navController.navigate(AppRoutes.newMerchant()) },
@@ -251,7 +252,8 @@ internal fun NavGraphBuilder.merchantDestinations(
 
     composable(
         route = AppRoutes.MERCHANT_DETAIL,
-        arguments = listOf(navArgument("merchantId") { type = NavType.StringType }),
+        arguments = listOf(navArgument("merchantId") { type = NavType.StringType },
+            navArgument("smart") { type = NavType.StringType; defaultValue = "false" }),
     ) { backStackEntry ->
         val watchSources = currentWatchSources()
         val pickupPoints = currentPickupPoints()
@@ -381,6 +383,7 @@ internal fun NavGraphBuilder.merchantDestinations(
             smartConfig = { detail, sources ->
                 SmartConfigSection(
                     container, detail.merchant, sources, aiCredentialsConfigured,
+                    focusGuide = backStackEntry.arguments?.getString("smart") == "true",
                     onIgnore = {
                         scope.launch {
                             runCatching { container.preferencesRepository.dismissSmartConfig(merchantId) }

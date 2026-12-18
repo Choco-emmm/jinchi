@@ -1,6 +1,8 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -20,6 +22,9 @@ import com.campuseats.storage.WatchSource
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+internal fun guideEligible(merchant: Merchant, dismissed: Boolean?, count: Int) =
+    dismissed == false && !merchant.isArchived && merchant.bookingWindowRules.isEmpty() && count >= GUIDE_MIN_SAMPLES
+
 @Composable
 internal fun SmartConfigSection(
     container: AppContainer,
@@ -29,6 +34,7 @@ internal fun SmartConfigSection(
     onIgnore: () -> Unit,
     showMessage: (String) -> Unit,
     sourceDetail: Boolean = false,
+    focusGuide: Boolean = false,
 ) {
     if (sources.isEmpty()) return
     val scope = rememberCoroutineScope()
@@ -36,8 +42,8 @@ internal fun SmartConfigSection(
     val dismissed by remember(merchant.id) {
         prefs.observeSmartConfigDismissed(merchant.id)
     }.collectAsState(initial = null)
-    val counts by remember(merchant.id) {
-        container.durableInboxRepository.observeRecentCounts(merchant.id)
+    val counts by remember(merchant.id, sources) {
+        container.sourceSmartConfigService.sampleCounts(merchant.id, sources)
     }.collectAsState(initial = null)
     val samples = counts ?: return
     fun count(source: WatchSource) = samples[BoundSourceMatcher.normalizeName(source.sourceName)] ?: 0
@@ -45,8 +51,16 @@ internal fun SmartConfigSection(
     // 引导只看「该商家近 7 天累计样本」：绑定新群时会复制含内置屏蔽词的全局词表，
     // 若要求屏蔽词为空、或要求单群各自满 5 条，都会让刚绑定的新群永远看不到引导。
     val eligible = sources.filter { count(it) > 0 }
-    val guide = !sourceDetail && dismissed == false && merchant.bookingWindowRules.isEmpty() &&
-        total >= GUIDE_MIN_SAMPLES && eligible.isNotEmpty()
+    val guide = !sourceDetail && guideEligible(merchant, dismissed, total) && eligible.isNotEmpty()
+    val anchor = remember { BringIntoViewRequester() }
+    var focused by androidx.compose.runtime.saveable.rememberSaveable(merchant.id) { mutableStateOf(false) }
+    LaunchedEffect(focusGuide, guide) {
+        if (focusGuide && guide && !focused) {
+            withFrameNanos { }
+            anchor.bringIntoView()
+            focused = true
+        }
+    }
 
     var targetId by remember(merchant.id) { mutableStateOf<String?>(null) }
     val target = sources.find { it.id == targetId } ?: sources.singleOrNull()
@@ -65,7 +79,7 @@ internal fun SmartConfigSection(
                     SourceSmartConfigResult.NoSamples -> showMessage("所选来源暂无可用通知")
                     SourceSmartConfigResult.Failed -> showMessage("模型请求失败或返回格式无效，请重试")
                     is SourceSmartConfigResult.Success -> {
-                        if (result.plan.items.isEmpty()) showMessage("没有可新增的建议")
+                        if (result.plan.items.isEmpty()) showMessage("当前配置已经合适，无需调整")
                         else preview = result.plan
                     }
                 }
@@ -79,7 +93,7 @@ internal fun SmartConfigSection(
         }
     }
 
-    Card(modifier = Modifier.fillMaxWidth()) {
+    Card(modifier = Modifier.fillMaxWidth().bringIntoViewRequester(anchor)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(
                 "本地识别按条件匹配；智能增强先筛选再交给 AI；AI 托管持续理解你已授权的来源。免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知；今吃只处理系统送达本机的通知，不读取微信关注名单。",
@@ -215,7 +229,7 @@ private fun SmartConfigPreview(
                             Column {
                                 if (item.hasConflict) {
                                     Text("勾选将替换原值", color = MaterialTheme.colorScheme.error)
-                                    Text("${item.original} → ${item.suggestion}")
+                                    Text(if (item.title == "预订窗口") item.suggestion else "${item.original} → ${item.suggestion}")
                                 } else Text(item.suggestion)
                                 item.reason?.takeIf { it.isNotBlank() }?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall)

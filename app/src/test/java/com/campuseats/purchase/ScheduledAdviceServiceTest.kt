@@ -167,7 +167,7 @@ class ScheduledAdviceServiceTest {
 
     private suspend fun seedOnlineActivity(
         summary: String,
-        openAtEpochMillis: Long? = null,
+        openAtEpochMillis: Long? = clock.nowEpochMillis(),
     ) = activities.upsert(
         GroupBuyActivityDraft(
             merchantId = retailMerchant().merchant.id,
@@ -295,6 +295,15 @@ class ScheduledAdviceServiceTest {
         assertThat(preferences.readAdviceCacheJson()).isEqualTo(baselineCache)
     }
 
+    @Test fun expiredAndUnknownActivitiesCannotTriggerScheduledGeneration() = runTest {
+        preferences.setAdviceAutoGenerateEnabled(true)
+        configureByok()
+        seedOnlineActivity("过期活动", clock.nowEpochMillis() - 72L * 3_600_000)
+        seedOnlineActivity("时间未知", null)
+        assertThat(scheduled.onDailyAlarm()).isEqualTo(ScheduledAdviceService.Result.NoChange)
+        assertThat(transport.callCount).isEqualTo(0)
+    }
+
     @Test
     fun newFormalOnlineActivity_triggersAiCall() = runTest {
         preferences.setAdviceAutoGenerateEnabled(true)
@@ -356,6 +365,7 @@ class ScheduledAdviceServiceTest {
                 id = activity.id,
                 merchantId = activity.merchantId,
                 activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = activity.openAtEpochMillis,
                 summary = "贝果 15 元",
                 disposition = GroupBuyDisposition.PENDING,
             ),

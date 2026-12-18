@@ -6,6 +6,7 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.DurableInboxEntity
 import com.campuseats.storage.db.DurableInboxDao
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.transformLatest
 import kotlinx.coroutines.flow.map
 import java.util.UUID
 
@@ -117,9 +118,20 @@ class DurableInboxRepository(
             .asReversed().map { it.toDomain() }
     }
 
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    internal fun observeRecentEntries(merchantId: String): Flow<List<DurableInboxEntry>> =
+        database.invalidationTracker.createFlow("durable_inbox", "watch_sources").transformLatest {
+            while (true) {
+                val samples = listRecentForMerchant(merchantId).filter { it.rawBody.isNotBlank() }
+                emit(samples)
+                val expiry = samples.minOfOrNull { minOf(it.expiresAt, it.receivedAt + BOUND_TTL_MILLIS + 1) } ?: break
+                kotlinx.coroutines.delay((expiry - clock.nowEpochMillis()).coerceAtLeast(1L))
+            }
+        }
+
     fun observeRecentCounts(merchantId: String): Flow<Map<String, Int>> =
-        database.invalidationTracker.createFlow("durable_inbox", "watch_sources").map {
-            listRecentForMerchant(merchantId).filter { it.rawBody.isNotBlank() }
+        observeRecentEntries(merchantId).map { samples ->
+            samples
                 .groupingBy { BoundSourceMatcher.normalizeName(it.sourceKey) }.eachCount()
         }
 

@@ -229,6 +229,13 @@ internal fun rememberDefaultHomeSlots(
             val latest = androidx.compose.runtime.key(target) {
                 androidx.compose.runtime.rememberUpdatedState(options)
             }
+            val reasonCache = deck.reasonCache
+            fun reasons(result: com.campuseats.recommend.DailyRecommendationResult, eligible: List<MealAiOption>) =
+                result.items.filter { it.modelReason }.mapNotNull { item ->
+                    // The model selects merchants. Never broadcast one reason to multiple sessions.
+                    val option = eligible.singleOrNull { it.merchantId == item.profile.merchant.id } ?: return@mapNotNull null
+                    (option.merchantId to option.activityId) to item.reason
+                }.toMap()
             val coordinator = dailyHost.coordinator
             val demand = coordinator.oneShotInput.trim()
             val active = deck.aiOrder.any { key -> options.any { it.merchantId == key.first && it.activityId == key.second } }
@@ -240,11 +247,12 @@ internal fun rememberDefaultHomeSlots(
                         aiDeck.local(target)
                         deck.applyAiOrder(emptyList())
                     } else {
+                        val requestRevision = deck.configurationRevision
                         deck.aiLoading = true
                         scope.launch {
                             try {
                                 var generated: com.campuseats.recommend.DailyRecommendationResult? = null
-                                val ok = aiDeck.request(target, demand, coordinator.aiAvailable, { latest.value }) { eligible ->
+                                val ok = aiDeck.request(target, "${requestRevision}:$demand", coordinator.aiAvailable, { latest.value }) { eligible ->
                                     val result = container.dailyRecommendationService.recommend(
                                         slot = target.slot, targetEpochDay = target.epochDay,
                                         oneShotDemand = demand, manual = true, forceRefresh = true,
@@ -252,10 +260,12 @@ internal fun rememberDefaultHomeSlots(
                                     )
                                     if (result.source != RecommendationSource.AI) emptyList() else {
                                         generated = result
+                                        if (requestRevision == deck.configurationRevision) reasonCache[demand] = reasons(result, eligible)
                                         result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
                                     }
                                 }
-                                deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId })
+                                if (requestRevision != deck.configurationRevision) return@launch
+                                deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId }, reasonCache[demand].orEmpty())
                                 if (ok) {
                                     generated?.let { response ->
                                         val live = response.items.filter { item ->
@@ -270,7 +280,7 @@ internal fun rememberDefaultHomeSlots(
                                     }
                                 } else showMessage("本次未取得 AI 建议，可继续本地翻牌")
                             } finally {
-                                deck.aiLoading = false
+                                if (requestRevision == deck.configurationRevision) deck.aiLoading = false
                             }
                         }
                     }
@@ -293,22 +303,27 @@ internal fun rememberDefaultHomeSlots(
                 onAskAiForRound = { phrase ->
                     deck.temporaryDemand = phrase
                     deck.dismissGuidance()
+                    val requestRevision = deck.configurationRevision
                     deck.aiLoading = true
                     scope.launch {
                         try {
-                            val ok = aiDeck.request(target, phrase, coordinator.aiAvailable, { latest.value }) { eligible ->
+                            val ok = aiDeck.request(target, "${requestRevision}:$phrase", coordinator.aiAvailable, { latest.value }) { eligible ->
                                 val result = container.dailyRecommendationService.recommend(
                                     slot = target.slot, targetEpochDay = target.epochDay,
                                     oneShotDemand = phrase, manual = true, forceRefresh = true,
                                     flipMerchantIds = eligible.mapTo(mutableSetOf()) { it.merchantId },
                                 )
                                 if (result.source != RecommendationSource.AI) emptyList()
-                                else result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
+                                else {
+                                    if (requestRevision == deck.configurationRevision) reasonCache[phrase] = reasons(result, eligible)
+                                    result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
+                                }
                             }
-                            deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId })
+                            if (requestRevision != deck.configurationRevision) return@launch
+                            deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId }, reasonCache[phrase].orEmpty())
                             if (!ok) showMessage("本次未取得 AI 建议，仍可用本地条件翻牌")
                         } finally {
-                            deck.aiLoading = false
+                            if (requestRevision == deck.configurationRevision) deck.aiLoading = false
                         }
                     }
                 },
@@ -496,6 +511,7 @@ internal fun rememberDefaultHomeSlots(
                 container = container,
                 groups = groups,
                 onOpenDetail = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
+                onOpenSmart = { id -> navController.navigate(AppRoutes.merchantDetail(id) + "?smart=true") },
                 onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                 onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                 onCreateMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },

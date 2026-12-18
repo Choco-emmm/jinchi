@@ -62,7 +62,8 @@ class MealPlanningPreferencesScreenUiTest {
     }
 
     @Test
-    fun lateNightIsTemporaryAndCannotBeSavedAsAUsualMealSlot() {
+    fun homeSettingsDoNotExposeStandalonePlanningOrMutateLegacySlots() {
+        var saved: MealPlanningPreferences? = null
         composeRule.setContent {
             CampusEatsTheme {
                 MealPlanningPreferencesScreen(
@@ -72,14 +73,19 @@ class MealPlanningPreferencesScreenUiTest {
                         usualMealSlots = setOf(MealSlot.LUNCH, MealSlot.DINNER),
                         preferredSources = MealPlanningSource.entries.toSet(),
                     ),
-                    onUpdate = {},
+                    onUpdate = { saved = it },
                     onBack = {},
                 )
             }
         }
 
-        composeRule.onNodeWithTag("usual_meal_slot_lunch").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("usual_meal_slot_dinner").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("usual_meal_slot_late_night").assertDoesNotExist()
+        // #400: the settings page manages modules, not a separate planner. Preserve existing choices.
+        composeRule.onNodeWithTag("meal_home_section_flip_cards").performScrollTo().assertIsDisplayed()
+        MealSlot.entries.forEach { slot ->
+            composeRule.onNodeWithTag("usual_meal_slot_${slot.name.lowercase()}").assertDoesNotExist()
+        }
+        composeRule.onNodeWithText("帮我安排", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("meal_preferences_done").performScrollTo().performClick()
+        assertThat(saved?.usualMealSlots).containsExactly(MealSlot.LUNCH, MealSlot.DINNER)
     }
 }

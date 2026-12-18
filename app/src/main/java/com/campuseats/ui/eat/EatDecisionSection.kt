@@ -43,6 +43,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -90,10 +91,16 @@ class MealDeck {
     internal var history by mutableStateOf(emptyList<Recommendation>())
     internal var aiOrder by mutableStateOf(emptyList<Pair<String, String?>>())
         private set
-    internal fun applyAiOrder(keys: List<Pair<String, String?>>) {
+    internal var aiReasons by mutableStateOf(emptyMap<Pair<String, String?>, String>())
+        private set
+    internal fun applyAiOrder(keys: List<Pair<String, String?>>, reasons: Map<Pair<String, String?>, String> = emptyMap()) {
         aiOrder = keys
+        aiReasons = reasons.filterKeys { it in keys }.filterValues { it.isNotBlank() }
     }
     internal var aiLoading by mutableStateOf(false)
+    internal val reasonCache = mutableMapOf<String, Map<Pair<String, String?>, String>>()
+    internal var configurationRevision by mutableIntStateOf(0)
+        private set
     internal var cursor by mutableIntStateOf(-1)
     internal var kept by mutableStateOf(emptyList<Recommendation>())
     internal var preference by mutableStateOf("均衡")
@@ -129,9 +136,14 @@ class MealDeck {
     internal fun recordNewAlternative() { newAlternativeAdded = true }
 
     internal fun reset() {
+        configurationRevision++
+        reasonCache.clear()
         history = emptyList()
         cursor = -1
         roundFinished = false
+        applyAiOrder(emptyList())
+        newAlternativeAdded = false
+        aiLoading = false
         seen.clear()
     }
 }
@@ -184,6 +196,9 @@ fun EatDecisionSection(
     val live = pool.firstOrNull { it.key == shown?.key }
     val current = live ?: shown
     val saved = (alternatives + state.kept.map { it.key }).distinct()
+    var appliedPreference by remember(state) { mutableStateOf(state.preference) }
+    var appliedSource by remember(state) { mutableStateOf(state.source) }
+    var appliedFilters by remember(state) { mutableStateOf(filters) }
     val haptics = LocalHapticFeedback.current
     fun next(keep: Boolean = false) {
         onFlip()
@@ -206,16 +221,36 @@ fun EatDecisionSection(
         }
         val choices = unseen.ifEmpty { available }
         if (choices.isNotEmpty()) {
-            val prioritized = state.aiOrder.firstNotNullOfOrNull { key -> choices.find { it.key == key } }
-            val pick = prioritized ?: if (!weighted && state.preference == "均衡") choices.first() else choices.minBy { card ->
-                val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
-                val boost = if (state.preference == (if (familiar) "熟悉" else "尝新")) 3 else 1
-                -kotlin.math.ln(1.0 - kotlin.random.Random.nextDouble()) / ((card.score + 50).coerceAtLeast(1.0) * boost)
+            val preference = when (state.preference) {
+                "熟悉" -> com.campuseats.storage.ExplorationLevel.CAUTIOUS
+                "尝新" -> com.campuseats.storage.ExplorationLevel.ADVENTUROUS
+                else -> com.campuseats.storage.ExplorationLevel.BALANCED
             }
+            val pick = if (weighted || state.preference != "均衡") drawMealCard(choices, history, state.aiOrder, preference)
+                else state.aiOrder.firstNotNullOfOrNull { key -> choices.find { it.key == key } } ?: choices.first()
             history += pick
             state.seen += pick.key
         } else {
             state.finishRound()
+        }
+    }
+    var needsFirstDraw by remember(state) { mutableStateOf(false) }
+    LaunchedEffect(state.preference, state.source, filters) {
+        val changed = appliedPreference != state.preference || appliedSource != state.source || appliedFilters != filters
+        appliedPreference = state.preference
+        appliedSource = state.source
+        appliedFilters = filters
+        if (changed) {
+            state.reset()
+            view = ""
+            needsFirstDraw = true
+        }
+    }
+    // The filtered repository flow may emit an empty initial snapshot. Draw only from the new pool.
+    LaunchedEffect(needsFirstDraw, pool, history.size) {
+        if (needsFirstDraw && pool.isNotEmpty()) {
+            needsFirstDraw = false
+            if (history.isEmpty()) next()
         }
     }
     if (merchants.isEmpty() && history.isEmpty() && saved.isEmpty()) {
@@ -224,6 +259,13 @@ fun EatDecisionSection(
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val conditions = listOfNotNull(state.preference, when (state.source) {
+            SupplyMode.DELIVERY -> "只看外卖"
+            SupplyMode.CAMPUS_GROUP_MEAL -> "只看团餐"
+            else -> "全部来源"
+        }, filters.stance?.displayName, groups.find { it.id == filters.groupId }?.name)
+        Text("本餐条件 · ${conditions.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.testTag("meal_effective_filters"))
         if (current == null && pool.isEmpty() && history.isEmpty()) {
             EatEmptyCard("当前餐次暂无可推荐的商家", "试试其他筛选条件，或添加新店。",
                 "去商家管理", onOpenMerchantList, Modifier.testTag("eat_no_recommendation_guide"))
@@ -243,10 +285,6 @@ fun EatDecisionSection(
                 else -> Text("已有 ${availableAlternatives.size} 个可用备选，可以集中比较")
             }
             FlowRow {
-                if (availableAlternatives.isNotEmpty()) TextButton(
-                    onClick = { comparing = true; aiCompareResult = null },
-                    modifier = Modifier.testTag("meal_compare_alternatives"),
-                ) { Text(if (availableAlternatives.size == 1) "查看这项备选" else "比较本餐备选（${availableAlternatives.size}）") }
                 TextButton(onClick = { state.startNextRound(); view = "" }, modifier = Modifier.testTag("meal_next_round")) {
                     Text(if (availableAlternatives.isEmpty()) "再来一组" else "继续翻牌")
                 }
@@ -318,12 +356,18 @@ fun EatDecisionSection(
                     )
                 }
 
+                if (index > 0) {
+                    TextButton(
+                        onClick = { index--; view = "" },
+                        modifier = Modifier.testTag("eat_previous_button_top"),
+                    ) { Text("上一张") }
+                }
                 AnimatedContent(
                     targetState = current,
                     transitionSpec = { flipTransition() },
                     label = "eat_recommendation_flip",
                 ) { shown ->
-                    RecommendationBody(shown, zone)
+                    RecommendationBody(shown, zone, state.aiReasons[shown.key])
                 }
 
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
@@ -375,12 +419,12 @@ fun EatDecisionSection(
             }
         }
 
-        if (index > 0) TextButton(onClick = { index--; view = "" }) { Text("上一张") }
         FlowRow {
-            TextButton(onClick = { comparing = true; aiCompareResult = null }, modifier = Modifier.testTag("meal_compare_alternatives")) {
-                Text("比较本餐备选（${saved.size}）")
-            }
-            listOf("查看备选", "换条件").forEach { label ->
+            if (saved.isNotEmpty()) TextButton(
+                onClick = { comparing = true; aiCompareResult = null },
+                modifier = Modifier.testTag("meal_compare_alternatives"),
+            ) { Text("查看并比较本餐备选（${saved.size}）") }
+            listOf("换条件").forEach { label ->
                 TextButton(onClick = { view = if (view == label) "" else label }) { Text(label) }
             }
         }
@@ -422,34 +466,20 @@ fun EatDecisionSection(
                 onClose = { comparing = false },
             )
         }
-        if (view == "查看备选") {
-            if (saved.isEmpty()) Text("本餐还没有备选")
-            val bookableKeys = validMealAlternatives(saved, recommendations, nowEpochMillis).map { it.key }.toSet()
-            saved.forEach { key ->
-                val card = recommendations.firstOrNull { it.key == key }
-                val name = merchants.find { it.merchant.id == key.first }?.merchant?.name ?: "原商家"
-                if (card == null || key !in bookableKeys) Text("$name · 已过期，仅供回看")
-                else TextButton(onClick = {
-                    if (history.none { it.key == key } && history.size < VISIBLE_CARDS_PER_ROUND) history += card
-                    index = history.indexOfFirst { it.key == key }
-                    view = ""
-                }) { Text(name) }
-            }
-        }
         if (view == "换条件" || index < 0 && !state.roundFinished) {
             FlowRow {
                 listOf("熟悉", "均衡", "尝新").forEach { label ->
-                    FilterChip(state.preference == label, { state.preference = label; state.reset() }, { Text(label) })
+                    FilterChip(state.preference == label, { state.preference = label; state.dismissGuidance() }, { Text(label) })
                 }
                 listOf(SupplyMode.DELIVERY, SupplyMode.CAMPUS_GROUP_MEAL).forEach { mode ->
                     FilterChip(state.source == mode, {
                         state.source = mode.takeUnless { it == state.source }
-                        state.reset()
+                        state.dismissGuidance()
                     }, { Text(if (mode == SupplyMode.DELIVERY) "只看外卖" else "只看团餐") })
                 }
             }
         }
-        EatFilterRow(groups, filters) { state.reset(); onFiltersChange(it) }
+        EatFilterRow(groups, filters, onFiltersChange)
     }
 }
 
@@ -500,7 +530,7 @@ private fun MerchantDeck(candidateCount: Int, content: @Composable () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RecommendationBody(recommendation: Recommendation, zone: java.time.ZoneId) {
+private fun RecommendationBody(recommendation: Recommendation, zone: java.time.ZoneId, aiReason: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val merchant = recommendation.profile.merchant
@@ -517,6 +547,8 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
             )
         }
 
+        if (!aiReason.isNullOrBlank()) Text("AI 推荐理由 · $aiReason", modifier = Modifier.testTag("meal_ai_reason"))
+        else Text("本地依据 · ${recommendation.profile.merchant.supplyMode.displayName}", style = MaterialTheme.typography.bodySmall)
         FlowRow(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),

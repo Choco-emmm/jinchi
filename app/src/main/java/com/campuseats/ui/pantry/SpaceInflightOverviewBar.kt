@@ -21,6 +21,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.delay
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -129,11 +133,66 @@ private fun ZoneSpaceRow(
     onSetCap: (PantryStorageType, Int?) -> Unit,
     onSetNote: (PantryStorageType, String?) -> Unit,
 ) {
-    var capText by remember(zone.softItemCap) {
+    var capText by rememberSaveable(zone.storageType) {
         mutableStateOf(zone.softItemCap?.toString().orEmpty())
     }
-    var noteText by remember(zone.capacityNote) {
+    var noteText by rememberSaveable(zone.storageType) {
         mutableStateOf(zone.capacityNote.orEmpty())
+    }
+    var capFocused by remember { mutableStateOf(false) }
+    var noteFocused by remember { mutableStateOf(false) }
+    var lastSavedCap by remember(zone.storageType) { mutableStateOf(zone.softItemCap) }
+    var lastSavedNote by remember(zone.storageType) { mutableStateOf(zone.capacityNote.orEmpty()) }
+    var capError by remember { mutableStateOf<String?>(null) }
+    fun saveCap() {
+        val raw = capText.trim()
+        val parsed = if (raw.isEmpty()) null else raw.toIntOrNull()
+        if (raw.isNotEmpty() && (parsed == null || parsed <= 0)) {
+            capError = "请输入大于 0 的整数，原上限已保留。"
+            capText = lastSavedCap?.toString().orEmpty()
+            return
+        }
+        capError = null
+        if (parsed != lastSavedCap) {
+            lastSavedCap = parsed
+            onSetCap(zone.storageType, parsed)
+        }
+    }
+
+    fun saveNote() {
+        val normalized = noteText.trim()
+        if (normalized != lastSavedNote) {
+            lastSavedNote = normalized
+            onSetNote(zone.storageType, normalized.ifBlank { null })
+        }
+    }
+
+    DisposableEffect(zone.storageType) {
+        onDispose { saveCap(); saveNote() }
+    }
+    LaunchedEffect(zone.softItemCap) {
+        if (!capFocused) {
+            lastSavedCap = zone.softItemCap
+            capText = zone.softItemCap?.toString().orEmpty()
+        }
+    }
+    LaunchedEffect(zone.capacityNote) {
+        if (!noteFocused) {
+            lastSavedNote = zone.capacityNote.orEmpty()
+            noteText = zone.capacityNote.orEmpty()
+        }
+    }
+    LaunchedEffect(capText, capFocused) {
+        if (capText != lastSavedCap?.toString().orEmpty()) {
+            if (capFocused) delay(350)
+            saveCap()
+        }
+    }
+    LaunchedEffect(noteText, noteFocused) {
+        if (noteText.trim() != lastSavedNote) {
+            if (noteFocused) delay(350)
+            saveNote()
+        }
     }
     var editorExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -175,7 +234,7 @@ private fun ZoneSpaceRow(
         }
 
         TextButton(
-            onClick = { editorExpanded = !editorExpanded },
+            onClick = { if (editorExpanded) { saveCap(); saveNote() }; editorExpanded = !editorExpanded },
             modifier = Modifier.testTag("space_editor_toggle_${zone.storageType.name}"),
         ) {
             Text("件数上限 / 容积备注")
@@ -184,37 +243,29 @@ private fun ZoneSpaceRow(
         if (editorExpanded) {
             OutlinedTextField(
                 value = capText,
-                onValueChange = { capText = it },
+                onValueChange = { value ->
+                    capText = value
+                    capError = null
+                },
                 label = { Text("建议件数上限（选填）") },
                 singleLine = true,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { capFocused = it.isFocused }
                     .testTag("space_cap_input_${zone.storageType.name}"),
             )
-            TextButton(
-                onClick = {
-                    // 正整数下限校验留在仓储层；界面只做文本解析，空白 / 非数字按清除处理。
-                    val cap = capText.trim().toIntOrNull()
-                    onSetCap(zone.storageType, cap)
-                },
-                modifier = Modifier.testTag("space_cap_save_${zone.storageType.name}"),
-            ) {
-                Text("保存上限")
-            }
+            capError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
             OutlinedTextField(
                 value = noteText,
-                onValueChange = { noteText = it },
+                onValueChange = { value ->
+                    noteText = value
+                },
                 label = { Text("容积备注（选填）") },
                 modifier = Modifier
                     .fillMaxWidth()
+                    .onFocusChanged { noteFocused = it.isFocused }
                     .testTag("space_note_input_${zone.storageType.name}"),
             )
-            TextButton(
-                onClick = { onSetNote(zone.storageType, noteText) },
-                modifier = Modifier.testTag("space_note_save_${zone.storageType.name}"),
-            ) {
-                Text("保存备注")
-            }
         }
     }
 }

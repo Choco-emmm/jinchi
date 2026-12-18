@@ -151,7 +151,7 @@ class DailyRecommendationSectionUiTest {
         composeRule.onNodeWithText("这一顿想吃点什么，留空也可以").assertExists()
         composeRule.onNodeWithText("上火忌口辣").assertExists()
         composeRule.onNodeWithText("今日团餐").assertExists()
-        composeRule.onNodeWithText("今天想吃点辣的，这家口碑稳定").assertExists()
+        composeRule.onNodeWithText("AI 推荐理由 · 今天想吃点辣的，这家口碑稳定").assertExists()
         // AI 可用时底部是「让 AI 重新推荐」，不并列本地翻牌入口。
         composeRule.onNodeWithTag("eat_ai_request_button").assertExists()
         composeRule.onNodeWithText("让 AI 重新推荐").assertExists()
@@ -329,6 +329,8 @@ class DailyRecommendationSectionUiTest {
             )
         }
 
+        composeRule.onNodeWithTag("eat_last_ai_block").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_last_ai_toggle").performClick()
         composeRule.onNodeWithTag("eat_last_ai_block").assertIsDisplayed()
         composeRule.onNodeWithTag("eat_last_ai_demand").assertIsDisplayed()
         composeRule.onNodeWithText("需求：想吃辣").assertExists()
@@ -351,6 +353,8 @@ class DailyRecommendationSectionUiTest {
         }
 
         // 新请求加载中：上次成功回看块仍可见，不被空态替换。
+        composeRule.onNodeWithTag("eat_last_ai_block").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_last_ai_toggle").performClick()
         composeRule.onNodeWithTag("eat_last_ai_block").assertIsDisplayed()
         composeRule.onNodeWithText("需求：想吃辣").assertExists()
         composeRule.onNodeWithTag("eat_last_ai_card").assertExists()
@@ -374,6 +378,8 @@ class DailyRecommendationSectionUiTest {
         }
 
         // 请求失败降级本地：回看块保留，降级提示并存而不覆盖回看。
+        composeRule.onNodeWithTag("eat_last_ai_block").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_last_ai_toggle").performClick()
         composeRule.onNodeWithTag("eat_last_ai_block").assertIsDisplayed()
         composeRule.onNodeWithText("需求：想吃辣").assertExists()
         composeRule.onNodeWithTag("eat_fallback_notice").assertExists()

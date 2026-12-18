@@ -1,9 +1,14 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.campuseats.core.AppContainer
@@ -29,25 +34,65 @@ fun MerchantManagementTab(
     onImportFavorites: () -> Unit,
     onImportGroupList: () -> Unit = {},
     onBack: (() -> Unit)? = null,
+    onOpenSmart: (String) -> Unit = onOpenDetail,
 ) {
     // 筛选状态是这个 Tab 的唯一真相来源：Chip 的选中态与列表内容都从同一份 filter 派生。
     // 列表不再靠「换 Flow 实例」驱动，而是在同一帧内由 allMerchants + filter 同步推导，
     // 避免 Chip 已变、列表仍停在上一次筛选结果的时序差（#165 / #178）。
-    var filter by remember { mutableStateOf(MerchantFilter()) }
+    var query by rememberSaveable { mutableStateOf("") }
+    var supplyModeName by rememberSaveable { mutableStateOf<String?>(null) }
+    var stanceName by rememberSaveable { mutableStateOf<String?>(null) }
+    var groupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var includeArchived by rememberSaveable { mutableStateOf(false) }
+    val filter = MerchantFilter(
+        query = query,
+        supplyMode = supplyModeName?.let { name -> com.campuseats.storage.SupplyMode.all.firstOrNull { it.code == name } },
+        stance = stanceName?.let { name -> com.campuseats.storage.MerchantStance.entries.firstOrNull { it.name == name } },
+        groupId = groupId,
+        includeArchived = includeArchived,
+    )
     val allMerchants by remember {
         container.merchantRepository.observeAllMerchants()
-    }.collectAsState(initial = emptyList())
-    val filteredMerchants = remember(allMerchants, filter) {
-        container.merchantRepository.filterMerchants(allMerchants, filter)
+    }.collectAsState(initial = null)
+    val loaded = allMerchants ?: return
+    val scope = rememberCoroutineScope()
+    val prefs by remember(container) { container.preferencesRepository.observePreferences() }.collectAsState(initial = null)
+    val configured = remember(prefs) { prefs?.let { it.l2BaseUrl.isNotBlank() && it.l2ModelName.isNotBlank() &&
+        !container.l2SecretStore.read().isNullOrBlank() } == true }
+    val sources by remember(container) { container.watchSourceRepository.observeAll() }.collectAsState(initial = emptyList())
+    val eligible by remember(loaded, sources, configured) {
+        val bound = sources.groupBy { it.merchantId }
+        val flows = loaded.mapNotNull { profile ->
+            val shop = profile.merchant
+            if (!configured || shop.isArchived || shop.bookingWindowRules.isNotEmpty()) return@mapNotNull null
+            val groupsForShop = bound[shop.id] ?: return@mapNotNull null
+            combine(container.preferencesRepository.observeSmartConfigDismissed(shop.id),
+                container.sourceSmartConfigService.sampleCounts(shop.id, groupsForShop)) { dismissed, counts ->
+                shop.id.takeIf { guideEligible(shop, dismissed, counts.values.sum()) }
+            }
+        }
+        if (flows.isEmpty()) flowOf(emptySet<String>()) else combine(flows) { it.filterNotNull().toSet() }
+    }.collectAsState(initial = emptySet())
+    val filteredMerchants = remember(loaded, filter) {
+        container.merchantRepository.filterMerchants(loaded, filter)
     }
 
     // 非搜索类筛选变化时由 MerchantListScreen 内部通过 LazyListState 回到顶部，
     // 避免整棵子树重建把底部筛选面板（BottomSheet）中途关闭（同时保留 #178 回到顶部语义）。
     MerchantListScreen(
         merchants = filteredMerchants,
+        smartIds = eligible,
+        onOpenSmart = onOpenSmart,
+        onIgnoreSmart = { scope.launch { container.preferencesRepository.dismissSmartConfig(it) } },
         groups = groups,
         filter = filter,
-        onFilterChange = { filter = it },
+        onFilterChange = {
+            query = it.query
+            supplyModeName = it.supplyMode?.code
+            stanceName = it.stance?.name
+            groupId = it.groupId
+            includeArchived = it.includeArchived
+        },
         onCreateMerchant = onCreateMerchant,
         onOpenDetail = onOpenDetail,
         onLaunchPreferred = onLaunchPreferred,

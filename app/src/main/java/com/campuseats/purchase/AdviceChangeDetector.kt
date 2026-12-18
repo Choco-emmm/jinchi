@@ -1,6 +1,5 @@
 package com.campuseats.purchase
 
-import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.PantryRepository
 import com.campuseats.storage.TrackedItemRepository
@@ -31,10 +30,7 @@ class AdviceChangeDetector(
 
     /** 读取当前三类信号并归一化为快照。 */
     suspend fun snapshot(): Snapshot {
-        val activities = groupBuyRepository.getAllActivities()
-            .filter { activity ->
-                activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY && activity.acceptsReminders
-            }
+        val activities = groupBuyRepository.observePendingOnlineActivities().first()
             .map { activity -> activitySignature(activity.id, activity.summary) }
             .toSet()
 

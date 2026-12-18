@@ -158,7 +158,8 @@ class DailyRecommendationHostIntegrationTest {
 
         // 自动加载触发外发模型请求；预置回看快照在重建后仍可见。
         composeRule.waitUntil(timeoutMillis = 10_000L) { transport.callCount >= 1 }
-        composeRule.waitForNode(hasTestTag("eat_last_ai_block"), timeoutMillis = 10_000L)
+        composeRule.waitForNode(hasTestTag("eat_last_ai_toggle"), timeoutMillis = 10_000L)
+        composeRule.onNodeWithTag("eat_last_ai_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("eat_last_ai_block").assertIsDisplayed()
         composeRule.onNodeWithText("需求：想吃香锅").assertExists()
         composeRule.onNodeWithTag("eat_last_ai_time").assertIsDisplayed()

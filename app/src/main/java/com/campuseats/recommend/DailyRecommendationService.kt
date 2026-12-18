@@ -240,6 +240,7 @@ class DailyRecommendationService(
                 slot = slot,
                 badge = badge,
                 reason = reason,
+                modelReason = pick.reason.isNotBlank() && reason == pick.reason.trim(),
                 bucket = candidate.bucket,
                 budgetVerdict = candidate.budgetVerdict,
             )
@@ -334,6 +335,7 @@ class DailyRecommendationService(
                 profile = profile,
                 slot = slotAssigned,
                 badge = SlotContract.badge(slotAssigned, CandidateBucket.SAFE, isCampus),
+                modelReason = false,
                 reason = recommendation.reasonTexts.joinToString("；"),
                 bucket = if (isCampus) CandidateBucket.CAMPUS else CandidateBucket.SAFE,
                 budgetVerdict = verdict,

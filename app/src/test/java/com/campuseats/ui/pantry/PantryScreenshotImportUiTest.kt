@@ -208,7 +208,8 @@ class PantryScreenshotImportUiTest {
         ocr.text = "贝果 x2 ¥12.00"
         click("pantry_import_button")
         composeRule.runOnIdle { picker.finish("content://demo/first") }
-        composeRule.waitForTag("pantry_import_name_0").assertTextContains("贝果")
+        waitForRecognition("pantry_import_name_0")
+        composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("贝果")
         assertThat(ocr.requestedUris).hasSize(1)
         typeField("pantry_import_name_0", "红豆贝果")
 
@@ -232,11 +233,21 @@ class PantryScreenshotImportUiTest {
         composeRule.waitForText("当前现货 2")
         click("pantry_import_button")
         composeRule.runOnIdle { picker.finish("content://demo/second") }
-        composeRule.waitForTag("pantry_import_name_0").assertTextContains("吐司")
+        waitForRecognition("pantry_import_name_0")
+        composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("吐司")
         click("pantry_import_confirm")
         composeRule.waitForText("这张截图已在清单中，未重复添加")
         composeRule.onNodeWithTag("pantry_import_cancel").performClick()
         assertThat(allItems().map { it.itemName }).containsExactly("红豆贝果", "吐司")
+    }
+
+    // IO completion is posted to Compose's frame clock; advance frames even when the dialog is otherwise idle.
+    private fun waitForRecognition(tag: String) {
+        composeRule.waitForCondition("OCR result: $tag", timeoutMillis = 30_000L) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            composeRule.mainClock.advanceTimeByFrame()
+            composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private fun click(tag: String) {
@@ -630,9 +641,7 @@ class PantryScreenshotImportUiTest {
                 initialImageUri = uri.value,
             )
         }
-        composeRule.waitForCondition("first screenshot") {
-            composeRule.onAllNodes(hasTestTag("pantry_import_name_0")).fetchSemanticsNodes().isNotEmpty()
-        }
+        waitForRecognition("pantry_import_name_0")
         typeField("pantry_import_name_0", "已校对")
         composeRule.runOnIdle { uri.value = "content://demo/copy" }
         composeRule.waitForText("这张截图已在清单中，未重复添加")
@@ -650,10 +659,10 @@ class PantryScreenshotImportUiTest {
         composeRule.setThemedContent {
             PantryScreenshotImportDialog(emptyList(), TODAY, recognition, photos, null, {}, {}, { saved = it }, initialImageUri = uri.value)
         }
-        composeRule.waitForCondition("first image") { composeRule.onAllNodes(hasTestTag("pantry_import_name_0")).fetchSemanticsNodes().isNotEmpty() }
+        waitForRecognition("pantry_import_name_0")
         typeField("pantry_import_name_0", "手改")
         composeRule.runOnIdle { uri.value = "content://demo/2" }
-        composeRule.waitForIdle()
+        waitForRecognition("pantry_import_name_1")
         click("pantry_import_confirm")
         composeRule.waitForIdle()
         assertThat(saved.map { it.itemName }).containsExactly("手改", "贝果").inOrder()

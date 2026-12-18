@@ -90,22 +90,24 @@ class TasteProfileRepository(
     }
 
     /** 升格某个 AI 标签到手动偏好：移出 AI 区，进入手动偏好且不随衰减失效。 */
-    suspend fun promoteAiTag(tag: String) {
+    suspend fun promoteAiTag(tag: String, edited: String = tag): Boolean = database.withTransaction {
         val key = tag.trim()
-        if (key.isEmpty()) return
-        database.withTransaction {
-            val current = readCurrent()
-            val lockedLikes = normalizeTags(
-                current.userLocked.lockedLikes + key,
-                TasteProfile.MAX_LOCKED_LIKES,
-            )
-            write(
-                current.copy(
-                    userLocked = current.userLocked.copy(lockedLikes = lockedLikes),
-                    aiInferred = removeTag(current.aiInferred, key),
-                ),
-            )
-        }
+        val value = edited.trim()
+        val current = readCurrent()
+        val likes = normalizeTags(current.userLocked.lockedLikes + value, TasteProfile.MAX_LOCKED_LIKES)
+        if (key.isEmpty() || value.isEmpty() || likes.none { it.equals(value, true) }) return@withTransaction false
+        write(current.copy(userLocked = current.userLocked.copy(lockedLikes = likes), aiInferred = removeTag(current.aiInferred, key)))
+        true
+    }
+
+    /** Never restore the whole profile: a newer distillation, suppression or unrelated edit must survive. */
+    internal suspend fun undoPromotion(before: TasteProfile, original: String, added: String) = database.withTransaction {
+        val current = readCurrent()
+        val likes = if (before.userLocked.lockedLikes.any { it.equals(added, true) }) current.userLocked.lockedLikes
+            else current.userLocked.lockedLikes.filterNot { it == added }
+        val ai = if (current.aiInferred == removeTag(before.aiInferred, original) && original !in current.suppressedTags)
+            before.aiInferred else current.aiInferred
+        write(current.copy(userLocked = current.userLocked.copy(lockedLikes = likes), aiInferred = ai))
     }
 
     /** 恢复某个已忽略标签：仅移出已忽略列表，不自动回灌 AI 推测。 */

@@ -148,6 +148,7 @@ fun DailyRecommendationSection(
     modifier: Modifier = Modifier,
     zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
+    var historyExpanded by remember(coordinator) { mutableStateOf(false) }
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -204,11 +205,13 @@ fun DailyRecommendationSection(
         )
 
         coordinator.lastAi?.let { last ->
-            LastAiRecallBlock(
-                snapshot = last,
-                zoneId = zoneId,
-                onMerchantClick = onMerchantClick,
-            )
+            TextButton(
+                onClick = { historyExpanded = !historyExpanded },
+                modifier = Modifier.testTag("eat_last_ai_toggle"),
+            ) { Text(if (historyExpanded) "收起上次 AI 推荐" else "回看上次 AI 推荐") }
+            if (historyExpanded) {
+                LastAiRecallBlock(snapshot = last, zoneId = zoneId, onMerchantClick = onMerchantClick)
+            }
         }
 
         coordinator.result?.fallbackNotice?.let { notice ->
@@ -224,6 +227,7 @@ fun DailyRecommendationSection(
             RecommendationCard(
                 item = item,
                 onClick = { onMerchantClick(item.profile) },
+                reasonOrigin = coordinator.result?.source,
             )
         }
 
@@ -318,6 +322,7 @@ private fun RecommendationCard(
     item: RecommendedMerchant,
     onClick: () -> Unit,
     tag: String = "eat_ai_card",
+    reasonOrigin: RecommendationSource? = RecommendationSource.AI,
 ) {
     Card(
         shape = RoundedCornerShape(20.dp),
@@ -376,7 +381,7 @@ private fun RecommendationCard(
                 }
             }
             Text(
-                text = item.reason,
+                text = if (!item.modelReason || reasonOrigin == RecommendationSource.LOCAL_FALLBACK) "本地依据 · ${item.reason}" else "AI 推荐理由 · ${item.reason}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("eat_ai_reason"),

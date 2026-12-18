@@ -26,6 +26,20 @@ object ActivityStageRules {
     /** 校园团餐截单超过该天数且没有未完成订单时沉入历史分区。 */
     const val ARCHIVE_CUTOFF_DAYS = 7L
 
+    /** 线上团购在没有明确截单 / 适用规律时的默认活跃期；到期转待核实，不伪造截单。 */
+    const val ONLINE_DEFAULT_ACTIVE_MILLIS = 72L * 60L * 60L * 1000L
+
+    fun actionableOnline(activity: GroupBuyActivity, now: Long, zone: ZoneId): Boolean =
+        activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY && activity.acceptsReminders &&
+            when (derive(activity, now, zone)) {
+                ActivityStage.BOOKABLE, ActivityStage.UPCOMING -> true
+                else -> false
+            }
+
+    internal fun activeUntil(activity: GroupBuyActivity): Long =
+        maxOf(activity.openAtEpochMillis ?: activity.createdAtEpochMillis, activity.continuedAtEpochMillis ?: Long.MIN_VALUE) +
+            (activity.onlineWindowMillis ?: ONLINE_DEFAULT_ACTIVE_MILLIS)
+
     /** 仅供待核实活动区分展示：托管已定位场次，只缺本期订餐时间，不催用户填表。 */
     fun waitingForSupplement(activity: GroupBuyActivity): Boolean =
         !activity.manuallyEdited && activity.timeSource == TimeSource.AI &&
@@ -39,8 +53,8 @@ object ActivityStageRules {
      * 1. [GroupBuyActivity.isClosed] → 已结束
      * 2. 取餐时刻存在且已过 → 已结束
      * 3. 明确截单时刻已过 → 已截单；仅预计截单已过 → 待核实（不自动结团）
-     * 4. 预订状态为 CLOSED 且截单时刻为空 → 已截单
-     * 5. 未过期但开团意图存疑 → 待核实
+     * 4. 预订状态为 CLOSED → 已截单
+     * 5. 场次证据冲突、意图存疑或线上团购活跃期届满且无可靠截止 → 待核实
      * 6. 开订时刻存在且未到 → 待开订
      * 7. 开订时刻已到 且（截单时刻为空或未过）→ 可订中
      * 8. 仅知未来截单时刻，已确认接单或旧版手填且没有取餐时刻 → 可订中
@@ -56,7 +70,7 @@ object ActivityStageRules {
         activity.pickupAtEpochMillis?.let { if (it <= nowMillis) return ActivityStage.ENDED }
         val confirmedCutoff = activity.cutoffAtEpochMillis.takeUnless { activity.cutoffIsEstimated }
         if (confirmedCutoff != null && confirmedCutoff <= nowMillis) return ActivityStage.CUTOFF
-        if (activity.bookingState == BookingState.CLOSED && confirmedCutoff == null) {
+        if (activity.bookingState == BookingState.CLOSED) {
             return ActivityStage.CUTOFF
         }
         // #259：校园团餐缺失截单与取餐时刻时，过用餐日次日 00:00（或无用餐日满 24h）自动沉入已结束；
@@ -74,7 +88,15 @@ object ActivityStageRules {
             } ?: (nowMillis - activity.createdAtEpochMillis >= DAY_MILLIS)
             if (expired) return ActivityStage.ENDED
         }
-        if (activity.bookingState == BookingState.UNCERTAIN_INTENT) return ActivityStage.PENDING_VERIFICATION
+        if (activity.conflictingRelayEvidence || activity.bookingState == BookingState.UNCERTAIN_INTENT) return ActivityStage.PENDING_VERIFICATION
+        if (activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY) {
+            if (activity.isUpcomingPreview(nowMillis)) return ActivityStage.UPCOMING
+            if (!activity.isAccepting || (confirmedCutoff == null && nowMillis >= activeUntil(activity))) {
+                return ActivityStage.PENDING_VERIFICATION
+            }
+            if (confirmedCutoff == null && activity.openAtEpochMillis == null) return ActivityStage.PENDING_VERIFICATION
+            return ActivityStage.BOOKABLE
+        }
         if (activity.cutoffIsEstimated && activity.cutoffAtEpochMillis != null &&
             (activity.openAtEpochMillis == null || activity.cutoffAtEpochMillis <= nowMillis)
         ) return ActivityStage.PENDING_VERIFICATION

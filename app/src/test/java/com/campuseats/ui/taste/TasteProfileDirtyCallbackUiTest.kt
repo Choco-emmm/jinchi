@@ -131,7 +131,10 @@ class TasteProfileDirtyCallbackUiTest {
      * 这里先把 Compose 主时钟推进到回调真正执行，再断言，避免依赖固定延时。
      */
     private fun awaitDirtyAtLeast(expected: Int) {
-        composeRule.waitUntil(timeoutMillis = 5_000L) { dirty >= expected }
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            dirty >= expected
+        }
         assertThat(dirty).isAtLeast(expected)
     }
 
@@ -153,7 +156,7 @@ class TasteProfileDirtyCallbackUiTest {
         awaitDirtyAtLeast(1)
 
         // 升格 AI 标签 → 标脏。
-        composeRule.onNodeWithContentDescription("锁定 清汤").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("加入固定偏好 清汤").performScrollTo().performClick()
         await { "清汤" in it.userLocked.lockedLikes }
         awaitDirtyAtLeast(2)
 

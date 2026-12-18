@@ -10,6 +10,7 @@ import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.Merchant
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSource
+import com.campuseats.storage.hasSameBusinessSemantics
 import kotlinx.serialization.json.*
 import java.util.UUID
 
@@ -58,7 +59,12 @@ class SourceSmartConfigPlan internal constructor(
                     BookingRepeat.MONTHLY -> " 每月 ${it.monthDays}"
                 }
             }
-            add(SourceSmartConfigItem(window.id, "预订窗口", window.describeRule(), original))
+            val changedFields = previous.singleOrNull()?.let { old -> changedBookingWindowFields(old, window) }.orEmpty()
+            val suggestion = if (changedFields.isNotEmpty()) {
+                changedFields.joinToString("；") { (label, before, after) -> "${window.slot.displayName}$label $before → $after" }
+            } else window.describeRule() + " · " + window.repeat.describeRepeat(window.weekDays, window.monthDays)
+            val reason = if (original == null) "根据近期通知推测，请核对后应用" else null
+            add(SourceSmartConfigItem(window.id, "预订窗口", suggestion, original, reason))
         }
         sourceSuggestion?.let {
             add(SourceSmartConfigItem("source", "触发与解析方式", it.describe(), source.settings().describe(), it.reason))
@@ -69,6 +75,29 @@ class SourceSmartConfigPlan internal constructor(
             add(SourceSmartConfigItem("note", "发团规律说明", it, merchant.ruleNote?.takeIf(String::isNotBlank)))
         }
     }
+}
+
+private fun changedBookingWindowFields(
+    old: BookingWindowRule,
+    next: BookingWindowRule,
+): List<Triple<String, String, String>> = buildList {
+    if (old.openMinuteOfDay != next.openMinuteOfDay) add(Triple("开订", old.openMinuteOfDay.timeText(), next.openMinuteOfDay.timeText()))
+    if (old.cutoffMinuteOfDay != next.cutoffMinuteOfDay) add(Triple("截单", old.cutoffMinuteOfDay.timeText(), next.cutoffMinuteOfDay.timeText()))
+    if (old.pickupMinuteOfDay != next.pickupMinuteOfDay) add(Triple("取餐", old.pickupMinuteOfDay?.timeText() ?: "未设", next.pickupMinuteOfDay?.timeText() ?: "未设"))
+    if (old.openDayOffset != next.openDayOffset) add(Triple("开订日期", "提前${old.openDayOffset}天", "提前${next.openDayOffset}天"))
+    if (old.cutoffDayOffset != next.cutoffDayOffset) add(Triple("截单日期", "提前${old.cutoffDayOffset}天", "提前${next.cutoffDayOffset}天"))
+    if (old.repeat != next.repeat || old.repeat == BookingRepeat.WEEKLY && old.weekDays.toSet() != next.weekDays.toSet() ||
+        old.repeat == BookingRepeat.MONTHLY && old.monthDays.toSet() != next.monthDays.toSet()) {
+        add(Triple("重复周期", old.repeat.describeRepeat(old.weekDays, old.monthDays), next.repeat.describeRepeat(next.weekDays, next.monthDays)))
+    }
+}
+
+private fun Int.timeText(): String = "%02d:%02d".format(this / 60, this % 60)
+private fun Int?.timeText(): String = this?.timeText() ?: "未设"
+private fun BookingRepeat.describeRepeat(weekDays: List<Int>, monthDays: List<Int>): String = when (this) {
+    BookingRepeat.DAILY -> "每天"
+    BookingRepeat.WEEKLY -> "每周 ${weekDays.joinToString("、")}"
+    BookingRepeat.MONTHLY -> "每月 ${monthDays.joinToString("、")}日"
 }
 
 private fun JsonElement?.text(): String? =
@@ -89,7 +118,14 @@ private fun JsonObject.window(): BookingWindowRule? {
     if (this["pickupMinuteOfDay"] != null && this["pickupMinuteOfDay"] != JsonNull &&
         (pickup == null || pickup !in 0..1439)
     ) return null
+    val repeat = if ("repeat" !in this) BookingRepeat.DAILY else
+        BookingRepeat.entries.find { it.name == this["repeat"].text()?.uppercase() } ?: return null
+    fun days(key: String, max: Int) = array(key).mapNotNull { (it as? JsonPrimitive)?.intOrNull }
+        .filter { it in 1..max }.distinct().sorted()
+    val week = if (repeat == BookingRepeat.WEEKLY) days("weekDays", 7).ifEmpty { return null } else emptyList()
+    val month = if (repeat == BookingRepeat.MONTHLY) days("monthDays", 31).ifEmpty { return null } else emptyList()
     return BookingWindowRule(
+        repeat = repeat, weekDays = week, monthDays = month,
         id = UUID.randomUUID().toString(),
         slot = CampusMealSlot.fromName(this["slot"].text()?.uppercase()) ?: return null,
         openMinuteOfDay = number("openMinuteOfDay")?.takeIf { it in 0..1439 } ?: return null,
@@ -128,9 +164,17 @@ internal fun parseSourceSmartConfig(
     val json = runCatching { Json.parseToJsonElement(body.substring(start, end + 1)).jsonObject }.getOrNull()
         ?: return null
     val windows = if (merchant.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL) {
-        json.array("bookingWindows").mapNotNull { (it as? JsonObject)?.window() }.distinctBy { it.slot }
+        json.array("bookingWindows").mapNotNull { (it as? JsonObject)?.window() }
+            .filter { proposed -> merchant.bookingWindowRules.count { it.slot == proposed.slot } <= 1 }
+            .distinctBy { it.slot }
+            .filterNot { proposed -> merchant.bookingWindowRules.any { it.hasSameBusinessSemantics(proposed) } }
     } else emptyList()
     var suggestion = (json["sourceSuggestion"] as? JsonObject)?.sourceSuggestion()
+    val hasLockedOperatingRules = !merchant.ruleNote.isNullOrBlank() || merchant.bookingWindowRules.isNotEmpty()
+    if (hasLockedOperatingRules && source.parseMode.usesAi && suggestion?.parseMode == ParseMode.LOCAL_ONLY) {
+        // Smart config supplements manually locked operating rules; it cannot downgrade an AI source.
+        suggestion = null
+    }
     var openKeywords = json.keywords("addOpenKeywords", existing.open)
     if (hasMixedSenderAnnouncements(observedMessages, existing.open)) {
         suggestion = suggestion?.copy(
@@ -145,11 +189,20 @@ internal fun parseSourceSmartConfig(
                 nonOpenMessages.none { it.contains(keyword, ignoreCase = true) }
         }
     }
+    val safeBlockKeywords = json.keywords("addBlockKeywords", existing.block)
+        .filterNot { word -> containsProtectedBookingSignal(word) || merchant.ruleNote.orEmpty().contains(word) ||
+            (existing.open + existing.stop + openKeywords).any { it.contains(word) || word.contains(it) } }
+    val supplementalRuleNote = json["ruleNote"].text().takeUnless { !merchant.ruleNote.isNullOrBlank() }
     return SourceSmartConfigPlan(
-        merchant, source, windows, suggestion, openKeywords,
-        json.keywords("addBlockKeywords", existing.block), json["ruleNote"].text(),
+        merchant, source, windows, suggestion?.takeUnless { it.copy(reason = "") == source.settings() }, openKeywords,
+        safeBlockKeywords, supplementalRuleNote,
     )
 }
+
+/** Business status signals must never become whole-message noise filters, including via a crafted model result. */
+internal fun containsProtectedBookingSignal(keyword: String): Boolean =
+    listOf("停止接龙", "停止接单", "截单", "截团", "取消", "继续接单", "继续接龙", "重新开放", "开团", "开订", "预订", "停接", "接龙", "截止", "售罄", "开售", "接单")
+        .any { keyword.contains(it, ignoreCase = true) }
 
 private val nonOpenAnnouncementMarkers = listOf("配送", "取餐", "自提", "抽奖", "促销", "优惠", "活动", "延迟", "地址", "付款", "到货", "发货", "物流", "放假")
 private val openAnnouncementMarkers = listOf("开团", "接龙", "预订", "预定", "报名", "开卖", "下单")

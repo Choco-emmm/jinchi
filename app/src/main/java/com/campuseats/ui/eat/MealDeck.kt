@@ -131,34 +131,40 @@ class MealDeckPolicy(
         return added
     }
 
-    private fun draw(choices: List<Recommendation>): Recommendation {
-        aiOrder.firstNotNullOfOrNull { key -> choices.find { it.key == key } }?.let { return it }
-        val merchants = history.map { it.profile.merchant.id }
-        val otherShops = choices.filter { it.profile.merchant.id !in merchants }.ifEmpty { choices }
-        val categories = history.flatMapTo(mutableSetOf()) { it.categories() }
-        val varied = otherShops.filter { card -> card.categories().none { it in categories } }
-            .ifEmpty { otherShops }
-        val scores = varied.map { card ->
-            val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
-            val preferred = when (preference) {
-                ExplorationLevel.BALANCED -> false
-                ExplorationLevel.CAUTIOUS -> familiar
-                ExplorationLevel.ADVENTUROUS -> !familiar
-            }
-            card to card.score + if (preferred) 40.0 else 0.0
+    private fun draw(choices: List<Recommendation>): Recommendation =
+        drawMealCard(choices, history, aiOrder, preference, sample)
+}
+
+internal fun drawMealCard(
+    choices: List<Recommendation>, history: List<Recommendation>, aiOrder: List<Pair<String, String?>>,
+    preference: ExplorationLevel, sample: () -> Double = { Random.nextDouble() },
+): Recommendation {
+    aiOrder.firstNotNullOfOrNull { key -> choices.find { it.key == key } }?.let { return it }
+    val merchants = history.map { it.profile.merchant.id }
+    val otherShops = choices.filter { it.profile.merchant.id !in merchants }.ifEmpty { choices }
+    val categories = history.flatMapTo(mutableSetOf()) { it.categories() }
+    val varied = otherShops.filter { card -> card.categories().none { it in categories } }
+        .ifEmpty { otherShops }
+    val scores = varied.map { card ->
+        val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
+        val preferred = when (preference) {
+            ExplorationLevel.BALANCED -> false
+            ExplorationLevel.CAUTIOUS -> familiar
+            ExplorationLevel.ADVENTUROUS -> !familiar
         }
-        // First draw stays within two good reviews of the strongest match.
-        // Subsequent draws leave room for lower-ranked options.
-        val threshold = if (history.isEmpty()) scores.maxOf { it.second } - 20.0 else Double.NEGATIVE_INFINITY
-        val weights = scores.filter { it.second >= threshold }
-            .map { (card, score) -> card to (score + 56.0).coerceAtLeast(1.0) }
-        var ticket = sample() * weights.sumOf { it.second }
-        for ((card, weight) in weights) {
-            ticket -= weight
-            if (ticket < 0) return card
-        }
-        return weights.last().first
+        card to card.score + if (preferred) 40.0 else 0.0
     }
+    // First draw stays within two good reviews of the strongest match.
+    // Subsequent draws leave room for lower-ranked options.
+    val threshold = if (history.isEmpty()) scores.maxOf { it.second } - 20.0 else Double.NEGATIVE_INFINITY
+    val weights = scores.filter { it.second >= threshold }
+        .map { (card, score) -> card to (score + 56.0).coerceAtLeast(1.0) }
+    var ticket = sample() * weights.sumOf { it.second }
+    for ((card, weight) in weights) {
+        ticket -= weight
+        if (ticket < 0) return card
+    }
+    return weights.last().first
 }
 
 // A diversity hint only. Never present inferred categories as menu or price evidence.

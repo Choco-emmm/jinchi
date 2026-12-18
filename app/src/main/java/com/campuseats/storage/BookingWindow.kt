@@ -261,3 +261,16 @@ object BookingWindowResolver {
         BookingRepeat.MONTHLY -> date.dayOfMonth in rule.monthDays
     }
 }
+
+
+/** Compare business-visible booking semantics while ignoring storage identity and presentation formatting. */
+fun BookingWindowRule.hasSameBusinessSemantics(other: BookingWindowRule): Boolean =
+    slot == other.slot &&
+        openMinuteOfDay == other.openMinuteOfDay &&
+        cutoffMinuteOfDay == other.cutoffMinuteOfDay &&
+        pickupMinuteOfDay == other.pickupMinuteOfDay &&
+        openDayOffset == other.openDayOffset &&
+        cutoffDayOffset == other.cutoffDayOffset &&
+        repeat == other.repeat &&
+        (repeat != BookingRepeat.WEEKLY || weekDays.toSet() == other.weekDays.toSet()) &&
+        (repeat != BookingRepeat.MONTHLY || monthDays.toSet() == other.monthDays.toSet())

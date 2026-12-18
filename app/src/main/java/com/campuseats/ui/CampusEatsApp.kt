@@ -104,7 +104,7 @@ object AppRoutes {
     const val HOME = "home"
     const val MERCHANTS = "merchants"
     const val MERCHANT_NEW = "merchant/new?supplyMode={supplyMode}"
-    const val MERCHANT_DETAIL = "merchant/{merchantId}"
+    const val MERCHANT_DETAIL = "merchant/{merchantId}?smart={smart}"
     const val MERCHANT_EDIT = "merchant/{merchantId}/edit"
     const val MEAL_NEW = "meal/new?merchantId={merchantId}"
     const val MEAL_NEW_UNBOUND = "meal/new/unbound"

@@ -12,6 +12,7 @@ import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.ExplorationLevel
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyActivityMode
+import com.campuseats.storage.BookingState
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrderRepository
 import com.campuseats.storage.GroupBuyRepository
@@ -115,7 +116,7 @@ class PurchaseAdviceServiceTest {
         scope.cancel()
     }
 
-    private fun service() = PurchaseAdviceService(
+    private fun service(api: com.campuseats.parser.L2Transport = transport) = PurchaseAdviceService(
         merchantRepository = merchants,
         trackedItemRepository = tracked,
         groupBuyRepository = activities,
@@ -124,7 +125,7 @@ class PurchaseAdviceServiceTest {
         tasteProfileRepository = taste,
         preferencesRepository = preferences,
         secretStore = secretStore,
-        transport = transport,
+        transport = api,
         snapshotProvider = PantrySpaceInflightService(pantry, orders, activities, merchants, preferences),
         replenishmentProvider = ReplenishmentListProvider(tracked, pantry, merchants),
         clock = clock,
@@ -240,6 +241,8 @@ class PurchaseAdviceServiceTest {
             GroupBuyActivityDraft(
                 merchantId = online.merchant.id,
                 activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = clock.nowEpochMillis() - 60_000L,
+                bookingState = BookingState.ACCEPTING,
                 summary = "本周面包团购",
                 disposition = GroupBuyDisposition.PENDING,
             ),
@@ -338,6 +341,29 @@ class PurchaseAdviceServiceTest {
         assertThat(body).contains("在营坚果铺")
         assertThat(body).doesNotContain("误建零食店")
         assertThat(body).doesNotContain("误建薯片")
+    }
+
+    @Test
+    fun onlineActivityOlderThanSeventyTwoHoursIsExcludedFromAiContext() = runTest {
+        configureByok()
+        val online = onlineMerchant("烘焙团购")
+        activities.upsert(
+            GroupBuyActivityDraft(
+                merchantId = online.merchant.id,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = clock.nowEpochMillis() - 60_000L,
+                bookingState = BookingState.ACCEPTING,
+                summary = "已过默认活跃期的周末团",
+            ),
+        )
+        clock.advanceByMillis(72L * 60L * 60L * 1000L)
+        transport.response = openAiBody(emptyInner)
+
+        svc.advise(oneShotDemand = null)
+
+        val body = transport.requests.single().userText
+        assertThat(body).doesNotContain("已过默认活跃期的周末团")
+        assertThat(body).contains("无待处理线上团购活动")
     }
 
     @Test
@@ -461,6 +487,42 @@ class PurchaseAdviceServiceTest {
         assertThat(cachedDecision.activityId).isEqualTo(preview.id)
         assertThat(cachedDecision.cardState).isEqualTo(ActivityCardState.UPCOMING_PREVIEW)
         assertThat(cached.generatedAtEpochMillis).isEqualTo(first.generatedAtEpochMillis)
+    }
+
+    @Test fun cutoffWhileAwaitingResponseInvalidatesTheDecisionBeforeStorage() = runTest {
+        configureByok()
+        val online = onlineMerchant("限时合成团")
+        val activity = activities.upsert(GroupBuyActivityDraft(merchantId = online.merchant.id,
+            activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY, bookingState = BookingState.ACCEPTING,
+            openAtEpochMillis = clock.nowEpochMillis() - 1000, cutoffAtEpochMillis = clock.nowEpochMillis() + 1000))
+        val delayed = service(object : com.campuseats.parser.L2Transport {
+            override suspend fun postChatCompletion(request: com.campuseats.parser.L2ChatRequest): Result<String> {
+                clock.advanceByMillis(1000)
+                return openAiBody("""{"summary":"还能下单","groupBuyDecisions":[{"activityId":"${activity.id}","verdict":"WATCH","reason":"价格合适","suggestedItems":[]}],"purchaseSuggestions":[],"openInspirations":[]}""")
+            }
+        })
+        val result = delayed.advise(null)
+        assertThat(result.source).isEqualTo(AdviceSource.AI)
+        assertThat(result.decisions).isEmpty()
+        assertThat(result.summary).isNull()
+        assertThat(service().peek(null)!!.decisions).isEmpty()
+        assertThat(transport.callCount).isEqualTo(0)
+    }
+
+    @Test fun cachedExpiredDecisionAndSummaryDisappearWithoutRequest() = runTest {
+        configureByok()
+        val online = onlineMerchant("周末团")
+        val activity = activities.upsert(GroupBuyActivityDraft(merchantId = online.merchant.id,
+            activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY, bookingState = BookingState.ACCEPTING,
+            openAtEpochMillis = clock.nowEpochMillis() - 1000, cutoffAtEpochMillis = clock.nowEpochMillis() + 1000,
+            summary = "短时接单", disposition = GroupBuyDisposition.WATCHING))
+        transport.response = openAiBody("""{"summary":"现在参加","groupBuyDecisions":[{"activityId":"${activity.id}","verdict":"WATCH","reason":"价格合适","suggestedItems":[]}],"purchaseSuggestions":[],"openInspirations":[]}""")
+        assertThat(svc.advise(null).decisions).hasSize(1)
+        clock.advanceByMillis(1000)
+        val cached = service().peek(null)!!
+        assertThat(cached.decisions).isEmpty()
+        assertThat(cached.summary).isNull()
+        assertThat(transport.requests).hasSize(1)
     }
 
     @Test

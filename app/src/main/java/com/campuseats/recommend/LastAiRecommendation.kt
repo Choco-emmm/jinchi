@@ -23,6 +23,7 @@ internal data class RecommendedMerchantDto(
     val slot: String,
     val badge: String,
     val reason: String,
+    val modelReason: Boolean = false,
     val bucket: String,
     val budgetVerdict: String,
 )
@@ -63,6 +64,7 @@ internal object LastAiRecommendationCodec {
                 slot = item.slot.name,
                 badge = item.badge,
                 reason = item.reason,
+                modelReason = item.modelReason,
                 bucket = item.bucket.name,
                 budgetVerdict = item.budgetVerdict.name,
             )
@@ -81,6 +83,7 @@ internal object LastAiRecommendationCodec {
                     .getOrDefault(RecommendSlot.EXPLORE),
                 badge = entry.badge,
                 reason = entry.reason,
+                modelReason = entry.modelReason,
                 bucket = runCatching { CandidateBucket.valueOf(entry.bucket) }
                     .getOrDefault(CandidateBucket.SAFE),
                 budgetVerdict = runCatching { BudgetVerdict.valueOf(entry.budgetVerdict) }

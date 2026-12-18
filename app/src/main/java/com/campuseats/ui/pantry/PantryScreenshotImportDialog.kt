@@ -259,6 +259,8 @@ fun PantryScreenshotImportDialog(
 
     val entryDisabled = visionDecision is VisionDecision.EntryDisabled
     AlertDialog(
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f),
         onDismissRequest = { if (!submitted) onDismiss() },
         title = {
             Column {

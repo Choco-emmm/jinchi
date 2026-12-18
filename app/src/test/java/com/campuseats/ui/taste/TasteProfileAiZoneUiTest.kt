@@ -1,6 +1,8 @@
 package com.campuseats.ui.taste
 
 import android.content.Context
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
@@ -32,6 +34,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextClearance
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -180,11 +184,55 @@ class TasteProfileAiZoneUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
 
-            composeRule.onNodeWithContentDescription("锁定 清汤").performScrollTo().performClick()
+            composeRule.onNodeWithContentDescription("加入固定偏好 清汤").performScrollTo().performClick()
             awaitProfile { "清汤" in it.userLocked.lockedLikes }
+            composeRule.onNodeWithText("清汤").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("taste_action_feedback").performScrollTo().assertIsDisplayed()
+
+            composeRule.onNodeWithContentDescription("编辑 清汤").performScrollTo().performClick()
+            composeRule.onNodeWithTag("taste_like_edit_input").performTextClearance()
+            composeRule.onNodeWithTag("taste_like_edit_input").performTextInput("莓果风味")
+            composeRule.onNodeWithTag("taste_like_edit_confirm").performClick()
+            awaitProfile { "莓果风味" in it.userLocked.lockedLikes }
 
             val profile = container.tasteProfileRepository.profile()
+            assertThat(profile.userLocked.lockedLikes).contains("莓果风味")
             assertThat(profile.aiInferred.inferredLikes).isEmpty()
+        }
+    }
+
+    @Test fun editedPromotionSurvivesReloadAndNewDistillation() = runBlocking<Unit> {
+        seedRecords(10)
+        val repo = container.tasteProfileRepository
+        repo.replaceAiInferred(AiInferredProfile(inferredLikes = listOf(AiInferredTag("水果", 2, now))))
+        composeRule.setContent { CampusEatsApp(container = container) }
+        openProfileScreen()
+        composeRule.onNodeWithText("水果").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForTag("taste_promote_input").performTextClearance()
+        composeRule.onNodeWithTag("taste_promote_input").performTextInput("莓果风味")
+        composeRule.onNodeWithTag("taste_promote_confirm").performClick()
+        awaitProfile { "莓果风味" in it.userLocked.lockedLikes }
+        repo.replaceAiInferred(AiInferredProfile(inferredLikes = listOf(AiInferredTag("清汤", 3, now))))
+        val reloaded = com.campuseats.storage.TasteProfileRepository(database, clock).profile()
+        assertThat(reloaded.userLocked.lockedLikes).containsExactly("莓果风味")
+        assertThat(reloaded.aiInferred.inferredLikes.single().tag).isEqualTo("清汤")
+    }
+
+    @Test
+    fun promoteCanBeUndoneWithoutLosingPriorAiTag() {
+        runBlocking {
+            seedRecords(10)
+            container.tasteProfileRepository.replaceAiInferred(
+                AiInferredProfile(inferredLikes = listOf(AiInferredTag("莓果风味", 2, now))),
+            )
+            composeRule.setContent { CampusEatsApp(container = container) }
+            openProfileScreen()
+
+            composeRule.onNodeWithContentDescription("加入固定偏好 莓果风味").performScrollTo().performClick()
+            awaitProfile { "莓果风味" in it.userLocked.lockedLikes && it.aiInferred.inferredLikes.isEmpty() }
+            composeRule.onNodeWithTag("taste_action_feedback").performScrollTo().assertIsDisplayed()
+            composeRule.onNodeWithTag("taste_clear_undo").performScrollTo().performClick()
+            awaitProfile { "莓果风味" !in it.userLocked.lockedLikes && it.aiInferred.inferredLikes.any { tag -> tag.tag == "莓果风味" } }
         }
     }
 

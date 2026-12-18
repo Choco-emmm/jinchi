@@ -129,6 +129,8 @@ class PurchaseAdviceUiTest {
                 GroupBuyActivityDraft(
                     merchantId = merchantId,
                     activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                    openAtEpochMillis = clock.nowEpochMillis() - 60_000L,
+                    bookingState = com.campuseats.storage.BookingState.ACCEPTING,
                     summary = "本周面包团购",
                     disposition = GroupBuyDisposition.PENDING,
                 ),
@@ -402,9 +404,9 @@ class PurchaseAdviceUiTest {
         sheetBarToggle().performClick()
         composeRule.onNodeWithTag("space_editor_toggle_FRIDGE").performClick()
         composeRule.onNodeWithTag("space_cap_input_FRIDGE").performTextInput("6")
-        composeRule.onNodeWithTag("space_cap_save_FRIDGE").performClick()
+        composeRule.onNodeWithTag("space_cap_save_FRIDGE").assertDoesNotExist()
         composeRule.onNodeWithTag("space_note_input_FRIDGE").performTextInput("剩一格冷藏层")
-        composeRule.onNodeWithTag("space_note_save_FRIDGE").performClick()
+        composeRule.onNodeWithTag("space_editor_toggle_FRIDGE").performClick()
 
         composeRule.waitUntil {
             runBlocking {

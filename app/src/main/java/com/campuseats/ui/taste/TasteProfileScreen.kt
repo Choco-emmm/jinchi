@@ -40,6 +40,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.LocalActivity
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,8 +77,10 @@ fun TasteProfileScreen(
     onDirty: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
-    val profile by repository.observeProfile().collectAsState(initial = null)
-    val dashboard by service.observeDashboard().collectAsState(initial = null)
+    // Local writes should outlive the destination when the user immediately navigates back.
+    val writeScope = (LocalActivity.current as? LifecycleOwner)?.lifecycleScope ?: scope
+    val profile by remember(repository) { repository.observeProfile() }.collectAsState(initial = null)
+    val dashboard by remember(service) { service.observeDashboard() }.collectAsState(initial = null)
 
     var draft by androidx.compose.runtime.remember { mutableStateOf<UserLockedProfile?>(null) }
     val source = profile?.userLocked
@@ -88,9 +93,13 @@ fun TasteProfileScreen(
     var showSuppressed by remember { mutableStateOf(false) }
     var confirmReset by remember { mutableStateOf(false) }
     var clearUndoSnapshot by remember { mutableStateOf<UserLockedProfile?>(null) }
+    var promoteUndoSnapshot by remember { mutableStateOf<Triple<TasteProfile, String, String>?>(null) }
+    var pendingSaves by remember { mutableStateOf(0) }
+    var refreshing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(source) {
-        if (draft == null && source != null) {
+    LaunchedEffect(source, pendingSaves) {
+        if (source != null && pendingSaves == 0) {
+            // The database is authoritative after AI promotion and every autosaved edit.
             draft = source
             noteText = source.note
             globalBudgetText = Money.formatYuanPlain(source.budget.globalMaxCents)
@@ -99,26 +108,46 @@ fun TasteProfileScreen(
             }
         }
     }
-    val working = draft ?: UserLockedProfile()
+    val working = draft ?: source ?: UserLockedProfile()
 
     fun save(next: UserLockedProfile) {
+        promoteUndoSnapshot = null
         draft = next
-        scope.launch {
-            repository.updateUserLocked(next)
-            onDirty()
+        pendingSaves++
+        writeScope.launch {
+            try {
+                repository.updateUserLocked(next)
+                onDirty()
+            } finally { pendingSaves-- }
         }
     }
 
     fun refresh() {
+        if (refreshing) return
+        refreshing = true
+        message = "正在分析你的饮食记录…"
         scope.launch {
-            when (val outcome = service.distill()) {
-                DistillOutcome.Success -> {
-                    message = null
-                    onDirty()
+            try {
+                val before = repository.profile().aiInferred
+                when (val outcome = service.distill()) {
+                    DistillOutcome.Success -> {
+                        val after = repository.profile().aiInferred
+                        val unchanged = before.inferredLikes.map { it.tag } == after.inferredLikes.map { it.tag } &&
+                            before.softDislikes.map { it.tag } == after.softDislikes.map { it.tag } &&
+                            before.slotHabits == after.slotHabits && before.summary == after.summary
+                        message = if (unchanged) "本次分析没有发现需要更新的变化。" else "饮食画像已更新。"
+                        onDirty()
+                    }
+                    DistillOutcome.SkippedColdStart -> message = "记录不足 10 条，暂不进行 AI 提炼。"
+                    DistillOutcome.NotConfigured -> message = "尚未配置 AI 模型，已保留原有画像。"
+                    is DistillOutcome.Failed -> message = outcome.message
                 }
-                DistillOutcome.SkippedColdStart -> message = "记录不足 10 条，暂不进行 AI 提炼。"
-                DistillOutcome.NotConfigured -> message = "尚未配置 AI 模型，已保留原有画像。"
-                is DistillOutcome.Failed -> message = outcome.message
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                message = failure.message ?: "更新失败，已保留原有画像。"
+            } finally {
+                refreshing = false
             }
         }
     }
@@ -127,6 +156,43 @@ fun TasteProfileScreen(
     fun launchAiAction(action: suspend () -> Unit) {
         scope.launch {
             action()
+            val current = repository.profile()
+            draft = current.userLocked
+            noteText = current.userLocked.note
+            globalBudgetText = Money.formatYuanPlain(current.userLocked.budget.globalMaxCents)
+            slotBudgetTexts = current.userLocked.budget.slotOverrides.mapValues { (_, cents) ->
+                Money.formatYuanPlain(cents)
+            }
+            onDirty()
+        }
+    }
+
+    fun promote(tag: String, edited: String) {
+        val before = profile ?: return
+        val added = edited.trim()
+        if (working.lockedLikes.size >= TasteProfile.MAX_LOCKED_LIKES && working.lockedLikes.none { it.equals(added, true) }) {
+            message = "固定偏好已满，请先移除一项。"
+            return
+        }
+        draft = working.copy(lockedLikes = (working.lockedLikes + added).distinctBy { it.lowercase() })
+        pendingSaves++
+        writeScope.launch {
+            try {
+                if (service.promoteAiTag(tag, added)) {
+                    promoteUndoSnapshot = Triple(before, tag, added)
+                    message = "已加入固定偏好，可编辑或撤销。"
+                    onDirty()
+                } else message = "未加入，请检查固定偏好数量。"
+            } finally { pendingSaves-- }
+        }
+    }
+
+    fun undoPromote() {
+        val (before, original, added) = promoteUndoSnapshot ?: return
+        promoteUndoSnapshot = null
+        writeScope.launch {
+            repository.undoPromotion(before, original, added)
+            message = "已撤销加入固定偏好。"
             onDirty()
         }
     }
@@ -150,6 +216,12 @@ fun TasteProfileScreen(
         if (clearUndoSnapshot != null) {
             delay(CLEAR_UNDO_WINDOW_MILLIS)
             clearUndoSnapshot = null
+        }
+    }
+    LaunchedEffect(promoteUndoSnapshot) {
+        if (promoteUndoSnapshot != null) {
+            delay(CLEAR_UNDO_WINDOW_MILLIS)
+            promoteUndoSnapshot = null
         }
     }
 
@@ -209,6 +281,9 @@ fun TasteProfileScreen(
                 addTag = "taste_like_add",
                 chipPrefix = "taste_like",
                 onAdd = { tag -> save(working.copy(lockedLikes = working.lockedLikes + tag)) },
+                onEdit = { old, updated ->
+                    save(working.copy(lockedLikes = working.lockedLikes.map { if (it == old) updated else it }))
+                },
                 onRemove = { tag ->
                     save(working.copy(lockedLikes = working.lockedLikes.filterNot { it == tag }))
                 },
@@ -261,6 +336,9 @@ fun TasteProfileScreen(
             if (clearUndoSnapshot != null) {
                 ClearUndoBar(onUndo = ::undoClearUserArea)
             }
+            if (promoteUndoSnapshot != null) {
+                ClearUndoBar(message = "已加入固定偏好，可在 5 秒内撤销。", onUndo = ::undoPromote)
+            }
 
             ClearUserArea(
                 onConfirm = {
@@ -280,9 +358,10 @@ fun TasteProfileScreen(
                 profile = profile,
                 gate = dashboard?.gate,
                 message = message,
+                refreshing = refreshing,
                 onRefresh = { refresh() },
                 onDismiss = { tag -> launchAiAction { service.dismissAiTag(tag) } },
-                onPromote = { tag -> launchAiAction { service.promoteAiTag(tag) } },
+                onPromote = ::promote,
                 onUndo = { launchAiAction { service.undoAiInferred() } },
                 onReset = { confirmReset = true },
                 suppressedExpanded = showSuppressed,
@@ -323,9 +402,10 @@ private fun AiZoneSection(
     profile: TasteProfile?,
     gate: com.campuseats.taste.DistillGate?,
     message: String?,
+    refreshing: Boolean,
     onRefresh: () -> Unit,
     onDismiss: (String) -> Unit,
-    onPromote: (String) -> Unit,
+    onPromote: (String, String) -> Unit,
     onUndo: () -> Unit,
     onReset: () -> Unit,
     suppressedExpanded: Boolean,
@@ -407,12 +487,20 @@ private fun AiZoneSection(
         }
         FilledTonalButton(
             onClick = onRefresh,
+            enabled = !refreshing,
             modifier = Modifier.testTag("taste_ai_refresh"),
-        ) { Text("立即更新") }
+        ) {
+            Text(if (refreshing) "正在分析…" else "立即更新")
+        }
     }
 
     message?.let {
-        Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            it,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.testTag("taste_action_feedback"),
+        )
     }
 
     Card(
@@ -444,12 +532,13 @@ private fun AiZoneSection(
             } else {
                 if (ai.inferredLikes.isNotEmpty()) {
                     Text("推测偏好", style = MaterialTheme.typography.titleSmall)
+                    Text("点标签可修改后加入，也可以直接加入固定偏好。", style = MaterialTheme.typography.bodySmall)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         ai.inferredLikes.forEach { tag ->
                             AiTagChip(
                                 label = tag.tag,
                                 chipTag = "taste_ai_like_${stableTagId(tag.tag)}",
-                                onPromote = { onPromote(tag.tag) },
+                                onPromote = { edited -> onPromote(tag.tag, edited) },
                                 onDismiss = { onDismiss(tag.tag) },
                             )
                         }
@@ -462,7 +551,7 @@ private fun AiZoneSection(
                             AiTagChip(
                                 label = tag.tag,
                                 chipTag = "taste_ai_dislike_${stableTagId(tag.tag)}",
-                                onPromote = { onPromote(tag.tag) },
+                                onPromote = { edited -> onPromote(tag.tag, edited) },
                                 onDismiss = { onDismiss(tag.tag) },
                             )
                         }
@@ -502,34 +591,34 @@ private fun AiZoneSection(
 private fun AiTagChip(
     label: String,
     chipTag: String,
-    onPromote: () -> Unit,
+    onPromote: (String) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    AssistChip(
-        onClick = onPromote,
-        label = { Text(label, style = MaterialTheme.typography.bodySmall) },
-        modifier = Modifier.testTag(chipTag),
-        trailingIcon = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(
-                    onClick = onPromote,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .testTag("${chipTag}_promote"),
-                ) {
-                    Icon(Icons.Default.Lock, contentDescription = "锁定 $label", modifier = Modifier.size(14.dp))
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier
-                        .size(24.dp)
-                        .testTag("${chipTag}_remove"),
-                ) {
-                    Icon(Icons.Default.Close, contentDescription = "忽略 $label", modifier = Modifier.size(14.dp))
-                }
-            }
-        },
+    var editing by remember(label) { mutableStateOf(false) }
+    var input by remember(label) { mutableStateOf(label) }
+    if (editing) AlertDialog(
+        onDismissRequest = { editing = false }, title = { Text("修改后加入固定偏好") },
+        text = { OutlinedTextField(input, { input = it }, singleLine = true, modifier = Modifier.testTag("taste_promote_input")) },
+        confirmButton = { TextButton(enabled = input.isNotBlank(), onClick = {
+            editing = false
+            onPromote(input.trim())
+        }, modifier = Modifier.testTag("taste_promote_confirm")) { Text("加入固定偏好") } },
+        dismissButton = { TextButton(onClick = { editing = false }) { Text("取消") } },
     )
+    FlowRow(verticalArrangement = Arrangement.Center) {
+        AssistChip(
+            onClick = { input = label; editing = true },
+            label = { Text(label, style = MaterialTheme.typography.bodySmall) },
+            modifier = Modifier.testTag(chipTag),
+        )
+        TextButton(onClick = { onPromote(label) }, modifier = Modifier.testTag("${chipTag}_promote")) {
+            Icon(Icons.Default.Lock, contentDescription = "加入固定偏好 $label", modifier = Modifier.size(14.dp))
+            Text("加入固定偏好")
+        }
+        IconButton(onClick = onDismiss, modifier = Modifier.testTag("${chipTag}_remove")) {
+            Icon(Icons.Default.Close, contentDescription = "忽略 $label", modifier = Modifier.size(16.dp))
+        }
+    }
 }
 
 @Composable
@@ -575,8 +664,11 @@ private fun TagEditorCard(
     chipPrefix: String,
     onAdd: (String) -> Unit,
     onRemove: (String) -> Unit,
+    onEdit: (String, String) -> Unit = { _, _ -> },
 ) {
     var input by androidx.compose.runtime.remember { mutableStateOf("") }
+    var editingTag by androidx.compose.runtime.remember { mutableStateOf<String?>(null) }
+    var editText by androidx.compose.runtime.remember { mutableStateOf("") }
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -596,6 +688,9 @@ private fun TagEditorCard(
                         TagChip(
                             label = tag,
                             tag = "${chipPrefix}_chip_${stableTagId(tag)}",
+                            onEdit = if (title == "手动偏好") {
+                                { editingTag = tag; editText = tag }
+                            } else null,
                             onRemove = { onRemove(tag) },
                         )
                     }
@@ -622,16 +717,46 @@ private fun TagEditorCard(
             }
         }
     }
+    editingTag?.let { old ->
+        AlertDialog(
+            onDismissRequest = { editingTag = null },
+            title = { Text("编辑固定偏好") },
+            text = {
+                OutlinedTextField(
+                    value = editText,
+                    onValueChange = { editText = it },
+                    singleLine = true,
+                    modifier = Modifier.testTag("taste_like_edit_input"),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val updated = editText.trim()
+                    if (updated.isNotEmpty() && (updated == old || updated !in tags)) onEdit(old, updated)
+                    editingTag = null
+                }, modifier = Modifier.testTag("taste_like_edit_confirm")) { Text("保存") }
+            },
+            dismissButton = { TextButton(onClick = { editingTag = null }) { Text("取消") } },
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TagChip(label: String, tag: String, onRemove: () -> Unit) {
+private fun TagChip(label: String, tag: String, onEdit: (() -> Unit)? = null, onRemove: () -> Unit) {
     androidx.compose.foundation.layout.Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier.padding(start = 12.dp, end = 2.dp),
     ) {
         Text(label, style = MaterialTheme.typography.bodySmall)
+        onEdit?.let { edit ->
+            IconButton(
+                onClick = edit,
+                modifier = Modifier.size(28.dp).testTag("${tag}_edit"),
+            ) {
+                Icon(Icons.Default.Lock, contentDescription = "编辑 $label", modifier = Modifier.size(14.dp))
+            }
+        }
         IconButton(
             onClick = onRemove,
             modifier = Modifier
@@ -867,7 +992,7 @@ private fun stableTagId(tag: String): String {
 }
 
 @Composable
-private fun ClearUndoBar(onUndo: () -> Unit) {
+private fun ClearUndoBar(message: String = "已清空我的固定偏好，可在 5 秒内撤销。", onUndo: () -> Unit) {
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -881,7 +1006,7 @@ private fun ClearUndoBar(onUndo: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                "已清空我的固定偏好，可在 5 秒内撤销。",
+                message,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.weight(1f),
             )

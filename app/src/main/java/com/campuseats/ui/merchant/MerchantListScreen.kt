@@ -44,7 +44,6 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -102,6 +101,9 @@ fun MerchantListScreen(
     onImportGroupList: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     showTopBar: Boolean = true,
+    smartIds: Set<String> = emptySet(),
+    onOpenSmart: (String) -> Unit = onOpenDetail,
+    onIgnoreSmart: (String) -> Unit = {},
 ) {
     var showGroupDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -116,8 +118,11 @@ fun MerchantListScreen(
         filter.includeArchived,
     ).count { it }
 
-    LaunchedEffect(filter.supplyMode, filter.stance, filter.groupId, filter.includeArchived) {
-        listState.scrollToItem(0)
+    var previousFilter by remember { mutableStateOf(filter.copy(query = "")) }
+    LaunchedEffect(filter.copy(query = "")) {
+        val current = filter.copy(query = "")
+        if (previousFilter != current) listState.scrollToItem(0)
+        previousFilter = current
     }
 
     Scaffold(
@@ -148,18 +153,6 @@ fun MerchantListScreen(
                         )
                     },
                 )
-            }
-        },
-        floatingActionButton = {
-            if (!useInlineCreateAction) {
-                FloatingActionButton(
-                    onClick = onCreateMerchant,
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.testTag("fab_create_merchant"),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = "新建商家")
-                }
             }
         },
     ) { innerPadding ->
@@ -280,6 +273,15 @@ fun MerchantListScreen(
                 }
             }
 
+            if (!useInlineCreateAction) {
+                // Keep the creation action outside the scrolling cards, never over their actions.
+                Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onCreateMerchant, modifier = Modifier.testTag("fab_create_merchant")) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Text("新建商家")
+                    }
+                }
+            }
             if (useInlineCreateAction) {
                 FilledTonalButton(
                     onClick = onCreateMerchant,
@@ -309,6 +311,11 @@ fun MerchantListScreen(
                             .testTag("merchant_filter_header"),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        val ready = merchants.filter { it.merchant.id in smartIds }
+                        if (ready.isNotEmpty()) TextButton(
+                            onClick = { onOpenSmart(ready.first().merchant.id) },
+                            modifier = Modifier.testTag("smart_library_count"),
+                        ) { Text("${ready.size} 家商家可智能配置") }
                         // 供给形态 filter row
                         Row(
                             modifier = Modifier
@@ -398,7 +405,7 @@ fun MerchantListScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "点击右下角「+」新建商家，或从截图批量导入。",
+                                text = "点击「新建商家」，或从截图批量导入。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -440,6 +447,13 @@ fun MerchantListScreen(
                     }
                 } else {
                     items(merchants, key = { it.merchant.id }) { profile ->
+                        val id = profile.merchant.id
+                        if (id in smartIds) Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(onClick = { onOpenSmart(id) }, modifier = Modifier.weight(1f).testTag("smart_shop_$id")) {
+                                Text("${profile.merchant.name} · 可智能配置")
+                            }
+                            TextButton(onClick = { onIgnoreSmart(id) }, modifier = Modifier.testTag("smart_ignore_$id")) { Text("忽略") }
+                        }
                         MerchantListCard(
                             profile = profile,
                             onClick = { onOpenDetail(profile.merchant.id) },

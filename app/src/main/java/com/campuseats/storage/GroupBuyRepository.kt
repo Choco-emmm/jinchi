@@ -56,14 +56,18 @@ class GroupBuyRepository(
     fun observeActivities(
         filter: GroupBuyActivityFilter = GroupBuyActivityFilter(),
     ): Flow<List<GroupBuyActivity>> =
-        activityDao.observeAll().map { rows ->
-            val links = activityLinkDao.listAll().groupBy { it.activityId }
-            rows.map { row ->
-                row.toActivityDomain().copy(
-                    providedPickupPointIds = links[row.id].orEmpty().map { it.pickupPointId },
-                )
-            }.filter { matchesFilter(it, filter) }
-        }
+        activityProjection().map { list -> list.filter { matchesFilter(it, filter) } }
+
+    private val continuations = database.captureLeadDao().observeContinuations().map { records ->
+        records.associate { it.activityId to it.receivedAt }
+    }.distinctUntilChanged()
+
+    private fun activityProjection() = combine(
+        activityDao.observeAll(), merchantDao.observeAllActiveMerchants(), continuations,
+    ) { rows, profiles, receipts ->
+        val notes = profiles.associate { it.merchant.id to it.merchant.ruleNote }
+        OnlineSessionEvidence.project(rows.toDomainWithLinks(), notes, clock.zoneId(), receipts)
+    }
 
     private fun matchesFilter(activity: GroupBuyActivity, filter: GroupBuyActivityFilter): Boolean {
         if (filter.mode != null && activity.activityMode != filter.mode) return false
@@ -73,13 +77,17 @@ class GroupBuyRepository(
     }
 
     fun observeActivity(activityId: String): Flow<GroupBuyActivity?> =
-        activityDao.observeById(activityId).map { it?.toDomainWithLinks() }
+        activityProjection().map { rows -> rows.find { it.id == activityId } }.distinctUntilChanged()
 
     suspend fun getActivity(activityId: String): GroupBuyActivity? =
-        activityDao.getById(activityId)?.toDomainWithLinks()
+        activityDao.getById(activityId)?.let { row ->
+            val notes = merchantDao.getMerchantWithRelations(row.merchantId)?.merchant?.ruleNote
+            OnlineSessionEvidence.project(activityDao.listByMerchant(row.merchantId).toDomainWithLinks(),
+                mapOf(row.merchantId to notes), clock.zoneId(), continuations.first()).find { it.id == activityId }
+        }
 
     suspend fun getAllActivities(): List<GroupBuyActivity> =
-        activityDao.observeAll().first().map { it.toDomainWithLinks() }
+        activityProjection().first()
 
     /** 实体三态编码串还原为领域选择；引用态取 id，专用态取入口，缺失回落无入口。 */
     private fun GroupBuyActivityEntity.toActivityDomain(): GroupBuyActivity {
@@ -105,8 +113,7 @@ class GroupBuyRepository(
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun observeTimedActivities(
         select: (List<GroupBuyActivity>, Long) -> List<GroupBuyActivity>,
-    ): Flow<List<GroupBuyActivity>> = activityDao.observeAll().transformLatest { rows ->
-        val activities = rows.toDomainWithLinks()
+    ): Flow<List<GroupBuyActivity>> = activityProjection().transformLatest { activities ->
         while (true) {
             val now = clock.nowEpochMillis()
             emit(select(activities, now))
@@ -140,13 +147,8 @@ class GroupBuyRepository(
      * 供采购建议引导条与决策现场复用同一口径。
      */
     fun observePendingOnlineActivities(): Flow<List<GroupBuyActivity>> =
-        activityDao.observeAll().map { rows ->
-            rows.toDomainWithLinks().filter {
-                it.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
-                    !it.isClosed &&
-                    (it.disposition == GroupBuyDisposition.PENDING ||
-                        it.disposition == GroupBuyDisposition.WATCHING)
-            }
+        observeTimedActivities { activities, now ->
+            activities.filter { ActivityStageRules.actionableOnline(it, now, clock.zoneId()) }
         }
 
     internal suspend fun updateReviewed(original: GroupBuyActivity, draft: GroupBuyActivityDraft): GroupBuyActivity =
@@ -509,6 +511,55 @@ class GroupBuyRepository(
                     scopeMatches(activity, mealDateEpochDay, mealSlot, bookingKey, zone)
             }
     }
+
+    /** Reopening requires a positive identifier, not just the last closed activity of a merchant. */
+    internal suspend fun restoreAutomaticClosure(
+        merchantId: String, mealDay: Long?, mealSlot: CampusMealSlot?, bookingKey: String?, receivedAt: Long,
+    ): GroupBuyActivity? = database.withTransaction {
+        val row = activityDao.listByMerchant(merchantId).singleOrNull { candidate ->
+            when (candidate.activityMode) {
+                GroupBuyActivityMode.ONLINE_GROUP_BUY -> bookingKey != null && candidate.bookingKey == bookingKey
+                GroupBuyActivityMode.CAMPUS_GROUP_MEAL -> mealDay != null && mealSlot != null &&
+                    candidate.mealDateEpochDay == mealDay && candidate.mealSlot == mealSlot &&
+                    (bookingKey == null || candidate.bookingKey == bookingKey)
+            }
+        } ?: return@withTransaction null
+        if (!row.isClosed || row.bookingState != BookingState.CLOSED || row.manuallyEdited ||
+            row.disposition in setOf(GroupBuyDisposition.JOINED, GroupBuyDisposition.SKIPPED) ||
+            receivedAt <= row.updatedAtEpochMillis || receivedAt > clock.nowEpochMillis()
+        ) return@withTransaction null
+        val restored = row.copy(isClosed = false, bookingState = BookingState.ACCEPTING, updatedAtEpochMillis = receivedAt)
+        val projected = getActivity(row.id)?.copy(isClosed = false, bookingState = BookingState.ACCEPTING) ?: return@withTransaction null
+        if (ActivityStageRules.derive(projected, clock.nowEpochMillis(), clock.zoneId()) != ActivityStage.BOOKABLE) return@withTransaction null
+        activityDao.updateActivity(restored)
+        restored.toDomainWithLinks()
+    }
+
+    /** 仅唯一归场的新接单声明能开启下一段活跃期；不用页面刷新或普通更新时间续期。 */
+    internal suspend fun resumeOnlinePeriod(id: String, receivedAt: Long, evidence: String): GroupBuyActivity? =
+        database.withTransaction {
+            val row = activityDao.getById(id) ?: return@withTransaction null
+            val activity = getActivity(id) ?: return@withTransaction null
+            if (row.activityMode != GroupBuyActivityMode.ONLINE_GROUP_BUY || row.manuallyEdited || !activity.acceptsReminders ||
+                activity.conflictingRelayEvidence || row.openAtEpochMillis == null || row.bookingState != BookingState.ACCEPTING ||
+                row.cutoffAtEpochMillis != null && !row.cutoffIsEstimated || receivedAt < ActivityStageRules.activeUntil(activity) ||
+                receivedAt > clock.nowEpochMillis() || row.pickupAtEpochMillis?.let { it <= receivedAt } == true
+            ) return@withTransaction null
+            // Store only a per-session fingerprint and receipt time. Never rewrite the opening or expose a notice in advice.
+            val body = evidence.filterNot(Char::isWhitespace)
+            val fingerprint = java.security.MessageDigest.getInstance("SHA-256").digest("$id:$body".toByteArray())
+                .joinToString("") { "%02x".format(it) }
+            val leadId = "continuation:$fingerprint"
+            val leads = database.captureLeadDao()
+            if (body in row.summary.filterNot(Char::isWhitespace) || leads.getById(leadId) != null) return@withTransaction null
+            leads.upsert(CaptureLeadEntity(
+                id = leadId, source = CaptureLeadSource.NOTIFICATION, rawText = null, imageUri = null,
+                merchantId = row.merchantId, candidateMerchantName = null, matchTier = null, candidateMerchantIds = emptyList(),
+                status = CaptureLeadStatus.AUTO_CAPTURED, slots = emptyList(), activityId = id,
+                createdAtEpochMillis = receivedAt, updatedAtEpochMillis = receivedAt,
+            ))
+            activity.copy(continuedAtEpochMillis = receivedAt)
+        }
 
     /** 配送变更只更新明确归场的校园团餐。定位与写入同一事务，避免并发手改或新增场次。 */
     suspend fun updateUniqueDelivery(
@@ -1056,13 +1107,17 @@ class GroupBuyRepository(
     suspend fun confirmWithoutEditing(activityId: String): GroupBuyActivity {
         val existing = requireNotNull(activityDao.getById(activityId)) { "开团活动不存在" }
         val now = clock.nowEpochMillis()
+        val staleOnline = existing.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
+            (existing.cutoffAtEpochMillis == null || existing.cutoffIsEstimated) &&
+            now >= ActivityStageRules.activeUntil(requireNotNull(getActivity(activityId)))
         val needsOpenBackfill = existing.openAtEpochMillis == null &&
             (existing.cutoffAtEpochMillis == null || existing.pickupAtEpochMillis != null)
         val updated = existing.copy(
             bookingState = BookingState.ACCEPTING,
             manuallyEdited = true,
             cutoffIsEstimated = false,
-            openAtEpochMillis = existing.openAtEpochMillis
+            cutoffAtEpochMillis = existing.cutoffAtEpochMillis.takeUnless { staleOnline },
+            openAtEpochMillis = if (staleOnline) now else existing.openAtEpochMillis
                 ?: if (needsOpenBackfill) minOf(existing.createdAtEpochMillis, now) else null,
             updatedAtEpochMillis = now,
         )

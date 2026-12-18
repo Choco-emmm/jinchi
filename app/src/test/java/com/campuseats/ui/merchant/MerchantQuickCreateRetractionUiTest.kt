@@ -187,7 +187,7 @@ class MerchantQuickCreateRetractionUiTest {
         assertThat(composeRule.onAllNodesWithText("已添加『先建的面馆』").fetchSemanticsNodes()).isEmpty()
 
         // 提示可通过横向滑动主动划掉；划掉不会归档新商家。
-        composeRule.onNodeWithText("已添加『新建的面馆』").performTouchInput { swipeRight() }
+        composeRule.onNodeWithTag("global_operation_snackbar").performTouchInput { swipeRight() }
         composeRule.waitForCondition("swiped quick create feedback is dismissed") {
             composeRule.onAllNodesWithText("已添加『新建的面馆』").fetchSemanticsNodes().isEmpty()
         }

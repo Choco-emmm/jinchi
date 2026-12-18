@@ -23,10 +23,14 @@ class SourceSmartConfigApplier(
             "source" in selectedIds && (!it.parseMode.usesAi || aiConsent)
         }
         val open = plan.addOpenKeywords.filter { "open:$it" in selectedIds }
-        val block = plan.addBlockKeywords.filter { "block:$it" in selectedIds }
+        val block = plan.addBlockKeywords.filter { "block:$it" in selectedIds && !containsProtectedBookingSignal(it) }
         val id = plan.merchant.id
         sources.applySmartConfig(plan.source.id) { current ->
             val merchant = checkNotNull(merchants.getMerchant(id)?.merchant) { "商家已删除" }
+            check(note == null || merchant.ruleNote.isNullOrBlank()) { "不能替换锁定规律" }
+            check(block.none { merchant.ruleNote.orEmpty().contains(it) }) { "不能屏蔽锁定规律" }
+            check(settings == null || !current.parseMode.usesAi || settings.parseMode.usesAi ||
+                merchant.ruleNote.isNullOrBlank() && merchant.bookingWindowRules.isEmpty()) { "不能降级已有规律的识别模式" }
             check(current.merchantId == id && current.sourceName == plan.source.sourceName &&
                 merchant.deletedAtEpochMillis == null && merchant.supplyMode == plan.merchant.supplyMode &&
                 (settings == null || current.settings() == plan.source.settings()) &&

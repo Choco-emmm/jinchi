@@ -11,6 +11,9 @@ internal fun nextActivityChange(activities: List<GroupBuyActivity>, clock: Clock
     }
     for (activity in activities) {
         if (activity.isClosed) continue
+        if (activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY) {
+            consider(ActivityStageRules.activeUntil(activity))
+        }
         consider(activity.openAtEpochMillis)
         consider(activity.cutoffAtEpochMillis?.minus(GroupBuyRepository.URGENT_WINDOW_MILLIS))
         consider(activity.cutoffAtEpochMillis)

@@ -116,6 +116,25 @@ class BoundSourceOpenCaptureTest {
             triggerMode = TriggerMode.ANY_NOTIFICATION,
         )
 
+    @Test fun oneDeliveryHeaderWithNumericProductLinesIsNotThreeInvitations() = runTest {
+        val shop = createMerchant("合成点心店")
+        bindGroup(shop.merchant.id, "合成配送群")
+        val message = "周六配送｜上限30份\n开始接龙，16:00自提\n1.4 组合甲\n1.2 组合乙"
+        repeat(2) { i ->
+            service.ingestNotification(groupKey = "合成配送群", messageId = "repeat$i", text = message, epochMillis = clock.nowEpochMillis())
+        }
+        val saved = groupBuys.getAllActivities().single()
+        assertThat(saved.mealDateEpochDay).isEqualTo(clock.today().plusDays(2).toEpochDay())
+        val burst = listOf(0L, 16L, 14L).mapIndexed { index, days -> saved.copy(id = "row$index",
+            timeSource = com.campuseats.storage.TimeSource.LOCAL_RULE, createdAtEpochMillis = clock.nowEpochMillis() + index * 19,
+            mealDateEpochDay = saved.mealDateEpochDay!! + days) }
+        val projected = com.campuseats.storage.OnlineSessionEvidence.project(burst, emptyMap(), clock.zoneId())
+        assertThat(projected.filterNot { it.conflictingRelayEvidence }.map { it.id }).containsExactly("row0")
+        assertThat(projected).hasSize(3)
+        val protected = burst.map { it.copy(manuallyEdited = true) }
+        assertThat(com.campuseats.storage.OnlineSessionEvidence.project(protected, emptyMap(), clock.zoneId())).isEqualTo(protected)
+    }
+
     private suspend fun bindDm(merchantId: String, name: String) =
         watchSources.save(
             merchantId, name, WatchSourceType.MERCHANT_DM,

@@ -39,6 +39,12 @@ class PurchaseAdviceCoordinator(
     var oneShotDemand by mutableStateOf("")
         private set
 
+    suspend fun revalidate() {
+        val snapshot = result ?: return
+        val refreshed = service.attachProfiles(snapshot)
+        if (result === snapshot) result = refreshed
+    }
+
     fun setDemand(value: String) {
         oneShotDemand = value
     }
@@ -66,7 +72,7 @@ class PurchaseAdviceCoordinator(
     fun setDisposition(activityId: String, disposition: GroupBuyDisposition) {
         scope.launch {
             groupBuyRepository.setDisposition(activityId, disposition)
-            service.markCacheDirty()
+            revalidate()
         }
     }
 }
@@ -179,11 +185,16 @@ fun rememberPurchaseAdviceHost(
             onLaunchPreferred = onLaunchPreferred,
         )
     }
-    val snapshot by container.pantrySpaceInflightService.observeSnapshot()
+    val snapshot by remember(container) { container.pantrySpaceInflightService.observeSnapshot() }
         .collectAsState(initial = PantrySpaceSnapshot(zones = emptyList(), inflightOrders = emptyList()))
-    val pendingOnlineActivities by container.groupBuyRepository.observePendingOnlineActivities()
+    val pendingOnlineActivities by remember(container) { container.groupBuyRepository.observePendingOnlineActivities() }
         .collectAsState(initial = emptyList())
     LaunchedEffect(snapshot) { host.updateSnapshot(snapshot) }
-    LaunchedEffect(pendingOnlineActivities) { host.updatePendingOnlineActivities(pendingOnlineActivities) }
+    // A preview can become bookable without changing membership or writing a Room row.
+    val stageTime = com.campuseats.ui.home.rememberActivityStageTime(pendingOnlineActivities, container.clock)
+    LaunchedEffect(pendingOnlineActivities, stageTime) {
+        host.updatePendingOnlineActivities(pendingOnlineActivities)
+        coordinator.revalidate()
+    }
     return host
 }

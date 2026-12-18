@@ -211,6 +211,29 @@ class SourceSmartConfigTest {
         assertThat(plan.ruleNote).isEqualTo("午餐十点截单")
     }
 
+    @Test fun businessStatusSignalsCannotBecomeBlockKeywordsAndLockedRulesAreNotReplaced() = runBlocking {
+        val source = prepare()
+        app.merchantRepository.updateRuleNote(source.merchantId, "下午四点偶尔还有盲盒")
+        app.watchSourceRepository.setParseMode(source.id, ParseMode.AI_ENHANCED)
+        val currentSource = app.watchSourceRepository.listForMerchant(source.merchantId).single { it.id == source.id }
+        val currentMerchant = app.merchantRepository.getMerchant(source.merchantId)!!.merchant
+        val response = """{"sourceSuggestion":{"triggerMode":"CONDITIONAL","triggerAtAll":false,"parseMode":"LOCAL_ONLY","reason":"模型建议降级"},"addBlockKeywords":["停止接龙","取消","截单","取消订单请私聊","外卖广告"],"ruleNote":"每天只在中午开团"}"""
+
+        val plan = parseSourceSmartConfig(
+            response,
+            currentMerchant,
+            currentSource,
+            currentSource.keywordList,
+            listOf("停止接龙"),
+        )!!
+
+        assertThat(plan.sourceSuggestion).isNull()
+        assertThat(plan.ruleNote).isNull()
+        assertThat(plan.addBlockKeywords).containsExactly("外卖广告")
+        assertThat(currentMerchant.ruleNote).isEqualTo("下午四点偶尔还有盲盒")
+        Unit
+    }
+
     @Test fun onlineMerchantDoesNotReceiveMealWindows() = runBlocking {
         assertThat(analyze(prepare(SupplyMode.ONLINE_BAKERY)).bookingWindows).isEmpty()
     }
@@ -235,7 +258,9 @@ class SourceSmartConfigTest {
         app.merchantRepository.updateRuleNote(id, "只开午餐")
         val plan = analyze(source)
         val conflicts = plan.items.filter { !it.defaultSelected }
-        assertThat(conflicts.map { it.original }).containsExactly(old.describeRule(), "只开午餐", "按条件触发 · AI 托管")
+        assertThat(conflicts.map { it.original }).containsExactly(old.describeRule())
+        assertThat(plan.ruleNote).isNull()
+        assertThat(plan.sourceSuggestion).isNull()
         app.sourceSmartConfigApplier.apply(plan, plan.items.filter { it.defaultSelected }.map { it.id }.toSet())
         val merchant = app.merchantRepository.getMerchant(id)!!.merchant
         assertThat(merchant.ruleNote).isEqualTo("只开午餐")
@@ -316,6 +341,19 @@ class SourceSmartConfigTest {
         assertThat(current.parseMode).isEqualTo(ParseMode.AI_HOSTED)
         assertThat(app.merchantRepository.getMerchant(source.merchantId)!!.merchant.ruleNote).isNull()
         assertThat(app.merchantSuspectedRuleRepository.listActive(source.merchantId)).hasSize(2)
+    }
+
+    @Test fun windowDiffUsesBusinessTimeAndRepeatNotIdentity() = runBlocking<Unit> {
+        val source = prepare()
+        val old = com.campuseats.storage.BookingWindowRule("old", com.campuseats.storage.CampusMealSlot.LUNCH,
+            openMinuteOfDay = 480, cutoffMinuteOfDay = 600)
+        val merchant = app.merchantRepository.getMerchant(source.merchantId)!!.merchant.copy(bookingWindowRules = listOf(old))
+        fun items(cutoff: Int, cycle: String = "DAILY") = parseSourceSmartConfig(
+            """{"bookingWindows":[{"slot":"LUNCH","openMinuteOfDay":480,"cutoffMinuteOfDay":$cutoff,"repeat":"$cycle","weekDays":[5,2]}]}""",
+            merchant, source, source.keywordList)!!.items
+        assertThat(items(600)).isEmpty()
+        assertThat(items(630).single().suggestion).isEqualTo("午餐截单 10:00 → 10:30")
+        assertThat(items(600, "WEEKLY").single().suggestion).contains("重复周期 每天 → 每周 2、5")
     }
 
     @Test fun invalidResponseAndRequestFailureAreReportedWithoutPartialSuggestions() = runBlocking {

@@ -3,7 +3,8 @@ package com.campuseats.ui.merchant
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNodeWithContentDescription
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.test.core.app.ApplicationProvider
@@ -222,7 +223,7 @@ class MerchantTakeoutEntryUiTest {
     }
 
     private fun backToMerchants() {
-        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitForTag("merchant_detail_back").assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
         compose.waitForTag("tab_MERCHANTS").assertIsDisplayed()
     }
 

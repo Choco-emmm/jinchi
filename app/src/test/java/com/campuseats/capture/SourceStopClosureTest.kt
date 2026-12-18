@@ -385,4 +385,64 @@ class SourceStopClosureTest {
         assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.ClosedExisting::class.java)
         assertThat(groupBuys.getActivity(lunch.id)!!.isClosed).isTrue()
     }
+
+    @Test fun futureStopAndFreshContinuationAreUpdatesNotNewInvitations() = runTest {
+        val id = merchant("线上合成店", SupplyMode.ONLINE_BAKERY).merchant.id
+        watchSources.save(merchantId = id, sourceName = "点心群", sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, keywordList = StoredKeywordList(open = listOf("接龙")))
+        val old = groupBuys.upsertAutoCaptured(GroupBuyActivityDraft(merchantId = id, openAtEpochMillis = now - 80L * 3600000,
+            summary = "本周点心", bookingState = com.campuseats.storage.BookingState.ACCEPTING))!!
+        suspend fun send(body: String) = service.ingestNotification(groupKey = "点心群", messageId = body, text = body, epochMillis = now)
+        assertThat(groupBuys.observePendingOnlineActivities().first()).isEmpty()
+        send("有人取消了一份，可以继续接龙")
+        assertThat(groupBuys.observePendingOnlineActivities().first().single().id).isEqualTo(old.id)
+        val restored = groupBuys.getActivity(old.id)!!
+        assertThat(restored.summary).isEqualTo(old.summary)
+        assertThat(restored.openAtEpochMillis).isEqualTo(old.openAtEpochMillis)
+        send("明天停止接龙")
+        send("并未停止接龙")
+        assertThat(groupBuys.getActivity(old.id)!!.isClosed).isFalse()
+        send("明天 10:30 停止接龙")
+        val updated = groupBuys.getAllActivities().single()
+        assertThat(updated.isClosed).isFalse()
+        assertThat(updated.cutoffAtEpochMillis).isEqualTo(millisOn(clock.today().plusDays(1), 630))
+    }
+
+    @Test fun explicitReopeningRequiresTheSameSessionAndNeverOverridesManualClosure() = runTest {
+        val id = merchant("合成团餐店").merchant.id
+        watchSources.save(merchantId = id, sourceName = "同场群", sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION)
+        val meal = seedActivity(id, clock.today(), CampusMealSlot.DINNER, 600, 1180, null, "当日晚餐")
+        suspend fun send(body: String) = service.ingestNotification(groupKey = "同场群", messageId = body, text = body, epochMillis = now)
+        send("今天晚餐团取消")
+        assertThat(groupBuys.getActivity(meal.id)!!.isClosed).isTrue()
+        clock.advanceByMillis(1000)
+        send("重新开放")
+        assertThat(groupBuys.getActivity(meal.id)!!.isClosed).isTrue()
+        send("今天晚餐团重新开放")
+        assertThat(groupBuys.getAllActivities().single().isClosed).isFalse()
+        groupBuys.setClosed(meal.id, true)
+        clock.advanceByMillis(1000)
+        send("今天晚餐恢复接单")
+        assertThat(groupBuys.getActivity(meal.id)!!.isClosed).isTrue()
+    }
+
+    @Test fun scopedCancellationNeverClosesOtherMealsOrPersonalOrders() = runTest {
+        val id = merchant("校内食堂").merchant.id
+        watchSources.save(merchantId = id, sourceName = "食堂群", sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, keywordList = StoredKeywordList(open = listOf("接龙")))
+        val day = LocalDate.of(2025, 10, 9)
+        val lunch = seedActivity(id, day, CampusMealSlot.LUNCH, 660, 710, null, "午餐")
+        val dinner = seedActivity(id, day, CampusMealSlot.DINNER, 960, 1100, null, "晚餐")
+        suspend fun send(body: String) = service.ingestNotification(groupKey = "食堂群", messageId = body, text = body, epochMillis = now)
+        send("取消订单请私聊")
+        send("有人取消了一份，可以继续接龙")
+        assertThat(groupBuys.getAllActivities().filterNot { it.isClosed }).hasSize(2)
+        send("今天午餐已经停止接龙")
+        assertThat(groupBuys.getActivity(lunch.id)!!.isClosed).isTrue()
+        assertThat(groupBuys.getActivity(dinner.id)!!.isClosed).isFalse()
+        send("今天晚餐团取消")
+        assertThat(groupBuys.getActivity(dinner.id)!!.isClosed).isTrue()
+    }
+
 }

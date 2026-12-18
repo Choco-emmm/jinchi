@@ -115,14 +115,25 @@ class EatAndMealRecordUiTest {
             }
         }
         composeRule.onNodeWithText("点牌揭晓").performScrollTo().performClick()
-        composeRule.runOnIdle { deck.applyAiOrder(listOf("a" to null, "c" to null)) }
+        composeRule.runOnIdle { deck.applyAiOrder(listOf("a" to null, "c" to null), mapOf(("c" to null) to "适合今天的口味")) }
         composeRule.onNodeWithText("第一家").assertExists()
         composeRule.onNodeWithText("留备选").performScrollTo().performClick()
         composeRule.onNodeWithText("第三家").assertExists()
+        composeRule.onNodeWithText("AI 推荐理由 · 适合今天的口味").assertExists()
         composeRule.runOnIdle { deck.applyAiOrder(emptyList()) }
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()
         composeRule.onNodeWithText("第一家").assertExists()
         assertThat(kept).containsExactly("第一家")
+        composeRule.onNodeWithText("换条件").performScrollTo().performClick()
+        composeRule.runOnIdle { assertThat(deck.history).hasSize(2) }
+        composeRule.onNodeWithText("尝新").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertThat(deck.history).hasSize(1)
+            assertThat(deck.kept).hasSize(1)
+            assertThat(deck.aiOrder).isEmpty()
+            assertThat(deck.cursor).isEqualTo(0)
+        }
+        composeRule.onNodeWithText("本餐条件 · 尝新 · 全部来源").assertExists()
     }
 
     @Test
@@ -237,7 +248,8 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithTag("eat_filter_stance_AVOID").assertDoesNotExist()
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.onNodeWithText("这轮翻完了").assertExists()
-        composeRule.onNodeWithText("查看备选").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_compare_alternatives").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_alternative_comparison").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌商家A").assertExists()
         composeRule.onNodeWithText("重新洗牌").assertExists()
         composeRule.onNodeWithText("换条件").assertExists()

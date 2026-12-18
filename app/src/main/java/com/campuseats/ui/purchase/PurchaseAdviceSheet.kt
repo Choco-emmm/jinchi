@@ -164,8 +164,7 @@ private fun AiAdviceContent(result: PurchaseAdviceResult, host: PurchaseAdviceHo
 
 @Composable
 private fun DecisionCard(decision: GroupBuyDecision, host: PurchaseAdviceHostState) {
-    val liveActivity = host.pendingOnlineActivities.firstOrNull { it.id == decision.activityId }
-    val liveState = liveActivity?.cardState(0L) ?: decision.cardState
+    val liveState = decision.cardState
     Card(Modifier.testTag("purchase_decision_${decision.activityId}")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

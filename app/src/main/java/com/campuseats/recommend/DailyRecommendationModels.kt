@@ -54,6 +54,7 @@ data class RecommendedMerchant(
     val reason: String,
     val bucket: CandidateBucket,
     val budgetVerdict: BudgetVerdict = BudgetVerdict.NO_BUDGET,
+    val modelReason: Boolean = true,
 )
 
 /** 推荐结果来源：大模型在线重排，或未配置 / 离线 / 异常时的本地离线翻牌兜底。 */

@@ -81,7 +81,7 @@ class CampusCaptureAndExpiry259Test {
     )
 
     @Test
-    fun stageDerive_campusMealWithoutCutoffOrPickup_expiresAtNextDayStart_orAfter24h_whileOnlineNeverExpires() {
+    fun stageDerive_campusMealWithoutCutoffOrPickup_expiresAtNextDayStart_orAfter24h_whileOnlineMovesToReviewAt72h() {
         val mealDate = LocalDate.of(2026, 12, 12)
         val created = epochMillis(mealDate, 21, 0)
         val beforeMidnight = epochMillis(mealDate, 23, 59)
@@ -124,14 +124,17 @@ class CampusCaptureAndExpiry259Test {
         assertThat(ActivityStageRules.derive(bookableNoDate, created + DAY_MILLIS, zone))
             .isEqualTo(ActivityStage.ENDED)
 
-        // 线上团购不受此规则影响
+        // 线上团购不套用餐日或 24h 规则，缺截止按活跃期转待核实
         val onlineNoCutoff = bookableNoDate.copy(
             id = "a-3",
+            bookingState = BookingState.ACCEPTING,
             activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
             mealDateEpochDay = mealDate.toEpochDay(),
         )
-        assertThat(ActivityStageRules.derive(onlineNoCutoff, nextDayZero + 5 * DAY_MILLIS, zone))
+        assertThat(ActivityStageRules.derive(onlineNoCutoff, created + DAY_MILLIS, zone))
             .isEqualTo(ActivityStage.BOOKABLE)
+        assertThat(ActivityStageRules.derive(onlineNoCutoff, created + 3 * DAY_MILLIS, zone))
+            .isEqualTo(ActivityStage.PENDING_VERIFICATION)
     }
 
     @Test

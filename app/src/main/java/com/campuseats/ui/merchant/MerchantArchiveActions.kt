@@ -76,7 +76,7 @@ fun SwipeDismissSnackbarHost(
         val dragDistance = remember(data) { mutableFloatStateOf(0f) }
         Snackbar(
             snackbarData = data,
-            modifier = Modifier.pointerInput(data, dismissThreshold) {
+            modifier = Modifier.testTag("global_operation_snackbar").pointerInput(data, dismissThreshold) {
                 detectHorizontalDragGestures(
                     onHorizontalDrag = { change, delta ->
                         change.consume()

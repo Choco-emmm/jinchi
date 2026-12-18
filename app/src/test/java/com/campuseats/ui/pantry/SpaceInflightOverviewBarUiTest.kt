@@ -6,7 +6,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextClearance
+import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.storage.InflightOrderEntry
 import com.campuseats.storage.PantrySpaceSnapshot
@@ -158,30 +158,34 @@ class SpaceInflightOverviewBarUiTest {
     }
 
     @Test
-    fun noteSave_invokesNoteCallback() {
+    fun noteAutosavesAndSaveButtonsAreRemoved() {
         mount(defaultSnapshot())
 
         composeRule.onNodeWithTag("space_overview_toggle").performClick()
         composeRule.onNodeWithTag("space_editor_toggle_FRIDGE").performClick()
         composeRule.onNodeWithTag("space_note_input_FRIDGE").performTextInput("剩一格冷藏层")
-        composeRule.onNodeWithTag("space_note_save_FRIDGE").performClick()
-
+        composeRule.onNodeWithTag("space_editor_toggle_FRIDGE").performClick()
+        composeRule.waitForIdle()
         assertThat(noteCalls).containsExactly(PantryStorageType.FRIDGE to "剩一格冷藏层")
+        composeRule.onNodeWithTag("space_note_save_FRIDGE").assertDoesNotExist()
     }
 
     @Test
-    fun capSave_parsesPositiveInteger_orClearsWhenBlank() {
+    fun capAutosavesValidIntegerAndKeepsOriginalOnInvalidInput() {
         mount(defaultSnapshot())
 
         composeRule.onNodeWithTag("space_overview_toggle").performClick()
         composeRule.onNodeWithTag("space_editor_toggle_FREEZER").performClick()
 
         composeRule.onNodeWithTag("space_cap_input_FREEZER").performTextInput("6")
-        composeRule.onNodeWithTag("space_cap_save_FREEZER").performClick()
+        composeRule.onNodeWithTag("space_editor_toggle_FREEZER").performClick()
+        composeRule.waitForIdle()
         assertThat(capCalls).containsExactly(PantryStorageType.FREEZER to 6)
-
-        composeRule.onNodeWithTag("space_cap_input_FREEZER").performTextClearance()
-        composeRule.onNodeWithTag("space_cap_save_FREEZER").performClick()
-        assertThat(capCalls.last()).isEqualTo(PantryStorageType.FREEZER to null)
+        composeRule.onNodeWithTag("space_cap_save_FREEZER").assertDoesNotExist()
+        composeRule.onNodeWithTag("space_editor_toggle_FREEZER").performClick()
+        composeRule.onNodeWithTag("space_cap_input_FREEZER").performTextInput("x")
+        composeRule.onNodeWithTag("space_overview_toggle").performClick()
+        composeRule.waitForIdle()
+        assertThat(capCalls).containsExactly(PantryStorageType.FREEZER to 6)
     }
 }

@@ -113,7 +113,7 @@ class TasteProfileService(
 
     suspend fun dismissAiTag(tag: String) = profileRepository.dismissAiTag(tag)
 
-    suspend fun promoteAiTag(tag: String) = profileRepository.promoteAiTag(tag)
+    suspend fun promoteAiTag(tag: String, edited: String = tag) = profileRepository.promoteAiTag(tag, edited)
 
     suspend fun restoreSuppressedTag(tag: String) = profileRepository.restoreSuppressedTag(tag)
 

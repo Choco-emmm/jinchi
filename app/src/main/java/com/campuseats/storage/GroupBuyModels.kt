@@ -300,6 +300,10 @@ data class GroupBuyActivity(
     val pickupNote: String? = null,
     val deliveryStartEpochMillis: Long? = null,
     val deliveryEndEpochMillis: Long? = null,
+    // 只读投影：来自当前商家锁定规律与同批次证据，不回写历史记录。
+    val onlineWindowMillis: Long? = null,
+    val continuedAtEpochMillis: Long? = null,
+    val conflictingRelayEvidence: Boolean = false,
 ) {
     /** 订单可选的实际取餐点：活动提供集合与主点归一并去重；取餐点不参与归场键。 */
     val offeredPickupPointIds: List<String>
@@ -322,12 +326,13 @@ data class GroupBuyActivity(
 
     /** 待开团预告：未停接、尚未接单，且开订时刻仍在未来。 */
     fun isUpcomingPreview(nowMillis: Long): Boolean =
-        !isClosed && bookingState != BookingState.ACCEPTING &&
+        !isClosed && bookingState != BookingState.CLOSED && bookingState != BookingState.UNCERTAIN_INTENT &&
             openAtEpochMillis != null && openAtEpochMillis > nowMillis
 
     /** 卡片主状态：已跟团 > 正在接单 > 待开团预告。 */
     fun cardState(nowMillis: Long): ActivityCardState = when {
         disposition == GroupBuyDisposition.JOINED -> ActivityCardState.JOINED
+        isUpcomingPreview(nowMillis) -> ActivityCardState.UPCOMING_PREVIEW
         bookingState == BookingState.ACCEPTING -> ActivityCardState.BOOKABLE
         else -> ActivityCardState.UPCOMING_PREVIEW
     }

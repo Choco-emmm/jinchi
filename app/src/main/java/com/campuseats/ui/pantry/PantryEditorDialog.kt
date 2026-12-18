@@ -169,6 +169,8 @@ fun PantryEditorDialog(
     }
 
     AlertDialog(
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f),
         onDismissRequest = { if (!saving) onDismiss() },
         title = {
             Column {

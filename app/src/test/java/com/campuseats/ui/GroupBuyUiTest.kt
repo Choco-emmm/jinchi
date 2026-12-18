@@ -115,7 +115,8 @@ class GroupBuyUiTest {
         isClosed: Boolean = false,
         activityMode: GroupBuyActivityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
         tags: List<String> = emptyList(),
-        bookingState: BookingState = BookingState.UNKNOWN,
+        bookingState: BookingState = if (activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY && cutoffAt != null)
+            BookingState.ACCEPTING else BookingState.UNKNOWN,
     ) = GroupBuyActivity(
         activityMode = activityMode,
         id = id,

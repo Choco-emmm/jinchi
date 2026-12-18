@@ -7,8 +7,7 @@ import com.campuseats.parser.L2ChatRequest
 import com.campuseats.parser.L2Transport
 import com.campuseats.parser.ModelResponseCleaner
 import com.campuseats.parser.SecretStore
-import com.campuseats.storage.GroupBuyActivityMode
-import com.campuseats.storage.GroupBuyDisposition
+import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantRepository
@@ -97,8 +96,9 @@ class PurchaseAdviceService(
                 demandSnapshot = demand,
                 localPanel = null,
             )
-            cache.store(demand, result)
-            result
+            val validated = attachProfiles(result)
+            cache.store(demand, validated)
+            validated
         }.getOrElse {
             localFallback(context, demand)
         }
@@ -112,11 +112,21 @@ class PurchaseAdviceService(
     suspend fun markCacheDirty() = cache.markDirty()
 
     /** 从本地仓库按商家 ID 回填画像引用；持久化记录不跨进程保存 Room 实体。 */
-    private suspend fun attachProfiles(result: PurchaseAdviceResult): PurchaseAdviceResult {
+    internal suspend fun attachProfiles(result: PurchaseAdviceResult): PurchaseAdviceResult {
         val profiles = merchantRepository.observeMerchants().first()
             .associateBy { it.merchant.id }
+        val now = clock.nowEpochMillis()
+        val active = groupBuyRepository.getAllActivities().filter {
+            it.merchantId in profiles && ActivityStageRules.actionableOnline(it, now, clock.zoneId())
+        }.associateBy { it.id }
+        val decisions = result.decisions.mapNotNull { decision ->
+            val activity = active[decision.activityId]?.takeIf { it.merchantId == decision.merchantId } ?: return@mapNotNull null
+            decision.copy(profile = profiles[decision.merchantId], cardState = activity.cardState(now))
+        }
         return result.copy(
-            decisions = result.decisions.map { it.copy(profile = profiles[it.merchantId]) },
+            decisions = decisions,
+            summary = result.summary.takeIf { decisions.size == result.decisions.size &&
+                decisions.map { it.cardState } == result.decisions.map { it.cardState } },
             suggestions = result.suggestions.map { it.copy(profile = profiles[it.merchantId]) },
         )
     }
@@ -134,12 +144,9 @@ class PurchaseAdviceService(
         }
         val trackedCandidates = trackedItemRepository.trackedItems()
             .filter { it.merchantId in eligibleMerchantIds }
+        val nowEpochMillis = clock.nowEpochMillis()
         val activityCandidates = groupBuyRepository.getAllActivities().filter { activity ->
-            activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
-                activity.merchantId in eligibleMerchantIds &&
-                !activity.isClosed &&
-                activity.disposition != GroupBuyDisposition.JOINED &&
-                activity.disposition != GroupBuyDisposition.SKIPPED
+            activity.merchantId in eligibleMerchantIds && ActivityStageRules.actionableOnline(activity, nowEpochMillis, clock.zoneId())
         }
         val pantryItems = pantryRepository.stockPantryItems()
         val snapshot = snapshotProvider.observeSnapshot().first()
@@ -199,7 +206,6 @@ class PurchaseAdviceService(
         val profile = tasteProfileRepository.profile()
         val activeStatuses = tasteProfileRepository.activeStatuses(profile)
         val records = mealRecordRepository.observeAllRecords().first()
-        val nowEpochMillis = clock.nowEpochMillis()
 
         return AdviceContext(
             eligibleMerchants = eligibleMerchants,

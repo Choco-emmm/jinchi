@@ -5,6 +5,9 @@ import androidx.compose.runtime.State
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.activity.compose.LocalActivity
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
 import androidx.compose.runtime.rememberUpdatedState
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.MealRecordDraft
@@ -33,6 +36,7 @@ class PantryTrackedHost internal constructor(
     private val guide: ChannelGuideCoordinator,
     private val copyGuideDirectJump: Boolean,
     private val scope: CoroutineScope,
+    private val settingsScope: CoroutineScope,
     private val onMessage: (String) -> Unit,
     private val onPrefillMeal: (MealRecordDraft) -> Unit,
     private val onNavigateToMealRecord: (String) -> Unit,
@@ -136,21 +140,21 @@ class PantryTrackedHost internal constructor(
     }
 
     fun setSpaceStatus(storage: PantryStorageType, status: PantrySpaceStatus) {
-        scope.launch {
+        settingsScope.launch {
             runCatching { container.preferencesRepository.setPantrySpaceStatus(storage, status) }
                 .onFailure { onMessage(it.message ?: "更新空间状态失败") }
         }
     }
 
     fun setSpaceCap(storage: PantryStorageType, cap: Int?) {
-        scope.launch {
+        settingsScope.launch {
             runCatching { container.preferencesRepository.setPantrySoftItemCap(storage, cap) }
                 .onFailure { onMessage(it.message ?: "保存件数上限失败") }
         }
     }
 
     fun setSpaceNote(storage: PantryStorageType, note: String?) {
-        scope.launch {
+        settingsScope.launch {
             runCatching { container.preferencesRepository.setPantryCapacityNote(storage, note) }
                 .onFailure { onMessage(it.message ?: "保存容积备注失败") }
         }
@@ -169,17 +173,18 @@ fun rememberPantryTrackedHost(
     onNavigateToMerchantDetail: (String) -> Unit,
 ): PantryTrackedHost {
     val scope = rememberCoroutineScope()
-    val stockState = container.pantryRepository.observeStock()
+    val settingsScope = (LocalActivity.current as? LifecycleOwner)?.lifecycleScope ?: scope
+    val stockState = remember(container) { container.pantryRepository.observeStock() }
         .collectAsState(initial = emptyList())
-    val depletedState = container.pantryRepository.observeDepleted()
+    val depletedState = remember(container) { container.pantryRepository.observeDepleted() }
         .collectAsState(initial = emptyList())
-    val urgentState = container.pantryRepository.observeUrgentStock()
+    val urgentState = remember(container) { container.pantryRepository.observeUrgentStock() }
         .collectAsState(initial = emptyList())
-    val importedOrderIdsState = container.pantryRepository.observeImportedOrderIds()
+    val importedOrderIdsState = remember(container) { container.pantryRepository.observeImportedOrderIds() }
         .collectAsState(initial = emptySet())
-    val replenishmentState = container.replenishmentListProvider.observeReplenishmentList()
+    val replenishmentState = remember(container) { container.replenishmentListProvider.observeReplenishmentList() }
         .collectAsState(initial = emptyList())
-    val spaceSnapshotState = container.pantrySpaceInflightService.observeSnapshot()
+    val spaceSnapshotState = remember(container) { container.pantrySpaceInflightService.observeSnapshot() }
         .collectAsState(initial = PantrySpaceSnapshot(zones = emptyList(), inflightOrders = emptyList()))
 
     val latestMerchants = rememberUpdatedState(merchants)
@@ -195,6 +200,7 @@ fun rememberPantryTrackedHost(
             guide = guide,
             copyGuideDirectJump = copyGuideDirectJump,
             scope = scope,
+            settingsScope = settingsScope,
             onMessage = { latestMessage.value(it) },
             onPrefillMeal = { latestPrefillMeal.value(it) },
             onNavigateToMealRecord = { latestNavigateMeal.value(it) },

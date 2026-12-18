@@ -378,8 +378,14 @@ interface GroupBuyActivityDao {
     suspend fun clearActualPickupPointId(pointId: String)
 }
 
+data class ContinuationTime(val activityId: String, val receivedAt: Long)
+
 @Dao
 interface CaptureLeadDao {
+    @Query("""SELECT activityId, MAX(createdAtEpochMillis) AS receivedAt FROM capture_leads
+        WHERE id GLOB 'continuation:*' AND status = 'AUTO_CAPTURED' AND activityId IS NOT NULL GROUP BY activityId""")
+    fun observeContinuations(): Flow<List<ContinuationTime>>
+
 
     @Query("SELECT * FROM capture_leads WHERE status = 'PENDING' ORDER BY createdAtEpochMillis DESC")
     fun observePending(): Flow<List<CaptureLeadEntity>>
@@ -387,7 +393,7 @@ interface CaptureLeadDao {
     @Query("SELECT * FROM capture_leads WHERE status = 'AUTO_CAPTURED' ORDER BY createdAtEpochMillis ASC")
     suspend fun listAutoCaptured(): List<CaptureLeadEntity>
 
-    @Query("SELECT * FROM capture_leads ORDER BY createdAtEpochMillis DESC")
+    @Query("SELECT * FROM capture_leads WHERE id NOT GLOB 'continuation:*' ORDER BY createdAtEpochMillis DESC")
     fun observeAll(): Flow<List<CaptureLeadEntity>>
 
     @Query("SELECT * FROM capture_leads WHERE id = :leadId")
