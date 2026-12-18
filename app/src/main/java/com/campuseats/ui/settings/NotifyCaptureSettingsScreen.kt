@@ -160,7 +160,7 @@ fun NotifyCaptureSettingsScreen(
                 },
                 title = {
                     Text(
-                        "通知捕获",
+                        "群消息识别",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -246,19 +246,20 @@ fun NotifyCaptureSettingsScreen(
             KeywordLexiconEntryCard(globalKeywords, onOpenKeywordLexicon)
             var blocked by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             var advanced by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                TextButton(onClick = { blocked = !blocked }, modifier = Modifier.testTag("notify_blocked")) {
-                    Text(if (blocked) "收起屏蔽管理" else "屏蔽管理 · ${ignoredSources.size + mutedUnboundGroups.size}")
-                }
-                TextButton(onClick = { advanced = !advanced }, modifier = Modifier.testTag("notify_advanced_toggle")) {
-                    Text(if (advanced) "收起排查记录" else "查看排查记录")
-                }
+            TextButton(onClick = { blocked = !blocked }, modifier = Modifier.testTag("notify_blocked")) {
+                Text(if (blocked) "收起忽略管理" else "忽略的来源 · ${ignoredSources.size + mutedUnboundGroups.size}")
             }
             if (blocked) {
                 if (ignoredSources.isEmpty() && mutedUnboundGroups.isEmpty()) Text("暂无屏蔽的群聊或来源")
                 if (ignoredSources.isNotEmpty()) IgnoredSourcesCard(ignoredSources, onRemoveIgnoredSource)
                 if (mutedUnboundGroups.isNotEmpty()) MutedUnboundGroupsCard(mutedUnboundGroups, onUnmuteUnboundGroup)
             }
+            RecognitionTroubleshootingCard(
+                notificationHealth = notificationHealth,
+                auditLogs = auditLogs,
+                inboxEntries = inboxEntries,
+                onViewRecords = { advanced = true },
+            )
             if (advanced) {
                 NotificationHealthCard(notificationHealth, zoneId, onClearNotificationHealth)
                 AuditLogCard(
