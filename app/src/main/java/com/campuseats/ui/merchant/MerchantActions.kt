@@ -19,6 +19,7 @@ internal class MerchantActions(
     val quickCreateMerchant: suspend (String, SupplyMode) -> String? = { name, mode ->
         runCatching { container.merchantRepository.createQuickMerchant(name, mode) }
             .onSuccess { created ->
+                snackbarHostState.currentSnackbarData?.dismiss()
                 scope.launch {
                     snackbarHostState.showQuickCreateRetraction(created) { merchantId ->
                         scope.launch {
