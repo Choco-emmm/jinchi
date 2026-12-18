@@ -37,6 +37,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.BookingRepeat
+import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
@@ -164,12 +165,7 @@ private fun PublicMerchantCard(shop: RulePackMerchant) {
             }
             shop.ruleNote?.let { Text("发团规律说明 $it") }
             shop.bookingWindowRules.forEach {
-                val repeat = when (it.repeat) {
-                    BookingRepeat.DAILY -> "每天"
-                    BookingRepeat.WEEKLY -> "每周 ${it.weekDays.joinToString("、")}"
-                    BookingRepeat.MONTHLY -> "每月 ${it.monthDays.joinToString("、")} 日"
-                }
-                Text("$repeat · ${it.describeRule()}")
+                Text("${it.repeatLabel()} · ${it.describeRule()}")
             }
             PublicList("公开取餐点", shop.pickupPoints)
             shop.groupTemplates.forEach { template ->
@@ -188,4 +184,10 @@ private fun PublicMerchantCard(shop: RulePackMerchant) {
 @Composable
 private fun PublicList(label: String, values: List<String>) {
     if (values.isNotEmpty()) Text("$label ${values.joinToString("、")}")
+}
+
+internal fun BookingWindowRule.repeatLabel(): String = when (repeat) {
+    BookingRepeat.DAILY -> "每天"
+    BookingRepeat.WEEKLY -> "每周 ${weekDays.joinToString("、")}"
+    BookingRepeat.MONTHLY -> "每月 ${monthDays.joinToString("、")} 日"
 }

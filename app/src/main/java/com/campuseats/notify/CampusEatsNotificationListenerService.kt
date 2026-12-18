@@ -70,6 +70,7 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
         boundService = this
         val container = (application as? CampusEatsApplication)?.container ?: return
         container.notificationListenerConnectionController.onConnected()
+        scope.launch { runCatching { container.durableInboxConsumerService.recover() } }
     }
 
     override fun onListenerDisconnected() {

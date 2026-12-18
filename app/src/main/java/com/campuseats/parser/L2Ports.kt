@@ -40,6 +40,7 @@ data class L2ChatRequest(
     val redacted: Boolean = false,
     /** 不得外发的商家私人备注原文（ADR-0012），出口兜底剔除并排除出审计摘要。 */
     val privateNotes: List<String> = emptyList(),
+    val stillAuthorized: (suspend () -> Boolean)? = null,
 )
 
 /** 外网调用薄端口：测试注入 Fake 断言 URL / 模型 / 调用计数；真机实现用 HttpURLConnection。 */
@@ -49,6 +50,8 @@ interface L2Transport {
 
 /** 用户尚未在设置页配齐 BYOK 时抛出；界面引导前往配置，全程不发外网请求。 */
 class L2NotConfiguredException(message: String) : RuntimeException(message)
+
+internal class L2AuthorizationRevokedException : RuntimeException("来源已无权发送")
 
 /**
  * 外网调用返回非 2xx 时抛出：携带 HTTP 状态码供上层分类失败原因。

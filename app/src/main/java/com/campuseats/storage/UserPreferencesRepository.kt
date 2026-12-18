@@ -554,13 +554,15 @@ class UserPreferencesRepository(
     }
 
     /** 清除某活动的待重跑标记；活动结束 / 关单、重跑成功后调用。 */
-    suspend fun clearHostedRerun(activityId: String) {
+    suspend fun clearHostedRerun(activityId: String, expected: HostedRerunMarker? = null) {
         dataStore.edit { prefs ->
-            val current = readHostedReruns(prefs) - activityId
-            if (current.isEmpty()) {
+            val current = readHostedReruns(prefs)
+            if (expected != null && current[activityId] != expected) return@edit
+            val remaining = current - activityId
+            if (remaining.isEmpty()) {
                 prefs.remove(KEY_HOSTED_RERUNS_JSON)
             } else {
-                prefs[KEY_HOSTED_RERUNS_JSON] = backupJson.encodeToString(current)
+                prefs[KEY_HOSTED_RERUNS_JSON] = backupJson.encodeToString(remaining)
             }
         }
     }

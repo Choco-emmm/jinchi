@@ -26,6 +26,10 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.MainActivity
 import com.campuseats.extractRulePackUri
 import com.campuseats.core.AppContainer
+import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.AndroidBackupDocumentStore
@@ -149,6 +153,33 @@ class RulePackImportUiTest {
         assertThat(messages).containsExactly("无法读取规则包，请重新选择文件或请对方重新分享")
         compose.onNodeWithText("早餐档").assertDoesNotExist()
         compose.onNodeWithText("确认导入").assertDoesNotExist()
+    }
+
+    @Test
+    fun previewShowsNewBreakfastAndKeepsManualLunchAndNote() {
+        val container = newContainer()
+        val lunch = BookingWindowRule("mine", CampusMealSlot.LUNCH, cutoffMinuteOfDay = 620)
+        val breakfast = BookingWindowRule(
+            "other", CampusMealSlot.BREAKFAST, openMinuteOfDay = 1140, openDayOffset = 1,
+            cutoffMinuteOfDay = 1320, cutoffDayOffset = 1, pickupMinuteOfDay = 450,
+        )
+        val preview = runBlocking {
+            container.merchantRepository.createMerchant(MerchantDraft(
+                name = "早茶", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+                ruleNote = "我写的说明", bookingWindowRules = listOf(lunch),
+            ))
+            val pack = RulePack("CAMPUS_RULE_PACK", 1, 1, listOf(RulePackMerchant(
+                "早茶", SupplyMode.CAMPUS_GROUP_MEAL.code, ruleNote = "其他说明",
+                bookingWindowRules = listOf(breakfast, lunch.copy(cutoffMinuteOfDay = 600)),
+            )))
+            container.backupService.previewTemplate(pack.encode().toByteArray())
+        }
+        compose.setThemedContent {
+            com.campuseats.ui.settings.RulePackImportPreviewScreen(preview, preview.selectableIds, {}, {}, onConfirm = {})
+        }
+        compose.onNodeWithText("新增早餐 · 每天 · 前一天 19:00 开订 → 提前1天 22:00 截单 · 取餐 07:30").assertExists()
+        compose.onNodeWithText("午餐已配置，保留本机设置").assertExists()
+        compose.onNodeWithText("发团规律已填写，保留本机说明").assertExists()
     }
 
     @Test

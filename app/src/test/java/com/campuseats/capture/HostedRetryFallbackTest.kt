@@ -5,7 +5,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
+import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseMode
+import com.campuseats.parser.ParseInput
+import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.CaptureAuditLogRepository
@@ -14,6 +17,7 @@ import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.HostedRerunMarker
+import com.campuseats.storage.HostedRerunMessage
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.SupplyMode
@@ -57,6 +61,7 @@ class HostedRetryFallbackTest {
     private lateinit var watchSources: WatchSourceRepository
     private lateinit var auditRepository: CaptureAuditLogRepository
     private lateinit var preferences: UserPreferencesRepository
+    private val alerts = FakeCaptureAlertPort()
     private val prefsScope = TestScope(UnconfinedTestDispatcher())
 
     @get:Rule
@@ -106,7 +111,7 @@ class HostedRetryFallbackTest {
         return profile.merchant.id
     }
 
-    private fun newService(l2: FakeL2ParserClient, onRetry: suspend (Int) -> Unit = {}) = GroupBuyCaptureService(
+    private fun newService(l2: L2ParserClient, onRetry: suspend (Int) -> Unit = {}) = GroupBuyCaptureService(
         hostedRetryDelay = onRetry,
         ocrEngine = FakeOcrEngine(),
         merchants = merchants,
@@ -116,6 +121,7 @@ class HostedRetryFallbackTest {
         watchSources = watchSources,
         l2Client = l2,
         hostedRerunStore = preferences,
+        alerts = alerts,
     )
 
     private fun hostedRequest(sourceKey: String, text: String) = HostedBatchRequest(
@@ -137,6 +143,29 @@ class HostedRetryFallbackTest {
     }
 
     @Test
+    fun switchingToLocalDuringRequestDiscardsLateModelActions() = runTest {
+        val merchantId = seedHostedMerchant("午餐")
+        val source = watchSources.listForMerchant(merchantId).single()
+        val service = newService(object : L2ParserClient {
+            override suspend fun parse(input: ParseInput): Result<String> {
+                watchSources.setParseMode(source.id, ParseMode.LOCAL_ONLY)
+                return Result.success(
+                    """{"actions":[{"action":"CREATE","supplyMode":"DELIVERY",
+                      "cutoffAt":"2026-12-15 20:30","summary":"线上团","confidence":"HIGH"}]}""",
+                )
+            }
+        })
+
+        val outcome = service.ingestHostedBatch(hostedRequest(source.sourceName, "明天开团"))
+
+        assertThat(outcome).isEqualTo(GroupBuyCaptureOutcome.Ignored)
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
+        assertThat(leads.observePendingLeads().first()).isEmpty()
+        assertThat(preferences.observeHostedReruns().first()).isEmpty()
+        assertThat(alerts.shown).isEmpty()
+    }
+
+    @Test
     fun secondAttempt_success_landsNormallyWithoutRerunMarker() = runTest {
         val merchantId = seedHostedMerchant("雪媚娘小铺")
         val successJson = """
@@ -144,6 +173,7 @@ class HostedRetryFallbackTest {
               "cutoffAt":"2026-12-15 20:30","summary":"线上团","confidence":"HIGH"}]}
         """.trimIndent()
         val l2 = FakeL2ParserClient(
+            response = Result.success(successJson),
             script = listOf(
                 Result.failure(SocketTimeoutException("read timed out")),
                 Result.success(successJson),
@@ -161,6 +191,11 @@ class HostedRetryFallbackTest {
         assertThat(activities.map { it.merchantId }).contains(merchantId)
         assertThat(preferences.getHostedRerun(activities.first().id)).isNull()
         assertThat(preferences.observeHostedReruns().first()).isEmpty()
+
+        clock.advanceByMillis(60_000L)
+        service.ingestHostedBatch(hostedRequest("雪媚娘小铺群", "雪媚娘小铺：明天 20:30 截单"))
+        assertThat(groupBuys.observeActivities().first().map { it.id }).containsExactly(activities.single().id)
+        assertThat(alerts.shown).hasSize(1)
     }
 
     @Test
@@ -200,7 +235,7 @@ class HostedRetryFallbackTest {
         assertThat(marker).isNotNull()
         assertThat(marker!!.sourceKey).isEqualTo("雪媚娘小铺群")
         assertThat(marker.sourceName).isEqualTo("雪媚娘小铺群")
-        assertThat(marker.rawBatchText).contains("今晚 20:30 截单啦")
+        assertThat(marker.current.single().text).contains("今晚 20:30 截单啦")
         assertThat(marker.capturedAtEpochMillis).isEqualTo(clock.nowEpochMillis())
     }
 
@@ -237,15 +272,21 @@ class HostedRetryFallbackTest {
         )
         assertThat(fallbackOutcome).isInstanceOf(GroupBuyCaptureOutcome.CutoffUpdated::class.java)
         val fallbackActivity = (fallbackOutcome as GroupBuyCaptureOutcome.CutoffUpdated).activity
-        assertThat(preferences.getHostedRerun(fallbackActivity.id)).isNotNull()
+        val originalMarker = checkNotNull(preferences.getHostedRerun(fallbackActivity.id))
+
+        l2.script = l2.script + Result.failure(IllegalStateException("401 unauthorized"))
+        clock.advanceByMillis(60_000L)
+        assertThat(service.retryHostedActivity(fallbackActivity.id)).isEqualTo(GroupBuyCaptureOutcome.Ignored)
+        assertThat(preferences.getHostedRerun(fallbackActivity.id)).isEqualTo(originalMarker)
 
         val rerunOutcome = service.retryHostedActivity(fallbackActivity.id)
 
         assertThat(rerunOutcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
-        assertThat(l2.callCount).isEqualTo(4)
+        assertThat(l2.callCount).isEqualTo(5)
         val landed = (rerunOutcome as GroupBuyCaptureOutcome.AutoPromoted).activities
         assertThat(landed.map { it.id }).contains(fallbackActivity.id)
         assertThat(preferences.getHostedRerun(fallbackActivity.id)).isNull()
+        assertThat(alerts.shown).hasSize(1)
     }
 
     @Test
@@ -275,6 +316,34 @@ class HostedRetryFallbackTest {
 
         assertThat(preferences.getHostedRerun(activity.id)).isNull()
         assertThat(preferences.observeHostedReruns().first()).isEmpty()
+    }
+
+    @Test
+    fun retryRun_checksCurrentBlocklistBeforeSendingSavedText() = runTest {
+        val merchantId = seedHostedMerchant("雪媚娘小铺")
+        val watch = watchSources.listForMerchant(merchantId).single()
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(merchantId = merchantId, summary = "人工保留内容"),
+        )
+        preferences.saveHostedRerun(
+            HostedRerunMarker(
+                activityId = activity.id,
+                sourceKey = watch.sourceName,
+                sourceName = watch.sourceName,
+                capturedAtEpochMillis = clock.nowEpochMillis(),
+                sourceId = watch.id,
+                current = listOf(HostedRerunMessage("m1", "重要原文", clock.nowEpochMillis())),
+            ),
+        )
+        watchSources.updateKeywordList(watch.id, StoredKeywordList(block = listOf("重要原文")))
+        val l2 = FakeL2ParserClient()
+
+        val outcome = newService(l2).retryHostedActivity(activity.id)
+
+        assertThat(outcome).isEqualTo(GroupBuyCaptureOutcome.Ignored)
+        assertThat(l2.calls).isEmpty()
+        assertThat(groupBuys.getActivity(activity.id)).isEqualTo(activity)
+        assertThat(alerts.shown).isEmpty()
     }
 
     @Test

@@ -11,6 +11,13 @@ data class HostedRerunMarker(
     val activityId: String,
     val sourceKey: String,
     val sourceName: String?,
-    val rawBatchText: String,
+    val rawBatchText: String = "",
     val capturedAtEpochMillis: Long,
+    val sourceId: String? = null,
+    val current: List<HostedRerunMessage> = emptyList(),
+    val history: List<HostedRerunMessage> = emptyList(),
 )
+
+/** 保留逐条边界与实际收件时间，重跑时按此刻的来源规则重新筛选。 */
+@Serializable
+data class HostedRerunMessage(val id: String, val text: String, val receivedAt: Long)

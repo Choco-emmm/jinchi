@@ -12,7 +12,10 @@ import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.InboxEnqueueRequest
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.WatchSourceRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * 持久化收件箱消费段编排：拉取到点条目 → 回喂既有捕获链路 → 成功落库 / 退避重试 / 超限降级本地兜底。
@@ -33,6 +36,7 @@ class DurableInboxConsumerService(
     private val backoffBaseMillis: Long = DEFAULT_BACKOFF_BASE_MILLIS,
     private val backoffMaxMillis: Long = DEFAULT_BACKOFF_MAX_MILLIS,
 ) : NotificationInboxEnqueuer {
+    private val processing = Mutex()
 
     /** 采集段入队：写持久化队列并触发一次防抖扫描；不等网络 / 模型响应。 */
     override suspend fun enqueue(request: InboxEnqueueRequest) {
@@ -41,7 +45,7 @@ class DurableInboxConsumerService(
     }
 
     /** 进程启动恢复：悬挂条目回 `PENDING`、清理过期原文，触发首轮扫描。 */
-    suspend fun recover() {
+    suspend fun recover() = processing.withLock {
         inbox.recover()
         scheduler.recoverAndSchedule()
     }
@@ -50,26 +54,42 @@ class DurableInboxConsumerService(
     fun observeInbox(): Flow<List<DurableInboxEntry>> = inbox.observeAll()
 
     /** 单条重新解析：重置回 `PENDING` 并立即触发消费扫描。 */
-    suspend fun resubmit(id: String) {
+    suspend fun resubmit(id: String) = processing.withLock {
         inbox.resetPending(id)
         scheduler.scheduleScan(IMMEDIATE_SCAN_MILLIS)
     }
 
     /** 拉取到点批次：已绑定 AI 托管来源按来源聚合走批次托管链路，其余逐条回喂既有捕获链路；单条失败被隔离，不影响其余条目。 */
-    suspend fun processDue() {
+    suspend fun processDue() = processing.withLock {
         val now = clock.nowEpochMillis()
         inbox.purgeExpired(now)
         val due = inbox.nextDue(now)
         val bySource = due.groupBy { it.sourceKey }
         bySource.values.forEach { entries ->
-            val watch = watchSources?.resolveBound(entries.first().sourceKey)
-                ?.let { (it as? BoundSourceMatch.Bound)?.source }
+            val watch = currentSource(entries.first().sourceKey)
             if (watch?.parseMode?.usesAi == true && !watch.needsAiReview) {
                 runHostedBatch(entries, now, watch)
             } else {
-                entries.forEach { runCatching { processOne(it) } }
+                entries.forEach { processOne(it) }
             }
         }
+        val finishedAt = clock.nowEpochMillis()
+        inbox.nextScanAt(finishedAt)?.let {
+            scheduler.scheduleScan((it - finishedAt).coerceAtLeast(IMMEDIATE_SCAN_MILLIS))
+        }
+    }
+
+    private suspend fun currentSource(sourceKey: String): WatchSource? =
+        (watchSources?.resolveBound(sourceKey) as? BoundSourceMatch.Bound)?.source
+
+    private fun DurableInboxEntry.belongsTo(watch: WatchSource?): Boolean =
+        expiresAt > clock.nowEpochMillis() && merchantId == watch?.merchantId &&
+            (watch == null || receivedAt >= watch.createdAtEpochMillis)
+
+    private suspend fun ingestLocal(entry: DurableInboxEntry): GroupBuyCaptureOutcome {
+        val watch = currentSource(entry.sourceKey)
+        if (watchSources != null && !entry.belongsTo(watch)) return GroupBuyCaptureOutcome.Ignored
+        return sink.ingestQueuedNotification(entry, watch?.id)
     }
 
     /**
@@ -80,13 +100,11 @@ class DurableInboxConsumerService(
     private suspend fun runHostedBatch(entries: List<DurableInboxEntry>, now: Long, watch: WatchSource) {
         val sourceKey = entries.first().sourceKey
         // 无绑定、改绑或重新绑定前收到的正文不能借用新来源的授权。
-        fun belongsToSource(entry: DurableInboxEntry) =
-            entry.merchantId == watch.merchantId && entry.receivedAt >= watch.createdAtEpochMillis
-        val (current, stale) = entries.partition(::belongsToSource)
+        val (current, stale) = entries.partition { it.belongsTo(watch) }
         stale.forEach { inbox.markDone(it.id) }
         if (current.isEmpty()) return
         val history = inbox.listRecentBySource(sourceKey, now)
-            .filter(::belongsToSource)
+            .filter { it.belongsTo(watch) }
             .map { it.toMessage() }
         val request = HostedBatchRequest(
             sourceKey = sourceKey,
@@ -94,11 +112,14 @@ class DurableInboxConsumerService(
             current = current.map { it.toMessage() },
             history = history,
         )
+        current.forEach { inbox.markProcessing(it.id) }
         try {
             val result = sink.ingestHostedBatchWithResults(request)
             current.forEach { writeAudit(it, result.byMessage[it.id] ?: result.outcome, rejectReason = null) }
             current.forEach { inbox.markDone(it.id) }
-        } catch (t: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Exception) {
             current.forEach { handleFailure(it, t) }
         }
     }
@@ -106,14 +127,7 @@ class DurableInboxConsumerService(
     private suspend fun processOne(entry: DurableInboxEntry) {
         inbox.markProcessing(entry.id)
         try {
-            val outcome = sink.ingestNotification(
-                groupKey = entry.sourceKey,
-                messageId = entry.id,
-                text = entry.rawBody,
-                epochMillis = entry.receivedAt,
-                channelTarget = entry.channelTarget,
-                isOwnMessage = entry.isOwnMessage,
-            )
+            val outcome = ingestLocal(entry)
             when (outcome) {
                 GroupBuyCaptureOutcome.Ignored -> {
                     inbox.markDone(entry.id)
@@ -124,7 +138,9 @@ class DurableInboxConsumerService(
                 else -> writeAudit(entry, outcome, rejectReason = null)
             }
             inbox.markDone(entry.id)
-        } catch (t: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (t: Exception) {
             handleFailure(entry, t)
         }
     }
@@ -138,16 +154,13 @@ class DurableInboxConsumerService(
         }
         // 超限或不可重试：标记 FAILED，降级本地规则兜底再跑一次，不丢消息。
         inbox.markFailed(entry.id)
-        val fallbackOutcome = runCatching {
-            sink.ingestNotification(
-                groupKey = entry.sourceKey,
-                messageId = entry.id,
-                text = entry.rawBody,
-                epochMillis = entry.receivedAt,
-                channelTarget = entry.channelTarget,
-                isOwnMessage = entry.isOwnMessage,
-            )
-        }.getOrNull()
+        val fallbackOutcome = try {
+            ingestLocal(entry)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            null
+        }
         writeAudit(entry, fallbackOutcome, rejectReason = t.message)
     }
 
@@ -178,7 +191,7 @@ class DurableInboxConsumerService(
             sourceName = null,
             channelId = null,
             title = entry.sourceKey,
-            bodyPreview = entry.rawBody,
+            bodyPreview = entry.rawBody.takeUnless { outcome == GroupBuyCaptureOutcome.Ignored },
             outcome = outcomeLabel,
             cleaned = false,
             leadId = leadId,
@@ -201,6 +214,7 @@ class DurableInboxConsumerService(
         epochMillis = receivedAt,
         channelTarget = channelTarget,
         isOwnMessage = isOwnMessage,
+        expiresAt = expiresAt,
     )
 
     companion object {

@@ -34,7 +34,11 @@ class AuditedL2Transport(
         val outboundText = PrivateNoteGuard.strip(localRedactedText, request.privateNotes)
         val sanitizedRequest = request.copy(userText = outboundText, redacted = redactEnabled)
 
+        if (request.stillAuthorized?.invoke() == false) {
+            return Result.failure(L2AuthorizationRevokedException())
+        }
         val result = delegate.postChatCompletion(sanitizedRequest)
+        if (result.exceptionOrNull() is L2AuthorizationRevokedException) return result
         val usage = UsageParser.parse(result.getOrNull())
 
         val outcome = if (result.isSuccess) AiEgressOutcome.SUCCESS else AiEgressOutcome.FAILURE

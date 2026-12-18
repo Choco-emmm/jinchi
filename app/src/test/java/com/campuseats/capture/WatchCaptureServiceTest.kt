@@ -338,7 +338,7 @@ class WatchCaptureServiceTest {
     }
 
     @Test
-    fun alertCoalescesWithinThirtySecondsPerSource() = runTest {
+    fun alertCoalescesUpdatesAndStillNotifiesForTheNextActivity() = runTest {
         val target = merchant("甜品商家A", supplyMode = SupplyMode.ONLINE_BAKERY)
         saveSignalSource(target.merchant.id, "甜品商家A客服", WatchSourceType.MERCHANT_DM)
 
@@ -364,7 +364,19 @@ class WatchCaptureServiceTest {
             text = "甜品商家A [小程序] 晚上再上一批",
             epochMillis = now,
         )
-        assertThat(alerts.shown).hasSize(2)
+        val original = groupBuys.observeActivities().first().single()
+        assertThat(alerts.shown.map { it.activityId }).containsExactly(original.id)
+
+        groupBuys.autoCloseActivity(original.id)
+        service.ingestNotification(
+            groupKey = "甜品商家A客服",
+            messageId = "m4",
+            text = "甜品商家A [小程序] 新场开团，贝果到货",
+            epochMillis = now + 120_000L,
+        )
+        val activityIds = groupBuys.observeActivities().first().map { it.id }
+        assertThat(activityIds).hasSize(2)
+        assertThat(alerts.shown.map { it.activityId }).containsExactlyElementsIn(activityIds)
     }
 
     @Test

@@ -35,6 +35,7 @@ class OpenAiCompatibleL2Client(
             sourceLabel = input.sourceLabel,
             redacted = input.redacted,
             privateNotes = input.privateNotes,
+            stillAuthorized = input.stillAuthorized,
         )
         return transport.postChatCompletion(request).mapCatching { body -> extractContent(body) }
     }

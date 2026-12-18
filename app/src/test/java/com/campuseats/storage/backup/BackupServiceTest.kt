@@ -333,6 +333,60 @@ class BackupServiceTest {
     }
 
     @Test
+    fun publicPackRejectsInvalidTimesBeforeWritingAnyMerchants() = runTest {
+        val rule = BookingWindowRule("b", CampusMealSlot.BREAKFAST, pickupMinuteOfDay = 450)
+        for (invalid in listOf(
+            rule.copy(pickupMinuteOfDay = 1440), rule.copy(cutoffMinuteOfDay = -1),
+            rule.copy(cutoffMinuteOfDay = 600), rule.copy(openDayOffset = 15),
+            rule.copy(repeat = BookingRepeat.WEEKLY, weekDays = listOf(8)),
+            rule.copy(repeat = BookingRepeat.MONTHLY, monthDays = listOf(0)),
+        )) {
+            val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+                RulePackMerchant("早茶", SupplyMode.CAMPUS_GROUP_MEAL.code, bookingWindowRules = listOf(invalid)),
+            ))
+            val failure = runCatching { service.previewTemplate(pack.encode().toByteArray()) }.exceptionOrNull()
+            assertThat(failure).hasMessageThat().contains("规则包内容损坏")
+        }
+        assertThat(service.exportFull().merchants).isEmpty()
+    }
+
+    @Test
+    fun publicPackFillsMissingBreakfastAndKeepsLocalLunch() = runTest {
+        val breakfast = BookingWindowRule(
+            id = "private-id", slot = CampusMealSlot.BREAKFAST,
+            repeat = BookingRepeat.WEEKLY, weekDays = listOf(1, 5),
+            openMinuteOfDay = 1140, openDayOffset = 1, cutoffMinuteOfDay = 1320,
+            cutoffDayOffset = 1, pickupMinuteOfDay = 450,
+        )
+        val lunch = BookingWindowRule("mine", CampusMealSlot.LUNCH, cutoffMinuteOfDay = 620)
+        val draft = MerchantDraft(
+            name = "早餐铺", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+            ruleNote = "周五提前备餐", bookingWindowRules = listOf(breakfast, lunch.copy(cutoffMinuteOfDay = 600)),
+        )
+        val sender = merchants.createMerchant(draft).merchant
+        val pack = service.rulePackCatalog().preview(setOf(sender.id))
+        assertThat(pack.encode()).doesNotContain("private-id")
+        val bytes = pack.encode().toByteArray()
+        val receiver = newInMemoryDb()
+        try {
+            val repository = MerchantRepository(receiver, clock)
+            val target = BackupService(receiver, clock, repository)
+            val local = repository.createMerchant(draft.copy(ruleNote = null, bookingWindowRules = listOf(lunch))).merchant
+            val preview = target.previewTemplate(bytes)
+            assertThat(preview.merchants.single().status).isEqualTo(TemplateDiffStatus.FILL)
+            target.confirmTemplate(preview, preview.selectableIds)
+            val result = repository.observeMerchant(local.id).first()!!.merchant
+            assertThat(result.ruleNote).isEqualTo("周五提前备餐")
+            val imported = result.bookingWindowRules.single { it.slot == CampusMealSlot.BREAKFAST }
+            assertThat(imported.copy(id = breakfast.id)).isEqualTo(breakfast)
+            assertThat(result.bookingWindowRules).containsExactly(lunch, imported)
+            assertThat(target.previewTemplate(bytes).selectableIds).isEmpty()
+        } finally {
+            receiver.close()
+        }
+    }
+
+    @Test
     fun templatePreviewNeverCrossesPersonalBackupBoundary() = runTest {
         seedSampleData()
         val full = service.exportFull()

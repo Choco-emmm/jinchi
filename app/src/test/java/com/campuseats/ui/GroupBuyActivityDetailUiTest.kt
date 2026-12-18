@@ -751,7 +751,7 @@ class GroupBuyActivityDetailUiTest {
         }
 
         composeRule.waitForTag("activity_detail_hosted_rerun_bar")
-        composeRule.onNodeWithText("AI 托管暂未连上，已本地暂存").assertIsDisplayed()
+        composeRule.onNodeWithText("AI 未完成识别，已使用本地规则").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_retry_hosted").assertIsDisplayed()
 
         composeRule.onNodeWithTag("activity_detail_retry_hosted").performClick()

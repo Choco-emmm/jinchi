@@ -49,6 +49,19 @@ class DurableInboxRepositoryTest {
     }
 
     @Test
+    fun repeatedDeliveryPreservesExistingStatusAndUpdatedBodyIsNew() = runTest {
+        val request = InboxEnqueueRequest("群聊", "same-key", "开团", now)
+        val entry = inbox.enqueue(request)
+        inbox.markDone(entry.id)
+
+        val duplicate = inbox.enqueue(request)
+        assertThat(duplicate.id).isEqualTo(entry.id)
+        assertThat(duplicate.status).isEqualTo(InboxStatus.DONE)
+        val update = inbox.enqueue(request.copy(text = "明天开团"))
+        assertThat(inbox.nextDue(now)).containsExactly(update)
+    }
+
+    @Test
     fun recoveryTrimsOnlyOverflowingBoundSourcesByReceiptTime() = runTest {
         bind("A", "Bobo", "小群")
         val small = enqueue("小群", now - 1000)

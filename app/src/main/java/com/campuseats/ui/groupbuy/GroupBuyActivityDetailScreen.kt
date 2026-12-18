@@ -180,12 +180,12 @@ fun GroupBuyActivityDetailHost(
                         val landed = outcome is GroupBuyCaptureOutcome.AutoPromoted ||
                             outcome is GroupBuyCaptureOutcome.CutoffUpdated
                         if (landed) {
-                            onShowMessage("已重新解析并更新活动")
+                            onShowMessage("已重新识别这场活动")
                         } else {
-                            onShowMessage("AI 托管暂未连上，可稍后再试")
+                            onShowMessage("AI 未完成重新识别，可检查来源设置或稍后再试")
                         }
                     }
-                    .onFailure { onShowMessage("AI 托管暂未连上，可稍后再试") }
+                    .onFailure { onShowMessage("AI 未完成重新识别，可稍后再试") }
             }
         },
         onBack = onBack,
@@ -629,7 +629,7 @@ private fun HostedRerunBar(onRetry: () -> Unit) {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "AI 托管暂未连上，已本地暂存",
+                text = "AI 未完成识别，已使用本地规则",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
