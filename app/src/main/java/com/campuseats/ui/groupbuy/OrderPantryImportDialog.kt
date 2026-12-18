@@ -18,7 +18,7 @@ fun OrderPantryImportDialog(
     todayEpochDay: Int,
     alreadyImported: Boolean,
     onDismiss: () -> Unit,
-    onConfirm: (List<PantryItemDraft>) -> Unit,
+    onConfirm: suspend (List<PantryItemDraft>) -> Unit,
 ) {
     val prices = order.purchasePrices()
     val shares = order.purchaseShares()

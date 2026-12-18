@@ -395,11 +395,8 @@ internal fun rememberDefaultHomeSlots(
                 visionDecision = visionDecision,
                 onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                 onImportPantryItems = { drafts ->
-                    scope.launch {
-                        runCatching { container.pantryRepository.importPantryItems(drafts) }
-                            .onSuccess { showMessage("已入库 ${it.size} 条囤货条目") }
-                            .onFailure { showMessage(it.message ?: "入库失败") }
-                    }
+                    val imported = container.pantryRepository.importPantryItems(drafts)
+                    showMessage("已入库 ${imported.size} 条囤货条目")
                 },
             )
         },

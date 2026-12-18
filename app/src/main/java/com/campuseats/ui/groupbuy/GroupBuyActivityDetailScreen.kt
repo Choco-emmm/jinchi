@@ -261,15 +261,8 @@ fun GroupBuyActivityDetailHost(
             }
         },
         onImportOrder = { order, drafts ->
-            scope.launch {
-                runCatching {
-                    container.pantryRepository.importOrderItems(order.id, drafts)
-                }.onSuccess {
-                    onShowMessage("已入库 ${it.size} 条囤货条目")
-                }.onFailure {
-                    onShowMessage(it.message ?: "入库失败")
-                }
-            }
+            val imported = container.pantryRepository.importOrderItems(order.id, drafts)
+            onShowMessage("已入库 ${imported.size} 条囤货条目")
         },
         onOrderReceipt = { order, received, removeStock ->
             scope.launch {
@@ -335,7 +328,7 @@ fun GroupBuyActivityDetailScreen(
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     onSaveOrder: (GroupBuyOrderDraft) -> Unit = {},
     onDeleteOrder: (GroupBuyOrder) -> Unit = {},
-    onImportOrder: (GroupBuyOrder, List<PantryItemDraft>) -> Unit = { _, _ -> },
+    onImportOrder: suspend (GroupBuyOrder, List<PantryItemDraft>) -> Unit = { _, _ -> },
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onConfirmReceipt: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
@@ -608,7 +601,6 @@ fun GroupBuyActivityDetailScreen(
             alreadyImported = order.id in importedOrderIds,
             onDismiss = { importTarget = null },
             onConfirm = { drafts ->
-                importTarget = null
                 onImportOrder(order, drafts)
             },
         )

@@ -419,7 +419,6 @@ internal fun NavGraphBuilder.mealDestinations(
 internal fun NavGraphBuilder.pantryImportDestination(
     container: AppContainer,
     navController: NavHostController,
-    scope: CoroutineScope,
     showMessage: (String) -> Unit,
     currentActiveMerchants: () -> List<MerchantProfile>,
     currentVisionDecision: () -> VisionDecision?,
@@ -440,11 +439,8 @@ internal fun NavGraphBuilder.pantryImportDestination(
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
             onDismiss = { navController.popBackStack() },
             onConfirm = { drafts ->
-                scope.launch {
-                    runCatching { container.pantryRepository.importPantryItems(drafts) }
-                        .onSuccess { showMessage("已入库 ${it.size} 条囤货条目") }
-                        .onFailure { showMessage(it.message ?: "入库失败") }
-                }
+                val imported = container.pantryRepository.importPantryItems(drafts)
+                showMessage("已入库 ${imported.size} 条囤货条目")
             },
             onQuickCreateMerchant = quickCreateMerchant,
             initialImageUri = imageUri,

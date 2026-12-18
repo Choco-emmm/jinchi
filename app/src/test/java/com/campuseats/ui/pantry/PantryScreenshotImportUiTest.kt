@@ -114,7 +114,7 @@ class PantryScreenshotImportUiTest {
     private fun mount(
         prefill: OrderPrefill,
         onQuickCreate: (suspend (String, SupplyMode) -> String?)? = null,
-        onConfirm: (List<PantryItemDraft>) -> Unit,
+        onConfirm: suspend (List<PantryItemDraft>) -> Unit,
     ) {
         val merchants = runBlocking { container.merchantRepository.observeMerchants().first() }
         composeRule.setThemedContent {
@@ -237,6 +237,27 @@ class PantryScreenshotImportUiTest {
         assertThat(saved).hasSize(1)
         assertThat(saved!!.single().itemName).isEqualTo("囤货贝果")
         assertThat(saved!!.single().merchantId).isEqualTo(createdMerchantId)
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h640dp")
+    fun failedSubmissionKeepsEditedRowsAndAllowsRetry() {
+        var attempts = 0
+        mount(prefill(OrderPrefillItem("贝果", 1, 1200), OrderPrefillItem("吐司", 1, 800))) { drafts ->
+            attempts++
+            if (attempts == 1) error("模拟写入失败")
+            runBlocking { container.pantryRepository.importPantryItems(drafts) }
+        }
+
+        typeField("pantry_import_name_0", "原味贝果")
+        click("pantry_import_check_1")
+        click("pantry_import_confirm")
+        composeRule.waitForText("入库失败，未保存任何商品，请重试")
+        assertThat(allItems()).isEmpty()
+
+        click("pantry_import_confirm")
+        composeRule.waitForCondition("one checked row saved") { allItems().size == 1 }
+        assertThat(allItems().single().itemName).isEqualTo("原味贝果")
     }
 
     @Test

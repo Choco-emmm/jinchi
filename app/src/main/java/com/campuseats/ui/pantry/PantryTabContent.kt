@@ -89,7 +89,7 @@ fun PantryTabContent(
     photoPort: MealPhotoPort? = null,
     visionDecision: VisionDecision? = null,
     onOpenAiSettings: () -> Unit = {},
-    onImportPantryItems: (List<PantryItemDraft>) -> Unit = {},
+    onImportPantryItems: suspend (List<PantryItemDraft>) -> Unit = {},
 ) {
     var showDepleted by rememberSaveable { mutableStateOf(false) }
     var showEditor by rememberSaveable { mutableStateOf(false) }
@@ -274,10 +274,7 @@ fun PantryTabContent(
             visionDecision = visionDecision,
             onOpenAiSettings = onOpenAiSettings,
             onDismiss = { showImport = false },
-            onConfirm = { drafts ->
-                onImportPantryItems(drafts)
-                showImport = false
-            },
+            onConfirm = onImportPantryItems,
             onQuickCreateMerchant = onQuickCreateMerchant,
         )
     }

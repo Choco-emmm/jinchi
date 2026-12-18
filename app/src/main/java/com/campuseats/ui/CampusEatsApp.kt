@@ -789,7 +789,6 @@ private fun CampusEatsContent(
             pantryImportDestination(
                 container = container,
                 navController = navController,
-                scope = scope,
                 showMessage = ::showMessage,
                 currentActiveMerchants = { activeMerchants },
                 currentVisionDecision = { visionDecision },

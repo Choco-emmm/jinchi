@@ -64,7 +64,7 @@ object OrderOfflineParser {
                     unitPriceCents = yuanToCents(match.groupValues[3]) ?: 0L,
                 )
             }.toList()
-        }.filter { it.unitPriceCents > 0 }.distinctBy { it.name to it.quantity }
+        }.filter { it.unitPriceCents > 0 }.distinct()
 
         val total = totalRegex.find(text)?.groupValues?.get(1)?.let { yuanToCents(it) }
 

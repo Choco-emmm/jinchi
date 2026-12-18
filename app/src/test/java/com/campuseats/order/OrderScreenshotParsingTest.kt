@@ -8,6 +8,16 @@ import java.time.LocalDate
 class OrderScreenshotParsingTest {
 
     @Test
+    fun sameNameAndQuantityDoNotMergePurchaseLinesAtDifferentPrices() {
+        val parsed = OrderOfflineParser.parse(
+            "贝果 x2 ¥12.00\n贝果 x2 ¥15.00",
+            LocalDate.of(2026, 1, 1),
+        )
+
+        assertThat(parsed.items.map { it.unitPriceCents }).containsExactly(1200L, 1500L).inOrder()
+    }
+
+    @Test
     fun offlineParserReadsItemsTotalDateCourierAndOrigin() {
         val text = """
             吐司 x2 ¥13.80

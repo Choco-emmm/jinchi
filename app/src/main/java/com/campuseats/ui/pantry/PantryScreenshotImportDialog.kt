@@ -46,6 +46,7 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.buildPantryImportDrafts
 import com.campuseats.storage.pantryImportRowsFromPrefill
 import com.campuseats.ui.components.MerchantSelectorField
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /** 日期选择目标：[rowIndex] 为空表示批量作用于勾选行，否则定位到单行。 */
@@ -66,7 +67,7 @@ fun PantryScreenshotImportDialog(
     visionDecision: VisionDecision?,
     onOpenAiSettings: () -> Unit,
     onDismiss: () -> Unit,
-    onConfirm: (List<PantryItemDraft>) -> Unit,
+    onConfirm: suspend (List<PantryItemDraft>) -> Unit,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     /** 外部直接带入的识别结果；测试或已完成识图的入口使用。 */
     initialPrefill: OrderPrefill? = null,
@@ -175,8 +176,20 @@ fun PantryScreenshotImportDialog(
             drafts.isEmpty() -> error = "请至少勾选一个入库商品"
             else -> {
                 submitted = true
+                error = null
                 val label = sourceLabel.trim().takeIf { merchantId == null && it.isNotEmpty() }
-                onConfirm(drafts.map { it.copy(sourceLabel = label) })
+                scope.launch {
+                    try {
+                        onConfirm(drafts.map { it.copy(sourceLabel = label) })
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        submitted = false
+                        error = "入库失败，未保存任何商品，请重试"
+                        return@launch
+                    }
+                    onDismiss()
+                }
             }
         }
     }
@@ -214,8 +227,20 @@ fun PantryScreenshotImportDialog(
 
     val entryDisabled = visionDecision is VisionDecision.EntryDisabled
     AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(title) },
+        onDismissRequest = { if (!submitted) onDismiss() },
+        title = {
+            Column {
+                Text(title)
+                error?.let {
+                    Text(
+                        it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("pantry_import_error"),
+                    )
+                }
+            }
+        },
         text = {
             Column(
                 modifier = Modifier
@@ -227,7 +252,7 @@ fun PantryScreenshotImportDialog(
                 if (recognition != null && photoPort != null) {
                     OutlinedButton(
                         onClick = { pickScreenshot.launch("image/*") },
-                        enabled = !scanBusy && !entryDisabled,
+                        enabled = !submitted && !scanBusy && !entryDisabled,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("pantry_import_scan"),
@@ -476,14 +501,6 @@ fun PantryScreenshotImportDialog(
                     }
 
                 }
-                error?.let {
-                    Text(
-                        it,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("pantry_import_error"),
-                    )
-                }
             }
         },
         confirmButton = {
@@ -495,10 +512,10 @@ fun PantryScreenshotImportDialog(
                     orderMerchantId != null -> "import_order_confirm"
                     else -> "pantry_import_confirm"
                 }),
-            ) { Text("确认入库") }
+            ) { Text(if (submitted) "入库中…" else "确认入库") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("pantry_import_cancel")) {
+            TextButton(enabled = !submitted, onClick = onDismiss, modifier = Modifier.testTag("pantry_import_cancel")) {
                 Text("取消")
             }
         },
