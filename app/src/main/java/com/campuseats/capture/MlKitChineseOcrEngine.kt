@@ -5,6 +5,7 @@ import android.net.Uri
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.chinese.ChineseTextRecognizerOptions
+import java.io.File
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
 
@@ -21,7 +22,7 @@ class MlKitChineseOcrEngine(
     private suspend fun recognize(uri: String, bill: Boolean): Result<String> =
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val image = InputImage.fromFilePath(context, Uri.parse(uri))
+                val image = InputImage.fromFilePath(context, inputImageUri(uri))
                 val recognizer = TextRecognition.getClient(ChineseTextRecognizerOptions.Builder().build())
                 try {
                     suspendCancellableCoroutine<Result<String>> { continuation ->
@@ -57,4 +58,10 @@ class MlKitChineseOcrEngine(
                 Result.failure(error)
             }
         }
+}
+
+/** ML Kit requires file:// or content:// even when callers hold a private absolute path. */
+internal fun inputImageUri(source: String): Uri {
+    val uri = Uri.parse(source)
+    return if (uri.scheme.isNullOrBlank()) Uri.fromFile(File(source)) else uri
 }
