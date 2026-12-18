@@ -25,6 +25,7 @@ import com.campuseats.reminder.PriceCheckChainLauncher
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MealPlanningSource
 import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences

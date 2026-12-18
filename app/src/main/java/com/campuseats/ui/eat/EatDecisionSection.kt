@@ -136,8 +136,6 @@ class MealDeck {
     }
 }
 
-private val Recommendation.key get() = profile.merchant.id to activityId
-
 private const val FLIP_TRANSITION_MILLIS = 180
 
 /**
@@ -417,7 +415,8 @@ fun EatDecisionSection(
                 onOpenMerchant = onOpenMerchant,
                 onReviewSession = onReviewSession,
                 onChoose = { item ->
-                    if (item.activityId != null) onSession(item.activityId)
+                    val activityId = item.activityId
+                    if (activityId != null) onSession(activityId)
                     else onLaunch(item.profile)
                 },
                 onClose = { comparing = false },
