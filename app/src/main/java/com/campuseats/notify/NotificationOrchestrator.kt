@@ -161,7 +161,8 @@ class NotificationCaptureOrchestrator(
             channelId = snapshot.channelId,
             title = accepted.sourceKey,
             bodyPreview = snapshot.text,
-            outcome = outcome::class.simpleName ?: UNKNOWN_OUTCOME,
+            outcome = (outcome as? GroupBuyCaptureOutcome.AutoPromoted)?.auditLabel
+                ?: outcome::class.simpleName ?: UNKNOWN_OUTCOME,
             cleaned = false,
             leadId = leadId,
             activityId = activityId,

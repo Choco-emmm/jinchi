@@ -42,6 +42,19 @@ object GroupBuyTimeParser {
     private val MONTH_DAY = Regex("""(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?""")
     private val DOT_DAY = Regex("""(?<!\d)(\d{1,2})[./-](\d{1,2})(?!\d)""")
     private val WEEKDAY = Regex("""(?:周|星期)([一二三四五六日天])""")
+    private val RELAY_DAY = Regex("""(?:本|下)?(?:周|星期)[一二三四五六日天]\s*(?:的|场)?\s*接龙""")
+
+    /** 只取直接修饰接龙的日期，不能把另行通知的截单日当作新场次。 */
+    internal fun relayDate(text: String, receivedDay: LocalDate): LocalDate? =
+        RELAY_DAY.findAll(text).mapNotNull { match ->
+            val day = resolveDate(match.value, receivedDay)?.date ?: return@mapNotNull null
+            when (match.value.first()) {
+                '下' -> receivedDay.plusWeeks(1).with(day.dayOfWeek)
+                '本' -> receivedDay.with(day.dayOfWeek)
+                else -> day
+            }
+        }.distinct().singleOrNull()
+
     private val RANGE_TIME = Regex(
         """([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?\s*[—–\-~至到]\s*([0-9]{1,2}|[零一二两三四五六七八九十]{1,3})\s*[:：点时]\s*([0-9]{1,2}|半|[零一二三四五六七八九十]{1,2})?"""
     )

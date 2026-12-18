@@ -1,12 +1,15 @@
 package com.campuseats.capture
 
-/**
- * 预订标识（接龙 / 团链接）归一：同一条预订的链接、小程序 token、口令归一为同一稳定键；
- * 正文没有可辨认预订标识时返回 null，归场降级为「同商家同日」口径，不据此承认同日多场。
- *
- * 标识只取平台内可复现的跳转目标（链接 / token / 口令片段），不把商家名、商品名等文案纳入键。
- */
+import com.campuseats.parser.GroupBuyTimeParser
+import java.time.LocalDate
+
+/** 归一预订标识；线上团购另可用消息明示的接龙日期归场，不推算用餐日或餐段。 */
 internal object BookingIdentityKey {
+
+    fun forRelayDate(date: LocalDate): String = "接龙日期:$date"
+
+    fun onlineRelay(text: String, receivedDay: LocalDate): String? =
+        fromText(text) ?: GroupBuyTimeParser.relayDate(text, receivedDay)?.let(::forRelayDate)
 
     /** 从分享文本提取预订标识；无链接 / 口令 / 小程序 token 时返回 null。 */
     fun fromText(text: String?): String? {

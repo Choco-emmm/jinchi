@@ -747,6 +747,22 @@ class WatchCaptureServiceTest {
     }
 
     @Test
+    fun onlineWeekendLocalNotificationsKeepBothRelaysInsideAggregationWindow() = runTest {
+        val target = merchant("线上吐司", supplyMode = SupplyMode.ONLINE_BAKERY)
+        saveSignalSource(target.merchant.id, "吐司群", WatchSourceType.GROUP_CHAT)
+        val weekend = listOf("星期天接龙自提", "星期六接龙")
+        val counts = (weekend + weekend).mapIndexed { index, text ->
+            clock.advanceByMillis(31_000) // 超过提醒冷却期，仍在本地聚合窗口内。
+            val result = service.ingestNotification("吐司群", "m$index", text, now)
+            (result as GroupBuyCaptureOutcome.AutoPromoted).createdCount
+        }
+        assertThat(counts).containsExactly(1, 1, 0, 0).inOrder()
+        val listed = groupBuys.observeActivities().first()
+        assertThat(listed.map { it.summary }).containsExactlyElementsIn(weekend)
+        assertThat(alerts.shown).hasSize(2)
+    }
+
+    @Test
     fun onlineGroupBuy_twoSameSessionMessages_mergeSingleActivity_pickupAndSlotEmpty() = runTest {
         val target = merchant("线上吐司", supplyMode = SupplyMode.ONLINE_BAKERY)
         saveSignalSource(target.merchant.id, "线上吐司客服", WatchSourceType.MERCHANT_DM)

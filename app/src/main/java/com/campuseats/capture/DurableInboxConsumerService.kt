@@ -113,14 +113,24 @@ class DurableInboxConsumerService(
             history = history,
         )
         current.forEach { inbox.markProcessing(it.id) }
-        try {
-            val result = sink.ingestHostedBatchWithResults(request)
-            current.forEach { writeAudit(it, result.byMessage[it.id] ?: result.outcome, rejectReason = null) }
-            current.forEach { inbox.markDone(it.id) }
+        val result = try {
+            sink.ingestHostedBatchWithResults(request)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (t: Exception) {
             current.forEach { handleFailure(it, t) }
+            return
+        }
+        val created = (result.outcome as? GroupBuyCaptureOutcome.AutoPromoted)?.createdCount ?: 0
+        for (entry in current) {
+            if (entry.id in result.failedMessageIds) {
+                // 已精确定位写入失败，保留这一条供手动重试，不立即重放整个批次。
+                inbox.markFailed(entry.id)
+                writeAudit(entry, null, "本批新增 $created 场，本条保存失败。请在待处理队列点「重新解析」。")
+            } else {
+                inbox.markDone(entry.id)
+                writeAudit(entry, result.byMessage[entry.id] ?: result.outcome, rejectReason = null)
+            }
         }
     }
 
@@ -184,6 +194,7 @@ class DurableInboxConsumerService(
         }
         val outcomeLabel = when (outcome) {
             null -> FAILED_OUTCOME
+            is GroupBuyCaptureOutcome.AutoPromoted -> outcome.auditLabel
             GroupBuyCaptureOutcome.FulfillmentIgnored -> "Ignored"
             else -> outcome::class.simpleName ?: UNKNOWN_OUTCOME
         }
