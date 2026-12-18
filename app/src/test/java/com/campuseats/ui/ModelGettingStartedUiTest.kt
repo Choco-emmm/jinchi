@@ -1,5 +1,6 @@
 package com.campuseats.ui
 
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -9,6 +10,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
@@ -73,7 +75,7 @@ class ModelGettingStartedUiTest {
     }
 
     private fun click(tag: String) {
-        ui.waitForTag(tag).performScrollTo().assertIsDisplayed().performClick()
+        ui.waitForTag(tag).performScrollTo().assertIsDisplayed().performSemanticsAction(SemanticsActions.OnClick)
     }
 
     @Test

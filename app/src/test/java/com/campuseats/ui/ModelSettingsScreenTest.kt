@@ -1,6 +1,7 @@
 package com.campuseats.ui
 
 import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -8,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.core.BalanceRefreshState
@@ -284,8 +286,10 @@ class ModelSettingsScreenTest {
         composeRule.onNodeWithTag("model_advanced").performScrollTo().performClick()
         composeRule.onNodeWithTag("model_url").performTextInput("https://api.example.com/v1")
         composeRule.onNodeWithTag("model_model").performTextInput("demo-model")
-        composeRule.onNodeWithTag("model_test_vision").performScrollTo().performClick()
+        composeRule.onNodeWithTag("model_test_vision").performScrollTo().assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
 
+        composeRule.waitForTag("model_vision_result")
         val resultNode = composeRule.onNodeWithTag("model_vision_result").performScrollTo().fetchSemanticsNode()
         val resultText = resultNode.config[SemanticsProperties.Text].joinToString("") { it.text }
         assertThat(resultText).isEqualTo(expectedLabel)
