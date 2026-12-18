@@ -291,7 +291,7 @@ internal fun rememberDefaultHomeSlots(
                 state = deck,
                 onAskAiForRound = { phrase ->
                     deck.temporaryDemand = phrase
-                    coordinator.oneShotInput = phrase
+                    deck.dismissGuidance()
                     deck.aiLoading = true
                     scope.launch {
                         try {
