@@ -90,6 +90,7 @@ import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SuspectedRule
 import com.campuseats.storage.SuspectedRuleCategory
 import com.campuseats.storage.SuspectedRuleStatus
+import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSource
 import com.campuseats.capture.IrregularSourceUpgradeHint
 import com.campuseats.capture.LockedRuleEntry
@@ -121,6 +122,7 @@ fun MerchantDetailScreen(
     onUpdateDefaultPickupPoints: (List<String>) -> Unit = {},
     onLaunchChannel: (ChannelEntry) -> Unit,
     onLaunchNoteUrl: (String) -> Unit,
+    takeoutEntry: @Composable (MerchantProfile) -> Unit = {},
     watchSources: List<WatchSource> = emptyList(),
     sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
@@ -287,6 +289,10 @@ fun MerchantDetailScreen(
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+
+                    if (profile.merchant.supplyMode == SupplyMode.DELIVERY) {
+                        takeoutEntry(profile)
                     }
 
                     // Quick 商家印象 switcher
