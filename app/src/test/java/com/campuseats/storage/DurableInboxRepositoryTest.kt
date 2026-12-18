@@ -39,7 +39,10 @@ class DurableInboxRepositoryTest {
     @Test
     fun onlyUniquelyBoundSourcesRetainSevenDaysFromReceipt() = runTest {
         bind("A", "A 群", "同名群")
-        bind("B", "同名 群")
+        // Old databases can still contain ambiguous bindings even though new ones are rejected.
+        bind("B")
+        val old = db.watchSourceDao().getAll().single { it.sourceName == "同名群" }
+        db.watchSourceDao().upsert(old.copy(id = "legacy-b", merchantId = "B", sourceName = "同名 群"))
         val time = now - 1000
         val entry = enqueue("a群", time)
         assertThat(entry.expiresAt).isEqualTo(time + 7 * DAY_MILLIS)
