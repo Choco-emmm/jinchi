@@ -141,8 +141,8 @@ fun ProfileTabBody(
             onClick = onOpenNotifySettings,
         )
         if (groupsEnabled) ProfileEntryCard(
-            title = "通知捕获设置",
-            description = "查看与自定义开团关键词、已屏蔽来源和捕获日志。",
+            title = "群消息识别",
+            description = "管理发团来源、识别方式和异常排查。",
             tag = "profile_notify",
             badge = if (keepAlivePending) "后台保活待处理" else null,
             badgeTag = "profile_keepalive_badge",

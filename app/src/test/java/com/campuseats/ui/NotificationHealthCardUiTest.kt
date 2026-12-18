@@ -66,7 +66,8 @@ class NotificationHealthCardUiTest {
             )
         }
         composeRule.onNodeWithTag("notify_health_clear_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("notify_advanced_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("recognition_troubleshooting_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("troubleshooting_open_records").performScrollTo().performClick()
     }
 
     @Test
@@ -172,7 +173,8 @@ class NotificationHealthCardUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("notify_advanced_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("recognition_troubleshooting_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("troubleshooting_open_records").performScrollTo().performClick()
         composeRule.onNodeWithTag("notify_health_clear_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertThat(health.isEmpty).isTrue()

@@ -182,7 +182,8 @@ class NotifySettingsUiTest {
             .performClick()
         assertThat(removed).isEqualTo("甜品团")
 
-        composeRule.onNodeWithTag("notify_advanced_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("recognition_troubleshooting_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("troubleshooting_open_records").performScrollTo().performClick()
         composeRule.onNodeWithTag("notify_clear_audit_button").performScrollTo().performClick()
         assertThat(cleared).isTrue()
     }
@@ -238,7 +239,8 @@ class NotifySettingsUiTest {
         composeRule.onNodeWithTag("profile_notify").performScrollTo().performClick()
 
         composeRule.onNodeWithText("明天 11:40 开团").assertDoesNotExist()
-        composeRule.waitForTag("notify_advanced_toggle").performScrollTo().performClick()
+        composeRule.waitForTag("recognition_troubleshooting_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("troubleshooting_open_records").performScrollTo().performClick()
         composeRule.waitForText("明天 11:40 开团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("已捕获线索", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("notify_clear_audit_button").performScrollTo().performClick()

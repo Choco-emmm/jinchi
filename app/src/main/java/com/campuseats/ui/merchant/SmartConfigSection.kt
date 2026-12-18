@@ -81,9 +81,18 @@ internal fun SmartConfigSection(
 
     Card(modifier = Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                "本地识别按条件匹配；智能增强先筛选再交给 AI；AI 托管持续理解你已授权的来源。免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知；今吃只处理系统送达本机的通知，不读取微信关注名单。",
+                style = MaterialTheme.typography.bodySmall,
+            )
             if (configured && total > 0) {
                 Text(
                     "分析会将所选来源的近期通知、来源设置和商家运行画像在本机脱敏后发给你的模型。确认后才会保存。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            } else if (total == 0) {
+                Text(
+                    "近期没有可用通知样本，建议手动设置识别条件；不会据此建议全量识别。",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }
