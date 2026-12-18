@@ -65,6 +65,7 @@ object ActivityStageRules {
             } ?: (nowMillis - activity.createdAtEpochMillis >= DAY_MILLIS)
             if (expired) return ActivityStage.ENDED
         }
+        if (activity.bookingState == BookingState.UNCERTAIN_INTENT) return ActivityStage.PENDING_VERIFICATION
         activity.openAtEpochMillis?.let { if (it > nowMillis) return ActivityStage.UPCOMING }
 
         val openReached = activity.openAtEpochMillis != null && activity.openAtEpochMillis <= nowMillis

@@ -153,6 +153,7 @@ private val HOSTED_ACTION_PROMPT = """
   "action": "CREATE | MERGE_UPDATE | STOP_CLOSE | SKIP",
   "targetActivityId": "MERGE_UPDATE / STOP_CLOSE 指向的既有活动 id，没有则空字符串",
   "confidence": "HIGH | LOW",
+  "openingIntentUncertain": false,
   "supplyMode": "CAMPUS_GROUP_MEAL | ONLINE_BAKERY | DELIVERY | RETAIL_BRAND",
   "openAt": "yyyy-M-d HH:mm 或空",
   "cutoffAt": "yyyy-M-d HH:mm 或空",
@@ -164,7 +165,8 @@ private val HOSTED_ACTION_PROMPT = """
   "summary": "面向用户的简短活动内容（如「周一午餐接龙」「新品司康开团」），严禁写入推理过程、动作名称、锁定规则说明或「未明确取餐点」等元描述，不要加「AI 推测·待核实：」前缀"
 }
 校园团餐消息本身就是已发接龙或开团、原文没有明确未来开订时刻时，openAt 使用消息收到时刻，不要照抄预订窗口的常规开订时刻。线上团购预告和明确的未来开订时间按原文保留。
-只要开订或截单时间已明确（含依据商家预订窗口推算），即使消息未写取餐点或取餐时间，confidence 仍标 HIGH；仅在开订与截单都无法推算，或无法确认该消息是否为开团通知时标 LOW；只能依据消息、历史上下文与已知事实，不要编造价格、时间或商家名；无法判定就 SKIP。
+只要开订或截单时间已明确（含依据商家预订窗口推算），即使消息未写取餐点或取餐时间，confidence 仍标 HIGH；仅在开订与截单都无法推算，或无法确认该消息是否为开团通知时标 LOW。
+有疑似开团证据但无法确认开团意图时，openingIntentUncertain 必须为 true，即使已有开订或截单时刻。MERGE_UPDATE 仅在新证据使目标场次本身是否开团存疑时设为 true。普通补充消息、缺少取餐信息或单纯缺时刻均为 false。没有开团依据就 SKIP，不要编造价格、时间或商家名。
 若今日某场次已在「今日已截团/已结束活动」中，且本次是无日期的新开团通知，请结合商家的「预订窗口」与「发团规律说明」判断归入明日对应场次还是当日加开场次（动作 CREATE）；若仅为纯取餐提醒/到货通知则输出 SKIP。
 未来截单预告（通知中给出晚于当前时刻的截单/截团/截止时刻）：返回 MERGE_UPDATE，在目标既有活动上更新 cutoffAt；这类消息仍在接单，绝不返回 STOP_CLOSE。
 纯到货 / 存柜 / 取餐通知（无开团动作、无价格商品、无截单时刻）：返回 SKIP，不新建活动。
@@ -1335,8 +1337,7 @@ class GroupBuyCaptureService(
                     if (rerunActivityId != null && action.targetActivityId != null &&
                         action.targetActivityId != rerunActivityId
                     ) continue
-                    // 只要开订或截单时刻已确定，不再仅因缺少取餐点/取餐时间降为待核实；
-                    // 仅当开订与截单均缺失时才标待核实。
+                    // 补充消息不必重复既有时刻，开团意图存疑由模型独立声明。
                     val verificationPending = action.type == HostedActionType.CREATE &&
                         action.hasNoBookingTime()
                     val draft = hostedDraft(
@@ -1518,8 +1519,8 @@ class GroupBuyCaptureService(
             mealDateResolved = resolvedAction.openAtEpochMillis != null,
             mealSlotResolved = mealSlot != null,
             bookingKey = BookingIdentityKey.fromText(rawText),
-            bookingState = BookingState.UNKNOWN,
-            pendingVerification = unresolvedDateConflict || verificationPending ||
+            bookingState = if (action.openingIntentUncertain) BookingState.UNCERTAIN_INTENT else BookingState.UNKNOWN,
+            pendingVerification = action.openingIntentUncertain || unresolvedDateConflict || verificationPending ||
                 (isCampusMeal && resolvedAction.pickupAtEpochMillis != null && autofill.pickupAtEpochMillis == null),
             autoCaptured = true,
         )

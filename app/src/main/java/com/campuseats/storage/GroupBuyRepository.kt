@@ -215,6 +215,7 @@ class GroupBuyRepository(
             draft.openAtEpochMillis > now &&
             draft.bookingState != BookingState.ACCEPTING
         val bookingState = when {
+            draft.bookingState == BookingState.UNCERTAIN_INTENT -> BookingState.UNCERTAIN_INTENT
             draft.pendingVerification -> BookingState.UNKNOWN
             draft.bookingState != BookingState.UNKNOWN -> draft.bookingState
             existing != null -> existing.bookingState
@@ -446,7 +447,7 @@ class GroupBuyRepository(
     suspend fun promoteDuePreviews(nowMillis: Long): List<GroupBuyActivity> {
         val targets = getAllActivities().filter { activity ->
             !activity.isClosed &&
-                activity.bookingState != BookingState.ACCEPTING &&
+                activity.bookingState == BookingState.UNKNOWN &&
                 activity.openAtEpochMillis != null &&
                 activity.openAtEpochMillis!! <= nowMillis
         }
@@ -785,6 +786,10 @@ class GroupBuyRepository(
                 it >= deliveryStart && (draft.pickupAtEpochMillis == null || it <= draft.pickupAtEpochMillis)
         }
         val merged = existing.copy(
+            // 同场补充消息可以省略时间。只有明确指向本场的意图纠正才暂停原有接单状态。
+            bookingState = if (targeted && draft.bookingState == BookingState.UNCERTAIN_INTENT) {
+                BookingState.UNCERTAIN_INTENT
+            } else existing.bookingState,
             channelEntryId = existing.channelEntryId ?: draft.channelEntryId,
             customEntry = existing.customEntry ?: draft.customEntry,
             openAtEpochMillis = existing.openAtEpochMillis ?: draft.openAtEpochMillis,

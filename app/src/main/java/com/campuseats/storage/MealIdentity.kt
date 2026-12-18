@@ -29,6 +29,8 @@ enum class BookingState(val displayName: String) {
     ACCEPTING("正在接单"),
     CLOSED("已停接"),
     UNKNOWN("状态待核实"),
+    /** 开团意图存疑。保留原时刻供核对，不随开订时间自动转正。 */
+    UNCERTAIN_INTENT("待核实"),
     ;
 
     companion object {

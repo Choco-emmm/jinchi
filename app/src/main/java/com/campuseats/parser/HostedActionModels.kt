@@ -49,6 +49,8 @@ data class HostedAction(
     val confidence: HostedConfidence = HostedConfidence.HIGH,
     val deliveryStartEpochMillis: Long? = null,
     val deliveryEndEpochMillis: Long? = null,
+    /** 模型明确无法确认开团意图，与缺少时间或取餐信息分开。 */
+    val openingIntentUncertain: Boolean = false,
 )
 
 /**
@@ -114,6 +116,7 @@ object HostedActionParser {
             pickupPointRaw = pickupPointRaw,
             summary = summary,
             confidence = confidence,
+            openingIntentUncertain = obj.text("openingIntentUncertain").equals("true", ignoreCase = true),
         )
     }
 

@@ -3,11 +3,21 @@ package com.campuseats.reminder
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.capture.GroupBuyActivitySavePort
+import com.campuseats.capture.GroupBuyCaptureService
 import com.campuseats.groupbuy.GroupBuyBookableActivityProvider
+import com.campuseats.notify.HostedBatchMessage
+import com.campuseats.notify.HostedBatchRequest
+import com.campuseats.parser.ParseMode
+import com.campuseats.parser.TriggerMode
+import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.ActivityListAssembler
+import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.TentativeMeal
+import com.campuseats.storage.TimeSource
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivity
@@ -20,10 +30,13 @@ import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeCalendarPort
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeGroupBuyReminderPort
+import com.campuseats.testutil.FakeL2ParserClient
+import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -126,7 +139,8 @@ class GroupBuyReminderSchedulerTest {
     fun uncertainCutoffPausesJustThisSessionUntilVerifiedAndNeverRevivesAfterCutoff() = runTest {
         val shop = merchant("午晚餐").merchant.id
         val lunch = GroupBuyActivityDraft(
-            merchantId = shop, cutoffAtEpochMillis = at(11, 30),
+            merchantId = shop, openAtEpochMillis = at(9, 0), cutoffAtEpochMillis = at(11, 30),
+            mealSlot = CampusMealSlot.LUNCH, timeSource = TimeSource.AI, summary = "午餐",
             disposition = GroupBuyDisposition.WATCHING, autoCaptured = true,
         )
         val id = activities.upsert(lunch).id
@@ -137,9 +151,42 @@ class GroupBuyReminderSchedulerTest {
         assertThat(scheduler.planMeal(plan)).isTrue()
         reminderPort.scheduled.clear()
 
-        val pending = activities.upsert(lunch.copy(id = id, pendingVerification = true))
-        scheduler.onActivitySaved(id)
         val now = clock.nowEpochMillis()
+        val sources = WatchSourceRepository(database, clock)
+        sources.save(
+            merchantId = shop, sourceName = "午晚餐群", sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, parseMode = ParseMode.AI_HOSTED,
+        )
+        val parser = FakeL2ParserClient(script = listOf(
+            Result.success(
+                """{"action":"MERGE_UPDATE","targetActivityId":"$id","confidence":"LOW","summary":"午餐加菜"}""",
+            ),
+            Result.success(
+                """{"action":"MERGE_UPDATE","targetActivityId":"$id","confidence":"LOW",
+                    "openingIntentUncertain":true,"summary":"午餐","cutoffAt":"2025-10-09 11:30"}""",
+            ),
+        ))
+        val service = GroupBuyCaptureService(
+            ocrEngine = FakeOcrEngine(), merchants = merchants, clock = clock, watchSources = sources,
+            leadRepository = CaptureLeadRepository(database, clock, activities), groupBuyRepository = activities,
+            activitySavedPort = object : GroupBuyActivitySavePort {
+                override suspend fun onActivitySaved(activityId: String) = scheduler.onActivitySaved(activityId)
+            },
+            l2Client = parser,
+        )
+        suspend fun ingest(messageId: String, text: String) = service.ingestHostedBatch(
+            HostedBatchRequest(
+                sourceKey = "午晚餐群", history = emptyList(),
+                current = listOf(HostedBatchMessage(messageId, text, now, null, false)),
+            ),
+        )
+        ingest("menu", "今天午餐加菜")
+        assertThat(HomeGroupSummary.isHomeBookable(requireNotNull(activities.getActivity(id)), now, zone)).isTrue()
+        assertThat(reminderPort.cancelled).doesNotContain(alarm.message.id)
+
+        ingest("correction", "今天午餐 11:30 那场可能只是预告")
+        val pending = requireNotNull(activities.getActivity(id))
+        assertThat(pending.openAtEpochMillis).isEqualTo(at(9, 0))
         assertThat(HomeGroupSummary.isHomePendingVerification(pending, now)).isTrue()
         assertThat(HomeGroupSummary.isHomeBookable(pending, now, zone)).isFalse()
         val buckets = ActivityListAssembler.partition(activities.getAllActivities(), emptyMap(), emptySet(), now, zone)
