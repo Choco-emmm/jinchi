@@ -271,7 +271,8 @@ class WatchSourceRepository(
                 LocalKeywordCategory.entries.forEach { category ->
                     allowedAdditions(category).forEach { word -> mergedKeywords = mergedKeywords.addWord(category, word) }
                 }
-                mergedKeywords = mergedKeywords.forStorage(globalKeywords)
+                mergedKeywords = if (existing != null && template == null) existing.keywordList
+                else mergedKeywords.forStorage(globalKeywords)
                 val entity = WatchSourceEntity(
                     id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
                     merchantId = draft.merchantId,
@@ -286,7 +287,7 @@ class WatchSourceRepository(
                     triggerSenders = existing?.triggerSenders ?: emptyList(),
                     triggerAttachments = ((existing?.triggerAttachments ?: emptyList()) +
                         template?.triggerAttachments.orEmpty()).distinct(),
-                    triggerKeywords = mergedKeywords.open,
+                    triggerKeywords = if (template == null) existing?.triggerKeywords ?: mergedKeywords.open else mergedKeywords.open,
                     parseMode = existing?.parseMode ?: ParseMode.LOCAL_ONLY,
                     lastPickupPointId = existing?.lastPickupPointId,
                     createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
