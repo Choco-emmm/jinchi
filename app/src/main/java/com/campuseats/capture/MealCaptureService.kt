@@ -6,6 +6,7 @@ import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
+import com.campuseats.core.readVisionImage
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.L2ParserClient
@@ -54,7 +55,7 @@ class MealCaptureService(
     suspend fun analyze(imageUri: String): Result<MealCaptureResult> {
         val env = resolveVision?.invoke()
             ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
+        val decision = VisionRecognitionPolicy.decideImage(env)
         return when (decision) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
@@ -106,7 +107,7 @@ class MealCaptureService(
 
     private suspend fun parseImage(imageUri: String): Result<MealCaptureResult> {
         val client = l2Client ?: return Result.failure(IllegalStateException("AI 客户端未装配"))
-        val dataUrl = imageDataUrlProvider(imageUri)
+        val dataUrl = readVisionImage(imageUri, imageDataUrlProvider)
             ?: return Result.failure(IllegalStateException("图片读取失败"))
         val parsed = runCatching {
             val result = client.parse(

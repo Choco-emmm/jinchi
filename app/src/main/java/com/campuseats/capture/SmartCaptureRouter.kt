@@ -3,16 +3,22 @@ package com.campuseats.capture
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionRecognitionPolicy
+import com.campuseats.core.readVisionImage
 import com.campuseats.order.OrderRecognition
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseInput
+import com.campuseats.parser.Redactor
+import com.campuseats.storage.MealPlanningScene
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeoutException
 
 /**
  * 智能捕获可识别的四类目标意图（ADR-0017 §3）：开团活动 / 跟团订单 / 用餐记录 / 店铺收藏。
@@ -92,11 +98,12 @@ sealed interface SmartCaptureResult {
     ) : SmartCaptureResult
 
     /**
-     * 离线 / 无先验且无法确定目标类型：上层渲染紧凑类型切换条，不阻断主流程、不退化离线能力。
+     * 无法确定用途时，宿主保留原输入，在同一面板内说明原因并允许改选。
      */
     data class NeedsKindSelection(
         val hint: ContextHint,
         val reason: String?,
+        val canRecognize: Boolean = true,
     ) : SmartCaptureResult
 }
 
@@ -117,13 +124,15 @@ sealed interface SmartCaptureResult {
  * @param resolveVision 解析当前识图档位环境（偏好档位 + BYOK 配置 + 能力判定 + 联网状态）。
  */
 class SmartCaptureRouter(
-    private val groupsEnabled: suspend () -> Boolean = { true },
+    private val enabledScenes: suspend () -> Set<MealPlanningScene> = { MealPlanningScene.entries.toSet() },
     private val groupBuyService: GroupBuyActiveImportService,
     private val mealService: MealCaptureService,
     private val orderService: OrderRecognitionService,
     private val favoritesService: FavoritesImportService,
     private val l2Client: L2ParserClient?,
     private val resolveVision: suspend () -> VisionEnvironment,
+    private val imageDataUrlProvider: suspend (String) -> String? = { null },
+    private val redactBeforeSend: suspend () -> Boolean = { true },
 ) {
 
     /** 图片输入路由：选图 / 拍照 / 系统分享图片统一经此入口。 */
@@ -138,10 +147,17 @@ class SmartCaptureRouter(
         val first = uris.firstOrNull()
             ?: return SmartCaptureResult.NeedsKindSelection(hint, "没有可识别的图片")
         val env = resolveVision()
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
+        val decision = VisionRecognitionPolicy.decideImage(env)
+        if (decision is VisionDecision.EntryDisabled) {
+            return SmartCaptureResult.NeedsKindSelection(hint, decision.reason.disabledMessage, canRecognize = false)
+        }
         val aiAllowed = decision is VisionDecision.DirectUpload
-        if (aiAllowed && !explicit) stage("正在判断用途")
-        val classified = if (aiAllowed && !explicit) classify(uri = first, text = null) else null
+        val classified = if (aiAllowed && !explicit) {
+            val image = readVisionImage(first, imageDataUrlProvider)
+                ?: return SmartCaptureResult.NeedsKindSelection(hint, "图片读取失败，可以手动填写或重新选图。")
+            stage("正在判断用途")
+            classify(image = image, text = null)
+        } else null
         return resolveTarget(aiAllowed, classified, hint) { kind ->
             stage("正在识别${kind.displayName()}")
             when (kind) {
@@ -163,7 +179,7 @@ class SmartCaptureRouter(
         val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
         val aiAllowed = decision is VisionDecision.DirectUpload
         if (aiAllowed && !explicit) stage("正在判断用途")
-        val classified = if (aiAllowed && !explicit) classify(uri = null, text = text) else null
+        val classified = if (aiAllowed && !explicit) classify(image = null, text = text) else null
         return resolveTarget(aiAllowed, classified, hint) { kind ->
             stage("正在识别${kind.displayName()}")
             when (kind) {
@@ -173,36 +189,38 @@ class SmartCaptureRouter(
                     mealService.analyzeText(text).map(::mealPayload)
                 CaptureKind.ORDER ->
                     orderService.parseOfflineText(text).map { SmartCapturePayload(order = it) }
-                CaptureKind.FAVORITES ->
+                CaptureKind.FAVORITES -> if (aiAllowed) {
                     favoritesService.assistWithAi(text, platformHint = null)
                         .map { SmartCapturePayload(favorites = FavoritesImportAnalysis(it, emptyList(), text)) }
+                } else {
+                    Result.success(SmartCapturePayload(favorites = FavoritesImportParser.parse(listOf(text))))
+                }
             }
         }
     }
 
     private suspend fun resolveTarget(
         aiAllowed: Boolean,
-        classified: ClassifiedIntent?,
+        classification: Result<ClassifiedIntent?>?,
         hint: ContextHint,
         dispatch: suspend (CaptureKind) -> Result<SmartCapturePayload>,
     ): SmartCaptureResult {
         kotlin.coroutines.coroutineContext.ensureActive()
         val hintKind = hint.asKind()
-        // 高置信跨类型结果才纠偏；低置信保留先验，避免把用户带进错误表单。
-        val redirected = aiAllowed && classified != null &&
-            hintKind != null && classified.kind != hintKind &&
-            classified.confidence >= REDIRECT_CONFIDENCE
-        val target = when {
-            aiAllowed && classified != null -> if (redirected) classified.kind else (hintKind ?: classified.kind)
-            else -> hintKind
-                ?: return SmartCaptureResult.NeedsKindSelection(
-                    hint = hint,
-                    reason = if (aiAllowed) "意图分类未返回可用结果" else "当前为离线 / 仅本地档位且无先验类型",
-                )
-        }
+        // 没有先验时也不按低置信度猜测，尤其不能据此误登记开团活动。
+        val classified = classification?.getOrNull()?.takeIf { it.confidence >= REDIRECT_CONFIDENCE }
+        val target = classified?.kind ?: hintKind ?: return SmartCaptureResult.NeedsKindSelection(
+            hint = hint,
+            reason = when (classification?.exceptionOrNull()) {
+                is SocketTimeoutException, is TimeoutException, is TimeoutCancellationException -> "判断用途超时。"
+                null -> if (aiAllowed) "未能判断用途。" else "当前使用本地识别，请先选择用途。"
+                else -> "智能判断暂时不可用。"
+            },
+        )
+        val redirected = hintKind != null && target != hintKind
 
-        if (!target.visibleFor(groupsEnabled())) {
-            return SmartCaptureResult.NeedsKindSelection(hint, "开团场景已关闭，可改选用途或在选餐习惯中开启")
+        if (!target.visibleFor(enabledScenes())) {
+            return SmartCaptureResult.NeedsKindSelection(hint, "该场景已关闭，可改选用途或在选餐习惯中开启。")
         }
         kotlin.coroutines.coroutineContext.ensureActive()
         val outcome = dispatch(target).getOrNull()
@@ -215,20 +233,17 @@ class SmartCaptureRouter(
         )
     }
 
-    private suspend fun classify(uri: String?, text: String?): ClassifiedIntent? {
-        val client = l2Client ?: return null
-        val response = runCatching {
-            client.parse(
-                ParseInput(
-                    text = text.orEmpty(),
-                    imageUri = uri,
-                    systemPrompt = CLASSIFY_PROMPT,
-                    module = AiModule.MANUAL_TEXT,
-                ),
-            )
-        }.getOrNull() ?: return null
-        val content = response.getOrNull() ?: return null
-        return parseClassify(content)
+    private suspend fun classify(image: String?, text: String?): Result<ClassifiedIntent?> = runCatching {
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val redaction = if (text != null && redactBeforeSend()) Redactor.redact(text) else null
+        val request = ParseInput(
+            text = redaction?.redactedText ?: text.orEmpty(),
+            redacted = redaction != null,
+            imageUri = image,
+            systemPrompt = CLASSIFY_PROMPT,
+            module = if (image != null) AiModule.VISION else AiModule.MANUAL_TEXT,
+        )
+        parseClassify(requireNotNull(l2Client).parse(request).getOrThrow())
     }
 
     private fun originFor(kind: CaptureKind, payload: SmartCapturePayload?, aiAllowed: Boolean): ParseOrigin {
@@ -248,6 +263,7 @@ class SmartCaptureRouter(
                 else -> local
             }
             CaptureKind.FAVORITES -> when {
+                !aiAllowed -> local
                 payload?.favorites?.fallbackHint != null ->
                     ParseOrigin.local(GroupBuyActiveImportService.AI_FALLBACK_REASON)
                 else -> ParseOrigin.ai()
@@ -322,5 +338,7 @@ fun CaptureKind.displayName(): String = when (this) {
 fun CaptureRedirect.bannerMessage(): String =
     "已自动识别为${target.displayName()}，点此改回${originalHint.asKind()?.displayName() ?: "上一类型"}"
 
-internal fun CaptureKind.visibleFor(groupsEnabled: Boolean): Boolean =
-    groupsEnabled || (this != CaptureKind.ORDER && this != CaptureKind.GROUP_BUY)
+internal fun CaptureKind.visibleFor(scenes: Set<MealPlanningScene>): Boolean = when (this) {
+    CaptureKind.GROUP_BUY, CaptureKind.ORDER -> MealPlanningScene.GROUP_BUYS in scenes
+    CaptureKind.MEAL, CaptureKind.FAVORITES -> MealPlanningScene.DELIVERY in scenes
+}

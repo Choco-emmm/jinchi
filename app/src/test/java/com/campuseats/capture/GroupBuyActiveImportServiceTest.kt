@@ -141,7 +141,7 @@ class GroupBuyActiveImportServiceTest {
         configured: Boolean = true,
         support: VisionSupport = VisionSupport.SUPPORTED,
         online: Boolean = true,
-    ) = VisionEnvironment(mode, configured, support, online)
+    ) = VisionEnvironment(mode, configured, support, online, visionPrivacyAcknowledged = true)
 
     private fun service(
         env: VisionEnvironment,

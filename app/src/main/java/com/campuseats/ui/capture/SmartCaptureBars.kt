@@ -1,5 +1,8 @@
 package com.campuseats.ui.capture
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.material3.FilterChip
@@ -22,15 +25,20 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
-import com.campuseats.capture.visibleFor
 import com.campuseats.capture.CaptureKind
 import com.campuseats.capture.CaptureRedirect
 import com.campuseats.capture.bannerMessage
 import com.campuseats.capture.displayName
+import com.campuseats.capture.visibleFor
+import com.campuseats.storage.MealPlanningScene
 
 /**
  * 顶栏全局「+」智能捕获入口面板：选图 / 拍照 / 粘贴群文本，不再强制 4 选 1 前置弹窗。
@@ -42,9 +50,8 @@ fun SmartCaptureSheet(
     onCaptureCamera: () -> Unit,
     onPasteText: () -> Unit,
     onDismiss: () -> Unit,
+    scenes: Set<MealPlanningScene>,
     selected: CaptureKind? = null,
-    groupsEnabled: Boolean = true,
-    pantryEnabled: Boolean = true,
     pantry: Boolean = false,
     onPurpose: (CaptureKind?, Boolean) -> Unit = { _, _ -> },
 ) {
@@ -56,6 +63,8 @@ fun SmartCaptureSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
@@ -65,7 +74,7 @@ fun SmartCaptureSheet(
                 modifier = Modifier.padding(vertical = 8.dp),
             )
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                CaptureKind.entries.filter { it != CaptureKind.FAVORITES && it.visibleFor(groupsEnabled) }.forEach { kind ->
+                CaptureKind.entries.filter { it != CaptureKind.FAVORITES && it.visibleFor(scenes) }.forEach { kind ->
                     FilterChip(
                         selected = !pantry && selected == kind,
                         onClick = { onPurpose(kind, false) },
@@ -73,7 +82,7 @@ fun SmartCaptureSheet(
                         modifier = Modifier.testTag("purpose_${kind.name.lowercase()}"),
                     )
                 }
-                if (pantryEnabled) FilterChip(pantry, { onPurpose(null, true) }, { Text("囤货入库") }, Modifier.testTag("purpose_pantry"))
+                if (MealPlanningScene.PANTRY in scenes) FilterChip(pantry, { onPurpose(null, true) }, { Text("囤货入库") }, Modifier.testTag("purpose_pantry"))
                 FilterChip(!pantry && selected == null, { onPurpose(null, false) }, { Text("智能判断") }, Modifier.testTag("purpose_auto"))
             }
             SheetAction(
@@ -88,10 +97,10 @@ fun SmartCaptureSheet(
                 label = "拍照识别",
                 onClick = onCaptureCamera,
             )
-            if (!pantry) SheetAction(
+            if (!pantry && CaptureKind.entries.any { it.visibleFor(scenes) }) SheetAction(
                 tag = "smart_capture_paste",
                 icon = Icons.Default.ContentPaste,
-                label = if (groupsEnabled) "粘贴群文本" else "粘贴文本",
+                label = if (MealPlanningScene.GROUP_BUYS in scenes) "粘贴群文本" else "粘贴文本",
                 onClick = onPasteText,
             )
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("purpose_cancel")) { Text("取消") }
@@ -155,45 +164,56 @@ fun CaptureRedirectBanner(
     }
 }
 
-/**
- * 离线 / 无先验且未判别出类型时的紧凑类型切换条：不阻断主流程，选择后再走对应本地规则链路。
- */
+/** 仅在需要用户决定时展示，不改变下面的导航栈。 */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun KindPickerRow(
+internal fun CapturePurposeSheet(
     onPick: (CaptureKind) -> Unit,
-    groupsEnabled: Boolean = true,
+    onCancel: () -> Unit,
+    scenes: Set<MealPlanningScene>,
     onPantry: (() -> Unit)? = null,
-    onCancel: (() -> Unit)? = null,
+    reason: String? = null,
+    canRecognize: Boolean = true,
+    onManual: (CaptureKind) -> Unit,
+    onManualPantry: (() -> Unit)? = null,
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("capture_kind_picker"),
+    var manual by remember(canRecognize) { mutableStateOf(!canRecognize) }
+    ModalBottomSheet(
+        onDismissRequest = onCancel,
+        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
     ) {
-        FlowRow(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        Column(
+            modifier = Modifier.fillMaxWidth().imePadding().verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp).testTag("capture_kind_picker"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "识别类型",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.padding(end = 4.dp),
-            )
-            CaptureKind.entries.filter { it.visibleFor(groupsEnabled) }.forEach { kind ->
-                TextButton(
-                    onClick = { onPick(kind) },
-                    modifier = Modifier.testTag("capture_kind_${kind.name.lowercase()}"),
-                    contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                        horizontal = 10.dp,
-                        vertical = 4.dp,
-                    ),
-                ) {
-                    Text(kind.displayName())
+            Text("选择用途", style = MaterialTheme.typography.titleLarge)
+            if (reason != null) Text(reason)
+            if (canRecognize) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(!manual, { manual = false }, { Text("用原内容识别") })
+                    FilterChip(manual, { manual = true }, { Text("手动填写") }, Modifier.testTag("capture_manual"))
+                }
+            } else {
+                Text("可以选择用途，手动填写。")
+            }
+            val kinds = CaptureKind.entries.filter { it.visibleFor(scenes) }
+            if (kinds.isEmpty() && onPantry == null) Text("没有可用的用途，请先在选餐习惯中开启相关场景。")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                kinds.forEach { kind ->
+                    TextButton(
+                        onClick = { if (manual) onManual(kind) else onPick(kind) },
+                        modifier = Modifier.testTag("capture_kind_${kind.name.lowercase()}"),
+                    ) {
+                        Text(if (manual && kind == CaptureKind.FAVORITES) "新增商家" else kind.displayName())
+                    }
+                }
+                val pantry = if (manual) onManualPantry else onPantry
+                if (pantry != null) TextButton(onClick = pantry, modifier = Modifier.testTag("capture_kind_pantry")) {
+                    Text("囤货入库")
                 }
             }
-            if (onPantry != null) TextButton(onClick = onPantry, modifier = Modifier.testTag("capture_kind_pantry")) { Text("囤货入库") }
-            if (onCancel != null) TextButton(onClick = onCancel, modifier = Modifier.testTag("capture_kind_cancel")) { Text("取消") }
+            TextButton(onClick = onCancel, modifier = Modifier.testTag("capture_kind_cancel")) { Text("取消") }
         }
     }
 }
@@ -205,7 +225,7 @@ internal fun CaptureProgress(task: CaptureTask, manualMeal: () -> Unit) {
         Column(Modifier.statusBarsPadding().padding(horizontal = 16.dp).testTag("capture_progress")) {
             if (task.minimized) {
                 TextButton(onClick = task::resume, modifier = Modifier.testTag("capture_resume")) {
-                    Text(if (task.ready) "识别完成 · 查看结果" else "$status · 展开")
+                    Text(if (task.ready) "$status · 查看" else "$status · 展开")
                 }
             } else {
                 Text(status, style = MaterialTheme.typography.titleSmall)

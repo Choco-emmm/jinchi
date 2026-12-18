@@ -29,7 +29,7 @@ import java.io.File
 import java.util.UUID
 
 /**
- * 智能捕获协调宿主（ADR-0017 §3）：持有路由结果分桶、待处理输入、纠偏条 / 类型选择条 /
+ * 智能捕获协调宿主（ADR-0017 §3）：持有路由结果分桶、待处理输入、纠偏条 / 用途面板 /
  * 顶表面板与相机 URI 状态，承接路由编排（图片 / 多图 / 文本 → 智能捕获路由器 → 分桶预填）。
  *
  * 装配层只通过回调接入：[onNavigate] 按目标类型与输入切路由，[onShowMessage] 提示失败；
@@ -56,8 +56,11 @@ class SmartCaptureHostState(
         private set
     var pendingCaptureInput by mutableStateOf<PendingCaptureInput?>(null)
         private set
-    var captureKindPickerOpen by mutableStateOf(false)
+    internal var selection by mutableStateOf<SmartCaptureResult.NeedsKindSelection?>(null)
         private set
+    private var selectionInput: PendingCaptureInput? = null
+    val captureKindPickerOpen get() = selection != null
+    val selectingImage get() = selectionInput?.isImage == true
     var smartCaptureSheetOpen by mutableStateOf(false)
         private set
 
@@ -93,13 +96,25 @@ class SmartCaptureHostState(
         else recaptureAs(kind, PendingCaptureInput(text = text))
     }
     fun importPendingPantry() {
-        val uri = pendingCaptureInput?.imageUri ?: return
-        captureKindPickerOpen = false
+        val uri = selectionInput?.imageUri ?: return
+        dismissPicker()
         captureRedirect = null
         openPantry(uri)
     }
-    fun dismissPicker() { captureKindPickerOpen = false }
-    fun changePurpose() { captureKindPickerOpen = true }
+    fun dismissPicker() {
+        selection = null
+        selectionInput = null
+    }
+    fun changePurpose() {
+        selectionInput = pendingCaptureInput ?: return
+        selection = SmartCaptureResult.NeedsKindSelection(ContextHint.NONE, null)
+    }
+    fun chooseManual() {
+        dismissPicker()
+        pendingCaptureInput = null
+        captureRedirect = null
+        clearPrefillOrder()
+    }
     fun closeSheet() { smartCaptureSheetOpen = false }
 
     fun dismissRedirect() { captureRedirect = null }
@@ -112,14 +127,12 @@ class SmartCaptureHostState(
     fun presentCapture(result: SmartCaptureResult, input: PendingCaptureInput) {
         when (result) {
             is SmartCaptureResult.NeedsKindSelection -> {
-                pendingCaptureInput = input
-                captureRedirect = null
-                captureKindPickerOpen = true
-                result.reason?.let(onShowMessage)
+                selectionInput = input
+                selection = result
             }
             is SmartCaptureResult.Routed -> {
                 pendingCaptureInput = input
-                captureKindPickerOpen = false
+                dismissPicker()
                 if (result.payload == null) onShowMessage("识别未完成，请在所选表单中手动填写。")
                 captureRedirect = if (result.redirected) {
                     CaptureRedirect(result.kind, result.originalHint)
@@ -154,9 +167,7 @@ class SmartCaptureHostState(
             onShowMessage("请先处理上一份识别结果")
             return
         }
-        pendingCaptureInput = input
-        captureRedirect = null
-        captureKindPickerOpen = false
+        dismissPicker()
         task.start(CaptureRequest(input, hint, explicit))
     }
 
@@ -167,7 +178,7 @@ class SmartCaptureHostState(
 
     fun runCaptureText(text: String, hint: ContextHint) = submit(PendingCaptureInput(text = text), hint)
 
-    fun recaptureAs(kind: CaptureKind, source: PendingCaptureInput? = pendingCaptureInput) {
+    fun recaptureAs(kind: CaptureKind, source: PendingCaptureInput? = selectionInput ?: pendingCaptureInput) {
         submit(source ?: return, kind.asHint(), explicit = true)
     }
 

@@ -5,6 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -21,6 +22,9 @@ import androidx.navigation.NavHostController
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.AppContainer
+import com.campuseats.core.VisionMode
+import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.MerchantDraft
@@ -30,6 +34,8 @@ import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeOcrEngine
+import com.campuseats.testutil.FakeL2ParserClient
+import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
@@ -362,6 +368,66 @@ class NavigationBaselineUiTest {
             advice = false
             composeRule.waitForIdle()
         }
+    }
+
+    @Test
+    @Config(qualifiers = "w320dp-h560dp")
+    fun failedClassificationOffersOneScrollablePanelAndCancelRestoresMerchantTab() {
+        val model = FakeL2ParserClient(Result.failure(java.net.SocketTimeoutException("private detail")))
+        val prefs = container.preferencesRepository
+        runBlocking {
+            prefs.updateL2Config("https://example.test", "demo")
+            prefs.markVisionPrivacyAcknowledged()
+            prefs.setVisionMode(VisionMode.AI_ONLY)
+            prefs.updateMealPlanningPreferences(MealPlanningPreferences(enabledScenes = setOf(MealPlanningScene.DELIVERY)))
+        }
+        container = AppContainer(
+            clock = container.clock,
+            database = requireNotNull(resources.database),
+            preferencesRepository = prefs,
+            externalLaunchPort = FakeExternalLaunchPort(),
+            secretStoreOverride = FakeSecretStore("test-key"),
+            l2ClientOverride = model,
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+            ocrEngine = ocr,
+        )
+        launch()
+        composeRule.waitForTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("merchant_search_input")
+        images = listOf("content://demo/timeout")
+        composeRule.waitForNode(hasText("判断用途超时。") and hasAnyAncestor(hasTestTag("capture_kind_picker")))
+        composeRule.onNodeWithTag("capture_kind_meal").assertExists()
+        composeRule.onNodeWithTag("capture_kind_order").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_kind_group_buy").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_kind_pantry").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_progress").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_kind_cancel").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForTag("merchant_search_input").assertIsDisplayed()
+        composeRule.onNodeWithText("判断用途超时。").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_kind_picker").assertDoesNotExist()
+        assertThat(model.calls.single().imageUri).isEqualTo("data:image/jpeg;base64,TEST")
+        assertThat(ocr.requestedUris).isEmpty()
+        assertThat(runBlocking { container.mealRecordRepository.observeAllRecords().first() }).isEmpty()
+    }
+
+    @Test
+    fun pantryOnlyShareOffersManualEntryWithoutReadingOrSaving() {
+        runBlocking {
+            container.preferencesRepository.updateMealPlanningPreferences(
+                MealPlanningPreferences(enabledScenes = setOf(MealPlanningScene.PANTRY)),
+            )
+        }
+        images = listOf("content://demo/pantry")
+        launch()
+        composeRule.waitForTag("capture_manual").performClick()
+        composeRule.onNodeWithTag("capture_kind_meal").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_kind_favorites").assertDoesNotExist()
+        composeRule.onNodeWithTag("capture_kind_pantry").performClick()
+        composeRule.waitForTag("pantry_import_cancel").performClick()
+        assertHome()
+        assertThat(attemptedPhotos).isEmpty()
+        assertThat(ocr.requestedUris).isEmpty()
+        assertThat(runBlocking { resources.database!!.pantryItemDao().getAll() }).isEmpty()
     }
 
     @Test

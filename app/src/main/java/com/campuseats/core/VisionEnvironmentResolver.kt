@@ -38,6 +38,7 @@ class VisionEnvironmentResolver(
             configured = config.isConfigured,
             support = support,
             isOnline = online.isOnline(),
+            visionPrivacyAcknowledged = prefs.visionPrivacyAcknowledged,
         )
     }
 }
