@@ -111,7 +111,10 @@ class GroupBuyOrderRepository(
                 require(!received)
                 val pantry = database.pantryItemDao()
                 val items = pantry.getAll().filter { it.sourceOrderId == orderId }
-                require(items.all { it.depletedAtEpochMillis == null && it.quantity == it.initialStockQuantity }) {
+                val canRemove = items.all {
+                    it.depletedAtEpochMillis == null && it.quantity == it.initialStockQuantity && it.consumedQuantity == 0L
+                }
+                require(canRemove) {
                     "已有消费或无法核实初始数量，请选择保留库存"
                 }
                 items.forEach { pantry.delete(it.id) }

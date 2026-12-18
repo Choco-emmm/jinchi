@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -32,6 +33,8 @@ import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.expiryFromProducedOn
 import com.campuseats.ui.components.MerchantSelectorField
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 
 /**
  * 批次入库 / 再次入库表单：生产日期与到期日解耦，可只记生产日期，
@@ -47,7 +50,7 @@ fun PantryEditorDialog(
     merchants: List<MerchantProfile>,
     todayEpochDay: Int,
     onDismiss: () -> Unit,
-    onSave: (PantryItemDraft) -> Unit,
+    onSave: suspend (PantryItemDraft) -> Unit,
     initialMerchantId: String? = null,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     restockSource: PantryItem? = null,
@@ -78,6 +81,8 @@ fun PantryEditorDialog(
     var note by remember { mutableStateOf(existing?.note.orEmpty()) }
     var datePickerTarget by remember { mutableStateOf<PantryDateTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val shelfLifeAmount = shelfLifeText.trim().toIntOrNull()
 
@@ -89,17 +94,38 @@ fun PantryEditorDialog(
         return expiresOn
     }
 
+    fun save(draft: PantryItemDraft) {
+        if (saving) return
+        saving = true
+        error = null
+        scope.launch {
+            try {
+                onSave(draft)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: IllegalArgumentException) {
+                error = e.message ?: "保存失败，请重试"
+            } catch (_: Exception) {
+                error = "保存失败，请重试"
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     fun submit() {
         val cleanedName = itemName.trim()
         val qty = quantityText.trim().toIntOrNull() ?: 0
+        val price = Money.parseYuanToCents(priceText)
         val reminderDays = reminderDaysText.trim().toIntOrNull()
             ?: PantryItem.DEFAULT_REMINDER_DAYS_BEFORE
         val boundMerchantId = merchantId?.trim()?.takeIf { it.isNotEmpty() }
         when {
             cleanedName.isEmpty() -> error = "请填写品名"
             qty <= 0 -> error = "数量需大于 0"
+            priceText.isNotBlank() && (price == null || price < 0) -> error = "请填写有效的参考单价"
             reminderDays !in 1..30 -> error = "提前提醒天数需在 1 到 30 之间"
-            else -> onSave(
+            else -> save(
                 PantryItemDraft(
                     id = existing?.id,
                     merchantId = boundMerchantId,
@@ -110,7 +136,8 @@ fun PantryEditorDialog(
                     producedOnEpochDay = producedOn,
                     expiresOnEpochDay = resolveExpiry(),
                     reminderDaysBefore = reminderDays,
-                    referencePriceCents = Money.parseYuanToCents(priceText),
+                    referencePriceCents = price,
+                    sourceOrderId = existing?.sourceOrderId,
                     note = note.trim().ifEmpty { null },
                     sourceLabel = if (boundMerchantId == null) {
                         sourceLabel.trim().ifEmpty { null }
@@ -142,16 +169,21 @@ fun PantryEditorDialog(
     }
 
     AlertDialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = { if (!saving) onDismiss() },
         title = {
-            Text(
-                text = when {
-                    existing != null -> "再次入库"
-                    isRestock -> "补货入库"
-                    else -> "囤货入库"
-                },
-                modifier = Modifier.testTag("pantry_editor_title"),
-            )
+            Column {
+                Text(
+                    text = when {
+                        existing != null -> "编辑现货"
+                        isRestock -> "补货入库"
+                        else -> "囤货入库"
+                    },
+                    modifier = Modifier.testTag("pantry_editor_title"),
+                )
+                error?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
         },
         text = {
             Column(
@@ -161,6 +193,23 @@ fun PantryEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (existing != null) {
+                    Text(
+                        if (existing.initialStockQuantity == null) {
+                            "原入库量未知 · 升级后已消耗 ${existing.consumedQuantity}"
+                        } else {
+                            "原入库 ${existing.initialStockQuantity} · 已消耗 ${existing.consumedQuantity}"
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        buildString {
+                            if (existing.sourceOrderId != null) append("已关联跟团订单。修改只影响这批现货，原订单和关联不变。")
+                            append("校正余量不改变原入库量、历史消耗或用餐记录。")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 MerchantSelectorField(
                     merchants = merchants,
                     selectedMerchantId = merchantId,
@@ -192,17 +241,17 @@ fun PantryEditorDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = quantityText,
-                        onValueChange = { quantityText = it },
-                        label = { Text("数量") },
+                        onValueChange = { quantityText = it; error = null },
+                        label = { Text(if (existing == null) "数量" else "剩余数量") },
                         singleLine = true,
-                        modifier = Modifier.width(110.dp).testTag("pantry_quantity_input"),
+                        modifier = Modifier.weight(1.4f).testTag("pantry_quantity_input"),
                     )
                     OutlinedTextField(
                         value = unit,
                         onValueChange = { unit = it },
                         label = { Text("单位") },
                         singleLine = true,
-                        modifier = Modifier.width(110.dp).testTag("pantry_unit_input"),
+                        modifier = Modifier.weight(1f).testTag("pantry_unit_input"),
                     )
                 }
                 Text("存放方式", style = MaterialTheme.typography.labelMedium)
@@ -271,7 +320,7 @@ fun PantryEditorDialog(
                 ) {
                     OutlinedTextField(
                         value = priceText,
-                        onValueChange = { priceText = it },
+                        onValueChange = { priceText = it; error = null },
                         label = { Text("参考单价（选填，元）") },
                         singleLine = true,
                         modifier = Modifier
@@ -292,18 +341,17 @@ fun PantryEditorDialog(
                             .testTag("pantry_note_input"),
                     )
                 }
-                error?.let {
-                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
-                }
             }
         },
         confirmButton = {
-            TextButton(onClick = ::submit, modifier = Modifier.testTag("pantry_save_button")) {
-                Text("保存")
+            TextButton(onClick = ::submit, enabled = !saving, modifier = Modifier.testTag("pantry_save_button")) {
+                Text(if (saving) "保存中…" else "保存")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
+            TextButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.testTag("pantry_cancel_button")) {
+                Text("取消")
+            }
         },
     )
 }

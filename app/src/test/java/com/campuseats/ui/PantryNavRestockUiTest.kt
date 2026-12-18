@@ -28,6 +28,7 @@ import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForNode
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
+import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -151,5 +152,14 @@ class PantryNavRestockUiTest {
         // 历史批次可加入常回购，也可发起补货。
         composeRule.waitForTag("pantry_staple_$ITEM_ID").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_restock_$ITEM_ID").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_restock_$ITEM_ID").performClick()
+        composeRule.waitForTag("pantry_editor_title").assert(hasText("补货入库"))
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForText("当前现货 1")
+        val rows = runBlocking { database.pantryItemDao().getAll() }
+        val restocked = rows.single { it.id != ITEM_ID }
+        assertThat(restocked.sourceOrderId).isNull()
+        assertThat(restocked.consumedQuantity).isEqualTo(0L)
+        assertThat(rows.single { it.id == ITEM_ID }.consumedQuantity).isEqualTo(1L)
     }
 }

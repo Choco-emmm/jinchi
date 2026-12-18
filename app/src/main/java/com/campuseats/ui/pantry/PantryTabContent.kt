@@ -76,6 +76,7 @@ fun PantryTabContent(
     onConsume: (PantryItem) -> Unit,
     onUndo: (String) -> Unit,
     onSaveDraft: (PantryItemDraft) -> Unit,
+    onEditStock: suspend (PantryItem, PantryItemDraft) -> Unit,
     onOpenMerchant: (String) -> Unit,
     onOpenActivity: (String) -> Unit = {},
     onLogMeal: (PantryItem) -> Unit,
@@ -94,14 +95,12 @@ fun PantryTabContent(
     onImportPantryItems: suspend (List<PantryItemDraft>) -> Unit = {},
 ) {
     var showDepleted by rememberSaveable { mutableStateOf(false) }
-    var showEditor by rememberSaveable { mutableStateOf(false) }
     var manual by rememberSaveable { mutableStateOf(false) }
     var screenshotUri by rememberSaveable { mutableStateOf<String?>(null) }
     val pickScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) screenshotUri = uri.toString()
     }
-    var editing by remember { mutableStateOf<PantryItem?>(null) }
-    var restockFrom by remember { mutableStateOf<PantryItem?>(null) }
+    var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
 
     LaunchedEffect(notice) {
@@ -218,11 +217,7 @@ fun PantryTabContent(
                         onConsume(item)
                         notice = item
                     },
-                    onRestock = {
-                        editing = null
-                        restockFrom = item
-                        showEditor = true
-                    },
+                    onOpenEditor = { editorItem = item },
                     onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
                     onLogMeal = { onLogMeal(item) },
                     onStapleFromPantry = { onStapleFromPantry(item) },
@@ -246,24 +241,23 @@ fun PantryTabContent(
         }
     }
 
-    if (showEditor) {
+    editorItem?.let { item ->
         PantryEditorDialog(
-            existing = editing,
+            existing = item.takeUnless { it.isDepleted },
             merchants = merchants,
             todayEpochDay = todayEpochDay,
-            restockSource = restockFrom,
-            onDismiss = {
-                showEditor = false
-                editing = null
-                restockFrom = null
-            },
+            restockSource = item.takeIf { it.isDepleted },
+            onDismiss = { editorItem = null },
             onSave = { draft ->
-                onSaveDraft(draft)
-                showEditor = false
-                editing = null
-                restockFrom = null
+                if (item.isDepleted) {
+                    onSaveDraft(draft)
+                } else {
+                    onEditStock(item, draft)
+                    if (notice?.id == item.id) notice = null
+                }
+                editorItem = null
             },
-            onQuickCreateMerchant = onQuickCreateMerchant,
+            onQuickCreateMerchant = if (item.isDepleted) onQuickCreateMerchant else null,
         )
     }
 
@@ -297,7 +291,7 @@ private fun PantryItemCard(
     todayEpochDay: Int,
     depleted: Boolean,
     onConsume: () -> Unit,
-    onRestock: () -> Unit,
+    onOpenEditor: () -> Unit,
     onOpenMerchant: () -> Unit,
     onLogMeal: () -> Unit,
     onStapleFromPantry: () -> Unit,
@@ -315,7 +309,8 @@ private fun PantryItemCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .testTag("pantry_card_${item.id}"),
+            .testTag("pantry_card_${item.id}")
+            .then(if (depleted) Modifier else Modifier.clickable(onClickLabel = "编辑现货", onClick = onOpenEditor)),
     ) {
         Column(
             modifier = Modifier.padding(14.dp),
@@ -378,7 +373,7 @@ private fun PantryItemCard(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (depleted) {
                     TextButton(
-                        onClick = onRestock,
+                        onClick = onOpenEditor,
                         modifier = Modifier.testTag("pantry_restock_${item.id}"),
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))

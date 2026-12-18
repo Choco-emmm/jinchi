@@ -109,6 +109,53 @@ class OrderPantryImportRepositoryTest {
     }
 
     @Test
+    fun recountPreservesConsumptionOrderAndMealEvenWhenRemainingReturnsToInitialQuantity() = runTest {
+        val (activity, seed) = setupMerchantActivityAndOrder()
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(seed.items.first().copy(quantity = 10)),
+            ),
+        )
+        val draft = draftsOf(activity, order).single().copy(
+            allocatedPaidCents = 9000, sourceScreenshotHash = "a".repeat(64),
+        )
+        val saved = pantry.importOrderItems(order.id, listOf(draft)).single()
+        repeat(3) { pantry.consumeOne(saved.id) }
+        val meals = MealRecordRepository(database, clock)
+        val meal = meals.upsert(
+            MealRecordDraft(merchantId = activity.merchantId, itemNames = listOf(saved.itemName), paidPriceCents = 2700),
+        )
+        val original = pantry.observeStock().first().single()
+        assertThat(original.quantity).isEqualTo(7)
+        val change = draft.copy(
+            id = saved.id, quantity = 8, itemName = "芝麻贝果", unit = "个",
+            storageType = PantryStorageType.FRIDGE, producedOnEpochDay = 20000, expiresOnEpochDay = 20007,
+            referencePriceCents = 850, merchantId = null, sourceLabel = " 朋友送的 ",
+            sourceScreenshotHash = null, purchasedQuantity = 8, allocatedPaidCents = null,
+        )
+        pantry.editStock(original, change)
+        assertThat(pantry.undoLastConsumption(saved.id)).isFalse()
+        val reopened = PantryRepository(database, clock)
+        val corrected = reopened.observeAll().first().single()
+        assertThat(corrected).isEqualTo(
+            saved.copy(
+                quantity = 8, consumedQuantity = 3, initialStockQuantity = 10, itemName = "芝麻贝果", unit = "个",
+                storageType = PantryStorageType.FRIDGE, producedOnEpochDay = 20000, expiresOnEpochDay = 20007,
+                referencePriceCents = 850, merchantId = null, sourceLabel = "朋友送的",
+            ),
+        )
+        assertThat(database.pantryItemDao().getById(saved.id)?.sourceScreenshotHash).isEqualTo(draft.sourceScreenshotHash)
+        assertThat(reopened.importOrderItems(order.id, listOf(draft))).containsExactly(corrected)
+        assertThat(orders.getOrder(order.id)).isEqualTo(order)
+        assertThat(meals.allRecords()).containsExactly(meal)
+
+        reopened.editStock(corrected, change.copy(quantity = 10))
+        assertThat(runCatching { orders.setReceived(order.id, false, removeStock = true) }.isFailure).isTrue()
+        assertThat(reopened.observeStock().first().single().consumedQuantity).isEqualTo(3L)
+    }
+
+    @Test
     fun repeatedOrderImport_isIdempotentAndDoesNotOverwriteExistingPantryItems() = runTest {
         val (activity, order) = setupMerchantActivityAndOrder()
         val firstImport = pantry.importOrderItems(order.id, draftsOf(activity, order))

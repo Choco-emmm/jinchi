@@ -1555,6 +1555,32 @@ class CampusEatsMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migration40To41_onlyRecoversConsumptionFromKnownIntake() {
+        val name = "migration-40-41-test"
+        helper.createDatabase(name, 40).apply {
+            execSQL(
+                """INSERT INTO pantry_items (id,itemName,quantity,unit,storageType,reminderDaysBefore,
+                    createdAtEpochMillis,updatedAtEpochMillis,initialStockQuantity,sourceOrderId) VALUES
+                    ('a','贝果',7,'个','FREEZER',7,1,1,10,'order'),
+                    ('b','苹果',2,'个','FRIDGE',7,1,1,NULL,NULL)""",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 41, true, CampusEatsDatabase.MIGRATION_40_41)
+        db.query("SELECT quantity,initialStockQuantity,consumedQuantity,sourceOrderId FROM pantry_items ORDER BY id").use {
+            assertThat(it.moveToFirst()).isTrue()
+            assertThat(it.getInt(0)).isEqualTo(7)
+            assertThat(it.getInt(1)).isEqualTo(10)
+            assertThat(it.getLong(2)).isEqualTo(3L)
+            assertThat(it.getString(3)).isEqualTo("order")
+            assertThat(it.moveToNext()).isTrue()
+            assertThat(it.isNull(1)).isTrue()
+            assertThat(it.getLong(2)).isEqualTo(0L)
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB_NAME = "migration-7-8-test"
         const val DB_NAME_8_9 = "migration-8-9-test"

@@ -4256,7 +4256,10 @@ class BackupServiceTest {
             itemName = "苹果", quantity = 3, purchasedQuantity = 5, allocatedPaidCents = 4000, referencePriceCents = 800, unit = "袋", storageType = PantryStorageType.FRIDGE,
             sourceLabel = "家里寄来", reminderDaysBefore = 2, note = "先吃", expiresOnEpochDay = 20001,
         )
-        pantry.importPantryItems(listOf(row, row.copy(itemName = "梨")))
+        val apple = pantry.importPantryItems(listOf(row, row.copy(itemName = "梨"))).first()
+        pantry.consumeOne(apple.id)
+        val current = pantry.observeStock().first().single { it.id == apple.id }
+        pantry.editStock(current, row.copy(id = apple.id, quantity = 3))
         val text = service.encode(service.exportFull())
         val db = newInMemoryDb()
         try {
@@ -4264,6 +4267,7 @@ class BackupServiceTest {
             target.importFull(target.decode(text), FullImportMode.RESTORE, DirectoryBackupFileStore(File(tempFolder.root, "private-batch")))
             val restored = PantryRepository(db, clock).observeAll().first()
             assertThat(restored.map { it.itemName }).containsExactly("苹果", "梨")
+            assertThat(restored.single { it.id == apple.id }.consumedQuantity).isEqualTo(1L)
             restored.forEach {
                 assertThat(it.merchantId).isNull()
                 assertThat(it.purchasedQuantity).isEqualTo(5)

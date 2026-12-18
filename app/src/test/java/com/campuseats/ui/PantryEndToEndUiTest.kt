@@ -3,10 +3,14 @@ package com.campuseats.ui
 import android.content.Context
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
@@ -23,6 +27,8 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForCondition
+import com.campuseats.testutil.waitForNode
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.google.common.truth.Truth.assertThat
@@ -154,6 +160,90 @@ class PantryEndToEndUiTest {
 
         composeRule.onNodeWithTag("group_subtab_GROUP").performClick()
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
+    }
+
+    @Test
+    fun stockCard_correctsOnlyRemainingAndReopensWithConsumptionHistory() {
+        runBlocking {
+            container.pantryRepository.delete(ITEM_ID)
+            container.pantryRepository.importOrderItems(
+                "order-1",
+                listOf(
+                    PantryItemDraft(
+                        id = ITEM_ID, merchantId = merchantId, itemName = ITEM_NAME,
+                        quantity = 10, unit = "个", storageType = PantryStorageType.FREEZER,
+                        referencePriceCents = 1200,
+                    ),
+                ),
+            )
+            repeat(3) { container.pantryRepository.consumeOne(ITEM_ID) }
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForText("编辑现货")
+        composeRule.waitForNode(hasText("原订单和关联不变", substring = true))
+        composeRule.waitForTag("pantry_quantity_input").performScrollTo().assert(hasText("7"))
+            .performTextReplacement("8")
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForNode(hasTestTag("pantry_quantity_$ITEM_ID") and hasText("8 个"), useUnmergedTree = true)
+        composeRule.onNodeWithTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForText("原入库 10 · 已消耗 3")
+        composeRule.waitForTag("pantry_quantity_input").assert(hasText("8"))
+        composeRule.onNodeWithTag("pantry_cancel_button").performClick()
+        val row = runBlocking { database.pantryItemDao().getAll().single() }
+        assertThat(row.id).isEqualTo(ITEM_ID)
+        assertThat(row.sourceOrderId).isEqualTo("order-1")
+        assertThat(row.quantity).isEqualTo(8)
+        assertThat(row.initialStockQuantity).isEqualTo(10)
+        assertThat(row.consumedQuantity).isEqualTo(3L)
+
+        composeRule.waitForTag("pantry_log_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForTag("meal_price_input").assert(hasText("12.00"))
+        composeRule.onNodeWithTag("pantry_editor_title").assertDoesNotExist()
+        assertThat(currentEntity()).isEqualTo(row)
+    }
+
+    @Test
+    fun invalidQuantityAndCancelWriteNothing_failedPrivateEditKeepsDraftForRetry() {
+        val original = currentEntity()
+        clock.advanceByMillis(100)
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        val quantity = composeRule.waitForTag("pantry_quantity_input")
+        for (bad in listOf("0", "-1", "2.5", "2147483648")) {
+            quantity.performScrollTo().performTextReplacement(bad)
+            composeRule.onNodeWithTag("pantry_save_button").performClick()
+            composeRule.waitForText("数量需大于 0")
+        }
+        quantity.performScrollTo().performTextReplacement("5")
+        composeRule.onNodeWithTag("pantry_cancel_button").performClick()
+        composeRule.waitForCondition("editor closed") {
+            composeRule.onAllNodesWithTag("pantry_editor_title").fetchSemanticsNodes().isEmpty()
+        }
+        assertThat(currentEntity()).isEqualTo(original)
+
+        composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_private_source_chip").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_source_label_input").performScrollTo().performTextReplacement("老家寄的")
+        database.openHelper.writableDatabase.execSQL(
+            "CREATE TRIGGER fail_edit BEFORE UPDATE ON pantry_items BEGIN SELECT RAISE(ABORT, 'failure'); END",
+        )
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForText("保存失败，请重试")
+        assertThat(currentEntity()).isEqualTo(original)
+        composeRule.onNodeWithTag("pantry_source_label_input").assert(hasText("老家寄的"))
+        database.openHelper.writableDatabase.execSQL("DROP TRIGGER fail_edit")
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForCondition("private source saved") {
+            composeRule.onAllNodesWithTag("pantry_editor_title").fetchSemanticsNodes().isEmpty()
+        }
+        assertThat(currentEntity()).isEqualTo(
+            original.copy(merchantId = null, sourceLabel = "老家寄的", updatedAtEpochMillis = clock.nowEpochMillis()),
+        )
     }
 
     @Test

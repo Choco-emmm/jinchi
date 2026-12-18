@@ -61,6 +61,8 @@ data class PantryItem(
     val purchasedQuantity: Int? = null,
     val initialStockQuantity: Int? = null,
     val allocatedPaidCents: Long? = null,
+    /** 实际扣减累计值，盘点校正后不能再用原入库量减余量推算。 */
+    val consumedQuantity: Long = 0,
 ) {
     /** 归零或显式写入耗尽时间后即移出现货列表。 */
     val isDepleted: Boolean
@@ -115,6 +117,7 @@ data class PantryConsumeSnapshot(
     val id: String,
     val previousQuantity: Int,
     val previousDepletedAtEpochMillis: Long?,
+    val previousConsumedQuantity: Long,
 )
 
 /**

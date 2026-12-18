@@ -129,6 +129,33 @@ class PantryRepositoryTest {
     }
 
     @Test
+    fun privateEditRejectsInvalidAndStaleDraftsWithoutRecreatingDeletedStock() = runTest {
+        val intake = draft(null, "饺子", sourceLabel = "家里寄的")
+        val original = pantry.upsert(intake)
+        val change = intake.copy(id = original.id, quantity = 1, sourceLabel = " 老家寄的 ")
+        for (invalid in listOf(change.copy(quantity = 0), change.copy(quantity = -1), change.copy(merchantId = "missing"))) {
+            assertThat(runCatching { pantry.editStock(original, invalid) }.isFailure).isTrue()
+            assertThat(pantry.observeAll().first()).containsExactly(original)
+        }
+        pantry.consumeOne(original.id)
+        assertThat(runCatching { pantry.editStock(original, change) }.isFailure).isTrue()
+        val current = pantry.observeStock().first().single()
+        assertThat(current.quantity).isEqualTo(2)
+        val saved = pantry.editStock(current, change)
+        assertThat(saved.sourceLabel).isEqualTo("老家寄的")
+        assertThat(saved.consumedQuantity).isEqualTo(1L)
+        assertThat(merchants.observeMerchants().first()).isEmpty()
+        pantry.consumeOne(saved.id)
+        assertThat(pantry.consumeOne(saved.id)).isNull()
+        assertThat(pantry.observeDepleted().first().single().consumedQuantity).isEqualTo(2L)
+        assertThat(pantry.undoLastConsumption(saved.id)).isTrue()
+        assertThat(pantry.observeStock().first()).containsExactly(saved)
+        pantry.delete(saved.id)
+        assertThat(runCatching { pantry.editStock(saved, change) }.isFailure).isTrue()
+        assertThat(pantry.observeAll().first()).isEmpty()
+    }
+
+    @Test
     fun consumeOne_reachesZero_depletes_andUndoRestoresSnapshot() = runTest {
         val mid = merchant()
         val saved = pantry.upsert(draft(mid, "贝果", quantity = 2))

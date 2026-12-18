@@ -310,6 +310,7 @@ data class PantryItemDto(
     val purchasedQuantity: Int? = null,
     val initialStockQuantity: Int? = null,
     val allocatedPaidCents: Long? = null,
+    val consumedQuantity: Long? = null,
 )
 
 /** 关注单品及目标好价属于个人偏好，仅随个人全量备份往返。 */

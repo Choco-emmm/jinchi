@@ -1452,6 +1452,7 @@ class BackupService(
         referencePriceCents = referencePriceCents,
         purchasedQuantity = purchasedQuantity,
         initialStockQuantity = initialStockQuantity,
+        consumedQuantity = consumedQuantity,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
         note = note,
@@ -1484,6 +1485,8 @@ class BackupService(
         referencePriceCents = referencePriceCents,
         purchasedQuantity = purchasedQuantity,
         initialStockQuantity = initialStockQuantity,
+        consumedQuantity = consumedQuantity ?: initialStockQuantity
+            ?.takeIf { quantity >= 0 && it > quantity }?.let { it.toLong() - quantity } ?: 0L,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
         note = note,

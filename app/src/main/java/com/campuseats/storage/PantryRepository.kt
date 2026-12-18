@@ -84,12 +84,24 @@ class PantryRepository(
         }
     }
 
-    suspend fun upsert(draft: PantryItemDraft): PantryItem {
-        val boundMerchantId = draft.merchantId?.trim()?.takeIf { it.isNotEmpty() }
-        if (boundMerchantId != null) {
-            requireNotNull(merchantDao.getMerchantWithRelations(boundMerchantId)) { "商家不存在，无法入库" }
+    suspend fun upsert(draft: PantryItemDraft): PantryItem = save(draft, original = null)
+
+    /** 只校正打开时的现货，不把已删除的批次重新入库，也不覆盖随后发生的扣减。 */
+    suspend fun editStock(original: PantryItem, draft: PantryItemDraft): PantryItem {
+        require(draft.id == original.id && !original.isDepleted) { "请选择当前现货" }
+        require(draft.quantity > 0) { "剩余数量需大于 0" }
+        require(draft.referencePriceCents == null || draft.referencePriceCents >= 0) { "参考单价不能为负" }
+        return save(draft, original)
+    }
+
+    private suspend fun save(draft: PantryItemDraft, original: PantryItem?): PantryItem {
+        val normalized = validateAndNormalize(draft)
+        return database.withTransaction {
+            normalized.merchantId?.let {
+                requireNotNull(merchantDao.getMerchantWithRelations(it)) { "商家不存在，请重新选择" }
+            }
+            persistDraft(normalized, clock.nowEpochMillis(), original)
         }
-        return persistDraft(validateAndNormalize(draft), clock.nowEpochMillis())
     }
 
     /**
@@ -143,8 +155,9 @@ class PantryRepository(
     }
 
     /** 事务内持久化单条草稿；调用方需先完成校验与归一化。 */
-    private suspend fun persistDraft(draft: PantryItemDraft, now: Long): PantryItem {
+    private suspend fun persistDraft(draft: PantryItemDraft, now: Long, original: PantryItem? = null): PantryItem {
         val existing = draft.id?.takeIf { it.isNotBlank() }?.let { dao.getById(it) }
+        require(original == null || existing?.toDomain() == original) { "这批现货已变动，请重新打开后再编辑" }
         val entity = PantryItemEntity.fromDraft(
             draft = draft,
             existing = existing,
@@ -156,50 +169,59 @@ class PantryRepository(
             updatedAtEpochMillis = now,
         )
         if (existing == null) dao.insert(entity) else dao.update(entity)
+        undoSnapshots.remove(entity.id)
         return entity.toDomain()
     }
 
     /** 扣减 1；归零时写入耗尽时间并移出现货。返回扣减前快照供撤销。 */
-    suspend fun consumeOne(id: String): PantryConsumeSnapshot? {
-        val existing = dao.getById(id) ?: return null
+    suspend fun consumeOne(id: String): PantryConsumeSnapshot? = database.withTransaction {
+        val existing = dao.getById(id) ?: return@withTransaction null
+        if (existing.quantity <= 0 || existing.depletedAtEpochMillis != null) return@withTransaction null
         val snapshot = PantryConsumeSnapshot(
             id = existing.id,
             previousQuantity = existing.quantity,
             previousDepletedAtEpochMillis = existing.depletedAtEpochMillis,
+            previousConsumedQuantity = existing.consumedQuantity,
         )
-        val next = (existing.quantity - 1).coerceAtLeast(0)
+        val next = existing.quantity - 1
         val now = clock.nowEpochMillis()
         val updated = existing.copy(
             quantity = next,
+            consumedQuantity = existing.consumedQuantity + 1,
             depletedAtEpochMillis = if (next == 0) now else null,
             updatedAtEpochMillis = now,
         )
         dao.update(updated)
         undoSnapshots[id] = snapshot
-        return snapshot
+        snapshot
     }
 
     /** 撤销指定批次最近一次扣减：恢复原数量与原耗尽状态。无快照时返回 false。 */
-    suspend fun undoLastConsumption(id: String): Boolean {
-        val snapshot = undoSnapshots.remove(id) ?: return false
+    suspend fun undoLastConsumption(id: String): Boolean = database.withTransaction {
+        val snapshot = undoSnapshots.remove(id) ?: return@withTransaction false
         applySnapshot(snapshot)
-        return true
     }
 
     /** 撤销上一次扣减：恢复原数量与原耗尽状态。 */
     suspend fun undoConsumption(snapshot: PantryConsumeSnapshot) {
-        undoSnapshots.remove(snapshot.id)
-        applySnapshot(snapshot)
+        database.withTransaction {
+            if (applySnapshot(snapshot)) undoSnapshots.remove(snapshot.id)
+        }
     }
 
-    private suspend fun applySnapshot(snapshot: PantryConsumeSnapshot) {
-        val existing = dao.getById(snapshot.id) ?: return
+    private suspend fun applySnapshot(snapshot: PantryConsumeSnapshot): Boolean {
+        val existing = dao.getById(snapshot.id) ?: return false
+        if (existing.quantity != snapshot.previousQuantity - 1 ||
+            existing.consumedQuantity != snapshot.previousConsumedQuantity + 1
+        ) return false
         val updated = existing.copy(
             quantity = snapshot.previousQuantity,
+            consumedQuantity = snapshot.previousConsumedQuantity,
             depletedAtEpochMillis = snapshot.previousDepletedAtEpochMillis,
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
         dao.update(updated)
+        return true
     }
 
     suspend fun delete(id: String) {

@@ -1,5 +1,6 @@
 package com.campuseats.storage.db
 
+import androidx.room.ColumnInfo
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.ForeignKey
@@ -51,6 +52,7 @@ data class PantryItemEntity(
     val initialStockQuantity: Int? = null,
     val allocatedPaidCents: Long? = null,
     val sourceScreenshotHash: String? = null,
+    @ColumnInfo(defaultValue = "0") val consumedQuantity: Long = 0,
 ) {
     fun toDomain(): PantryItem = PantryItem(
         id = id,
@@ -65,6 +67,7 @@ data class PantryItemEntity(
         referencePriceCents = referencePriceCents,
         purchasedQuantity = purchasedQuantity,
         initialStockQuantity = initialStockQuantity,
+        consumedQuantity = consumedQuantity,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
         note = note,
@@ -90,8 +93,9 @@ data class PantryItemEntity(
                 purchasedQuantity = if (existing == null) draft.purchasedQuantity ?: draft.quantity else existing.purchasedQuantity,
                 initialStockQuantity = if (existing == null) draft.quantity else existing.initialStockQuantity,
                 allocatedPaidCents = if (existing == null) draft.allocatedPaidCents else existing.allocatedPaidCents,
-                sourceScreenshotHash = draft.sourceScreenshotHash ?: existing?.sourceScreenshotHash,
-                sourceOrderId = draft.sourceOrderId,
+                consumedQuantity = existing?.consumedQuantity ?: 0,
+                sourceScreenshotHash = if (existing == null) draft.sourceScreenshotHash else existing.sourceScreenshotHash,
+                sourceOrderId = if (existing == null) draft.sourceOrderId else existing.sourceOrderId,
                 note = draft.note,
                 sourceLabel = draft.sourceLabel,
                 depletedAtEpochMillis = existing?.depletedAtEpochMillis,

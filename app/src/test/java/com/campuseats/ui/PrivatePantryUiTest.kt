@@ -137,15 +137,15 @@ class PrivatePantryUiTest {
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
 
         composeRule.waitForTag("pantry_card_$LABELED_ID").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_merchant_$LABELED_ID")
+        composeRule.onNodeWithTag("pantry_merchant_$LABELED_ID", useUnmergedTree = true)
             .assert(hasText("老妈寄的", substring = true))
-        composeRule.onNodeWithTag("pantry_merchant_$LABELED_ID")
+        composeRule.onNodeWithTag("pantry_merchant_$LABELED_ID", useUnmergedTree = true)
             .assert(!hasClickAction())
 
         composeRule.waitForTag("pantry_card_$PLAIN_ID").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_merchant_$PLAIN_ID")
+        composeRule.onNodeWithTag("pantry_merchant_$PLAIN_ID", useUnmergedTree = true)
             .assert(hasText("私人来源", substring = true))
-        composeRule.onNodeWithTag("pantry_merchant_$PLAIN_ID")
+        composeRule.onNodeWithTag("pantry_merchant_$PLAIN_ID", useUnmergedTree = true)
             .assert(!hasClickAction())
 
         // 私人条目不向商家列表写入任何记录。
