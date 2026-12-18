@@ -1,6 +1,7 @@
 package com.campuseats.capture
 
 import com.campuseats.parser.ParseMode
+import com.campuseats.parser.SourceTriggerPolicy
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerMode
 import com.campuseats.storage.BookingRepeat
@@ -118,6 +119,7 @@ internal fun parseSourceSmartConfig(
     merchant: Merchant,
     source: WatchSource,
     existing: StoredKeywordList,
+    observedMessages: List<String> = emptyList(),
 ): SourceSmartConfigPlan? {
     val body = response.replace(Regex("(?is)<think>.*?</think>"), "")
     val start = body.indexOf('{')
@@ -128,11 +130,46 @@ internal fun parseSourceSmartConfig(
     val windows = if (merchant.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL) {
         json.array("bookingWindows").mapNotNull { (it as? JsonObject)?.window() }.distinctBy { it.slot }
     } else emptyList()
+    var suggestion = (json["sourceSuggestion"] as? JsonObject)?.sourceSuggestion()
+    var openKeywords = json.keywords("addOpenKeywords", existing.open)
+    if (hasMixedSenderAnnouncements(observedMessages, existing.open)) {
+        suggestion = suggestion?.copy(
+            triggerMode = TriggerMode.CONDITIONAL,
+            triggerAtAll = false,
+            reason = "同一发送人同时发布开团和配送、取餐或活动消息，建议按开团条件筛选",
+        )
+        val nonOpenMessages = observedMessages.filter(::looksLikeNonOpenAnnouncement)
+        openKeywords = openKeywords.filter { keyword ->
+            keyword != "@所有人" && keyword.length in 2..16 &&
+                observedMessages.any { it.contains(keyword, ignoreCase = true) && looksLikeOpenAnnouncement(it, existing.open) } &&
+                nonOpenMessages.none { it.contains(keyword, ignoreCase = true) }
+        }
+    }
     return SourceSmartConfigPlan(
-        merchant, source, windows,
-        (json["sourceSuggestion"] as? JsonObject)?.sourceSuggestion(),
-        json.keywords("addOpenKeywords", existing.open),
-        json.keywords("addBlockKeywords", existing.block),
-        json["ruleNote"].text(),
+        merchant, source, windows, suggestion, openKeywords,
+        json.keywords("addBlockKeywords", existing.block), json["ruleNote"].text(),
     )
 }
+
+private val nonOpenAnnouncementMarkers = listOf("配送", "取餐", "自提", "抽奖", "促销", "优惠", "活动", "延迟", "地址", "付款", "到货", "发货", "物流", "放假")
+private val openAnnouncementMarkers = listOf("开团", "接龙", "预订", "预定", "报名", "开卖", "下单")
+
+private fun looksLikeNonOpenAnnouncement(message: String): Boolean =
+    nonOpenAnnouncementMarkers.any { message.contains(it, ignoreCase = true) }
+
+private fun looksLikeOpenAnnouncement(message: String, configuredOpenWords: List<String>): Boolean =
+    configuredOpenWords.any { it.isNotBlank() && message.contains(it, ignoreCase = true) } ||
+        openAnnouncementMarkers.any { message.contains(it, ignoreCase = true) }
+
+private fun hasMixedSenderAnnouncements(messages: List<String>, configuredOpenWords: List<String>): Boolean =
+    messages.mapNotNull { message -> SourceTriggerPolicy.senderFromBody(message)?.let { it to message } }
+        .groupBy({ it.first }, { it.second })
+        .values.any { senderMessages ->
+            val openMessages = senderMessages.filter {
+                looksLikeOpenAnnouncement(it, configuredOpenWords) && !looksLikeNonOpenAnnouncement(it)
+            }
+            val nonOpenMessages = senderMessages.filter {
+                looksLikeNonOpenAnnouncement(it) && !looksLikeOpenAnnouncement(it, configuredOpenWords)
+            }
+            openMessages.isNotEmpty() && nonOpenMessages.isNotEmpty()
+        }

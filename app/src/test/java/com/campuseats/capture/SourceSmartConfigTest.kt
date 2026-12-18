@@ -156,6 +156,44 @@ class SourceSmartConfigTest {
     private suspend fun analyze(source: WatchSource): SourceSmartConfigPlan =
         (app.sourceSmartConfigService.analyze(source.merchantId, source.id) as SourceSmartConfigResult.Success).plan
 
+    @Test fun mixedMessagesRespectSenderBlockAndIgnoreSettingsEvenForManualAnalysis() = runBlocking {
+        val source = prepare()
+        app.watchSourceRepository.updateTriggerConfig(source.id, TriggerMode.CONDITIONAL, ParseMode.LOCAL_ONLY,
+            false, listOf("店长"), emptyList(), listOf("接龙"))
+        val messages = listOf("店长：午餐开始接龙", "店长：配送改到十一点", "店长：广告内容", "群友：个人信息")
+        messages.forEachIndexed { index, body ->
+            app.durableInboxRepository.enqueue(InboxEnqueueRequest("一群", "mixed-$index", body, clock.nowEpochMillis()))
+        }
+        analyze(source)
+        val request = client.calls.single()
+        assertThat(request.text).contains("午餐开始接龙")
+        assertThat(request.text).contains("配送改到十一点")
+        assertThat(request.text).doesNotContain("广告内容")
+        assertThat(request.text).doesNotContain("个人信息")
+        assertThat(request.text).doesNotContain(Redactor.PHONE_MASK)
+        prefs.addGlobalKeyword(LocalKeywordCategory.BLOCK, "配送")
+        assertThat(request.stillAuthorized?.invoke()).isFalse()
+        prefs.addIgnoredSource("一群")
+        assertThat(request.stillAuthorized?.invoke()).isFalse()
+        val skipped = app.sourceSmartConfigService.analyze(source.merchantId, source.id)
+        assertThat(skipped).isEqualTo(SourceSmartConfigResult.NoSamples)
+        assertThat(client.calls).hasSize(1)
+    }
+
+    @Test fun senderWithMixedAnnouncementsCannotBePromotedToUnconditionalRecognition() = runBlocking {
+        val source = prepare()
+        val bodies = listOf("店长：@所有人 午饭开始接龙", "店长：@所有人 配送延迟", "店长：@所有人 南门取餐", "店长：@所有人 参与抽奖")
+        bodies.forEachIndexed { index, body ->
+            app.durableInboxRepository.enqueue(InboxEnqueueRequest("一群", "at-$index", body, clock.nowEpochMillis()))
+        }
+        client.response = Result.success("""{"sourceSuggestion":{"triggerMode":"ANY_NOTIFICATION","triggerAtAll":true,"parseMode":"LOCAL_ONLY","reason":"已经关注"},"addOpenKeywords":["@所有人","开始接龙","配送延迟"]}""")
+        val plan = analyze(source)
+        assertThat(plan.sourceSuggestion?.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
+        assertThat(plan.sourceSuggestion?.triggerAtAll).isFalse()
+        assertThat(plan.addOpenKeywords).containsExactly("开始接龙")
+        assertThat(client.calls.single().systemPrompt).contains("同一发送人")
+    }
+
     @Test fun onlyRedactedTargetContextLeavesDeviceAndResponseIsFiltered() = runBlocking {
         val source = prepare()
         val plan = analyze(source)

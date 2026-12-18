@@ -41,12 +41,20 @@ class SourceSmartConfigService(
 
     suspend fun suggestBlockKeywords(merchantId: String, sourceId: String, preview: String): List<String> {
         if (preview.isBlank() || !isConfigured()) return emptyList()
-        val source = sources.listForMerchant(merchantId).singleOrNull {
-            it.id == sourceId && it.parseMode == ParseMode.LOCAL_ONLY
-        } ?: return emptyList()
+        val source = allowedSource(merchantId, sourceId)?.takeIf { it.parseMode == ParseMode.LOCAL_ONLY }
+            ?: return emptyList()
+        val keywords = source.configKeywords(preferences.observeGlobalKeywords().first())
+        if (source.blocksMessage(preview, keywords)) return emptyList()
         val examples = activities.listRecentConfirmedByMerchant(merchantId).map { it.summary }
         val message = Redactor.redact(preview).redactedText
         val input = ParseInput(
+            stillAuthorized = {
+                val current = allowedSource(merchantId, sourceId)
+                current == source && !current.blocksMessage(
+                    preview,
+                    current.configKeywords(preferences.observeGlobalKeywords().first()),
+                )
+            },
             text = "误判：$message\n正常开团：" + examples.joinToString("\n") {
                 Redactor.redact(it).redactedText.take(200)
             },
@@ -72,16 +80,30 @@ class SourceSmartConfigService(
             }.take(3)
     }
 
+    private suspend fun allowedSource(merchantId: String, sourceId: String): WatchSource? {
+        val source = sources.listForMerchant(merchantId).singleOrNull { it.id == sourceId && it.enabled }
+            ?: return null
+        val policy = com.campuseats.notify.NotificationChannelPolicy()
+        val ignored = preferences.observePreferences().first().ignoredSources
+        if (ignored.any { policy.normalize(it) == policy.normalize(source.sourceName) }) return null
+        val resolved = sources.resolveBound(source.sourceName) as? BoundSourceMatch.Bound
+        return source.takeIf { resolved?.source?.id == it.id }
+    }
+
     suspend fun analyze(merchantId: String, sourceId: String): SourceSmartConfigResult {
         if (!isConfigured()) return SourceSmartConfigResult.NotConfigured
-        val source = sources.listForMerchant(merchantId).find { it.id == sourceId }
+        val source = allowedSource(merchantId, sourceId)
             ?: return SourceSmartConfigResult.NoSamples
         val key = BoundSourceMatcher.normalizeName(source.sourceName)
-        val entries = inbox.listRecentForMerchant(merchantId).filter { BoundSourceMatcher.normalizeName(it.sourceKey) == key }
+        val words = source.configKeywords(preferences.observeGlobalKeywords().first())
+        val entries = inbox.listRecentForMerchant(merchantId).filter {
+            BoundSourceMatcher.normalizeName(it.sourceKey) == key && !it.isOwnMessage &&
+                it.receivedAt >= source.createdAtEpochMillis && it.expiresAt > clock.nowEpochMillis() &&
+                !source.blocksMessage(it.rawBody, words)
+        }
         val samples = formatNotificationSamples(entries, clock.zoneId())
         if (samples.isBlank()) return SourceSmartConfigResult.NoSamples
         val merchant = merchants.getMerchant(merchantId)?.merchant ?: return SourceSmartConfigResult.NoSamples
-        val words = source.configKeywords(preferences.observeGlobalKeywords().first())
         val context = buildString {
             appendLine("商家：${merchant.name}（${merchant.supplyMode.displayName}）")
             appendLine("锁定规则：${merchant.ruleNote.orEmpty()}")
@@ -96,6 +118,17 @@ class SourceSmartConfigService(
             text = Redactor.redact(context).redactedText,
             module = AiModule.SOURCE_CONFIG_SUGGEST,
             systemPrompt = CONFIG_PROMPT,
+            stillAuthorized = {
+                val current = allowedSource(merchantId, sourceId)
+                if (current != source) {
+                    false
+                } else {
+                    val currentWords = current.configKeywords(preferences.observeGlobalKeywords().first())
+                    entries.all {
+                        it.expiresAt > clock.nowEpochMillis() && !current.blocksMessage(it.rawBody, currentWords)
+                    }
+                }
+            },
             sourceLabel = Redactor.redact(source.sourceName).redactedText,
             redacted = true,
         )
@@ -103,9 +136,20 @@ class SourceSmartConfigService(
             if (it is CancellationException) throw it
             return SourceSmartConfigResult.Failed
         }
-        val plan = parseSourceSmartConfig(raw, merchant, source, words) ?: return SourceSmartConfigResult.Failed
+        val plan = parseSourceSmartConfig(raw, merchant, source, words, entries.map { it.rawBody })
+            ?: return SourceSmartConfigResult.Failed
         return SourceSmartConfigResult.Success(plan)
     }
+}
+
+internal fun WatchSource.blocksMessage(
+    body: String,
+    keywords: StoredKeywordList = effectiveKeywordList(),
+): Boolean {
+    if (keywords.block.any { it.isNotBlank() && body.contains(it, ignoreCase = true) }) return true
+    if (triggerSenders.none { it.isNotBlank() }) return false
+    val sender = SourceTriggerPolicy.senderFromBody(body) ?: return true
+    return triggerSenders.none { it.trim().equals(sender, ignoreCase = true) }
 }
 
 internal fun WatchSource.configKeywords(global: StoredKeywordList): StoredKeywordList {
@@ -121,6 +165,8 @@ private val CONFIG_PROMPT = """
     "addOpenKeywords":[],"addBlockKeywords":[],"ruleNote":"一句话客观发团规律"}
     仅校园团餐生成早餐 BREAKFAST、午餐 LUNCH、晚餐 DINNER 预订窗口，每餐段最多一条。分钟为当日 0..1439，
     openDayOffset、cutoffDayOffset 分别为开订、截单相对用餐日的提前天数（0..14），取餐不得早于截单。触发方式 ANY_NOTIFICATION 收到即触发或 CONDITIONAL 按条件触发，
-    triggerAtAll 表示 @所有人。规律清晰推荐 LOCAL_ONLY，不规律时可推荐 AI_ENHANCED。
+    triggerAtAll 表示 @所有人。必须对照同一发送人的开团与配送、取餐、活动等非开团消息。
+    若混杂，禁止建议 ANY_NOTIFICATION 或仅凭 @所有人、关注成员推断全量识别，并只建议能区分开团的词。
+    规律清晰推荐 LOCAL_ONLY，不规律时可推荐 AI_ENHANCED。
     仅建议增补确有依据的新开团词和屏蔽词。ruleNote 严禁指令或禁令口吻。
 """.trimIndent()

@@ -476,13 +476,6 @@ class GroupBuyCaptureService(
         )
     }
 
-    private fun WatchSource.blocksMessage(body: String): Boolean {
-        if (effectiveKeywordList().block.any { it.isNotBlank() && body.contains(it, ignoreCase = true) }) return true
-        if (triggerSenders.none { it.isNotBlank() }) return false
-        val sender = SourceTriggerPolicy.senderFromBody(body) ?: return true
-        return triggerSenders.none { it.trim().equals(sender, ignoreCase = true) }
-    }
-
     private suspend fun sourceIsIgnored(source: String?): Boolean {
         val policy = com.campuseats.notify.NotificationChannelPolicy()
         val key = policy.normalize(source)
