@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -113,7 +114,11 @@ class HomeBookableMealsUiTest {
         updatedAtEpochMillis = now,
     )
 
-    private fun mountBookable(activities: List<GroupBuyActivity>, names: Map<String, String>) {
+    private fun mountBookable(
+        activities: List<GroupBuyActivity>,
+        names: Map<String, String>,
+        pickupPointName: (String?) -> String? = { null },
+    ) {
         composeRule.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 HomeBookableMealsSection(
@@ -123,6 +128,7 @@ class HomeBookableMealsUiTest {
                     zoneId = zone,
                     onOpenActivity = {},
                     onOpenAll = {},
+                    pickupPointName = pickupPointName,
                 )
             }
         }
@@ -517,6 +523,31 @@ class HomeBookableMealsUiTest {
         clock.setMillis(millis(today, 11, 6))
         composeRule.runOnIdle { owner.lifecycle.currentState = androidx.lifecycle.Lifecycle.State.RESUMED }
         composeRule.onNodeWithText("历史").assertExists()
+    }
+
+    @Test
+    fun bookable_rowKeepsCutoffAndPickupLocationReadableTogether() {
+        val meal = activity(
+            id = "pickup-readable",
+            merchantId = "shop",
+            mealDate = today,
+            mealSlot = CampusMealSlot.LUNCH,
+            cutoffAt = now + 3_600_000L,
+            summary = "鸡腿饭",
+        ).copy(pickupPointId = "point-east", pickupPointRaw = "原始未匹配地点")
+
+        mountBookable(
+            listOf(meal),
+            mapOf("shop" to "校园食堂"),
+            pickupPointName = { id -> if (id == "point-east") "东门一食堂窗口" else null },
+        )
+
+        composeRule.onNodeWithTag("home_bookable_cutoff_pickup-readable")
+            .assertIsDisplayed()
+            .assert(hasText("截单"))
+        composeRule.onNodeWithTag("home_bookable_pickup_pickup-readable")
+            .assertIsDisplayed()
+            .assert(hasText("取餐 东门一食堂窗口"))
     }
 
     @Test

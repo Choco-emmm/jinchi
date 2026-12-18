@@ -584,6 +584,7 @@ private fun TodayActionHomeBody(
                             onHomeSectionUse(MealHomeSection.GROUP_OVERVIEW)
                             onOpenAllGroupBuys()
                         },
+                        pickupPointName = pickupPointName,
                     )
                 }
             }

@@ -231,7 +231,7 @@ fun EatDecisionSection(
                 "去商家管理", onOpenMerchantList, Modifier.testTag("eat_no_recommendation_guide"))
         } else if (index < 0) {
             MerchantDeck(pool.size) {
-                Column(Modifier.fillMaxWidth().clickable { next() }.padding(24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.fillMaxWidth().clickable { next() }.padding(24.dp).testTag("eat_reveal_action"), horizontalAlignment = Alignment.CenterHorizontally) {
                     Image(painterResource(R.drawable.deck_bowl), null, Modifier.size(72.dp))
                     Text("点牌揭晓")
                 }
@@ -316,6 +316,7 @@ fun EatDecisionSection(
                         text = "${index + 1} / ${minOf(VISIBLE_CARDS_PER_ROUND, history.size + unseen.size)}",
                         style = MaterialTheme.typography.labelMedium.tabularNumerals(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("eat_deck_progress"),
                     )
                 }
 
@@ -546,6 +547,14 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
             Text(session?.summary?.ifBlank { "暂无本场菜单" } ?: "暂无可订场次")
             session?.cutoff?.let { Text("截单 " + format.format(java.time.Instant.ofEpochMilli(it))) }
             session?.pickup?.let { Text("取餐 " + format.format(java.time.Instant.ofEpochMilli(it))) }
+            if (recommendation.reasonTexts.isNotEmpty()) {
+                Text("推荐依据", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(modifier = Modifier.testTag("eat_reason_list"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    recommendation.reasonTexts.forEach { reason ->
+                        Text("· $reason", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                    }
+                }
+            }
             return@Column
         }
         Text(

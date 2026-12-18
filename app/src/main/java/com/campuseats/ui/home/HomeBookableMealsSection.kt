@@ -4,10 +4,8 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -72,6 +70,7 @@ fun HomeBookableMealsSection(
     onOpenActivity: (GroupBuyActivity) -> Unit,
     onOpenAll: () -> Unit,
     targetLabel: String = "全部",
+    pickupPointName: (String?) -> String? = { null },
 ) {
     if (activities.isEmpty()) return
     val visible = activities.sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
@@ -122,6 +121,7 @@ fun HomeBookableMealsSection(
                     merchantName = merchantNames[activity.merchantId] ?: "商家已删除",
                     todayEpochDay = todayEpochDay,
                     zoneId = zoneId,
+                    pickupPoint = pickupPointName(activity.pickupPointId) ?: activity.pickupPointRaw,
                     onClick = { onOpenActivity(activity) },
                 )
             }
@@ -138,6 +138,7 @@ private fun BookableMealRow(
     merchantName: String,
     todayEpochDay: Long,
     zoneId: ZoneId,
+    pickupPoint: String?,
     onClick: () -> Unit,
 ) {
     val dayLabel = HomeGroupSummary.displayMealDate(activity, zoneId)?.let {
@@ -191,11 +192,26 @@ private fun BookableMealRow(
                 )
             }
         }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = cutoffLabel,
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+        Column(
+            horizontalAlignment = Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Text(
+                text = cutoffLabel,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (activity.cutoffAtEpochMillis != null) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("home_bookable_cutoff_${activity.id}"),
+            )
+            pickupPoint?.takeIf { it.isNotBlank() }?.let { point ->
+                Text(
+                    text = "取餐 $point",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.testTag("home_bookable_pickup_${activity.id}"),
+                )
+            }
+        }
     }
 }
