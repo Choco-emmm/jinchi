@@ -242,6 +242,7 @@ class GroupSourceUiTest {
         composeRule.onNodeWithTag("detail_source_add_confirm").assertDoesNotExist()
         composeRule.onNodeWithContentDescription("返回").performClick()
         composeRule.waitForIdle()
+        composeRule.waitForTag("tab_MERCHANTS").assertIsDisplayed()
         composeRule.waitForTag("tab_PROFILE").assertIsDisplayed()
             .performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
