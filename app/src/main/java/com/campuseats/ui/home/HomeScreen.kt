@@ -55,8 +55,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.ActivityListSegment
+import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
+import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PendingPickupEntry
 import com.campuseats.storage.displayTitle
@@ -72,7 +74,6 @@ import com.campuseats.storage.isEligibleForDailyPool
 import com.campuseats.ui.components.AddChannelEntryButton
 import com.campuseats.ui.components.StancePill
 import com.campuseats.ui.components.SupplyModePill
-import java.time.LocalDate
 import java.time.ZoneId
 
 /**
@@ -166,6 +167,7 @@ fun HomeScreen(
     onHomeSectionUse: (MealHomeSection) -> Unit = {},
 ) {
     var selectedTab by rememberSaveable { mutableStateOf(HomeTab.TODAY) }
+    var campusMeal by rememberSaveable { mutableStateOf<HomeMeal?>(null) }
     var groupSubtab by rememberSaveable { mutableStateOf(GroupSubtab.GROUP) }
     // 进入开团 Tab 时分段的预选值：首页兜底直达「待核实」时写入，普通「查看全部」回到可订中。
     var groupInitialMode by rememberSaveable { mutableStateOf<GroupBuyActivityMode?>(null) }
@@ -345,8 +347,15 @@ fun HomeScreen(
                 onNotify = onOpenNotifySettings,
                 mealTargetEpochDay = mealTargetEpochDay,
                 mealTargetSlot = mealTargetSlot,
-                todayEpochDayLong = todayEpochDay.toLong(),
-                availableMealSlots = (mealPlanningPreferences.usualMealSlots + MealSlot.LATE_NIGHT)
+                campusMeal = campusMeal?.takeIf { it.day >= todayEpochDay },
+                onCampusMealChange = { meal ->
+                    campusMeal = meal
+                    if (meal != null) {
+                        onMealTargetDateChange(meal.day)
+                        onMealTargetSlotChange(meal.slot)
+                    }
+                },
+                availableMealSlots = (mealPlanningPreferences.usualMealSlots + MealSlot.LATE_NIGHT + mealTargetSlot)
                     .sortedBy { it.ordinal },
                 onMealTargetDateChange = onMealTargetDateChange,
                 onMealTargetSlotChange = onMealTargetSlotChange,
@@ -494,7 +503,8 @@ private fun TodayActionHomeBody(
     onNotify: () -> Unit,
     mealTargetEpochDay: Long,
     mealTargetSlot: MealSlot,
-    todayEpochDayLong: Long,
+    campusMeal: HomeMeal?,
+    onCampusMealChange: (HomeMeal?) -> Unit,
     availableMealSlots: List<MealSlot>,
     onMealTargetDateChange: (Long) -> Unit,
     onMealTargetSlotChange: (MealSlot) -> Unit,
@@ -529,42 +539,43 @@ private fun TodayActionHomeBody(
         } else if (startupCard != null) {
             item(key = "startup") { startupCard(onOpenPantry) }
         }
-        if (showFlipCards || showGroupOverview) item {
-            HomeMealTargetSelector(
-                todayEpochDay = todayEpochDayLong,
-                selectedEpochDay = mealTargetEpochDay,
-                selectedSlot = mealTargetSlot,
-                availableSlots = availableMealSlots,
-                onSelectDate = onMealTargetDateChange,
-                onSelectSlot = onMealTargetSlotChange,
-            )
-        }
-
         // ① 单行异常 / 紧急状态条
         slots.keepAliveHint?.let { hint -> item { hint() } }
         slots.updateBanner?.let { banner -> item { banner() } }
         slots.urgentBanner?.let { banner -> item { banner() } }
 
-        // ② 此刻能跟的团：无团时折叠为单行，不占首屏空间。
-        val targetCampusSlot = when (mealTargetSlot) {
-            MealSlot.BREAKFAST -> com.campuseats.storage.CampusMealSlot.BREAKFAST
-            MealSlot.LUNCH -> com.campuseats.storage.CampusMealSlot.LUNCH
-            MealSlot.DINNER -> com.campuseats.storage.CampusMealSlot.DINNER
-            else -> null
-        }
+        // ② 只筛选可订团餐。翻牌目标、线上团购和履约提醒各自独立。
         val groupOverviewSection: LazyListScope.() -> Unit = {
             if (showGroupOverview) item(key = "home_group_overview") {
-                if (bookableActivities.isEmpty()) {
-                    HomeBookableMealsFoldedEmpty(targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).monthValue}月${LocalDate.ofEpochDay(mealTargetEpochDay).dayOfMonth}日 ${mealTargetSlot.displayName}")
+                val today = todayEpochDay.toLong()
+                val visible = remember(bookableActivities, campusMeal, zoneId) {
+                    if (campusMeal == null) bookableActivities else bookableActivities.filter {
+                        it.mealSlot?.name == campusMeal.slot.name &&
+                            HomeGroupSummary.displayMealDate(it, zoneId)?.toEpochDay() == campusMeal.day
+                    }
+                }
+                val campusSlots = CampusMealSlot.entries.map { MealSlot.valueOf(it.name) }
+                HomeMealTargetSelector(
+                    todayEpochDay = today,
+                    selected = campusMeal,
+                    availableSlots = campusSlots,
+                    onSelectDate = { day ->
+                        val slot = campusMeal?.slot ?: mealTargetSlot.takeIf { it in campusSlots } ?: MealSlot.LUNCH
+                        onCampusMealChange(HomeMeal(day, slot))
+                    },
+                    onSelectSlot = { onCampusMealChange(HomeMeal(campusMeal?.day ?: today, it)) },
+                    onShowAll = { onCampusMealChange(null) },
+                    otherCount = bookableActivities.size - visible.size,
+                )
+                if (visible.isEmpty()) {
+                    HomeBookableMealsFoldedEmpty(targetLabel = campusMeal?.label(today) ?: "现在")
                 } else {
                     HomeBookableMealsSection(
-                        activities = bookableActivities,
+                        activities = visible,
                         merchantNames = homeMerchantNames,
-                        todayEpochDay = todayEpochDay.toLong(),
-                        targetLabel = "${LocalDate.ofEpochDay(mealTargetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${mealTargetSlot.displayName}",
+                        todayEpochDay = today,
+                        targetLabel = campusMeal?.label(today) ?: "全部",
                         zoneId = zoneId,
-                        targetMealDate = LocalDate.ofEpochDay(mealTargetEpochDay),
-                        targetMealSlot = targetCampusSlot,
                         onOpenActivity = { activity ->
                             onHomeSectionUse(MealHomeSection.GROUP_OVERVIEW)
                             onOpenGroupActivity(activity)
@@ -620,9 +631,16 @@ private fun TodayActionHomeBody(
         if (pendingReceipts != null) item(key = "pending_receipts") { pendingReceipts() }
 
         val flipCardsSection: LazyListScope.() -> Unit = {
-            if (!showFlipCards) {
-                // 隐藏区块时保留其候选与记录。
-            } else if (slots.eatDecisionContent != null) {
+            if (showFlipCards) item(key = "home_flip_target") {
+                HomeMealTargetSelector(
+                    todayEpochDay = todayEpochDay.toLong(),
+                    selected = HomeMeal(mealTargetEpochDay, mealTargetSlot),
+                    availableSlots = availableMealSlots,
+                    onSelectDate = onMealTargetDateChange,
+                    onSelectSlot = onMealTargetSlotChange,
+                )
+            }
+            if (slots.eatDecisionContent != null) {
                 item(key = "home_flip_cards") {
                     slots.eatDecisionContent.invoke(merchants, mealTargetEpochDay, mealTargetSlot)
                 }
@@ -657,7 +675,7 @@ private fun TodayActionHomeBody(
         }
         orderedHomeSections.forEach { section ->
             when (section) {
-                MealHomeSection.FLIP_CARDS -> flipCardsSection()
+                MealHomeSection.FLIP_CARDS -> if (showFlipCards) flipCardsSection()
                 MealHomeSection.GROUP_OVERVIEW -> if (!initialGroupFirst) groupOverviewSection()
                 MealHomeSection.ONLINE_GROUP_BUYS -> onlineSection()
             }
@@ -722,7 +740,7 @@ private fun HomeBookableMealsFoldedEmpty(targetLabel: String) {
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
-                text = "$targetLabel 暂无可跟的团",
+                text = "${targetLabel}暂无可订团餐",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )

@@ -5,6 +5,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -12,6 +16,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
@@ -136,12 +141,16 @@ class HomeBookableMealsUiTest {
     ) {
         composeRule.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                var day by remember { mutableStateOf(targetDate.toEpochDay()) }
+                var meal by remember { mutableStateOf(targetSlot) }
                 HomeScreen(
                     merchants = emptyList(),
                     slots = slots,
                     todayEpochDay = todayEpochDay.toInt(),
-                    mealTargetEpochDay = targetDate.toEpochDay(),
-                    mealTargetSlot = targetSlot,
+                    mealTargetEpochDay = day,
+                    mealTargetSlot = meal,
+                    onMealTargetDateChange = { day = it },
+                    onMealTargetSlotChange = { meal = it },
                     zoneId = zone,
                     bookableActivities = bookable,
                     pendingPickupEntries = pending,
@@ -207,7 +216,7 @@ class HomeBookableMealsUiTest {
     }
 
     @Test
-    fun homeBookable_filtersRowsBySelectedDateAndMeal() {
+    fun homeBookable_defaultsToAllRegardlessOfDeckMeal() {
         val dinner = activity(
             "dinner", "m-a", today, CampusMealSlot.DINNER,
             cutoffAt = millis(today, 19, 0),
@@ -226,6 +235,8 @@ class HomeBookableMealsUiTest {
         )
 
         composeRule.onNodeWithTag("home_bookable_meals").assertIsDisplayed()
+        composeRule.onNodeWithText("全部可订").assertIsSelected()
+        composeRule.onNodeWithText("2 场").assertIsDisplayed()
         // 两场各自成行：行节点分别可定位，没有合并成一条摘要。
         composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
@@ -237,14 +248,14 @@ class HomeBookableMealsUiTest {
     }
 
     @Test
-    fun homeBookable_overviewKeepsOtherSessionsForSameMerchant() {
+    fun homeBookable_allSessionsShowSoonestCutoffFirstEvenForTomorrowAtSameMerchant() {
         val targetDinner = activity(
             "dinner", "m-a", today, CampusMealSlot.DINNER,
             cutoffAt = millis(today, 19, 0),
         )
         val otherLunch = activity(
             "lunch", "m-a", today.plusDays(1), CampusMealSlot.LUNCH,
-            cutoffAt = millis(today.plusDays(1), 11, 30),
+            cutoffAt = millis(today, 17, 0),
         )
 
         mountHome(
@@ -258,6 +269,9 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
         composeRule.onAllNodesWithText("同一家商家").assertCountEquals(2)
+        val lunch = composeRule.onNodeWithTag("home_bookable_meal_lunch").fetchSemanticsNode().boundsInRoot
+        val dinner = composeRule.onNodeWithTag("home_bookable_meal_dinner").fetchSemanticsNode().boundsInRoot
+        assertThat(lunch.bottom).isAtMost(dinner.top)
     }
 
     @Test
@@ -298,7 +312,9 @@ class HomeBookableMealsUiTest {
             targetSlot = MealSlot.LUNCH,
         )
 
-        composeRule.onNodeWithText("${today.plusDays(1).monthValue}月${today.plusDays(1).dayOfMonth}日 午餐 暂无可跟的团")
+        composeRule.onNodeWithTag("bookable_date_1").performClick()
+        composeRule.onNodeWithTag("bookable_slot_lunch").performClick()
+        composeRule.onNodeWithText("明天午餐暂无可订团餐")
             .assertIsDisplayed()
     }
 
@@ -313,7 +329,9 @@ class HomeBookableMealsUiTest {
             fontScale = 1.3f,
         )
 
-        val title = composeRule.onNodeWithText("${today.plusDays(1).monthValue}月${today.plusDays(1).dayOfMonth}日 午餐 暂无可跟的团")
+        composeRule.onNodeWithTag("bookable_date_1").performClick()
+        composeRule.onNodeWithTag("bookable_slot_lunch").performClick()
+        val title = composeRule.onNodeWithText("明天午餐暂无可订团餐")
             .performScrollTo().fetchSemanticsNode().boundsInRoot
         val support = composeRule.onNodeWithText("对应日期和餐段的活动会显示在这里")
             .performScrollTo().fetchSemanticsNode().boundsInRoot
@@ -321,28 +339,49 @@ class HomeBookableMealsUiTest {
     }
 
     @Test
-    fun homeBookable_usesSharedTomorrowLunchTarget() {
-        val todayDinner = activity("dinner", "m-a", today, CampusMealSlot.DINNER, cutoffAt = now + 3_600_000L)
-        val tomorrowLunch = activity("lunch", "m-b", today.plusDays(1), CampusMealSlot.LUNCH, cutoffAt = now + 3_600_000L)
+    fun selectingCampusMealChangesDeckButDeckAndAllHaveIndependentScopes() {
+        val tomorrow = today.plusDays(1)
+        val lunch = activity("lunch", "shop", tomorrow, CampusMealSlot.LUNCH, cutoffAt = now + 3_600_000L)
+        val dinner = lunch.copy(id = "dinner", mealSlot = CampusMealSlot.DINNER)
+        val unknown = lunch.copy(id = "unknown", mealSlot = null)
+        val todayLunch = lunch.copy(id = "today", mealDateEpochDay = todayEpochDay)
+        val joined = activity("joined", "other", today, CampusMealSlot.DINNER, disposition = GroupBuyDisposition.JOINED)
         mountHome(
-            bookable = listOf(todayDinner, tomorrowLunch),
-            pending = emptyList(),
-            names = mapOf("m-a" to "一号食堂", "m-b" to "二楼小馆"),
+            bookable = listOf(lunch, dinner, todayLunch, unknown),
+            pending = listOf(PendingPickupEntry.CampusActivityEntry(joined, "另一家")),
+            names = mapOf("shop" to "小馆"),
             slots = HomeScreenSlots(
+                urgentBanner = { Text("今晚即将截单") },
                 eatDecisionContent = { _, epochDay, slot ->
                     Text("翻牌目标 $epochDay ${slot.name}", Modifier.testTag("flip_target"))
                 },
             ),
-            targetDate = today.plusDays(1),
-            targetSlot = MealSlot.LUNCH,
         )
 
-        composeRule.onNodeWithText("翻牌目标 ${today.plusDays(1).toEpochDay()} LUNCH").assertIsDisplayed()
-        composeRule.onNodeWithText("${today.plusDays(1).monthValue}月${today.plusDays(1).dayOfMonth}日 午餐 可订团餐").assertIsDisplayed()
+        composeRule.onNodeWithTag("bookable_date_1").performClick()
+        composeRule.onNodeWithTag("bookable_slot_lunch").performClick()
+        composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} LUNCH").assertIsDisplayed()
+        composeRule.onNodeWithText("明天午餐 可订团餐").assertIsDisplayed()
+        composeRule.onNodeWithText("1 场").assertIsDisplayed()
+        composeRule.onNodeWithText("其他餐次可订 3 场").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bookable_meal_dinner").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_bookable_meal_today").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_bookable_meal_unknown").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("bookable_slot_breakfast").performClick()
+        composeRule.onNodeWithText("明天早餐暂无可订团餐").assertIsDisplayed()
+        composeRule.onNodeWithText("其他餐次可订 4 场").assertIsDisplayed()
+        composeRule.onNodeWithText("今晚即将截单").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_pending_pickup_joined").assertIsDisplayed()
+        composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} BREAKFAST").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("meal_target_slot_dinner").performScrollTo().performClick()
+        composeRule.onNodeWithText("明天早餐暂无可订团餐").assertIsDisplayed()
+        composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
+        composeRule.onNodeWithText("全部可订").performClick()
         composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
-        composeRule.onNodeWithText("二楼小馆").assertIsDisplayed()
-        composeRule.onNodeWithText("一号食堂").assertIsDisplayed()
+        composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
     }
 
     @Test

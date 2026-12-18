@@ -35,11 +35,9 @@ import com.campuseats.core.Clock
 import com.campuseats.storage.nextActivityChange
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
-import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.HomeGroupSummary
 import kotlinx.coroutines.delay
-import java.time.LocalDate
 import java.time.ZoneId
 
 /** 首页「现在可订」最多直接预览的场次；超出后就地展开。 */
@@ -63,8 +61,7 @@ internal fun rememberActivityStageTime(activities: List<GroupBuyActivity>, clock
 }
 
 /**
- * 首页「现在可订」汇总：只读展示当前可预订的校园团餐，按用餐日 + 餐段排序；
- * 卡片标明用餐日（今天 / 明天 / 日期）与午 / 晚餐、商家名与截单状态文案。
+ * 先展示最早截单的校园团餐。没有截单时间的场次放在最后。
  */
 @Composable
 fun HomeBookableMealsSection(
@@ -74,20 +71,11 @@ fun HomeBookableMealsSection(
     zoneId: ZoneId,
     onOpenActivity: (GroupBuyActivity) -> Unit,
     onOpenAll: () -> Unit,
-    targetLabel: String = "现在",
-    targetMealDate: LocalDate? = null,
-    targetMealSlot: CampusMealSlot? = null,
+    targetLabel: String = "全部",
 ) {
     if (activities.isEmpty()) return
-    val visible = activities.sortedWith(
-        compareBy<GroupBuyActivity> {
-            if (targetMealDate != null && HomeGroupSummary.displayMealDate(it, zoneId) == targetMealDate &&
-                (targetMealSlot == null || it.mealSlot == null || it.mealSlot == targetMealSlot)
-            ) 0 else 1
-        }.thenBy { HomeGroupSummary.displayMealDate(it, zoneId)?.toEpochDay() ?: Long.MAX_VALUE }
-            .thenBy { it.mealSlot?.ordinal ?: Int.MAX_VALUE },
-    )
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    val visible = activities.sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
+    var expanded by rememberSaveable(targetLabel) { mutableStateOf(false) }
     val hasMore = visible.size > PREVIEW_LIMIT
 
     Card(
@@ -119,7 +107,8 @@ fun HomeBookableMealsSection(
                     ) {
                         Text(if (expanded) "收起" else "展开全部（共 ${visible.size} 场）")
                     }
-                } else {
+                }
+                if (!hasMore || expanded) {
                     Text(
                         text = "${visible.size} 场",
                         style = MaterialTheme.typography.labelMedium,
