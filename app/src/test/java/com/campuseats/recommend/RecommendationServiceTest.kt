@@ -7,9 +7,7 @@ import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MealRecordRepository
-import com.campuseats.storage.MealPlanningPreferences
-import com.campuseats.storage.MealPlanningScene
-import com.campuseats.storage.MealPlanningSource
+import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealSentiment
@@ -51,6 +49,7 @@ class RecommendationServiceTest {
     private lateinit var records: MealRecordRepository
     private lateinit var urgent: FakeUrgentProvider
     private lateinit var bookable: FakeBookableProvider
+    private lateinit var policy: MutableStateFlow<RecommendationPoolPolicy>
     private lateinit var service: RecommendationService
 
     private val day = 86_400_000L
@@ -67,12 +66,14 @@ class RecommendationServiceTest {
         records = MealRecordRepository(database, clock)
         urgent = FakeUrgentProvider()
         bookable = FakeBookableProvider()
+        policy = MutableStateFlow(RecommendationPoolPolicy.DEFAULT)
         service = RecommendationService(
             merchants,
             records,
             urgent,
             clock,
             bookableProvider = bookable,
+            policyFlow = policy,
         )
     }
 
@@ -115,21 +116,24 @@ class RecommendationServiceTest {
     )
 
     @Test
-    fun targetAppliesScenesAndSourcesAndKeepsRecentlyEatenOptionsBehindBetterMatches() = runTest {
+    fun targetAppliesPoolPolicyAndKeepsRecentlyEatenOptionsBehindBetterMatches() = runTest {
         val campus = merchant("食堂", mode = SupplyMode.CAMPUS_GROUP_MEAL)
         bookableToday(campus.merchant.id)
         val recent = merchant("昨天吃过")
         merchant("新店")
         records.upsert(MealRecordDraft(merchantId = recent.merchant.id, eatenAtEpochMillis = clock.nowEpochMillis() - day))
-        val planning = MealPlanningPreferences()
-        suspend fun choices(settings: MealPlanningPreferences) = service.observeRecommendations(
-            targetEpochDay = clock.today().toEpochDay(), targetSlot = MealSlot.LUNCH, planning = settings,
-        ).first().map { it.merchantName }
-        assertThat(choices(planning.copy(enabledScenes = setOf(MealPlanningScene.DELIVERY))))
+        suspend fun choices(settings: RecommendationPoolPolicy): List<String> {
+            policy.value = settings
+            return service.observeRecommendations(
+                targetEpochDay = clock.today().toEpochDay(), targetSlot = MealSlot.LUNCH,
+            ).first().map { it.merchantName }
+        }
+        val defaults = RecommendationPoolPolicy.DEFAULT
+        assertThat(choices(defaults.copy(includeActiveCampusGroupMeal = false)))
             .containsExactly("新店", "昨天吃过").inOrder()
-        assertThat(choices(planning.copy(preferredSources = setOf(MealPlanningSource.CAMPUS_GROUP_MEAL))))
+        assertThat(choices(defaults.copy(includeDelivery = false)))
             .containsExactly("食堂")
-        assertThat(choices(planning.copy(preferredSources = emptySet()))).isEmpty()
+        assertThat(choices(defaults.copy(includeDelivery = false, includeActiveCampusGroupMeal = false))).isEmpty()
     }
 
     @Test

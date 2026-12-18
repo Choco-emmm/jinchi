@@ -1,7 +1,7 @@
 package com.campuseats.ui.eat
 
 import androidx.compose.runtime.remember
-import androidx.compose.ui.test.assertDoesNotExist
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -48,7 +48,7 @@ class EatDecisionSectionUiTest {
         val flips = mutableListOf<Int>()
 
         composeRule.setScrollableThemedContent {
-            val deck = remember { MealDeck(sample = { 0.0 }) }
+            val deck = remember { MealDeck() }
             EatDecisionSection(
                 recommendations = recommendations,
                 groups = emptyList(),
