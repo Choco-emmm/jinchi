@@ -531,14 +531,17 @@ class ReleaseFeedbackDeviceTest {
         ui.onNodeWithText("这张截图读取失败，换一张试试").assertExists()
         tag(name).assertTextContains("红豆贝果")
         pick(uri, "pantry_import_scan")
-        ui.waitUntil(5000) { ui.onAllNodesWithText("这张截图已在清单中，未重复添加").fetchSemanticsNodes().isNotEmpty() }
+        ui.waitUntil(5000) {
+            ui.onAllNodesWithText("这张截图已经识别过，下方清单就是上次识别结果，没有重复添加商品")
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         tag("pantry_import_confirm").performClick()
         ui.waitUntil(5000) { runBlocking { db.pantryItemDao().getAll().size == 1 } }
         assertEquals("红豆贝果", db.pantryItemDao().getAll().single().itemName)
         pick(uri)
         tag(name).assertTextContains("贝果", substring = true)
         tag("pantry_import_confirm").performClick()
-        tag("pantry_import_error").assertTextContains("未重复添加", substring = true)
+        tag("pantry_import_error").assertTextContains("没有重复添加", substring = true)
         assertEquals(1, db.pantryItemDao().getAll().size)
         assertTrue(requests.toString(), requests.isEmpty())
     }
