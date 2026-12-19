@@ -34,7 +34,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,7 +60,6 @@ import com.campuseats.storage.ReplenishmentEntry
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.expiryRelativeLabel
 import com.campuseats.ui.theme.LocalSemanticColors
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -109,13 +107,6 @@ fun PantryTabContent(
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
     val actionScope = rememberCoroutineScope()
-
-    LaunchedEffect(notice) {
-        if (notice != null) {
-            delay(4000)
-            notice = null
-        }
-    }
 
     val merchantNames = remember(merchants) {
         merchants.associate { it.merchant.id to it.merchant.name }
@@ -285,22 +276,22 @@ fun PantryTabContent(
                 )
             }
         }
+    }
 
-        notice?.let { current ->
-            PantryConsumeNotice(
-                item = current,
-                onUndo = {
-                    actionScope.launch {
-                        if (onUndo(current.id)) notice = null
-                    }
-                },
-                onLogMeal = {
-                    onLogMeal(current)
-                    notice = null
-                },
-                modifier = Modifier.align(Alignment.BottomCenter),
-            )
-        }
+    notice?.let { current ->
+        PantryConsumeResultDialog(
+            item = current,
+            onUndo = {
+                actionScope.launch {
+                    if (onUndo(current.id)) notice = null
+                }
+            },
+            onLogMeal = {
+                onLogMeal(current)
+                notice = null
+            },
+            onDismiss = { notice = null },
+        )
     }
 
     editorItem?.let { item ->
@@ -488,42 +479,4 @@ private fun pantryDateLine(item: PantryItem, todayEpochDay: Int): String {
     }
     if (parts.isEmpty()) parts += "无到期日"
     return parts.joinToString("，")
-}
-
-@Composable
-private fun PantryConsumeNotice(
-    item: PantryItem,
-    onUndo: () -> Unit,
-    onLogMeal: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(16.dp)
-            .testTag("pantry_consume_notice"),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "已消耗「${item.itemName}」",
-                style = MaterialTheme.typography.bodyMedium,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onUndo, modifier = Modifier.testTag("pantry_notice_undo")) {
-                Text("撤销")
-            }
-            TextButton(onClick = onLogMeal, modifier = Modifier.testTag("pantry_notice_log")) {
-                Text("记一笔")
-            }
-        }
-    }
 }

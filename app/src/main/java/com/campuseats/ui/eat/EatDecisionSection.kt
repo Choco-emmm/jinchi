@@ -166,6 +166,7 @@ fun EatDecisionSection(
     onAddMerchant: () -> Unit,
     onOpenMerchantList: () -> Unit,
     onEatPantry: (PantryItem) -> Unit = {},
+    onOpenPoolRules: (() -> Unit)? = null,
     state: MealDeck = remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
     onFlip: () -> Unit = {},
@@ -367,6 +368,13 @@ fun EatDecisionSection(
                 onSource = ::pickSource,
                 onPantryOnly = ::pickPantryOnly,
                 onFilters = ::pickFilters,
+                onOpenPoolRules = onOpenPoolRules?.let { open ->
+                    {
+                        state.dismissGuidance()
+                        showConditions = false
+                        open()
+                    }
+                },
                 modifier = Modifier.bringIntoViewRequester(conditionsAnchor),
             )
         }
@@ -743,6 +751,7 @@ private fun MealConditionsPanel(
     onSource: (SupplyMode?) -> Unit,
     onPantryOnly: (Boolean) -> Unit,
     onFilters: (RecommendationFilters) -> Unit,
+    onOpenPoolRules: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -766,6 +775,17 @@ private fun MealConditionsPanel(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("meal_conditions_ai_scope"),
             )
+            if (onOpenPoolRules != null) {
+                TextButton(
+                    onClick = onOpenPoolRules,
+                    modifier = Modifier.testTag("meal_open_pool_rules"),
+                ) { Text("全局长效规则：推荐候选池规则（来源开关 / 团餐取餐窗口）") }
+                Text(
+                    "上面是只影响这一餐的临时条件；全局规则长期保留，在「我的」也能找到。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
             Text("选店倾向", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("熟悉", "均衡", "尝新").forEach { label ->

@@ -39,7 +39,7 @@ class PantryTrackedHost internal constructor(
     private val settingsScope: CoroutineScope,
     private val onMessage: (String) -> Unit,
     private val onPrefillMeal: (MealRecordDraft) -> Unit,
-    private val onNavigateToMealRecord: (String) -> Unit,
+    private val onNavigateToMealRecord: (String?) -> Unit,
     private val onNavigateToMerchantDetail: (String) -> Unit,
     private val stockState: State<List<PantryItem>>,
     private val depletedState: State<List<PantryItem>>,
@@ -79,13 +79,12 @@ class PantryTrackedHost internal constructor(
 
     fun logPantryMeal(item: PantryItem) {
         val merchantId = item.merchantId
-        if (merchantId == null) {
-            onMessage("私人来源条目暂不能记一笔")
-            return
-        }
         onPrefillMeal(
             MealRecordDraft(
                 merchantId = merchantId,
+                merchantNameSnapshot = merchantId?.let { null }
+                    ?: item.sourceLabel?.trim()?.takeIf { it.isNotEmpty() }
+                    ?: com.campuseats.storage.PRIVATE_SOURCE_FALLBACK,
                 itemNames = listOf(item.itemName),
                 paidPriceCents = item.referencePriceCents,
             ),
@@ -169,7 +168,7 @@ fun rememberPantryTrackedHost(
     copyGuideDirectJump: Boolean,
     onMessage: (String) -> Unit,
     onPrefillMeal: (MealRecordDraft) -> Unit,
-    onNavigateToMealRecord: (String) -> Unit,
+    onNavigateToMealRecord: (String?) -> Unit,
     onNavigateToMerchantDetail: (String) -> Unit,
 ): PantryTrackedHost {
     val scope = rememberCoroutineScope()

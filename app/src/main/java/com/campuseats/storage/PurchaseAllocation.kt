@@ -5,6 +5,13 @@ import java.math.BigInteger
 internal data class PurchaseLine(val purchased: Int, val subtotalCents: Long?)
 internal data class PurchaseAllocation(val paidCents: Long, val unitCents: Long)
 
+/** 按「实付总额 ÷ 购买份数」四舍五入到分；修改购买总份数时用于重算参考单价。 */
+internal fun roundedUnitPriceCents(paidCents: Long, quantity: Int): Long {
+    require(paidCents >= 0)
+    require(quantity > 0)
+    return paidCents / quantity + if ((paidCents % quantity) * 2 >= quantity) 1 else 0
+}
+
 /** 分摊到分，按余数从大到小补足差额。同余数按清单顺序。缺价时须由用户明确同意按件分。 */
 internal fun allocatePurchase(
     lines: List<PurchaseLine>,
@@ -25,7 +32,7 @@ internal fun allocatePurchase(
     val extras = lines.indices.sortedByDescending { divisions[it][1] }.take(remaining.toInt()).toSet()
     return lines.mapIndexed { index, line ->
         val paid = divisions[index][0].toLong() + if (index in extras) 1 else 0
-        val unit = paid / line.purchased + if ((paid % line.purchased) * 2 >= line.purchased) 1 else 0
+        val unit = roundedUnitPriceCents(paid, line.purchased)
         PurchaseAllocation(paid, unit)
     }
 }

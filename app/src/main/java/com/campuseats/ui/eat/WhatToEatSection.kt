@@ -23,7 +23,7 @@ import com.campuseats.storage.PantryItem
  *
  * 两者关系固定且只在界面上说明，不再额外挂「规则」或「让 AI 帮这餐排牌」入口：
  * 本餐条件只作用于翻牌选店；AI 帮我选使用长期饮食偏好与自己的需求输入框。
- * 全局候选池规则放在「我的 → 推荐候选池规则」维护。
+ * 全局候选池规则长期生效，放在「我的 → 推荐候选池规则」，并在本餐条件面板提供直达入口。
  */
 @Composable
 fun WhatToEatSection(
@@ -39,6 +39,7 @@ fun WhatToEatSection(
     onOpenMerchantList: () -> Unit,
     dailySection: @Composable () -> Unit,
     onEatPantry: (PantryItem) -> Unit = {},
+    onOpenPoolRules: (() -> Unit)? = null,
     state: MealDeck = androidx.compose.runtime.remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
     onFlip: () -> Unit = {},
@@ -85,6 +86,7 @@ fun WhatToEatSection(
             onAddMerchant = onAddMerchant,
             onOpenMerchantList = onOpenMerchantList,
             onEatPantry = onEatPantry,
+            onOpenPoolRules = onOpenPoolRules,
         )
         dailySection()
     }

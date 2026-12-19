@@ -290,6 +290,54 @@ fun MealRecordEditorScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (mealCaptureService != null) {
+                val entryDisabled = visionDecision is VisionDecision.EntryDisabled
+                Card(
+                    shape = MaterialTheme.shapes.large,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier.fillMaxWidth().testTag("meal_capture_card"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = "先识别，省得手填",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        OutlinedButton(
+                            onClick = { capturePicker.launch("image/*") },
+                            enabled = !entryDisabled,
+                            modifier = Modifier.fillMaxWidth().testTag("meal_capture_entry"),
+                        ) {
+                            Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(if (entryDisabled) "识图暂不可用" else "选截屏 / 拍小票识别")
+                        }
+                        Text(
+                            text = "识别结果只预填商家、实付与品名，仍可手动修改；不强制使用。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        when (visionDecision) {
+                            is VisionDecision.EntryDisabled -> {
+                                Text(
+                                    text = visionDecision.reason.disabledMessage,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                TextButton(
+                                    onClick = onOpenByokSettings,
+                                    modifier = Modifier.testTag("meal_capture_open_settings"),
+                                ) { Text("去「AI 模型设置」配置") }
+                            }
+                            null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
+                        }
+                    }
+                }
+            }
+
             Card(
                 shape = MaterialTheme.shapes.large,
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -521,33 +569,6 @@ fun MealRecordEditorScreen(
                     .fillMaxWidth()
                     .testTag("meal_review_input"),
             )
-
-            if (mealCaptureService != null) {
-                val entryDisabled = visionDecision is VisionDecision.EntryDisabled
-                OutlinedButton(
-                    onClick = { capturePicker.launch("image/*") },
-                    enabled = !entryDisabled,
-                    modifier = Modifier.testTag("meal_capture_entry"),
-                ) {
-                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text(if (entryDisabled) "识图暂不可用" else "选截屏 / 拍小票识别")
-                }
-                when (visionDecision) {
-                    is VisionDecision.EntryDisabled -> {
-                        Text(
-                            text = visionDecision.reason.disabledMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        TextButton(
-                            onClick = onOpenByokSettings,
-                            modifier = Modifier.testTag("meal_capture_open_settings"),
-                        ) { Text("去「AI 模型设置」配置") }
-                    }
-                    null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
-                }
-            }
 
             if (photoPort != null || photoPaths.isNotEmpty() || sourcePhotoUri != null || capturedSourceUri != null) {
                 Text(

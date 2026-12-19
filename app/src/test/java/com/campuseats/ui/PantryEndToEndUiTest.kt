@@ -8,6 +8,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -20,6 +21,7 @@ import com.campuseats.core.AppContainer
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -267,9 +269,20 @@ class PantryEndToEndUiTest {
         assertThat(row.consumedQuantity).isEqualTo(1L)
         assertThat(row.purchasedQuantity).isEqualTo(6)
         assertThat(row.allocatedPaidCents).isEqualTo(900L)
+        assertThat(row.referencePriceCents).isEqualTo(150L)
+        composeRule.waitForNode(hasText("参考价 ¥1.50", substring = true))
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForTag("pantry_purchased_quantity_input").assert(hasText("6"))
-        composeRule.onNodeWithTag("pantry_cancel_button").performClick()
+        composeRule.waitForTag("pantry_price_input").performScrollTo().assert(hasText("1.50"))
+            .performTextReplacement("3.50")
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForCondition("reference price saved") {
+            currentEntity().referencePriceCents == 350L
+        }
+        composeRule.waitForNode(hasText("参考价 ¥3.50", substring = true))
+        composeRule.waitForCondition("editor closed") {
+            composeRule.onAllNodesWithTag("pantry_editor_title").fetchSemanticsNodes().isEmpty()
+        }
     }
 
     @Test
@@ -343,6 +356,12 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("detail_pantry_section").assertIsDisplayed()
         composeRule.waitForTag("detail_pantry_card_$ITEM_ID").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_pantry_add").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_pantry_consume_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_notice_undo").assertIsDisplayed().performClick()
+        composeRule.waitForCondition("merchant detail undo restored") {
+            currentEntity().quantity == 1
+        }
     }
 
     @Test
@@ -379,5 +398,74 @@ class PantryEndToEndUiTest {
         // 先等品名节点出现，再断言预填结果。
         composeRule.waitForText(ITEM_NAME).assertIsDisplayed()
         composeRule.onNodeWithTag("meal_price_input").assert(hasText("12.00"))
+    }
+
+    @Test
+    fun privatePantryConsume_dialogSupportsUndoAndLogMealToUnboundRecord() {
+        val privateId = "pantry-private"
+        runBlocking {
+            container.pantryRepository.upsert(
+                PantryItemDraft(
+                    id = privateId,
+                    merchantId = null,
+                    sourceLabel = "家里寄来",
+                    itemName = "手工饼干",
+                    quantity = 1,
+                    unit = "盒",
+                    storageType = PantryStorageType.ROOM_TEMP,
+                    referencePriceCents = 800,
+                ),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_consume_$privateId").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_notice_undo").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_notice_log").assertIsDisplayed().performClick()
+
+        composeRule.waitForText("手工饼干").assertIsDisplayed()
+        composeRule.waitForTag("meal_merchant_snapshot").assert(hasText("家里寄来"))
+        composeRule.onNodeWithTag("meal_price_input").assert(hasText("8.00"))
+    }
+
+    @Test
+    fun homeFlipPantryConsume_showsUndoAndLogDialog() {
+        runBlocking {
+            container.preferencesRepository.updatePoolPolicy(
+                RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+
+        composeRule.waitForTag("eat_reveal_action").performScrollTo().performClick()
+        composeRule.waitForTag("eat_pantry_card").performScrollTo()
+        composeRule.onNodeWithText("就吃它").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_eat_confirm").performClick()
+
+        composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_notice_undo").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_notice_log").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_notice_undo").performClick()
+        composeRule.waitForCondition("home flip undo restored") {
+            currentEntity().quantity == 1
+        }
+    }
+
+    @Test
+    fun mealConditionsPanel_opensGlobalPoolRulesSheetEndToEnd() {
+        runBlocking {
+            container.preferencesRepository.updatePoolPolicy(
+                RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+
+        composeRule.waitForTag("meal_conditions_toggle").performScrollTo().performClick()
+        composeRule.waitForTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
+        composeRule.waitForTag("meal_open_pool_rules").performScrollTo().performClick()
+        composeRule.waitForTag("pool_rules_sheet").assertIsDisplayed()
     }
 }

@@ -218,7 +218,7 @@ fun PantryScreenshotImportDialog(
                     } catch (failure: Exception) {
                         submitted = false
                         error = if (failure is com.campuseats.storage.ScreenshotAlreadyImported) {
-                            "这张截图里的商品已经入过库，没有重复添加；可在现货列表编辑，或删除原批次后再重新入库"
+                            "这张截图里的商品还有在库记录，没有重复添加；可编辑现有条目，或在现货列表把这张截图对应的全部批次删除后再重新识别"
                         } else {
                             "入库失败，未保存任何商品，请重试"
                         }

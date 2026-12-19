@@ -311,6 +311,28 @@ class PantryScreenshotImportRepositoryTest {
     }
 
     @Test
+    fun deletingOneItemOfMultiItemScreenshotStillBlocksReimportUntilAllItemsDeleted() = runTest {
+        val hash = "d".repeat(64)
+        val brownie = PantryItemDraft(
+            itemName = "蓝莓乳酪布朗尼", quantity = 2, unit = "份",
+            storageType = PantryStorageType.FRIDGE, sourceScreenshotHash = hash,
+        )
+        val toast = brownie.copy(itemName = "黄油吐司", quantity = 1)
+        val saved = pantry.importPantryItems(listOf(brownie, toast)).associateBy { it.itemName }
+
+        // 同一张截图录入多个商品时，只删其中一个，其他在库条目仍带着指纹，继续阻止重复识别。
+        pantry.delete(saved.getValue("蓝莓乳酪布朗尼").id)
+        assertThat(runCatching { pantry.importPantryItems(listOf(brownie, toast)) }.exceptionOrNull())
+            .isInstanceOf(ScreenshotAlreadyImported::class.java)
+        assertThat(pantry.observeAll().first().map { it.itemName }).containsExactly("黄油吐司")
+
+        // 这张截图对应的条目全部删完，指纹才真正释放，允许重新识别同一张截图。
+        pantry.delete(saved.getValue("黄油吐司").id)
+        val reimported = pantry.importPantryItems(listOf(brownie, toast))
+        assertThat(reimported.map { it.itemName }).containsExactly("蓝莓乳酪布朗尼", "黄油吐司")
+    }
+
+    @Test
     fun failedOrderCanRetryButDoubleSubmitDoesNotAddStock() = runTest {
         val (merchant, _, order) = setupMerchantActivityAndOrder()
         val row = PantryItemDraft(merchantId = merchant.merchant.id, itemName = "奶", quantity = 2, unit = "瓶", storageType = PantryStorageType.FRIDGE)

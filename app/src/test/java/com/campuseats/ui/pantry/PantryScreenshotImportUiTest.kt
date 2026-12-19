@@ -236,7 +236,7 @@ class PantryScreenshotImportUiTest {
         waitForRecognition("pantry_import_name_0")
         composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("吐司")
         click("pantry_import_confirm")
-        composeRule.waitForText("这张截图里的商品已经入过库，没有重复添加；可在现货列表编辑，或删除原批次后再重新入库")
+        composeRule.waitForText("这张截图里的商品还有在库记录，没有重复添加；可编辑现有条目，或在现货列表把这张截图对应的全部批次删除后再重新识别")
         composeRule.onNodeWithTag("pantry_import_cancel").performClick()
         assertThat(allItems().map { it.itemName }).containsExactly("红豆贝果", "吐司")
     }

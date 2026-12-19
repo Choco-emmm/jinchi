@@ -426,7 +426,10 @@ private fun CampusEatsContent(
             copyGuideDirectJump = preferences.copyGuideDirectJump,
             onMessage = { showMessage(it) },
             onPrefillMeal = { mealPrefillState.value = it },
-            onNavigateToMealRecord = { navController.navigate(AppRoutes.newMealRecord(it)) },
+            onNavigateToMealRecord = { merchantId ->
+                if (merchantId != null) navController.navigate(AppRoutes.newMealRecord(merchantId))
+                else navController.navigate(AppRoutes.newUnboundMealRecord())
+            },
             onNavigateToMerchantDetail = { navController.navigate(AppRoutes.merchantDetail(it)) },
         )
 
@@ -568,6 +571,7 @@ private fun CampusEatsContent(
             restoreArchivedMerchant = restoreArchivedMerchant,
             onPickFavorites = pickers.pickFavorites,
             onPickGroupList = pickers.pickGroupList,
+            onOpenPoolRules = { showPoolRules = true },
         )
         val currentHomeSlots by rememberUpdatedState(homeSlots ?: defaultSlots)
 

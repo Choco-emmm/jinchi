@@ -32,6 +32,7 @@ import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.expiryFromProducedOn
+import com.campuseats.storage.roundedUnitPriceCents
 import com.campuseats.ui.components.MerchantSelectorField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -74,6 +75,7 @@ fun PantryEditorDialog(
             existing?.referencePriceCents?.let { Money.formatYuanPlain(it) }.orEmpty(),
         )
     }
+    var priceManuallyEdited by remember { mutableStateOf(false) }
     var reminderDaysText by remember {
         mutableStateOf(
             existing?.reminderDaysBefore?.toString()
@@ -272,12 +274,23 @@ fun PantryEditorDialog(
                 if (existing != null) {
                     OutlinedTextField(
                         value = purchasedQuantityText,
-                        onValueChange = { purchasedQuantityText = it.filter(Char::isDigit); error = null },
+                        onValueChange = { raw ->
+                            val digits = raw.filter(Char::isDigit)
+                            purchasedQuantityText = digits
+                            if (!priceManuallyEdited) {
+                                val qty = digits.toIntOrNull()
+                                val paid = existing?.allocatedPaidCents
+                                if (qty != null && qty > 0 && paid != null) {
+                                    priceText = Money.formatYuanPlain(roundedUnitPriceCents(paid, qty))
+                                }
+                            }
+                            error = null
+                        },
                         label = {
                             Text(if (existing.purchasedQuantity == null) "购买总份数（选填）" else "购买总份数")
                         },
                         supportingText = {
-                            Text("整单买入份数，用于折算单价；可修正，原入库量与已消耗记录不变")
+                            Text("整单买入份数，用于折算参考单价；改动会按实付重算，原入库量与已消耗记录不变")
                         },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("pantry_purchased_quantity_input"),
@@ -351,8 +364,16 @@ fun PantryEditorDialog(
                 ) {
                     OutlinedTextField(
                         value = priceText,
-                        onValueChange = { priceText = it; error = null },
+                        onValueChange = { priceText = it; priceManuallyEdited = true; error = null },
                         label = { Text("参考单价（选填，元）") },
+                        supportingText = existing?.allocatedPaidCents?.let { paid ->
+                            {
+                                Text(
+                                    "按实付 ${Money.formatYuan(paid)} ÷ 购买总份数折算；改购买总份数会自动重算，也可手动改",
+                                    modifier = Modifier.testTag("pantry_price_derived_hint"),
+                                )
+                            }
+                        },
                         singleLine = true,
                         modifier = Modifier
                             .weight(1f)
@@ -383,7 +404,7 @@ fun PantryEditorDialog(
                         }
                     } else {
                         Text(
-                            "删除后这批现货的余量、购买份数和消耗历史会一起移除，且无法恢复。",
+                            "删除后这批现货的余量、购买份数和消耗历史会一起移除，且无法恢复。若同一张截图还录入了其他商品，要等它们全部删除后，这张截图才能重新识别。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

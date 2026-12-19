@@ -59,11 +59,7 @@ internal fun PantryEatConfirmDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    if (item.merchantId != null) {
-                        "确认后会扣减 1 ${item.unit}，并打开记一笔草稿。"
-                    } else {
-                        "确认后会扣减 1 ${item.unit}，私人来源不记到商家。"
-                    },
+                    "确认后会扣减 1 ${item.unit}，随后可撤回或记一笔。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -105,10 +105,12 @@ class MealRecordEditorCaptureEntryUiTest {
     }
 
     @Test
-    fun captureEntry_isVisible_whenServiceWired() = runTest {
+    fun captureEntry_isVisibleAtTop_whenServiceWired() = runTest {
         mount(service)
 
-        composeRule.onNodeWithTag("meal_capture_entry").performScrollTo().assertIsDisplayed()
+        // 不再需要滚到底部找入口：首屏直接可见。
+        composeRule.onNodeWithTag("meal_capture_entry").assertIsDisplayed()
+        composeRule.onNodeWithTag("meal_capture_card").assertIsDisplayed()
     }
 
     @Test

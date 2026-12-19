@@ -97,7 +97,19 @@ class PantryRepository(
                 "购买总份数不能少于原入库量"
             }
         }
-        return save(draft, original)
+        // 购买总份数变了但没手动改参考单价时，按这单已分摊的实付总额重新折算，避免参考价停在旧值。
+        val allocatedPaid = original.allocatedPaidCents
+        val normalized = if (
+            draft.purchasedQuantity != null &&
+            draft.purchasedQuantity != original.purchasedQuantity &&
+            draft.referencePriceCents == original.referencePriceCents &&
+            allocatedPaid != null
+        ) {
+            draft.copy(referencePriceCents = roundedUnitPriceCents(allocatedPaid, draft.purchasedQuantity))
+        } else {
+            draft
+        }
+        return save(normalized, original)
     }
 
     private suspend fun save(draft: PantryItemDraft, original: PantryItem?): PantryItem {

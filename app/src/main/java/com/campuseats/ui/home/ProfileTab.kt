@@ -115,7 +115,7 @@ fun ProfileTabBody(
         )
         if (dailyEnabled) ProfileEntryCard(
             title = "推荐候选池规则",
-            description = "开关外卖 / 校园团餐 / 无活动常驻团餐 / 囤货现货，设定团餐取餐窗口。",
+            description = "全局生效、长期保留：开关外卖 / 校园团餐 / 无活动常驻团餐 / 囤货现货，设定团餐取餐窗口；本餐临时条件在今日首页调整。",
             tag = "profile_pool_rules",
             onClick = onOpenPoolRules,
         )

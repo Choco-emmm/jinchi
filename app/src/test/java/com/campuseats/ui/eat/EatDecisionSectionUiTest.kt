@@ -512,6 +512,42 @@ class EatDecisionSectionUiTest {
     }
 
     @Test
+    fun conditionsPanelLinksToGlobalPoolRulesAndClosesPanel() {
+        val profile = merchantProfile(id = "m-pool", name = "规则商家", supplyMode = SupplyMode.DELIVERY)
+        val recommendation = Recommendation(
+            profile = profile,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+        var opened = false
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(profile),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                onOpenPoolRules = { opened = true },
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+        composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("meal_open_pool_rules").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertThat(opened).isTrue()
+        composeRule.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
+    }
+
+    @Test
     fun finishedRoundShowsPrimaryNextRoundAndHidesShuffleWhileUnseenRemain() {
         val profiles = List(6) { index ->
             merchantProfile(id = "m-$index", name = "商家$index", supplyMode = SupplyMode.DELIVERY)

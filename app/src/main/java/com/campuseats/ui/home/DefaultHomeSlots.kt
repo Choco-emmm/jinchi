@@ -41,6 +41,7 @@ import com.campuseats.ui.eat.mealAlternativeKeysForTarget
 import com.campuseats.ui.groupbuy.GroupBuyHomeSlots
 import com.campuseats.ui.groupbuy.UrgentGroupMealBanner
 import com.campuseats.ui.merchant.MerchantManagementTab
+import com.campuseats.ui.pantry.PantryConsumeResultDialog
 import com.campuseats.ui.pantry.PantryTabContent
 import com.campuseats.ui.pantry.PantryTrackedHost
 import com.campuseats.ui.pricecheck.PriceCheckSection
@@ -82,6 +83,7 @@ internal fun rememberDefaultHomeSlots(
     restoreArchivedMerchant: (String) -> Unit,
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
+    onOpenPoolRules: () -> Unit,
 ): HomeScreenSlots {
     val urgentActivities by remember {
         container.groupBuyRepository.observeUrgentActivities()
@@ -93,6 +95,7 @@ internal fun rememberDefaultHomeSlots(
 
     val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
+    var consumedPantryNotice by remember { mutableStateOf<PantryItem?>(null) }
     val compareAiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
     val latestTarget by rememberUpdatedState(target)
@@ -133,11 +136,7 @@ internal fun rememberDefaultHomeSlots(
                 showMessage("这批囤货已经吃完了")
                 return@launch
             }
-            if (item.merchantId != null) {
-                pantryTracked.logPantryMeal(item)
-            } else {
-                showMessage("已吃掉一份「${item.itemName}」")
-            }
+            consumedPantryNotice = item
         }
     }
 
@@ -237,6 +236,7 @@ internal fun rememberDefaultHomeSlots(
                 filters = eatFilters,
                 merchants = merchants,
                 onEatPantry = ::eatPantryItem,
+                onOpenPoolRules = onOpenPoolRules,
                 onFiltersChange = { deck.filters = it },
                 state = deck,
                 zone = container.clock.zoneId(),
@@ -399,6 +399,25 @@ internal fun rememberDefaultHomeSlots(
                     )
                 },
             )
+            consumedPantryNotice?.let { current ->
+                PantryConsumeResultDialog(
+                    item = current,
+                    onUndo = {
+                        scope.launch {
+                            if (pantryTracked.undoPantryAndAwait(current.id)) {
+                                consumedPantryNotice = null
+                            } else {
+                                showMessage("这次消耗已无法撤回")
+                            }
+                        }
+                    },
+                    onLogMeal = {
+                        consumedPantryNotice = null
+                        pantryTracked.logPantryMeal(current)
+                    },
+                    onDismiss = { consumedPantryNotice = null },
+                )
+            }
         },
         groupQuickCapture = groupSlots.groupQuickCapture,
         groupActivityContent = groupSlots.groupActivityContent,

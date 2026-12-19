@@ -186,6 +186,40 @@ class OrderPantryImportRepositoryTest {
     }
 
     @Test
+    fun editStockRecalculatesReferencePriceFromAllocatedPaidWhenPurchasedQuantityChanges() = runTest {
+        val intake = PantryItemDraft(
+            itemName = "贝果", quantity = 4, unit = "个", storageType = PantryStorageType.FREEZER,
+            referencePriceCents = 225, purchasedQuantity = 4, allocatedPaidCents = 900,
+        )
+        val saved = pantry.upsert(intake)
+
+        val updated = pantry.editStock(
+            saved,
+            intake.copy(id = saved.id, purchasedQuantity = 6, referencePriceCents = saved.referencePriceCents),
+        )
+
+        assertThat(updated.purchasedQuantity).isEqualTo(6)
+        assertThat(updated.allocatedPaidCents).isEqualTo(900L)
+        assertThat(updated.referencePriceCents).isEqualTo(150L)
+    }
+
+    @Test
+    fun editStockKeepsExplicitlyEditedReferencePriceWhenPurchasedQuantityAlsoChanges() = runTest {
+        val intake = PantryItemDraft(
+            itemName = "贝果", quantity = 4, unit = "个", storageType = PantryStorageType.FREEZER,
+            referencePriceCents = 225, purchasedQuantity = 4, allocatedPaidCents = 900,
+        )
+        val saved = pantry.upsert(intake)
+
+        val updated = pantry.editStock(
+            saved,
+            intake.copy(id = saved.id, purchasedQuantity = 6, referencePriceCents = 300),
+        )
+
+        assertThat(updated.referencePriceCents).isEqualTo(300L)
+    }
+
+    @Test
     fun invalidBatchImport_writesNothingAndCanBeRetriedAfterCorrection() = runTest {
         val (activity, order) = setupMerchantActivityAndOrder()
         val invalid = draftsOf(activity, order).toMutableList().also {
