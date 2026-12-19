@@ -1,0 +1,8 @@
+
+com.campuseats.ReleaseFeedbackDeviceTest:............
+
+Time: 23.576
+
+OK (12 tests)
+
+
