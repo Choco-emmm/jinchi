@@ -112,6 +112,35 @@ class GroupBuyRepositoryTest {
     }
 
     @Test
+    fun locateOpenActivities_onlineExcludesCutoffPassedActivitySoSameDayReplacementIsUnique() = runTest {
+        val online = createMerchant("线上吐司", SupplyMode.ONLINE_BAKERY)
+        val key = "接龙日期:2025-10-10"
+        val expired = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = online.merchant.id,
+                openAtEpochMillis = now - 7_200_000L,
+                cutoffAtEpochMillis = now - 60_000L,
+                cutoffIsEstimated = false,
+                bookingKey = key,
+            ),
+        )
+        val current = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = online.merchant.id,
+                openAtEpochMillis = now - 60_000L,
+                cutoffAtEpochMillis = now + 3_600_000L,
+                cutoffIsEstimated = false,
+                bookingKey = key,
+            ),
+        )
+
+        val matched = repository.locateOpenActivities(online.merchant.id, null, null, key)
+
+        assertThat(matched.map { it.id }).containsExactly(current.id)
+        assertThat(matched.map { it.id }).doesNotContain(expired.id)
+    }
+
+    @Test
     fun onlineActivity_upsertClearsLegacyMealDateAndSlotOnUnchangedSave() = runTest {
         val online = createMerchant("线上吐司", SupplyMode.ONLINE_BAKERY)
         val dirtyDay = clock.today().toEpochDay() + 10L

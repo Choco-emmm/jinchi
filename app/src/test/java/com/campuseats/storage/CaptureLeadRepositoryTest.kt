@@ -16,6 +16,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -60,6 +61,15 @@ class CaptureLeadRepositoryTest {
                     isPreferred = true,
                 )
             ),
+        )
+    )
+
+    private suspend fun createOnlineMerchant(name: String): MerchantProfile = merchants.createMerchant(
+        MerchantDraft(
+            name = name,
+            supplyMode = SupplyMode.ONLINE_BAKERY,
+            stance = MerchantStance.TO_EXPLORE,
+            channels = emptyList(),
         )
     )
 
@@ -660,5 +670,141 @@ class CaptureLeadRepositoryTest {
         assertThrows(IllegalArgumentException::class.java) {
             kotlinx.coroutines.runBlocking { repository.rebindMerchant(lead.id, "missing-merchant") }
         }
+    }
+
+    @Test
+    fun convertSingle_afterRebindCampusBackToOnline_usesOnlineModeAndDateKey() = runTest {
+        val campus = createMerchant("校园档口")
+        val online = createOnlineMerchant("线上吐司")
+        val targetDay = today + 1
+        val lead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "双拼 13.8 元 12/20 午餐 取餐 11:50",
+            merchantId = campus.merchant.id,
+            slots = listOf(
+                LeadSlot(
+                    dateEpochDay = targetDay,
+                    pickupMinuteOfDay = 11 * 60 + 50,
+                    mealSlot = CampusMealSlot.LUNCH,
+                )
+            ),
+        )
+
+        repository.rebindMerchant(lead.id, online.merchant.id)
+        val created = repository.convertSingle(lead.id)
+
+        assertThat(created.merchantId).isEqualTo(online.merchant.id)
+        assertThat(created.activityMode).isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
+        assertThat(created.mealDateEpochDay).isNull()
+        assertThat(created.mealSlot).isNull()
+        assertThat(created.bookingKey).isEqualTo("接龙日期:${LocalDate.ofEpochDay(targetDay)}")
+    }
+
+    @Test
+    fun convert_onlineSameDateExistingActivity_reusesExistingInsteadOfDuplicating() = runTest {
+        val online = createOnlineMerchant("线上吐司")
+        val targetDay = today + 1
+        val key = "接龙日期:${LocalDate.ofEpochDay(targetDay)}"
+        val existing = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = online.merchant.id,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = clock.nowEpochMillis(),
+                cutoffAtEpochMillis = clock.nowEpochMillis() + 3_600_000L,
+                cutoffIsEstimated = false,
+                summary = "已有线上团",
+                bookingState = BookingState.ACCEPTING,
+                bookingKey = key,
+                autoCaptured = true,
+            )
+        )
+        val lead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "双拼 13.8 元 12/20 午餐 取餐 11:50",
+            merchantId = online.merchant.id,
+            slots = listOf(
+                LeadSlot(
+                    dateEpochDay = targetDay,
+                    pickupMinuteOfDay = 11 * 60 + 50,
+                    mealSlot = CampusMealSlot.LUNCH,
+                )
+            ),
+        )
+
+        val outcome = repository.convertDetailed(
+            lead.id,
+            online.merchant.id,
+            LeadSlotSelection.defaultsOf(lead.slots),
+        )
+
+        assertThat(outcome.createdCount).isEqualTo(0)
+        assertThat(outcome.matchedExistingCount).isEqualTo(1)
+        assertThat(outcome.activities.map { it.id }).containsExactly(existing.id)
+        assertThat(groupBuys.observeActivities().first()).hasSize(1)
+        assertThat(repository.getLead(lead.id)?.activityId).isEqualTo(existing.id)
+        val located = groupBuys.locateOpenActivities(online.merchant.id, null, null, key)
+        assertThat(located.map { it.id }).containsExactly(existing.id)
+    }
+
+    @Test
+    fun convert_campusSameSessionReusesExistingWhileOtherMealStillCreatesNew() = runTest {
+        val campus = createMerchant("校园档口")
+        val targetDay = today + 1
+        val existingLunch = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = campus.merchant.id,
+                activityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
+                openAtEpochMillis = clock.nowEpochMillis(),
+                cutoffAtEpochMillis = clock.nowEpochMillis() + 3_600_000L,
+                mealDateEpochDay = targetDay,
+                mealSlot = CampusMealSlot.LUNCH,
+                summary = "已有午餐团",
+                bookingState = BookingState.ACCEPTING,
+                autoCaptured = true,
+            )
+        )
+        val lunchLead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "12/20 午餐 取餐 11:50",
+            merchantId = campus.merchant.id,
+            slots = listOf(
+                LeadSlot(
+                    dateEpochDay = targetDay,
+                    pickupMinuteOfDay = 11 * 60 + 50,
+                    mealSlot = CampusMealSlot.LUNCH,
+                )
+            ),
+        )
+
+        val lunchOutcome = repository.convertDetailed(
+            lunchLead.id,
+            campus.merchant.id,
+            LeadSlotSelection.defaultsOf(lunchLead.slots),
+        )
+
+        assertThat(lunchOutcome.createdCount).isEqualTo(0)
+        assertThat(lunchOutcome.activities.map { it.id }).containsExactly(existingLunch.id)
+
+        val dinnerLead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "12/20 晚餐 取餐 18:00",
+            merchantId = campus.merchant.id,
+            slots = listOf(
+                LeadSlot(
+                    dateEpochDay = targetDay,
+                    pickupMinuteOfDay = 18 * 60,
+                    mealSlot = CampusMealSlot.DINNER,
+                )
+            ),
+        )
+        val dinnerOutcome = repository.convertDetailed(
+            dinnerLead.id,
+            campus.merchant.id,
+            LeadSlotSelection.defaultsOf(dinnerLead.slots),
+        )
+
+        assertThat(dinnerOutcome.createdCount).isEqualTo(1)
+        assertThat(dinnerOutcome.activities.single().id).isNotEqualTo(existingLunch.id)
+        assertThat(dinnerOutcome.activities.single().mealSlot).isEqualTo(CampusMealSlot.DINNER)
     }
 }

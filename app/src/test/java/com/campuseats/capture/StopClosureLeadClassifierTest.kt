@@ -91,4 +91,13 @@ class StopClosureLeadClassifierTest {
 
         assertThat(StopClosureLeadClassifier.isStopClosureLead(countdown)).isFalse()
     }
+
+    @Test
+    fun shortBookingCancellationWithoutPersistedCategory_isStopClosureLead() {
+        // 「本团取消」等短状态句走 BookingStatusNotice 停接口径，不在内置停接词里也要能展示候选确认入口。
+        val cancel = lead(rawText = "12月23日午餐本团取消")
+
+        assertThat(StopClosureLeadClassifier.isStopClosureLead(cancel)).isTrue()
+        assertThat(StopClosureLeadClassifier.hitStopKeyword(cancel)).isNotNull()
+    }
 }

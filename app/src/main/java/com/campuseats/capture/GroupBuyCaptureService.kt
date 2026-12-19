@@ -14,7 +14,9 @@ import com.campuseats.notify.HostedBatchResult
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.CaptureAction
+import com.campuseats.parser.CountdownCutoffDetector
 import com.campuseats.parser.FulfillmentNoticeDetector
+import com.campuseats.parser.FutureCutoffDetector
 import com.campuseats.parser.HostedAction
 import com.campuseats.parser.HostedActionType
 import com.campuseats.parser.HostedActionParser
@@ -161,7 +163,6 @@ private val HOSTED_ACTION_PROMPT = """
   "targetActivityId": "MERGE_UPDATE / STOP_CLOSE 指向的既有活动 id，没有则空字符串",
   "confidence": "HIGH | LOW",
   "openingIntentUncertain": false,
-  "supplyMode": "CAMPUS_GROUP_MEAL | ONLINE_BAKERY | DELIVERY | RETAIL_BRAND",
   "openAt": "yyyy-M-d HH:mm 或空",
   "cutoffAt": "yyyy-M-d HH:mm 或空",
   "deliveryEnd": "配送结束，yyyy-M-d HH:mm 或空",
@@ -180,6 +181,7 @@ private val HOSTED_ACTION_PROMPT = """
 MERGE_UPDATE 只填写本次明确补充或变更的字段。补菜单时 summary 给出更新后的完整菜单摘要，改配送只填 deliveryStart 和 deliveryEnd，未变化的字段留空。
 纯到货 / 存柜 / 取餐通知（无开团动作、无价格商品、无截单时刻）：返回 SKIP，不新建活动。
 线上团购（快递发货形态）没有午 / 晚餐段概念，餐段留空，不要为其推断餐段。
+活动形态始终固定跟随「已知商家」的供给形态，不要自行推断、改判或输出 supplyMode。
 同一商家不同日期的接龙分别返回动作，summary 保留原文的接龙日期（如「星期六接龙」），不要因缺少链接或时刻合并。
 """.trimIndent()
 
@@ -437,8 +439,15 @@ class GroupBuyCaptureService(
         if (watch != null && FulfillmentNoticeDetector.isPureFulfillment(text, clock)) {
             return fulfillmentOutcome(watch, text, epochMillis)
         }
-        // 独立接龙不能借用窗口中上一场的正文，也不向后续无归属的消息传递场次。
-        val statusNotice = watch != null && BookingStatusNotice.matches(text)
+        // 独立接龙、停接、倒计时与未来截单预告不能借用窗口中上一场的正文，
+        // 也不向后续无归属的消息传递场次（否则未来截单会吸收前一条倒计时误走倒计时链路）。
+        val entryKeywords = resolveKeywords(globalKeywordsProvider(), watch?.effectiveKeywordList())
+        val statusNotice = watch != null && (
+            BookingStatusNotice.matches(text) ||
+                entryKeywords.hitStop(text) != null ||
+                CountdownCutoffDetector.minutes(text) != null ||
+                FutureCutoffDetector.hasCutoffMoment(text)
+            )
         val payloadText = if (statusNotice || watch != null && GroupBuyTimeParser.relayDate(text, clock.today()) != null &&
             merchants.getMerchant(watch.merchantId)?.merchant?.supplyMode == SupplyMode.ONLINE_BAKERY
         ) {
@@ -934,7 +943,7 @@ class GroupBuyCaptureService(
         Instant.ofEpochMilli(epochMillis).atZone(clock.zoneId()).toLocalDate()
 
     private fun HostedBatchMessage.relayDate(): LocalDate? =
-        GroupBuyTimeParser.relayDate(text, receivedDay(epochMillis))
+        GroupBuyTimeParser.onlineRelayDate(text, receivedDay(epochMillis))
 
     private suspend fun applyRelayGroups(
         groups: Map<LocalDate?, List<HostedBatchMessage>>,
@@ -952,7 +961,7 @@ class GroupBuyCaptureService(
                 continue
             }
             val anchor = receivedDay(messages.first().epochMillis)
-            val matching = actions.filter { GroupBuyTimeParser.relayDate(it.summary.orEmpty(), anchor) == date }
+            val matching = actions.filter { GroupBuyTimeParser.onlineRelayDate(it.summary.orEmpty(), anchor) == date }
             // 动作顺序不保证与消息顺序相同。没有可靠回指的场次只用该场原文作本地判断。
             val outcome = try {
                 apply(messages, matching)
@@ -1648,7 +1657,7 @@ class GroupBuyCaptureService(
         effectiveDefaultPointIds: List<String> = profile.merchant.defaultPickupPointIds,
         allPoints: List<PickupPoint> = emptyList(),
     ): GroupBuyActivityDraft {
-        val supplyMode = action.supplyMode ?: profile.merchant.supplyMode
+        val supplyMode = profile.merchant.supplyMode
         val mode = GroupBuyActivityMode.fromSupplyMode(supplyMode)
         val isCampusMeal = mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
         val zone = clock.zoneId()
@@ -1782,7 +1791,12 @@ class GroupBuyCaptureService(
      */
     private fun resolveScope(result: L1ParseResult, merchant: com.campuseats.storage.Merchant, text: String): ResolvedScope {
         if (!merchant.supplyMode.supportsMealSlot) {
-            return ResolvedScope(null, null, BookingIdentityKey.onlineRelay(text, clock.today()))
+            // 线上团购既有的接龙标识优先；带明确日期的接龙 / 停接句沿用同一日期归场键，
+            // 否则同商家多场并存时无法唯一定位，停接只能落到普通待核实线索。
+            val relayKey = BookingIdentityKey.onlineRelay(text, clock.today())
+                ?: explicitOnlineSessionDates(result.slots).singleOrNull()
+                    ?.let { BookingIdentityKey.forRelayDate(LocalDate.ofEpochDay(it)) }
+            return ResolvedScope(null, null, relayKey)
         }
         val slot = result.slots.firstOrNull()
         val inferred = BookingWindowResolver.resolve(
@@ -2322,6 +2336,19 @@ class GroupBuyCaptureService(
         )
     }
 
+    /**
+     * 线上团购明确日期的独立接龙 / 停接只认开团、接龙、取餐等场次锚点日期，
+     * 不把仅用于截单的另行日期当成一场新接龙（「12月14日开团，今晚12点截单」仍是一场）。
+     */
+    private fun explicitOnlineSessionDates(slots: List<ParsedSlot>): Set<Long> =
+        slots.filter { slot ->
+            slot.hasExplicitDate && (
+                slot.openMinuteOfDay != null ||
+                    slot.pickupMinuteOfDay != null ||
+                    slot.cutoffMinuteOfDay == null
+                )
+        }.map { it.dateEpochDay }.toSet()
+
     private suspend fun watchDrafts(
         match: MerchantMatch,
         slots: List<ParsedSlot>,
@@ -2345,8 +2372,26 @@ class GroupBuyCaptureService(
                 return listOf(buildWatchDraft(match, meal, rawText, signalFallback, watchId))
             }
         }
+        val online = isOnlineSupply(match)
+        // 线上团购明确日期的独立接龙必须持日期归场键：否则商家已有多场活跃活动时会被
+        // 无标识补充保护阻断，或反过来被任意并入第一场。只收开团 / 接龙 / 取餐等场次锚点日期，
+        // 不把仅用于截单的另行日期当成新接龙（「12月14日开团，今晚12点截单」仍是一场）。
+        val explicitSessionDates = if (online) {
+            explicitOnlineSessionDates(slots)
+        } else {
+            emptySet()
+        }
+        val singleSessionDate = explicitSessionDates.singleOrNull()
         return groupSlots(match, slots)
-            .map { group -> buildWatchDraft(match, representativeSlot(group), rawText, signalFallback, watchId) }
+            .map { group ->
+                val draft = buildWatchDraft(match, representativeSlot(group), rawText, signalFallback, watchId)
+                val keyDate = draft.mealDateEpochDay?.takeIf { it in explicitSessionDates } ?: singleSessionDate
+                if (online && draft.bookingKey.isNullOrBlank() && keyDate != null) {
+                    draft.copy(bookingKey = BookingIdentityKey.forRelayDate(LocalDate.ofEpochDay(keyDate)))
+                } else {
+                    draft
+                }
+            }
     }
 
     /**

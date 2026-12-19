@@ -165,10 +165,10 @@ internal fun rememberGroupBuyHomeSlots(
                                     LeadSlotSelection(it.toLeadSlot(), timeSource = TimeSource.AI)
                                 } ?: emptyList()
                             }
-                            val createdActivities = if (effectiveSelections.isEmpty()) {
-                                listOf(container.captureLeadRepository.convertSingle(lead.id, targetId))
+                            val conversion = if (effectiveSelections.isEmpty()) {
+                                container.captureLeadRepository.convertSingleDetailed(lead.id, targetId)
                             } else {
-                                container.captureLeadRepository.convert(lead.id, targetId, effectiveSelections, summary)
+                                container.captureLeadRepository.convertDetailed(lead.id, targetId, effectiveSelections, summary)
                             }
                             // 仓储会把补全后的时间锁定为 MANUAL，按勾选场次保留补全前的来源。
                             if (bindAsSource) {
@@ -182,11 +182,19 @@ internal fun rememberGroupBuyHomeSlots(
                                 }
                             }
                             // 学习是旁路：放在绑定来源之后，避免慢请求拖住配置生效。
-                            recordLeadConversionLearning(container, lead, createdActivities, effectiveSelections)
+                            recordLeadConversionLearning(container, lead, conversion.activities, effectiveSelections)
+                            conversion
                         }
-                            .onSuccess {
+                            .onSuccess { conversion ->
                                 container.groupBuyReminderScheduler.rescheduleAll()
-                                showMessage("已生成开团活动")
+                                showMessage(
+                                    when {
+                                        conversion.createdCount == 0 -> "已匹配已有活动，未新增"
+                                        conversion.matchedExistingCount > 0 ->
+                                            "已生成 ${conversion.createdCount} 场，匹配 ${conversion.matchedExistingCount} 场已有活动"
+                                        else -> "已生成开团活动"
+                                    }
+                                )
                             }
                             .onFailure { showMessage(it.message ?: "转化失败") }
                     }

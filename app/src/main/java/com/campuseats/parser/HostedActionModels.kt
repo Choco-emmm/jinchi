@@ -1,7 +1,6 @@
 package com.campuseats.parser
 
 import com.campuseats.core.Clock
-import com.campuseats.storage.SupplyMode
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -27,7 +26,6 @@ enum class HostedConfidence { HIGH, LOW }
  * 模型严格结构化返回：动作 + 回填字段。字段缺失为 null，落地时回退商家既有值与本地规则。
  *
  * @param targetActivityId [MERGE_UPDATE] / [STOP_CLOSE] 指向的既有活动 id；为空时按商家与作用域定位。
- * @param supplyMode AI 推断的供给形态；推断不出为 null，沿用商家默认形态。
  * @param openAtEpochMillis 开团时刻（本地时区 epoch 毫秒）；未识别到为 null。
  * @param cutoffAtEpochMillis 截单时刻；未识别到为 null。
  * @param pickupAtEpochMillis 取餐时刻；未识别到为 null。
@@ -39,7 +37,6 @@ enum class HostedConfidence { HIGH, LOW }
 data class HostedAction(
     val type: HostedActionType,
     val targetActivityId: String? = null,
-    val supplyMode: SupplyMode? = null,
     val openAtEpochMillis: Long? = null,
     val cutoffAtEpochMillis: Long? = null,
     val pickupAtEpochMillis: Long? = null,
@@ -92,7 +89,6 @@ object HostedActionParser {
         if (type == HostedActionType.SKIP) return HostedAction(HostedActionType.SKIP)
 
         val targetId = obj.text("targetActivityId", "activityId")?.takeIf { it.isNotBlank() }
-        val supplyMode = obj.text("supplyMode", "supply")?.let(::resolveSupplyMode)
         val openAt = obj.epochMillis("openAt", "openTime", zone = clock.zoneId())
         val cutoffAt = obj.epochMillis("cutoffAt", "cutoffTime", "deadlineAt", zone = clock.zoneId())
         val pickupAt = obj.epochMillis("pickupAt", "pickupTime", zone = clock.zoneId())
@@ -106,7 +102,6 @@ object HostedActionParser {
         return HostedAction(
             type = type,
             targetActivityId = targetId,
-            supplyMode = supplyMode,
             openAtEpochMillis = openAt,
             cutoffAtEpochMillis = cutoffAt,
             pickupAtEpochMillis = pickupAt,
@@ -131,13 +126,6 @@ object HostedActionParser {
             content.toBigDecimalOrNull()?.let { it.toLong() }
                 ?: parseTimeText(content, zone)
         }
-
-    private fun resolveSupplyMode(raw: String): SupplyMode? {
-        val cleaned = raw.trim()
-        return SupplyMode.all.firstOrNull { mode ->
-            mode.code.equals(cleaned, ignoreCase = true) || mode.displayName == cleaned
-        }
-    }
 
     private fun parseTimeText(content: String, zone: ZoneId): Long? {
         if (content.isBlank()) return null

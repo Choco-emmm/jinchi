@@ -9,7 +9,7 @@ internal object BookingIdentityKey {
     fun forRelayDate(date: LocalDate): String = "接龙日期:$date"
 
     fun onlineRelay(text: String, receivedDay: LocalDate): String? =
-        fromText(text) ?: GroupBuyTimeParser.relayDate(text, receivedDay)?.let(::forRelayDate)
+        fromText(text) ?: GroupBuyTimeParser.onlineRelayDate(text, receivedDay)?.let(::forRelayDate)
 
     /** 从分享文本提取预订标识；无链接 / 口令 / 小程序 token 时返回 null。 */
     fun fromText(text: String?): String? {

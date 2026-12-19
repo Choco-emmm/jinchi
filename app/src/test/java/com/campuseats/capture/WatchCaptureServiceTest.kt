@@ -6,12 +6,14 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.storage.BookingState
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityDraft
+import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MerchantDraft
@@ -34,6 +36,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 
 @RunWith(RobolectricTestRunner::class)
@@ -979,6 +982,88 @@ class WatchCaptureServiceTest {
 
         assertThat(outcome).isEqualTo(GroupBuyCaptureOutcome.Ignored)
         assertThat(groupBuys.observeActivities().first()).isEmpty()
+    }
+
+    @Test
+    fun boundOnlineSource_withTwoActiveKeylessActivities_createsDatedActivitiesAndMergesSameDate() = runTest {
+        val target = merchant("JChi19-USB", supplyMode = SupplyMode.ONLINE_BAKERY)
+        watchSources.save(target.merchant.id, "测试01", WatchSourceType.GROUP_CHAT)
+        clock.setMillis(LocalDate.of(2026, 12, 19).atTime(20, 32).atZone(zone).toInstant().toEpochMilli())
+        seedTwoKeylessOnlineActivities(target.merchant.id)
+
+        val t01 = service.ingestNotification(
+            "测试01", "t01", "hyperつよつよ奶黄包: 【联动T01】明天午餐接龙，明天10:30截单", now,
+        )
+        assertThat((t01 as GroupBuyCaptureOutcome.AutoPromoted).createdCount).isEqualTo(1)
+
+        clock.advanceByMillis(120_000L)
+        val t02b = service.ingestNotification(
+            "测试01", "t02b", "hyperつよつよ奶黄包: 【联动T02B】明天午餐接龙，12:00自提", now,
+        )
+        assertThat((t02b as GroupBuyCaptureOutcome.AutoPromoted).createdCount).isEqualTo(0)
+
+        clock.advanceByMillis(120_000L)
+        val t03 = service.ingestNotification(
+            "测试01", "t03", "hyperつよつよ奶黄包: 【联动T03】12月21日午餐开团，25元一份", now,
+        )
+        assertThat((t03 as GroupBuyCaptureOutcome.AutoPromoted).createdCount).isEqualTo(1)
+
+        clock.advanceByMillis(120_000L)
+        val t04 = service.ingestNotification(
+            "测试01", "t04", "hyperつよつよ奶黄包: 【联动T04】开团啦！明天午餐25元", now,
+        )
+        assertThat((t04 as GroupBuyCaptureOutcome.AutoPromoted).createdCount).isEqualTo(0)
+
+        val activities = groupBuys.observeActivities().first()
+        assertThat(activities).hasSize(4)
+        val dec20Key = BookingIdentityKey.forRelayDate(LocalDate.of(2026, 12, 20))
+        val dec21Key = BookingIdentityKey.forRelayDate(LocalDate.of(2026, 12, 21))
+        assertThat(activities.mapNotNull { it.bookingKey }).containsExactly(dec20Key, dec21Key)
+        assertThat(activities.single { it.bookingKey == dec20Key }.summary).contains("联动T01")
+        assertThat(activities.single { it.bookingKey == dec21Key }.summary).contains("联动T03")
+        assertThat(leadRepository.observePendingLeads().first()).isEmpty()
+    }
+
+    @Test
+    fun futureCutoffAfterCountdownInSameWindow_doesNotAbsorbCountdownOrBecomeStopLead() = runTest {
+        val target = merchant("JChi19-USB", supplyMode = SupplyMode.ONLINE_BAKERY)
+        watchSources.save(target.merchant.id, "测试01", WatchSourceType.GROUP_CHAT)
+        clock.setMillis(LocalDate.of(2026, 12, 19).atTime(20, 51).atZone(zone).toInstant().toEpochMilli())
+        seedTwoKeylessOnlineActivities(target.merchant.id)
+
+        val n08 = service.ingestNotification(
+            "测试01", "n08", "hyperつよつよ奶黄包: 【联动N08】还有30分钟截单，抓紧啦", now,
+        )
+        assertThat(n08).isInstanceOf(GroupBuyCaptureOutcome.LeadCreated::class.java)
+
+        clock.advanceByMillis(60_000L)
+        val t07 = service.ingestNotification(
+            "测试01", "t07", "hyperつよつよ奶黄包: 【联动T07】明天上午10:30截单", now,
+        )
+        assertThat(t07).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+
+        val activities = groupBuys.observeActivities().first()
+        val futureCutoff = activities.single { it.summary.contains("联动T07") }
+        assertThat(futureCutoff.cutoffAtEpochMillis)
+            .isEqualTo(LocalDate.of(2026, 12, 20).atTime(10, 30).atZone(zone).toInstant().toEpochMilli())
+        assertThat(futureCutoff.bookingState).isEqualTo(BookingState.UNKNOWN)
+        assertThat(leadRepository.observePendingLeads().first().none { it.rawText?.contains("联动T07") == true })
+            .isTrue()
+    }
+
+    private suspend fun seedTwoKeylessOnlineActivities(merchantId: String) {
+        listOf("【模拟 JChi19A】星期天接龙自提", "【模拟 JChi19B】星期六接龙").forEach { summary ->
+            groupBuys.upsert(
+                GroupBuyActivityDraft(
+                    merchantId = merchantId,
+                    activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                    openAtEpochMillis = now - 3_600_000L,
+                    cutoffAtEpochMillis = now + 5 * 3_600_000L,
+                    summary = summary,
+                    bookingState = BookingState.ACCEPTING,
+                )
+            )
+        }
     }
 
 }

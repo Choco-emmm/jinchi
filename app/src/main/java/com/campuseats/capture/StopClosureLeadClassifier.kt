@@ -38,6 +38,13 @@ object StopClosureLeadClassifier {
         return when {
             lead.hitCategory == LocalKeywordCategory.STOP.name -> lead.hitKeyword
             else -> GroupBuyKeywords.firstStopActionHit(text)
+                // 「本团取消 / 整团取消」等短状态句由 BookingStatusNotice 识别为停接，
+                // 但不在内置停接词里；线索无词表类别时补做同一口径的短句兜底。
+                ?: if (BookingStatusNotice.stops(text) && !BookingStatusNotice.ambiguousStop(text)) {
+                    "停止接单"
+                } else {
+                    null
+                }
         }
     }
 

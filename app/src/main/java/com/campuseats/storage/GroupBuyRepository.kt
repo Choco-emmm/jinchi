@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.time.Instant
+import java.time.LocalDate
 import java.util.UUID
 
 /**
@@ -502,10 +503,13 @@ class GroupBuyRepository(
         bookingKey: String?,
     ): List<GroupBuyActivity> {
         val zone = clock.zoneId()
+        val now = clock.nowEpochMillis()
         return activityDao.listByMerchant(merchantId)
             .map { it.toActivityDomain() }
             .filter { activity ->
                 !activity.isClosed &&
+                    // 已过截单的线上团购不再参与定位：否则同一天新团并存时，恢复接单 / 停接会误判为多候选。
+                    (activity.activityMode != GroupBuyActivityMode.ONLINE_GROUP_BUY || onlineInProgress(activity, now)) &&
                     activity.disposition != GroupBuyDisposition.JOINED &&
                     activity.disposition != GroupBuyDisposition.SKIPPED &&
                     scopeMatches(activity, mealDateEpochDay, mealSlot, bookingKey, zone)
@@ -1228,6 +1232,34 @@ class GroupBuyRepository(
         upsertActivity(updated)
         return requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
     }
+
+    /**
+     * 手动线索转化命中同场已有活动时复用并合并，而不是另建重复场次。
+     * 既有人工编辑 / 已跟团 / 已跳过场次保持原样；跨商家 / 跨形态 / 已停接返回 null。
+     */
+    internal suspend fun mergeConvertedActivity(
+        existingId: String,
+        draft: GroupBuyActivityDraft,
+    ): GroupBuyActivity? = database.withTransaction {
+        val existing = activityDao.getById(existingId)?.toDomainWithLinks() ?: return@withTransaction null
+        if (existing.merchantId != draft.merchantId.trim() || existing.isClosed) return@withTransaction null
+        val mode = draft.activityMode ?: existing.activityMode
+        if (existing.activityMode != mode || existing.disposition == GroupBuyDisposition.SKIPPED) {
+            return@withTransaction null
+        }
+        mergeCaptured(existing, draft, targeted = true)
+    }
+}
+
+/**
+ * 手动线索转化结果：同时保留生成的场次与其中真正新建的数量，
+ * 便于界面区分「已生成」与「已匹配已有活动，未新增」。
+ */
+data class LeadConversionOutcome(
+    val activities: List<GroupBuyActivity>,
+    val createdCount: Int,
+) {
+    val matchedExistingCount: Int get() = activities.size - createdCount
 }
 
 /**
@@ -1473,14 +1505,17 @@ class CaptureLeadRepository(
     /**
      * 1 键补全转化：仅当线索已能确定归属商家时直接生成一场正式开团活动。
      */
-    suspend fun convertSingle(leadId: String, merchantId: String? = null): GroupBuyActivity {
+    suspend fun convertSingle(leadId: String, merchantId: String? = null): GroupBuyActivity =
+        convertSingleDetailed(leadId, merchantId).activities.first()
+
+    suspend fun convertSingleDetailed(leadId: String, merchantId: String? = null): LeadConversionOutcome {
         val lead = requireNotNull(leadDao.getById(leadId)) { "捕获线索不存在" }
         val targetMerchantId = (merchantId ?: lead.merchantId)?.takeIf { it.isNotBlank() }
             ?: error("请先为这条线索指定商家")
         val selections = normalizeLeadSlots(lead.slots).firstOrNull()
             ?.let { LeadSlotSelection.single(it) }
             ?: listOf(LeadSlotSelection(LeadSlot(dateEpochDay = clock.today().toEpochDay())))
-        return convert(leadId, targetMerchantId, selections).first()
+        return convertDetailed(leadId, targetMerchantId, selections)
     }
 
     /**
@@ -1491,7 +1526,15 @@ class CaptureLeadRepository(
         merchantId: String,
         selections: List<LeadSlotSelection>,
         summaryOverride: String? = null,
-    ): List<GroupBuyActivity> {
+    ): List<GroupBuyActivity> =
+        convertDetailed(leadId, merchantId, selections, summaryOverride).activities
+
+    suspend fun convertDetailed(
+        leadId: String,
+        merchantId: String,
+        selections: List<LeadSlotSelection>,
+        summaryOverride: String? = null,
+    ): LeadConversionOutcome {
         val lead = requireNotNull(leadDao.getById(leadId)) { "捕获线索不存在" }
         val chosen = selections.filter { it.createActivity }
         require(chosen.isNotEmpty()) { "请至少勾选一个场次" }
@@ -1500,13 +1543,11 @@ class CaptureLeadRepository(
         }
         // 线索转化是手动开团入口：在这里判供给形态，仓储保持宽松。
         merchant.merchant.supplyMode.requireGroupBuyActivityEntry()
-        val normalizedLeadSlots = normalizeLeadSlots(lead.slots)
-        // 线索语义优先：带取餐 / 自提时刻的按校园团餐转，其余跟随商家供给形态。
-        val activityMode = if (normalizedLeadSlots.any { it.pickupMinuteOfDay != null }) {
-            GroupBuyActivityMode.CAMPUS_GROUP_MEAL
-        } else {
-            GroupBuyActivityMode.fromSupplyMode(merchant.merchant.supplyMode)
-        }
+        // 活动形态以目标商家供给形态为准：改绑跨形态后，旧线索残留的取餐时刻不能把线上团购
+        // 又拖回「校园团餐·到点自提」。校园团餐仍按所选场次日期 / 餐段落场，线上团购不落餐段。
+        val activityMode = GroupBuyActivityMode.fromSupplyMode(merchant.merchant.supplyMode)
+        val leadBookingKey = BookingIdentityKey.fromText(lead.rawText)
+        val liveActivities = groupBuyRepository.listActivitiesForMerchant(merchantId)
 
         val zone = clock.zoneId()
         val now = clock.nowEpochMillis()
@@ -1514,7 +1555,9 @@ class CaptureLeadRepository(
             ?: lead.rawText?.lineSequence()?.firstOrNull()
             ?: lead.candidateMerchantName.orEmpty()
 
-        val created = chosen.map { selection ->
+        val resolved = mutableListOf<GroupBuyActivity>()
+        var createdCount = 0
+        chosen.forEach { selection ->
             val slot = selection.slot
             val pickup = slot.pickupMillis(zone)
             val explicitCutoff = slot.cutoffMillis(zone)
@@ -1535,36 +1578,88 @@ class CaptureLeadRepository(
                 cutoffEstimated -> TimeSource.ESTIMATE
                 else -> TimeSource.LOCAL_RULE
             }
-            groupBuyRepository.upsert(
-                GroupBuyActivityDraft(
-                    merchantId = merchantId,
-                    activityMode = activityMode,
-                    openAtEpochMillis = open,
-                    cutoffAtEpochMillis = cutoff,
-                    cutoffIsEstimated = cutoffEstimated,
-                    pickupAtEpochMillis = pickup,
-                    summary = summary,
-                    mealDateEpochDay = selection.mealDateEpochDay,
-                    mealSlot = slot.mealSlot,
-                    mealDateResolved = selection.mealDateEpochDay != null,
-                    mealSlotResolved = slot.mealSlot != null,
-                    bookingState = BookingState.ACCEPTING,
-                    timeSource = timeSource,
-                    bookingKey = BookingIdentityKey.fromText(lead.rawText),
-                    autoCaptured = selection.manualTimes.isEmpty(),
-                )
+            // 线上团购没有用餐日字段，用选定用餐日生成「接龙日期」归场键，
+            // 让同日已有线上活动与后续停接 / 恢复 / 截单定位使用同一把钥匙。
+            val effectiveBookingKey = if (activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY) {
+                leadBookingKey ?: selection.mealDateEpochDay?.let {
+                    BookingIdentityKey.forRelayDate(LocalDate.ofEpochDay(it))
+                }
+            } else {
+                leadBookingKey
+            }
+            val draft = GroupBuyActivityDraft(
+                merchantId = merchantId,
+                activityMode = activityMode,
+                openAtEpochMillis = open,
+                cutoffAtEpochMillis = cutoff,
+                cutoffIsEstimated = cutoffEstimated,
+                pickupAtEpochMillis = pickup,
+                summary = summary,
+                mealDateEpochDay = selection.mealDateEpochDay,
+                mealSlot = slot.mealSlot,
+                mealDateResolved = selection.mealDateEpochDay != null,
+                mealSlotResolved = slot.mealSlot != null,
+                bookingState = BookingState.ACCEPTING,
+                timeSource = timeSource,
+                bookingKey = effectiveBookingKey,
+                autoCaptured = selection.manualTimes.isEmpty(),
             )
+            val existing = (liveActivities + resolved).firstOrNull { activity ->
+                matchesConversionSession(
+                    activity = activity,
+                    mode = activityMode,
+                    dateEpochDay = selection.mealDateEpochDay,
+                    mealSlot = slot.mealSlot,
+                    bookingKey = effectiveBookingKey,
+                    zone = zone,
+                )
+            }
+            if (existing != null) {
+                resolved += groupBuyRepository.mergeConvertedActivity(existing.id, draft) ?: existing
+            } else {
+                resolved += groupBuyRepository.upsert(draft)
+                createdCount++
+            }
         }
 
         leadDao.upsert(
             lead.copy(
                 merchantId = merchantId,
                 status = CaptureLeadStatus.CONVERTED,
-                activityId = created.first().id,
+                activityId = resolved.first().id,
                 updatedAtEpochMillis = clock.nowEpochMillis(),
             )
         )
-        return created
+        return LeadConversionOutcome(resolved, createdCount)
+    }
+
+    private fun matchesConversionSession(
+        activity: GroupBuyActivity,
+        mode: GroupBuyActivityMode,
+        dateEpochDay: Long?,
+        mealSlot: CampusMealSlot?,
+        bookingKey: String?,
+        zone: java.time.ZoneId,
+    ): Boolean {
+        if (activity.activityMode != mode || activity.isClosed ||
+            activity.disposition == GroupBuyDisposition.SKIPPED
+        ) return false
+        val key = bookingKey?.takeIf { it.isNotBlank() }
+        val activityKey = activity.bookingKey?.takeIf { it.isNotBlank() }
+        return when (mode) {
+            GroupBuyActivityMode.CAMPUS_GROUP_MEAL -> {
+                if (key != null && activityKey != null && key != activityKey) return false
+                val activityDate = activity.mealDateEpochDay ?: MealIdentity.mealDateEpochDay(
+                    activity.openAtEpochMillis, activity.cutoffAtEpochMillis, activity.pickupAtEpochMillis, zone,
+                )
+                if (dateEpochDay != null && activityDate != null && activityDate != dateEpochDay) return false
+                val activitySlot = activity.mealSlot ?: MealIdentity.mealSlot(
+                    activity.openAtEpochMillis, activity.cutoffAtEpochMillis, activity.pickupAtEpochMillis, zone,
+                )
+                mealSlot == null || activitySlot == null || activitySlot == mealSlot
+            }
+            GroupBuyActivityMode.ONLINE_GROUP_BUY -> key != null && activityKey == key
+        }
     }
 }
 

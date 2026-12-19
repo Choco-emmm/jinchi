@@ -157,7 +157,7 @@ class PurchaseAdviceUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("purchase_entry_pantry").performClick()
+        composeRule.waitForTag("topbar_purchase_advice").performClick()
 
         composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
         // 弹层先出现、内容随后异步渲染：先轮询节点存在，再在轮询外断言，避免把「还没画出来」误判为失败。
@@ -185,7 +185,7 @@ class PurchaseAdviceUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("purchase_entry_pantry").performClick()
+        composeRule.waitForTag("topbar_purchase_advice").performClick()
 
         // 等节点出现用非抛异常的轮询：把断言塞进 waitUntil 会在首次轮询就抛错，
         // 结果看似「断言失败」，实际只是弹层还没渲染完。CI 机器较慢，给到 30s。
@@ -236,7 +236,7 @@ class PurchaseAdviceUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("purchase_entry_pantry").performClick()
+        composeRule.waitForTag("topbar_purchase_advice").performClick()
 
         composeRule.waitForNode(hasTestTag("purchase_decision_${preview.id}"), timeoutMillis = 30_000L)
         // 预告决策卡片展示待开团状态，并保留建议生成时间。
@@ -246,14 +246,24 @@ class PurchaseAdviceUiTest {
     }
 
     @Test
-    fun pendingOnlineGroup_showsGuideBarOnGroupSubtab() {
+    fun purchaseAdviceEntry_isSingleTopBarActionOnBothSubtabsWithoutBanners() {
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("group_subtab_GROUP").performClick()
 
-        composeRule.waitForTag("purchase_entry_group").assertIsDisplayed()
-        composeRule.onNodeWithTag("purchase_entry_group").performClick()
+        // 旧的「有待处理的线上团购」和「采购建议」两张内容区大卡不再出现。
+        composeRule.onNodeWithTag("purchase_entry_group").assertDoesNotExist()
+        composeRule.onNodeWithTag("purchase_entry_pantry").assertDoesNotExist()
+        composeRule.waitForTag("topbar_purchase_advice").assertIsDisplayed()
+        composeRule.onNodeWithTag("topbar_purchase_advice").performClick()
+        composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
+        composeRule.onNodeWithText("关闭").performClick()
+
+        composeRule.onNodeWithTag("group_subtab_PANTRY").performClick()
+        composeRule.onNodeWithTag("purchase_entry_pantry").assertDoesNotExist()
+        composeRule.waitForTag("topbar_purchase_advice").assertIsDisplayed()
+        composeRule.onNodeWithTag("topbar_purchase_advice").performClick()
         composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
     }
 
@@ -275,7 +285,7 @@ class PurchaseAdviceUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("purchase_entry_pantry").performClick()
+        composeRule.waitForTag("topbar_purchase_advice").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { transport.requests.isNotEmpty() }
         composeRule.waitForNode(hasText(SUMMARY_TEXT), timeoutMillis = 10_000L)
         composeRule.onNodeWithText(SUMMARY_TEXT).assertExists()
@@ -284,7 +294,7 @@ class PurchaseAdviceUiTest {
         // 当日再次打开命中持久化结果，只要求相对基线不新增模型调用。
         val callsBeforeReopen = transport.callCount
         composeRule.onNodeWithText("关闭").performClick()
-        composeRule.waitForTag("purchase_entry_pantry").performClick()
+        composeRule.waitForTag("topbar_purchase_advice").performClick()
 
         // 当日再次打开命中持久化结果：不新增模型调用，也不出现加载态文案。
         composeRule.waitForNode(hasText(SUMMARY_TEXT), timeoutMillis = 10_000L)
@@ -309,7 +319,7 @@ class PurchaseAdviceUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("purchase_entry_pantry").performClick()
+        composeRule.waitForTag("topbar_purchase_advice").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { transport.requests.isNotEmpty() }
 
         composeRule.waitForTag("purchase_advice_generated_at")
@@ -332,7 +342,7 @@ class PurchaseAdviceUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("purchase_entry_pantry").performClick()
+        composeRule.waitForTag("topbar_purchase_advice").performClick()
         composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
     }
 

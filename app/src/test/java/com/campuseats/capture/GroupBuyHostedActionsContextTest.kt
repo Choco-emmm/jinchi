@@ -32,6 +32,7 @@ import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.DurableInboxRepository
 import com.campuseats.storage.GroupBuyActivityDraft
+import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.HomeGroupSummary
@@ -58,6 +59,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import java.net.SocketTimeoutException
+import java.time.LocalDate
 
 /**
  * ADR-0017 spec #242 / issue #244：来源级滑动上下文窗口 + `actions[]` 多动作原子执行 +
@@ -365,6 +367,75 @@ class GroupBuyHostedActionsContextTest {
         assertThat(buckets.pending).containsExactlyElementsIn(listed)
         assertThat(listed.all { it.mealSlot == null && it.mealDateEpochDay == null }).isTrue()
         assertThat(alerts.shown).hasSize(2)
+    }
+
+    @Test
+    fun onlineExplicitDateRelayWithMultipleOpenActivitiesCreatesDatedSession() = runTest {
+        val merchant = seedMerchantAndHostedSource(supplyMode = SupplyMode.ONLINE_BAKERY)
+        listOf(LocalDate.of(2025, 12, 20), LocalDate.of(2025, 12, 21)).forEachIndexed { index, day ->
+            groupBuys.upsert(
+                GroupBuyActivityDraft(
+                    merchantId = merchant.merchant.id,
+                    activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                    openAtEpochMillis = now - 3_600_000L,
+                    cutoffAtEpochMillis = now + 3_600_000L,
+                    summary = "既有线上场$index",
+                    bookingKey = BookingIdentityKey.forRelayDate(day),
+                    bookingState = BookingState.ACCEPTING,
+                ),
+            )
+        }
+        val model = FakeL2ParserClient(Result.success("""{"action":"CREATE","summary":"12月24日午餐接龙"}"""))
+        val text = "12月24日午餐接龙，11:55自提"
+        val result = captureService(model).ingestHostedBatch(
+            HostedBatchRequest("甜品福利群", listOf(HostedBatchMessage("m1", text, now, null, false)), emptyList()),
+        )
+
+        assertThat(result).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        val expectedKey = BookingIdentityKey.forRelayDate(LocalDate.of(2025, 12, 24))
+        val created = groupBuys.observeActivities().first().single { it.bookingKey == expectedKey }
+        assertThat(created.activityMode).isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
+        assertThat(created.mealDateEpochDay).isNull()
+        assertThat(created.mealSlot).isNull()
+        assertThat(created.summary).contains("12月24日")
+    }
+
+    @Test
+    fun onlineHostedActionFollowsMerchantSupplyModeInsteadOfModelOverride() = runTest {
+        seedMerchantAndHostedSource(supplyMode = SupplyMode.ONLINE_BAKERY)
+        val model = FakeL2ParserClient(
+            Result.success(
+                """{"action":"CREATE","supplyMode":"CAMPUS_GROUP_MEAL","openAt":"2025-10-10 10:00",
+                  "cutoffAt":"2025-10-10 11:00","summary":"星期四接龙"}""",
+            ),
+        )
+        val result = captureService(model).ingestHostedBatch(
+            HostedBatchRequest(
+                "甜品福利群",
+                listOf(HostedBatchMessage("m1", "星期四接龙，11:55自提", now, null, false)),
+                emptyList(),
+            ),
+        )
+
+        val created = (result as GroupBuyCaptureOutcome.AutoPromoted).activities.single()
+        assertThat(created.activityMode).isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
+        assertThat(created.mealDateEpochDay).isNull()
+        assertThat(created.mealSlot).isNull()
+        assertThat(model.calls.single().systemPrompt).doesNotContain("\"supplyMode\":")
+        assertThat(model.calls.single().systemPrompt).contains("固定跟随")
+    }
+
+    @Test
+    fun onlineRelayKeyUsesDateDirectlyModifyingRelayOnly() {
+        val receivedDay = LocalDate.of(2025, 10, 9)
+        assertThat(BookingIdentityKey.onlineRelay("12月24日午餐接龙，11:55自提", receivedDay))
+            .isEqualTo("接龙日期:2025-12-24")
+        assertThat(BookingIdentityKey.onlineRelay("12月21日午餐开团，25元一份", receivedDay))
+            .isEqualTo("接龙日期:2025-12-21")
+        assertThat(BookingIdentityKey.onlineRelay("明天午餐接龙", receivedDay))
+            .isEqualTo("接龙日期:2025-10-10")
+        assertThat(BookingIdentityKey.onlineRelay("12月24日20:00截单", receivedDay)).isNull()
+        assertThat(BookingIdentityKey.onlineRelay("12月21日午餐已经停止接龙", receivedDay)).isNull()
     }
 
     @Test

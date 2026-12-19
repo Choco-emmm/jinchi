@@ -25,6 +25,20 @@ class FutureCutoffTest {
     }
 
     @Test
+    fun compactAbsoluteCutoffWithMarkerPrefix_isDetected() {
+        val clock = FakeClock(
+            LocalDate.of(2026, 12, 19).atTime(20, 53).atZone(zone).toInstant().toEpochMilli(),
+            zone,
+        )
+        val text = "【联动T07】明天上午10:30截单"
+        val result = FutureCutoffDetector.detect(text, clock)
+
+        assertThat(result).isNotNull()
+        assertThat(result!!.atEpochMillis)
+            .isEqualTo(LocalDate.of(2026, 12, 20).atTime(10, 30).atZone(zone).toInstant().toEpochMilli())
+    }
+
+    @Test
     fun pastAbsoluteCutoff_isNotFuture() {
         val clock = clockAt(9, 24)
         assertThat(FutureCutoffDetector.detect("今天 08:00 截团", clock)).isNull()

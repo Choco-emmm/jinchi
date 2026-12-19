@@ -6,11 +6,13 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.storage.BookingState
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivityDraft
+import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantProfile
@@ -443,6 +445,51 @@ class SourceStopClosureTest {
         assertThat(groupBuys.getActivity(dinner.id)!!.isClosed).isFalse()
         send("今天晚餐团取消")
         assertThat(groupBuys.getActivity(dinner.id)!!.isClosed).isTrue()
+    }
+
+    @Test fun explicitDateOnlineStop_closesOnlyMatchingDatedActivity() = runTest {
+        val id = merchant("JChi19-USB", SupplyMode.ONLINE_BAKERY).merchant.id
+        watchSources.save(
+            merchantId = id,
+            sourceName = "测试01",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION,
+        )
+        clock.setMillis(LocalDate.of(2026, 12, 19).atTime(20, 0).atZone(zone).toInstant().toEpochMilli())
+        val dec20 = groupBuys.upsertAutoCaptured(
+            GroupBuyActivityDraft(
+                merchantId = id,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = now - 3_600_000L,
+                cutoffAtEpochMillis = now + 5 * 3_600_000L,
+                summary = "12月20日接龙",
+                bookingState = BookingState.ACCEPTING,
+                bookingKey = BookingIdentityKey.forRelayDate(LocalDate.of(2026, 12, 20)),
+            ),
+        )!!
+        val dec21 = groupBuys.upsertAutoCaptured(
+            GroupBuyActivityDraft(
+                merchantId = id,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                openAtEpochMillis = now - 3_600_000L,
+                cutoffAtEpochMillis = now + 5 * 3_600_000L,
+                summary = "12月21日接龙",
+                bookingState = BookingState.ACCEPTING,
+                bookingKey = BookingIdentityKey.forRelayDate(LocalDate.of(2026, 12, 21)),
+            ),
+        )!!
+
+        val outcome = service.ingestNotification(
+            groupKey = "测试01",
+            messageId = "s1",
+            text = "【回归S1】12月21日午餐已经停止接龙",
+            epochMillis = now,
+        )
+
+        assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.ClosedExisting::class.java)
+        assertThat(groupBuys.getActivity(dec21.id)!!.isClosed).isTrue()
+        assertThat(groupBuys.getActivity(dec20.id)!!.isClosed).isFalse()
+        assertThat(leadRepository.observePendingLeads().first()).isEmpty()
     }
 
 }

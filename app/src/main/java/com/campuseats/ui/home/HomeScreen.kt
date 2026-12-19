@@ -105,8 +105,7 @@ data class HomeScreenSlots(
     val groupQuickCapture: @Composable () -> Unit = {},
     val groupActivityContent: (@Composable (List<MerchantProfile>, ActivityListSegment, GroupBuyActivityMode?) -> Unit)? = null,
     val pantryBody: @Composable (Modifier, PaddingValues) -> Unit = { _, _ -> },
-    val pantryPurchaseEntry: @Composable () -> Unit = {},
-    val groupPurchaseGuide: @Composable () -> Unit = {},
+    val groupTopBarAction: (@Composable () -> Unit)? = null,
     val merchantManagementBody: @Composable () -> Unit = {},
     val tasteProfileEntry: @Composable () -> Unit = {},
 )
@@ -242,6 +241,9 @@ fun HomeScreen(
                         TextButton(onClick = onOpenNotifySettings, modifier = Modifier.testTag("repair_listener")) {
                             Text("修复监听")
                         }
+                    }
+                    if (selectedTab == HomeTab.GROUP_BUYS) {
+                        slots.groupTopBarAction?.invoke()
                     }
                     // 顶栏常驻全局「+」：选图 / 拍照 / 粘贴群文本，由智能捕获路由判别意图。
                     IconButton(
@@ -406,7 +408,6 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        if (pantry) slots.groupPurchaseGuide()
                         GroupBuysAndLeadsTabBody(
                             merchants = groupBuyMerchants,
                             slots = slots,
@@ -425,7 +426,6 @@ fun HomeScreen(
                         modifier = Modifier.weight(1f).fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                     ) {
-                        if (pantry) slots.pantryPurchaseEntry()
                         slots.pantryBody(
                             Modifier.weight(1f).fillMaxWidth(),
                             PaddingValues(0.dp),

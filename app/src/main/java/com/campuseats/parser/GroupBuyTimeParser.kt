@@ -44,8 +44,12 @@ object GroupBuyTimeParser {
     private val DOT_DAY = Regex("""(?<!\d)(\d{1,2})[./-](\d{1,2})(?!\d)""")
     private val WEEKDAY = Regex("""(?:周|星期)([一二三四五六日天])""")
     private val RELAY_DAY = Regex("""(?:本|下)?(?:周|星期)[一二三四五六日天]\s*(?:的|场)?\s*接龙""")
+    private val RELAY_DATE_PREFIX = """(?:(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?)|(?<!\d)\d{1,2}[./-]\d{1,2}(?!\d)|今天|今日|明天|明日|后天)"""
+    private val EXPLICIT_RELAY_DAY = Regex(
+        """$RELAY_DATE_PREFIX\s*(?:[（(]?(?:周|星期)[一二三四五六日天][)）]?\s*)?(?:[早午晚]餐|早餐|午餐|晚餐|午饭|上午|下午|晚上)?\s*(?:的|场)?\s*(?:接龙|开团)"""
+    )
 
-    /** 只取直接修饰接龙的日期，不能把另行通知的截单日当作新场次。 */
+    /** 只取直接修饰接龙的星期日期，不能把另行通知的截单日当作新场次。 */
     internal fun relayDate(text: String, receivedDay: LocalDate): LocalDate? =
         RELAY_DAY.findAll(text).mapNotNull { match ->
             val day = resolveDate(match.value, receivedDay)?.date ?: return@mapNotNull null
@@ -55,6 +59,16 @@ object GroupBuyTimeParser {
                 else -> day
             }
         }.distinct().singleOrNull()
+
+    /** 显式日期 / 相对日期直接修饰接龙或开团时，作为线上场次的日期归场键。 */
+    internal fun explicitRelayDate(text: String, receivedDay: LocalDate): LocalDate? =
+        EXPLICIT_RELAY_DAY.findAll(text).mapNotNull { match ->
+            resolveDate(match.value, receivedDay)?.date
+        }.distinct().singleOrNull()
+
+    /** 线上接龙的日期归场键日期：星期接龙优先，其次显式日期 / 相对日期接龙。 */
+    internal fun onlineRelayDate(text: String, receivedDay: LocalDate): LocalDate? =
+        relayDate(text, receivedDay) ?: explicitRelayDate(text, receivedDay)
 
     /** 只认与餐段同句的日期，例如「明天午餐，今晚截止」的用餐日是明天。 */
     internal fun declaredMealDay(text: String, receivedDay: LocalDate): Long? =

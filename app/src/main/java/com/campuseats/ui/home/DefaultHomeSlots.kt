@@ -45,8 +45,7 @@ import com.campuseats.ui.pantry.PantryConsumeResultDialog
 import com.campuseats.ui.pantry.PantryTabContent
 import com.campuseats.ui.pantry.PantryTrackedHost
 import com.campuseats.ui.pricecheck.PriceCheckSection
-import com.campuseats.ui.purchase.PurchaseAdviceEntryCard
-import com.campuseats.ui.purchase.PurchaseAdviceGuideBar
+import com.campuseats.ui.purchase.PurchaseAdviceTopBarAction
 import com.campuseats.ui.purchase.PurchaseAdviceHostState
 import com.campuseats.ui.settings.KeepAliveHintBar
 import com.campuseats.ui.taste.TasteProfileEntryCard
@@ -461,13 +460,8 @@ internal fun rememberDefaultHomeSlots(
                 },
             )
         },
-        pantryPurchaseEntry = {
-            PurchaseAdviceEntryCard(onClick = { purchaseHost.open() })
-        },
-        groupPurchaseGuide = {
-            if (purchaseHost.pendingOnlineActivities.isNotEmpty()) {
-                PurchaseAdviceGuideBar(onClick = { purchaseHost.open() })
-            }
+        groupTopBarAction = {
+            PurchaseAdviceTopBarAction(onClick = { purchaseHost.open() })
         },
         merchantManagementBody = {
             MerchantManagementTab(
