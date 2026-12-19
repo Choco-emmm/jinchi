@@ -122,7 +122,8 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("返回").performClick()
-        composeRule.waitForIdle()
+        // The list is restored only once the Room query emits after navigating back.
+        composeRule.waitForTag("merchant_filter_include_archived")
 
         // 默认列表：归档商家被隐藏，也没有恢复入口。
         assertThat(
@@ -161,7 +162,8 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithContentDescription("返回").performClick()
-        composeRule.waitForIdle()
+        // The list is restored only once the Room query emits after navigating back.
+        composeRule.waitForTag("merchant_filter_include_archived")
 
         composeRule.onNodeWithTag("merchant_filter_include_archived")
             .performScrollTo()

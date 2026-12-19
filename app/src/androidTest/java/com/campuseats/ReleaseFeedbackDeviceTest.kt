@@ -309,7 +309,7 @@ class ReleaseFeedbackDeviceTest {
             tag("meal_ai_reason").assertIsDisplayed()
             if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureDeck") == "true") {
                 val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
-                File(context.cacheDir, "feedback-deck-$night.png").outputStream().use {
+                File(checkNotNull(context.externalCacheDir), "feedback-deck-$night.png").outputStream().use {
                     check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
                 }
             }
