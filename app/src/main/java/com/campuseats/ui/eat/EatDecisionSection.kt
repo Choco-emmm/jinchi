@@ -64,8 +64,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.PathOperation
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -311,15 +317,9 @@ fun EatDecisionSection(
         val palette = deckPalette()
         val summaryShape = RoundedCornerShape(18.dp)
         Box(Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-            Box(
-                Modifier.matchParentSize().offset(x = 3.dp, y = 3.dp)
-                    .background(palette.shadow, summaryShape),
-            )
             Row(
                 modifier = Modifier.fillMaxWidth()
-                    .clip(summaryShape)
-                    .background(palette.front)
-                    .border(2.dp, palette.border, summaryShape)
+                    .deckSurface(palette.front, palette.border, 2.dp, summaryShape, palette.shadow, 3.dp, 3.dp)
                     .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -416,8 +416,7 @@ fun EatDecisionSection(
                         Box(
                             modifier = Modifier.fillMaxWidth(0.88f)
                                 .rotate(-1.2f)
-                                .clip(RoundedCornerShape(30.dp))
-                                .background(SiteButter)
+                                .background(SiteButter, RoundedCornerShape(30.dp))
                                 .border(2.dp, SiteInk, RoundedCornerShape(30.dp))
                                 .padding(horizontal = 6.dp, vertical = 2.dp),
                             contentAlignment = Alignment.Center,
@@ -429,11 +428,10 @@ fun EatDecisionSection(
                             )
                         }
                         Box(Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = (-2).dp).rotate(5f)) {
-                            Box(Modifier.matchParentSize().offset(x = 1.5.dp, y = 2.dp).background(SiteInk, RoundedCornerShape(50)))
                             Text(
                                 text = "开饭啦！",
-                                modifier = Modifier.clip(RoundedCornerShape(50)).background(SiteAvocado)
-                                    .border(2.dp, SiteInk, RoundedCornerShape(50))
+                                modifier = Modifier
+                                    .deckSurface(SiteAvocado, SiteInk, 2.dp, RoundedCornerShape(50), SiteInk, 1.5.dp, 2.dp)
                                     .padding(horizontal = 10.dp, vertical = 5.dp),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.ExtraBold,
@@ -443,17 +441,7 @@ fun EatDecisionSection(
                     }
                     Row(
                         modifier = Modifier.padding(top = 4.dp)
-                            .drawBehind {
-                                drawRoundRect(
-                                    color = palette.shadow,
-                                    topLeft = Offset(2.dp.toPx(), 3.dp.toPx()),
-                                    size = Size(size.width, size.height),
-                                    cornerRadius = CornerRadius(size.height / 2f),
-                                )
-                            }
-                            .clip(RoundedCornerShape(50))
-                            .background(palette.accent)
-                            .border(2.dp, palette.border, RoundedCornerShape(50))
+                            .deckSurface(palette.accent, palette.border, 2.dp, RoundedCornerShape(50), palette.shadow, 3.dp, 4.dp)
                             .padding(horizontal = 24.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -492,10 +480,10 @@ fun EatDecisionSection(
             }
             if (state.roundsWithoutNewAlternatives >= 2 && !state.guidanceDismissed) {
                 Box(Modifier.fillMaxWidth().testTag("meal_temporary_taste_help").padding(end = 4.dp, bottom = 4.dp)) {
-                    Box(Modifier.matchParentSize().offset(x = 3.dp, y = 3.dp).background(SiteInk, RoundedCornerShape(18.dp)))
                     Column(
-                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SiteButter)
-                            .border(2.dp, SiteInk, RoundedCornerShape(18.dp)).padding(14.dp),
+                        Modifier.fillMaxWidth()
+                            .deckSurface(SiteButter, SiteInk, 2.dp, RoundedCornerShape(18.dp), SiteInk, 3.dp, 3.dp)
+                            .padding(14.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(
@@ -521,6 +509,8 @@ fun EatDecisionSection(
                                 content = SiteOnRed,
                                 border = SiteInk,
                                 shadow = SiteInk,
+                                shadowX = 3.dp,
+                                shadowY = 4.dp,
                                 minHeight = 40.dp,
                                 horizontalPadding = 14.dp,
                                 verticalPadding = 6.dp,
@@ -552,6 +542,8 @@ fun EatDecisionSection(
                     content = palette.onAccent,
                     border = palette.border,
                     shadow = palette.shadow,
+                    shadowX = 3.dp,
+                    shadowY = 4.dp,
                     minHeight = 44.dp,
                 )
             }
@@ -563,7 +555,7 @@ fun EatDecisionSection(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        Modifier.clip(RoundedCornerShape(50)).background(SiteYellow)
+                        Modifier.background(SiteYellow, RoundedCornerShape(50))
                             .border(2.dp, SiteInk, RoundedCornerShape(50))
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
@@ -641,6 +633,8 @@ fun EatDecisionSection(
                                 content = palette.onAccent,
                                 border = palette.border,
                                 shadow = palette.shadow,
+                                shadowX = 3.dp,
+                                shadowY = 4.dp,
                                 leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
                                 minHeight = 46.dp,
                                 modifier = Modifier.weight(1f).testTag("eat_choose_button"),
@@ -752,10 +746,10 @@ private fun MealConditionsPanel(
     val palette = deckPalette()
     val panelShape = RoundedCornerShape(22.dp)
     Box(modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
-        Box(Modifier.matchParentSize().offset(x = 3.dp, y = 4.dp).background(palette.shadow, panelShape))
         Column(
-            Modifier.fillMaxWidth().clip(panelShape).background(palette.front)
-                .border(2.5.dp, palette.border, panelShape).padding(14.dp).testTag("meal_conditions_panel"),
+            Modifier.fillMaxWidth()
+                .deckSurface(palette.front, palette.border, 2.5.dp, panelShape, palette.shadow, 3.dp, 4.dp)
+                .padding(14.dp).testTag("meal_conditions_panel"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
@@ -960,6 +954,45 @@ private fun deckPalette(): DeckPalette {
     )
 }
 
+/**
+ * 官网粗野主义硬投影 + 粗描边表面：在同一个 draw 节点里先画出「卡片 ∪ 偏移卡片」的
+ * 墨色剪影（硬投影与描边同色时焊成一整块），再填内部底色。
+ * 这样圆角处不会因两个抗锯齿边缘叠加而露出一条浅色细缝，描边与投影之间也没有台阶感。
+ */
+private fun Modifier.deckSurface(
+    container: Color,
+    border: Color,
+    borderWidth: Dp,
+    shape: Shape,
+    shadow: Color? = null,
+    shadowX: Dp = 0.dp,
+    shadowY: Dp = 0.dp,
+): Modifier = drawBehind {
+    val outline = shape.createOutline(size, layoutDirection, this)
+    val bw = borderWidth.toPx()
+    val dx = shadowX.toPx()
+    val dy = shadowY.toPx()
+    if (shadow != null && shadow == border && (dx != 0f || dy != 0f)) {
+        val card = Path().apply { addOutline(outline) }
+        val shifted = Path().apply {
+            addOutline(outline)
+            translate(Offset(dx, dy))
+        }
+        val silhouette = Path()
+        silhouette.op(card, shifted, PathOperation.Union)
+        drawPath(silhouette, border)
+    } else {
+        if (shadow != null) translate(dx, dy) { drawOutline(outline, shadow) }
+        drawOutline(outline, border)
+    }
+    if (bw > 0f && size.width > bw * 2 && size.height > bw * 2) {
+        val inner = shape.createOutline(Size(size.width - bw * 2, size.height - bw * 2), layoutDirection, this)
+        translate(bw, bw) { drawOutline(inner, container) }
+    } else {
+        drawOutline(outline, container)
+    }
+}
+
 /** 官网翻牌正面的红色虚线内框（CSS: 3px dashed red, outline-offset:-15px）。 */
 private fun Modifier.dashedOutline(
     color: Color,
@@ -996,22 +1029,28 @@ private fun MerchantDeck(candidateCount: Int, cover: Boolean = false, content: @
     ) {
         repeat(layers) { layer ->
             val left = layer == 0
+            // 背层比主卡窄一圈、只在小角度内倾斜，只从顶边探出，不在右侧阴影外露出细碎色条。
             Box(
                 Modifier.matchParentSize()
-                    .offset(x = if (left) (-5).dp else 5.dp, y = (-4).dp)
-                    .rotate(if (left) -3.2f else 3.2f)
+                    .padding(horizontal = 10.dp)
+                    .offset(x = if (left) (-2).dp else 2.dp, y = (-3).dp)
+                    .rotate(if (left) -2f else 2f)
                     .background(if (left) palette.backLeft else palette.backRight, shape)
                     .border(2.dp, palette.border, shape)
                     .testTag("eat_back_layer_$layer"),
             )
         }
-        // 官网翻牌卡投影：8px 9px 0 ink，硬边无模糊。
-        Box(Modifier.matchParentSize().offset(x = 7.dp, y = 8.dp).background(palette.shadow, shape))
         Column(
             modifier = Modifier.fillMaxWidth()
-                .clip(shape)
-                .background(if (cover) palette.cover else palette.front)
-                .border(3.dp, palette.border, shape)
+                .deckSurface(
+                    container = if (cover) palette.cover else palette.front,
+                    border = palette.border,
+                    borderWidth = 3.dp,
+                    shape = shape,
+                    shadow = palette.shadow,
+                    shadowX = 5.dp,
+                    shadowY = 6.dp,
+                )
                 .testTag("eat_recommendation_card"),
         ) {
             if (cover) Box(Modifier.fillMaxWidth().dashedOutline(palette.accent)) { content() } else content()
@@ -1028,6 +1067,8 @@ private fun DeckPillButton(
     border: Color,
     modifier: Modifier = Modifier,
     shadow: Color? = null,
+    shadowX: Dp = 2.dp,
+    shadowY: Dp = 3.dp,
     leadingIcon: ImageVector? = null,
     minHeight: Dp = 46.dp,
     horizontalPadding: Dp = 16.dp,
@@ -1039,18 +1080,13 @@ private fun DeckPillButton(
         modifier = modifier
             .heightIn(min = minHeight)
             .then(
-                if (shadow != null) Modifier.drawBehind {
-                    drawRoundRect(
-                        color = shadow,
-                        topLeft = Offset(2.dp.toPx(), 3.dp.toPx()),
-                        size = Size(size.width, size.height),
-                        cornerRadius = CornerRadius(size.height / 2f),
-                    )
-                } else Modifier,
+                if (shadow != null) {
+                    Modifier.deckSurface(container, border, 2.dp, shape, shadow, shadowX, shadowY)
+                } else {
+                    Modifier.background(container, shape).border(2.dp, border, shape)
+                },
             )
             .clip(shape)
-            .background(container)
-            .border(2.dp, border, shape)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = horizontalPadding, vertical = verticalPadding),
         horizontalArrangement = Arrangement.Center,
@@ -1100,9 +1136,9 @@ private fun MealFilterChip(
     Box(
         modifier = modifier
             .heightIn(min = 40.dp)
-            .clip(shape)
-            .background(if (selected) palette.selectedChip else palette.chipBg)
+            .background(if (selected) palette.selectedChip else palette.chipBg, shape)
             .border(2.dp, if (selected) palette.selectedChip else palette.border, shape)
+            .clip(shape)
             .selectable(selected = selected, onClick = onClick)
             .padding(horizontal = 14.dp, vertical = 8.dp),
         contentAlignment = Alignment.Center,
@@ -1151,8 +1187,7 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
         // 官网翻牌背面的 .flip-art 插画槽：纸色底 + 细线框 + 居中官方插画。
         Box(
             modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 112.dp else 142.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(palette.artWell)
+                .background(palette.artWell, RoundedCornerShape(18.dp))
                 .border(1.5.dp, palette.artWellBorder, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
         ) {
@@ -1306,12 +1341,9 @@ private fun EatEmptyCard(
     val palette = deckPalette()
     val shape = RoundedCornerShape(26.dp)
     Box(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
-        Box(Modifier.matchParentSize().offset(x = 7.dp, y = 8.dp).background(palette.shadow, shape))
         Column(
             modifier = modifier.fillMaxWidth()
-                .clip(shape)
-                .background(palette.cover)
-                .border(3.dp, palette.border, shape)
+                .deckSurface(palette.cover, palette.border, 3.dp, shape, palette.shadow, 5.dp, 6.dp)
                 .dashedOutline(palette.accent)
                 .padding(horizontal = 20.dp, vertical = 18.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -1319,8 +1351,7 @@ private fun EatEmptyCard(
         ) {
             Box(
                 modifier = Modifier.fillMaxWidth(0.84f)
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(SiteButter)
+                    .background(SiteButter, RoundedCornerShape(28.dp))
                     .border(2.dp, SiteInk, RoundedCornerShape(28.dp))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 contentAlignment = Alignment.Center,
@@ -1351,6 +1382,8 @@ private fun EatEmptyCard(
                 content = palette.onAccent,
                 border = palette.border,
                 shadow = palette.shadow,
+                shadowX = 3.dp,
+                shadowY = 4.dp,
                 leadingIcon = Icons.Default.Add,
                 minHeight = 46.dp,
                 horizontalPadding = 20.dp,
