@@ -3,7 +3,7 @@ package com.campuseats.ui.theme
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 
-// P1「现烤吐司」与橘饱（D1）共用的原色。亮橙配可可色图标，正文和文字按钮使用深浅适配色。
+// P1「现烤吐司」原色。亮橙配可可色图标，正文和文字按钮使用深浅适配色。
 internal val ToastOrange = Color(0xFFFF592E)
 internal val ToastCocoa = Color(0xFF302019)
 internal val ToastGold = Color(0xFFFFCA39)
@@ -65,38 +65,3 @@ val DarkAccentBlue = Color(0xFF9ECBFF)
 val DarkAccentBlueContainer = Color(0xFF14405F)
 val DarkAccentPurple = Color(0xFFD9B8F0)
 val DarkAccentPurpleContainer = Color(0xFF3E1F55)
-
-// 官网视觉（design/brand-review/round8.html 与 release/site 同一套设计系统）：
-// 墨色描边、纸色底、硬偏移贴纸投影、亮红胶囊主按钮，以及黄油/牛油果/蜜桃色块。
-val SiteInk = Color(0xFF291F16)
-val SiteInkSoft = Color(0xFF594939)
-val SiteInkMuted = Color(0xFF725F4E)
-val SiteRed = Color(0xFFFF532E)
-val SiteRedDeep = Color(0xFFD93D1B)
-val SiteOnRed = Color(0xFFFFFFFF)
-val SitePaper = Color(0xFFFFF9EB)
-val SitePaperPure = Color(0xFFFFFCF5)
-val SiteButter = Color(0xFFFFE4A8)
-val SiteYellow = Color(0xFFFFCE47)
-val SiteAvocado = Color(0xFFD5EAA9)
-val SitePeach = Color(0xFFFFDFCE)
-val SiteLineSoft = Color(0xFFE5D6BF)
-
-// 深色模式下沿用官网色相，调整为夜间卡片与纸面按钮的明度。
-val DarkSiteCard = Color(0xFF45372D)
-val DarkSitePaper = Color(0xFF322821)
-val DarkSiteButton = Color(0xFF3F3229)
-val DarkSiteShadow = Color(0xFF17110D)
-val DarkSiteBorder = Color(0xFFD8B58A)
-val DarkSiteLineSoft = Color(0xFF6D5945)
-val DarkSiteInk = Color(0xFFFFF1D6)
-val DarkSiteInkMuted = Color(0xFFE3C9A4)
-val DarkSiteRed = Color(0xFFFF8667)
-val DarkSiteOnRed = Color(0xFF2A1209)
-val DarkSiteRedDeep = Color(0xFFFFA085)
-val DarkSiteButter = Color(0xFF6A4E1C)
-val DarkSiteAvocado = Color(0xFF3F5232)
-val DarkSitePeach = Color(0xFF6A4535)
-val DarkSiteChipBg = Color(0xFF3F3229)
-val DarkSiteChipSelected = Color(0xFFFFE4A8)
-val DarkSiteChipSelectedInk = Color(0xFF3B2413)

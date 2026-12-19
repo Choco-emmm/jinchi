@@ -191,6 +191,30 @@ internal fun rememberGroupBuyHomeSlots(
                             .onFailure { showMessage(it.message ?: "转化失败") }
                     }
                 },
+                onRebindLead = { lead, merchantId, bindAsSource, rememberAlias ->
+                    scope.launch {
+                        runCatching {
+                            if (rememberAlias) {
+                                lead.candidateMerchantName?.let {
+                                    container.groupBuyCaptureService.rememberAlias(merchantId, it)
+                                }
+                            }
+                            container.captureLeadRepository.rebindMerchant(lead.id, merchantId)
+                            if (bindAsSource) {
+                                val sourceName = leadSourceNames[lead.id]?.takeIf { it.isNotBlank() }
+                                if (!sourceName.isNullOrBlank()) {
+                                    container.watchSourceRepository.save(
+                                        merchantId = merchantId,
+                                        sourceName = sourceName,
+                                        sourceType = WatchSourceType.GROUP_CHAT,
+                                    )
+                                }
+                            }
+                        }
+                            .onSuccess { showMessage("已改绑商家，未生成开团活动") }
+                            .onFailure { showMessage(it.message ?: "改绑失败") }
+                    }
+                },
                 onConfirmStopClosure = { lead, activity ->
                     scope.launch {
                         runCatching {

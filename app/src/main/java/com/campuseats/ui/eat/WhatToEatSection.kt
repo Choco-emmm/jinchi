@@ -2,12 +2,10 @@ package com.campuseats.ui.eat
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -19,10 +17,12 @@ import com.campuseats.storage.MerchantProfile
 
 /**
  * 今日行动台第 ④ 区「下一顿吃什么」独立宿主：
- * 上半区是翻牌决策卡（[EatDecisionSection]），下半区是 AI 每日推荐（[dailySection]）。
+ * 上半区是本餐条件与本地翻牌决策卡（[EatDecisionSection]），
+ * 下半区是独立的 AI 每日推荐（[dailySection]）。
  *
- * [rulesAction] 为「推荐候选池规则」快捷配置预留的右上角槽位：规则准入改造（后续工单）
- * 只需要把配置入口挂进这个槽位，不需要再拆本宿主或动翻牌 / 推荐内部实现。
+ * 两者关系固定且只在界面上说明，不再额外挂「规则」或「让 AI 帮这餐排牌」入口：
+ * 本餐条件只作用于翻牌选店；AI 帮我选使用长期饮食偏好与自己的需求输入框。
+ * 全局候选池规则放在「我的 → 推荐候选池规则」维护。
  */
 @Composable
 fun WhatToEatSection(
@@ -44,13 +44,10 @@ fun WhatToEatSection(
     onRemoveAlternative: (Pair<String, String?>) -> Unit = {},
     nowEpochMillis: Long = Long.MIN_VALUE,
     onAskAiForAlternatives: (List<Recommendation>, (Pair<String, String?>?) -> Unit) -> Unit = { _, done -> done(null) },
-    onAskAiForRound: (String) -> Unit = {},
     onSession: (String) -> Unit = {},
     onReviewSession: (String) -> Unit = onSession,
     pickupLocations: Map<String, String> = emptyMap(),
-    aiAvailable: Boolean = false,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
-    rulesAction: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -58,18 +55,11 @@ fun WhatToEatSection(
             .testTag("what_to_eat_section"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = "$targetLabel 吃什么",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            rulesAction()
-        }
+        Text(
+            text = "$targetLabel 吃什么",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
         EatDecisionSection(
             recommendations = recommendations,
             state = state,
@@ -79,12 +69,10 @@ fun WhatToEatSection(
             onRemoveAlternative = onRemoveAlternative,
             nowEpochMillis = nowEpochMillis,
             onAskAiForAlternatives = onAskAiForAlternatives,
-            onAskAiForRound = onAskAiForRound,
             onSession = onSession,
             onReviewSession = onReviewSession,
             pickupLocations = pickupLocations,
             weighted = true,
-            aiAvailable = aiAvailable,
             zone = zone,
             groups = groups,
             filters = filters,

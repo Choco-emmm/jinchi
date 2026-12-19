@@ -26,11 +26,11 @@ internal fun LocalHelpEntry(
     var open by rememberSaveable { mutableStateOf(false) }
     if (onSkip != null) {
         TextButton(onClick = { open = true }, modifier = Modifier.testTag("onboarding_help")) {
-            Text("橘饱帮助 · AI 可选")
+            Text("今吃帮助 · AI 可选")
         }
     } else {
         ProfileEntryCard(
-            title = "橘饱帮助",
+            title = "今吃帮助",
             description = "离线查看常见问题、功能入口和识别排查，或接入 AI 模型。",
             tag = "profile_help",
             onClick = { open = true },
@@ -39,7 +39,7 @@ internal fun LocalHelpEntry(
     if (!open) return
     AlertDialog(
         onDismissRequest = { open = false },
-        title = { Text("橘饱帮助 · 常见问题") },
+        title = { Text("今吃帮助 · 常见问题") },
         text = {
             Column(
                 modifier = Modifier.verticalScroll(rememberScrollState()),

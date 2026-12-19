@@ -337,10 +337,11 @@ class ReleaseFeedbackDeviceTest {
         }
         tag("eat_previous_button_top").performClick()
         ui.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
-        ui.onNodeWithText("换条件").performScrollTo().performClick()
+        ui.onNodeWithText("调整本餐条件").performScrollTo().performClick()
         tag("meal_conditions_panel").performScrollTo()
         ui.onNodeWithText("只影响这一餐", substring = true).assertExists()
         ui.onNodeWithText("只调整翻牌顺序", substring = true).assertExists()
+        tag("meal_conditions_ai_scope").assertExists()
         ui.runOnIdle { assertEquals(2, deck.history.size) }
         tag("meal_preference_尝新").performScrollTo().performClick()
         ui.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
@@ -434,6 +435,54 @@ class ReleaseFeedbackDeviceTest {
         ui.onNodeWithText("原入库 10 · 已消耗 3").assertExists()
         assertEquals(10, db.pantryItemDao().getById("home")!!.quantity)
         assertEquals(0, db.pantryItemDao().getById("history")!!.quantity)
+    }
+
+    @Test fun leadDuplicateSlotsMergeThenRebindAndConvertStaysBookable() = runBlocking<Unit> {
+        val shopA = merchant("线索样本A")
+        val shopB = merchant("线索样本B")
+        val tomorrow = clock.today().plusDays(1).toEpochDay()
+        val lead = app.captureLeadRepository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "12/20 午餐\n12/20 午餐 取餐 11:50",
+            merchantId = shopA,
+            slots = listOf(
+                LeadSlot(dateEpochDay = tomorrow, mealSlot = CampusMealSlot.LUNCH, rawText = "12/20 午餐"),
+                LeadSlot(
+                    dateEpochDay = tomorrow,
+                    mealSlot = CampusMealSlot.LUNCH,
+                    pickupMinuteOfDay = 11 * 60 + 50,
+                    rawText = "12/20 午餐 取餐 11:50",
+                ),
+            ),
+        )
+        assertEquals(1, app.captureLeadRepository.getLead(lead.id)!!.slots.size)
+        ui.setContent { CampusEatsApp(app) }
+        tag("tab_GROUP_BUYS").performClick()
+        tag("lead_card_0").performScrollTo()
+        ui.onNodeWithText("2 个候选场次").assertDoesNotExist()
+        ui.onNodeWithText("已识别 1 个场次").assertExists()
+
+        tag("lead_convert_0").performScrollTo().performClick()
+        tag("lead_convert_recognized_slots").assert(hasText("取餐 11:50", substring = true))
+        tag("lead_slot_pickup_0").assert(hasText("11:50"))
+        ui.onNodeWithText("取消").performClick()
+
+        tag("lead_rebind_0").performScrollTo().performClick()
+        tag("lead_merchant_picker_row_$shopB").performScrollTo().performClick()
+        ui.waitUntil(5000) { runBlocking { app.captureLeadRepository.getLead(lead.id)?.merchantId == shopB } }
+        val rebound = app.captureLeadRepository.getLead(lead.id)!!
+        assertEquals(CaptureLeadStatus.PENDING, rebound.status)
+        assertEquals(11 * 60 + 50, rebound.slots.single().pickupMinuteOfDay ?: -1)
+        assertTrue(app.groupBuyRepository.getAllActivities().isEmpty())
+
+        tag("lead_convert_0").performScrollTo().performClick()
+        tag("lead_convert_recognized_slots").assert(hasText("取餐 11:50", substring = true))
+        tag("lead_batch_confirm").performClick()
+        ui.waitUntil(5000) { runBlocking { app.groupBuyRepository.getAllActivities().isNotEmpty() } }
+        val created = app.groupBuyRepository.getAllActivities().single()
+        assertEquals(shopB, created.merchantId)
+        assertEquals(ActivityStageRules.derive(created, now, clock.zoneId()), ActivityStage.BOOKABLE)
+        assertEquals(CaptureLeadStatus.CONVERTED, app.captureLeadRepository.getLead(lead.id)?.status)
     }
 
     private class ImagePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {

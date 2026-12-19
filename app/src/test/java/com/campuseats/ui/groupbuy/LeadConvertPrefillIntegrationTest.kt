@@ -2,11 +2,13 @@ package com.campuseats.ui.groupbuy
 
 import android.content.Context
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextReplacement
@@ -22,6 +24,7 @@ import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.LeadSlot
+import com.campuseats.storage.LeadSlotSelection
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantRepository
@@ -100,16 +103,21 @@ class LeadConvertPrefillIntegrationTest {
         database.close()
     }
 
-    private fun mount(lead: CaptureLead) {
+    private fun mount(
+        lead: CaptureLead,
+        merchantList: List<MerchantProfile> = listOf(merchant),
+        onConvert: ((CaptureLead, String?, List<LeadSlotSelection>, String?, Boolean, Boolean) -> Unit)? = null,
+        onRebind: (CaptureLead, String) -> Unit = { _, _ -> },
+    ) {
         val initialActivities = runBlocking { activities.observeActivities().first() }
         composeRule.setScrollableThemedContent {
             GroupBuysAndLeadsSection(
                 activities = initialActivities,
                 leads = listOf(lead),
-                merchants = listOf(merchant),
+                merchants = merchantList,
                 zoneId = zone,
                 nowEpochMillis = clock.nowEpochMillis(),
-                onConvertLead = { targetLead, merchantIdOverride, selections, summary, _, _ ->
+                onConvertLead = onConvert ?: { targetLead, merchantIdOverride, selections, summary, _, _ ->
                     runBlocking {
                         leads.convert(
                             targetLead.id,
@@ -118,7 +126,9 @@ class LeadConvertPrefillIntegrationTest {
                             summary,
                         )
                     }
+                    Unit
                 },
+                onRebindLead = { targetLead, merchantId, _, _ -> onRebind(targetLead, merchantId) },
                 onDiscardLead = {},
                 onOpenActivity = {},
                 onCreateActivity = {},
@@ -209,6 +219,88 @@ class LeadConvertPrefillIntegrationTest {
         assertThat(kept.pickupAtEpochMillis).isEqualTo(editedPickup)
         assertThat(kept.timeSource).isEqualTo(TimeSource.MANUAL)
         assertThat(kept.manuallyEdited).isTrue()
+    }
+
+    @Test
+    fun singleSlotLead_convertDialogShowsRecognizedSlotSummary() {
+        val slot = LeadSlot(
+            dateEpochDay = clock.today().toEpochDay() + 1,
+            pickupMinuteOfDay = 11 * 60 + 50,
+            mealSlot = CampusMealSlot.LUNCH,
+            rawText = "12/20 午餐 取餐 11:50",
+        )
+        val lead = runBlocking {
+            leads.createLead(
+                source = CaptureLeadSource.NOTIFICATION,
+                rawText = "12/20 午餐 取餐 11:50",
+                merchantId = merchant.merchant.id,
+                slots = listOf(slot),
+            )
+        }
+        mount(lead)
+
+        composeRule.onNodeWithText("已识别 1 个场次").assertIsDisplayed()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+
+        composeRule.waitForTag("lead_convert_recognized_slots")
+            .assert(hasText("10/10 午餐 取餐 11:50", substring = true))
+        composeRule.onNodeWithTag("lead_slot_summary_0")
+            .assert(hasText("10/10 午餐 取餐 11:50"))
+        composeRule.onNodeWithTag("lead_slot_pickup_0").assert(hasText("11:50"))
+    }
+
+    @Test
+    fun rebindMerchant_onBoundLeadKeepsPendingWithoutCreatingActivity() = runBlocking {
+        val other = merchants.createMerchant(
+            MerchantDraft(
+                name = "第二食堂",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                stance = MerchantStance.TO_EXPLORE,
+                channels = listOf(
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.WECHAT_GROUP,
+                        label = "群接龙",
+                        rawTarget = "campus-eats://group/第二食堂",
+                        isPreferred = true,
+                    )
+                ),
+            )
+        )
+        val lead = leads.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "12/20 午餐 取餐 11:50",
+            merchantId = merchant.merchant.id,
+            slots = listOf(
+                LeadSlot(
+                    dateEpochDay = clock.today().toEpochDay() + 1,
+                    pickupMinuteOfDay = 11 * 60 + 50,
+                    mealSlot = CampusMealSlot.LUNCH,
+                )
+            ),
+        )
+        var convertCalls = 0
+        var reboundMerchantId: String? = null
+        mount(
+            lead = lead,
+            merchantList = listOf(merchant, other),
+            onConvert = { _, _, _, _, _, _ -> convertCalls++ },
+            onRebind = { targetLead, merchantId ->
+                reboundMerchantId = merchantId
+                runBlocking { leads.rebindMerchant(targetLead.id, merchantId) }
+            },
+        )
+
+        composeRule.onNodeWithTag("lead_rebind_0").performScrollTo().performClick()
+        composeRule.waitForTag("lead_merchant_picker_row_${other.merchant.id}").performClick()
+        composeRule.waitForIdle()
+
+        assertThat(convertCalls).isEqualTo(0)
+        assertThat(reboundMerchantId).isEqualTo(other.merchant.id)
+        val persisted = leads.getLead(lead.id)!!
+        assertThat(persisted.merchantId).isEqualTo(other.merchant.id)
+        assertThat(persisted.status).isEqualTo(CaptureLeadStatus.PENDING)
+        assertThat(persisted.slots.single().pickupMinuteOfDay).isEqualTo(11 * 60 + 50)
+        assertThat(activities.observeActivities().first()).isEmpty()
     }
 
     @Test

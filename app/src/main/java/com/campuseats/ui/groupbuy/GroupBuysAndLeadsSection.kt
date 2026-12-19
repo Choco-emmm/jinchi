@@ -93,6 +93,7 @@ import com.campuseats.storage.LeadTimeField
 import com.campuseats.storage.MealIdentity
 import com.campuseats.storage.toLeadSlot
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.normalizeLeadSlots
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.TimeSource
@@ -127,6 +128,8 @@ fun GroupBuysAndLeadsSection(
     initialSegment: ActivityListSegment = ActivityListSegment.BOOKABLE,
     initialMode: GroupBuyActivityMode? = null,
     onConvertLead: (CaptureLead, String?, List<LeadSlotSelection>, String?, Boolean, Boolean) -> Unit,
+    /** 已绑定线索的「改绑商家」：只更新归属商家，不生成开团活动。 */
+    onRebindLead: (CaptureLead, String, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
     onConfirmStopClosure: (CaptureLead, GroupBuyActivity) -> Unit = { _, _ -> },
     onDiscardLead: (CaptureLead) -> Unit,
     onOpenActivity: (GroupBuyActivity) -> Unit,
@@ -524,17 +527,23 @@ fun GroupBuysAndLeadsSection(
             selectedMerchantId = bindTarget.merchantId,
             onSelect = { merchantId ->
                 bindingLead = null
-                val l2Draft = leadL2Outcomes[bindTarget.id]?.draft
-                val selections = when {
-                    l2Draft != null && l2Draft.slots.isNotEmpty() ->
-                        l2Draft.slots.map {
-                            LeadSlotSelection(it.toLeadSlot(), timeSource = TimeSource.AI)
-                        }
-                    bindTarget.slots.isNotEmpty() ->
-                        LeadSlotSelection.single(bindTarget.slots.first())
-                    else -> emptyList()
+                if (bindTarget.merchantId != null) {
+                    // 改绑只换归属商家，线索留在收件箱等用户再确认是否转为开团活动。
+                    onRebindLead(bindTarget, merchantId, rebindBindAsSource, rebindRememberAlias)
+                } else {
+                    val l2Draft = leadL2Outcomes[bindTarget.id]?.draft
+                    val baseSlots = normalizeLeadSlots(
+                        bindTarget.slots + l2Draft?.slots.orEmpty().map { it.toLeadSlot() },
+                    )
+                    val selections = if (l2Draft != null && l2Draft.slots.isNotEmpty()) {
+                        baseSlots.map { LeadSlotSelection(it, timeSource = TimeSource.AI) }
+                    } else if (baseSlots.isNotEmpty()) {
+                        LeadSlotSelection.single(baseSlots.first())
+                    } else {
+                        emptyList<LeadSlotSelection>()
+                    }
+                    onConvertLead(bindTarget, merchantId, selections, null, rebindBindAsSource, rebindRememberAlias)
                 }
-                onConvertLead(bindTarget, merchantId, selections, null, rebindBindAsSource, rebindRememberAlias)
             },
             onDismiss = { bindingLead = null },
             quickCreate = onQuickCreateMerchant,
@@ -849,6 +858,7 @@ private fun LeadCard(
                     text = when {
                         stopClosure -> "${stopCandidates.size} 场候选活动"
                         lead.slots.size > 1 -> "${lead.slots.size} 个候选场次"
+                        lead.slots.size == 1 -> "已识别 1 个场次"
                         else -> "待补全"
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -1758,9 +1768,13 @@ private fun LeadBatchConvertDialog(
     val initialMerchantId = lead.merchantId ?: merchants.firstOrNull()?.merchant?.id
     var selectedMerchantId by remember { mutableStateOf(initialMerchantId) }
     val draftSlots = l2Draft?.slots?.takeIf { it.isNotEmpty() }?.map { it.toLeadSlot() }
+    // 草稿与本地识别结果互补合并：只补字段、不吞掉已识别的取餐时间；同一场的重复候选只留最全的一条。
+    val baseSlots = remember(lead.id, lead.slots, draftSlots) {
+        normalizeLeadSlots(lead.slots + draftSlots.orEmpty())
+    }
     // 必须用 SnapshotStateList：原地改 MutableList 不会触发重组，勾选与时间微调会静默失效。
-    val selections = remember(lead.id, draftSlots) {
-        LeadSlotSelection.defaultsOf(draftSlots ?: lead.slots).map {
+    val selections = remember(lead.id, baseSlots, draftSlots) {
+        LeadSlotSelection.defaultsOf(baseSlots).map {
             if (draftSlots == null) it else it.copy(timeSource = TimeSource.AI)
         }.toMutableStateList()
     }
@@ -1774,7 +1788,7 @@ private fun LeadBatchConvertDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("批量转为开团活动") },
+        title = { Text(if (baseSlots.size > 1) "批量转为开团活动" else "转为开团活动") },
         text = {
             Column(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -1783,10 +1797,19 @@ private fun LeadBatchConvertDialog(
                     .verticalScroll(rememberScrollState()),
             ) {
                 Text(
-                    text = "勾选要生成的场次，时间可用 HH:mm 微调。",
+                    text = if (baseSlots.size > 1) "勾选要生成的场次，时间可用 HH:mm 微调。"
+                    else "确认已识别的场次信息，缺失或不准的时间可用 HH:mm 微调。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (baseSlots.isNotEmpty()) {
+                    Text(
+                        text = "已识别场次：" + baseSlots.joinToString("；") { slotLabel(it, zoneId) },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.testTag("lead_convert_recognized_slots"),
+                    )
+                }
                 selections.forEachIndexed { index, selection ->
                     val slot = selection.slot
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1799,6 +1822,12 @@ private fun LeadBatchConvertDialog(
                         )
                         Column(modifier = Modifier.weight(1f)) {
                             val mealDate = selection.mealDateEpochDay?.let(LocalDate::ofEpochDay)
+                            Text(
+                                text = slotLabel(slot, zoneId),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("lead_slot_summary_$index"),
+                            )
                             Text(
                                 text = mealDate?.format(DAY_HEADER_FORMATTER) ?: "用餐日待核实",
                                 style = MaterialTheme.typography.bodyMedium,

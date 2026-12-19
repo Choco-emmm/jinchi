@@ -328,9 +328,12 @@ class CaptureLeadRepositoryTest {
 
         val created = repository.convertSingle(lead.id)
 
-        assertThat(created.openAtEpochMillis).isNull()
+        // 用户手动转化即确认开团：缺开团时刻时用确认时刻补位，活动不再落待核实。
+        assertThat(created.openAtEpochMillis).isEqualTo(clock.nowEpochMillis())
         assertThat(created.cutoffAtEpochMillis).isNull()
         assertThat(created.summary).isEqualTo("明天下午群里开团")
+        assertThat(ActivityStageRules.derive(created, clock.nowEpochMillis(), zone))
+            .isEqualTo(ActivityStage.BOOKABLE)
     }
 
     @Test
@@ -551,5 +554,111 @@ class CaptureLeadRepositoryTest {
             }
         }
         assertThat(repository.getLead(lead.id)?.status).isEqualTo(CaptureLeadStatus.PENDING)
+    }
+
+    @Test
+    fun normalizeLeadSlots_mergesComplementarySameMealButKeepsConflictingOrOtherMeal() {
+        val merged = normalizeLeadSlots(
+            listOf(
+                LeadSlot(dateEpochDay = today, mealSlot = CampusMealSlot.LUNCH),
+                LeadSlot(dateEpochDay = today, mealSlot = CampusMealSlot.LUNCH, pickupMinuteOfDay = 11 * 60 + 50),
+            )
+        )
+        assertThat(merged).hasSize(1)
+        assertThat(merged.single().mealSlot).isEqualTo(CampusMealSlot.LUNCH)
+        assertThat(merged.single().pickupMinuteOfDay).isEqualTo(11 * 60 + 50)
+
+        val conflictingPickup = normalizeLeadSlots(
+            listOf(
+                LeadSlot(dateEpochDay = today, mealSlot = CampusMealSlot.LUNCH, pickupMinuteOfDay = 11 * 60 + 50),
+                LeadSlot(dateEpochDay = today, mealSlot = CampusMealSlot.LUNCH, pickupMinuteOfDay = 12 * 60 + 20),
+            )
+        )
+        assertThat(conflictingPickup).hasSize(2)
+
+        val lunchAndDinner = normalizeLeadSlots(
+            listOf(
+                LeadSlot(dateEpochDay = today, mealSlot = CampusMealSlot.LUNCH),
+                LeadSlot(dateEpochDay = today, mealSlot = CampusMealSlot.DINNER, pickupMinuteOfDay = 18 * 60),
+            )
+        )
+        assertThat(lunchAndDinner).hasSize(2)
+    }
+
+    @Test
+    fun createLead_withDuplicateSameMealCandidate_keepsPickupAndConvertsToBookable() = runTest {
+        val merchant = createMerchant("二饭团")
+        val tomorrow = today + 1
+        val lead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "12/20 午餐\n12/20 午餐 取餐 11:50",
+            merchantId = merchant.merchant.id,
+            slots = listOf(
+                LeadSlot(dateEpochDay = tomorrow, mealSlot = CampusMealSlot.LUNCH, rawText = "12/20 午餐"),
+                LeadSlot(
+                    dateEpochDay = tomorrow,
+                    mealSlot = CampusMealSlot.LUNCH,
+                    pickupMinuteOfDay = 11 * 60 + 50,
+                    rawText = "12/20 午餐 取餐 11:50",
+                ),
+            ),
+        )
+
+        val pending = repository.observePendingLeads().first().single()
+        assertThat(pending.slots).hasSize(1)
+        assertThat(pending.slots.single().pickupMinuteOfDay).isEqualTo(11 * 60 + 50)
+        assertThat(pending.slots.single().mealSlot).isEqualTo(CampusMealSlot.LUNCH)
+
+        val created = repository.convertSingle(lead.id)
+        assertThat(created.pickupAtEpochMillis).isEqualTo(
+            Instant.parse("2025-10-10T03:50:00Z").toEpochMilli()
+        )
+        assertThat(created.openAtEpochMillis).isEqualTo(clock.nowEpochMillis())
+        assertThat(ActivityStageRules.derive(created, clock.nowEpochMillis(), zone))
+            .isEqualTo(ActivityStage.BOOKABLE)
+    }
+
+    @Test
+    fun convertSingle_withOnlyPickupTime_isBookableInsteadOfPendingVerification() = runTest {
+        val merchant = createMerchant("甜品商家A")
+        val lead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "18:00 取餐",
+            merchantId = merchant.merchant.id,
+            slots = listOf(LeadSlot(dateEpochDay = today, pickupMinuteOfDay = 18 * 60)),
+        )
+
+        val created = repository.convertSingle(lead.id)
+
+        assertThat(created.openAtEpochMillis).isEqualTo(clock.nowEpochMillis())
+        assertThat(created.cutoffIsEstimated).isTrue()
+        assertThat(ActivityStageRules.derive(created, clock.nowEpochMillis(), zone))
+            .isEqualTo(ActivityStage.BOOKABLE)
+    }
+
+    @Test
+    fun rebindMerchant_updatesMerchantWithoutCreatingActivityOrChangingStatus() = runTest {
+        val first = createMerchant("甜品商家A")
+        val second = createMerchant("甜品商家B")
+        val lead = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "12/20 午餐 取餐 11:50",
+            merchantId = first.merchant.id,
+            slots = listOf(LeadSlot(dateEpochDay = today + 1, pickupMinuteOfDay = 11 * 60 + 50)),
+        )
+
+        val rebound = repository.rebindMerchant(lead.id, second.merchant.id)
+
+        assertThat(rebound.merchantId).isEqualTo(second.merchant.id)
+        assertThat(rebound.status).isEqualTo(CaptureLeadStatus.PENDING)
+        assertThat(rebound.activityId).isNull()
+        assertThat(rebound.matchTier).isNull()
+        assertThat(rebound.slots.single().pickupMinuteOfDay).isEqualTo(11 * 60 + 50)
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
+        assertThat(repository.observePendingLeads().first().map { it.id }).containsExactly(lead.id)
+
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking { repository.rebindMerchant(lead.id, "missing-merchant") }
+        }
     }
 }

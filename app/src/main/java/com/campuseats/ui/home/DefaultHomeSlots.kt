@@ -77,7 +77,6 @@ internal fun rememberDefaultHomeSlots(
     refreshBatteryState: () -> Unit,
     onPickImage: () -> Unit,
     onQuickImport: () -> Unit,
-    onOpenPoolRules: () -> Unit,
     restoreArchivedMerchant: (String) -> Unit,
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
@@ -92,7 +91,6 @@ internal fun rememberDefaultHomeSlots(
 
     val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
-    val aiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val compareAiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
     val latestTarget by rememberUpdatedState(target)
@@ -215,83 +213,6 @@ internal fun rememberDefaultHomeSlots(
                 activity.id to (activity.offeredPickupPointIds.mapNotNull(pickupPointNames::get).joinToString("、")
                     .ifBlank { activity.pickupPointRaw.orEmpty() })
             }.filterValues { it.isNotBlank() }
-            val options = recommendations.filter { pick ->
-                val mode = pick.profile.merchant.supplyMode
-                val source = when (mode) {
-                    SupplyMode.DELIVERY -> MealPlanningSource.DELIVERY
-                    SupplyMode.CAMPUS_GROUP_MEAL -> MealPlanningSource.CAMPUS_GROUP_MEAL
-                    else -> null
-                }
-                source in preferences.mealPlanning.preferredSources &&
-                    (deck.source == null || deck.source == mode) &&
-                    pick.profile.merchant.stance != com.campuseats.storage.MerchantStance.AVOID
-            }.map { MealAiOption(it.profile.merchant.id, it.activityId, it.session?.cutoff) }
-            val latest = androidx.compose.runtime.key(target) {
-                androidx.compose.runtime.rememberUpdatedState(options)
-            }
-            val reasonCache = deck.reasonCache
-            fun reasons(result: com.campuseats.recommend.DailyRecommendationResult, eligible: List<MealAiOption>) =
-                result.items.filter { it.modelReason }.mapNotNull { item ->
-                    // The model selects merchants. Never broadcast one reason to multiple sessions.
-                    val option = eligible.singleOrNull { it.merchantId == item.profile.merchant.id } ?: return@mapNotNull null
-                    (option.merchantId to option.activityId) to item.reason
-                }.toMap()
-            val coordinator = dailyHost.coordinator
-            val demand = coordinator.oneShotInput.trim()
-            val active = deck.aiOrder.any { key -> options.any { it.merchantId == key.first && it.activityId == key.second } }
-            TextButton(
-                modifier = Modifier.testTag("meal_flip_ai"),
-                enabled = !deck.aiLoading && (active || options.isNotEmpty()),
-                onClick = {
-                    if (active) {
-                        aiDeck.local(target)
-                        deck.applyAiOrder(emptyList())
-                    } else {
-                        val requestRevision = deck.configurationRevision
-                        deck.aiLoading = true
-                        scope.launch {
-                            try {
-                                var generated: com.campuseats.recommend.DailyRecommendationResult? = null
-                                val ok = aiDeck.request(target, "${requestRevision}:$demand", coordinator.aiAvailable, { latest.value }) { eligible ->
-                                    val result = container.dailyRecommendationService.recommend(
-                                        slot = target.slot, targetEpochDay = target.epochDay,
-                                        oneShotDemand = demand, manual = true, forceRefresh = true,
-                                        flipMerchantIds = eligible.mapTo(mutableSetOf()) { it.merchantId },
-                                    )
-                                    if (result.source != RecommendationSource.AI) emptyList() else {
-                                        generated = result
-                                        if (requestRevision == deck.configurationRevision) reasonCache[demand] = reasons(result, eligible)
-                                        result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
-                                    }
-                                }
-                                if (requestRevision != deck.configurationRevision) return@launch
-                                deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId }, reasonCache[demand].orEmpty())
-                                if (ok) {
-                                    generated?.let { response ->
-                                        val live = response.items.filter { item ->
-                                            deck.aiOrder.any { it.first == item.profile.merchant.id }
-                                        }
-                                        if (live.isNotEmpty()) {
-                                            container.lastAiRecommendationStore.saveSuccess(
-                                                demand, target.slot, response.copy(items = live),
-                                            )
-                                            coordinator.recallLastAi(container.lastAiRecommendationStore.recall())
-                                        }
-                                    }
-                                } else showMessage("本次未取得 AI 建议，可继续本地翻牌")
-                            } finally {
-                                if (requestRevision == deck.configurationRevision) deck.aiLoading = false
-                            }
-                        }
-                    }
-                },
-            ) {
-                Text(when {
-                    deck.aiLoading -> "正在为这餐选牌…"
-                    active -> "AI 已排好 · 切回本地翻牌"
-                    else -> "让 AI 帮这餐排牌"
-                })
-            }
             WhatToEatSection(
                 targetLabel = "${java.time.LocalDate.ofEpochDay(targetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${targetSlot.displayName}",
                 recommendations = recommendations,
@@ -300,35 +221,7 @@ internal fun rememberDefaultHomeSlots(
                 merchants = merchants,
                 onFiltersChange = { deck.filters = it },
                 state = deck,
-                onAskAiForRound = { phrase ->
-                    deck.temporaryDemand = phrase
-                    deck.dismissGuidance()
-                    val requestRevision = deck.configurationRevision
-                    deck.aiLoading = true
-                    scope.launch {
-                        try {
-                            val ok = aiDeck.request(target, "${requestRevision}:$phrase", coordinator.aiAvailable, { latest.value }) { eligible ->
-                                val result = container.dailyRecommendationService.recommend(
-                                    slot = target.slot, targetEpochDay = target.epochDay,
-                                    oneShotDemand = phrase, manual = true, forceRefresh = true,
-                                    flipMerchantIds = eligible.mapTo(mutableSetOf()) { it.merchantId },
-                                )
-                                if (result.source != RecommendationSource.AI) emptyList()
-                                else {
-                                    if (requestRevision == deck.configurationRevision) reasonCache[phrase] = reasons(result, eligible)
-                                    result.items.flatMap { item -> eligible.filter { it.merchantId == item.profile.merchant.id } }
-                                }
-                            }
-                            if (requestRevision != deck.configurationRevision) return@launch
-                            deck.applyAiOrder(aiDeck.current(target, latest.value).map { it.merchantId to it.activityId }, reasonCache[phrase].orEmpty())
-                            if (!ok) showMessage("本次未取得 AI 建议，仍可用本地条件翻牌")
-                        } finally {
-                            if (requestRevision == deck.configurationRevision) deck.aiLoading = false
-                        }
-                    }
-                },
                 zone = container.clock.zoneId(),
-                aiAvailable = coordinator.aiAvailable,
                 alternatives = mealAlternativeKeysForTarget(alternatives, targetEpochDay, targetSlot),
                 onFlip = {
                     scope.launch {
@@ -376,6 +269,7 @@ internal fun rememberDefaultHomeSlots(
                         complete(null)
                     } else {
                         scope.launch {
+                            val coordinator = dailyHost.coordinator
                             val currentKeys = candidates.map { it.profile.merchant.id to it.activityId }.toSet()
                             val candidateOptions = candidates.map {
                                 MealAiOption(it.profile.merchant.id, it.activityId, it.session?.cutoff)
@@ -450,14 +344,6 @@ internal fun rememberDefaultHomeSlots(
                         },
                         zoneId = container.clock.zoneId(),
                     )
-                },
-                rulesAction = {
-                    TextButton(
-                        onClick = onOpenPoolRules,
-                        modifier = Modifier.testTag("pool_rules_entry"),
-                    ) {
-                        Text("规则")
-                    }
                 },
             )
         },

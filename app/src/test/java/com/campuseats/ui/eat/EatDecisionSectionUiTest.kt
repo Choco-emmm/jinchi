@@ -180,7 +180,7 @@ class EatDecisionSectionUiTest {
 
         composeRule.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
         composeRule.onNodeWithText("均衡（常吃与尝新兼顾） · 全部来源 · 全部分组 · 全部印象").assertExists()
-        composeRule.onNodeWithText("换条件").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("调整本餐条件").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
         composeRule.onNodeWithText("留备选").performScrollTo().performClick()
@@ -330,7 +330,7 @@ class EatDecisionSectionUiTest {
     }
 
     @Test
-    fun aiPhraseFieldOnlyAppearsWhenAiIsAvailableAndSubmitsTrimmedDemand() {
+    fun conditionsPanelKeepsOnlyPerMealFlipControlsWithoutAnAiInput() {
         val profile = merchantProfile(id = "m-ai", name = "AI 商家", supplyMode = SupplyMode.DELIVERY)
         val recommendation = Recommendation(
             profile = profile,
@@ -342,7 +342,6 @@ class EatDecisionSectionUiTest {
             urgentCutoffAtEpochMillis = null,
         )
         val deck = MealDeck()
-        val demands = mutableListOf<String>()
         composeRule.setScrollableThemedContent {
             EatDecisionSection(
                 recommendations = listOf(recommendation),
@@ -355,14 +354,15 @@ class EatDecisionSectionUiTest {
                 onAddMerchant = {},
                 onOpenMerchantList = {},
                 state = deck,
-                aiAvailable = true,
-                onAskAiForRound = { demands += it },
                 zone = ZoneId.of("Asia/Shanghai"),
             )
         }
+        composeRule.onNodeWithTag("meal_conditions_scope", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("meal_temporary_demand").performScrollTo().performTextInput("  想吃清淡一点  ")
-        composeRule.onNodeWithTag("meal_temporary_ai_request").performScrollTo().performClick()
-        assertThat(demands).containsExactly("想吃清淡一点")
+        composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("这些条件只用于上方翻牌选店；AI 帮我选按长期饮食偏好和它自己的输入框推荐，不用这里的条件，也不会改动这里的翻牌记录。")
+            .assertExists()
+        composeRule.onNodeWithTag("meal_temporary_demand").assertDoesNotExist()
+        composeRule.onNodeWithTag("meal_temporary_ai_request").assertDoesNotExist()
     }
 }

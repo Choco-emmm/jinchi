@@ -1242,12 +1242,12 @@ class CaptureLeadRepository(
     private val merchantDao = database.merchantDao()
 
     fun observePendingLeads(): Flow<List<CaptureLead>> =
-        leadDao.observePending().map { rows -> rows.map { it.toDomain() } }
+        leadDao.observePending().map { rows -> rows.map { it.toDomain().withNormalizedSlots() } }
 
     fun observeAllLeads(): Flow<List<CaptureLead>> =
-        leadDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+        leadDao.observeAll().map { rows -> rows.map { it.toDomain().withNormalizedSlots() } }
 
-    suspend fun getLead(leadId: String): CaptureLead? = leadDao.getById(leadId)?.toDomain()
+    suspend fun getLead(leadId: String): CaptureLead? = leadDao.getById(leadId)?.toDomain()?.withNormalizedSlots()
 
     suspend fun createLead(
         source: CaptureLeadSource,
@@ -1265,12 +1265,13 @@ class CaptureLeadRepository(
         val now = clock.nowEpochMillis()
         val cleanedName = candidateMerchantName?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedText = rawText?.trim()?.takeIf { it.isNotEmpty() }
-        val pending = leadDao.observePending().first().map { it.toDomain() }
+        val cleanedSlots = normalizeLeadSlots(slots)
+        val pending = leadDao.observePending().first().map { it.toDomain().withNormalizedSlots() }
 
         // #212 同源线索按线程键归并：仅在 PENDING 候选集内，按
         // merchantId + 用餐日 + 餐段 + bookingKey 判定同线程；任一维度有明确取值且不一致即分叉。
         val duplicate = pending.firstOrNull { existing ->
-            sameLeadThread(existing, merchantId, cleanedName, slots, cleanedText)
+            sameLeadThread(existing, merchantId, cleanedName, cleanedSlots, cleanedText)
         }
         if (duplicate != null) {
             val merged = duplicate.copy(
@@ -1279,7 +1280,7 @@ class CaptureLeadRepository(
                 candidateMerchantName = duplicate.candidateMerchantName ?: cleanedName,
                 matchTier = duplicate.matchTier ?: matchTier,
                 candidateMerchantIds = (duplicate.candidateMerchantIds + candidateMerchantIds).distinct(),
-                slots = mergeLeadSlots(duplicate.slots, slots),
+                slots = normalizeLeadSlots(duplicate.slots + cleanedSlots),
                 hitKeyword = duplicate.hitKeyword ?: hitKeyword,
                 hitOrigin = duplicate.hitOrigin ?: hitOrigin,
                 hitCategory = duplicate.hitCategory ?: hitCategory,
@@ -1299,7 +1300,7 @@ class CaptureLeadRepository(
             matchTier = matchTier,
             candidateMerchantIds = candidateMerchantIds,
             status = CaptureLeadStatus.PENDING,
-            slots = slots,
+            slots = cleanedSlots,
             hitKeyword = hitKeyword,
             hitOrigin = hitOrigin,
             hitCategory = hitCategory,
@@ -1378,34 +1379,11 @@ class CaptureLeadRepository(
         MessageLineDedupe.mergeDistinct(existing, incoming)
 
     /** 同一天互补场次合并（如一条给截单、一条给取餐），不同时刻保留为多个场次。 */
-    internal fun mergeLeadSlots(existing: List<LeadSlot>, incoming: List<LeadSlot>): List<LeadSlot> {
-        val merged = existing.toMutableList()
-        incoming.forEach { candidate ->
-            val index = merged.indexOfFirst { mergeSlot(it, candidate) != null }
-            if (index >= 0) {
-                merged[index] = mergeSlot(merged[index], candidate)!!
-            } else {
-                merged += candidate
-            }
-        }
-        return merged
-    }
+    internal fun mergeLeadSlots(existing: List<LeadSlot>, incoming: List<LeadSlot>): List<LeadSlot> =
+        normalizeLeadSlots(existing + incoming)
 
-    private fun mergeSlot(a: LeadSlot, b: LeadSlot): LeadSlot? {
-        if (a.dateEpochDay != b.dateEpochDay) return null
-        fun conflict(x: Int?, y: Int?): Boolean = x != null && y != null && x != y
-        if (conflict(a.openMinuteOfDay, b.openMinuteOfDay)) return null
-        if (conflict(a.cutoffMinuteOfDay, b.cutoffMinuteOfDay)) return null
-        if (conflict(a.pickupMinuteOfDay, b.pickupMinuteOfDay)) return null
-        return LeadSlot(
-            dateEpochDay = a.dateEpochDay,
-            openMinuteOfDay = a.openMinuteOfDay ?: b.openMinuteOfDay,
-            cutoffMinuteOfDay = a.cutoffMinuteOfDay ?: b.cutoffMinuteOfDay,
-            pickupMinuteOfDay = a.pickupMinuteOfDay ?: b.pickupMinuteOfDay,
-            mealSlot = a.mealSlot ?: b.mealSlot,
-            rawText = a.rawText ?: b.rawText,
-        )
-    }
+    private fun CaptureLead.withNormalizedSlots(): CaptureLead =
+        if (slots.isEmpty()) this else copy(slots = normalizeLeadSlots(slots))
 
     private fun CaptureLead.toEntity(): CaptureLeadEntity = CaptureLeadEntity(
         id = id,
@@ -1477,13 +1455,29 @@ class CaptureLeadRepository(
     }
 
     /**
+     * 仅改绑线索归属商家：更新 merchantId，不生成开团活动、不改变线索状态与已识别场次。
+     * 供「改绑商家」使用，避免误把尚未确认场次的线索直接转成正式活动。
+     */
+    suspend fun rebindMerchant(leadId: String, merchantId: String): CaptureLead {
+        val existing = requireNotNull(leadDao.getById(leadId)) { "捕获线索不存在" }
+        require(merchantDao.getMerchantWithRelations(merchantId) != null) { "商家不存在，无法改绑线索" }
+        val updated = existing.copy(
+            merchantId = merchantId,
+            matchTier = null,
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        leadDao.upsert(updated)
+        return updated.toDomain().withNormalizedSlots()
+    }
+
+    /**
      * 1 键补全转化：仅当线索已能确定归属商家时直接生成一场正式开团活动。
      */
     suspend fun convertSingle(leadId: String, merchantId: String? = null): GroupBuyActivity {
         val lead = requireNotNull(leadDao.getById(leadId)) { "捕获线索不存在" }
         val targetMerchantId = (merchantId ?: lead.merchantId)?.takeIf { it.isNotBlank() }
             ?: error("请先为这条线索指定商家")
-        val selections = lead.slots.firstOrNull()
+        val selections = normalizeLeadSlots(lead.slots).firstOrNull()
             ?.let { LeadSlotSelection.single(it) }
             ?: listOf(LeadSlotSelection(LeadSlot(dateEpochDay = clock.today().toEpochDay())))
         return convert(leadId, targetMerchantId, selections).first()
@@ -1506,14 +1500,16 @@ class CaptureLeadRepository(
         }
         // 线索转化是手动开团入口：在这里判供给形态，仓储保持宽松。
         merchant.merchant.supplyMode.requireGroupBuyActivityEntry()
+        val normalizedLeadSlots = normalizeLeadSlots(lead.slots)
         // 线索语义优先：带取餐 / 自提时刻的按校园团餐转，其余跟随商家供给形态。
-        val activityMode = if (lead.slots.any { it.pickupMinuteOfDay != null }) {
+        val activityMode = if (normalizedLeadSlots.any { it.pickupMinuteOfDay != null }) {
             GroupBuyActivityMode.CAMPUS_GROUP_MEAL
         } else {
             GroupBuyActivityMode.fromSupplyMode(merchant.merchant.supplyMode)
         }
 
         val zone = clock.zoneId()
+        val now = clock.nowEpochMillis()
         val summary = summaryOverride?.trim()?.takeIf { it.isNotEmpty() }
             ?: lead.rawText?.lineSequence()?.firstOrNull()
             ?: lead.candidateMerchantName.orEmpty()
@@ -1525,6 +1521,12 @@ class CaptureLeadRepository(
             val cutoff = explicitCutoff
                 ?: pickup?.minus(GroupBuyTimes.ESTIMATED_CUTOFF_LEAD_MINUTES * 60_000L)
             val cutoffEstimated = explicitCutoff == null && cutoff != null
+            val explicitOpen = slot.openMillis(zone)
+            // 与详情页「确认无误」同一口径：人工转化即人工确认开团，
+            // 缺开团时刻且没有可单独支撑阶段的截单时，用确认时刻作为开订时刻，
+            // 避免刚生成的活动仅因缺开团字段落进待核实。
+            val open = explicitOpen
+                ?: if (cutoff == null || pickup != null) now else null
             // 人工改写过任一字段即固定为人工来源；未改写时沿用解析 / AI 草稿带来的来源，
             // 缺明确截单才记估算。人工锁定的场次后续规则更新与重新捕获不覆盖。
             val timeSource = when {
@@ -1537,7 +1539,7 @@ class CaptureLeadRepository(
                 GroupBuyActivityDraft(
                     merchantId = merchantId,
                     activityMode = activityMode,
-                    openAtEpochMillis = slot.openMillis(zone),
+                    openAtEpochMillis = open,
                     cutoffAtEpochMillis = cutoff,
                     cutoffIsEstimated = cutoffEstimated,
                     pickupAtEpochMillis = pickup,
@@ -1564,4 +1566,39 @@ class CaptureLeadRepository(
         )
         return created
     }
+}
+
+/**
+ * 把同一条消息 / 同线程里指向同一场的多个候选归并成一个场次：
+ * 同用餐日且餐段不冲突，时刻字段互补（例如一份只有日期+餐段、一份带取餐 11:50）即合并为最全的一份；
+ * 时刻互相冲突或餐段不同则保留为不同场次，避免吞掉真实的多场开团。
+ */
+internal fun normalizeLeadSlots(slots: List<LeadSlot>): List<LeadSlot> {
+    val merged = mutableListOf<LeadSlot>()
+    slots.forEach { candidate ->
+        val index = merged.indexOfFirst { mergeLeadSlotPair(it, candidate) != null }
+        if (index >= 0) {
+            merged[index] = mergeLeadSlotPair(merged[index], candidate)!!
+        } else {
+            merged += candidate
+        }
+    }
+    return merged
+}
+
+private fun mergeLeadSlotPair(a: LeadSlot, b: LeadSlot): LeadSlot? {
+    if (a.dateEpochDay != b.dateEpochDay) return null
+    if (a.mealSlot != null && b.mealSlot != null && a.mealSlot != b.mealSlot) return null
+    fun conflict(x: Int?, y: Int?): Boolean = x != null && y != null && x != y
+    if (conflict(a.openMinuteOfDay, b.openMinuteOfDay)) return null
+    if (conflict(a.cutoffMinuteOfDay, b.cutoffMinuteOfDay)) return null
+    if (conflict(a.pickupMinuteOfDay, b.pickupMinuteOfDay)) return null
+    return LeadSlot(
+        dateEpochDay = a.dateEpochDay,
+        openMinuteOfDay = a.openMinuteOfDay ?: b.openMinuteOfDay,
+        cutoffMinuteOfDay = a.cutoffMinuteOfDay ?: b.cutoffMinuteOfDay,
+        pickupMinuteOfDay = a.pickupMinuteOfDay ?: b.pickupMinuteOfDay,
+        mealSlot = a.mealSlot ?: b.mealSlot,
+        rawText = a.rawText ?: b.rawText,
+    )
 }

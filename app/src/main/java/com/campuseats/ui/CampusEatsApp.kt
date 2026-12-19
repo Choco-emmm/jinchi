@@ -565,7 +565,6 @@ private fun CampusEatsContent(
             refreshBatteryState = refreshBatteryState,
             onPickImage = pickers.pickImage,
             onQuickImport = { quickImportHint = ContextHint.FAVORITES },
-            onOpenPoolRules = { showPoolRules = true },
             restoreArchivedMerchant = restoreArchivedMerchant,
             onPickFavorites = pickers.pickFavorites,
             onPickGroupList = pickers.pickGroupList,

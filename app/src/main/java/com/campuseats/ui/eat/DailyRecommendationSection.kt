@@ -158,11 +158,20 @@ fun DailyRecommendationSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                "AI 帮我选",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    "AI 帮我选",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    "按长期饮食偏好和下方一句话需求另给一组建议；不改上方翻牌，也不受本餐条件影响。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("eat_ai_scope"),
+                )
+            }
             TextButton(
                 onClick = onOpenProfile,
                 modifier = Modifier.testTag("eat_profile_shortcut"),
