@@ -110,3 +110,8 @@
 - 商家轻量「本期菜单」（Room 41→42 迁移新增可空 `menuText`，全量备份携带、同校模板仍剥离；旧库为空）：`MerchantEditorScreen` 新增手动粘贴 / 编辑的多行输入与「截图识别菜单」按钮；`MenuRecognitionService` 复用识图三档策略，AI 档从菜单截图提取「菜名 ¥价格」行，离线 / 自动档 AI 失败只回退本地 OCR 文本并明确提示可手动整理，不做本地菜名价格规则解析；`MerchantDetailScreen` 展示「本期菜单」卡片。捕获链路更新其他字段时省略 `menuText` 保留原菜单，编辑页清空传空串可清除。
 - 自动化：新增 `MenuRecognitionServiceTest`（AI 直传清洗、自动档限流回退本地 OCR、仅本地不调 AI、仅 AI 未配置禁用）、`DailyRecommendationServiceTest.flipComparePromptCarriesSessionMenuPickupCutoffAndMerchantMenuFallback`、备选比较无菜单提示与有商家菜单展示 Compose 回归、商家菜单粘贴保存 UI 测试、仓储保留/清空测试、Room 41→42 迁移测试、全量备份往返菜单测试。全量 `verifyCampus` 记录 run-20261219-182847-749-44208.log：2484 项 / 2483 唯一用例，2478 首次通过，1 项重试通过（既有 `TasteProfileAiZoneUiTest#promoteMovesAiTagIntoLockedLikes` 波动），0 失败，4 项在线用例跳过；`:app:lintDebug` 通过。补充备份往返定向 `BackupServiceTest` 99/99 通过。
 - 实机：HMA-AL00（Android 10，备用机 66J0218B29010907）覆盖安装本次 debug 包（SHA-256 ec6c7ea99454f859ee4d84a0c6b9fcacb4091f3067bf0309242b697cda0761a8，未清数据），整套 `ReleaseFeedbackDeviceTest` 14/14 通过，测后卸载独立测试包；本轮未新增实机截图。未打包正式候选 APK，未推送。
+
+## 12 月 19 日追加：修复编辑现货无法清除生产日期与到期日
+
+- 针对反馈「在编辑现货页面不能清除生产或过期日期吗？」：`PantryDateButton` 只有在传入 `clearTag` 时才渲染「清除」按钮，编辑现货弹窗调用时漏传了 `clearTag`，虽然 `onClear` 已接好，界面上却没有入口。补齐 `pantry_produced_clear` / `pantry_expires_clear`，编辑页现在可以分别清除生产日期和到期日并保存为空；截图识别导入页原有清除入口不变。
+- 自动化：`PantryEndToEndUiTest` 新增 `editPantry_clearsProducedAndExpiryDates`，真实打开编辑现货 → 分别点两处清除 → 按钮回退占位文案 → 保存后 Room 两个日期字段均为 null 且数量不变；该测试类 8/8 通过。全量 `verifyCampus` 记录 run-20261219-184148-306-76536.log：2484 唯一用例，2479 首次通过，1 项重试通过（既有 `PantryScreenshotImportUiTest` 时序波动），0 失败，4 项在线用例跳过；`:app:lintDebug` 通过。

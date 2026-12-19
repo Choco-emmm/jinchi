@@ -274,6 +274,7 @@ fun PantryEditorDialog(
                         onClick = { datePickerTarget = PantryDateTarget.PRODUCED },
                         onClear = { producedOn = null },
                         tag = "pantry_produced_button",
+                        clearTag = "pantry_produced_clear",
                         modifier = Modifier.weight(1f),
                     )
                     PantryDateButton(
@@ -282,6 +283,7 @@ fun PantryEditorDialog(
                         onClick = { datePickerTarget = PantryDateTarget.EXPIRES },
                         onClear = { expiresOn = null },
                         tag = "pantry_expires_button",
+                        clearTag = "pantry_expires_clear",
                         modifier = Modifier.weight(1f),
                     )
                 }

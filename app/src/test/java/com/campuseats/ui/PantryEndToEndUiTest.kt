@@ -163,6 +163,29 @@ class PantryEndToEndUiTest {
     }
 
     @Test
+    fun editPantry_clearsProducedAndExpiryDates() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForText("编辑现货")
+
+        composeRule.waitForTag("pantry_produced_clear").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_expires_clear").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pantry_produced_button").assert(hasText("生产日期"))
+        composeRule.onNodeWithTag("pantry_expires_button").assert(hasText("到期日"))
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+
+        composeRule.waitForCondition("dates cleared") {
+            currentEntity().producedOnEpochDay == null && currentEntity().expiresOnEpochDay == null
+        }
+        val saved = currentEntity()
+        assertThat(saved.producedOnEpochDay).isNull()
+        assertThat(saved.expiresOnEpochDay).isNull()
+        assertThat(saved.quantity).isEqualTo(1)
+    }
+
+    @Test
     fun stockCard_correctsOnlyRemainingAndReopensWithConsumptionHistory() {
         runBlocking {
             container.pantryRepository.delete(ITEM_ID)
