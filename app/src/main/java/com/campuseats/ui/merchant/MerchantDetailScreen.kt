@@ -322,6 +322,26 @@ fun MerchantDetailScreen(
                         }
                     }
 
+                    profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
+                        Card(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("merchant_menu_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("本期菜单", style = MaterialTheme.typography.labelMedium)
+                                Text(menu, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+
                     profile.merchant.notes?.takeIf { it.isNotBlank() }?.let { notes ->
                         Card(
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),

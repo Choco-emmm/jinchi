@@ -234,6 +234,21 @@ internal fun NavGraphBuilder.merchantDestinations(
                         .onFailure { showMessage(it.message ?: "创建分组失败") }
                 }
             },
+            onRecognizeMenuImage = { uri, onResult ->
+                scope.launch {
+                    val result = container.menuRecognitionService.recognize(uri)
+                    val friendly = result.exceptionOrNull()?.let { error ->
+                        if (error is VisionEntryDisabledException) {
+                            Result.failure<com.campuseats.capture.MenuRecognition>(
+                                IllegalStateException(visionDisabledMessage(error.reason)),
+                            )
+                        } else {
+                            result
+                        }
+                    } ?: result
+                    withContext(Dispatchers.Main.immediate) { onResult(friendly) }
+                }
+            },
             onSave = { draft ->
                 scope.launch {
                     runCatching { container.merchantRepository.createMerchant(draft) }
@@ -540,6 +555,21 @@ internal fun NavGraphBuilder.merchantDestinations(
                         runCatching { container.merchantRepository.createGroup(groupName) }
                             .onSuccess(onCreated)
                             .onFailure { showMessage(it.message ?: "创建分组失败") }
+                    }
+                },
+                onRecognizeMenuImage = { uri, onResult ->
+                    scope.launch {
+                        val result = container.menuRecognitionService.recognize(uri)
+                        val friendly = result.exceptionOrNull()?.let { error ->
+                            if (error is VisionEntryDisabledException) {
+                                Result.failure<com.campuseats.capture.MenuRecognition>(
+                                    IllegalStateException(visionDisabledMessage(error.reason)),
+                                )
+                            } else {
+                                result
+                            }
+                        } ?: result
+                        withContext(Dispatchers.Main.immediate) { onResult(friendly) }
                     }
                 },
                 onSave = { draft ->

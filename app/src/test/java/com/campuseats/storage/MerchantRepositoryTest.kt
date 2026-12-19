@@ -619,4 +619,41 @@ class MerchantRepositoryTest {
         val after = repository.observeMerchant(created.merchant.id).first()!!
         assertThat(after.merchant.schedule).isEqualTo(MerchantSchedule.TEMPORARY)
     }
+
+    @Test
+    fun menuTextIsPreservedWhenOmittedAndClearedByBlankDraft() = runTest {
+        val created = repository.createMerchant(
+            MerchantDraft(
+                name = "外卖店",
+                supplyMode = SupplyMode.DELIVERY,
+                menuText = "牛肉面 ¥20\n卤蛋 ¥3",
+                channels = emptyList(),
+            )
+        )
+        assertThat(created.merchant.menuText).isEqualTo("牛肉面 ¥20\n卤蛋 ¥3")
+
+        // 捕获链路只更新其他字段时省略 menuText（null）：保留原菜单。
+        repository.updateMerchant(
+            MerchantDraft(
+                id = created.merchant.id,
+                name = "外卖店改名",
+                supplyMode = SupplyMode.DELIVERY,
+                channels = emptyList(),
+            )
+        )
+        assertThat(repository.observeMerchant(created.merchant.id).first()!!.merchant.menuText)
+            .isEqualTo("牛肉面 ¥20\n卤蛋 ¥3")
+
+        // 编辑页清空输入传空串：允许清掉菜单。
+        repository.updateMerchant(
+            MerchantDraft(
+                id = created.merchant.id,
+                name = "外卖店改名",
+                supplyMode = SupplyMode.DELIVERY,
+                menuText = "  ",
+                channels = emptyList(),
+            )
+        )
+        assertThat(repository.observeMerchant(created.merchant.id).first()!!.merchant.menuText).isNull()
+    }
 }

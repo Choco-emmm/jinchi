@@ -58,7 +58,7 @@ import com.campuseats.storage.ChannelPlatform
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
     // 现货余量校正新增可追溯消耗累计，升到 41。
-    version = 41,
+    version = 42,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1031,6 +1031,13 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /** 41 → 42：商家轻量本期菜单（每行一道菜，可带参考价），旧数据为空。 */
+        internal val MIGRATION_41_42 = object : Migration(41, 42) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `menuText` TEXT")
+            }
+        }
+
         /** 旧版仅通过扣减改变余量。缺原入库量的老批次不推算，升级后开始累计。 */
         internal val MIGRATION_40_41 = object : Migration(40, 41) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -1169,6 +1176,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_38_39,
                     MIGRATION_39_40,
                     MIGRATION_40_41,
+                    MIGRATION_41_42,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

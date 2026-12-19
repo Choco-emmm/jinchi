@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.navigation.NavHostController
 import com.campuseats.recommend.MealAiDeck
+import com.campuseats.recommend.MealCompareContext
 import com.campuseats.recommend.MealAiTarget
 import com.campuseats.recommend.MealAiOption
 import com.campuseats.recommend.RecommendationSource
@@ -306,7 +307,14 @@ internal fun rememberDefaultHomeSlots(
                             val coordinator = dailyHost.coordinator
                             val currentKeys = candidates.map { it.profile.merchant.id to it.activityId }.toSet()
                             val candidateOptions = candidates.map {
-                                MealAiOption(it.profile.merchant.id, it.activityId, it.session?.cutoff)
+                                MealAiOption(
+                                    merchantId = it.profile.merchant.id,
+                                    activityId = it.activityId,
+                                    cutoff = it.session?.cutoff,
+                                    pickup = it.session?.pickup,
+                                    pickupLocation = it.activityId?.let(pickupLocations::get),
+                                    summary = it.session?.summary?.takeIf { text -> text.isNotBlank() },
+                                )
                             }
                             val merchantCounts = candidateOptions.groupingBy { it.merchantId }.eachCount()
                             val ok = compareAiDeck.request(
@@ -323,6 +331,15 @@ internal fun rememberDefaultHomeSlots(
                                     manual = true,
                                     forceRefresh = true,
                                     flipMerchantIds = ids,
+                                    compareContexts = eligible.map { option ->
+                                        MealCompareContext(
+                                            merchantId = option.merchantId,
+                                            summary = option.summary,
+                                            pickupAtEpochMillis = option.pickup,
+                                            cutoffAtEpochMillis = option.cutoff,
+                                            pickupLocation = option.pickupLocation,
+                                        )
+                                    },
                                 )
                                 if (result.source != RecommendationSource.AI) emptyList()
                                 else result.items.flatMap { item ->

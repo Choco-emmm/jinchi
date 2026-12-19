@@ -146,12 +146,14 @@ class DailyRecommendationServiceTest {
         stance: MerchantStance = MerchantStance.TO_EXPLORE,
         mode: SupplyMode = SupplyMode.DELIVERY,
         schedule: MerchantSchedule = MerchantSchedule.PERMANENT,
+        menuText: String? = null,
     ): MerchantProfile = merchants.createMerchant(
         MerchantDraft(
             name = name,
             supplyMode = mode,
             stance = stance,
             schedule = schedule,
+            menuText = menuText,
             channels = listOf(
                 ChannelEntryDraft(
                     platform = ChannelPlatform.MEITUAN,
@@ -263,6 +265,52 @@ class DailyRecommendationServiceTest {
         assertThat(result.items.single().profile.merchant.id).isEqualTo(a.merchant.id)
         svc.recommend(MealSlot.LUNCH, null, flipMerchantIds = emptySet())
         assertThat(transport.callCount).isEqualTo(2)
+    }
+
+    @Test
+    fun flipComparePromptCarriesSessionMenuPickupCutoffAndMerchantMenuFallback() = runTest {
+        configureByok()
+        val sessionShop = merchant(
+            "有场次店",
+            mode = SupplyMode.CAMPUS_GROUP_MEAL,
+            menuText = "商家手填菜单 ¥15",
+        )
+        val menuShop = merchant("有外卖菜单", menuText = "牛肉面 ¥20\n卤蛋 ¥3")
+        val noMenuShop = merchant("无菜单外卖")
+        val activity = BookableMealActivity(
+            merchantId = sessionShop.merchant.id,
+            mealDateEpochDay = clock.today().toEpochDay(),
+            mealSlot = com.campuseats.storage.CampusMealSlot.LUNCH,
+        )
+        val compareSvc = service(object : BookableActivityProvider {
+            override fun observeBookableMeals() = MutableStateFlow(listOf(activity))
+        })
+        transport.response = aiResponse("M1", "FIT", "有菜单适合")
+
+        compareSvc.recommend(
+            slot = MealSlot.LUNCH,
+            oneShotDemand = "从本餐备选中选择最合适的一家",
+            flipMerchantIds = setOf(sessionShop.merchant.id, menuShop.merchant.id, noMenuShop.merchant.id),
+            compareContexts = listOf(
+                MealCompareContext(
+                    merchantId = sessionShop.merchant.id,
+                    summary = "今日团餐：黄焖鸡+饮料",
+                    pickupAtEpochMillis = clock.nowEpochMillis() + 60 * 60_000L,
+                    cutoffAtEpochMillis = clock.nowEpochMillis() + 30 * 60_000L,
+                    pickupLocation = "东门",
+                ),
+            ),
+        )
+
+        val request = transport.requests.single()
+        val body = request.systemPrompt + "\n" + request.userText
+        assertThat(body).contains("今日团餐：黄焖鸡+饮料")
+        assertThat(body).contains("取餐点:东门")
+        assertThat(body).contains("取餐:")
+        assertThat(body).contains("截单:")
+        assertThat(body).contains("菜单:牛肉面 ¥20 卤蛋 ¥3")
+        assertThat(body).contains("没有菜单的候选不要臆测菜品或价格")
+        assertThat(body).doesNotContain("商家手填菜单")
     }
 
     @Test

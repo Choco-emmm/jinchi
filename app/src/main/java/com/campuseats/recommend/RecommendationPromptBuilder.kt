@@ -33,6 +33,15 @@ class RecommendationPromptBuilder {
         val note: String?,
     )
 
+    /** 备选比较 / 今日团餐场次级上下文：菜单摘要、取餐与截单。 */
+    data class MealContextRow(
+        val merchantId: String,
+        val summary: String? = null,
+        val pickupLabel: String? = null,
+        val cutoffLabel: String? = null,
+        val pickupLocation: String? = null,
+    )
+
     data class Assembly(
         val systemPrompt: String,
         val userText: String,
@@ -51,9 +60,12 @@ class RecommendationPromptBuilder {
         pantryItems: List<PantryContextRow> = emptyList(),
         trackedItems: List<TrackedContextRow> = emptyList(),
         knownItems: List<String> = emptyList(),
+        /** 备选比较 / 今日可订场次的菜单摘要与取餐截单信息；无菜单商家只留商铺级信号。 */
+        mealContexts: List<MealContextRow> = emptyList(),
         /** #237：由全局「允许将商家备注用于 AI 推荐与采购」控制；发团规律说明永不进入推荐上下文。 */
         includeMerchantNotes: Boolean = true,
     ): Assembly {
+        val contextByMerchant = mealContexts.associateBy { it.merchantId }
         val codeToMerchant = LinkedHashMap<String, String>()
         val merchantToCode = LinkedHashMap<String, String>()
         val merchantCandidates = candidates.filter { it.pantryItem == null }.take(MAX_CODES)
@@ -83,6 +95,17 @@ class RecommendationPromptBuilder {
             } else {
                 null
             }
+            val context = contextByMerchant[candidate.profile.merchant.id]
+            val menuCell = (context?.summary?.takeIf { it.isNotBlank() }
+                ?: candidate.profile.merchant.menuText?.takeIf { it.isNotBlank() })
+                ?.let { compactPromptCell(it, 80) }
+            val mealCell = context?.let { ctx ->
+                buildList {
+                    ctx.pickupLocation?.takeIf { it.isNotBlank() }?.let { add("取餐点:${compactPromptCell(it, 24)}") }
+                    ctx.pickupLabel?.takeIf { it.isNotBlank() }?.let { add("取餐:${compactPromptCell(it, 24)}") }
+                    ctx.cutoffLabel?.takeIf { it.isNotBlank() }?.let { add("截单:${compactPromptCell(it, 24)}") }
+                }.joinToString(" ").takeIf { it.isNotEmpty() }
+            }
             buildList {
                 add(code)
                 add(candidate.profile.merchant.name)
@@ -93,6 +116,8 @@ class RecommendationPromptBuilder {
                 add(disliked)
                 add(cutoff)
                 noteCell?.let { add("备注:$it") }
+                menuCell?.let { add("菜单:$it") }
+                mealCell?.let { add("本餐:$it") }
             }.joinToString(" | ")
         }
         val pantryTable = pantryCandidates.joinToString("\n") { candidate ->
@@ -136,6 +161,11 @@ class RecommendationPromptBuilder {
             codeToMerchantId = codeToMerchant,
             merchantIdToCode = merchantToCode,
         )
+    }
+
+    private fun compactPromptCell(raw: String, maxChars: Int): String {
+        val flattened = raw.trim().replace('|', '／').replace('\n', ' ').replace(Regex("\\s+"), " ")
+        return if (flattened.length <= maxChars) flattened else flattened.take(maxChars - 1) + "…"
     }
 
     private fun profileSection(
@@ -219,9 +249,9 @@ class RecommendationPromptBuilder {
         const val WINDOW_RECORDS_MAX = 10
 
         private const val KNOWN_ITEMS_GUARD =
-            "已知菜品规则：理由中出现的菜品必须出自「我吃过 / 关注过的菜品」清单；" +
-                "清单为空时不要猜菜品，理由只写「还没吃过，去试试」，" +
-                "不得根据店名、品类或备注臆测、扩展具体菜品。"
+            "已知菜品规则：理由中出现的菜品必须出自「我吃过 / 关注过的菜品」清单或候选池里明确列出的菜单；" +
+                "清单和候选菜单都没有时不要猜菜品，理由只写「还没吃过，去试试」，" +
+                "不得根据店名、品类或备注臆测、扩展具体菜品。候选没有菜单时只按商家印象、历史实付、吃过记录和备注做店铺层面比较。"
 
         private val SYSTEM_PROMPT = """
             你是本地餐饮推荐助手，只根据给定候选池与用户偏好推荐这一顿吃什么。
@@ -229,7 +259,7 @@ class RecommendationPromptBuilder {
             常规正餐仍优先常驻外卖 / 校园团餐店；但囤货现货是可选候选，当它临期或已过期需优先消耗、适合下午加餐或夜宵、需要省预算或处于特殊阶段状态、用户当下明确需要，或本来就最合适时，请直接选择对应的 P 码，不要把囤货只写进理由却仍选商家。没有合适囤货或候选池里没有 P 码时，不要为了凑数硬选；关注单品仍只作参考上下文。
             输出 JSON 数组，每个元素：{"code":"M1 或 P1","slot":"SAFE|FIT|EXPLORE","reason":"一到两句自然理由"}。
             slot 取值：SAFE 稳妥复购，FIT 贴合当下 / 今日团餐 / 囤货现货，EXPLORE 待探尝鲜。
-            理由基于口味、餐段、近期好评、今日团餐截单与囤货余量/临期情况，简短自然，不要罗列原始字段。
+            理由基于口味、餐段、近期好评、今日团餐截单、候选菜单与本餐取餐/截单信息以及囤货余量/临期情况，简短自然，不要罗列原始字段。候选附带菜单或本餐摘要时可用于比较；没有菜单的候选不要臆测菜品或价格。
         """.trimIndent()
     }
 }

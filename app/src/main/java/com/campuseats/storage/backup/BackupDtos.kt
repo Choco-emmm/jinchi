@@ -112,6 +112,8 @@ data class MerchantDto(
     val noteUrl: String? = null,
     /** 仅全量备份携带；纯文本商家备注。 */
     val notes: String? = null,
+    /** 仅全量备份携带；轻量本期菜单（每行一道菜，可带参考价）。 */
+    val menuText: String? = null,
     /** 仅全量备份携带；发团规律说明（锁定规则）。 */
     val ruleNote: String? = null,
     /** 仅全量备份携带；午餐预订窗口的 JSON 编码串，未配置为 null。 */

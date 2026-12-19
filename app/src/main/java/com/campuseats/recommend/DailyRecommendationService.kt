@@ -24,6 +24,8 @@ import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.parser.SecretStore
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
+import java.time.Instant
+import java.time.format.DateTimeFormatter
 
 /**
  * AI 每日推荐两阶段编排：本地三桶召回 → 低 Token Prompt 装配 → 大模型重排 → 强校验落地；
@@ -72,6 +74,7 @@ class DailyRecommendationService(
         manual: Boolean = false,
         targetEpochDay: Long = clock.today().toEpochDay(),
         flipMerchantIds: Set<String>? = null,
+        compareContexts: List<MealCompareContext> = emptyList(),
     ): DailyRecommendationResult {
         val demand = oneShotDemand?.takeIf { it.isNotBlank() }
 
@@ -168,6 +171,7 @@ class DailyRecommendationService(
             val recentRecords = recentRecords(records)
             val ratio = SlotContract.ratio(profile.userLocked.explorationLevel)
             val includeNotes = preferencesRepository.observePreferences().first().aiIncludeMerchantNotes
+            val mealContextRows = buildPromptMealContexts(available, compareContexts)
             val assembly = promptBuilder.build(
                 candidates = candidates,
                 profile = profile,
@@ -179,6 +183,7 @@ class DailyRecommendationService(
                 pantryItems = pantryRows,
                 trackedItems = trackedRows,
                 knownItems = knownItems,
+                mealContexts = mealContextRows,
                 includeMerchantNotes = includeNotes,
             )
             val endpoint = config.baseUrl.trimEnd('/') + "/chat/completions"
@@ -286,6 +291,53 @@ class DailyRecommendationService(
             if (items.size >= FINAL_PICK_COUNT) break
         }
         return items
+    }
+
+    /** 把场次摘要 / 取餐 / 截单 / 取餐点整理成 Prompt 可读行；备选比较优先用调用方传入的精确场次。 */
+    private fun buildPromptMealContexts(
+        available: MealAvailability,
+        compareContexts: List<MealCompareContext>,
+    ): List<RecommendationPromptBuilder.MealContextRow> {
+        val stamp = DateTimeFormatter.ofPattern("M月d日 HH:mm").withZone(clock.zoneId())
+        fun row(
+            merchantId: String,
+            summary: String?,
+            pickupAtEpochMillis: Long?,
+            cutoffAtEpochMillis: Long?,
+            pickupLocation: String?,
+        ) = RecommendationPromptBuilder.MealContextRow(
+            merchantId = merchantId,
+            summary = summary?.trim()?.takeIf { it.isNotEmpty() },
+            pickupLabel = pickupAtEpochMillis?.let { stamp.format(Instant.ofEpochMilli(it)) },
+            cutoffLabel = cutoffAtEpochMillis?.let { stamp.format(Instant.ofEpochMilli(it)) },
+            pickupLocation = pickupLocation?.trim()?.takeIf { it.isNotEmpty() },
+        )
+
+        if (compareContexts.isNotEmpty()) {
+            return compareContexts.map { context ->
+                row(
+                    merchantId = context.merchantId,
+                    summary = context.summary,
+                    pickupAtEpochMillis = context.pickupAtEpochMillis,
+                    cutoffAtEpochMillis = context.cutoffAtEpochMillis,
+                    pickupLocation = context.pickupLocation,
+                )
+            }
+        }
+        return available.meals.groupBy { it.merchantId }.mapNotNull { (merchantId, activities) ->
+            val activity = activities.firstOrNull { it.summary.isNotBlank() } ?: activities.firstOrNull()
+                ?: return@mapNotNull null
+            val context = row(
+                merchantId = merchantId,
+                summary = activity.summary,
+                pickupAtEpochMillis = activity.pickup,
+                cutoffAtEpochMillis = activity.cutoff,
+                pickupLocation = null,
+            )
+            context.takeIf {
+                it.summary != null || it.pickupLabel != null || it.cutoffLabel != null
+            }
+        }
     }
 
     private fun buildPantryRows(

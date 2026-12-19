@@ -483,6 +483,16 @@ open class AppContainer(
         )
     }
 
+    /** 商家本期菜单截图识别：AI 提取菜名与价格，离线 / 失败只做 OCR 文本兜底。 */
+    val menuRecognitionService: com.campuseats.capture.MenuRecognitionService by lazy {
+        com.campuseats.capture.MenuRecognitionService(
+            ocrEngine = ocrEngine,
+            l2Client = l2Client,
+            resolveVision = { visionEnvironmentResolver.current() },
+            imageDataUrlProvider = { imageDataUrlProvider(it) },
+        )
+    }
+
     val notificationGateway: NotificationGateway by lazy { injectedNotificationGateway }
 
     val captureAuditLogRepository: CaptureAuditLogRepository by lazy {

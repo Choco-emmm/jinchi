@@ -90,6 +90,46 @@ class EatDecisionSectionUiTest {
         composeRule.onNodeWithTag("meal_alternative_comparison").assertIsDisplayed()
         composeRule.onNodeWithText("商家1").assertIsDisplayed()
         composeRule.onNodeWithText("上次实付：暂无记录").assertIsDisplayed()
+        composeRule.onNodeWithText("暂无菜单，按店铺印象、历史实付和吃过记录比较").assertIsDisplayed()
+        composeRule.onNodeWithText("本期价格：未提供").assertDoesNotExist()
+    }
+
+    @Test
+    fun savedDeliveryAlternativeShowsItsLightweightMenuInComparisonDialog() {
+        val profile = merchantProfile(
+            id = "menu-merchant",
+            name = "有菜单外卖",
+            supplyMode = SupplyMode.DELIVERY,
+        ).let { base -> base.copy(merchant = base.merchant.copy(menuText = "香辣鸡腿堡 ¥18\n杨枝甘露 ¥12")) }
+        val recommendation = Recommendation(
+            profile = profile,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = com.campuseats.recommend.RecommendationFilters(),
+                merchants = listOf(profile),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                alternatives = listOf("menu-merchant" to null),
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+
+        composeRule.onNodeWithTag("meal_compare_alternatives").performClick()
+        composeRule.onNodeWithText("本期菜单：香辣鸡腿堡 ¥18\n杨枝甘露 ¥12").assertIsDisplayed()
+        composeRule.onNodeWithTag("meal_alternative_no_menu_hint").assertDoesNotExist()
     }
 
     @Test

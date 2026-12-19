@@ -1581,6 +1581,31 @@ class CampusEatsMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migration41To42_addsNullableMenuTextWithoutTouchingMerchant() {
+        val name = "migration-41-42-test"
+        helper.createDatabase(name, 41).apply {
+            execSQL(
+                "INSERT INTO merchants (id, name, aliases, supplyMode, stance, noteUrl, notes, ruleNote, " +
+                    "lunchBookingWindow, schedule, openOnEpochDay, isArchived, deletedAtEpochMillis, " +
+                    "createdAtEpochMillis, updatedAtEpochMillis) " +
+                    "VALUES ('m-1', '外卖店', '[]', 'DELIVERY', 'FAVORITE', NULL, '微辣', NULL, NULL, " +
+                    "'PERMANENT', NULL, 0, NULL, 1, 1)"
+            )
+            close()
+        }
+
+        val db = helper.runMigrationsAndValidate(name, 42, true, CampusEatsDatabase.MIGRATION_41_42)
+
+        db.query("SELECT name, notes, menuText FROM merchants WHERE id = 'm-1'").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getString(0)).isEqualTo("外卖店")
+            assertThat(cursor.getString(1)).isEqualTo("微辣")
+            assertThat(cursor.isNull(2)).isTrue()
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB_NAME = "migration-7-8-test"
         const val DB_NAME_8_9 = "migration-8-9-test"

@@ -4,7 +4,23 @@ import com.campuseats.storage.MealSlot
 import kotlinx.coroutines.CancellationException
 
 internal data class MealAiTarget(val epochDay: Long, val slot: MealSlot)
-internal data class MealAiOption(val merchantId: String, val activityId: String?, val cutoff: Long?)
+internal data class MealAiOption(
+    val merchantId: String,
+    val activityId: String?,
+    val cutoff: Long?,
+    val pickup: Long? = null,
+    val pickupLocation: String? = null,
+    val summary: String? = null,
+)
+
+/** 备选比较时送往 Prompt 的场次级信息：菜单摘要 / 取餐 / 截单 / 取餐点。 */
+data class MealCompareContext(
+    val merchantId: String,
+    val summary: String? = null,
+    val pickupAtEpochMillis: Long? = null,
+    val cutoffAtEpochMillis: Long? = null,
+    val pickupLocation: String? = null,
+)
 
 /** 页面作用域内按餐次保留最后一次有效推荐。模型只能调整现有候选顺序。 */
 internal class MealAiDeck(private val now: () -> Long) {

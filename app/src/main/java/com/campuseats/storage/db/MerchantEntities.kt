@@ -31,6 +31,8 @@ data class MerchantEntity(
     val stance: MerchantStance,
     val noteUrl: String?,
     val notes: String?,
+    /** 轻量本期菜单；旧库为空，读取按 null 处理。 */
+    val menuText: String? = null,
     /** 发团规律说明（锁定规则）；旧库为空，读取按 null 处理。 */
     val ruleNote: String?,
     /** 常用预订窗口规则集合的 JSON 信封；旧库该列存单餐段午餐窗口 JSON，读取兼容转换。 */
@@ -52,6 +54,7 @@ data class MerchantEntity(
         stance = stance,
         noteUrl = noteUrl,
         notes = notes,
+        menuText = menuText,
         ruleNote = ruleNote,
         lunchBookingWindow = combinedRules().projection(CampusMealSlot.LUNCH),
         dinnerBookingWindow = combinedRules().projection(CampusMealSlot.DINNER),

@@ -40,11 +40,14 @@ class MerchantNotesUiTest {
 
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("吐司店")
         composeRule.onNodeWithText("攻略 / 菜单链接（选填）").assertExists()
+        composeRule.onNodeWithText("本期菜单（选填）").assertExists()
         composeRule.onNodeWithTag("merchant_notes").performTextInput("微辣就很辣\n周五不上新")
+        composeRule.onNodeWithTag("merchant_menu").performTextInput("牛肉面 ¥20\n卤蛋 ¥3")
         composeRule.onNodeWithTag("channel_0_target_input").performTextInput("https://weidian.com/?userid=toast")
         composeRule.onNodeWithTag("save_merchant_button").performClick()
 
         assertThat(saved?.notes).isEqualTo("微辣就很辣\n周五不上新")
+        assertThat(saved?.menuText).isEqualTo("牛肉面 ¥20\n卤蛋 ¥3")
         assertThat(saved?.noteUrl).isNull()
     }
 }

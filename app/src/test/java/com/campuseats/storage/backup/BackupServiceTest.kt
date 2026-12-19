@@ -1457,6 +1457,7 @@ class BackupServiceTest {
                 name = "吐司专门店",
                 supplyMode = SupplyMode.ONLINE_BAKERY,
                 notes = "微辣就很辣 / 周五不上新",
+                menuText = "生吐司 ¥18\n海盐卷 ¥9",
                 lunchBookingWindow = com.campuseats.storage.MealBookingWindow(
                     openMinuteOfDay = 19 * 60,
                     cutoffMinuteOfDay = 10 * 60 + 30,
@@ -1494,6 +1495,7 @@ class BackupServiceTest {
         orderRepo.setReceived(orderRepo.getAllOrders().single().id, true)
         val file = service.exportFull()
         assertThat(file.merchants.single().notes).isEqualTo("微辣就很辣 / 周五不上新")
+        assertThat(file.merchants.single().menuText).isEqualTo("生吐司 ¥18\n海盐卷 ¥9")
         assertThat(file.groupBuyOrders).hasSize(1)
         val text = service.encode(file)
         assertThat(text).contains("切 6 片 / 放自提柜")
@@ -1511,6 +1513,7 @@ class BackupServiceTest {
         assertThat(targetDb.merchantDao().getAllMerchants().single().notes)
             .isEqualTo("微辣就很辣 / 周五不上新")
         val restoredMerchant = MerchantRepository(targetDb, clock).observeMerchant(merchant.merchant.id).first()!!
+        assertThat(restoredMerchant.merchant.menuText).isEqualTo("生吐司 ¥18\n海盐卷 ¥9")
         assertThat(restoredMerchant.merchant.lunchBookingWindow.cutoffMinuteOfDay).isEqualTo(10 * 60 + 30)
         assertThat(restoredMerchant.merchant.lunchBookingWindow.openDayOffset).isEqualTo(1)
         val restored = GroupBuyOrderRepository(targetDb, clock).observeOrders().first().single()

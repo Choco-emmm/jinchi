@@ -113,22 +113,27 @@ private fun MealAlternativeRow(
         return
     }
     val stamp = DateTimeFormatter.ofPattern("M月d日 HH:mm").withZone(zone)
+    val menu = item.session?.summary?.takeIf { it.isNotBlank() }
+        ?: item.profile.merchant.menuText?.takeIf { it.isNotBlank() }
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(item.merchantName, style = MaterialTheme.typography.titleSmall)
-        if (item.session != null) {
-            Text(item.session.summary.ifBlank { "暂无本期菜单" })
-            Text("取餐地点：${pickupLocation ?: "暂无"}")
-            Text("取餐时间：${item.session.pickup?.let { stamp.format(Instant.ofEpochMilli(it)) } ?: "未提供"}")
-            Text("截单：${item.session.cutoff?.let { stamp.format(Instant.ofEpochMilli(it)) } ?: "未提供"}")
+        if (menu != null) {
+            Text("本期菜单：$menu", modifier = Modifier.testTag("meal_alternative_menu"))
         } else {
-            Text("本期菜单：暂无本期菜单")
-            Text("取餐地点：暂无")
-            Text("取餐时间：暂无")
-            Text("截单：不适用")
+            Text(
+                text = "暂无菜单，按店铺印象、历史实付和吃过记录比较",
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("meal_alternative_no_menu_hint"),
+            )
+        }
+        val session = item.session
+        if (session != null) {
+            Text("取餐地点：${pickupLocation ?: "待补充"}")
+            Text("取餐时间：${session.pickup?.let { stamp.format(Instant.ofEpochMilli(it)) } ?: "待定"}")
+            Text("截单：${session.cutoff?.let { stamp.format(Instant.ofEpochMilli(it)) } ?: "未提供"}")
         }
         Text("商家印象：${item.profile.merchant.stance.displayName}")
         Text("最近用餐：${item.lastEatenAtEpochMillis?.let { stamp.format(Instant.ofEpochMilli(it)) } ?: "暂无记录"}")
-        Text("本期价格：未提供")
         Text("上次实付：${item.referencePriceCents?.let(Money::formatYuan) ?: "暂无记录"}")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onChoose, enabled = item.activityId == null || item.session != null) { Text("查看并选择") }

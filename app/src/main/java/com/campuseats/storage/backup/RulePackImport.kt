@@ -234,7 +234,7 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         if (local == null) {
             merchantDao().insertMerchant(MerchantEntity(
                 id = id, name = row.name, aliases = row.aliases, supplyMode = SupplyMode.fromCode(row.supplyMode),
-                stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, ruleNote = diff.missingRuleNote,
+                stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, menuText = null, ruleNote = diff.missingRuleNote,
                 lunchBookingWindow = windows, dinnerBookingWindow = null, schedule = MerchantSchedule.PERMANENT,
                 openOnEpochDay = null, isArchived = false, deletedAtEpochMillis = null,
                 createdAtEpochMillis = now, updatedAtEpochMillis = now,

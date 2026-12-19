@@ -1,5 +1,7 @@
 package com.campuseats.ui.merchant
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
@@ -52,6 +54,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.capture.MenuRecognition
 import com.campuseats.core.PlatformSchemes
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
@@ -86,6 +89,8 @@ fun MerchantEditorScreen(
     onBack: () -> Unit,
     onCreateGroupInline: (String, onCreated: (CustomGroup) -> Unit) -> Unit,
     onSave: (MerchantDraft) -> Unit,
+    /** 菜单截图识别入口：传图片 URI 与结果回调；为空时只保留手动粘贴 / 编辑。 */
+    onRecognizeMenuImage: ((String, (Result<MenuRecognition>) -> Unit) -> Unit)? = null,
 ) {
     var name by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.name ?: "")
@@ -104,6 +109,26 @@ fun MerchantEditorScreen(
     }
     var notes by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.notes ?: "")
+    }
+    var menuText by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.menuText ?: "")
+    }
+    var menuNotice by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
+    var menuRecognizing by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    val pickMenuScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        val recognize = onRecognizeMenuImage
+        if (uri == null || recognize == null) return@rememberLauncherForActivityResult
+        menuRecognizing = true
+        menuNotice = null
+        recognize(uri.toString()) { result ->
+            menuRecognizing = false
+            result.onSuccess { recognition ->
+                menuText = recognition.text
+                menuNotice = recognition.notice
+            }.onFailure { error ->
+                menuNotice = error.message ?: "菜单识别失败，可手动粘贴"
+            }
+        }
     }
     var ruleNote by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.ruleNote ?: "")
@@ -190,6 +215,7 @@ fun MerchantEditorScreen(
                                             stance = stance,
                                             noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
                                             notes = notes.trim().takeIf { it.isNotEmpty() },
+                                            menuText = menuText.trim(),
                                             ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
                                             groupIds = selectedGroupIds,
                                             channels = validChannels.map { row ->
@@ -391,6 +417,40 @@ fun MerchantEditorScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("merchant_notes"),
+            )
+
+            // 轻量本期菜单：手动粘贴 / 截图 AI 提取菜名与参考价；本地只兜底文字识别。
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "本期菜单（选填）",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                if (onRecognizeMenuImage != null) OutlinedButton(
+                    onClick = { pickMenuScreenshot.launch("image/*") },
+                    enabled = !menuRecognizing,
+                    modifier = Modifier.testTag("merchant_menu_recognize"),
+                ) {
+                    Text(if (menuRecognizing) "识别中…" else "截图识别菜单")
+                }
+            }
+            OutlinedTextField(
+                value = menuText,
+                onValueChange = {
+                    menuText = it
+                    menuNotice = null
+                },
+                label = { Text("菜名与参考价，每行一道") },
+                placeholder = { Text("如：香辣鸡腿堡 ¥18\n杨枝甘露 中杯 ¥12") },
+                supportingText = { menuNotice?.let { Text(it) } },
+                minLines = 3,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("merchant_menu"),
             )
 
             // 发团规律说明（锁定规则：用于 AI 托管、AI 识图与智能配置，不被提炼结果改写）
