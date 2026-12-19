@@ -137,6 +137,7 @@ class DeckVisualProofTest {
                 bitmap.recycle()
             }
         }
+        capture("light-cover")
         composeRule.onNodeWithTag("eat_recommendation_card").performTouchInput { click() }
         capture("light-first")
         composeRule.onNodeWithTag("eat_next_button").performClick()
@@ -147,5 +148,27 @@ class DeckVisualProofTest {
         composeRule.onNodeWithTag("eat_next_button").performClick()
         composeRule.waitForText("山茶小馆").assertIsDisplayed()
         capture("dark-third")
+    }
+
+    @Test
+    fun emptyDeck_visualProof() {
+        lateinit var view: View
+        composeRule.setContent {
+            view = LocalView.current
+            CampusEatsTheme(darkTheme = false) {
+                Column(Modifier.background(MaterialTheme.colorScheme.background).verticalScroll(rememberScrollState())) {
+                    EatDecisionSection(emptyList(), emptyList(), RecommendationFilters(), emptyList(), {}, {}, {}, {}, {})
+                }
+            }
+        }
+        composeRule.waitForIdle()
+        composeRule.runOnIdle {
+            val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(bitmap))
+            val target = File("build/reports/deck/light-empty.png")
+            target.parentFile.mkdirs()
+            target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            bitmap.recycle()
+        }
     }
 }

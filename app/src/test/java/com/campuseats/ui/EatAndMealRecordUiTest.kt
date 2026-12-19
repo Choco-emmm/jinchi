@@ -227,9 +227,9 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("换一家").assertExists()
         composeRule.onNodeWithText("留备选").assertExists()
         composeRule.onNodeWithText("详情").assertExists()
-        composeRule.onNodeWithText("· 你的「收藏」商家").assertIsDisplayed()
-        composeRule.onNodeWithText("· 上次参考价 ¥16.80").assertIsDisplayed()
-        composeRule.onAllNodesWithText("#午饭").onFirst().assertIsDisplayed()
+        composeRule.onNodeWithText("· 你的「收藏」商家").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("· 上次参考价 ¥16.80").performScrollTo().assertIsDisplayed()
+        composeRule.onAllNodesWithText("#午饭").onFirst().performScrollTo().assertIsDisplayed()
 
         // 「换一家」翻牌
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
