@@ -14,7 +14,6 @@ import com.campuseats.storage.assignedOnly
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantRepository
-import com.campuseats.storage.PRIVATE_SOURCE_FALLBACK
 import com.campuseats.storage.PantryContextSource
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.TasteBudget
@@ -85,7 +84,20 @@ class DailyRecommendationService(
         val policy = preferencesRepository.observePoolPolicy().first()
         val bookableMeals = bookableProvider.observeBookableMeals().first()
         val availability = MealAvailability(bookableMeals, urgent, policy)
-        if (cached != null && cached.availability == availability) return cached
+        val livePantry = if (policy.includePantryStock) {
+            pantryContext?.stockPantryItems().orEmpty().filter { it.quantity > 0 }
+        } else {
+            emptyList()
+        }
+        val pantryQuantities = livePantry.associate { it.id to it.quantity }
+        val cacheStillValid = cached != null &&
+            cached.availability == availability &&
+            cached.items.none { item ->
+                item.pantryItem?.let { pantry ->
+                    pantryQuantities[pantry.id] != pantry.quantity
+                } == true
+            }
+        if (cacheStillValid) return cached!!
         val profiles = merchantRepository.observeMerchants().first().filter {
             flipMerchantIds == null || it.merchant.id in flipMerchantIds
         }
@@ -96,9 +108,21 @@ class DailyRecommendationService(
         if (cached != null) {
             return localFallback(profiles, records, urgent, slot, demand, profile.userLocked.budget, targetEpochDay)
         }
+        val todayEpochDay = clock.today().toEpochDay().toInt()
         // 囤货现货是否进入推荐候选，由规则开关控制；关闭时严格排除，不进 Prompt 上下文。
-        val pantryRows = if (flipMerchantIds == null && policy.includePantryStock) {
-            pantryContext?.let { buildPantryRows(it.stockPantryItems(), profiles) }.orEmpty()
+        val requestedPantryIds = flipMerchantIds?.filterTo(mutableSetOf(), ::isPantrySyntheticMerchantId)
+        val allowPantry = policy.includePantryStock &&
+            targetEpochDay == clock.today().toEpochDay() &&
+            (flipMerchantIds == null || !requestedPantryIds.isNullOrEmpty())
+        val pantryStock = if (allowPantry) {
+            livePantry.filter { item ->
+                flipMerchantIds == null || pantrySyntheticMerchantId(item.id) in flipMerchantIds
+            }
+        } else {
+            emptyList()
+        }
+        val pantryRows = if (pantryStock.isNotEmpty()) {
+            buildPantryRows(pantryStock, profiles)
         } else {
             emptyList()
         }
@@ -107,9 +131,8 @@ class DailyRecommendationService(
         val knownItems = knownItemsCollector.collect(trackedItems, records, clock.nowEpochMillis())
 
         val excluded = if (flipMerchantIds == null) excludedFor(slot).toSet() else emptySet()
-        val todayEpochDay = clock.today().toEpochDay().toInt()
         val available = availability.forTarget(targetEpochDay, slot, todayEpochDay, clock.nowEpochMillis())
-        val candidates = recall.recall(
+        val merchantCandidates = recall.recall(
             profiles = profiles,
             records = records,
             urgentCutoffs = available.urgent,
@@ -122,6 +145,19 @@ class DailyRecommendationService(
             policy = policy,
             bookableMeals = available.meals,
         )
+        val effectiveBudget = profile.userLocked.budget?.effectiveFor(slot)
+        val merchantNames = profiles.associate { it.merchant.id to it.merchant.name }
+        val pantryCandidates = pantryStock.mapNotNull { item ->
+            val verdict = BudgetPolicy.verdict(effectiveBudget, item.referencePriceCents)
+            if (verdict == BudgetVerdict.OVER_BUDGET) return@mapNotNull null
+            pantryRecalledCandidate(
+                item = item,
+                todayEpochDay = todayEpochDay,
+                sourceName = pantrySourceName(item, merchantNames),
+                budgetVerdict = verdict,
+            )
+        }
+        val candidates = merchantCandidates + pantryCandidates
 
         val config = configResolver.resolve()
         if (!config.isConfigured || (flipMerchantIds != null && candidates.isEmpty())) {
@@ -162,7 +198,9 @@ class DailyRecommendationService(
 
             if (items.isEmpty()) throw IllegalStateException("大模型未返回有效候选")
 
-            if (flipMerchantIds == null) noteShownBatch(slot, items.map { it.profile.merchant.id })
+            if (flipMerchantIds == null) {
+                noteShownBatch(slot, items.filter { it.pantryItem == null }.map { it.profile.merchant.id })
+            }
             val result = DailyRecommendationResult(items, RecommendationSource.AI, null, availability)
             if (flipMerchantIds == null) persistCache(slot, demand, result, targetEpochDay)
             // 仅用户手动发起且 AI 成功的结果写入跨日回看快照；自动加载 / 失败 / 降级都不落盘。
@@ -243,6 +281,7 @@ class DailyRecommendationService(
                 modelReason = pick.reason.isNotBlank() && reason == pick.reason.trim(),
                 bucket = candidate.bucket,
                 budgetVerdict = candidate.budgetVerdict,
+                pantryItem = candidate.pantryItem,
             )
             if (items.size >= FINAL_PICK_COUNT) break
         }
@@ -257,7 +296,7 @@ class DailyRecommendationService(
         val today = clock.today().toEpochDay().toInt()
         return items.map { item ->
             RecommendationPromptBuilder.PantryContextRow(
-                merchantName = item.merchantId?.let { nameById[it] } ?: PRIVATE_SOURCE_FALLBACK,
+                merchantName = pantrySourceName(item, nameById),
                 itemName = item.itemName,
                 quantity = item.quantity,
                 unit = item.unit,
@@ -308,6 +347,7 @@ class DailyRecommendationService(
             policy = policy,
             bookableMeals = available.meals,
         )
+        val todayEpochDay = clock.today().toEpochDay().toInt()
         val effectiveBudget = budget?.effectiveFor(slot)
         // 离线兜底同时遵守预算软参考与槽位不变量；槽位内无合法候选时退回预算内原始排序，避免空卡。
         val withinBudget = ranked.filter { recommendation ->
@@ -320,7 +360,7 @@ class DailyRecommendationService(
                 SlotAssigner.safeEligible(stance, recommendation.recentGoodCount) ||
                 SlotAssigner.exploreEligible(stance, recordCount)
         }
-        val items = eligible.ifEmpty { withinBudget }.take(FALLBACK_PICK_COUNT).map { recommendation ->
+        val merchantItems = eligible.ifEmpty { withinBudget }.take(FALLBACK_PICK_COUNT).map { recommendation ->
             val verdict = BudgetPolicy.verdict(effectiveBudget, recommendation.referencePriceCents)
             val profile = recommendation.profile
             val stance = profile.merchant.stance
@@ -341,6 +381,35 @@ class DailyRecommendationService(
                 budgetVerdict = verdict,
             )
         }
+        val pantryItems = if (policy.includePantryStock && targetEpochDay == clock.today().toEpochDay()) {
+            val merchantNames = profiles.associate { it.merchant.id to it.merchant.name }
+            pantryContext?.stockPantryItems().orEmpty()
+                .filter { it.quantity > 0 && it.depletedAtEpochMillis == null }
+                .mapNotNull { item ->
+                    val verdict = BudgetPolicy.verdict(effectiveBudget, item.referencePriceCents)
+                    if (verdict == BudgetVerdict.OVER_BUDGET) return@mapNotNull null
+                    item to verdict
+                }
+                .sortedByDescending { (item, _) -> pantryScore(item, todayEpochDay) }
+                .map { (item, verdict) ->
+                    pantryRecommendedMerchant(
+                        item = item,
+                        todayEpochDay = todayEpochDay,
+                        sourceName = pantrySourceName(item, merchantNames),
+                        budgetVerdict = verdict,
+                    )
+                }
+        } else {
+            emptyList()
+        }
+        val urgentPantry = pantryItems.filter {
+            val freshness = it.pantryItem?.freshness(todayEpochDay)
+            freshness == com.campuseats.storage.PantryFreshness.EXPIRED ||
+                freshness == com.campuseats.storage.PantryFreshness.EXPIRING
+        }
+        val otherPantry = pantryItems - urgentPantry.toSet()
+        val pantryPriority = (urgentPantry + otherPantry).take(3)
+        val items = (pantryPriority + merchantItems).take(FALLBACK_PICK_COUNT)
         val result = DailyRecommendationResult(
             items = items,
             source = RecommendationSource.LOCAL_FALLBACK,

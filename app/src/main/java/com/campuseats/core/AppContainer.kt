@@ -326,6 +326,7 @@ open class AppContainer(
             engine = RecommendationEngine(),
             bookableProvider = bookableActivityProvider,
             policyFlow = preferencesRepository.observePoolPolicy(),
+            pantryStockFlow = pantryRepository.observeStock(),
         )
     }
 
@@ -335,6 +336,7 @@ open class AppContainer(
             preferences = preferencesRepository,
             merchants = merchantRepository,
             clock = clock,
+            pantryContext = pantryRepository,
         )
     }
 

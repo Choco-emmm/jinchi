@@ -53,7 +53,7 @@ object SlotAssigner {
     }
 
     fun fitEligible(bucket: CandidateBucket): Boolean =
-        bucket == CandidateBucket.CAMPUS || bucket == CandidateBucket.ONESHOT
+        bucket == CandidateBucket.CAMPUS || bucket == CandidateBucket.ONESHOT || bucket == CandidateBucket.PANTRY
 
     fun safeEligible(candidate: RecalledCandidate): Boolean =
         safeEligible(candidate.profile.merchant.stance, candidate.historyGoodCount)

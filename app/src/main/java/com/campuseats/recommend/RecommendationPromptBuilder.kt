@@ -3,6 +3,7 @@ package com.campuseats.recommend
 import com.campuseats.core.Money
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSlot
+import com.campuseats.storage.PRIVATE_SOURCE_FALLBACK
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TemporaryStatus
 import com.campuseats.storage.expiryRelativeLabel
@@ -55,13 +56,22 @@ class RecommendationPromptBuilder {
     ): Assembly {
         val codeToMerchant = LinkedHashMap<String, String>()
         val merchantToCode = LinkedHashMap<String, String>()
-        candidates.take(MAX_CODES).forEachIndexed { index, candidate ->
+        val merchantCandidates = candidates.filter { it.pantryItem == null }.take(MAX_CODES)
+        merchantCandidates.forEachIndexed { index, candidate ->
             val code = "M${index + 1}"
             codeToMerchant[code] = candidate.profile.merchant.id
             merchantToCode[candidate.profile.merchant.id] = code
         }
+        val pantryCandidates = candidates.filter { it.pantryItem != null }.take(MAX_PANTRY_CODES)
+        val pantryCodes = LinkedHashMap<String, String>()
+        pantryCandidates.forEachIndexed { index, candidate ->
+            val code = "P${index + 1}"
+            codeToMerchant[code] = candidate.profile.merchant.id
+            pantryCodes[candidate.profile.merchant.id] = code
+        }
+        merchantToCode.putAll(pantryCodes)
 
-        val poolTable = candidates.take(MAX_CODES).joinToString("\n") { candidate ->
+        val poolTable = merchantCandidates.joinToString("\n") { candidate ->
             val code = merchantToCode[candidate.profile.merchant.id] ?: ""
             val price = candidate.referencePriceCents?.let { Money.formatYuan(it) } ?: "-"
             val days = candidate.daysSinceLastEaten?.let { "$it 天前" } ?: "没吃过"
@@ -85,6 +95,23 @@ class RecommendationPromptBuilder {
                 noteCell?.let { add("备注:$it") }
             }.joinToString(" | ")
         }
+        val pantryTable = pantryCandidates.joinToString("\n") { candidate ->
+            val item = candidate.pantryItem ?: return@joinToString ""
+            val code = pantryCodes[candidate.profile.merchant.id] ?: ""
+            val source = candidate.profile.merchant.aliases.firstOrNull()
+                ?: item.sourceLabel
+                ?: PRIVATE_SOURCE_FALLBACK
+            val price = item.referencePriceCents?.let { Money.formatYuan(it) } ?: "-"
+            buildList {
+                add(code)
+                add(item.itemName)
+                add("${item.quantity}${item.unit}")
+                add("存放:${item.storageType.displayName}")
+                add("来源:$source")
+                add("参考价:$price")
+                add(candidate.pantryReason.takeIf { it.isNotBlank() } ?: "-")
+            }.joinToString(" | ")
+        }
 
         val sections = buildList {
             profileSection(profile, activeStatuses, slot)?.let { add(it) }
@@ -92,13 +119,14 @@ class RecommendationPromptBuilder {
             knownItemsSection(knownItems)?.let { add(it) }
             pantryTrackedSection(pantryItems, trackedItems)?.let { add(it) }
             oneShotDemand?.takeIf { it.isNotBlank() }?.let { add("【这一顿当下需求】\n$it") }
-            add("【候选池（只能从下表短码中选择）】\n$poolTable")
+            val poolBody = listOf(poolTable, pantryTable).filter { it.isNotBlank() }.joinToString("\n\n")
+            add("【候选池（只能从下表短码中选择）】\n$poolBody")
             add(
                 "【槽位合同】\n" +
                     "稳妥 / 贴合 ${ratio.safe} 个，待探尝鲜 ${ratio.explore} 个；" +
                     "今日临期校园团餐优先占用贴合位。" +
                     "稳妥复购只给收藏或有正向历史的一般商家；待探尝鲜只给待探或冷门新店；" +
-                    "贴合当下可与任意印象并存。",
+                    "贴合当下可与任意印象并存；囤货现货候选归入贴合当下。",
             )
         }
 
@@ -159,7 +187,7 @@ class RecommendationPromptBuilder {
             val note = item.note?.takeIf { it.isNotBlank() }?.let { "，备注：$it" } ?: ""
             lines += "- 关注：[${item.merchantName}] ${item.itemName}（${item.tagLabel}）$note"
         }
-        return "【当前囤货现货与关注单品（补充参考，不挤占主推位）】\n" + lines.joinToString("\n")
+        return "【当前囤货现货与关注单品（候选 P 码的补充信息）】\n" + lines.joinToString("\n")
     }
 
     private fun knownItemsSection(items: List<String>): String? {
@@ -186,6 +214,7 @@ class RecommendationPromptBuilder {
 
     companion object {
         const val MAX_CODES = 16
+        const val MAX_PANTRY_CODES = 6
         const val COLD_START_INLINE_MAX = 9
         const val WINDOW_RECORDS_MAX = 10
 
@@ -196,12 +225,11 @@ class RecommendationPromptBuilder {
 
         private val SYSTEM_PROMPT = """
             你是本地餐饮推荐助手，只根据给定候选池与用户偏好推荐这一顿吃什么。
-            只能从候选池短码 M1..M16 中选择，不得编造池外商家、价格或菜品；不要复述忌口以外的隐私信息。
-            囤货现货与关注单品只是补充上下文：常规正餐优先常驻外卖 / 校园团餐店，囤货与单品不挤占主推位；
-            只有在临期或已过期需优先消耗、下午加餐或夜宵、需要省预算或处于特殊阶段状态、或用户当下明确需要时，才把对应单品灵活穿插进推荐。
-            输出 JSON 数组，每个元素：{"code":"M1","slot":"SAFE|FIT|EXPLORE","reason":"一到两句自然理由"}。
-            slot 取值：SAFE 稳妥复购，FIT 贴合当下 / 今日团餐，EXPLORE 待探尝鲜。
-            理由基于口味、餐段、近期好评与今日团餐截单情况，简短自然，不要罗列原始字段。
+            只能从候选池短码 M1..M16（商家）与 P1..P6（囤货现货）中选择，不得编造池外商家、价格或菜品；不要复述忌口以外的隐私信息。
+            常规正餐仍优先常驻外卖 / 校园团餐店；但囤货现货是可选候选，当它临期或已过期需优先消耗、适合下午加餐或夜宵、需要省预算或处于特殊阶段状态、用户当下明确需要，或本来就最合适时，请直接选择对应的 P 码，不要把囤货只写进理由却仍选商家。没有合适囤货或候选池里没有 P 码时，不要为了凑数硬选；关注单品仍只作参考上下文。
+            输出 JSON 数组，每个元素：{"code":"M1 或 P1","slot":"SAFE|FIT|EXPLORE","reason":"一到两句自然理由"}。
+            slot 取值：SAFE 稳妥复购，FIT 贴合当下 / 今日团餐 / 囤货现货，EXPLORE 待探尝鲜。
+            理由基于口味、餐段、近期好评、今日团餐截单与囤货余量/临期情况，简短自然，不要罗列原始字段。
         """.trimIndent()
     }
 }

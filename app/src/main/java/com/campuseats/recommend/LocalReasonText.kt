@@ -4,6 +4,9 @@ package com.campuseats.recommend
 object LocalReasonText {
 
     fun build(candidate: RecalledCandidate): String {
+        if (candidate.pantryItem != null) {
+            return candidate.pantryReason.ifBlank { "家里有现货，优先消耗" }
+        }
         val reasons = mutableListOf<String>()
         if (candidate.urgentCutoffAtEpochMillis != null) {
             reasons += "今日校园团餐，留意截单时间"

@@ -17,9 +17,12 @@ import com.campuseats.recommend.BookableMealActivity
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.recommend.RecommendationReason
+import com.campuseats.recommend.pantryRecommendation
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PantryItem
+import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.TestFixtures.merchantProfile
 import com.campuseats.testutil.setScrollableThemedContent
@@ -134,6 +137,61 @@ class EatDecisionSectionUiTest {
         composeRule.onNodeWithText("已截单或当前不可订，仅供回看").assertIsDisplayed()
         composeRule.onNodeWithText("回看场次").performClick()
         assertThat(reviewedSession).isEqualTo("stale-session")
+    }
+
+    @Test
+    fun pantryCardCanBeRevealedFilteredAndEatenInOneTapFlow() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val today = java.time.LocalDate.now(zone).toEpochDay().toInt()
+        val nowEpochMillis = java.time.LocalDate.now(zone).atStartOfDay(zone).toInstant().toEpochMilli()
+        val pantry = PantryItem(
+            id = "pantry-1",
+            merchantId = null,
+            itemName = "红烧泡面",
+            quantity = 2,
+            unit = "桶",
+            storageType = PantryStorageType.ROOM_TEMP,
+            producedOnEpochDay = null,
+            expiresOnEpochDay = today + 1,
+            referencePriceCents = 550,
+            sourceOrderId = null,
+            note = null,
+            sourceLabel = "宿舍抽屉",
+            depletedAtEpochMillis = null,
+            createdAtEpochMillis = 1L,
+            updatedAtEpochMillis = 1L,
+        )
+        val recommendation = pantryRecommendation(pantry, today, "宿舍抽屉")
+        val eaten = mutableListOf<PantryItem>()
+
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = emptyList(),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                onEatPantry = { eaten += it },
+                nowEpochMillis = nowEpochMillis,
+                zone = zone,
+            )
+        }
+
+        composeRule.onNodeWithTag("eat_reveal_action").performClick()
+        composeRule.onNodeWithTag("eat_pantry_card").assertIsDisplayed()
+        composeRule.onNodeWithText("红烧泡面").assertIsDisplayed()
+        composeRule.onNodeWithText("囤货现货").assertIsDisplayed()
+        composeRule.onNodeWithTag("meal_conditions_toggle").performClick()
+        composeRule.onNodeWithTag("meal_source_PANTRY").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("meal_effective_filters").assert(hasText("只看囤货", substring = true))
+        composeRule.onNodeWithText("就吃它").performClick()
+        composeRule.onNodeWithTag("pantry_eat_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_eat_confirm").performClick()
+        assertThat(eaten).containsExactly(pantry)
     }
 
     @Test

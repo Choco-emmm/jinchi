@@ -16,8 +16,11 @@ import com.campuseats.recommend.LastAiRecommendation
 import com.campuseats.recommend.RecommendSlot
 import com.campuseats.recommend.RecommendedMerchant
 import com.campuseats.recommend.RecommendationSource
+import com.campuseats.recommend.pantryRecommendedMerchant
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PantryItem
+import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.TemporaryStatus
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.setScrollableThemedContent
@@ -119,6 +122,54 @@ class DailyRecommendationSectionUiTest {
         assertThat(spy.localCalls).isEqualTo(1)
         assertThat(spy.runnerCalls).isEqualTo(0)
         assertThat(coordinator.result).isNotNull()
+    }
+
+    @Test
+    fun pantryCardShowsStockBadgeAndCanBeEatenWithConfirmation() {
+        val today = Instant.ofEpochMilli(fixedEpoch).atZone(zone).toLocalDate().toEpochDay().toInt()
+        val pantry = PantryItem(
+            id = "pantry-1",
+            merchantId = null,
+            itemName = "红烧泡面",
+            quantity = 2,
+            unit = "桶",
+            storageType = PantryStorageType.ROOM_TEMP,
+            producedOnEpochDay = null,
+            expiresOnEpochDay = today + 1,
+            referencePriceCents = 550,
+            sourceOrderId = null,
+            note = null,
+            sourceLabel = "宿舍抽屉",
+            depletedAtEpochMillis = null,
+            createdAtEpochMillis = fixedEpoch,
+            updatedAtEpochMillis = fixedEpoch,
+        )
+        val result = DailyRecommendationResult(
+            items = listOf(pantryRecommendedMerchant(pantry, today, "宿舍抽屉")),
+            source = RecommendationSource.AI,
+            fallbackNotice = null,
+        )
+        val eaten = mutableListOf<PantryItem>()
+        composeRule.setScrollableThemedContent {
+            DailyRecommendationSection(
+                coordinator = coordinator(result),
+                activeStatuses = emptyList(),
+                onOpenProfile = {},
+                onMerchantClick = {},
+                zoneId = zone,
+                onEatPantry = { eaten += it },
+                nowEpochMillis = fixedEpoch,
+            )
+        }
+
+        composeRule.onNodeWithTag("eat_ai_card").assertIsDisplayed()
+        composeRule.onNodeWithText("红烧泡面").assertIsDisplayed()
+        composeRule.onNodeWithText("囤货现货").assertIsDisplayed()
+        composeRule.onNodeWithText("余 2桶 · 存放：常温").assertIsDisplayed()
+        composeRule.onNodeWithText("吃掉一份").performClick()
+        composeRule.onNodeWithTag("pantry_eat_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_eat_confirm").performClick()
+        assertThat(eaten).containsExactly(pantry)
     }
 
     @Test

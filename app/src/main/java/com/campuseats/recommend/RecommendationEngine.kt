@@ -8,6 +8,8 @@ import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.orderedTimedThenUntimed
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PantryFreshness
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.isEligibleForDailyPool
 
 data class RecommendationFilters(
@@ -25,6 +27,10 @@ sealed interface RecommendationReason {
     data object NeverEaten : RecommendationReason
     data object Favorite : RecommendationReason
     data object NewToExplore : RecommendationReason
+    data class PantryStock(val quantity: Int, val unit: String) : RecommendationReason
+    data class PantryStorage(val storageLabel: String) : RecommendationReason
+    data class PantrySource(val sourceName: String) : RecommendationReason
+    data class PantryExpiry(val freshness: PantryFreshness, val daysUntilExpiry: Int?) : RecommendationReason
 
     fun describe(): String = when (this) {
         is LastEaten -> if (daysAgo <= 0L) "今天已经吃过" else "上次吃过：$daysAgo 天前"
@@ -36,6 +42,19 @@ sealed interface RecommendationReason {
         NeverEaten -> "还没打过卡，正好试试"
         Favorite -> "你的「收藏」商家"
         NewToExplore -> "「待探」商家，换换口味"
+        is PantryStock -> "家里现有 $quantity$unit 现货"
+        is PantryStorage -> "存放：$storageLabel"
+        is PantrySource -> "来源：$sourceName"
+        is PantryExpiry -> when (freshness) {
+            PantryFreshness.EXPIRED -> daysUntilExpiry?.let { "已过期 ${-it} 天，尽快处理" } ?: "已过期，尽快处理"
+            PantryFreshness.EXPIRING -> when (daysUntilExpiry) {
+                0 -> "今天到期，优先消耗"
+                null -> "临期，优先消耗"
+                else -> "临期，还有 $daysUntilExpiry 天到期"
+            }
+            PantryFreshness.FRESH -> daysUntilExpiry?.let { "$it 天后到期" } ?: "保质期内"
+            PantryFreshness.NO_EXPIRY -> "无到期日，按需吃掉"
+        }
     }
 }
 
@@ -50,10 +69,12 @@ data class Recommendation(
     /** 严格小于 72 小时内吃过：降权排序靠后但仍可翻到；≥72 小时不标记。 */
     val recentlyEatenWithinWindow: Boolean = false,
     val session: BookableMealActivity? = null,
+    /** 非空表示这张牌是囤货现货候选；profile 仅为合成展示画像，不指向商家库。 */
+    val pantryItem: PantryItem? = null,
 ) {
     val activityId: String? get() = session?.activityId
-    val merchantName: String get() = profile.merchant.name
-    val reasonTexts: List<String> get() = reasons.map { it.describe() }
+    val merchantName: String get() = pantryItem?.itemName ?: profile.merchant.name
+    val reasonTexts: List<String> get() = if (pantryItem != null) reasons.map { it.describe() } else reasons.map { it.describe() }
 }
 
 /** 72 小时避腻策略：每日推荐流硬排除跨渠道刚吃过的商家；首页翻牌 / 手动 AI 降权保留。 */

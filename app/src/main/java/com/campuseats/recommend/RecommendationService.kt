@@ -3,6 +3,7 @@ package com.campuseats.recommend
 import com.campuseats.core.Clock
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealRecordRepository
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.assignedOnly
 import com.campuseats.storage.MerchantProfile
@@ -40,6 +41,7 @@ class RecommendationService(
     private val engine: RecommendationEngine = RecommendationEngine(),
     private val bookableProvider: BookableActivityProvider = NoBookableMeals,
     private val policyFlow: Flow<RecommendationPoolPolicy> = flowOf(RecommendationPoolPolicy.DEFAULT),
+    private val pantryStockFlow: Flow<List<PantryItem>> = flowOf(emptyList()),
 ) {
     fun observeRecommendations(
         filters: RecommendationFilters = RecommendationFilters(),
@@ -48,21 +50,24 @@ class RecommendationService(
     ): Flow<List<Recommendation>> {
         val merchants: Flow<List<MerchantProfile>> = merchantRepository.observeMerchants()
         val records: Flow<List<MealRecord>> = mealRecordRepository.observeAllRecords()
+        val policyAndPantry = combine(policyFlow, pantryStockFlow) { policy, stock -> policy to stock }
         return combine(
             merchants,
             records,
             urgentProvider.observeUrgentCutoffs(),
             bookableProvider.observeBookableMeals(),
-            policyFlow,
-        ) { merchantList, recordList, urgent, bookableMeals, policy ->
+            policyAndPantry,
+        ) { merchantList, recordList, urgent, bookableMeals, policyAndPantry ->
+            val (policy, pantryStock) = policyAndPantry
             val targeted = targetEpochDay != null && targetSlot != null
             val now = clock.nowEpochMillis()
+            val todayEpochDay = clock.today().toEpochDay().toInt()
             val sessions = if (!targeted) bookableMeals else bookableMeals.filter {
                 it.mealDateEpochDay == targetEpochDay && it.mealSlot?.name == targetSlot?.name &&
                     (it.cutoff == null || it.cutoff > now)
             }
             val available = MealAvailability(sessions, urgent, policy).forTarget(
-                targetEpochDay, targetSlot, clock.today().toEpochDay().toInt(), clock.nowEpochMillis(),
+                targetEpochDay, targetSlot, todayEpochDay, clock.nowEpochMillis(),
             )
             val ranked = engine.rank(
                 candidates = merchantList,
@@ -71,14 +76,37 @@ class RecommendationService(
                 filters = filters,
                 antiRepeatMode = if (targeted) AntiRepeatMode.DOWNGRAGE else AntiRepeatMode.HARD_EXCLUDE,
                 nowEpochMillis = clock.nowEpochMillis(),
-                todayEpochDay = clock.today().toEpochDay().toInt(),
+                todayEpochDay = todayEpochDay,
                 policy = policy,
                 bookableMeals = available.meals,
                 targetSlot = targetSlot,
             )
-            if (!targeted) return@combine ranked
+            val targetDay = targetEpochDay ?: todayEpochDay.toLong()
+            val pantryCandidates = if (
+                policy.includePantryStock && targetDay == todayEpochDay.toLong() &&
+                filters.stance == null && filters.groupId == null
+            ) {
+                val merchantNames = merchantList.associate { it.merchant.id to it.merchant.name }
+                pantryStock.asSequence()
+                    .filter { it.quantity > 0 && it.depletedAtEpochMillis == null }
+                    .map { item ->
+                        pantryRecommendation(
+                            item = item,
+                            todayEpochDay = todayEpochDay,
+                            sourceName = pantrySourceName(item, merchantNames),
+                        )
+                    }
+                    .toList()
+            } else {
+                emptyList()
+            }
+            val rankedWithPantry = (ranked + pantryCandidates).sortedWith(
+                compareByDescending<Recommendation> { it.score }.thenBy { it.merchantName },
+            )
+            if (!targeted) return@combine rankedWithPantry
             val byMerchant = available.meals.groupBy { it.merchantId }
-            ranked.flatMap { pick ->
+            rankedWithPantry.flatMap { pick ->
+                if (pick.pantryItem != null) return@flatMap listOf(pick)
                 val matches = byMerchant[pick.profile.merchant.id].orEmpty()
                 if (matches.isEmpty()) listOf(pick) else matches.map { session ->
                     val sessionCutoff = session.urgentCutoff?.takeIf {

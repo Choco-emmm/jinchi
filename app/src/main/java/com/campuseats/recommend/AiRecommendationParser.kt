@@ -15,7 +15,7 @@ data class ParsedPick(
 
 /**
  * 宽松解析与强校验：剥离 `<think>` 与 Markdown 围栏后解析 JSON；
- * 返回短码必须命中本次候选池且映射回真实非避雷商家，否则拦截丢弃。
+ * 返回短码必须命中本次候选池（商家 M 码或囤货 P 码）且映射回候选，否则拦截丢弃。
  */
 class AiRecommendationParser {
 
@@ -73,7 +73,7 @@ class AiRecommendationParser {
     }
 
     private fun regexFallback(content: String): List<ParsedPick> {
-        val codeRegex = Regex("""["']code["']\s*:\s*["'](M\d+)["']""")
+        val codeRegex = Regex("""["']code["']\s*:\s*["']([MP]\d+)["']""")
         val slotRegex = Regex("""["']slot["']\s*:\s*["'](SAFE|FIT|EXPLORE)["']""")
         val reasonRegex = Regex("""["']reason["']\s*:\s*["']((?:[^"\\]|\\.)*)["']""")
         return codeRegex.findAll(content).map { match ->

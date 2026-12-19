@@ -85,7 +85,7 @@ fun RecommendationPoolRulesSheet(
             )
             PoolSwitchRow(
                 title = "家里囤货现货",
-                description = "把当前有现货的囤货条目作为可选候选，默认关闭。",
+                description = "把当前有现货的囤货条目放进翻牌与 AI 帮我选的候选，可直接吃掉一份，默认关闭。",
                 checked = policy.includePantryStock,
                 testTag = "pool_rule_pantry",
                 onCheckedChange = { onUpdate(policy.copy(includePantryStock = it)) },

@@ -118,7 +118,7 @@ class DailyRecommendationServiceTest {
     }
 
     private val lastAiStore by lazy {
-        LastAiRecommendationStore(preferences, merchants, clock)
+        LastAiRecommendationStore(preferences, merchants, clock, pantryContext = pantry)
     }
 
     private fun service(bookable: BookableActivityProvider = NoBookableMeals) = DailyRecommendationService(
@@ -315,14 +315,16 @@ class DailyRecommendationServiceTest {
         svc.recommend(slot = null, oneShotDemand = null)
 
         val request = transport.requests.single()
-        // 穿插约束显式写入系统提示
-        assertThat(request.systemPrompt).contains("不挤占主推位")
+        // 囤货是可直接选择的 P 码候选，同时保留穿插约束
+        assertThat(request.systemPrompt).contains("P1..P6")
+        assertThat(request.systemPrompt).contains("直接选择对应的 P 码")
         assertThat(request.systemPrompt).contains("临期")
         assertThat(request.systemPrompt).contains("夜宵")
         assertThat(request.systemPrompt).contains("省预算")
 
         val body = request.systemPrompt + "\n" + request.userText
         // 囤货现货（品名 / 商家 / 存放方式 / 临期状态）与关注单品进入请求上下文
+        assertThat(body).contains("P1 | 红烧泡面")
         assertThat(body).contains("泡面店")
         assertThat(body).contains("红烧泡面")
         assertThat(body).contains("常温")
@@ -330,6 +332,90 @@ class DailyRecommendationServiceTest {
         assertThat(body).contains("卤蛋")
         assertThat(body).contains("想买")
         assertThat(body).contains("2 元以内")
+    }
+
+    @Test
+    fun aiCanPickPantryStockAsRecommendationWhenSwitchIsOn() = runTest {
+        configureByok()
+        preferences.updatePoolPolicy(
+            RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true),
+        )
+        val m = merchant("泡面店")
+        val today = clock.today().toEpochDay().toInt()
+        pantry.upsert(
+            PantryItemDraft(
+                merchantId = m.merchant.id,
+                itemName = "红烧泡面",
+                quantity = 2,
+                unit = "桶",
+                storageType = PantryStorageType.ROOM_TEMP,
+                expiresOnEpochDay = today + 1,
+                referencePriceCents = 550,
+            ),
+        )
+        transport.response = aiResponse("P1", "FIT", "家里泡面明天到期，先吃掉一桶")
+
+        val result = svc.recommend(slot = MealSlot.LUNCH, oneShotDemand = null)
+
+        assertThat(result.source).isEqualTo(RecommendationSource.AI)
+        val picked = result.items.single { it.pantryItem != null }
+        assertThat(picked.pantryItem!!.itemName).isEqualTo("红烧泡面")
+        assertThat(picked.slot).isEqualTo(RecommendSlot.FIT)
+        assertThat(picked.badge).contains("贴合")
+        assertThat(picked.reason).isEqualTo("家里泡面明天到期，先吃掉一桶")
+        assertThat(transport.requests.single().userText).contains("P1 | 红烧泡面")
+    }
+
+    @Test
+    fun aiAlternativeComparisonCanPickSelectedPantryOverMerchantOptions() = runTest {
+        configureByok()
+        preferences.updatePoolPolicy(
+            RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true),
+        )
+        val today = clock.today().toEpochDay().toInt()
+        pantry.upsert(
+            PantryItemDraft(
+                itemName = "红烧泡面",
+                quantity = 2,
+                unit = "桶",
+                storageType = PantryStorageType.ROOM_TEMP,
+                expiresOnEpochDay = today + 1,
+            ),
+        )
+        val pantryId = pantry.observeStock().first().single().id
+        transport.response = aiResponse("P1", "FIT", "就吃这桶临期泡面")
+
+        val result = svc.recommend(
+            slot = MealSlot.LUNCH,
+            oneShotDemand = null,
+            forceRefresh = true,
+            flipMerchantIds = setOf(pantrySyntheticMerchantId(pantryId)),
+        )
+
+        assertThat(result.source).isEqualTo(RecommendationSource.AI)
+        assertThat(result.items.mapNotNull { it.pantryItem?.itemName }).containsExactly("红烧泡面")
+    }
+
+    @Test
+    fun localFallbackIncludesPantryStockWhenSwitchIsOn() = runTest {
+        preferences.updatePoolPolicy(
+            RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true),
+        )
+        val m = merchant("泡面店")
+        val today = clock.today().toEpochDay().toInt()
+        pantry.upsert(
+            PantryItemDraft(
+                merchantId = m.merchant.id,
+                itemName = "红烧泡面",
+                quantity = 2,
+                unit = "桶",
+                storageType = PantryStorageType.ROOM_TEMP,
+                expiresOnEpochDay = today + 1,
+            ),
+        )
+        val result = svc.recommend(slot = MealSlot.LUNCH, oneShotDemand = null)
+        assertThat(result.source).isEqualTo(RecommendationSource.LOCAL_FALLBACK)
+        assertThat(result.items.mapNotNull { it.pantryItem?.itemName }).contains("红烧泡面")
     }
 
     @Test

@@ -15,6 +15,8 @@ import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PantryItem
+import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
@@ -50,6 +52,7 @@ class RecommendationServiceTest {
     private lateinit var urgent: FakeUrgentProvider
     private lateinit var bookable: FakeBookableProvider
     private lateinit var policy: MutableStateFlow<RecommendationPoolPolicy>
+    private lateinit var pantryStock: MutableStateFlow<List<PantryItem>>
     private lateinit var service: RecommendationService
 
     private val day = 86_400_000L
@@ -67,6 +70,7 @@ class RecommendationServiceTest {
         urgent = FakeUrgentProvider()
         bookable = FakeBookableProvider()
         policy = MutableStateFlow(RecommendationPoolPolicy.DEFAULT)
+        pantryStock = MutableStateFlow(emptyList())
         service = RecommendationService(
             merchants,
             records,
@@ -74,6 +78,7 @@ class RecommendationServiceTest {
             clock,
             bookableProvider = bookable,
             policyFlow = policy,
+            pantryStockFlow = pantryStock,
         )
     }
 
@@ -114,6 +119,87 @@ class RecommendationServiceTest {
             ),
         )
     )
+
+    private fun pantryItem(
+        merchantId: String?,
+        name: String = "红烧泡面",
+        quantity: Int = 2,
+        expiresOnEpochDay: Int? = clock.today().toEpochDay().toInt() + 1,
+    ) = PantryItem(
+        id = "pantry-1",
+        merchantId = merchantId,
+        itemName = name,
+        quantity = quantity,
+        unit = "桶",
+        storageType = PantryStorageType.ROOM_TEMP,
+        producedOnEpochDay = null,
+        expiresOnEpochDay = expiresOnEpochDay,
+        referencePriceCents = 550,
+        sourceOrderId = null,
+        note = null,
+        sourceLabel = null,
+        depletedAtEpochMillis = null,
+        createdAtEpochMillis = clock.nowEpochMillis(),
+        updatedAtEpochMillis = clock.nowEpochMillis(),
+    )
+
+    @Test
+    fun pantryStockAppearsInFlipOnlyWhenPoolSwitchIsOn() = runTest {
+        val merchant = merchant("新店")
+        pantryStock.value = listOf(pantryItem(merchant.merchant.id))
+        val off = service.observeRecommendations(
+            targetEpochDay = clock.today().toEpochDay(), targetSlot = MealSlot.LUNCH,
+        ).first()
+        assertThat(off.map { it.merchantName }).containsExactly("新店")
+
+        policy.value = RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true)
+        val on = service.observeRecommendations(
+            targetEpochDay = clock.today().toEpochDay(), targetSlot = MealSlot.LUNCH,
+        ).first()
+        val pantryPick = on.single { it.pantryItem != null }
+        assertThat(pantryPick.pantryItem!!.itemName).isEqualTo("红烧泡面")
+        assertThat(pantryPick.profile.merchant.id).isEqualTo(pantrySyntheticMerchantId("pantry-1"))
+        assertThat(pantryPick.activityId).isNull()
+        assertThat(on.first().pantryItem).isNotNull()
+    }
+
+    @Test
+    fun pantryStockAppearsWithoutAnyMerchantsWhenPoolSwitchIsOn() = runTest {
+        pantryStock.value = listOf(pantryItem(null))
+        policy.value = RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true)
+        val on = service.observeRecommendations(
+            targetEpochDay = clock.today().toEpochDay(), targetSlot = MealSlot.LUNCH,
+        ).first()
+        assertThat(on).hasSize(1)
+        assertThat(on.single().pantryItem?.itemName).isEqualTo("红烧泡面")
+    }
+
+    @Test
+    fun pantryStockIsExcludedFromFutureTargetAndMerchantFilters() = runTest {
+        merchant("新店", stance = MerchantStance.FAVORITE)
+        pantryStock.value = listOf(pantryItem(null))
+        policy.value = RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true)
+        val today = clock.today().toEpochDay()
+        val future = service.observeRecommendations(
+            targetEpochDay = today + 1, targetSlot = MealSlot.LUNCH,
+        ).first()
+        assertThat(future.none { it.pantryItem != null }).isTrue()
+        val filtered = service.observeRecommendations(
+            filters = RecommendationFilters(stance = MerchantStance.FAVORITE),
+            targetEpochDay = today,
+            targetSlot = MealSlot.LUNCH,
+        ).first()
+        assertThat(filtered.none { it.pantryItem != null }).isTrue()
+    }
+
+    @Test
+    fun pantrySyntheticProfileMapsToItemAndKeepsStockOutOfMerchantDetailFlow() {
+        val item = pantryItem(null)
+        val profile = pantrySyntheticProfile(item, null)
+        assertThat(profile.merchant.id).isEqualTo(pantrySyntheticMerchantId(item.id))
+        assertThat(profile.merchant.name).isEqualTo(item.itemName)
+        assertThat(profile.merchant.stance).isEqualTo(MerchantStance.NEUTRAL)
+    }
 
     @Test
     fun targetAppliesPoolPolicyAndKeepsRecentlyEatenOptionsBehindBetterMatches() = runTest {

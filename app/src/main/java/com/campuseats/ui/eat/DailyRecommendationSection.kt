@@ -40,6 +40,7 @@ import com.campuseats.recommend.RecommendedMerchant
 import com.campuseats.recommend.RecommendationSource
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.TemporaryStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ensureActive
@@ -147,8 +148,11 @@ fun DailyRecommendationSection(
     onMerchantClick: (MerchantProfile) -> Unit,
     modifier: Modifier = Modifier,
     zoneId: ZoneId = ZoneId.systemDefault(),
+    onEatPantry: (PantryItem) -> Unit = {},
+    nowEpochMillis: Long = Long.MIN_VALUE,
 ) {
     var historyExpanded by remember(coordinator) { mutableStateOf(false) }
+    var pendingPantryEat by remember(coordinator) { mutableStateOf<PantryItem?>(null) }
     Column(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -219,7 +223,12 @@ fun DailyRecommendationSection(
                 modifier = Modifier.testTag("eat_last_ai_toggle"),
             ) { Text(if (historyExpanded) "收起上次 AI 推荐" else "回看上次 AI 推荐") }
             if (historyExpanded) {
-                LastAiRecallBlock(snapshot = last, zoneId = zoneId, onMerchantClick = onMerchantClick)
+                LastAiRecallBlock(
+                    snapshot = last,
+                    zoneId = zoneId,
+                    onMerchantClick = onMerchantClick,
+                    onPantryClick = { pendingPantryEat = it },
+                )
             }
         }
 
@@ -233,9 +242,11 @@ fun DailyRecommendationSection(
         }
 
         coordinator.result?.items?.forEach { item ->
+            val pantry = item.pantryItem
             RecommendationCard(
                 item = item,
                 onClick = { onMerchantClick(item.profile) },
+                onPantryEat = pantry?.let { { pendingPantryEat = it } },
                 reasonOrigin = coordinator.result?.source,
             )
         }
@@ -267,6 +278,21 @@ fun DailyRecommendationSection(
             }
         }
     }
+    pendingPantryEat?.let { pantry ->
+        val sourceName = (coordinator.result?.items.orEmpty() + coordinator.lastAi?.items.orEmpty())
+            .firstOrNull { it.pantryItem?.id == pantry.id }
+            ?.profile?.merchant?.aliases?.firstOrNull()
+        PantryEatConfirmDialog(
+            item = pantry,
+            todayEpochDay = todayEpochDayFrom(nowEpochMillis, zoneId),
+            sourceName = sourceName,
+            onConfirm = {
+                pendingPantryEat = null
+                onEatPantry(pantry)
+            },
+            onDismiss = { pendingPantryEat = null },
+        )
+    }
 }
 
 /** 上次成功手动 AI 推荐回看块：原需求快照 + 生成时间 + 当时条目，跨日 / 重启后仍可查看。 */
@@ -275,6 +301,7 @@ private fun LastAiRecallBlock(
     snapshot: LastAiRecommendation,
     zoneId: ZoneId,
     onMerchantClick: (MerchantProfile) -> Unit,
+    onPantryClick: (PantryItem) -> Unit,
 ) {
     val timeText = recallTimeFormatter.format(
         Instant.ofEpochMilli(snapshot.generatedAtEpochMillis).atZone(zoneId),
@@ -316,9 +343,11 @@ private fun LastAiRecallBlock(
                 )
             }
             snapshot.items.forEach { item ->
+                val pantry = item.pantryItem
                 RecommendationCard(
                     item = item,
                     onClick = { onMerchantClick(item.profile) },
+                    onPantryEat = pantry?.let { { onPantryClick(it) } },
                     tag = "eat_last_ai_card",
                 )
             }
@@ -332,15 +361,18 @@ private fun RecommendationCard(
     onClick: () -> Unit,
     tag: String = "eat_ai_card",
     reasonOrigin: RecommendationSource? = RecommendationSource.AI,
+    onPantryEat: (() -> Unit)? = null,
 ) {
+    val pantry = item.pantryItem
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag(tag),
-        onClick = onClick,
+        onClick = onPantryEat ?: onClick,
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
@@ -352,7 +384,7 @@ private fun RecommendationCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = item.profile.merchant.name,
+                    text = pantry?.itemName ?: item.profile.merchant.name,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -362,11 +394,11 @@ private fun RecommendationCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = item.profile.merchant.stance.displayName,
+                        text = if (pantry != null) "囤货现货" else item.profile.merchant.stance.displayName,
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
-                            .testTag("eat_stance_badge")
+                            .testTag(if (pantry != null) "eat_pantry_badge" else "eat_stance_badge")
                             .padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                     Text(
@@ -389,12 +421,26 @@ private fun RecommendationCard(
                     }
                 }
             }
+            if (pantry != null) {
+                Text(
+                    text = "余 ${pantry.quantity}${pantry.unit} · 存放：${pantry.storageType.displayName}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("eat_ai_pantry_detail"),
+                )
+            }
             Text(
                 text = if (!item.modelReason || reasonOrigin == RecommendationSource.LOCAL_FALLBACK) "本地依据 · ${item.reason}" else "AI 推荐理由 · ${item.reason}",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("eat_ai_reason"),
             )
+            if (pantry != null && onPantryEat != null) {
+                TextButton(
+                    onClick = onPantryEat,
+                    modifier = Modifier.testTag("eat_ai_pantry_eat"),
+                ) { Text("吃掉一份") }
+            }
         }
     }
 }

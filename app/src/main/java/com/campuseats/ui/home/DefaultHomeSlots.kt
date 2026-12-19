@@ -26,6 +26,7 @@ import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealPlanningSource
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
@@ -124,6 +125,21 @@ internal fun rememberDefaultHomeSlots(
         }
     }
 
+    fun eatPantryItem(item: PantryItem) {
+        scope.launch {
+            val consumed = pantryTracked.consumePantryAndAwait(item)
+            if (!consumed) {
+                showMessage("这批囤货已经吃完了")
+                return@launch
+            }
+            if (item.merchantId != null) {
+                pantryTracked.logPantryMeal(item)
+            } else {
+                showMessage("已吃掉一份「${item.itemName}」")
+            }
+        }
+    }
+
     val keepAliveHintSlot: (@Composable () -> Unit)? = if (!keepAlivePending) {
         null
     } else {
@@ -219,6 +235,7 @@ internal fun rememberDefaultHomeSlots(
                 groups = groups,
                 filters = eatFilters,
                 merchants = merchants,
+                onEatPantry = ::eatPantryItem,
                 onFiltersChange = { deck.filters = it },
                 state = deck,
                 zone = container.clock.zoneId(),
@@ -230,6 +247,23 @@ internal fun rememberDefaultHomeSlots(
                 },
                 onKeep = { pick ->
                     scope.launch {
+                        val pantry = pick.pantryItem
+                        if (pantry != null) {
+                            val stillInStock = container.pantryRepository.stockPantryItems()
+                                .any { it.id == pantry.id && it.quantity > 0 && it.depletedAtEpochMillis == null }
+                            if (stillInStock) {
+                                container.preferencesRepository.keepAlternative(
+                                    targetEpochDay, targetSlot, pick.profile.merchant.id, null,
+                                )
+                                showMessage("已把囤货「${pantry.itemName}」留作备选")
+                            } else {
+                                deck.kept = deck.kept.filterNot {
+                                    it.profile.merchant.id == pick.profile.merchant.id && it.activityId == pick.activityId
+                                }
+                                showMessage("囤货已吃完，未加入备选")
+                            }
+                            return@launch
+                        }
                         val activityId = pick.activityId
                         val merchant = container.merchantRepository.getMerchant(pick.profile.merchant.id)
                         val merchantEligible = merchant != null &&
@@ -343,6 +377,8 @@ internal fun rememberDefaultHomeSlots(
                             navController.navigate(AppRoutes.merchantDetail(profile.merchant.id))
                         },
                         zoneId = container.clock.zoneId(),
+                        onEatPantry = ::eatPantryItem,
+                        nowEpochMillis = container.clock.nowEpochMillis(),
                     )
                 },
             )

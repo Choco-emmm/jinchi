@@ -7,6 +7,9 @@ import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PantryContextSource
+import com.campuseats.storage.PantryItem
+import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -86,6 +89,49 @@ class LastAiRecommendationStoreTest {
             bucket = CandidateBucket.SAFE,
         )
         return DailyRecommendationResult(items = listOf(item), source = RecommendationSource.AI, fallbackNotice = null)
+    }
+
+    @Test
+    fun pantryRecommendationSurvivesRecallWhileStockExistsAndDropsOnceFinished() = runTest {
+        val today = clock.today().toEpochDay().toInt()
+        val item = PantryItem(
+            id = "pantry-1",
+            merchantId = null,
+            itemName = "红烧泡面",
+            quantity = 1,
+            unit = "桶",
+            storageType = PantryStorageType.ROOM_TEMP,
+            producedOnEpochDay = null,
+            expiresOnEpochDay = today + 1,
+            referencePriceCents = 550,
+            sourceOrderId = null,
+            note = null,
+            sourceLabel = "宿舍抽屉",
+            depletedAtEpochMillis = null,
+            createdAtEpochMillis = clock.nowEpochMillis(),
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        var stock = listOf(item)
+        val pantryContext = object : PantryContextSource {
+            override suspend fun stockPantryItems(): List<PantryItem> = stock
+        }
+        val storeWithPantry = { LastAiRecommendationStore(preferences, merchants, clock, pantryContext) }
+        val result = DailyRecommendationResult(
+            items = listOf(pantryRecommendedMerchant(item, today, "宿舍抽屉")),
+            source = RecommendationSource.AI,
+            fallbackNotice = null,
+        )
+        storeWithPantry().saveSuccess(null, null, result)
+
+        val restored = storeWithPantry().recall()
+        assertThat(restored).isNotNull()
+        val pantryPick = restored!!.items.single()
+        assertThat(pantryPick.pantryItem?.itemName).isEqualTo("红烧泡面")
+        assertThat(pantryPick.profile.merchant.id).isEqualTo(pantrySyntheticMerchantId("pantry-1"))
+        assertThat(pantryPick.modelReason).isFalse()
+
+        stock = emptyList()
+        assertThat(storeWithPantry().recall()).isNull()
     }
 
     @Test

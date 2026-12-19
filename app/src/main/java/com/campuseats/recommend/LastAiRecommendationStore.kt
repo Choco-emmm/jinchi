@@ -3,6 +3,7 @@ package com.campuseats.recommend
 import com.campuseats.core.Clock
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.PantryContextSource
 import com.campuseats.storage.UserPreferencesRepository
 import kotlinx.coroutines.flow.first
 
@@ -14,6 +15,7 @@ class LastAiRecommendationStore(
     private val preferences: UserPreferencesRepository,
     private val merchants: MerchantRepository,
     private val clock: Clock,
+    private val pantryContext: PantryContextSource? = null,
 ) {
 
     /** 保存一次手动 AI 成功结果；整体覆盖此前落盘的快照（需求 + 时间 + 条目）。 */
@@ -38,6 +40,8 @@ class LastAiRecommendationStore(
         val dto = LastAiRecommendationCodec.decode(raw) ?: return null
         val profiles = merchants.observeMerchants().first()
             .associateBy { it.merchant.id }
-        return LastAiRecommendationCodec.toDomain(dto, profiles)
+        val pantryItems = pantryContext?.stockPantryItems().orEmpty()
+            .associateBy { it.id }
+        return LastAiRecommendationCodec.toDomain(dto, profiles, pantryItems)
     }
 }

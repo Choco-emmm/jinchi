@@ -2,6 +2,7 @@ package com.campuseats.recommend
 
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.GroupBuyRepository
 
 /**
@@ -21,6 +22,7 @@ enum class CandidateBucket {
     SAFE,
     EXPLORE,
     ONESHOT,
+    PANTRY,
 }
 
 /**
@@ -44,6 +46,10 @@ data class RecalledCandidate(
     val budgetVerdict: BudgetVerdict = BudgetVerdict.NO_BUDGET,
     /** 严格小于 72 小时内吃过：排序靠后但仍可翻到；≥72 小时不标记。 */
     val recentlyEatenWithinWindow: Boolean = false,
+    /** 非空表示这是由囤货现货构造的合成候选，profile 不会写入商家库。 */
+    val pantryItem: PantryItem? = null,
+    /** 囤货候选的本地兜底理由（不含 AI 理由）。 */
+    val pantryReason: String = "",
 )
 
 /** 最终落地到首页的一条推荐：槽位徽标、命中理由与本地画像一并透出。 */
@@ -55,6 +61,8 @@ data class RecommendedMerchant(
     val bucket: CandidateBucket,
     val budgetVerdict: BudgetVerdict = BudgetVerdict.NO_BUDGET,
     val modelReason: Boolean = true,
+    /** 非空表示推荐结果是一批囤货现货，而不是商家。 */
+    val pantryItem: PantryItem? = null,
 )
 
 /** 推荐结果来源：大模型在线重排，或未配置 / 离线 / 异常时的本地离线翻牌兜底。 */

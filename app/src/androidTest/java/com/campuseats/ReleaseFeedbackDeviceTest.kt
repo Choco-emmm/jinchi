@@ -543,6 +543,68 @@ class ReleaseFeedbackDeviceTest {
         assertTrue(requests.toString(), requests.isEmpty())
     }
 
+    @Test fun pantryStockEntersFlipDeckAndCanBeEatenAfterConfirmation() = runBlocking<Unit> {
+        val today = clock.today().toEpochDay().toInt()
+        app.preferencesRepository.updatePoolPolicy(
+            RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true),
+        )
+        app.pantryRepository.upsert(
+            PantryItemDraft(
+                id = "flip-pantry",
+                merchantId = null,
+                itemName = "红烧泡面",
+                quantity = 2,
+                unit = "桶",
+                storageType = PantryStorageType.ROOM_TEMP,
+                expiresOnEpochDay = today + 1,
+                referencePriceCents = 550,
+                sourceLabel = "宿舍抽屉",
+            ),
+        )
+        val cards = app.recommendationService.observeRecommendations(
+            targetEpochDay = today.toLong(),
+            targetSlot = MealSlot.LUNCH,
+        ).first()
+        assertEquals(listOf("红烧泡面"), cards.map { it.merchantName })
+        ui.setContent {
+            CampusEatsTheme {
+                androidx.compose.material3.Surface {
+                    Column(Modifier.verticalScroll(rememberScrollState())) {
+                        EatDecisionSection(
+                            recommendations = cards,
+                            groups = emptyList(),
+                            filters = RecommendationFilters(),
+                            merchants = emptyList(),
+                            onFiltersChange = {},
+                            onLaunch = {},
+                            onOpenMerchant = {},
+                            onAddMerchant = {},
+                            onOpenMerchantList = {},
+                            onEatPantry = { item ->
+                                scope.launch { app.pantryRepository.consumeOne(item.id) }
+                            },
+                            nowEpochMillis = now,
+                            zone = clock.zoneId(),
+                        )
+                    }
+                }
+            }
+        }
+        tag("eat_reveal_action").performScrollTo().performClick()
+        tag("eat_pantry_card").assertIsDisplayed()
+        ui.onNodeWithText("红烧泡面").assertIsDisplayed()
+        val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
+        File(checkNotNull(context.externalCacheDir), "feedback-pantry-flip.png").outputStream().use {
+            check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+        }
+        ui.onNodeWithText("就吃它").performScrollTo().performClick()
+        tag("pantry_eat_dialog").assertIsDisplayed()
+        tag("pantry_eat_confirm").performClick()
+        ui.waitUntil(5000) { runBlocking { db.pantryItemDao().getById("flip-pantry")?.quantity == 1 } }
+        assertNull(db.pantryItemDao().getById("flip-pantry")!!.depletedAtEpochMillis)
+        assertTrue(requests.toString(), requests.isEmpty())
+    }
+
     @Test fun immediatePantryUndoRestoresSyntheticStock() = runBlocking<Unit> {
         val id = merchant("样本糕点", SupplyMode.ONLINE_BAKERY)
         app.pantryRepository.upsert(PantryItemDraft(id = "test", merchantId = id, itemName = "合成库存",

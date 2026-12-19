@@ -14,6 +14,7 @@ import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
 
 /**
  * 今日行动台第 ④ 区「下一顿吃什么」独立宿主：
@@ -37,6 +38,7 @@ fun WhatToEatSection(
     onAddMerchant: () -> Unit,
     onOpenMerchantList: () -> Unit,
     dailySection: @Composable () -> Unit,
+    onEatPantry: (PantryItem) -> Unit = {},
     state: MealDeck = androidx.compose.runtime.remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
     onFlip: () -> Unit = {},
@@ -82,6 +84,7 @@ fun WhatToEatSection(
             onOpenMerchant = onOpenMerchant,
             onAddMerchant = onAddMerchant,
             onOpenMerchantList = onOpenMerchantList,
+            onEatPantry = onEatPantry,
         )
         dailySection()
     }

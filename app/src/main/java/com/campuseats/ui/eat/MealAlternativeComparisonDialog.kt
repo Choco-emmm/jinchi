@@ -19,6 +19,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
+import com.campuseats.recommend.RecommendationReason
+import com.campuseats.recommend.isPantrySyntheticMerchantId
+import com.campuseats.storage.PantryFreshness
+import com.campuseats.storage.PantryItem
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -57,9 +61,10 @@ internal fun MealAlternativeComparisonDialog(
                             MealAlternativeRow(item, zone, item.activityId?.let(pickupLocations::get), onRemove, onOpenMerchant) { onChoose(item) }
                         }
                         items(unavailableKeys, key = { "stale:${it.first}:${it.second}" }) { key ->
+                            val pantry = isPantrySyntheticMerchantId(key.first)
                             Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(merchantNames[key.first] ?: "原商家", color = MaterialTheme.colorScheme.onSurfaceVariant)
-                                Text("已截单或当前不可订，仅供回看", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(merchantNames[key.first] ?: if (pantry) "囤货条目" else "原商家", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                Text(if (pantry) "已吃完或当前不在现货中，仅供回看" else "已截单或当前不可订，仅供回看", color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     key.second?.let { activityId ->
                                         TextButton(onClick = { onReviewSession(activityId) }) { Text("回看场次") }
@@ -102,6 +107,11 @@ private fun MealAlternativeRow(
     onOpenMerchant: (String) -> Unit,
     onChoose: () -> Unit,
 ) {
+    val pantry = item.pantryItem
+    if (pantry != null) {
+        PantryAlternativeRow(item, pantry, onRemove, onChoose)
+        return
+    }
     val stamp = DateTimeFormatter.ofPattern("M月d日 HH:mm").withZone(zone)
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(item.merchantName, style = MaterialTheme.typography.titleSmall)
@@ -123,6 +133,31 @@ private fun MealAlternativeRow(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(onClick = onChoose, enabled = item.activityId == null || item.session != null) { Text("查看并选择") }
             TextButton(onClick = { onOpenMerchant(item.profile.merchant.id) }) { Text("商家详情") }
+            TextButton(onClick = { onRemove(item) }) { Text("移除") }
+        }
+    }
+}
+
+@Composable
+private fun PantryAlternativeRow(
+    item: Recommendation,
+    pantry: PantryItem,
+    onRemove: (Recommendation) -> Unit,
+    onChoose: () -> Unit,
+) {
+    val expiryReason = item.reasons.filterIsInstance<RecommendationReason.PantryExpiry>().firstOrNull()
+    val freshness = expiryReason?.describe() ?: "保质期内"
+    val source = item.profile.merchant.aliases.firstOrNull() ?: pantry.sourceLabel ?: "私人来源"
+    Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(pantry.itemName, style = MaterialTheme.typography.titleSmall)
+        Text("囤货现货 · 剩余 ${pantry.quantity}${pantry.unit} · 存放：${pantry.storageType.displayName}")
+        Text("有效期：$freshness · 来源：$source")
+        pantry.referencePriceCents?.let { Text("参考单价：${Money.formatYuan(it)}") }
+        val urgent = expiryReason?.freshness == PantryFreshness.EXPIRED ||
+            expiryReason?.freshness == PantryFreshness.EXPIRING
+        if (urgent) Text("建议优先消耗", color = MaterialTheme.colorScheme.error)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onChoose, modifier = Modifier.testTag("meal_alternative_eat_pantry")) { Text("吃掉一份") }
             TextButton(onClick = { onRemove(item) }) { Text("移除") }
         }
     }

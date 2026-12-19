@@ -23,7 +23,7 @@ object SlotContract {
 
     /** 候选桶默认归属的槽位；大模型未给出槽位时按此兜底。 */
     fun defaultSlot(bucket: CandidateBucket): RecommendSlot = when (bucket) {
-        CandidateBucket.CAMPUS, CandidateBucket.ONESHOT -> RecommendSlot.FIT
+        CandidateBucket.CAMPUS, CandidateBucket.ONESHOT, CandidateBucket.PANTRY -> RecommendSlot.FIT
         CandidateBucket.SAFE -> RecommendSlot.SAFE
         CandidateBucket.EXPLORE -> RecommendSlot.EXPLORE
     }

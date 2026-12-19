@@ -2,6 +2,7 @@ package com.campuseats.recommend
 
 import com.campuseats.parser.ModelResponseCleaner
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -26,6 +27,9 @@ internal data class RecommendedMerchantDto(
     val modelReason: Boolean = false,
     val bucket: String,
     val budgetVerdict: String,
+    /** 非空表示该条是囤货现货候选；回读时按当前现货批次重新解析。 */
+    val pantryItemId: String? = null,
+    val pantrySourceName: String? = null,
 )
 
 /** 持久化快照：生成时间 + 原需求 + 餐段 + 条目；字段均带默认值，容忍旧版本缺字段。 */
@@ -58,15 +62,18 @@ internal object LastAiRecommendationCodec {
         demandSnapshot = demandSnapshot,
         slot = slot,
         items = items.map { item ->
+            val pantry = item.pantryItem
             RecommendedMerchantDto(
                 merchantId = item.profile.merchant.id,
-                merchantName = item.profile.merchant.name,
+                merchantName = pantry?.itemName ?: item.profile.merchant.name,
                 slot = item.slot.name,
                 badge = item.badge,
                 reason = item.reason,
                 modelReason = item.modelReason,
                 bucket = item.bucket.name,
                 budgetVerdict = item.budgetVerdict.name,
+                pantryItemId = pantry?.id,
+                pantrySourceName = pantry?.let { item.profile.merchant.aliases.firstOrNull() },
             )
         },
     )
@@ -74,9 +81,16 @@ internal object LastAiRecommendationCodec {
     fun toDomain(
         dto: LastAiRecommendationDto,
         profiles: Map<String, MerchantProfile>,
+        pantryItems: Map<String, PantryItem> = emptyMap(),
     ): LastAiRecommendation? {
         val items = dto.items.mapNotNull { entry ->
-            val profile = profiles[entry.merchantId] ?: return@mapNotNull null
+            val pantryItem = entry.pantryItemId?.let(pantryItems::get)
+            val profile = when {
+                entry.pantryItemId != null -> pantryItem?.let {
+                    pantrySyntheticProfile(it, entry.pantrySourceName)
+                }
+                else -> profiles[entry.merchantId]
+            } ?: return@mapNotNull null
             RecommendedMerchant(
                 profile = profile,
                 slot = runCatching { RecommendSlot.valueOf(entry.slot) }
@@ -88,6 +102,7 @@ internal object LastAiRecommendationCodec {
                     .getOrDefault(CandidateBucket.SAFE),
                 budgetVerdict = runCatching { BudgetVerdict.valueOf(entry.budgetVerdict) }
                     .getOrDefault(BudgetVerdict.NO_BUDGET),
+                pantryItem = pantryItem,
             )
         }
         if (items.isEmpty()) return null

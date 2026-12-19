@@ -73,10 +73,13 @@ import com.campuseats.R
 import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
+import com.campuseats.recommend.RecommendationReason
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.Merchant
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PantryFreshness
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.components.StancePill
 import com.campuseats.ui.components.StatusPill
@@ -101,6 +104,7 @@ class MealDeck {
     internal var kept by mutableStateOf(emptyList<Recommendation>())
     internal var preference by mutableStateOf("均衡")
     internal var source by mutableStateOf<SupplyMode?>(null)
+    internal var pantryOnly by mutableStateOf(false)
     internal var filters by mutableStateOf(RecommendationFilters())
     internal var roundFinished by mutableStateOf(false)
         private set
@@ -159,6 +163,7 @@ fun EatDecisionSection(
     onOpenMerchant: (String) -> Unit,
     onAddMerchant: () -> Unit,
     onOpenMerchantList: () -> Unit,
+    onEatPantry: (PantryItem) -> Unit = {},
     state: MealDeck = remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
     onFlip: () -> Unit = {},
@@ -180,9 +185,16 @@ fun EatDecisionSection(
     var comparing by remember(state) { mutableStateOf(false) }
     var compareLoading by remember(state) { mutableStateOf(false) }
     var aiCompareResult by remember(state) { mutableStateOf<Pair<String, String?>?>(null) }
+    var pendingPantryEat by remember(state) { mutableStateOf<PantryItem?>(null) }
+    val hasPantry = recommendations.any { it.pantryItem != null }
     val pool = recommendations.filter {
-        it.profile.merchant.stance != MerchantStance.AVOID &&
-            (state.source == null || it.profile.merchant.supplyMode == state.source)
+        val isPantry = it.pantryItem != null
+        val allowedBySource = when {
+            state.pantryOnly -> isPantry
+            state.source == null -> true
+            else -> !isPantry && it.profile.merchant.supplyMode == state.source
+        }
+        it.profile.merchant.stance != MerchantStance.AVOID && allowedBySource
     }
     val available = pool.filter { item -> history.none { it.key == item.key } }
     val unseen = available.filter { it.key !in state.seen }
@@ -192,6 +204,7 @@ fun EatDecisionSection(
     val saved = (alternatives + state.kept.map { it.key }).distinct()
     var appliedPreference by remember(state) { mutableStateOf(state.preference) }
     var appliedSource by remember(state) { mutableStateOf(state.source) }
+    var appliedPantryOnly by remember(state) { mutableStateOf(state.pantryOnly) }
     var appliedFilters by remember(state) { mutableStateOf(filters) }
     val haptics = LocalHapticFeedback.current
     fun next(keep: Boolean = false) {
@@ -229,10 +242,12 @@ fun EatDecisionSection(
         }
     }
     var needsFirstDraw by remember(state) { mutableStateOf(false) }
-    LaunchedEffect(state.preference, state.source, filters) {
-        val changed = appliedPreference != state.preference || appliedSource != state.source || appliedFilters != filters
+    LaunchedEffect(state.preference, state.source, state.pantryOnly, filters) {
+        val changed = appliedPreference != state.preference || appliedSource != state.source ||
+            appliedPantryOnly != state.pantryOnly || appliedFilters != filters
         appliedPreference = state.preference
         appliedSource = state.source
+        appliedPantryOnly = state.pantryOnly
         appliedFilters = filters
         if (changed) {
             state.reset()
@@ -247,7 +262,7 @@ fun EatDecisionSection(
             if (history.isEmpty()) next()
         }
     }
-    if (merchants.isEmpty() && history.isEmpty() && saved.isEmpty()) {
+    if (merchants.isEmpty() && recommendations.isEmpty() && history.isEmpty() && saved.isEmpty()) {
         EatEmptyCard("还没有常吃或团餐商家", "录入常点的外卖店或校园团餐，配置首选渠道入口。",
             "添加第一家商家", onAddMerchant, Modifier.testTag("eat_empty_guide"))
         return
@@ -255,9 +270,10 @@ fun EatDecisionSection(
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         val conditions = buildList {
             add(preferenceSummary(state.preference))
-            add(when (state.source) {
-                SupplyMode.DELIVERY -> "只看外卖"
-                SupplyMode.CAMPUS_GROUP_MEAL -> "只看团餐"
+            add(when {
+                state.pantryOnly -> "只看囤货"
+                state.source == SupplyMode.DELIVERY -> "只看外卖"
+                state.source == SupplyMode.CAMPUS_GROUP_MEAL -> "只看团餐"
                 else -> "全部来源"
             })
             add(groups.find { it.id == filters.groupId }?.let { "分组 #${it.name}" } ?: "全部分组")
@@ -321,12 +337,20 @@ fun EatDecisionSection(
             closeAfterChange()
         }
         fun pickSource(mode: SupplyMode?) {
-            if (state.source == mode) return
+            if (!state.pantryOnly && state.source == mode) return
+            state.pantryOnly = false
             state.source = mode
+            closeAfterChange()
+        }
+        fun pickPantryOnly(enabled: Boolean) {
+            if (state.pantryOnly == enabled && (enabled || state.source == null)) return
+            state.source = null
+            state.pantryOnly = enabled
             closeAfterChange()
         }
         fun pickFilters(next: RecommendationFilters) {
             if (next == filters) return
+            if (next.stance != null || next.groupId != null) state.pantryOnly = false
             onFiltersChange(next)
             closeAfterChange()
         }
@@ -335,13 +359,15 @@ fun EatDecisionSection(
                 state = state,
                 groups = groups,
                 filters = filters,
+                hasPantry = hasPantry,
                 onPreference = ::pickPreference,
                 onSource = ::pickSource,
+                onPantryOnly = ::pickPantryOnly,
                 onFilters = ::pickFilters,
                 modifier = Modifier.bringIntoViewRequester(conditionsAnchor),
             )
         }
-        if (current == null && pool.isEmpty() && history.isEmpty()) {
+        if (recommendations.isEmpty() && history.isEmpty() && saved.isEmpty()) {
             EatEmptyCard("当前餐次暂无可推荐的商家", "试试其他筛选条件，或添加新店。",
                 "去商家管理", onOpenMerchantList, Modifier.testTag("eat_no_recommendation_guide"))
         } else if (index < 0) {
@@ -528,8 +554,18 @@ fun EatDecisionSection(
                             Spacer(Modifier.width(6.dp))
                             Text("换一家", fontWeight = FontWeight.SemiBold)
                         }
-                        if (live != null && (live.activityId != null || live.profile.merchant.supplyMode == SupplyMode.DELIVERY)) Button(
-                            onClick = { live.activityId?.let(onSession) ?: onLaunch(live.profile) },
+                        if (live != null && (live.activityId != null ||
+                                live.profile.merchant.supplyMode == SupplyMode.DELIVERY ||
+                                live.pantryItem != null)
+                        ) Button(
+                            onClick = {
+                                val pantry = live.pantryItem
+                                if (pantry != null) {
+                                    pendingPantryEat = pantry
+                                } else {
+                                    live.activityId?.let(onSession) ?: onLaunch(live.profile)
+                                }
+                            },
                             shape = RoundedCornerShape(14.dp),
                             contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
                             modifier = Modifier
@@ -566,7 +602,7 @@ fun EatDecisionSection(
                         modifier = Modifier.heightIn(min = 40.dp),
                     ) { Text("留备选", fontWeight = FontWeight.SemiBold) }
                 }
-                if (live != null) TextButton(
+                if (live != null && live.pantryItem == null) TextButton(
                     onClick = { onOpenMerchant(current.profile.merchant.id) },
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("eat_open_merchant_button"),
                 ) {
@@ -587,7 +623,12 @@ fun EatDecisionSection(
                 alternatives = valid,
                 savedCount = saved.size,
                 unavailableKeys = saved.filter { key -> valid.none { it.profile.merchant.id == key.first && it.activityId == key.second } },
-                merchantNames = merchants.associate { it.merchant.id to it.merchant.name },
+                merchantNames = merchants.associate { it.merchant.id to it.merchant.name } +
+                    recommendations.mapNotNull { rec ->
+                        rec.pantryItem?.let { pantry ->
+                            rec.profile.merchant.id to "囤货「${pantry.itemName}」"
+                        }
+                    }.toMap(),
                 pickupLocations = pickupLocations,
                 zone = zone,
                 aiLoading = compareLoading,
@@ -612,13 +653,33 @@ fun EatDecisionSection(
                 onOpenMerchant = onOpenMerchant,
                 onReviewSession = onReviewSession,
                 onChoose = { item ->
-                    val activityId = item.activityId
-                    if (activityId != null) onSession(activityId)
-                    else onLaunch(item.profile)
+                    val pantry = item.pantryItem
+                    if (pantry != null) {
+                        comparing = false
+                        pendingPantryEat = pantry
+                    } else {
+                        val activityId = item.activityId
+                        if (activityId != null) onSession(activityId)
+                        else onLaunch(item.profile)
+                    }
                 },
                 onClose = { comparing = false },
             )
         }
+    }
+    pendingPantryEat?.let { pantry ->
+        val sourceName = recommendations.firstOrNull { it.pantryItem?.id == pantry.id }
+            ?.profile?.merchant?.aliases?.firstOrNull()
+        PantryEatConfirmDialog(
+            item = pantry,
+            todayEpochDay = todayEpochDayFrom(nowEpochMillis, zone),
+            sourceName = sourceName,
+            onConfirm = {
+                pendingPantryEat = null
+                onEatPantry(pantry)
+            },
+            onDismiss = { pendingPantryEat = null },
+        )
     }
 }
 
@@ -634,8 +695,10 @@ private fun MealConditionsPanel(
     state: MealDeck,
     groups: List<CustomGroup>,
     filters: RecommendationFilters,
+    hasPantry: Boolean,
     onPreference: (String) -> Unit,
     onSource: (SupplyMode?) -> Unit,
+    onPantryOnly: (Boolean) -> Unit,
     onFilters: (RecommendationFilters) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -679,22 +742,28 @@ private fun MealConditionsPanel(
             Text("来源范围", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MealFilterChip(
-                    selected = state.source == null,
+                    selected = !state.pantryOnly && state.source == null,
                     onClick = { onSource(null) },
                     label = "全部来源",
                     modifier = Modifier.testTag("meal_source_ALL"),
                 )
                 MealFilterChip(
-                    selected = state.source == SupplyMode.DELIVERY,
+                    selected = state.source == SupplyMode.DELIVERY && !state.pantryOnly,
                     onClick = { onSource(SupplyMode.DELIVERY) },
                     label = "只看外卖",
                     modifier = Modifier.testTag("meal_source_DELIVERY"),
                 )
                 MealFilterChip(
-                    selected = state.source == SupplyMode.CAMPUS_GROUP_MEAL,
+                    selected = !state.pantryOnly && state.source == SupplyMode.CAMPUS_GROUP_MEAL,
                     onClick = { onSource(SupplyMode.CAMPUS_GROUP_MEAL) },
                     label = "只看团餐",
                     modifier = Modifier.testTag("meal_source_CAMPUS_GROUP_MEAL"),
+                )
+                if (hasPantry) MealFilterChip(
+                    selected = state.pantryOnly,
+                    onClick = { onPantryOnly(!state.pantryOnly) },
+                    label = "只看囤货",
+                    modifier = Modifier.testTag("meal_source_PANTRY"),
                 )
             }
             if (groups.isNotEmpty()) {
@@ -808,6 +877,11 @@ private fun MealFilterChip(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RecommendationBody(recommendation: Recommendation, zone: java.time.ZoneId, aiReason: String?) {
+    val pantry = recommendation.pantryItem
+    if (pantry != null) {
+        PantryRecommendationBody(recommendation, pantry, aiReason)
+        return
+    }
     val merchant = recommendation.profile.merchant
     val compact = LocalDensity.current.fontScale > 1.25f
     Column(
@@ -922,6 +996,117 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
                 }
             }
             return@Column
+        }
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Text(
+                "为什么推荐它",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Column(
+                modifier = Modifier.testTag("eat_reason_list"),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                recommendation.reasonTexts.forEach { reason ->
+                    Text("· $reason", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PantryRecommendationBody(
+    recommendation: Recommendation,
+    pantry: PantryItem,
+    aiReason: String?,
+) {
+    val compact = LocalDensity.current.fontScale > 1.25f
+    val expiryReason = recommendation.reasons.filterIsInstance<RecommendationReason.PantryExpiry>().firstOrNull()
+    val freshnessText = expiryReason?.describe() ?: "保质期内"
+    val urgent = expiryReason?.freshness == PantryFreshness.EXPIRED ||
+        expiryReason?.freshness == PantryFreshness.EXPIRING
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("eat_pantry_card"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(if (compact) 108.dp else 136.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(mealArtRes(recommendation.profile.merchant)),
+                contentDescription = null,
+                contentScale = ContentScale.Fit,
+                modifier = Modifier.size(if (compact) 82.dp else 112.dp),
+            )
+        }
+        Text(
+            text = pantry.itemName,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            textAlign = TextAlign.Center,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.fillMaxWidth().testTag("eat_recommendation_name"),
+        )
+        if (!aiReason.isNullOrBlank()) {
+            Text(
+                text = "AI 推荐理由 · $aiReason",
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().testTag("meal_ai_reason"),
+            )
+        } else {
+            Text(
+                text = "本地依据 · 囤货现货",
+                style = MaterialTheme.typography.bodySmall,
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            StatusPill(
+                text = "囤货现货",
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            )
+            StatusPill(
+                text = "余 ${pantry.quantity}${pantry.unit}",
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            StatusPill(
+                text = "存放：${pantry.storageType.displayName}",
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            StatusPill(
+                text = freshnessText,
+                containerColor = if (urgent) MaterialTheme.colorScheme.errorContainer else MaterialTheme.colorScheme.surfaceContainer,
+                contentColor = if (urgent) MaterialTheme.colorScheme.onErrorContainer else MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            pantry.referencePriceCents?.let { price ->
+                StatusPill(
+                    text = "参考 ${Money.formatYuan(price)}",
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    fontFeatureSettings = TABULAR_NUMERALS,
+                )
+            }
         }
         Column(
             modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
