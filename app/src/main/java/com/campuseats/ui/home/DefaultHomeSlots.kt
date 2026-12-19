@@ -328,6 +328,7 @@ internal fun rememberDefaultHomeSlots(
                     }
                 },
                 zone = container.clock.zoneId(),
+                aiAvailable = coordinator.aiAvailable,
                 alternatives = mealAlternativeKeysForTarget(alternatives, targetEpochDay, targetSlot),
                 onFlip = {
                     scope.launch {

@@ -133,7 +133,7 @@ class EatAndMealRecordUiTest {
             assertThat(deck.aiOrder).isEmpty()
             assertThat(deck.cursor).isEqualTo(0)
         }
-        composeRule.onNodeWithText("本餐条件 · 尝新 · 全部来源").assertExists()
+        composeRule.onNodeWithText("尝新（多推没吃过的） · 全部来源 · 全部分组 · 全部印象").assertExists()
     }
 
     @Test

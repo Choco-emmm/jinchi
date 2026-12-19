@@ -336,9 +336,14 @@ class ReleaseFeedbackDeviceTest {
             }
         }
         tag("eat_previous_button_top").performClick()
+        ui.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
         ui.onNodeWithText("换条件").performScrollTo().performClick()
+        tag("meal_conditions_panel").performScrollTo()
+        ui.onNodeWithText("只影响这一餐", substring = true).assertExists()
+        ui.onNodeWithText("只调整翻牌顺序", substring = true).assertExists()
         ui.runOnIdle { assertEquals(2, deck.history.size) }
-        ui.onNodeWithText("尝新").performScrollTo().performClick()
+        tag("meal_preference_尝新").performScrollTo().performClick()
+        ui.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
         tag("meal_effective_filters").assertTextContains("尝新", substring = true)
         ui.runOnIdle {
             assertEquals(1, deck.kept.size)

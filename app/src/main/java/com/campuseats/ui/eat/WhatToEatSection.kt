@@ -48,6 +48,7 @@ fun WhatToEatSection(
     onSession: (String) -> Unit = {},
     onReviewSession: (String) -> Unit = onSession,
     pickupLocations: Map<String, String> = emptyMap(),
+    aiAvailable: Boolean = false,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     rulesAction: @Composable () -> Unit = {},
 ) {
@@ -83,6 +84,7 @@ fun WhatToEatSection(
             onReviewSession = onReviewSession,
             pickupLocations = pickupLocations,
             weighted = true,
+            aiAvailable = aiAvailable,
             zone = zone,
             groups = groups,
             filters = filters,

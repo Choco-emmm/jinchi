@@ -1,6 +1,9 @@
 package com.campuseats.ui.eat
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
@@ -9,10 +12,14 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import com.campuseats.recommend.BookableMealActivity
 import com.campuseats.recommend.Recommendation
+import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.recommend.RecommendationReason
 import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.TestFixtures.merchantProfile
 import com.campuseats.testutil.setScrollableThemedContent
@@ -127,5 +134,235 @@ class EatDecisionSectionUiTest {
         composeRule.onNodeWithText("已截单或当前不可订，仅供回看").assertIsDisplayed()
         composeRule.onNodeWithText("回看场次").performClick()
         assertThat(reviewedSession).isEqualTo("stale-session")
+    }
+
+    @Test
+    fun conditionsPanelExplainsMeaningAndOnlyRedealsWhenChanged() {
+        val group = CustomGroup(id = "g-lunch", name = "午饭", sortOrder = 0, createdAtEpochMillis = 1L)
+        val profiles = List(6) { index ->
+            merchantProfile(
+                id = "m-$index",
+                name = "商家$index",
+                supplyMode = if (index % 2 == 0) SupplyMode.DELIVERY else SupplyMode.CAMPUS_GROUP_MEAL,
+                stance = if (index == 0) MerchantStance.FAVORITE else MerchantStance.TO_EXPLORE,
+                groups = if (index == 0) listOf(group) else emptyList(),
+            )
+        }
+        val recommendations = profiles.mapIndexed { index, profile ->
+            Recommendation(
+                profile = profile,
+                score = 10.0 - index,
+                reasons = listOf(RecommendationReason.NeverEaten),
+                lastEatenAtEpochMillis = null,
+                referencePriceCents = null,
+                recentGoodCount = 0,
+                urgentCutoffAtEpochMillis = null,
+            )
+        }
+        val deck = MealDeck()
+        var filters by mutableStateOf(RecommendationFilters())
+
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = recommendations,
+                groups = listOf(group),
+                filters = filters,
+                merchants = profiles,
+                onFiltersChange = { filters = it },
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                state = deck,
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+
+        composeRule.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
+        composeRule.onNodeWithText("均衡（常吃与尝新兼顾） · 全部来源 · 全部分组 · 全部印象").assertExists()
+        composeRule.onNodeWithText("换条件").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
+        composeRule.onNodeWithText("留备选").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertThat(deck.history).hasSize(2)
+            assertThat(deck.kept).hasSize(1)
+        }
+
+        // 仅展开面板不重发，且面板解释每项条件的含义与改动后的效果。
+        composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText(
+            "只影响这一餐，不会改动长期饮食偏好。改动后按新条件重新发牌，已留的本餐备选会保留。",
+        ).assertExists()
+        composeRule.onNodeWithText(
+            "熟悉多推常吃，尝新多推没吃过的；只调整翻牌顺序，不会排除任何商家。",
+        ).assertExists()
+        composeRule.onNodeWithTag("meal_temporary_demand").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertThat(deck.history).hasSize(2)
+            assertThat(deck.cursor).isEqualTo(1)
+        }
+
+        // 点已选中的条件不重发，面板保持展开。
+        composeRule.onNodeWithTag("meal_preference_均衡").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_conditions_panel").assertExists()
+        composeRule.runOnIdle { assertThat(deck.history).hasSize(2) }
+
+        // 实际修改后收起面板、按新条件开一轮，摘要和备选保留。
+        composeRule.onNodeWithTag("meal_preference_尝新").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
+        composeRule.onNodeWithText("尝新（多推没吃过的） · 全部来源 · 全部分组 · 全部印象").assertExists()
+        composeRule.runOnIdle {
+            assertThat(deck.history).hasSize(1)
+            assertThat(deck.kept).hasSize(1)
+            assertThat(deck.cursor).isEqualTo(0)
+        }
+
+        composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_source_DELIVERY").performScrollTo().performClick()
+        composeRule.onNodeWithText("尝新（多推没吃过的） · 只看外卖 · 全部分组 · 全部印象").assertExists()
+        composeRule.runOnIdle { assertThat(deck.source).isEqualTo(SupplyMode.DELIVERY) }
+
+        composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_filter_group_g-lunch").performScrollTo().performClick()
+        composeRule.onNodeWithText("尝新（多推没吃过的） · 只看外卖 · 分组 #午饭 · 全部印象").assertExists()
+        composeRule.runOnIdle { assertThat(filters.groupId).isEqualTo("g-lunch") }
+
+        composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_filter_stance_FAVORITE").performScrollTo().performClick()
+        composeRule.onNodeWithText("尝新（多推没吃过的） · 只看外卖 · 分组 #午饭 · 印象 收藏").assertExists()
+        composeRule.runOnIdle {
+            assertThat(filters).isEqualTo(RecommendationFilters(groupId = "g-lunch", stance = MerchantStance.FAVORITE))
+            assertThat(deck.history).hasSize(1)
+            assertThat(deck.kept).hasSize(1)
+        }
+    }
+
+    @Test
+    fun twoEmptyRoundsOpenTheSharedConditionsPanelAndDismissGuidance() {
+        val profile = merchantProfile(id = "m-only", name = "唯一商家", supplyMode = SupplyMode.DELIVERY)
+        val recommendation = Recommendation(
+            profile = profile,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+        val deck = MealDeck()
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(profile),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                state = deck,
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+        fun finishEmptyRound() {
+            composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
+            composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        }
+        finishEmptyRound()
+        composeRule.onNodeWithTag("meal_temporary_taste_help").assertDoesNotExist()
+        composeRule.onNodeWithTag("meal_next_round").performScrollTo().performClick()
+        finishEmptyRound()
+
+        composeRule.onNodeWithTag("meal_temporary_taste_help").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("连续两轮没有留下备选").assertExists()
+        composeRule.onNodeWithTag("meal_temporary_adjust").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("meal_temporary_taste_help").assertDoesNotExist()
+        composeRule.runOnIdle { assertThat(deck.guidanceDismissed).isTrue() }
+    }
+
+    @Test
+    fun skipGuidanceIsRememberedWithoutOpeningConditions() {
+        val profile = merchantProfile(id = "m-skip", name = "跳过商家", supplyMode = SupplyMode.DELIVERY)
+        val recommendation = Recommendation(
+            profile = profile,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+        val deck = MealDeck()
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(profile),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                state = deck,
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+        fun finishEmptyRound() {
+            composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
+            composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        }
+        finishEmptyRound()
+        composeRule.onNodeWithTag("meal_next_round").performScrollTo().performClick()
+        finishEmptyRound()
+
+        composeRule.onNodeWithTag("meal_skip_taste_help").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_temporary_taste_help").assertDoesNotExist()
+        composeRule.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
+        composeRule.runOnIdle {
+            assertThat(deck.guidanceDismissed).isTrue()
+            assertThat(deck.roundsWithoutNewAlternatives).isEqualTo(2)
+        }
+    }
+
+    @Test
+    fun aiPhraseFieldOnlyAppearsWhenAiIsAvailableAndSubmitsTrimmedDemand() {
+        val profile = merchantProfile(id = "m-ai", name = "AI 商家", supplyMode = SupplyMode.DELIVERY)
+        val recommendation = Recommendation(
+            profile = profile,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+        val deck = MealDeck()
+        val demands = mutableListOf<String>()
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(profile),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                state = deck,
+                aiAvailable = true,
+                onAskAiForRound = { demands += it },
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+        composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_temporary_demand").performScrollTo().performTextInput("  想吃清淡一点  ")
+        composeRule.onNodeWithTag("meal_temporary_ai_request").performScrollTo().performClick()
+        assertThat(demands).containsExactly("想吃清淡一点")
     }
 }

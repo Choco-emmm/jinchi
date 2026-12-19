@@ -49,10 +49,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.ui.input.pointer.pointerInput
 import com.campuseats.storage.SupplyMode
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.rotate
@@ -178,11 +181,14 @@ fun EatDecisionSection(
     onReviewSession: (String) -> Unit = onSession,
     pickupLocations: Map<String, String> = emptyMap(),
     weighted: Boolean = false,
+    aiAvailable: Boolean = false,
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
 ) {
     var index by state::cursor
     var history by state::history
-    var view by remember(state) { mutableStateOf("") }
+    var showConditions by remember(state) { mutableStateOf(false) }
+    var revealConditions by remember(state) { mutableStateOf(false) }
+    val conditionsAnchor = remember(state) { BringIntoViewRequester() }
     var comparing by remember(state) { mutableStateOf(false) }
     var compareLoading by remember(state) { mutableStateOf(false) }
     var aiCompareResult by remember(state) { mutableStateOf<Pair<String, String?>?>(null) }
@@ -242,7 +248,7 @@ fun EatDecisionSection(
         appliedFilters = filters
         if (changed) {
             state.reset()
-            view = ""
+            showConditions = false
             needsFirstDraw = true
         }
     }
@@ -259,13 +265,77 @@ fun EatDecisionSection(
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        val conditions = listOfNotNull(state.preference, when (state.source) {
-            SupplyMode.DELIVERY -> "只看外卖"
-            SupplyMode.CAMPUS_GROUP_MEAL -> "只看团餐"
-            else -> "全部来源"
-        }, filters.stance?.displayName, groups.find { it.id == filters.groupId }?.name)
-        Text("本餐条件 · ${conditions.joinToString(" · ")}", style = MaterialTheme.typography.bodySmall,
-            modifier = Modifier.testTag("meal_effective_filters"))
+        val conditions = buildList {
+            add(preferenceSummary(state.preference))
+            add(when (state.source) {
+                SupplyMode.DELIVERY -> "只看外卖"
+                SupplyMode.CAMPUS_GROUP_MEAL -> "只看团餐"
+                else -> "全部来源"
+            })
+            add(groups.find { it.id == filters.groupId }?.let { "分组 #${it.name}" } ?: "全部分组")
+            add(filters.stance?.let { "印象 ${it.displayName}" } ?: "全部印象")
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "本餐条件",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    conditions.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.testTag("meal_effective_filters"),
+                )
+            }
+            TextButton(
+                onClick = { showConditions = !showConditions },
+                modifier = Modifier.testTag("meal_conditions_toggle"),
+            ) { Text(if (showConditions) "收起条件" else "换条件") }
+        }
+        LaunchedEffect(showConditions, revealConditions) {
+            if (showConditions && revealConditions) {
+                withFrameNanos { }
+                conditionsAnchor.bringIntoView()
+                revealConditions = false
+            }
+        }
+        fun closeAfterChange() {
+            state.dismissGuidance()
+            showConditions = false
+        }
+        fun pickPreference(label: String) {
+            if (state.preference == label) return
+            state.preference = label
+            closeAfterChange()
+        }
+        fun pickSource(mode: SupplyMode?) {
+            if (state.source == mode) return
+            state.source = mode
+            closeAfterChange()
+        }
+        fun pickFilters(next: RecommendationFilters) {
+            if (next == filters) return
+            onFiltersChange(next)
+            closeAfterChange()
+        }
+        if (showConditions) {
+            MealConditionsPanel(
+                state = state,
+                groups = groups,
+                filters = filters,
+                aiAvailable = aiAvailable,
+                onPreference = ::pickPreference,
+                onSource = ::pickSource,
+                onFilters = ::pickFilters,
+                onAskAiForRound = onAskAiForRound,
+                modifier = Modifier.bringIntoViewRequester(conditionsAnchor),
+            )
+        }
         if (current == null && pool.isEmpty() && history.isEmpty()) {
             EatEmptyCard("当前餐次暂无可推荐的商家", "试试其他筛选条件，或添加新店。",
                 "去商家管理", onOpenMerchantList, Modifier.testTag("eat_no_recommendation_guide"))
@@ -285,45 +355,45 @@ fun EatDecisionSection(
                 else -> Text("已有 ${availableAlternatives.size} 个可用备选，可以集中比较")
             }
             FlowRow {
-                TextButton(onClick = { state.startNextRound(); view = "" }, modifier = Modifier.testTag("meal_next_round")) {
+                TextButton(onClick = { state.startNextRound() }, modifier = Modifier.testTag("meal_next_round")) {
                     Text(if (availableAlternatives.isEmpty()) "再来一组" else "继续翻牌")
                 }
             }
             if (state.roundsWithoutNewAlternatives >= 2 && !state.guidanceDismissed) {
-                Column(Modifier.testTag("meal_temporary_taste_help"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("想换个口味吗？这些条件只影响本餐。")
-                    OutlinedTextField(
-                        value = state.temporaryDemand,
-                        onValueChange = { state.temporaryDemand = it },
-                        label = { Text("用一句话描述这餐想吃什么") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth().testTag("meal_temporary_demand"),
-                    )
-                    if (state.temporaryDemand.isNotBlank()) TextButton(
-                        onClick = { onAskAiForRound(state.temporaryDemand.trim()) },
-                        enabled = !state.aiLoading,
-                        modifier = Modifier.testTag("meal_temporary_ai_request"),
-                    ) { Text(if (state.aiLoading) "正在安排…" else "让 AI 按这句话排牌") }
-                    FlowRow {
-                        listOf("熟悉", "均衡", "尝新").forEach { label ->
-                            FilterChip(state.preference == label, {
-                                state.preference = label
-                                state.dismissGuidance()
-                            }, { Text(label) })
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
+                    modifier = Modifier.fillMaxWidth().testTag("meal_temporary_taste_help"),
+                ) {
+                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "连续两轮没有留下备选",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "想换个口味吗？可以调整本餐的选店倾向和来源，只影响这一餐，已留的备选会保留。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = {
+                                    state.dismissGuidance()
+                                    revealConditions = true
+                                    showConditions = true
+                                },
+                                modifier = Modifier.testTag("meal_temporary_adjust"),
+                            ) { Text("调整本餐条件") }
+                            TextButton(
+                                onClick = { state.dismissGuidance() },
+                                modifier = Modifier.testTag("meal_skip_taste_help"),
+                            ) { Text("先不用") }
                         }
-                        listOf(SupplyMode.DELIVERY, SupplyMode.CAMPUS_GROUP_MEAL).forEach { mode ->
-                            FilterChip(state.source == mode, {
-                                state.source = mode.takeUnless { it == state.source }
-                                state.dismissGuidance()
-                            }, { Text(if (mode == SupplyMode.DELIVERY) "只看外卖" else "只看团餐") })
-                        }
-                    }
-                    TextButton(onClick = { state.dismissGuidance() }, modifier = Modifier.testTag("meal_skip_taste_help")) {
-                        Text("先不用")
                     }
                 }
             }
-            Button(onClick = { state.reset(); view = "" }) { Text("重新洗牌") }
+            Button(onClick = { state.reset() }) { Text("重新洗牌") }
         } else MerchantDeck(pool.size) {
             Column(
                 modifier = Modifier.pointerInput(current, pool, saved) {
@@ -358,7 +428,7 @@ fun EatDecisionSection(
 
                 if (index > 0) {
                     TextButton(
-                        onClick = { index--; view = "" },
+                        onClick = { index-- },
                         modifier = Modifier.testTag("eat_previous_button_top"),
                     ) { Text("上一张") }
                 }
@@ -424,9 +494,6 @@ fun EatDecisionSection(
                 onClick = { comparing = true; aiCompareResult = null },
                 modifier = Modifier.testTag("meal_compare_alternatives"),
             ) { Text("查看并比较本餐备选（${saved.size}）") }
-            listOf("换条件").forEach { label ->
-                TextButton(onClick = { view = if (view == label) "" else label }) { Text(label) }
-            }
         }
         if (comparing) {
             val valid = validMealAlternatives(saved, recommendations, nowEpochMillis)
@@ -466,20 +533,140 @@ fun EatDecisionSection(
                 onClose = { comparing = false },
             )
         }
-        if (view == "换条件" || index < 0 && !state.roundFinished) {
-            FlowRow {
+    }
+}
+
+private fun preferenceSummary(preference: String): String = when (preference) {
+    "熟悉" -> "熟悉（优先常吃）"
+    "尝新" -> "尝新（多推没吃过的）"
+    else -> "均衡（常吃与尝新兼顾）"
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MealConditionsPanel(
+    state: MealDeck,
+    groups: List<CustomGroup>,
+    filters: RecommendationFilters,
+    aiAvailable: Boolean,
+    onPreference: (String) -> Unit,
+    onSource: (SupplyMode?) -> Unit,
+    onFilters: (RecommendationFilters) -> Unit,
+    onAskAiForRound: (String) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Card(
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = modifier.fillMaxWidth().testTag("meal_conditions_panel"),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("调整本餐条件", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+            Text(
+                "只影响这一餐，不会改动长期饮食偏好。改动后按新条件重新发牌，已留的本餐备选会保留。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("meal_conditions_help"),
+            )
+            Text("选店倾向", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("熟悉", "均衡", "尝新").forEach { label ->
-                    FilterChip(state.preference == label, { state.preference = label; state.dismissGuidance() }, { Text(label) })
-                }
-                listOf(SupplyMode.DELIVERY, SupplyMode.CAMPUS_GROUP_MEAL).forEach { mode ->
-                    FilterChip(state.source == mode, {
-                        state.source = mode.takeUnless { it == state.source }
-                        state.dismissGuidance()
-                    }, { Text(if (mode == SupplyMode.DELIVERY) "只看外卖" else "只看团餐") })
+                    FilterChip(
+                        selected = state.preference == label,
+                        onClick = { onPreference(label) },
+                        label = { Text(label) },
+                        modifier = Modifier.testTag("meal_preference_$label"),
+                    )
                 }
             }
+            Text(
+                "熟悉多推常吃，尝新多推没吃过的；只调整翻牌顺序，不会排除任何商家。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text("来源范围", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = state.source == null,
+                    onClick = { onSource(null) },
+                    label = { Text("全部来源") },
+                    modifier = Modifier.testTag("meal_source_ALL"),
+                )
+                FilterChip(
+                    selected = state.source == SupplyMode.DELIVERY,
+                    onClick = { onSource(SupplyMode.DELIVERY) },
+                    label = { Text("只看外卖") },
+                    modifier = Modifier.testTag("meal_source_DELIVERY"),
+                )
+                FilterChip(
+                    selected = state.source == SupplyMode.CAMPUS_GROUP_MEAL,
+                    onClick = { onSource(SupplyMode.CAMPUS_GROUP_MEAL) },
+                    label = { Text("只看团餐") },
+                    modifier = Modifier.testTag("meal_source_CAMPUS_GROUP_MEAL"),
+                )
+            }
+            if (groups.isNotEmpty()) {
+                Text("分组", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = filters.groupId == null,
+                        onClick = { onFilters(filters.copy(groupId = null)) },
+                        label = { Text("全部分组") },
+                        modifier = Modifier.testTag("eat_filter_group_ALL"),
+                    )
+                    groups.forEach { group ->
+                        FilterChip(
+                            selected = filters.groupId == group.id,
+                            onClick = {
+                                onFilters(filters.copy(groupId = if (filters.groupId == group.id) null else group.id))
+                            },
+                            label = { Text("#${group.name}") },
+                            modifier = Modifier.testTag("eat_filter_group_${group.id}"),
+                        )
+                    }
+                }
+            }
+            Text("店铺印象", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = filters.stance == null,
+                    onClick = { onFilters(filters.copy(stance = null)) },
+                    label = { Text("全部印象") },
+                    modifier = Modifier.testTag("eat_filter_stance_ALL"),
+                )
+                MerchantStance.entries.filterNot { it == MerchantStance.AVOID }.forEach { stance ->
+                    FilterChip(
+                        selected = filters.stance == stance,
+                        onClick = {
+                            onFilters(filters.copy(stance = if (filters.stance == stance) null else stance))
+                        },
+                        label = { Text(stance.displayName) },
+                        modifier = Modifier.testTag("eat_filter_stance_${stance.name}"),
+                    )
+                }
+            }
+            if (aiAvailable) {
+                Text("一句话需求（AI 可选）", style = MaterialTheme.typography.labelLarge)
+                OutlinedTextField(
+                    value = state.temporaryDemand,
+                    onValueChange = { state.temporaryDemand = it },
+                    placeholder = { Text("例如：想吃清淡一点，预算 15 以内") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("meal_temporary_demand"),
+                )
+                TextButton(
+                    onClick = { onAskAiForRound(state.temporaryDemand.trim()) },
+                    enabled = state.temporaryDemand.isNotBlank() && !state.aiLoading,
+                    modifier = Modifier.testTag("meal_temporary_ai_request"),
+                ) { Text(if (state.aiLoading) "正在安排…" else "让 AI 按这句话排牌") }
+                Text(
+                    "未配置 AI 或离线时，仍可用上面的条件本地翻牌。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
-        EatFilterRow(groups, filters, onFiltersChange)
     }
 }
 
@@ -602,59 +789,6 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
                     text = "· $reason",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun EatFilterRow(
-    groups: List<CustomGroup>,
-    filters: RecommendationFilters,
-    onFiltersChange: (RecommendationFilters) -> Unit,
-) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (groups.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = filters.groupId == null,
-                    onClick = { onFiltersChange(filters.copy(groupId = null)) },
-                    label = { Text("全部分组") },
-                    modifier = Modifier.testTag("eat_filter_group_ALL"),
-                )
-                groups.forEach { group ->
-                    FilterChip(
-                        selected = filters.groupId == group.id,
-                        onClick = {
-                            onFiltersChange(
-                                filters.copy(groupId = if (filters.groupId == group.id) null else group.id)
-                            )
-                        },
-                        label = { Text("#${group.name}") },
-                        modifier = Modifier.testTag("eat_filter_group_${group.id}"),
-                    )
-                }
-            }
-        }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = filters.stance == null,
-                onClick = { onFiltersChange(filters.copy(stance = null)) },
-                label = { Text("全部印象") },
-                modifier = Modifier.testTag("eat_filter_stance_ALL"),
-            )
-            MerchantStance.entries.filterNot { it == MerchantStance.AVOID }.forEach { stance ->
-                FilterChip(
-                    selected = filters.stance == stance,
-                    onClick = {
-                        onFiltersChange(
-                            filters.copy(stance = if (filters.stance == stance) null else stance)
-                        )
-                    },
-                    label = { Text(stance.displayName) },
-                    modifier = Modifier.testTag("eat_filter_stance_${stance.name}"),
                 )
             }
         }
