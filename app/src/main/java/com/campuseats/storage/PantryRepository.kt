@@ -91,6 +91,12 @@ class PantryRepository(
         require(draft.id == original.id && !original.isDepleted) { "请选择当前现货" }
         require(draft.quantity > 0) { "剩余数量需大于 0" }
         require(draft.referencePriceCents == null || draft.referencePriceCents >= 0) { "参考单价不能为负" }
+        draft.purchasedQuantity?.let { purchased ->
+            require(purchased > 0) { "购买总份数需大于 0" }
+            require(purchased >= (original.initialStockQuantity ?: original.quantity)) {
+                "购买总份数不能少于原入库量"
+            }
+        }
         return save(draft, original)
     }
 

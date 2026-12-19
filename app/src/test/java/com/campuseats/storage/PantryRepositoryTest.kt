@@ -336,6 +336,35 @@ class PantryRepositoryTest {
     }
 
     @Test
+    fun editStock_updatesPurchasedQuantityButKeepsInitialStockAndConsumptionHistory() = runTest {
+        val intake = PantryItemDraft(
+            itemName = "蓝莓乳酪布朗尼",
+            quantity = 2,
+            purchasedQuantity = 4,
+            allocatedPaidCents = 900,
+            referencePriceCents = 225,
+            unit = "份",
+            storageType = PantryStorageType.FRIDGE,
+        )
+        val saved = pantry.upsert(intake)
+        pantry.consumeOne(saved.id)
+        val current = pantry.observeStock().first().single()
+
+        for (invalid in listOf(intake.copy(id = saved.id, quantity = 1, purchasedQuantity = 0),
+            intake.copy(id = saved.id, quantity = 1, purchasedQuantity = 1))) {
+            assertThat(runCatching { pantry.editStock(current, invalid) }.isFailure).isTrue()
+            assertThat(pantry.observeStock().first().single().purchasedQuantity).isEqualTo(4)
+        }
+
+        val updated = pantry.editStock(current, intake.copy(id = saved.id, quantity = 1, purchasedQuantity = 6))
+        assertThat(updated.purchasedQuantity).isEqualTo(6)
+        assertThat(updated.initialStockQuantity).isEqualTo(2)
+        assertThat(updated.consumedQuantity).isEqualTo(1L)
+        assertThat(updated.allocatedPaidCents).isEqualTo(900L)
+        assertThat(updated.quantity).isEqualTo(1)
+    }
+
+    @Test
     fun privateItem_doesNotCreateMerchantRecord() = runTest {
         val before = merchants.observeMerchants().first().size
 

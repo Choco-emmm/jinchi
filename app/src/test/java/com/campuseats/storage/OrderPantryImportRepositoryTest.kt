@@ -132,7 +132,7 @@ class OrderPantryImportRepositoryTest {
             id = saved.id, quantity = 8, itemName = "芝麻贝果", unit = "个",
             storageType = PantryStorageType.FRIDGE, producedOnEpochDay = 20000, expiresOnEpochDay = 20007,
             referencePriceCents = 850, merchantId = null, sourceLabel = " 朋友送的 ",
-            sourceScreenshotHash = null, purchasedQuantity = 8, allocatedPaidCents = null,
+            sourceScreenshotHash = null, purchasedQuantity = 12, allocatedPaidCents = null,
         )
         pantry.editStock(original, change)
         assertThat(pantry.undoLastConsumption(saved.id)).isFalse()
@@ -140,7 +140,8 @@ class OrderPantryImportRepositoryTest {
         val corrected = reopened.observeAll().first().single()
         assertThat(corrected).isEqualTo(
             saved.copy(
-                quantity = 8, consumedQuantity = 3, initialStockQuantity = 10, itemName = "芝麻贝果", unit = "个",
+                quantity = 8, consumedQuantity = 3, initialStockQuantity = 10, purchasedQuantity = 12,
+                itemName = "芝麻贝果", unit = "个",
                 storageType = PantryStorageType.FRIDGE, producedOnEpochDay = 20000, expiresOnEpochDay = 20007,
                 referencePriceCents = 850, merchantId = null, sourceLabel = "朋友送的",
             ),

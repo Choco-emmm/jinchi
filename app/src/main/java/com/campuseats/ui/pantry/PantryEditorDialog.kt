@@ -54,6 +54,7 @@ fun PantryEditorDialog(
     initialMerchantId: String? = null,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     restockSource: PantryItem? = null,
+    onDelete: (suspend () -> Unit)? = null,
 ) {
     val preset = existing ?: restockSource
     val isRestock = restockSource != null && existing == null
@@ -61,6 +62,7 @@ fun PantryEditorDialog(
     var sourceLabel by remember { mutableStateOf(if (isRestock) "" else existing?.sourceLabel.orEmpty()) }
     var itemName by remember { mutableStateOf(preset?.itemName.orEmpty()) }
     var quantityText by remember { mutableStateOf(existing?.quantity?.toString() ?: "1") }
+    var purchasedQuantityText by remember { mutableStateOf(existing?.purchasedQuantity?.toString().orEmpty()) }
     var unit by remember { mutableStateOf(existing?.unit ?: restockSource?.unit ?: "份") }
     var storageType by remember { mutableStateOf(existing?.storageType ?: restockSource?.storageType ?: PantryStorageType.FRIDGE) }
     var producedOn by remember { mutableStateOf(existing?.producedOnEpochDay) }
@@ -82,6 +84,8 @@ fun PantryEditorDialog(
     var datePickerTarget by remember { mutableStateOf<PantryDateTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val shelfLifeAmount = shelfLifeText.trim().toIntOrNull()
@@ -95,7 +99,7 @@ fun PantryEditorDialog(
     }
 
     fun save(draft: PantryItemDraft) {
-        if (saving) return
+        if (saving || deleting) return
         saving = true
         error = null
         scope.launch {
@@ -116,6 +120,8 @@ fun PantryEditorDialog(
     fun submit() {
         val cleanedName = itemName.trim()
         val qty = quantityText.trim().toIntOrNull() ?: 0
+        val purchasedQty = purchasedQuantityText.trim().toIntOrNull()
+        val minPurchased = existing?.let { it.initialStockQuantity ?: it.quantity }
         val price = Money.parseYuanToCents(priceText)
         val reminderDays = reminderDaysText.trim().toIntOrNull()
             ?: PantryItem.DEFAULT_REMINDER_DAYS_BEFORE
@@ -123,6 +129,11 @@ fun PantryEditorDialog(
         when {
             cleanedName.isEmpty() -> error = "请填写品名"
             qty <= 0 -> error = "数量需大于 0"
+            existing != null &&
+                (existing.purchasedQuantity != null || purchasedQuantityText.isNotBlank()) &&
+                (purchasedQty == null || purchasedQty <= 0) -> error = "购买总份数需大于 0"
+            existing != null && purchasedQty != null && minPurchased != null && purchasedQty < minPurchased ->
+                error = "购买总份数不能少于原入库量"
             priceText.isNotBlank() && (price == null || price < 0) -> error = "请填写有效的参考单价"
             reminderDays !in 1..30 -> error = "提前提醒天数需在 1 到 30 之间"
             else -> save(
@@ -137,6 +148,7 @@ fun PantryEditorDialog(
                     expiresOnEpochDay = resolveExpiry(),
                     reminderDaysBefore = reminderDays,
                     referencePriceCents = price,
+                    purchasedQuantity = if (existing != null) purchasedQty else null,
                     sourceOrderId = existing?.sourceOrderId,
                     note = note.trim().ifEmpty { null },
                     sourceLabel = if (boundMerchantId == null) {
@@ -171,7 +183,7 @@ fun PantryEditorDialog(
     AlertDialog(
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.92f),
-        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissRequest = { if (!saving && !deleting) onDismiss() },
         title = {
             Column {
                 Text(
@@ -204,17 +216,10 @@ fun PantryEditorDialog(
                         },
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    existing.purchasedQuantity?.let { purchased ->
-                        Text(
-                            "购买总份数 $purchased ${existing.unit}（整单买入份数，用于折算单价；历史记录只读）",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                     Text(
                         buildString {
-                            if (existing.sourceOrderId != null) append("已关联跟团订单。修改只影响这批现货，原订单和关联不变。")
-                            append("这里只校正当前剩余数量、日期、存放和参考单价；原入库量、购买总份数、历史消耗和用餐记录只读，不会被改写。")
+                            if (existing.sourceOrderId != null) append("已关联跟团订单。修改或删除只影响这批现货，原订单和关联不变。")
+                            append("原入库量与已消耗历史只读；这里可以校正剩余数量、购买总份数、日期、存放和参考单价。")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -262,6 +267,20 @@ fun PantryEditorDialog(
                         label = { Text("单位") },
                         singleLine = true,
                         modifier = Modifier.weight(1f).testTag("pantry_unit_input"),
+                    )
+                }
+                if (existing != null) {
+                    OutlinedTextField(
+                        value = purchasedQuantityText,
+                        onValueChange = { purchasedQuantityText = it.filter(Char::isDigit); error = null },
+                        label = {
+                            Text(if (existing.purchasedQuantity == null) "购买总份数（选填）" else "购买总份数")
+                        },
+                        supportingText = {
+                            Text("整单买入份数，用于折算单价；可修正，原入库量与已消耗记录不变")
+                        },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("pantry_purchased_quantity_input"),
                     )
                 }
                 Text("存放方式", style = MaterialTheme.typography.labelMedium)
@@ -353,15 +372,64 @@ fun PantryEditorDialog(
                             .testTag("pantry_note_input"),
                     )
                 }
+                if (existing != null && onDelete != null) {
+                    if (!confirmDelete) {
+                        TextButton(
+                            onClick = { confirmDelete = true; error = null },
+                            enabled = !saving && !deleting,
+                            modifier = Modifier.testTag("pantry_delete_button"),
+                        ) {
+                            Text("删除这批现货", color = MaterialTheme.colorScheme.error)
+                        }
+                    } else {
+                        Text(
+                            "删除后这批现货的余量、购买份数和消耗历史会一起移除，且无法恢复。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = {
+                                    if (deleting) return@TextButton
+                                    deleting = true
+                                    error = null
+                                    scope.launch {
+                                        try {
+                                            onDelete()
+                                            onDismiss()
+                                        } catch (e: CancellationException) {
+                                            throw e
+                                        } catch (e: IllegalArgumentException) {
+                                            error = e.message ?: "删除失败，请重试"
+                                        } catch (_: Exception) {
+                                            error = "删除失败，请重试"
+                                        } finally {
+                                            deleting = false
+                                        }
+                                    }
+                                },
+                                enabled = !saving && !deleting,
+                                modifier = Modifier.testTag("pantry_delete_confirm"),
+                            ) {
+                                Text(if (deleting) "删除中…" else "确认删除", color = MaterialTheme.colorScheme.error)
+                            }
+                            TextButton(
+                                onClick = { confirmDelete = false },
+                                enabled = !deleting,
+                                modifier = Modifier.testTag("pantry_delete_cancel"),
+                            ) { Text("取消") }
+                        }
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = ::submit, enabled = !saving, modifier = Modifier.testTag("pantry_save_button")) {
+            TextButton(onClick = ::submit, enabled = !saving && !deleting, modifier = Modifier.testTag("pantry_save_button")) {
                 Text(if (saving) "保存中…" else "保存")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !saving, modifier = Modifier.testTag("pantry_cancel_button")) {
+            TextButton(onClick = onDismiss, enabled = !saving && !deleting, modifier = Modifier.testTag("pantry_cancel_button")) {
                 Text("取消")
             }
         },

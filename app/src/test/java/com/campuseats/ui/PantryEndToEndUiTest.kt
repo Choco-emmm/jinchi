@@ -213,8 +213,8 @@ class PantryEndToEndUiTest {
         composeRule.waitForNode(hasTestTag("pantry_quantity_$ITEM_ID") and hasText("8 个"), useUnmergedTree = true)
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForText("原入库 10 · 已消耗 3")
-        composeRule.waitForNode(hasText("购买总份数 10 个", substring = true))
-        composeRule.waitForNode(hasText("原入库量、购买总份数、历史消耗和用餐记录只读", substring = true))
+        composeRule.waitForNode(hasText("原入库量与已消耗历史只读", substring = true))
+        composeRule.waitForTag("pantry_purchased_quantity_input").assert(hasText("10"))
         composeRule.waitForTag("pantry_quantity_input").assert(hasText("8"))
         composeRule.onNodeWithTag("pantry_cancel_button").performClick()
         val row = runBlocking { database.pantryItemDao().getAll().single() }
@@ -228,6 +228,67 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("meal_price_input").assert(hasText("12.00"))
         composeRule.onNodeWithTag("pantry_editor_title").assertDoesNotExist()
         assertThat(currentEntity()).isEqualTo(row)
+    }
+
+    @Test
+    fun editPantry_updatesPurchasedQuantityKeepsHistoryAndRejectsBelowInitialStock() {
+        runBlocking {
+            container.pantryRepository.delete(ITEM_ID)
+            container.pantryRepository.importOrderItems(
+                "order-purchased",
+                listOf(
+                    PantryItemDraft(
+                        id = ITEM_ID, merchantId = merchantId, itemName = "蓝莓乳酪布朗尼",
+                        quantity = 2, purchasedQuantity = 4, allocatedPaidCents = 900,
+                        referencePriceCents = 225, unit = "份", storageType = PantryStorageType.FRIDGE,
+                    ),
+                ),
+            )
+            container.pantryRepository.consumeOne(ITEM_ID)
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForText("原入库 2 · 已消耗 1")
+        val purchased = composeRule.waitForTag("pantry_purchased_quantity_input")
+        purchased.performScrollTo().assert(hasText("4")).performTextReplacement("1")
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForText("购买总份数不能少于原入库量")
+        assertThat(currentEntity().purchasedQuantity).isEqualTo(4)
+        purchased.performScrollTo().performTextReplacement("6")
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForCondition("purchased quantity saved") {
+            currentEntity().purchasedQuantity == 6
+        }
+        val row = currentEntity()
+        assertThat(row.quantity).isEqualTo(1)
+        assertThat(row.initialStockQuantity).isEqualTo(2)
+        assertThat(row.consumedQuantity).isEqualTo(1L)
+        assertThat(row.purchasedQuantity).isEqualTo(6)
+        assertThat(row.allocatedPaidCents).isEqualTo(900L)
+        composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_purchased_quantity_input").assert(hasText("6"))
+        composeRule.onNodeWithTag("pantry_cancel_button").performClick()
+    }
+
+    @Test
+    fun editPantry_deleteRequiresConfirmationAndRemovesStock() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_delete_button").performScrollTo().performClick()
+        composeRule.waitForNode(hasText("删除后这批现货的余量、购买份数和消耗历史会一起移除", substring = true))
+        composeRule.onNodeWithTag("pantry_delete_confirm").performScrollTo().performClick()
+        composeRule.waitForCondition("stock deleted") {
+            runBlocking { database.pantryItemDao().getById(ITEM_ID) == null }
+        }
+        composeRule.waitForCondition("editor closed") {
+            composeRule.onAllNodesWithTag("pantry_editor_title").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.waitForText("当前现货 0")
+        assertThat(runBlocking { database.pantryItemDao().getAll() }).isEmpty()
     }
 
     @Test

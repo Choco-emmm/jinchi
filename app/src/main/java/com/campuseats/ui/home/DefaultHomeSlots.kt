@@ -419,6 +419,10 @@ internal fun rememberDefaultHomeSlots(
                     val saved = container.pantryRepository.editStock(original, draft)
                     showMessage("已更新「${saved.itemName}」")
                 },
+                onDeleteStock = { item ->
+                    container.pantryRepository.delete(item.id)
+                    showMessage("已删除「${item.itemName}」")
+                },
                 onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onLogMeal = pantryTracked::logPantryMeal,
                 onLaunchReplenishment = pantryTracked::launchReplenishment,

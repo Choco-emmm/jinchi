@@ -124,3 +124,11 @@
   3. 编辑现货：如实展示只读历史 `购买总份数 X（整单买入份数，用于折算单价；历史记录只读）`，说明这里只校正当前剩余数量、日期、存放和参考单价，原入库量、购买总份数、历史消耗和用餐记录不会被改写（保留原「原入库 N · 已消耗 M」标题，不开放购买历史改账）。
 - 自动化：更新 `PantryScreenshotImportUiTest` 重复截图提示与购买总份数说明断言；`PantryEndToEndUiTest` 编辑现货新增购买总份数只读与说明断言。全量 `verifyCampus` 记录 run-20261219-185649-881-13204.log：2484 唯一用例，2479 首次通过，1 项重试通过（既有 `TasteProfileAiZoneUiTest#promoteMovesAiTagIntoLockedLikes` 波动），0 失败，4 项在线用例跳过；`:app:lintDebug` 通过。收尾单行清理后重编并复跑 `PantryScreenshotImportUiTest` 19/19（既有 OCR 时序用例重试通过）。
 - 实机：HMA-AL00（Android 10，备用机 66J0218B29010907）覆盖安装本次 debug 包（SHA-256 38743738a54ad27bedcd4b8c09a43bb429c226384aeeffe96247edb00b46cd3c，未清数据），`ReleaseFeedbackDeviceTest` 14/14 通过（重复截图断言同步为新文案），测后卸载独立测试包。未推送。
+
+## 12 月 19 日追加：编辑现货支持修正购买总份数，并补删除现货入口
+
+- 针对追问「那用户要是想要编辑购买总份数呢？你又不给我删除现货，又不给我重新识别图片录入」：上一条把购买总份数做成只读并把删除当兜底，但界面上确实没有删除入口，这个闭环不成立。现在：
+  1. 编辑现货新增可编辑「购买总份数」输入框（预填原值，`pantry_purchased_quantity_input`），并说明「整单买入份数，用于折算单价；可修正，原入库量与已消耗记录不变」。校验要求填写时为正整数且不少于原入库量，超界提示「购买总份数需大于 0」/「购买总份数不能少于原入库量」；`PantryRepository.editStock` 同口径兜底校验，`PantryItemEntity.fromDraft` 仅在草稿提供新值时更新 `purchasedQuantity`，仍保留 `initialStockQuantity`、`consumedQuantity`、`allocatedPaidCents` 历史。
+  2. 编辑现货底部新增「删除这批现货」→ 二次确认「确认删除 / 取消」；确认后调用 `PantryRepository.delete` 移除该批现货（未清跟团订单记录，关联订单的提示已写明），关闭编辑框并提示「已删除…」。删除会移除该批 `sourceScreenshotHash`，因此同一张截图可重新识别入库。
+- 自动化：新增 `PantryEndToEndUiTest#editPantry_updatesPurchasedQuantityKeepsHistoryAndRejectsBelowInitialStock`（界面改份数 4→6 持久化，初始入库 2/已消耗 1/实付 900 分保留，输 1 被拦截）、`#editPantry_deleteRequiresConfirmationAndRemovesStock`（二次确认后删除并刷新当前现货 0）；`PantryRepositoryTest#editStock_updatesPurchasedQuantityButKeepsInitialStockAndConsumptionHistory`、`PantryScreenshotImportRepositoryTest#deletingImportedBatchAllowsReimportingSameScreenshot`；`OrderPantryImportRepositoryTest` 断言编辑可更新购买总份数。定向 141 项全部通过；全量 `verifyCampus` 记录 run-20261219-191526-162-43932.log：2488 唯一用例，2482 首次通过，2 项重试通过（既有 `PantryScreenshotImportUiTest` OCR 时序与 `TasteProfileAiZoneUiTest` 波动），0 失败，4 项在线用例跳过；`:app:lintDebug` 通过。
+- 实机：HMA-AL00（Android 10，备用机 66J0218B29010907）覆盖安装本次 debug 包（SHA-256 1babf6859ab3f4938b8693b858f275935133116bfbd89d63fb7825c2a2f36f5c，未清数据），`ReleaseFeedbackDeviceTest` 14/14 通过，测后卸载独立测试包。未推送。

@@ -295,6 +295,22 @@ class PantryScreenshotImportRepositoryTest {
     }
 
     @Test
+    fun deletingImportedBatchAllowsReimportingSameScreenshot() = runTest {
+        val draft = PantryItemDraft(
+            itemName = "蓝莓乳酪布朗尼", quantity = 2, unit = "份",
+            storageType = PantryStorageType.FRIDGE, sourceScreenshotHash = "c".repeat(64),
+        )
+        val saved = pantry.importPantryItems(listOf(draft)).single()
+        assertThat(runCatching { pantry.importPantryItems(listOf(draft)) }.exceptionOrNull())
+            .isInstanceOf(ScreenshotAlreadyImported::class.java)
+
+        pantry.delete(saved.id)
+        val reimported = pantry.importPantryItems(listOf(draft)).single()
+        assertThat(reimported.id).isNotEqualTo(saved.id)
+        assertThat(reimported.itemName).isEqualTo("蓝莓乳酪布朗尼")
+    }
+
+    @Test
     fun failedOrderCanRetryButDoubleSubmitDoesNotAddStock() = runTest {
         val (merchant, _, order) = setupMerchantActivityAndOrder()
         val row = PantryItemDraft(merchantId = merchant.merchant.id, itemName = "奶", quantity = 2, unit = "瓶", storageType = PantryStorageType.FRIDGE)

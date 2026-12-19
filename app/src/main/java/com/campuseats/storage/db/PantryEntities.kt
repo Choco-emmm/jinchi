@@ -90,7 +90,7 @@ data class PantryItemEntity(
                 expiresOnEpochDay = draft.expiresOnEpochDay,
                 reminderDaysBefore = draft.reminderDaysBefore,
                 referencePriceCents = draft.referencePriceCents,
-                purchasedQuantity = if (existing == null) draft.purchasedQuantity ?: draft.quantity else existing.purchasedQuantity,
+                purchasedQuantity = if (existing == null) draft.purchasedQuantity ?: draft.quantity else draft.purchasedQuantity ?: existing.purchasedQuantity,
                 initialStockQuantity = if (existing == null) draft.quantity else existing.initialStockQuantity,
                 allocatedPaidCents = if (existing == null) draft.allocatedPaidCents else existing.allocatedPaidCents,
                 consumedQuantity = existing?.consumedQuantity ?: 0,

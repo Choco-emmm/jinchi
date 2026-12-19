@@ -81,6 +81,7 @@ fun PantryTabContent(
     onUndo: suspend (String) -> Boolean,
     onSaveDraft: (PantryItemDraft) -> Unit,
     onEditStock: suspend (PantryItem, PantryItemDraft) -> Unit,
+    onDeleteStock: suspend (PantryItem) -> Unit = {},
     onOpenMerchant: (String) -> Unit,
     onOpenActivity: (String) -> Unit = {},
     onLogMeal: (PantryItem) -> Unit,
@@ -319,6 +320,12 @@ fun PantryTabContent(
                 editorItem = null
             },
             onQuickCreateMerchant = if (item.isDepleted) onQuickCreateMerchant else null,
+            onDelete = if (item.isDepleted) null else {
+                {
+                    onDeleteStock(item)
+                    if (notice?.id == item.id) notice = null
+                }
+            },
         )
     }
 
