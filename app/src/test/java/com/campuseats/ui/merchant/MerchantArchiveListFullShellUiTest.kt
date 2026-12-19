@@ -1,16 +1,18 @@
 package com.campuseats.ui.merchant
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -120,9 +122,13 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("返回").performClick()
-        // The list is restored only once the Room query emits after navigating back.
+        composeRule.waitUntil(10_000L) {
+            runBlocking { container.merchantRepository.getMerchant(targetId)?.merchant?.isArchived == true }
+        }
+        composeRule.waitForTag("merchant_detail_back").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        // 返回后保留滚动位置。筛选行在 LazyColumn 顶部，可能尚未进入组合。
+        composeRule.waitForTag("merchant_list").performScrollToIndex(0)
         composeRule.waitForTag("merchant_filter_include_archived")
 
         // 默认列表：归档商家被隐藏，也没有恢复入口。
@@ -160,9 +166,13 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("返回").performClick()
-        // The list is restored only once the Room query emits after navigating back.
+        composeRule.waitUntil(10_000L) {
+            runBlocking { container.merchantRepository.getMerchant(targetId)?.merchant?.isArchived == true }
+        }
+        composeRule.waitForTag("merchant_detail_back").assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        // 返回后保留滚动位置。筛选行在 LazyColumn 顶部，可能尚未进入组合。
+        composeRule.waitForTag("merchant_list").performScrollToIndex(0)
         composeRule.waitForTag("merchant_filter_include_archived")
 
         composeRule.onNodeWithTag("merchant_filter_include_archived")

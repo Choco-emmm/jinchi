@@ -2,6 +2,7 @@ package com.campuseats.ui
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -151,7 +152,10 @@ class GroupSourceUiTest {
         composeRule.onNodeWithTag("detail_source_name_input").performTextInput("午团群")
         composeRule.onNodeWithTag("detail_source_add_confirm").performClick()
         composeRule.waitForTag("detail_source_switch_0")
-        composeRule.waitForText("发团来源（1）").performScrollTo().assertIsDisplayed()
+        val sourceCount = composeRule.waitForText("发团来源（1）")
+        // The confirmation dialog closes while the new source card changes the scroll range.
+        composeRule.waitUntil(5_000L) { sourceCount.performScrollTo().isDisplayed() }
+        sourceCount.assertIsDisplayed()
 
         // 卡片开关即时启停：轮询仓储直到启停态落库，避免异步写库未落地时读到旧快照。
         composeRule.onNodeWithTag("detail_source_switch_0").performScrollTo().performClick()
