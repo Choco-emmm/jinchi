@@ -138,8 +138,8 @@ class ModelGettingStartedUiTest {
         ui.setContent { CampusEatsApp(app) }
         ui.waitForTag("tab_PROFILE").performClick()
         click("profile_byok")
-        ui.waitForCondition("首页推荐请求已记录") { transport.requests.isNotEmpty() }
-        transport.requests.clear()
+        // 已保存密钥也不能在默认关闭自动推荐时触发启动请求。
+        assertThat(transport.requests).isEmpty()
         click("model_preset_openai")
         ui.onNodeWithTag("model_preset_openai").assertIsSelected()
         click("model_test_connection")

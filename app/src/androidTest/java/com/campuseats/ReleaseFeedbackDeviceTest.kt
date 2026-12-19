@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -280,11 +281,14 @@ class ReleaseFeedbackDeviceTest {
         val cards = shops.map { Recommendation(profile = it, score = 1.0, reasons = emptyList(),
             lastEatenAtEpochMillis = null, referencePriceCents = null, recentGoodCount = 0, urgentCutoffAtEpochMillis = null) }
         val deck = MealDeck()
+        val dark = androidx.compose.runtime.mutableStateOf(false)
         ui.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
-                CampusEatsTheme {
-                    Column(Modifier.verticalScroll(rememberScrollState())) {
-                        EatDecisionSection(cards, emptyList(), RecommendationFilters(), shops, {}, {}, {}, {}, {}, state = deck)
+                CampusEatsTheme(darkTheme = dark.value) {
+                    androidx.compose.material3.Surface {
+                        Column(Modifier.verticalScroll(rememberScrollState())) {
+                            EatDecisionSection(cards, emptyList(), RecommendationFilters(), shops, {}, {}, {}, {}, {}, state = deck)
+                        }
                     }
                 }
             }
@@ -299,7 +303,18 @@ class ReleaseFeedbackDeviceTest {
         tag("eat_recommendation_name").assertTextContains(target.merchant.name)
         assertTrue(tag("eat_previous_button_top").getUnclippedBoundsInRoot().top <
             tag("meal_ai_reason").getUnclippedBoundsInRoot().top)
-        tag("eat_previous_button_top").performScrollTo().performClick()
+        for (night in listOf(false, true)) {
+            ui.runOnIdle { dark.value = night }
+            tag("eat_previous_button_top").performScrollTo().assertIsDisplayed()
+            tag("meal_ai_reason").assertIsDisplayed()
+            if (androidx.test.platform.app.InstrumentationRegistry.getArguments().getString("captureDeck") == "true") {
+                val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
+                File(context.cacheDir, "feedback-deck-$night.png").outputStream().use {
+                    check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
+                }
+            }
+        }
+        tag("eat_previous_button_top").performClick()
         ui.onNodeWithText("换条件").performScrollTo().performClick()
         ui.runOnIdle { assertEquals(2, deck.history.size) }
         ui.onNodeWithText("尝新").performScrollTo().performClick()
