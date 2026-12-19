@@ -8,6 +8,7 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -26,6 +27,8 @@ import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.TestFixtures.merchantProfile
 import com.campuseats.testutil.setScrollableThemedContent
+import com.campuseats.testutil.waitForTag
+import com.campuseats.testutil.waitForText
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -462,5 +465,93 @@ class EatDecisionSectionUiTest {
             .assertExists()
         composeRule.onNodeWithTag("meal_temporary_demand").assertDoesNotExist()
         composeRule.onNodeWithTag("meal_temporary_ai_request").assertDoesNotExist()
+    }
+
+    @Test
+    fun deckHeaderRulesIconOpensLocalFlipRulesSheet() {
+        val profile = merchantProfile(id = "m-rules", name = "规则商家", supplyMode = SupplyMode.DELIVERY)
+        val recommendation = Recommendation(
+            profile = profile,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(profile),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+        composeRule.onNodeWithText("点牌揭晓").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("翻牌规则").assertExists()
+        val rulesButton = composeRule.onNodeWithTag("eat_deck_rules_button").assertIsDisplayed()
+        val rulesBounds = rulesButton.fetchSemanticsNode().boundsInRoot
+        val minTouchPx = 44f * composeRule.density.density
+        assertThat(rulesBounds.width).isAtLeast(minTouchPx)
+        assertThat(rulesBounds.height).isAtLeast(minTouchPx)
+        rulesButton.performClick()
+        composeRule.waitForTag("eat_deck_rules_sheet").assertExists()
+        (1..5).forEach { index ->
+            composeRule.onNodeWithTag("eat_deck_rules_line_$index").assertExists()
+        }
+        composeRule.onNodeWithTag("eat_deck_rules_line_4")
+            .assert(hasText("本餐从头再翻", substring = true))
+        composeRule.onNodeWithTag("eat_deck_rules_line_5")
+            .assert(hasText("翻牌不调用 AI、不需要联网", substring = true))
+    }
+
+    @Test
+    fun finishedRoundShowsPrimaryNextRoundAndHidesShuffleWhileUnseenRemain() {
+        val profiles = List(6) { index ->
+            merchantProfile(id = "m-$index", name = "商家$index", supplyMode = SupplyMode.DELIVERY)
+        }
+        val recommendations = profiles.mapIndexed { index, profile ->
+            Recommendation(
+                profile = profile,
+                score = 10.0 - index,
+                reasons = listOf(RecommendationReason.NeverEaten),
+                lastEatenAtEpochMillis = null,
+                referencePriceCents = null,
+                recentGoodCount = 0,
+                urgentCutoffAtEpochMillis = null,
+            )
+        }
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = recommendations,
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = profiles,
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+        composeRule.onNodeWithTag("eat_deck_rules_button").assertExists()
+        composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_deck_rules_button").assertExists()
+        repeat(5) {
+            composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+            composeRule.waitForIdle()
+        }
+        composeRule.waitForText("这轮翻完了")
+        composeRule.onNodeWithText("再翻一组").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("优先翻本餐还没看过的").assertExists()
+        composeRule.onNodeWithTag("meal_reshuffle_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_deck_rules_button").assertExists()
     }
 }

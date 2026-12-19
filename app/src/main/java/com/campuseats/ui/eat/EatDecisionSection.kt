@@ -37,6 +37,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -44,6 +45,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
@@ -186,6 +188,7 @@ fun EatDecisionSection(
     var compareLoading by remember(state) { mutableStateOf(false) }
     var aiCompareResult by remember(state) { mutableStateOf<Pair<String, String?>?>(null) }
     var pendingPantryEat by remember(state) { mutableStateOf<PantryItem?>(null) }
+    var showDeckRules by remember(state) { mutableStateOf(false) }
     val hasPantry = recommendations.any { it.pantryItem != null }
     val pool = recommendations.filter {
         val isPantry = it.pantryItem != null
@@ -367,7 +370,42 @@ fun EatDecisionSection(
                 modifier = Modifier.bringIntoViewRequester(conditionsAnchor),
             )
         }
-        if (recommendations.isEmpty() && history.isEmpty() && saved.isEmpty()) {
+        val deckEmpty = recommendations.isEmpty() && history.isEmpty() && saved.isEmpty()
+        if (!deckEmpty) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "翻牌选店 · 本地按本餐条件排序",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { showDeckRules = true },
+                    modifier = Modifier.size(44.dp).testTag("eat_deck_rules_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = "翻牌规则",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                if (current != null && index >= 0) {
+                    Text(
+                        text = "${index + 1} / ${minOf(VISIBLE_CARDS_PER_ROUND, history.size + unseen.size)}",
+                        style = MaterialTheme.typography.labelMedium.tabularNumerals(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("eat_deck_progress"),
+                    )
+                }
+            }
+        }
+        if (deckEmpty) {
             EatEmptyCard("当前餐次暂无可推荐的商家", "试试其他筛选条件，或添加新店。",
                 "去商家管理", onOpenMerchantList, Modifier.testTag("eat_no_recommendation_guide"))
         } else if (index < 0) {
@@ -445,9 +483,32 @@ fun EatDecisionSection(
                 1 -> Text("已留备选：${availableAlternatives.single().merchantName}")
                 else -> Text("已有 ${availableAlternatives.size} 个可用备选，可以集中比较")
             }
-            FlowRow {
-                TextButton(onClick = { state.startNextRound() }, modifier = Modifier.testTag("meal_next_round")) {
-                    Text(if (availableAlternatives.isEmpty()) "再来一组" else "继续翻牌")
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Button(
+                    onClick = { state.startNextRound() },
+                    shape = RoundedCornerShape(16.dp),
+                    contentPadding = PaddingValues(horizontal = 24.dp, vertical = 12.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("meal_next_round"),
+                ) {
+                    Text("再翻一组", fontWeight = FontWeight.SemiBold)
+                }
+                Text(
+                    "优先翻本餐还没看过的",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("meal_next_round_hint"),
+                )
+                if (unseen.isEmpty()) {
+                    TextButton(
+                        onClick = { state.reset() },
+                        modifier = Modifier.testTag("meal_reshuffle_button"),
+                    ) {
+                        Text("重新洗牌", style = MaterialTheme.typography.labelMedium)
+                    }
                 }
             }
             if (state.roundsWithoutNewAlternatives >= 2 && !state.guidanceDismissed) {
@@ -484,7 +545,6 @@ fun EatDecisionSection(
                     }
                 }
             }
-            Button(onClick = { state.reset() }) { Text("重新洗牌") }
         } else MerchantDeck(pool.size) {
             Column(
                 modifier = Modifier.pointerInput(current, pool, saved) {
@@ -499,26 +559,6 @@ fun EatDecisionSection(
                 }.padding(horizontal = 16.dp, vertical = 18.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "翻牌选店 · 本地按本餐条件排序",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "${index + 1} / ${minOf(VISIBLE_CARDS_PER_ROUND, history.size + unseen.size)}",
-                        style = MaterialTheme.typography.labelMedium.tabularNumerals(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("eat_deck_progress"),
-                    )
-                }
-
                 if (index > 0) {
                     TextButton(
                         onClick = { index-- },
@@ -666,6 +706,9 @@ fun EatDecisionSection(
                 onClose = { comparing = false },
             )
         }
+    }
+    if (showDeckRules) {
+        DeckRulesSheet(onDismiss = { showDeckRules = false })
     }
     pendingPantryEat?.let { pantry ->
         val sourceName = recommendations.firstOrNull { it.pantryItem?.id == pantry.id }

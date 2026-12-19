@@ -132,3 +132,11 @@
   2. 编辑现货底部新增「删除这批现货」→ 二次确认「确认删除 / 取消」；确认后调用 `PantryRepository.delete` 移除该批现货（未清跟团订单记录，关联订单的提示已写明），关闭编辑框并提示「已删除…」。删除会移除该批 `sourceScreenshotHash`，因此同一张截图可重新识别入库。
 - 自动化：新增 `PantryEndToEndUiTest#editPantry_updatesPurchasedQuantityKeepsHistoryAndRejectsBelowInitialStock`（界面改份数 4→6 持久化，初始入库 2/已消耗 1/实付 900 分保留，输 1 被拦截）、`#editPantry_deleteRequiresConfirmationAndRemovesStock`（二次确认后删除并刷新当前现货 0）；`PantryRepositoryTest#editStock_updatesPurchasedQuantityButKeepsInitialStockAndConsumptionHistory`、`PantryScreenshotImportRepositoryTest#deletingImportedBatchAllowsReimportingSameScreenshot`；`OrderPantryImportRepositoryTest` 断言编辑可更新购买总份数。定向 141 项全部通过；全量 `verifyCampus` 记录 run-20261219-191526-162-43932.log：2488 唯一用例，2482 首次通过，2 项重试通过（既有 `PantryScreenshotImportUiTest` OCR 时序与 `TasteProfileAiZoneUiTest` 波动），0 失败，4 项在线用例跳过；`:app:lintDebug` 通过。
 - 实机：HMA-AL00（Android 10，备用机 66J0218B29010907）覆盖安装本次 debug 包（SHA-256 1babf6859ab3f4938b8693b858f275935133116bfbd89d63fb7825c2a2f36f5c，未清数据），`ReleaseFeedbackDeviceTest` 14/14 通过，测后卸载独立测试包。未推送。
+
+## 12 月 19 日追加：翻牌规则入口常驻标题行，翻完操作区分层
+
+- 针对「翻完一轮后的操作区」「『i』规则入口」两项体验调整：
+  1. 翻牌区标题行「翻牌选店 · 本地按本餐条件排序」移到牌面之外、封面 / 揭晓 / 翻完三态常驻，右侧新增 44dp 触控的「i」图标（`contentDescription = "翻牌规则"`、`eat_deck_rules_button`）；进度 `1 / 5` 移到同一标题行右侧。点击弹出底部 `ModalBottomSheet`（`DeckRulesSheet.kt`），5 条短句说明加权随机、每轮最多 5 张且首张仅最高分 20 分以内抽取、跨轮优先未翻过、重新洗牌不影响已留备选和本餐条件、翻牌不调用 AI/不联网且独立于「AI 帮我选」，可下滑或点遮罩关闭。首屏不再出现规则段落。
+  2. 翻完一轮后主动作改为实心 `Button`「再翻一组」，下方小字「优先翻本餐还没看过的」；「重新洗牌」降级为小号 `TextButton`，仅在 `unseen` 为空（本餐候选全部翻过）时显示，`unseen` 还有剩余时不出现。`startNextRound()` 保留 `seen` 只清空当前轮历史与游标，`reset()` 保留已留备选与本餐条件。
+- 自动化：`EatDecisionSectionUiTest` 新增 `deckHeaderRulesIconOpensLocalFlipRulesSheet`（断言封面态规则图标可见、触控 bounds ≥ 44dp、点击后 Sheet 与 5 条规则文案存在、第 4/5 条关键口径）与 `finishedRoundShowsPrimaryNextRoundAndHidesShuffleWhileUnseenRemain`（6 店翻完第 1 轮、`unseen` 剩 1 家时只显示「再翻一组」与提示、不显示「重新洗牌」，规则入口三态常驻）；同步更新 `EatAndMealRecordUiTest` 翻完断言。定向 JVM 22/22 首次通过（run-20261219-192831-373-74576.log）；全量 `verifyCampus` 记录 run-20261219-192957-994-59704.log：2490 唯一用例，2485 首次通过，1 项重试通过（既有 `PantryScreenshotImportUiTest` OCR 时序波动），0 失败，4 项在线跳过；`:app:lintDebug` 通过。
+- 实机：HMA-AL00（Android 10，备用机 66J0218B29010907）覆盖安装本次 debug 包（SHA-256 901a76b16f8d7a4e7f5d24aed93b41d2d133dc08b03cbe103a74e487efb18cc7，未清数据），`ReleaseFeedbackDeviceTest` 14/14 通过，测后卸载独立测试包。未推送。

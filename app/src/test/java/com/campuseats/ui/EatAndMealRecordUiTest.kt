@@ -247,7 +247,9 @@ class EatAndMealRecordUiTest {
         // 筛选按店铺立场下探
         composeRule.onNodeWithTag("eat_filter_stance_AVOID").assertDoesNotExist()
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
-        composeRule.onNodeWithText("这轮翻完了").assertExists()
+        composeRule.waitForText("这轮翻完了")
+        composeRule.onNodeWithText("再翻一组").assertExists()
+        composeRule.onNodeWithText("优先翻本餐还没看过的").assertExists()
         composeRule.onNodeWithTag("meal_compare_alternatives").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_alternative_comparison").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌商家A").assertExists()
