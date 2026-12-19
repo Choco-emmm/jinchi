@@ -294,8 +294,8 @@ class EatAndMealRecordUiTest {
         composeRule.mainClock.advanceTimeBy(600L)
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithText("2 / 3").assertIsDisplayed()
-        composeRule.onNodeWithText("翻牌商家B").assertIsDisplayed()
+        composeRule.onNodeWithText("2 / 3").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("翻牌商家B").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("翻牌商家A").assertDoesNotExist()
         assertThat(haptics.performed).containsExactly(HapticFeedbackType.SegmentTick)
     }

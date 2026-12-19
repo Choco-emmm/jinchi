@@ -9,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -29,23 +28,19 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -62,16 +57,24 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -83,37 +86,39 @@ import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.Merchant
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
-import com.campuseats.ui.components.StancePill
-import com.campuseats.ui.components.StatusPill
-import com.campuseats.ui.components.SupplyModePill
-import com.campuseats.ui.theme.DarkDeckBackLeft
-import com.campuseats.ui.theme.DarkDeckBackRight
-import com.campuseats.ui.theme.DarkDeckBorder
-import com.campuseats.ui.theme.DarkDeckChipSelected
-import com.campuseats.ui.theme.DarkDeckChipSelectedInk
-import com.campuseats.ui.theme.DarkDeckFront
-import com.campuseats.ui.theme.DarkDeckGrid
-import com.campuseats.ui.theme.DarkDeckMutedOnCard
-import com.campuseats.ui.theme.DarkDeckOnCard
-import com.campuseats.ui.theme.DarkDeckPaper
-import com.campuseats.ui.theme.DarkDeckPaperButton
-import com.campuseats.ui.theme.DarkDeckStampInk
+import com.campuseats.ui.theme.DarkSiteAvocado
+import com.campuseats.ui.theme.DarkSiteBorder
+import com.campuseats.ui.theme.DarkSiteButter
+import com.campuseats.ui.theme.DarkSiteButton
+import com.campuseats.ui.theme.DarkSiteCard
+import com.campuseats.ui.theme.DarkSiteChipBg
+import com.campuseats.ui.theme.DarkSiteChipSelected
+import com.campuseats.ui.theme.DarkSiteChipSelectedInk
+import com.campuseats.ui.theme.DarkSiteInk
+import com.campuseats.ui.theme.DarkSiteInkMuted
+import com.campuseats.ui.theme.DarkSiteLineSoft
+import com.campuseats.ui.theme.DarkSiteOnRed
+import com.campuseats.ui.theme.DarkSitePaper
+import com.campuseats.ui.theme.DarkSiteRed
+import com.campuseats.ui.theme.DarkSiteRedDeep
+import com.campuseats.ui.theme.DarkSiteShadow
+import com.campuseats.ui.theme.SiteAvocado
+import com.campuseats.ui.theme.SiteButter
+import com.campuseats.ui.theme.SiteInk
+import com.campuseats.ui.theme.SiteInkMuted
+import com.campuseats.ui.theme.SiteInkSoft
+import com.campuseats.ui.theme.SiteLineSoft
+import com.campuseats.ui.theme.SiteOnRed
+import com.campuseats.ui.theme.SitePaper
+import com.campuseats.ui.theme.SitePaperPure
+import com.campuseats.ui.theme.SitePeach
+import com.campuseats.ui.theme.SiteRed
+import com.campuseats.ui.theme.SiteRedDeep
+import com.campuseats.ui.theme.SiteYellow
 import com.campuseats.ui.theme.TABULAR_NUMERALS
-import com.campuseats.ui.theme.ToastCocoa
-import com.campuseats.ui.theme.ToastOrange
-import com.campuseats.ui.theme.WarmDeckBackLeft
-import com.campuseats.ui.theme.WarmDeckBackRight
-import com.campuseats.ui.theme.WarmDeckChipBg
-import com.campuseats.ui.theme.WarmDeckFront
-import com.campuseats.ui.theme.WarmDeckGrid
-import com.campuseats.ui.theme.WarmDeckHairline
-import com.campuseats.ui.theme.WarmDeckInk
-import com.campuseats.ui.theme.WarmDeckMutedInk
-import com.campuseats.ui.theme.WarmDeckPaper
-import com.campuseats.ui.theme.WarmDeckTagInk
-import com.campuseats.ui.theme.WarmSurface
 import com.campuseats.ui.theme.tabularNumerals
 
 private const val VISIBLE_CARDS_PER_ROUND = 5
@@ -304,45 +309,50 @@ fun EatDecisionSection(
             add(filters.stance?.let { "印象 ${it.displayName}" } ?: "全部印象")
         }
         val palette = deckPalette()
-        val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
         val summaryShape = RoundedCornerShape(18.dp)
-        Row(
-            modifier = Modifier.fillMaxWidth()
-                .background(
-                    if (dark) MaterialTheme.colorScheme.surfaceContainer else WarmSurface,
-                    summaryShape,
-                )
-                .border(
-                    1.5.dp,
-                    if (dark) MaterialTheme.colorScheme.outlineVariant else WarmDeckHairline,
-                    summaryShape,
-                )
-                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text(
-                    "本餐条件",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    conditions.joinToString(" · "),
-                    style = MaterialTheme.typography.bodySmall,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    modifier = Modifier.testTag("meal_effective_filters"),
+        Box(Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+            Box(
+                Modifier.matchParentSize().offset(x = 3.dp, y = 3.dp)
+                    .background(palette.shadow, summaryShape),
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth()
+                    .clip(summaryShape)
+                    .background(palette.front)
+                    .border(2.dp, palette.border, summaryShape)
+                    .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "本餐条件",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.mutedOnCard,
+                    )
+                    Text(
+                        conditions.joinToString(" · "),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = palette.onCard,
+                        modifier = Modifier.testTag("meal_effective_filters"),
+                    )
+                }
+                DeckPillButton(
+                    text = if (showConditions) "收起条件" else "换条件",
+                    onClick = { showConditions = !showConditions },
+                    container = if (showConditions) palette.selectedChip else SiteButter,
+                    content = if (showConditions) palette.selectedChipInk else SiteInk,
+                    border = if (showConditions) palette.border else SiteInk,
+                    shadow = palette.shadow,
+                    minHeight = 40.dp,
+                    horizontalPadding = 14.dp,
+                    verticalPadding = 6.dp,
+                    textStyle = MaterialTheme.typography.labelLarge,
+                    modifier = Modifier.testTag("meal_conditions_toggle"),
                 )
             }
-            OutlinedButton(
-                onClick = { showConditions = !showConditions },
-                shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.5.dp, palette.border),
-                colors = ButtonDefaults.outlinedButtonColors(contentColor = palette.onCard),
-                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                modifier = Modifier.heightIn(min = 36.dp).testTag("meal_conditions_toggle"),
-            ) { Text(if (showConditions) "收起条件" else "换条件") }
         }
         LaunchedEffect(showConditions, revealConditions) {
             if (showConditions && revealConditions) {
@@ -389,191 +399,252 @@ fun EatDecisionSection(
         } else if (index < 0) {
             MerchantDeck(pool.size, cover = true) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().clickable { next() }.padding(horizontal = 20.dp, vertical = 16.dp).testTag("eat_reveal_action"),
+                    modifier = Modifier.fillMaxWidth().clickable(role = Role.Button) { next() }
+                        .padding(horizontal = 20.dp, vertical = 18.dp).testTag("eat_reveal_action"),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "✦  JINCHI  ✦",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Black,
-                        letterSpacing = 2.sp,
-                        color = if (dark) DarkDeckStampInk else WarmDeckMutedInk,
+                        text = "今日隐藏菜单",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.ExtraBold,
+                        letterSpacing = 1.4.sp,
+                        color = palette.accent,
                     )
-                    Image(
-                        painter = painterResource(R.drawable.deck_roll),
-                        contentDescription = null,
-                        modifier = Modifier.fillMaxWidth(0.68f).aspectRatio(330f / 207f),
-                    )
+                    // 官网首屏：黄油色块托住 05.1 笑脸大碗与橘饱，右下角贴「开饭啦！」贴纸。
+                    Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(0.88f)
+                                .rotate(-1.2f)
+                                .clip(RoundedCornerShape(30.dp))
+                                .background(SiteButter)
+                                .border(2.dp, SiteInk, RoundedCornerShape(30.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.deck_hero),
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxWidth().aspectRatio(620f / 555f),
+                            )
+                        }
+                        Box(Modifier.align(Alignment.TopEnd).offset(x = (-2).dp, y = (-2).dp).rotate(5f)) {
+                            Box(Modifier.matchParentSize().offset(x = 1.5.dp, y = 2.dp).background(SiteInk, RoundedCornerShape(50)))
+                            Text(
+                                text = "开饭啦！",
+                                modifier = Modifier.clip(RoundedCornerShape(50)).background(SiteAvocado)
+                                    .border(2.dp, SiteInk, RoundedCornerShape(50))
+                                    .padding(horizontal = 10.dp, vertical = 5.dp),
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = SiteInk,
+                            )
+                        }
+                    }
                     Row(
-                        modifier = Modifier
-                            .background(ToastOrange, RoundedCornerShape(28.dp))
-                            .border(2.dp, ToastCocoa, RoundedCornerShape(28.dp))
-                            .padding(horizontal = 26.dp, vertical = 10.dp),
+                        modifier = Modifier.padding(top = 4.dp)
+                            .drawBehind {
+                                drawRoundRect(
+                                    color = palette.shadow,
+                                    topLeft = Offset(2.dp.toPx(), 3.dp.toPx()),
+                                    size = Size(size.width, size.height),
+                                    cornerRadius = CornerRadius(size.height / 2f),
+                                )
+                            }
+                            .clip(RoundedCornerShape(50))
+                            .background(palette.accent)
+                            .border(2.dp, palette.border, RoundedCornerShape(50))
+                            .padding(horizontal = 24.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(Icons.Default.Shuffle, contentDescription = null, tint = ToastCocoa, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.Shuffle, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(20.dp))
                         Text(
                             text = "点牌揭晓",
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = ToastCocoa,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.onAccent,
                         )
                     }
                     Text(
-                        text = "先翻一张看看，不吃亏",
+                        text = "点击卡片或按钮揭晓下一顿",
                         style = MaterialTheme.typography.bodySmall,
-                        color = if (dark) DarkDeckStampInk else WarmDeckMutedInk,
+                        color = palette.mutedOnCard,
                     )
                 }
             }
         } else if (current == null) {
-            Text("这轮翻完了")
+            Text("这轮翻完了", color = palette.onCard, fontWeight = FontWeight.ExtraBold)
             val availableAlternatives = validMealAlternatives(saved, recommendations, nowEpochMillis)
             when (availableAlternatives.size) {
-                0 -> Text("还没有可用备选，可以再来一组")
-                1 -> Text("已留备选：${availableAlternatives.single().merchantName}")
-                else -> Text("已有 ${availableAlternatives.size} 个可用备选，可以集中比较")
+                0 -> Text("还没有可用备选，可以再来一组", color = palette.mutedOnCard)
+                1 -> Text("已留备选：${availableAlternatives.single().merchantName}", color = palette.mutedOnCard)
+                else -> Text("已有 ${availableAlternatives.size} 个可用备选，可以集中比较", color = palette.mutedOnCard)
             }
             FlowRow {
-                TextButton(onClick = { state.startNextRound() }, modifier = Modifier.testTag("meal_next_round")) {
-                    Text(if (availableAlternatives.isEmpty()) "再来一组" else "继续翻牌")
+                TextButton(
+                    onClick = { state.startNextRound() },
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.accentDeep),
+                    modifier = Modifier.testTag("meal_next_round"),
+                ) {
+                    Text(if (availableAlternatives.isEmpty()) "再来一组" else "继续翻牌", fontWeight = FontWeight.ExtraBold)
                 }
             }
             if (state.roundsWithoutNewAlternatives >= 2 && !state.guidanceDismissed) {
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-                    modifier = Modifier.fillMaxWidth().testTag("meal_temporary_taste_help"),
-                ) {
-                    Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.fillMaxWidth().testTag("meal_temporary_taste_help").padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(Modifier.matchParentSize().offset(x = 3.dp, y = 3.dp).background(SiteInk, RoundedCornerShape(18.dp)))
+                    Column(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(SiteButter)
+                            .border(2.dp, SiteInk, RoundedCornerShape(18.dp)).padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
                         Text(
                             "连续两轮没有留下备选",
                             style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SiteInk,
                         )
                         Text(
                             "想换个口味吗？可以调整本餐的选店倾向和来源，只影响这一餐，已留的备选会保留。",
                             style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
+                            color = SiteInkSoft,
                         )
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            OutlinedButton(
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            DeckPillButton(
+                                text = "调整本餐条件",
                                 onClick = {
                                     state.dismissGuidance()
                                     revealConditions = true
                                     showConditions = true
                                 },
+                                container = SiteRed,
+                                content = SiteOnRed,
+                                border = SiteInk,
+                                shadow = SiteInk,
+                                minHeight = 40.dp,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 6.dp,
+                                textStyle = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.testTag("meal_temporary_adjust"),
-                            ) { Text("调整本餐条件") }
-                            TextButton(
+                            )
+                            DeckPillButton(
+                                text = "先不用",
                                 onClick = { state.dismissGuidance() },
+                                container = SitePaperPure,
+                                content = SiteInk,
+                                border = SiteInk,
+                                shadow = SiteInk,
+                                minHeight = 40.dp,
+                                horizontalPadding = 14.dp,
+                                verticalPadding = 6.dp,
+                                textStyle = MaterialTheme.typography.labelLarge,
                                 modifier = Modifier.testTag("meal_skip_taste_help"),
-                            ) { Text("先不用") }
+                            )
                         }
                     }
                 }
             }
-            Button(onClick = { state.reset() }) { Text("重新洗牌") }
-        } else MerchantDeck(pool.size) {
-            Column(
-                modifier = Modifier.pointerInput(current, pool, saved) {
-                    var dx = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { dx = 0f },
-                        onDragEnd = {
-                            if (dx < -48.dp.toPx()) next()
-                            if (dx > 48.dp.toPx() && live != null) next(true)
-                        },
-                    ) { _, delta -> dx += delta }
-                }.padding(horizontal = 16.dp, vertical = 18.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
+                DeckPillButton(
+                    text = "重新洗牌",
+                    onClick = { state.reset() },
+                    container = palette.accent,
+                    content = palette.onAccent,
+                    border = palette.border,
+                    shadow = palette.shadow,
+                    minHeight = 44.dp,
+                )
+            }
+        } else {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(start = 4.dp, end = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = "翻牌选店",
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = if (dark) palette.onCard else WarmDeckTagInk,
-                        modifier = Modifier
-                            .background(
-                                if (dark) DarkDeckPaperButton else WarmSurface,
-                                RoundedCornerShape(8.dp),
-                            )
-                            .padding(horizontal = 9.dp, vertical = 4.dp),
-                    )
+                    Box(
+                        Modifier.clip(RoundedCornerShape(50)).background(SiteYellow)
+                            .border(2.dp, SiteInk, RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                    ) {
+                        Text(
+                            text = "翻牌选店",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SiteInk,
+                        )
+                    }
                     Text(
                         text = "${index + 1} / ${minOf(VISIBLE_CARDS_PER_ROUND, history.size + unseen.size)}",
                         style = MaterialTheme.typography.labelMedium.tabularNumerals(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (dark) palette.onCard else WarmDeckMutedInk,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.mutedOnCard,
                         modifier = Modifier.testTag("eat_deck_progress"),
                     )
                 }
 
-                if (index > 0) {
-                    TextButton(
-                        onClick = { index-- },
-                        colors = ButtonDefaults.textButtonColors(contentColor = if (dark) MaterialTheme.colorScheme.primary else WarmDeckInk),
-                        modifier = Modifier.heightIn(min = 32.dp).testTag("eat_previous_button_top"),
-                    ) { Text("上一张", fontWeight = FontWeight.SemiBold) }
-                }
-                AnimatedContent(
-                    targetState = current,
-                    transitionSpec = { flipTransition() },
-                    label = "eat_recommendation_flip",
-                ) { shown ->
-                    RecommendationBody(shown, zone, state.aiReasons[shown.key])
+                MerchantDeck(pool.size) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth().pointerInput(current, pool, saved) {
+                            var dx = 0f
+                            detectHorizontalDragGestures(
+                                onDragStart = { dx = 0f },
+                                onDragEnd = {
+                                    if (dx < -48.dp.toPx()) next()
+                                    if (dx > 48.dp.toPx() && live != null) next(true)
+                                },
+                            ) { _, delta -> dx += delta }
+                        }.padding(horizontal = 16.dp, vertical = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (index > 0) {
+                            TextButton(
+                                onClick = { index-- },
+                                colors = ButtonDefaults.textButtonColors(contentColor = palette.accentDeep),
+                                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 0.dp),
+                                modifier = Modifier.heightIn(min = 32.dp).testTag("eat_previous_button_top"),
+                            ) { Text("上一张", fontWeight = FontWeight.ExtraBold) }
+                        }
+                        AnimatedContent(
+                            targetState = current,
+                            transitionSpec = { flipTransition() },
+                            label = "eat_recommendation_flip",
+                        ) { shown ->
+                            RecommendationBody(shown, zone, state.aiReasons[shown.key])
+                        }
+                    }
                 }
 
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                BoxWithConstraints(Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 3.dp)) {
                     val stacked = maxWidth < 236.dp || LocalDensity.current.fontScale > 1.25f
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                         maxItemsInEachRow = if (stacked) 1 else 2,
                     ) {
-                        OutlinedButton(
+                        DeckPillButton(
+                            text = "换一家",
                             onClick = { next() },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(2.dp, palette.border),
-                            colors = ButtonDefaults.outlinedButtonColors(
-                                containerColor = if (dark) DarkDeckPaperButton else WarmSurface,
-                                contentColor = palette.onCard,
-                            ),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp)
-                                .testTag("eat_next_button"),
-                        ) {
-                            Icon(Icons.Default.Shuffle, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("换一家", fontWeight = FontWeight.Bold)
-                        }
-                        if (live != null && (live.activityId != null || live.profile.merchant.supplyMode == SupplyMode.DELIVERY)) Button(
-                            onClick = { live.activityId?.let(onSession) ?: onLaunch(live.profile) },
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(2.dp, ToastCocoa),
-                            colors = ButtonDefaults.buttonColors(containerColor = ToastOrange, contentColor = ToastCocoa),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 10.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = 44.dp)
-                                .testTag("eat_choose_button"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp),
+                            container = palette.paperButton,
+                            content = palette.onCard,
+                            border = palette.border,
+                            shadow = palette.shadow,
+                            leadingIcon = Icons.Default.Shuffle,
+                            minHeight = 46.dp,
+                            modifier = Modifier.weight(1f).testTag("eat_next_button"),
+                        )
+                        if (live != null && (live.activityId != null || live.profile.merchant.supplyMode == SupplyMode.DELIVERY)) {
+                            DeckPillButton(
+                                text = "就吃它",
+                                onClick = { live.activityId?.let(onSession) ?: onLaunch(live.profile) },
+                                container = palette.accent,
+                                content = palette.onAccent,
+                                border = palette.border,
+                                shadow = palette.shadow,
+                                leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
+                                minHeight = 46.dp,
+                                modifier = Modifier.weight(1f).testTag("eat_choose_button"),
                             )
-                            Spacer(Modifier.width(6.dp))
-                            Text("就吃它", fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -581,29 +652,33 @@ fun EatDecisionSection(
                 if (live == null) Text(
                     "已失效，仅供回看",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.mutedOnCard,
                     modifier = Modifier.fillMaxWidth(),
                     textAlign = TextAlign.Center,
                 )
                 else FlowRow(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 3.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                 ) {
-                    OutlinedButton(
+                    DeckPillButton(
+                        text = "留备选",
                         onClick = { next(true) },
-                        shape = RoundedCornerShape(24.dp),
-                        border = BorderStroke(2.dp, palette.border),
-                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.Transparent, contentColor = palette.onCard),
-                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 8.dp),
-                        modifier = Modifier.heightIn(min = 40.dp),
-                    ) { Text("留备选", fontWeight = FontWeight.SemiBold) }
+                        container = palette.paperButton,
+                        content = palette.onCard,
+                        border = palette.border,
+                        shadow = palette.shadow,
+                        minHeight = 42.dp,
+                        horizontalPadding = 18.dp,
+                        verticalPadding = 8.dp,
+                        textStyle = MaterialTheme.typography.labelLarge,
+                    )
                 }
                 if (live != null) TextButton(
                     onClick = { onOpenMerchant(current.profile.merchant.id) },
-                    colors = ButtonDefaults.textButtonColors(contentColor = if (dark) MaterialTheme.colorScheme.primary else WarmDeckInk),
+                    colors = ButtonDefaults.textButtonColors(contentColor = palette.accentDeep),
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("eat_open_merchant_button"),
                 ) {
-                    Text("详情", fontWeight = FontWeight.SemiBold)
+                    Text("详情", fontWeight = FontWeight.ExtraBold)
                 }
             }
         }
@@ -674,25 +749,28 @@ private fun MealConditionsPanel(
     onAskAiForRound: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    val panelBorder = if (dark) MaterialTheme.colorScheme.outlineVariant else WarmDeckHairline
-    Card(
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = if (dark) MaterialTheme.colorScheme.surfaceContainerLow else WarmSurface,
-        ),
-        border = BorderStroke(1.5.dp, panelBorder),
-        modifier = modifier.fillMaxWidth().testTag("meal_conditions_panel"),
-    ) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("调整本餐条件", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+    val palette = deckPalette()
+    val panelShape = RoundedCornerShape(22.dp)
+    Box(modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+        Box(Modifier.matchParentSize().offset(x = 3.dp, y = 4.dp).background(palette.shadow, panelShape))
+        Column(
+            Modifier.fillMaxWidth().clip(panelShape).background(palette.front)
+                .border(2.5.dp, palette.border, panelShape).padding(14.dp).testTag("meal_conditions_panel"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                "调整本餐条件",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.onCard,
+            )
             Text(
                 "只影响这一餐，不会改动长期饮食偏好。改动后按新条件重新发牌，已留的本餐备选会保留。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.mutedOnCard,
                 modifier = Modifier.testTag("meal_conditions_help"),
             )
-            Text("选店倾向", style = MaterialTheme.typography.labelLarge)
+            Text("选店倾向", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = palette.accentDeep)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("熟悉", "均衡", "尝新").forEach { label ->
                     MealFilterChip(
@@ -706,9 +784,9 @@ private fun MealConditionsPanel(
             Text(
                 "熟悉多推常吃，尝新多推没吃过的；只调整翻牌顺序，不会排除任何商家。",
                 style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                color = palette.mutedOnCard,
             )
-            Text("来源范围", style = MaterialTheme.typography.labelLarge)
+            Text("来源范围", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = palette.accentDeep)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MealFilterChip(
                     selected = state.source == null,
@@ -730,7 +808,7 @@ private fun MealConditionsPanel(
                 )
             }
             if (groups.isNotEmpty()) {
-                Text("分组", style = MaterialTheme.typography.labelLarge)
+                Text("分组", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = palette.accentDeep)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     MealFilterChip(
                         selected = filters.groupId == null,
@@ -750,7 +828,7 @@ private fun MealConditionsPanel(
                     }
                 }
             }
-            Text("店铺印象", style = MaterialTheme.typography.labelLarge)
+            Text("店铺印象", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = palette.accentDeep)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 MealFilterChip(
                     selected = filters.stance == null,
@@ -770,23 +848,39 @@ private fun MealConditionsPanel(
                 }
             }
             if (aiAvailable) {
-                Text("一句话需求（AI 可选）", style = MaterialTheme.typography.labelLarge)
+                Text("一句话需求（AI 可选）", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = palette.accentDeep)
                 OutlinedTextField(
                     value = state.temporaryDemand,
                     onValueChange = { state.temporaryDemand = it },
                     placeholder = { Text("例如：想吃清淡一点，预算 15 以内") },
                     singleLine = true,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedContainerColor = palette.paperButton,
+                        unfocusedContainerColor = palette.paperButton,
+                        focusedTextColor = palette.onCard,
+                        unfocusedTextColor = palette.onCard,
+                        cursorColor = palette.accent,
+                        focusedPlaceholderColor = palette.mutedOnCard,
+                        unfocusedPlaceholderColor = palette.mutedOnCard,
+                    ),
                     modifier = Modifier.fillMaxWidth().testTag("meal_temporary_demand"),
                 )
                 TextButton(
                     onClick = { onAskAiForRound(state.temporaryDemand.trim()) },
                     enabled = state.temporaryDemand.isNotBlank() && !state.aiLoading,
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = palette.accentDeep,
+                        disabledContentColor = palette.mutedOnCard.copy(alpha = 0.6f),
+                    ),
                     modifier = Modifier.testTag("meal_temporary_ai_request"),
-                ) { Text(if (state.aiLoading) "正在安排…" else "让 AI 按这句话排牌") }
+                ) { Text(if (state.aiLoading) "正在安排…" else "让 AI 按这句话排牌", fontWeight = FontWeight.ExtraBold) }
                 Text(
                     "未配置 AI 或离线时，仍可用上面的条件本地翻牌。",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = palette.mutedOnCard,
                 )
             }
         }
@@ -806,100 +900,191 @@ private fun flipTransition(): ContentTransform {
 
 private data class DeckPalette(
     val border: Color,
+    val shadow: Color,
     val cover: Color,
-    val coverGrid: Color,
     val front: Color,
     val backLeft: Color,
     val backRight: Color,
     val onCard: Color,
     val mutedOnCard: Color,
+    val accent: Color,
+    val accentDeep: Color,
+    val onAccent: Color,
+    val paperButton: Color,
+    val artWell: Color,
+    val artWellBorder: Color,
+    val chipBg: Color,
+    val selectedChip: Color,
+    val selectedChipInk: Color,
 )
 
 @Composable
 private fun deckPalette(): DeckPalette {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     return if (dark) DeckPalette(
-        border = DarkDeckBorder,
-        cover = DarkDeckPaper,
-        coverGrid = DarkDeckGrid,
-        front = DarkDeckFront,
-        backLeft = DarkDeckBackLeft,
-        backRight = DarkDeckBackRight,
-        onCard = DarkDeckOnCard,
-        mutedOnCard = DarkDeckMutedOnCard,
+        border = DarkSiteBorder,
+        shadow = DarkSiteShadow,
+        cover = DarkSiteCard,
+        front = DarkSiteCard,
+        backLeft = DarkSiteButter,
+        backRight = DarkSiteAvocado,
+        onCard = DarkSiteInk,
+        mutedOnCard = DarkSiteInkMuted,
+        accent = DarkSiteRed,
+        accentDeep = DarkSiteRedDeep,
+        onAccent = DarkSiteOnRed,
+        paperButton = DarkSiteButton,
+        artWell = DarkSitePaper,
+        artWellBorder = DarkSiteLineSoft,
+        chipBg = DarkSiteChipBg,
+        selectedChip = DarkSiteChipSelected,
+        selectedChipInk = DarkSiteChipSelectedInk,
     ) else DeckPalette(
-        border = WarmDeckInk,
-        cover = WarmDeckPaper,
-        coverGrid = WarmDeckGrid,
-        front = WarmDeckFront,
-        backLeft = WarmDeckBackLeft,
-        backRight = WarmDeckBackRight,
-        onCard = WarmDeckInk,
-        mutedOnCard = WarmDeckTagInk,
+        border = SiteInk,
+        shadow = SiteInk,
+        cover = SitePaperPure,
+        front = SitePaperPure,
+        backLeft = SiteButter,
+        backRight = SiteAvocado,
+        onCard = SiteInk,
+        mutedOnCard = SiteInkMuted,
+        accent = SiteRed,
+        accentDeep = SiteRedDeep,
+        onAccent = SiteOnRed,
+        paperButton = SitePaperPure,
+        artWell = SitePaper,
+        artWellBorder = SiteLineSoft,
+        chipBg = SitePaperPure,
+        selectedChip = SiteInk,
+        selectedChipInk = SitePaperPure,
     )
 }
 
-private fun Modifier.toastGrid(lineColor: Color, step: Dp): Modifier = drawBehind {
-    val stepPx = step.toPx()
-    val stroke = 1.dp.toPx()
-    var x = stepPx
-    while (x < size.width) {
-        drawLine(lineColor, Offset(x, 0f), Offset(x, size.height), strokeWidth = stroke)
-        x += stepPx
-    }
-    var y = stepPx
-    while (y < size.height) {
-        drawLine(lineColor, Offset(0f, y), Offset(size.width, y), strokeWidth = stroke)
-        y += stepPx
-    }
+/** 官网翻牌正面的红色虚线内框（CSS: 3px dashed red, outline-offset:-15px）。 */
+private fun Modifier.dashedOutline(
+    color: Color,
+    inset: Dp = 7.dp,
+    radius: Dp = 20.dp,
+    width: Dp = 2.5.dp,
+): Modifier = drawBehind {
+    val i = inset.toPx()
+    if (size.width <= i * 2 || size.height <= i * 2) return@drawBehind
+    drawRoundRect(
+        color = color,
+        topLeft = Offset(i, i),
+        size = Size(size.width - i * 2, size.height - i * 2),
+        cornerRadius = CornerRadius(radius.toPx()),
+        style = Stroke(
+            width = width.toPx(),
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(9.dp.toPx(), 7.dp.toPx()), 0f),
+        ),
+    )
 }
 
 @Composable
 private fun MerchantDeck(candidateCount: Int, cover: Boolean = false, content: @Composable () -> Unit) {
     val palette = deckPalette()
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(26.dp)
     val layers = deckBackLayerCount(candidateCount)
     Box(
         Modifier.fillMaxWidth().padding(
-            start = 8.dp,
-            end = 8.dp,
-            top = if (layers > 0) 14.dp else 8.dp,
-            bottom = 8.dp,
+            start = 6.dp,
+            end = 16.dp,
+            top = if (layers > 0) 12.dp else 4.dp,
+            bottom = 14.dp,
         ),
     ) {
         repeat(layers) { layer ->
             val left = layer == 0
             Box(
                 Modifier.matchParentSize()
-                    .offset(x = if (left) (-7).dp else 7.dp, y = (-5).dp)
-                    .rotate(if (left) -4.5f else 4.5f)
+                    .offset(x = if (left) (-5).dp else 5.dp, y = (-4).dp)
+                    .rotate(if (left) -3.2f else 3.2f)
                     .background(if (left) palette.backLeft else palette.backRight, shape)
                     .border(2.dp, palette.border, shape)
                     .testTag("eat_back_layer_$layer"),
             )
         }
-        // Hard cocoa drop edge from prototypes/today (box-shadow: 0 2px ink).
-        Box(
-            Modifier.matchParentSize()
-                .offset(y = 3.dp)
-                .background(palette.border, shape),
-        )
-        Card(
-            shape = shape,
-            colors = CardDefaults.cardColors(
-                containerColor = if (cover) palette.cover else palette.front,
-                contentColor = palette.onCard,
-            ),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = BorderStroke(2.dp, palette.border),
-            modifier = Modifier.fillMaxWidth().testTag("eat_recommendation_card"),
+        // 官网翻牌卡投影：8px 9px 0 ink，硬边无模糊。
+        Box(Modifier.matchParentSize().offset(x = 7.dp, y = 8.dp).background(palette.shadow, shape))
+        Column(
+            modifier = Modifier.fillMaxWidth()
+                .clip(shape)
+                .background(if (cover) palette.cover else palette.front)
+                .border(3.dp, palette.border, shape)
+                .testTag("eat_recommendation_card"),
         ) {
-            if (cover) {
-                Box(Modifier.fillMaxWidth().toastGrid(palette.coverGrid, 22.dp)) { content() }
-            } else {
-                content()
-            }
+            if (cover) Box(Modifier.fillMaxWidth().dashedOutline(palette.accent)) { content() } else content()
         }
+    }
+}
+
+@Composable
+private fun DeckPillButton(
+    text: String,
+    onClick: () -> Unit,
+    container: Color,
+    content: Color,
+    border: Color,
+    modifier: Modifier = Modifier,
+    shadow: Color? = null,
+    leadingIcon: ImageVector? = null,
+    minHeight: Dp = 46.dp,
+    horizontalPadding: Dp = 16.dp,
+    verticalPadding: Dp = 10.dp,
+    textStyle: TextStyle? = null,
+) {
+    val shape = RoundedCornerShape(50)
+    Row(
+        modifier = modifier
+            .heightIn(min = minHeight)
+            .then(
+                if (shadow != null) Modifier.drawBehind {
+                    drawRoundRect(
+                        color = shadow,
+                        topLeft = Offset(2.dp.toPx(), 3.dp.toPx()),
+                        size = Size(size.width, size.height),
+                        cornerRadius = CornerRadius(size.height / 2f),
+                    )
+                } else Modifier,
+            )
+            .clip(shape)
+            .background(container)
+            .border(2.dp, border, shape)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPadding, vertical = verticalPadding),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (leadingIcon != null) {
+            Icon(leadingIcon, contentDescription = null, tint = content, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+        }
+        Text(
+            text = text,
+            style = textStyle ?: MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.ExtraBold,
+            color = content,
+        )
+    }
+}
+
+/** 官网贴纸标签：墨色描边 + 黄油/牛油果/蜜桃色块的胶囊小签。 */
+@Composable
+private fun DeckTag(text: String, container: Color, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier = modifier
+            .background(container, shape)
+            .border(1.5.dp, SiteInk, shape)
+            .padding(horizontal = 8.dp, vertical = 3.dp),
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = SiteInk,
+        )
     }
 }
 
@@ -910,20 +1095,46 @@ private fun MealFilterChip(
     label: String,
     modifier: Modifier = Modifier,
 ) {
-    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
-    FilterChip(
-        selected = selected,
-        onClick = onClick,
-        label = { Text(label, fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium) },
-        shape = RoundedCornerShape(24.dp),
-        colors = FilterChipDefaults.filterChipColors(
-            containerColor = if (dark) MaterialTheme.colorScheme.surfaceContainerHigh else WarmDeckChipBg,
-            labelColor = if (dark) MaterialTheme.colorScheme.onSurface else WarmDeckInk,
-            selectedContainerColor = if (dark) DarkDeckChipSelected else WarmDeckInk,
-            selectedLabelColor = if (dark) DarkDeckChipSelectedInk else WarmSurface,
-        ),
-        modifier = modifier,
-    )
+    val palette = deckPalette()
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = modifier
+            .heightIn(min = 40.dp)
+            .clip(shape)
+            .background(if (selected) palette.selectedChip else palette.chipBg)
+            .border(2.dp, if (selected) palette.selectedChip else palette.border, shape)
+            .selectable(selected = selected, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.SemiBold,
+            color = if (selected) palette.selectedChipInk else palette.onCard,
+        )
+    }
+}
+
+/** 官网翻牌菜单的四张食物图：拉面碗 / 照烧饭 / 饺子 / 吐司，按店名与供给形态稳定映射。 */
+private fun mealArtRes(merchant: Merchant): Int {
+    val name = merchant.name.lowercase()
+    return when {
+        listOf("吐司", "面包", "贝果", "三明治", "烘焙", "蛋糕", "bakery", "bread", "toast", "cake").any { it in name } ->
+            R.drawable.deck_art_toast
+        listOf("拉面", "面", "粉", "汤", "ramen", "noodle").any { it in name } ->
+            R.drawable.deck_art_bowl
+        listOf("饺", "馄饨", "小笼", "包子", "生煎", "gyoza", "dumpling").any { it in name } ->
+            R.drawable.deck_art_gyoza
+        merchant.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL -> R.drawable.deck_art_rice
+        merchant.supplyMode == SupplyMode.ONLINE_BAKERY || merchant.supplyMode == SupplyMode.RETAIL_BRAND -> R.drawable.deck_art_toast
+        else -> when ((merchant.id.hashCode() and Int.MAX_VALUE) % 4) {
+            0 -> R.drawable.deck_art_rice
+            1 -> R.drawable.deck_art_bowl
+            2 -> R.drawable.deck_art_gyoza
+            else -> R.drawable.deck_art_toast
+        }
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -937,19 +1148,47 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Image(
-            painter = painterResource(
-                if (merchant.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL || merchant.id.hashCode() % 2 == 0) R.drawable.deck_bowl
-                else R.drawable.deck_roll,
-            ),
-            contentDescription = null,
-            modifier = Modifier.size(if (compact) 76.dp else 108.dp),
-        )
+        // 官网翻牌背面的 .flip-art 插画槽：纸色底 + 细线框 + 居中官方插画。
+        Box(
+            modifier = Modifier.fillMaxWidth().heightIn(min = if (compact) 112.dp else 142.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(palette.artWell)
+                .border(1.5.dp, palette.artWellBorder, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(mealArtRes(merchant)),
+                contentDescription = null,
+                modifier = Modifier.size(if (compact) 92.dp else 122.dp),
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = merchant.supplyMode.displayName,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.ExtraBold,
+                letterSpacing = 0.6.sp,
+                color = palette.accentDeep,
+            )
+            if (merchant.supplyMode == SupplyMode.DELIVERY && recommendation.referencePriceCents != null) {
+                Text(
+                    text = "参考 ${Money.formatYuan(recommendation.referencePriceCents)}",
+                    style = MaterialTheme.typography.labelMedium.tabularNumerals(),
+                    fontWeight = FontWeight.ExtraBold,
+                    color = palette.accentDeep,
+                )
+            }
+        }
         Text(
             text = merchant.name,
             style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.ExtraBold,
-            textAlign = TextAlign.Center,
+            fontWeight = FontWeight.Black,
+            textAlign = TextAlign.Start,
+            color = palette.onCard,
             modifier = Modifier.fillMaxWidth().testTag("eat_recommendation_name"),
         )
 
@@ -957,7 +1196,6 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
             Text(
                 text = "AI 推荐理由 · $aiReason",
                 style = MaterialTheme.typography.bodyMedium,
-                textAlign = TextAlign.Center,
                 color = palette.onCard,
                 modifier = Modifier.fillMaxWidth().testTag("meal_ai_reason"),
             )
@@ -965,7 +1203,6 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
             Text(
                 text = "本地依据 · ${merchant.supplyMode.displayName}",
                 style = MaterialTheme.typography.bodySmall,
-                textAlign = TextAlign.Center,
                 color = palette.mutedOnCard,
                 modifier = Modifier.fillMaxWidth(),
             )
@@ -973,25 +1210,22 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
 
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            SupplyModePill(merchant.supplyMode)
-            StancePill(merchant.stance)
-            recommendation.profile.groups.forEach { group ->
-                StatusPill(
-                    text = "#${group.name}",
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            val modeTag = when (merchant.supplyMode) {
+                SupplyMode.DELIVERY -> SiteButter
+                SupplyMode.CAMPUS_GROUP_MEAL -> SiteAvocado
+                SupplyMode.ONLINE_BAKERY -> SitePeach
+                SupplyMode.RETAIL_BRAND -> SiteYellow
             }
-            if (merchant.supplyMode == SupplyMode.DELIVERY && recommendation.referencePriceCents != null) {
-                StatusPill(
-                    text = "参考 ${Money.formatYuan(recommendation.referencePriceCents)}",
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    fontFeatureSettings = TABULAR_NUMERALS,
-                )
+            DeckTag(merchant.supplyMode.displayName, modeTag)
+            DeckTag(
+                merchant.stance.displayName,
+                if (merchant.stance == MerchantStance.FAVORITE) SiteAvocado else SitePaperPure,
+            )
+            recommendation.profile.groups.forEach { group ->
+                DeckTag("#${group.name}", SitePeach)
             }
         }
 
@@ -1026,7 +1260,8 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
                     Text(
                         "推荐依据",
                         style = MaterialTheme.typography.labelMedium,
-                        color = palette.mutedOnCard,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = palette.accentDeep,
                         modifier = Modifier.padding(top = 4.dp),
                     )
                     Column(modifier = Modifier.testTag("eat_reason_list"), verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -1045,7 +1280,8 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
             Text(
                 "为什么推荐它",
                 style = MaterialTheme.typography.labelMedium,
-                color = palette.mutedOnCard,
+                fontWeight = FontWeight.ExtraBold,
+                color = palette.accentDeep,
             )
             Column(
                 modifier = Modifier.testTag("eat_reason_list"),
@@ -1068,52 +1304,57 @@ private fun EatEmptyCard(
     modifier: Modifier = Modifier,
 ) {
     val palette = deckPalette()
-    val shape = RoundedCornerShape(24.dp)
-    Box(Modifier.fillMaxWidth().padding(start = 8.dp, end = 8.dp, top = 6.dp, bottom = 8.dp)) {
-        Box(Modifier.matchParentSize().offset(y = 3.dp).background(palette.border, shape))
-        Card(
-            shape = shape,
-            colors = CardDefaults.cardColors(containerColor = palette.cover, contentColor = palette.onCard),
-            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = BorderStroke(2.dp, palette.border),
-            modifier = modifier.fillMaxWidth(),
+    val shape = RoundedCornerShape(26.dp)
+    Box(Modifier.fillMaxWidth().padding(start = 6.dp, end = 16.dp, top = 4.dp, bottom = 14.dp)) {
+        Box(Modifier.matchParentSize().offset(x = 7.dp, y = 8.dp).background(palette.shadow, shape))
+        Column(
+            modifier = modifier.fillMaxWidth()
+                .clip(shape)
+                .background(palette.cover)
+                .border(3.dp, palette.border, shape)
+                .dashedOutline(palette.accent)
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth().toastGrid(palette.coverGrid, 22.dp).padding(horizontal = 20.dp, vertical = 20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            Box(
+                modifier = Modifier.fillMaxWidth(0.84f)
+                    .clip(RoundedCornerShape(28.dp))
+                    .background(SiteButter)
+                    .border(2.dp, SiteInk, RoundedCornerShape(28.dp))
+                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                contentAlignment = Alignment.Center,
             ) {
                 Image(
-                    painter = painterResource(R.drawable.deck_roll),
+                    painter = painterResource(R.drawable.deck_hero),
                     contentDescription = null,
-                    modifier = Modifier.fillMaxWidth(0.6f).aspectRatio(330f / 207f),
+                    modifier = Modifier.fillMaxWidth().aspectRatio(620f / 555f),
                 )
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.ExtraBold,
-                    textAlign = TextAlign.Center,
-                    color = palette.onCard,
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = palette.mutedOnCard,
-                )
-                Button(
-                    onClick = onAction,
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(2.dp, ToastCocoa),
-                    colors = ButtonDefaults.buttonColors(containerColor = ToastOrange, contentColor = ToastCocoa),
-                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
-                    modifier = Modifier.heightIn(min = 44.dp),
-                ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(actionText, fontWeight = FontWeight.Bold)
-                }
             }
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.ExtraBold,
+                textAlign = TextAlign.Center,
+                color = palette.onCard,
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = palette.mutedOnCard,
+            )
+            DeckPillButton(
+                text = actionText,
+                onClick = onAction,
+                container = palette.accent,
+                content = palette.onAccent,
+                border = palette.border,
+                shadow = palette.shadow,
+                leadingIcon = Icons.Default.Add,
+                minHeight = 46.dp,
+                horizontalPadding = 20.dp,
+            )
         }
     }
 }
