@@ -331,6 +331,29 @@ class PantryScreenshotImportUiTest {
     }
 
     @Test
+    fun totalPriceModeQuantityIncreaseSyncsPurchasedAndImportsWithoutStaleQuantityError() {
+        var saved: List<PantryItemDraft>? = null
+        mount(prefill(OrderPrefillItem("芝麻庞多米", quantity = 1, unitPriceCents = 2500))) { drafts -> saved = drafts }
+
+        // 先按 1 份切到商品总价填写（原始购入数量被记为 1），再用「＋ 增加」加到 4 份。
+        composeRule.onNodeWithText("按商品总价填写").performScrollTo().performClick()
+        repeat(3) { click("pantry_import_plus_0") }
+        // 原始购入数量直接可见，不必展开存放设置就能核对。
+        composeRule.onNodeWithTag("pantry_import_purchased_0").assertIsDisplayed().assertTextContains("4")
+        composeRule.onNodeWithText("按单价填写").performScrollTo().assertIsDisplayed()
+        click("pantry_import_confirm")
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("pantry_import_error").assertDoesNotExist()
+        assertThat(saved).hasSize(1)
+        val draft = saved!!.single()
+        assertThat(draft.quantity).isEqualTo(4)
+        assertThat(draft.purchasedQuantity).isEqualTo(4)
+        assertThat(draft.allocatedPaidCents).isEqualTo(2500L)
+        assertThat(draft.referencePriceCents).isEqualTo(625L)
+    }
+
+    @Test
     fun recognizedMerchantMatchesExistingMerchantAutomatically() {
         mount(
             OrderPrefill(

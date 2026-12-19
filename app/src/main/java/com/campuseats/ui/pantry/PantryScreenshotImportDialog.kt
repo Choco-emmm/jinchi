@@ -48,6 +48,7 @@ import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.buildPantryImportDrafts
 import com.campuseats.storage.pantryImportRowsFromPrefill
+import com.campuseats.storage.withQuantityText
 import com.campuseats.ui.components.MerchantSelectorField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -443,7 +444,7 @@ fun PantryScreenshotImportDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = row.quantityText,
-                                    onValueChange = { updateRow(index, row.copy(quantityText = it)); error = null },
+                                    onValueChange = { updateRow(index, row.withQuantityText(it)); error = null },
                                     label = { Text("数量") }, singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.weight(1f).testTag("pantry_import_qty_$index"),
@@ -457,6 +458,12 @@ fun PantryScreenshotImportDialog(
                             }
                             field(if (row.priceIsTotal) "商品总价（元）" else "单价（元）", "price", row.priceText) {
                                 row.copy(priceText = it, allocatedPaidCents = null)
+                            }
+                            // 购入数量直接决定总价如何折算单价，或订单锁定口径；放在主表单而不是收进存放设置。
+                            if (orderMerchantId != null && row.purchasedText.isNotEmpty()) {
+                                Text("订单购入数量：${row.purchasedText} ${row.unit}", style = MaterialTheme.typography.bodySmall)
+                            } else if (row.priceIsTotal || row.purchasedText.isNotEmpty()) {
+                                field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it, allocatedPaidCents = null) }
                             }
                             TextButton(onClick = {
                                 val count = row.purchasedText.ifBlank { row.quantityText }.toIntOrNull()
@@ -479,12 +486,18 @@ fun PantryScreenshotImportDialog(
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TextButton(
                                     enabled = (row.quantityText.toIntOrNull() ?: 0) > 1,
-                                    onClick = { updateRow(index, row.copy(quantityText = ((row.quantityText.toIntOrNull() ?: 1) - 1).toString())) },
+                                    onClick = {
+                                        updateRow(index, row.withQuantityText(((row.quantityText.toIntOrNull() ?: 1) - 1).toString()))
+                                        error = null
+                                    },
                                     modifier = Modifier.testTag("pantry_import_minus_$index"),
                                 ) { Text("− 减少") }
                                 TextButton(
                                     enabled = (row.quantityText.toIntOrNull() ?: 0) < Int.MAX_VALUE,
-                                    onClick = { updateRow(index, row.copy(quantityText = ((row.quantityText.toIntOrNull() ?: 0) + 1).toString())) },
+                                    onClick = {
+                                        updateRow(index, row.withQuantityText(((row.quantityText.toIntOrNull() ?: 0) + 1).toString()))
+                                        error = null
+                                    },
                                     modifier = Modifier.testTag("pantry_import_plus_$index"),
                                 ) { Text("＋ 增加") }
                             }
@@ -496,11 +509,6 @@ fun PantryScreenshotImportDialog(
                             ) { Text(if (expanded) "收起存放和提醒设置" else "存放、日期和提醒设置") }
 
                             if (expanded) {
-                                if (orderMerchantId != null && row.purchasedText.isNotEmpty()) {
-                                    Text("订单购入数量：${row.purchasedText} ${row.unit}", style = MaterialTheme.typography.bodySmall)
-                                } else if (row.priceIsTotal || row.purchasedText.isNotEmpty()) {
-                                    field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it, allocatedPaidCents = null) }
-                                }
                                 field("保质期（从生产日算）", "life", row.life) { row.copy(life = it, expiresOn = null) }
                                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                     listOf(false, true).forEach { months ->

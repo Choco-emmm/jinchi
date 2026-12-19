@@ -45,6 +45,18 @@ fun pantryImportRowsFromPrefill(
 }
 
 /**
+ * 调整入库数量时同步修正总价模式下的原始购入数量：
+ * 例如按 1 份 ¥25 切到「按商品总价填写」后，再把数量加到 4 份，购入数量应跟随为 4，
+ * 否则会卡在「购入数量不能少于入库数量」；从 4 份减到 1 份时仍保留购入 4 份用于折算单价。
+ */
+fun PantryImportRow.withQuantityText(text: String): PantryImportRow {
+    val nextQty = text.trim().toIntOrNull()
+    val originalPurchased = purchasedText.trim().toIntOrNull()
+    val synced = priceIsTotal && originalPurchased != null && nextQty != null && nextQty > originalPurchased
+    return if (synced) copy(quantityText = text, purchasedText = nextQty.toString()) else copy(quantityText = text)
+}
+
+/**
  * 批量入库前校验：只收录勾选行；返回待写入草稿与逐条错误信息。
  * 校验期不写库，全部通过后由仓储在单个事务内整体写入；取消或校验失败都不产生囤货条目。
  */

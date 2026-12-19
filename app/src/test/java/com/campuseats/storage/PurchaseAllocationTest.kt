@@ -20,6 +20,30 @@ class PurchaseAllocationTest {
     }
 
     @Test
+    fun totalPriceModeSyncsPurchasedUpWhenQuantityGrowsAndKeepsLargerOriginalWhenShrinking() {
+        val row = PantryImportRow(
+            name = "芝麻庞多米", quantityText = "1", unit = "份", priceText = "25.00",
+            storageType = PantryStorageType.FREEZER, purchasedText = "1", priceIsTotal = true,
+        )
+        val grown = row.withQuantityText("4")
+        assertThat(grown.quantityText).isEqualTo("4")
+        assertThat(grown.purchasedText).isEqualTo("4")
+        val draft = buildPantryImportDrafts(null, listOf(grown)).first.single()
+        assertThat(draft.quantity).isEqualTo(4)
+        assertThat(draft.purchasedQuantity).isEqualTo(4)
+        assertThat(draft.allocatedPaidCents).isEqualTo(2500L)
+        assertThat(draft.referencePriceCents).isEqualTo(625L)
+
+        val shrunk = grown.withQuantityText("2")
+        assertThat(shrunk.quantityText).isEqualTo("2")
+        assertThat(shrunk.purchasedText).isEqualTo("4")
+        assertThat(buildPantryImportDrafts(null, listOf(shrunk)).first.single().referencePriceCents).isEqualTo(625L)
+
+        val unitPriceMode = row.copy(priceIsTotal = false)
+        assertThat(unitPriceMode.withQuantityText("4").purchasedText).isEqualTo("1")
+    }
+
+    @Test
     fun wholeOrderDiscountUsesOriginalLineTotalsAndPurchasedCount() {
         val lines = listOf(PurchaseLine(2, 2000), PurchaseLine(1, 1500), PurchaseLine(1, 1500))
         val split = requireNotNull(allocatePurchase(lines, 4000))
