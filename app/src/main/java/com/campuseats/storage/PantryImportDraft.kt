@@ -45,9 +45,9 @@ fun pantryImportRowsFromPrefill(
 }
 
 /**
- * 调整入库数量时同步修正总价模式下的原始购入数量：
- * 例如按 1 份 ¥25 切到「按商品总价填写」后，再把数量加到 4 份，购入数量应跟随为 4，
- * 否则会卡在「购入数量不能少于入库数量」；从 4 份减到 1 份时仍保留购入 4 份用于折算单价。
+ * 调整入库数量时同步修正总价模式下的购买总份数：
+ * 例如按 1 份 ¥25 切到「按商品总价填写」后，再把入库数量加到 4 份，购买总份数应跟随为 4，
+ * 否则会卡在「购买总份数不能少于入库数量」；从 4 份减到 1 份时仍保留购买总份数 4 用于折算单价。
  */
 fun PantryImportRow.withQuantityText(text: String): PantryImportRow {
     val nextQty = text.trim().toIntOrNull()
@@ -79,12 +79,12 @@ fun buildPantryImportDrafts(
         } else null
         when {
             cleanedName.isEmpty() -> errors += "第 ${index + 1} 条品名不能为空"
-            qty == null || qty <= 0 -> errors += "第 ${index + 1} 条数量需大于 0"
+            qty == null || qty <= 0 -> errors += "第 ${index + 1} 条入库数量需大于 0"
             days == null || days !in 1..30 -> errors += "第 ${index + 1} 条提醒需为 1 至 30 天"
             row.life.isNotBlank() && (life == null || life !in 1..9999 || row.producedOn == null) ->
                 errors += "第 ${index + 1} 条请填写生产日期和有效保质期"
             expiry != null && row.producedOn != null && expiry < row.producedOn -> errors += "第 ${index + 1} 条到期日早于生产日期"
-            purchased == null || purchased < qty -> errors += "第 ${index + 1} 条购入数量不能少于入库数量"
+            purchased == null || purchased < qty -> errors += "第 ${index + 1} 条购买总份数不能少于入库数量"
             row.priceText.isNotBlank() && (price == null || price < 0) -> errors += "第 ${index + 1} 条单价有误"
             else -> drafts += PantryItemDraft(
                 merchantId = merchantId,

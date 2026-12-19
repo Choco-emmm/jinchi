@@ -236,7 +236,7 @@ class PantryScreenshotImportUiTest {
         waitForRecognition("pantry_import_name_0")
         composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("吐司")
         click("pantry_import_confirm")
-        composeRule.waitForText("这张截图已在清单中，未重复添加")
+        composeRule.waitForText("这张截图里的商品已经入过库，没有重复添加；可在现货列表编辑，或删除原批次后再重新入库")
         composeRule.onNodeWithTag("pantry_import_cancel").performClick()
         assertThat(allItems().map { it.itemName }).containsExactly("红豆贝果", "吐司")
     }
@@ -338,8 +338,10 @@ class PantryScreenshotImportUiTest {
         // 先按 1 份切到商品总价填写（原始购入数量被记为 1），再用「＋ 增加」加到 4 份。
         composeRule.onNodeWithText("按商品总价填写").performScrollTo().performClick()
         repeat(3) { click("pantry_import_plus_0") }
-        // 原始购入数量直接可见，不必展开存放设置就能核对。
+        // 购买总份数直接可见，不必展开存放设置就能核对；说明它和入库数量的区别。
         composeRule.onNodeWithTag("pantry_import_purchased_0").assertIsDisplayed().assertTextContains("4")
+        composeRule.onNodeWithText("整单买了多少份；全入库时与入库数量相同，只入库一部分时按整单份数算单价")
+            .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("按单价填写").performScrollTo().assertIsDisplayed()
         click("pantry_import_confirm")
         composeRule.waitForIdle()
@@ -667,7 +669,8 @@ class PantryScreenshotImportUiTest {
         waitForRecognition("pantry_import_name_0")
         typeField("pantry_import_name_0", "已校对")
         composeRule.runOnIdle { uri.value = "content://demo/copy" }
-        composeRule.waitForText("这张截图已在清单中，未重复添加")
+        composeRule.waitForText("这张截图已经识别过，下方清单就是上次识别结果，没有重复添加商品")
+        composeRule.waitForTag("pantry_import_notice").assertExists()
         composeRule.onNodeWithTag("pantry_import_row_1").assertDoesNotExist()
         assertThat(photos.requestedUris).containsExactly("content://demo/1", "content://demo/copy").inOrder()
         assertThat(ocr.requestedUris).hasSize(1)

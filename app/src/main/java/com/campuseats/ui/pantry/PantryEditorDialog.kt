@@ -204,12 +204,20 @@ fun PantryEditorDialog(
                         },
                         style = MaterialTheme.typography.titleSmall,
                     )
+                    existing.purchasedQuantity?.let { purchased ->
+                        Text(
+                            "购买总份数 $purchased ${existing.unit}（整单买入份数，用于折算单价；历史记录只读）",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                     Text(
                         buildString {
                             if (existing.sourceOrderId != null) append("已关联跟团订单。修改只影响这批现货，原订单和关联不变。")
-                            append("校正余量不改变原入库量、历史消耗或用餐记录。")
+                            append("这里只校正当前剩余数量、日期、存放和参考单价；原入库量、购买总份数、历史消耗和用餐记录只读，不会被改写。")
                         },
                         style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 MerchantSelectorField(

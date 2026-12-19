@@ -213,6 +213,8 @@ class PantryEndToEndUiTest {
         composeRule.waitForNode(hasTestTag("pantry_quantity_$ITEM_ID") and hasText("8 个"), useUnmergedTree = true)
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForText("原入库 10 · 已消耗 3")
+        composeRule.waitForNode(hasText("购买总份数 10 个", substring = true))
+        composeRule.waitForNode(hasText("原入库量、购买总份数、历史消耗和用餐记录只读", substring = true))
         composeRule.waitForTag("pantry_quantity_input").assert(hasText("8"))
         composeRule.onNodeWithTag("pantry_cancel_button").performClick()
         val row = runBlocking { database.pantryItemDao().getAll().single() }

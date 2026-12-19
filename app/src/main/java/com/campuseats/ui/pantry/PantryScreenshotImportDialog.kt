@@ -119,6 +119,7 @@ fun PantryScreenshotImportDialog(
     var imageHint by remember { mutableStateOf<String?>(null) }
     var datePicker by remember { mutableStateOf<RowDateTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
+    var scanNotice by remember { mutableStateOf<String?>(null) }
     var expandedRows by remember { mutableStateOf(emptySet<Int>()) }
     val scope = rememberCoroutineScope()
 
@@ -150,6 +151,7 @@ fun PantryScreenshotImportDialog(
         matchedSuggestedMerchantId = null
         scanBusy = true
         error = null
+        scanNotice = null
         imageHint = null
         val saved = runCatching { photoPort.importCompressed(uri) }.getOrNull()
         if (saved == null) {
@@ -160,7 +162,7 @@ fun PantryScreenshotImportDialog(
         val fingerprint = screenshotFingerprint(saved)
         if (fingerprint != null && rows.any { it.sourceScreenshotHash == fingerprint }) {
             scanBusy = false
-            error = "这张截图已在清单中，未重复添加"
+            scanNotice = "这张截图已经识别过，下方清单就是上次识别结果，没有重复添加商品"
             return
         }
         val result = try { recognition.recognize(saved) } finally { scanBusy = false }
@@ -199,6 +201,7 @@ fun PantryScreenshotImportDialog(
 
     fun submit() {
         if (submitted || scanBusy) return
+        scanNotice = null
         val (drafts, errors) = buildPantryImportDrafts(merchantId, rows)
         when {
             errors.isNotEmpty() -> error = errors.first()
@@ -215,7 +218,7 @@ fun PantryScreenshotImportDialog(
                     } catch (failure: Exception) {
                         submitted = false
                         error = if (failure is com.campuseats.storage.ScreenshotAlreadyImported) {
-                            "这张截图已在清单中，未重复添加"
+                            "这张截图里的商品已经入过库，没有重复添加；可在现货列表编辑，或删除原批次后再重新入库"
                         } else {
                             "入库失败，未保存任何商品，请重试"
                         }
@@ -296,6 +299,14 @@ fun PantryScreenshotImportDialog(
                     }
                     if (visionDecision is VisionDecision.EntryDisabled) {
                         PantryVisionGuidance(visionDecision, onOpenAiSettings)
+                    }
+                    scanNotice?.let {
+                        Text(
+                            it,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("pantry_import_notice"),
+                        )
                     }
                     imageHint?.let {
                         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
@@ -445,7 +456,7 @@ fun PantryScreenshotImportDialog(
                                 OutlinedTextField(
                                     value = row.quantityText,
                                     onValueChange = { updateRow(index, row.withQuantityText(it)); error = null },
-                                    label = { Text("数量") }, singleLine = true,
+                                    label = { Text("入库数量") }, singleLine = true,
                                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                                     modifier = Modifier.weight(1f).testTag("pantry_import_qty_$index"),
                                 )
@@ -459,11 +470,20 @@ fun PantryScreenshotImportDialog(
                             field(if (row.priceIsTotal) "商品总价（元）" else "单价（元）", "price", row.priceText) {
                                 row.copy(priceText = it, allocatedPaidCents = null)
                             }
-                            // 购入数量直接决定总价如何折算单价，或订单锁定口径；放在主表单而不是收进存放设置。
+                            // 购买总份数直接决定总价如何折算单价，或订单锁定口径；放在主表单而不是收进存放设置。
                             if (orderMerchantId != null && row.purchasedText.isNotEmpty()) {
-                                Text("订单购入数量：${row.purchasedText} ${row.unit}", style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    "订单购入数量：${row.purchasedText} ${row.unit}（整单份数，用于折算单价，不可在这里改）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             } else if (row.priceIsTotal || row.purchasedText.isNotEmpty()) {
-                                field("原始购入数量", "purchased", row.purchasedText) { row.copy(purchasedText = it, allocatedPaidCents = null) }
+                                field("购买总份数", "purchased", row.purchasedText) { row.copy(purchasedText = it, allocatedPaidCents = null) }
+                                Text(
+                                    "整单买了多少份；全入库时与入库数量相同，只入库一部分时按整单份数算单价",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
                             }
                             TextButton(onClick = {
                                 val count = row.purchasedText.ifBlank { row.quantityText }.toIntOrNull()
