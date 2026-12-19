@@ -1,6 +1,20 @@
 package com.campuseats
 
+import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.LocalActivityResultRegistryOwner
+import androidx.activity.result.ActivityResultRegistry
+import androidx.activity.result.ActivityResultRegistryOwner
+import androidx.activity.result.contract.ActivityResultContract
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import androidx.core.app.ActivityOptionsCompat
+import com.campuseats.capture.MealPhotoPort
+import com.campuseats.capture.MlKitChineseOcrEngine
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -55,6 +69,7 @@ class ReleaseFeedbackDeviceTest {
         .getString("tasteRoundTrip")?.let(UUID::fromString)
     private val dbName = "feedback-" + (roundTrip ?: UUID.randomUUID()) + ".db"
     private var keepForRestart = false
+    private val receipt by lazy { File(context.cacheDir, "$dbName.png") }
     private val prefsFile by lazy { File(context.cacheDir, "$dbName.preferences_pb") }
     private lateinit var db: CampusEatsDatabase
     private lateinit var app: AppContainer
@@ -72,6 +87,11 @@ class ReleaseFeedbackDeviceTest {
             val prefs = PreferenceDataStoreFactory.create(scope = scope) { prefsFile }
             app = AppContainer(
                 clock, db, UserPreferencesRepository(prefs, clock),
+                ocrEngine = MlKitChineseOcrEngine(context),
+                mealPhotoPort = object : MealPhotoPort {
+                    override suspend fun importCompressed(imageUri: String) =
+                        receipt.absolutePath.takeIf { Uri.fromFile(receipt).toString() == imageUri }
+                },
                 externalLaunchPort = object : ExternalLaunchPort {
                     override fun openUri(uri: String, targetPackage: String?) = error("Unexpected URI")
                     override fun launchApp(packageName: String) = error("Unexpected launch")
@@ -99,6 +119,7 @@ class ReleaseFeedbackDeviceTest {
             db.close()
             if (!keepForRestart) context.deleteDatabase(dbName)
             prefsFile.delete()
+            receipt.delete()
         }
     }
 
@@ -408,6 +429,64 @@ class ReleaseFeedbackDeviceTest {
         ui.onNodeWithText("原入库 10 · 已消耗 3").assertExists()
         assertEquals(10, db.pantryItemDao().getById("home")!!.quantity)
         assertEquals(0, db.pantryItemDao().getById("history")!!.quantity)
+    }
+
+    private class ImagePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
+        override val activityResultRegistry get() = this
+        var pending: Int? = null
+
+        override fun <I, O> onLaunch(
+            requestCode: Int, contract: ActivityResultContract<I, O>, input: I, options: ActivityOptionsCompat?,
+        ) {
+            assertEquals("image/*", input)
+            check(pending == null)
+            pending = requestCode
+        }
+
+        fun finish(image: String?) {
+            val request = checkNotNull(pending)
+            pending = null
+            if (image == null) dispatchResult(request, Activity.RESULT_CANCELED, null)
+            else dispatchResult(request, Activity.RESULT_OK, Intent().setData(Uri.parse(image)))
+        }
+    }
+
+    @Test fun offlineReceiptPickerAndDuplicateProtection() = runBlocking<Unit> {
+        val bitmap = Bitmap.createBitmap(980, 420, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 58f; color = Color.BLACK }
+        Canvas(bitmap).apply {
+            drawColor(Color.WHITE)
+            drawText("贝果 x2 ¥12.00", 68f, 160f, paint)
+        }
+        receipt.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        val uri = Uri.fromFile(receipt).toString()
+        val picker = ImagePicker()
+        ui.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) { CampusEatsApp(app) } }
+        tag("tab_GROUP_BUYS").performClick()
+        tag("group_subtab_PANTRY").performClick()
+        fun pick(image: String?, button: String = "pantry_import_button") {
+            tag(button).performScrollTo().performClick()
+            ui.runOnIdle { picker.finish(image) }
+        }
+        pick(null)
+        ui.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
+        pick(uri)
+        val name = "pantry_import_name_0"
+        tag(name).performScrollTo().assertTextContains("贝果", substring = true).performTextReplacement("红豆贝果")
+        pick("content://demo/unreadable", "pantry_import_scan")
+        ui.onNodeWithText("这张截图读取失败，换一张试试").assertExists()
+        tag(name).assertTextContains("红豆贝果")
+        pick(uri, "pantry_import_scan")
+        ui.waitUntil(5000) { ui.onAllNodesWithText("这张截图已在清单中，未重复添加").fetchSemanticsNodes().isNotEmpty() }
+        tag("pantry_import_confirm").performClick()
+        ui.waitUntil(5000) { runBlocking { db.pantryItemDao().getAll().size == 1 } }
+        assertEquals("红豆贝果", db.pantryItemDao().getAll().single().itemName)
+        pick(uri)
+        tag(name).assertTextContains("贝果", substring = true)
+        tag("pantry_import_confirm").performClick()
+        tag("pantry_import_error").assertTextContains("未重复添加", substring = true)
+        assertEquals(1, db.pantryItemDao().getAll().size)
+        assertTrue(requests.toString(), requests.isEmpty())
     }
 
     @Test fun immediatePantryUndoRestoresSyntheticStock() = runBlocking<Unit> {
