@@ -189,6 +189,10 @@ internal fun ModelSettingsHost(
                 container.preferencesRepository.setAiIncludeMerchantNotes(enabled)
             }
         },
+        autoDailyRecommendation = preferences.autoDailyRecommendation,
+        onSetAutoDailyRecommendation = { enabled ->
+            scope.launch { container.preferencesRepository.setAutoDailyRecommendation(enabled) }
+        },
         aiAuditLogs = aiAuditLogs,
         onClearAiAudit = {
             scope.launch {

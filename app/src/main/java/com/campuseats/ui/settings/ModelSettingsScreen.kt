@@ -116,6 +116,8 @@ fun ModelSettingsScreen(
     onSavePricing: (inputPrice: String, outputPrice: String) -> Unit = { _, _ -> },
     onSaveThreshold: (type: UsageThresholdType, value: String) -> Unit = { _, _ -> },
     onRefreshBalance: () -> Unit = {},
+    autoDailyRecommendation: Boolean = false,
+    onSetAutoDailyRecommendation: (Boolean) -> Unit = {},
 ) {
     var baseUrl by remember { mutableStateOf(initialBaseUrl) }
     var modelName by remember { mutableStateOf(initialModelName) }
@@ -670,6 +672,28 @@ fun ModelSettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            }
+
+            JinchiCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("按餐段自动生成每日推荐", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "开启后，查看今天的餐段时会向已配置的模型请求推荐，可能产生费用。关闭后仍可手动请求。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = autoDailyRecommendation,
+                        onCheckedChange = onSetAutoDailyRecommendation,
+                        modifier = Modifier.testTag("auto_daily_recommendation_switch"),
+                    )
                 }
             }
 

@@ -10,6 +10,7 @@ import com.campuseats.core.AppContainer
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TemporaryStatus
+import kotlinx.coroutines.flow.first
 
 /**
  * 首页 AI 每日推荐状态宿主：装配推荐协调器、生效中临时状态与缓存标脏入口，
@@ -53,7 +54,13 @@ fun rememberDailyRecommendationHost(
         val config = container.dailyRecommendationService.currentConfig()
         coordinator.aiAvailable = config.isConfigured && container.networkAvailabilityPort.isOnline()
         coordinator.recallLastAi(container.lastAiRecommendationStore.recall())
-        coordinator.load()
+        // A BYOK key alone does not opt the user into paid requests on app start.
+        val auto = container.preferencesRepository.observePreferences().first().autoDailyRecommendation
+        if (auto && coordinator.aiAvailable && targetEpochDay == container.clock.today().toEpochDay()) {
+            coordinator.load()
+        } else {
+            coordinator.refreshLocal()
+        }
     }
     val availability by remember(container) {
         container.dailyRecommendationService.observeAvailability()

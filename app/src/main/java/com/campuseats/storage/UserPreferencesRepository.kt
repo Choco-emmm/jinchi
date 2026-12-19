@@ -102,6 +102,7 @@ data class UserPreferences(
     val aiRedactBeforeSend: Boolean = true,
     /** 是否允许将商家备注用于 AI 推荐、采购建议与饮食偏好提炼（默认开启）；后台 AI 托管任何情况下都不发商家备注。 */
     val aiIncludeMerchantNotes: Boolean = true,
+    val autoDailyRecommendation: Boolean = false,
     /** 手填输入单价（元 / 百万 Token）；空串表示未填。 */
     val usageInputPricePerMillionTokens: String = "",
     /** 手填输出单价（元 / 百万 Token）；空串表示未填。 */
@@ -204,6 +205,7 @@ class UserPreferencesRepository(
             keepAliveNotificationEnabled = prefs[KEY_KEEP_ALIVE_NOTIFICATION_ENABLED] ?: false,
             lastNotifyRebindEpochMillis = prefs[KEY_LAST_NOTIFY_REBIND_EPOCH_MILLIS],
             aiRedactBeforeSend = prefs[KEY_AI_REDACT_BEFORE_SEND] ?: true,
+            autoDailyRecommendation = prefs[KEY_AUTO_DAILY_RECOMMENDATION] ?: false,
             aiIncludeMerchantNotes = prefs[KEY_AI_INCLUDE_MERCHANT_NOTES] ?: true,
             usageInputPricePerMillionTokens = prefs[KEY_USAGE_INPUT_PRICE_PER_MILLION] ?: "",
             usageOutputPricePerMillionTokens = prefs[KEY_USAGE_OUTPUT_PRICE_PER_MILLION] ?: "",
@@ -937,6 +939,10 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_AI_INCLUDE_MERCHANT_NOTES] = enabled }
     }
 
+    suspend fun setAutoDailyRecommendation(enabled: Boolean) {
+        dataStore.edit { it[KEY_AUTO_DAILY_RECOMMENDATION] = enabled }
+    }
+
     /** 保存手填输入 / 输出单价（元 / 百万 Token）；空串清除对应单价。 */
     suspend fun setUsagePricing(inputPricePerMillionTokens: String, outputPricePerMillionTokens: String) {
         dataStore.edit {
@@ -1138,6 +1144,7 @@ class UserPreferencesRepository(
         private val KEY_NOTIFY_GUIDE_SEEN = booleanPreferencesKey("notify_guide_seen")
         private val KEY_KEEP_ALIVE_NOTIFICATION_ENABLED = booleanPreferencesKey("keep_alive_notification_enabled")
         private val KEY_AI_REDACT_BEFORE_SEND = booleanPreferencesKey("ai_redact_before_send")
+        private val KEY_AUTO_DAILY_RECOMMENDATION = booleanPreferencesKey("auto_daily_recommendation")
         private val KEY_AI_INCLUDE_MERCHANT_NOTES = booleanPreferencesKey("ai_include_merchant_notes")
         private val KEY_USAGE_INPUT_PRICE_PER_MILLION = stringPreferencesKey("usage_input_price_per_million_tokens")
         private val KEY_USAGE_OUTPUT_PRICE_PER_MILLION = stringPreferencesKey("usage_output_price_per_million_tokens")

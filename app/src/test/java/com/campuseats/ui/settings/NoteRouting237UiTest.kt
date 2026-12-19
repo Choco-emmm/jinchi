@@ -30,6 +30,28 @@ class NoteRouting237UiTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun automaticDailyRequestsRequireAnExplicitOptIn() {
+        val toggles = mutableListOf<Boolean>()
+        composeRule.setThemedContent {
+            ModelSettingsScreen(
+                initialBaseUrl = "",
+                initialModelName = "",
+                initialKeyConfigured = true,
+                onBack = {},
+                onSave = { _, _, _, _ -> },
+                onClearKey = {},
+                onTestConnection = { _, _, _, _ -> },
+                onSetAutoDailyRecommendation = { toggles += it },
+            )
+        }
+        val toggle = composeRule.onNodeWithTag("auto_daily_recommendation_switch")
+        toggle.performScrollTo().assertIsOff()
+        assertThat(toggles).isEmpty()
+        toggle.performClick()
+        assertThat(toggles).containsExactly(true)
+    }
+
+    @Test
     fun modelSettings_merchantNotesSwitch_defaultsOnAndToggles() {
         val toggles = mutableListOf<Boolean>()
         composeRule.setThemedContent {

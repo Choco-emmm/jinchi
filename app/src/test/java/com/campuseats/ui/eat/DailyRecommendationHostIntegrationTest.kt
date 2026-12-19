@@ -141,6 +141,31 @@ class DailyRecommendationHostIntegrationTest {
     }
 
     @Test
+    fun optInLoadsOncePerSlotAndOnlyForToday() {
+        val container = buildContainer(online = true, configureByok = true)
+        runBlocking { container.preferencesRepository.setAutoDailyRecommendation(true) }
+        transport.response = aiResponseBody("M1", "SAFE", "回购辣香锅")
+        val day = androidx.compose.runtime.mutableStateOf(clock.today().toEpochDay())
+        lateinit var host: DailyRecommendationHost
+        composeRule.setScrollableThemedContent {
+            host = rememberDailyRecommendationHost(container, targetEpochDay = day.value)
+        }
+        fun awaitResult() = composeRule.waitUntil(10_000L) { host.coordinator.result != null }
+        awaitResult()
+        assertThat(transport.callCount).isEqualTo(1)
+        assertThat(host.coordinator.result?.source).isEqualTo(RecommendationSource.AI)
+        composeRule.runOnIdle { day.value++ }
+        composeRule.waitForIdle()
+        awaitResult()
+        assertThat(transport.callCount).isEqualTo(1)
+        composeRule.runOnIdle { day.value-- }
+        composeRule.waitForIdle()
+        awaitResult()
+        assertThat(host.coordinator.result?.source).isEqualTo(RecommendationSource.AI)
+        assertThat(transport.callCount).isEqualTo(1)
+    }
+
+    @Test
     fun configuredOnline_recallsPersistedSnapshotAndTracksOutboundRequests() {
         val container = buildContainer(online = true, configureByok = true)
         transport.response = aiResponseBody("M1", "SAFE", "回购辣香锅")
@@ -156,8 +181,7 @@ class DailyRecommendationHostIntegrationTest {
             )
         }
 
-        // 自动加载触发外发模型请求；预置回看快照在重建后仍可见。
-        composeRule.waitUntil(timeoutMillis = 10_000L) { transport.callCount >= 1 }
+        // 默认不自动外发，手动请求和持久化历史仍可用。
         composeRule.waitForNode(hasTestTag("eat_last_ai_toggle"), timeoutMillis = 10_000L)
         composeRule.onNodeWithTag("eat_last_ai_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("eat_last_ai_block").assertIsDisplayed()
@@ -166,6 +190,7 @@ class DailyRecommendationHostIntegrationTest {
 
         // 发送箭头提交单次需求：新增一次外发请求并携带本次需求。
         val callsBeforeSubmit = transport.callCount
+        assertThat(callsBeforeSubmit).isEqualTo(0)
         composeRule.onNodeWithTag("eat_oneshot_input").performTextInput("加个轻食")
         composeRule.waitForNode(hasTestTag("eat_oneshot_submit") and isEnabled())
         composeRule.onNodeWithTag("eat_oneshot_submit").performClick()
