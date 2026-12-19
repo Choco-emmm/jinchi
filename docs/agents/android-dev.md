@@ -82,6 +82,13 @@ Building several worktrees at once contends over their own `app/build` intermedi
 
 `git` and `gh` must be on the machine-level/user `PATH`; do not hardcode a personal drive path in scripts or docs. Verify in a fresh terminal with `git --version` and `gh --version`.
 
+## Physical device selection
+
+- Routine manual app checks use the backup phone, which stays connected to the computer through USB ADB. Run `adb devices -l` to identify the USB-connected handset, then explicitly select its serial with `adb -s <serial> ...`; pass the same serial to repository scripts with `-Serial <serial>`.
+- When more than one device is listed, never rely on the ADB default target or list order. Confirm the selected serial before installing, clearing app data, changing settings, or capturing evidence.
+- The main phone belongs to the user and may be in use. Its wireless debugging can be off, so do not assume it is reachable or ask the user to keep wireless debugging enabled. Use it only when the user confirms it is connected and available, or a check specifically requires the main phone.
+- Computer-side `测试01` notification simulations have previously reached the backup phone. Confirm which handset received each notification and record backup-phone results as backup evidence only.
+
 ## Local ADB
 
 - If `adb` is not on `PATH`, check `D:\dev\platform-tools\platform-tools\adb.exe` or `$env:ANDROID_HOME\platform-tools\adb.exe`.
