@@ -1,5 +1,11 @@
 # Android & Compose Testing Guide
 
+## Device checks and build scope
+
+For a shared handset, candidate install, WeChat simulation or cross-session acceptance, use [jinchi-device-qa](../../.agents/skills/jinchi-device-qa/SKILL.md). The lease, APK metadata and reports stay in the shared Git directory under campus-builds. Raw ADB clients do not honor leases.
+
+Batch edits within a module. Run affected test classes first. Run verifyCampus on the integrated revision and recheck changed paths on that exact APK. Documentation-only changes need link checks. Tool-only changes use scripts/test-build-tools.ps1 and scripts/test-device-tools.ps1. The pre-push and CI gates remain in place.
+
 ## Shared test helpers
 
 Check `app/src/test/java/com/campuseats/testutil/` before writing boilerplate:
@@ -52,6 +58,8 @@ Run `pwsh -File scripts/test-build-tools.ps1` and `pwsh -File scripts/test-clean
 The app uses one Gradle test worker (`maxParallelForks = 1`, also the Gradle default) to keep Robolectric classes serial even on CI. The existing Gradle and Kotlin heap settings cover build processes. Keep test heap defaults unless there is evidence of test-worker memory pressure.
 
 `org.gradle.test-retry` allows one retry for Robolectric Compose classes only. Reserve the `UiTest` suffix for these classes. Existing exceptions are listed by full class name in `app/build.gradle.kts`. Keep other tests out of that filter. Five or more failures in a round stop retries for the task, and a successful retry stays green. Do not stack a JUnit retry rule on top. Inspect first-attempt failures and wait for observable UI outcomes before changing timeouts.
+
+Use `.\scripts\test-stability.ps1` to rank failures and recoveries in the last 20 fresh wrapper runs per module across worktrees. Targeted runs count, so compare occurrences, not percentages. Cached and stale reports do not count. Use -Module release-tools for the release checks. History begins with the upgraded wrapper. To rerun both failed and recovered app classes from the current XML, use `.\scripts\retest-failed.ps1 -IncludeRecovered`.
 
 After a red run, rerun only the failed classes:
 

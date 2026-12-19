@@ -103,12 +103,19 @@ try {
     )
     pwsh -NoProfile -File "$repo/crash.ps1"
     Assert-True ($LASTEXITCODE -eq 9) 'Crash fixture failed'
+    $apkDir = "$repo/app/build/outputs/apk/debug"
+    New-Item -ItemType Directory -Force -Path $apkDir | Out-Null
+    Set-Content "$apkDir/app-debug.apk" 'fixture'
     powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$repo/scripts/gradle.ps1"
     Assert-True ($LASTEXITCODE -eq 0 -and (Test-Path "$repo/verifyCampus.started")) 'Hook wrapper default drift'
+    $sha = (Get-FileHash "$apkDir/app-debug.apk").Hash.ToLowerInvariant()
+    $manifest = Get-Content -Raw "$dir/apk-$sha.json" | ConvertFrom-Json
+    Assert-True ($manifest.sha256 -eq $sha -and $manifest.dirty -and $manifest.verification -eq 'executed') 'APK metadata'
     $log = (Get-ChildItem "$dir/run-*.log" | Sort-Object Name -Descending | Select-Object -First 1).Name
     $state = "$repo/scripts/task-state.ps1"
     $snapshot = & $state -Task demo -Record -Base HEAD -Integration main -Issue 12 -Branch second -Pending push,comment -BuildLog $log | ConvertFrom-Json
     Assert-True ($snapshot.tickets[0].merged -and $snapshot.build -eq 'verifyCampus succeeded') 'Bad snapshot'
+    Assert-True ($snapshot.lastVerifiedInCheckout.sha256 -eq $sha) 'Missing last verification metadata'
     function gh {
         $global:LASTEXITCODE = 0
         switch ($args[0]) {

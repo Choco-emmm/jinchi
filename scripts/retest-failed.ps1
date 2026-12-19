@@ -1,7 +1,8 @@
 # Reruns only the test classes that failed in the last :app:testDebugUnitTest run.
 # Usage: .\scripts\retest-failed.ps1
 param(
-    [string[]]$Tests
+    [string[]]$Tests,
+    [switch]$IncludeRecovered
 )
 
 $ErrorActionPreference = 'Stop'
@@ -15,7 +16,7 @@ if (-not $Tests -or $Tests.Count -eq 0) {
     }
 
     . "$PSScriptRoot/test-evidence.ps1"
-    $failed = Get-TestResults $resultsDir | Where-Object Result -eq 'Failed' |
+    $failed = Get-TestResults $resultsDir | Where-Object { $_.Result -eq 'Failed' -or ($IncludeRecovered -and $_.Result -eq 'Recovered') } |
         Select-Object -ExpandProperty Class | Sort-Object -Unique
     if (-not $failed -or $failed.Count -eq 0) {
         Write-Host 'Last test run is green; nothing to retry.' -ForegroundColor Green
@@ -30,7 +31,7 @@ foreach ($class in $Tests) {
     $arguments += $class
 }
 
-Write-Host "Rerunning $($Tests.Count) failed class(es):" -ForegroundColor Cyan
+Write-Host "Rerunning $($Tests.Count) selected class(es):" -ForegroundColor Cyan
 $Tests | ForEach-Object { Write-Host "  $_" }
 & (Join-Path $PSScriptRoot 'gradle.ps1') @arguments
 exit $LASTEXITCODE

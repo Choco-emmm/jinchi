@@ -20,7 +20,7 @@
     $cases.Values
 }
 
-function Show-TestEvidence([string]$Root, [hashtable]$Tasks, [datetime]$Started) {
+function Show-TestEvidence([string]$Root, [hashtable]$Tasks, [datetime]$Started, [string]$Log) {
     foreach ($task in ':app:testDebugUnitTest', ':release-tools:test') {
         $status = $Tasks[$task]
         if (!$status -or $status -in 'SKIPPED','NO-SOURCE','FROM-CACHE','UP-TO-DATE') {
@@ -44,6 +44,19 @@ function Show-TestEvidence([string]$Root, [hashtable]$Tasks, [datetime]$Started)
                 Write-Host "FAIL $($case.Name)" -ForegroundColor Red
                 Write-Host (($case.Failure.InnerText -split "\r?\n" | Select-Object -First 12) -join [Environment]::NewLine)
             }
+        }
+        if ($Log) {
+            # Only fresh reports enter the window. Keep no XML, arguments, or stack traces.
+            $events = @($cases | Where-Object { $_.Result -in 'Failed','Recovered' } |
+                ForEach-Object { [ordered]@{ test=$_.Name; outcome=$_.Result } })
+            $file = "$Log.$module.json"
+            $record = [ordered]@{task=$task; total=$cases.Count; counts=$counts; events=$events}
+            $record | ConvertTo-Json -Depth 5 -Compress | Set-Content -LiteralPath "$file.tmp" -Encoding UTF8
+            Move-Item -LiteralPath "$file.tmp" -Destination $file -Force
+            Get-ChildItem -LiteralPath (Split-Path -Parent $Log) -Filter "run-*.log.$module.json" -File |
+                Where-Object { $_.Name -match '^run-\d{8}-\d{6}-\d{3}-\d+\.log\.(app|release-tools)\.json$' } |
+                Sort-Object Name -Descending | Select-Object -Skip 20 |
+                ForEach-Object { Remove-Item -LiteralPath $_.FullName }
         }
         Write-Host "$task unique=$($cases.Count) first-pass=$($counts.Passed) retry-pass=$($counts.Recovered) failed=$($counts.Failed) skipped=$($counts.Skipped)"
     }

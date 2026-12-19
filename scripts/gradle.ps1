@@ -115,6 +115,7 @@ try {
         $started = Get-Date
         $head = git rev-parse --verify HEAD
         if ($LASTEXITCODE) { throw 'Cannot identify starting commit' }
+        $dirtyAtStart = [bool](git status --porcelain)
         # Store task progress only. Raw command lines and build output can include private settings.
         $requested = @()
         foreach ($arg in $GradleArgs) {
@@ -150,8 +151,33 @@ try {
             }
             Add-Content -LiteralPath $log -Encoding UTF8 -Value "ended=$(Get-Date -Format o) head=$endHead exit=$exitCode"
         }
-        try { Show-TestEvidence $repoRoot $tasks $started }
+        try { Show-TestEvidence $repoRoot $tasks $started $log }
         catch { Write-Warning "Test evidence unavailable: $_" }
+        $apk = Join-Path $repoRoot 'app/build/outputs/apk/debug/app-debug.apk'
+        if (!$exitCode -and $tasks[':app:assembleDebug'] -in 'executed','UP-TO-DATE','FROM-CACHE' -and
+            (Test-Path -LiteralPath $apk -PathType Leaf)) {
+            $sha = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+            $manifest = Join-Path $dir "apk-$sha.json"
+            $fullPlan = $tasks[':verifyCampus'] -eq 'executed' -and
+                !($GradleArgs -match '^(--tests|--exclude-task|-x|--dry-run|-m)($|=)') -and
+                !(@(':app:testDebugUnitTest',':release-tools:test',':app:lintDebug',':app:assembleDebug') |
+                    Where-Object { $tasks[$_] -notin 'executed','UP-TO-DATE','FROM-CACHE' })
+            $build = [ordered]@{
+                fullPlan=$fullPlan
+                sha256=$sha; checkoutHead=$head; dirty=($dirtyAtStart -or [bool](git status --porcelain))
+                checkout=$repoRoot; log=(Split-Path -Leaf $log); utc=[DateTimeOffset]::UtcNow.ToString('o')
+                verification=$tasks[':verifyCampus']; appTests=$tasks[':app:testDebugUnitTest']
+                releaseTests=$tasks[':release-tools:test']; lint=$tasks[':app:lintDebug']
+            }
+            $build | ConvertTo-Json | Set-Content -LiteralPath "$manifest.tmp" -Encoding UTF8
+            Move-Item -LiteralPath "$manifest.tmp" -Destination $manifest -Force
+            if ($fullPlan) {
+                $latest = Join-Path (git rev-parse --absolute-git-dir) 'campus-last-verified.json'
+                $build | ConvertTo-Json | Set-Content -LiteralPath "$latest.tmp" -Encoding UTF8
+                Move-Item -LiteralPath "$latest.tmp" -Destination $latest -Force
+            }
+            Write-Host "Debug APK SHA-256: $sha"
+        }
     } finally { Pop-Location }
 } finally { Exit-BuildLock $lock $dir }
 exit $exitCode

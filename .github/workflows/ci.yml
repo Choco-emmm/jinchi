@@ -17,6 +17,8 @@ jobs:
         run: |
           pwsh -NoProfile -File scripts/test-build-tools.ps1
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          pwsh -NoProfile -File scripts/test-device-tools.ps1
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           pwsh -NoProfile -File scripts/test-clean-build.ps1
 
   verify:

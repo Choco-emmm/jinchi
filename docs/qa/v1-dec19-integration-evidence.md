@@ -17,6 +17,8 @@
 
 ## 逐项结果
 
+后续[备用机微信通知补验](v1-dec19-notification-device.md)已确认周末两场独立送达和带标记重放表现。下表保留最初测试边界，原样重投及停接取消仍待验证。
+
 | 项目及关联工单 | 当前状态 | 实际证据和边界 |
 | --- | --- | --- |
 | 01 采购时效 · #360 #388 | 已修复并验证 | GroupBuyRepositoryTest、PurchaseAdviceServiceTest、ScheduledAdviceServiceTest、SourceStopClosureTest 覆盖明确截止、可靠规律、72 小时、生效中的预告、生成中跨截止、处置、续期与缓存。实机 71 小时可入选，满 72 小时退出，跳过项和总览本地失效，无伪造截止，模型替身共 1 次。校园团餐单独判断。仅采用可明确解析的人工规律，不推测模糊时间。 |

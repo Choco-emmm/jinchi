@@ -10,6 +10,7 @@ param(
     [string]$Branch,
     [ValidatePattern('^run-\d{8}-\d{6}-\d{3}-\d+\.log$')][string]$BuildLog,
     [ValidateSet('merge','push','comment','close','device','done')][string[]]$Pending,
+    [ValidatePattern('^[\w.:\-]+$')][string]$Serial,
     [switch]$Remote
 )
 $ErrorActionPreference = 'Stop'
@@ -118,5 +119,20 @@ $checks = foreach ($key in $state.tickets.Keys) {
     }
     $row
 }
-[ordered]@{file=$file; base=$state.base; integration=$ref; recorded=$state.head; actual=$head
+$device = if ($Serial) {
+    $status = & "$PSScriptRoot/device-session.ps1" -Action Status -Serial $Serial
+    $preflight = & "$PSScriptRoot/notification-preflight.ps1" -Serial $Serial
+    $reports = @()
+    if ($preflight.installed) {
+        . "$PSScriptRoot/device-common.ps1"
+        $reports = @(Get-ChildItem -LiteralPath (Get-DeviceDirectory $Serial) -Filter 'report-*.json' |
+            Sort-Object Name -Descending | ForEach-Object { Get-Content -Raw -LiteralPath $_.FullName | ConvertFrom-Json } |
+            Where-Object { $_.apk.sha256 -eq $preflight.installed.sha256 } |
+            Select-Object -First 30 utc,scenario,method,reportedResult)
+    }
+    @{status=$status; preflight=$preflight; matchingReports=$reports}
+}
+$verifiedPath = Join-Path (git -C $root rev-parse --absolute-git-dir) 'campus-last-verified.json'
+$latest = if (Test-Path -LiteralPath $verifiedPath) { Get-Content -Raw -LiteralPath $verifiedPath | ConvertFrom-Json }
+[ordered]@{lastVerifiedInCheckout=$latest; device=$device; dirty=[bool](git -C $root status --porcelain); file=$file; base=$state.base; integration=$ref; recorded=$state.head; actual=$head
     remote=$remoteHead; build=$build; log=$state.log; tickets=@($checks)} | ConvertTo-Json -Depth 6
