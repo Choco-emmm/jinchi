@@ -193,6 +193,27 @@ class NotificationChannelPolicyTest {
     }
 
     @Test
+    fun foldedBookingNoticeWithEarlierDeliveryText_isAccepted() {
+        val folded = policy.decide(
+            snapshot(
+                title = "Bobo芒果糯米饭打抛饭5群[表情]",
+                text = "[78条]芒果果小客服: bobo 芒果糯米饭接预订啦！[表情]",
+            ).copy(
+                expandedText = "芒果果小客服: 晚餐已送达\n芒果果小客服: bobo 芒果糯米饭接预订啦！[表情] 明天中午11:30陆续送达",
+            ),
+        )
+        assertThat(folded).isInstanceOf(ChannelDecision.Accepted::class.java)
+
+        val inlineDelivery = policy.decide(
+            snapshot(
+                title = "Bobo芒果糯米饭打抛饭5群[表情]",
+                text = "芒果果小客服: 接预订啦！送达了会拍照发在群里",
+            ),
+        )
+        assertThat(inlineDelivery).isInstanceOf(ChannelDecision.Accepted::class.java)
+    }
+
+    @Test
     fun unknownPackage_isRejected() {
         val decision = policy.decide(snapshot(packageName = "com.some.other.app"))
 

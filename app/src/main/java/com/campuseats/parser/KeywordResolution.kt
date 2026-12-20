@@ -178,7 +178,16 @@ data class KeywordList(
 
     fun hitStop(text: String): KeywordHit? = hit(LocalKeywordCategory.STOP, text)
 
-    fun hitBlock(text: String): KeywordHit? = hit(LocalKeywordCategory.BLOCK, text)
+    fun hitBlock(text: String): KeywordHit? {
+        val openWords = open.map { it.keyword }
+        return entries(LocalKeywordCategory.BLOCK)
+            .firstOrNull { entry ->
+                entry.keyword.isNotEmpty() &&
+                    text.contains(entry.keyword) &&
+                    FulfillmentNoticeDetector.shouldBlockKeywordApply(entry.keyword, text, openWords)
+            }
+            ?.let { KeywordHit(it.keyword, it.origin, it.category) }
+    }
 }
 
 /**

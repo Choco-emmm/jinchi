@@ -436,7 +436,12 @@ class GroupBuyCaptureService(
                 SignalMessageEligibility.attachmentOnly(text))
         ) return GroupBuyCaptureOutcome.Ignored
         // 履约消息不能借用窗口内上一条开团的正文，也不能污染后续开团。
-        if (watch != null && FulfillmentNoticeDetector.isPureFulfillment(text, clock)) {
+        if (watch != null && FulfillmentNoticeDetector.isPureFulfillment(
+                text,
+                clock,
+                watch.effectiveKeywordList().open + watch.unifiedTriggerKeywords,
+            )
+        ) {
             return fulfillmentOutcome(watch, text, epochMillis)
         }
         // 独立接龙、停接、倒计时与未来截单预告不能借用窗口中上一场的正文，
@@ -559,7 +564,9 @@ class GroupBuyCaptureService(
 
         // 「信号即开团」排除项：撤回 / 系统提示 / 纯表情 / 红包转账 / 自己发出 / 命中屏蔽词，
         // 不开场、不落活动；屏蔽词取自生效词表（全局 + 本群，含历史 ignoredKeywords）。
+        val openWords = keywords.entries(LocalKeywordCategory.OPEN).map { it.keyword }
         val blockedEntries = keywords.entries(LocalKeywordCategory.BLOCK)
+            .filter { FulfillmentNoticeDetector.shouldBlockKeywordApply(it.keyword, text, openWords) }
         val eligibility = SignalMessageEligibility.evaluate(
             SignalMessageContext(
                 text = text,
@@ -576,7 +583,7 @@ class GroupBuyCaptureService(
             return GroupBuyCaptureOutcome.Ignored
         }
         // 纯履约到货 / 存柜通知：无开团动作、价格商品与截单时刻，直接忽略，不新建开团活动。
-        if (FulfillmentNoticeDetector.isPureFulfillment(text, clock)) {
+        if (FulfillmentNoticeDetector.isPureFulfillment(text, clock, openWords)) {
             return GroupBuyCaptureOutcome.FulfillmentIgnored
         }
         val openHit = keywords.hitOpen(text)

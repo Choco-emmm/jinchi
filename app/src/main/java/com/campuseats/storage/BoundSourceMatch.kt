@@ -1,5 +1,7 @@
 package com.campuseats.storage
 
+import java.text.Normalizer
+
 /**
  * 会话名与启用中发团来源的绑定判定结果（纯函数三态）。
  *
@@ -15,9 +17,11 @@ sealed interface BoundSourceMatch {
 
 object BoundSourceMatcher {
 
-    /** 归一化：忽略微信占位符、表情、大小写和空白；判定只允许归一化后精确相等。 */
+    /** 归一化：统一全半角（如 （）与 ()）、忽略微信占位符、表情、大小写和空白；判定只允许归一化后精确相等。 */
     fun normalizeName(raw: String): String =
-        raw.lowercase().replace(DECORATION, "")
+        Normalizer.normalize(raw, Normalizer.Form.NFKC)
+            .lowercase()
+            .replace(DECORATION, "")
 
     fun resolve(groupKey: String, sources: List<WatchSource>): BoundSourceMatch {
         val key = normalizeName(groupKey)

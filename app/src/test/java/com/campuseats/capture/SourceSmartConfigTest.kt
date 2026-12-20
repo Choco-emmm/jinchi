@@ -423,4 +423,27 @@ class SourceSmartConfigTest {
             assertThat(result).isEqualTo(SourceSmartConfigResult.Failed)
         }
     }
+
+    @Test fun fulfillmentBlockWordsDoNotDropBookingNoticesFromSmartConfigSamples() = runBlocking<Unit> {
+        val source = prepare()
+        app.watchSourceRepository.updateTriggerConfig(
+            source.id, TriggerMode.CONDITIONAL, ParseMode.LOCAL_ONLY, true,
+            emptyList(), emptyList(), listOf("预订", "接预订"),
+        )
+        app.durableInboxRepository.enqueue(
+            InboxEnqueueRequest(
+                "一群", "booking-with-delivery",
+                "芒果果小客服: bobo 芒果糯米饭接预订啦！下午17:30陆续送达！送达了会拍照发在群里",
+                clock.nowEpochMillis(),
+            ),
+        )
+        app.durableInboxRepository.enqueue(
+            InboxEnqueueRequest("一群", "pure-delivery", "芒果果小客服: 午餐已送达", clock.nowEpochMillis() + 1000),
+        )
+        client.response = Result.success("""{}""")
+        analyze(source)
+        val prompt = client.calls.single().text
+        assertThat(prompt).contains("接预订啦")
+        assertThat(prompt).doesNotContain("午餐已送达")
+    }
 }

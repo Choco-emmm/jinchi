@@ -172,7 +172,13 @@ internal fun WatchSource.blocksMessage(
     body: String,
     keywords: StoredKeywordList = effectiveKeywordList(),
 ): Boolean {
-    if (keywords.block.any { it.isNotBlank() && body.contains(it, ignoreCase = true) }) return true
+    val openWords = keywords.open + unifiedTriggerKeywords
+    if (keywords.block.any {
+            it.isNotBlank() &&
+                body.contains(it, ignoreCase = true) &&
+                FulfillmentNoticeDetector.shouldBlockKeywordApply(it, body, openWords)
+        }
+    ) return true
     if (triggerSenders.none { it.isNotBlank() }) return false
     val sender = SourceTriggerPolicy.senderFromBody(body) ?: return true
     return triggerSenders.none { it.trim().equals(sender, ignoreCase = true) }

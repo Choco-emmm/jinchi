@@ -42,6 +42,7 @@ class BoundSourceMatcherTest {
         val sources = listOf(cake, bread, source("3", "m", "🍰"))
         assertThat(BoundSourceMatcher.resolve("豆丁[表情]广工[图片]群", sources)).isEqualTo(BoundSourceMatch.Bound(cake))
         assertThat(BoundSourceMatcher.resolve("广东）阿星的吃包群[表情]", sources)).isEqualTo(BoundSourceMatch.Bound(bread))
+        assertThat(BoundSourceMatcher.resolve("广东) 阿星的吃包群[表情]", sources)).isEqualTo(BoundSourceMatch.Bound(bread))
         assertThat(BoundSourceMatcher.resolve("[表情]❤️", sources)).isEqualTo(BoundSourceMatch.Unbound)
     }
 

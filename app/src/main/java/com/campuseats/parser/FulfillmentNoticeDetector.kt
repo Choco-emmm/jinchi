@@ -29,18 +29,45 @@ object FulfillmentNoticeDetector {
         "菜单", "套餐", "口味", "品名", "配料", "奶酪球", "吐司", "贝果",
     )
 
+    private val bookingOfferMarkers = listOf("预订", "预定", "开订", "起订")
+
+    fun hasBookingOfferSignal(text: String, extraOpenKeywords: List<String> = emptyList()): Boolean {
+        val stripped = text.replace(pickupCredential, "")
+        if (GroupBuyKeywords.hasOpenAction(stripped)) return true
+        if (bookingOfferMarkers.any { GroupBuyKeywords.containsPositiveOpenKeyword(stripped, it) }) return true
+        return extraOpenKeywords.any { it.isNotBlank() && GroupBuyKeywords.containsPositiveOpenKeyword(stripped, it) }
+    }
+
+    fun hasOfferPriceOrMenu(text: String): Boolean =
+        priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }
+
+    /**
+     * 4 个纯履约词（到了 / 取餐了 / 已送达 / 送达了）若出现在含开团/预订/价格/菜单信号的文本或折叠通知中，
+     * 不应一刀切当作硬屏蔽词误杀；其余屏蔽词保持无条件生效。
+     */
+    fun shouldBlockKeywordApply(
+        keyword: String,
+        text: String,
+        openKeywords: List<String> = emptyList(),
+    ): Boolean {
+        if (keyword !in OrderStatusKeywords.FULFILLMENT) return true
+        return !hasBookingOfferSignal(text, openKeywords) && !hasOfferPriceOrMenu(text)
+    }
+
     /**
      * 是否为纯履约通知：有履约信号，且无开团动作、无价格商品、无未来截单时刻。
      * [clock] 仅用于截单时刻的未来判定，不读取系统当前时间。
      */
-    fun isPureFulfillment(text: String, clock: Clock): Boolean {
+    fun isPureFulfillment(
+        text: String,
+        clock: Clock,
+        extraOpenKeywords: List<String> = emptyList(),
+    ): Boolean {
         val hasDeliveryUpdate = isDeliveryChange(text)
-        val hasExplicitOffer = GroupBuyKeywords.hasOpenAction(text) ||
-            priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }
+        val hasExplicitOffer = hasBookingOfferSignal(text, extraOpenKeywords) || hasOfferPriceOrMenu(text)
         if (hasDeliveryUpdate && !hasExplicitOffer) return true
         if (!signals.any { text.contains(it) }) return false
-        if (GroupBuyKeywords.hasOpenAction(text.replace(pickupCredential, ""))) return false
-        if (priceRegex.containsMatchIn(text) || menuWords.any { text.contains(it) }) return false
+        if (hasExplicitOffer) return false
         if (FutureCutoffDetector.hasCutoffMoment(text)) return false
         return true
     }

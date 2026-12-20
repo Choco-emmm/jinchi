@@ -1,8 +1,10 @@
 package com.campuseats.notify
 
 import com.campuseats.core.PlatformPackages
+import com.campuseats.parser.FulfillmentNoticeDetector
 import com.campuseats.parser.OrderStatusKeywords
 import com.campuseats.parser.OrderStatusTemplate
+import java.text.Normalizer
 
 /** 渠道拒绝原因；每条都只做静默丢弃，绝不清除用户系统通知。 */
 enum class RejectReason {
@@ -84,9 +86,19 @@ class NotificationChannelPolicy {
     fun stripFoldedPrefix(text: String): String =
         foldedPrefix.replaceFirst(text.trim(), "").trim()
 
-    /** 是否为履约送达通知（噪声，不应生成线索）。 */
-    fun isFulfillment(snapshot: NotificationSnapshot): Boolean =
-        FULFILLMENT_KEYWORDS.any { snapshot.displayText.contains(it) }
+    /** 是否为纯履约送达通知（噪声，不应生成线索）；折叠通知或含开团/预订信号时不一刀切误杀。 */
+    fun isFulfillment(snapshot: NotificationSnapshot): Boolean {
+        val text = snapshot.displayText
+        if (FULFILLMENT_KEYWORDS.none { text.contains(it) }) return false
+        if (isFolded(snapshot)) {
+            val latest = stripFoldedPrefix(snapshot.text.orEmpty())
+            if (latest.isNotEmpty() && FULFILLMENT_KEYWORDS.none { latest.contains(it) }) {
+                return false
+            }
+        }
+        return !FulfillmentNoticeDetector.hasBookingOfferSignal(text) &&
+            !FulfillmentNoticeDetector.hasOfferPriceOrMenu(text)
+    }
 
     /** 是否为团购小程序订单状态回执（平台来源 + 订单模板同时命中，非新开团）。 */
     private fun isOrderStatusNotice(sourceKey: String, snapshot: NotificationSnapshot): Boolean =
@@ -163,9 +175,10 @@ class NotificationChannelPolicy {
         return policy.ignoredSources.any { normalize(it) == normalized }
     }
 
-    /** 来源名规范化：去空白、忽略大小写，避免同一群因空格差异绕开屏蔽。 */
+    /** 来源名规范化：统一全半角、去空白、忽略大小写，避免同一群因空格或括号差异绕开屏蔽。 */
     fun normalize(raw: String?): String =
-        raw?.trim()?.lowercase()?.replace(Regex("\\s+"), "").orEmpty()
+        raw?.let { Normalizer.normalize(it, Normalizer.Form.NFKC) }
+            ?.trim()?.lowercase()?.replace(Regex("\\s+"), "").orEmpty()
 
     companion object {
         const val WECHAT_PACKAGE = PlatformPackages.WECHAT
