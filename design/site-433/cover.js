@@ -1,4 +1,8 @@
-const menu = document.querySelector('button');
+const limitMotion = navigator.hardwareConcurrency <= 2 || navigator.deviceMemory <= 2 ||
+  navigator.connection?.saveData;
+if (limitMotion) document.documentElement.classList.add('light-motion');
+
+const menu = document.querySelector('header button');
 const closeMenu = () => menu.setAttribute('aria-expanded', 'false');
 menu.onclick = () => menu.setAttribute('aria-expanded', menu.getAttribute('aria-expanded') !== 'true');
 document.addEventListener('click', event => {
@@ -19,7 +23,7 @@ const scene = document.querySelector('.scene');
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 const pointer = matchMedia('(min-width: 901px) and (pointer: fine)');
 function drift(event) {
-  if (reduced.matches || !pointer.matches) return;
+  if (limitMotion || reduced.matches || !pointer.matches) return;
   scene.style.setProperty('--x', (event.clientX / innerWidth - .5) * 14 + 'px');
   scene.style.setProperty('--y', (event.clientY / innerHeight - .5) * 12 + 'px');
 }
@@ -28,7 +32,10 @@ function reset() {
   scene.style.removeProperty('--y');
 }
 function travel() {
-  if (reduced.matches) return;
+  if (limitMotion || reduced.matches) {
+    scene.style.removeProperty('--travel');
+    return;
+  }
   const bottom = scene.getBoundingClientRect().bottom;
   const progress = (innerHeight * .9 - bottom) / (innerHeight * .7);
   scene.style.setProperty('--travel', Math.max(0, Math.min(1, progress)));
