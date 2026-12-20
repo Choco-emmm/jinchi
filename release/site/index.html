@@ -2332,7 +2332,9 @@
         throw new Error("安装包信息不完整");
       }
       var expectedApk = "apk/jinchi-v" + latest.versionName + ".apk";
-      if (latest.apkUrl !== expectedApk) throw new Error("安装包路径与版本号不一致");
+      var validApkUrl = latest.apkUrl === expectedApk ||
+        (typeof latest.apkUrl === "string" && /^https:\/\/github\.com\/Choco-emmm\/jinchi\/releases\/download\/v[^/]+\/jinchi-v[^/]+\.apk$/.test(latest.apkUrl));
+      if (!validApkUrl) throw new Error("安装包路径与版本号不一致");
       if (!Array.isArray(manifest.history) || !manifest.history.length || manifest.history.some(function (entry) {
         return !entry || typeof entry.versionName !== "string" || typeof entry.notes !== "string" ||
           typeof entry.publishedAt !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(entry.publishedAt);
@@ -2399,13 +2401,19 @@
       if (span) span.textContent = "检查安装包…";
       if (heroLabel) heroLabel.textContent = "检查安装包…";
 
-      request(resolvedUrl, { method: "HEAD" })
+      var apkCheck = new URL(resolvedUrl).origin === window.location.origin
+        ? request(resolvedUrl, { method: "HEAD" }).then(function (response) {
+            if (Number(response.headers.get("Content-Length")) !== latest.apkSizeBytes) throw new Error("安装包大小异常");
+          })
+        : Promise.resolve();
+      apkCheck
         .then(function (response) {
-          if (Number(response.headers.get("Content-Length")) !== latest.apkSizeBytes) throw new Error("安装包大小异常");
           setDownloadEnabled(true, resolvedUrl);
           if (span) span.textContent = "下载 " + verLabel + " APK";
           if (heroLabel) heroLabel.textContent = "下载 Android 版 (" + verLabel + ")";
-          statusEl.textContent = "安装包可用。下载后请核对校验值，按系统提示安装。";
+          statusEl.textContent = new URL(resolvedUrl).origin === window.location.origin
+            ? "安装包可用。下载后请核对校验值，按系统提示安装。"
+            : "官方 GitHub Release 安装包已关联。下载后请核对校验值，按系统提示安装。";
           statusEl.className = "release-status";
         })
         .catch(function () {

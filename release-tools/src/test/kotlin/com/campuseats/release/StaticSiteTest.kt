@@ -56,6 +56,13 @@ class StaticSiteTest {
     }
 
     @Test
+    fun `accepts the exact https release asset url while preserving relative production urls`() {
+        assertThat(page).contains("var expectedApk = \"apk/jinchi-v\" + latest.versionName + \".apk\";")
+        assertThat(page).contains("var validApkUrl = latest.apkUrl === expectedApk ||")
+        assertThat(page).contains("/^https:\\/\\/github\\.com\\/Choco-emmm\\/jinchi\\/releases\\/download\\/v[^/]+\\/jinchi-v[^/]+\\.apk$/")
+    }
+
+    @Test
     fun `explains local data AI egress permissions and backup boundaries`() {
         assertThat(page).contains("id=\"privacy\"")
         assertThat(page).contains("AI 外发、脱敏与费用")

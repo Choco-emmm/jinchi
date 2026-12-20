@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>校园团餐 · 今吃</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body>
+<section id="group" aria-labelledby="group-title">
+  <div class="gr-layout">
+    <div class="gr-intro">
+      <p class="gr-label"><b>03</b> 校园团餐</p>
+      <h2 id="group-title">群里开团，<br>晚饭有<em>着落。</em></h2>
+      <p>先授权今吃访问系统通知，再在商家库里绑定发团来源。群消息要出现在通知栏，今吃才有机会识别，不会翻看群聊记录。</p>
+      <a href="#group-action">跳过讲解</a>
+      <div class="gr-art">
+        <svg viewBox="0 0 400 270" aria-hidden="true">
+          <path d="M60 76l-28-9m37-7L50 38m38 12L81 25M320 197q62-15 48-67t-26 0q-7 39 47-29m-22 4 24-8-2 22"/>
+        </svg>
+        <img src="rice.webp" width="320" height="260" loading="lazy" alt="加了煎蛋的泰式打抛饭">
+      </div>
+      <figure class="gr-reference">
+        <img src="timeline.webp" width="1080" height="1770" loading="lazy" alt="校园团餐时间线示例，包含开团、截单、取餐状态和两个取餐点">
+        <figcaption>校园团餐时间线示例 · 可放大查看</figcaption>
+      </figure>
+    </div>
+    <div class="gr-story">
+      <p class="gr-note">虚构演示 · 不读取通知，不会真的下单</p>
+      <h3 class="gr-chapter"><b>1</b> 群里发来今晚的菜单</h3>
+      <div class="gr-message">
+        <h3>模拟群通知 · 小满晚餐群 <time>13:00</time></h3>
+        <p>今晚开团啦！泰式打抛饭加煎蛋，16:30 截单，17:30 到南门自提～</p>
+      </div>
+      <h3 class="gr-chapter"><b>2</b> 今吃把重点圈出来</h3>
+      <div class="gr-ticket">
+        <h3>泰式打抛饭 <small>＋煎蛋</small></h3>
+        <dl>
+          <div><dt>截单</dt><dd>16:30</dd></div>
+          <div><dt>取餐</dt><dd>17:30</dd></div>
+          <div><dt>取餐点</dt><dd><button class="gr-pickup" type="button" aria-label="切换取餐点">南门</button></dd></div>
+        </dl>
+        <p class="gr-status" role="status">今吃 · 开团活动</p>
+        <p class="gr-hint">请先在商家渠道下单，再回今吃手动标记「已跟团」。</p>
+        <button type="button" class="gr-next" id="group-action">商家入口 · 模拟下单</button>
+      </div>
+      <h3 class="gr-chapter"><b>3</b> 下课，顺路取晚饭</h3>
+      <p class="gr-pickup-copy">标记后，首页「待取餐」会列出取餐时间和地点。到南门拿上饭，吃完还能顺手记一餐。</p>
+    </div>
+  </div>
+</section>
+</body>
+</html>

@@ -1,0 +1,112 @@
+.dl-preview, #download {
+  font: 16px/1.55 "Microsoft YaHei", "PingFang SC", sans-serif;
+  color-scheme: only light;
+  color: #301e14;
+  background: #fff9eb;
+}
+.dl-preview, .dl-preview .home, #download h3, .dl-scan, .dl-links, .dl-state {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.dl-preview {
+  justify-content: space-between;
+  padding: 14px max(4vw, (100vw - 1120px)/2);
+}
+.dl-preview .home { font-weight: bold; gap: 5px; color: inherit; text-decoration: none; }
+.dl-preview .cta, #download button {
+  background: #ff602e;
+  color: #301e14;
+  font: inherit;
+  font-weight: 800;
+  border-radius: 40px;
+  border: 2px solid;
+  padding: 9px 18px;
+  cursor: pointer;
+  text-decoration: none;
+}
+#download, #download * { box-sizing: border-box; }
+#download {
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: minmax(0, 460px) clamp(365px, 48vw, 480px);
+  gap: 6vw;
+  place-content: center;
+  align-items: center;
+  background: #382117;
+  padding: 64px 4vw;
+}
+.dl-preview + #download { min-height: calc(100svh - 75px); }
+.dl-intro { color: #fff5db; position: relative; }
+.dl-label { letter-spacing: .15em; font-weight: bold; color: #ff9462; }
+#dl-title { font: 900 clamp(52px, 6vw, 86px)/1.16 "Microsoft YaHei", sans-serif; margin: 20px 0; }
+.dl-food { display: block; width: 49%; margin: -4% 0 -13% auto; transform: rotate(9deg); }
+.dl-scan { gap: 14px; font-weight: bold; flex-wrap: wrap; }
+.dl-scan img { width: 123px; height: auto; }
+.dl-scan small { font-weight: normal; }
+#download article, #download dialog {
+  background: #fff9eb;
+  color: #301e14;
+  padding: 34px clamp(20px, 3vw, 42px);
+  overflow-wrap: anywhere;
+}
+#download article { position: relative; min-width: 0; }
+#download article::before, #download article::after {
+  content: "";
+  position: absolute;
+  inset: -7px 0 auto;
+  height: 8px;
+  background: linear-gradient(135deg, transparent 50%, #fff9eb 51%) 0 0/16px 16px,
+              linear-gradient(225deg, transparent 50%, #fff9eb 51%) 0 0/16px 16px;
+}
+#download article::after { top: auto; bottom: -7px; transform: rotate(180deg); }
+#download h3 { justify-content: center; margin: 0; font-size: 26px; }
+.dl-state { justify-content: center; color: #496227; font-weight: bold; margin: 10px 0 20px; flex-wrap: wrap; }
+#download .dl-state button { padding: 6px 14px; background: transparent; }
+#download dl {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 11px 12px;
+  border-block: 2px dashed #b69d82;
+  padding: 19px 0;
+  margin: 0;
+}
+#download dd { margin: 0; text-align: right; font-weight: bold; }
+#download summary { cursor: pointer; padding: 12px 0; font-size: 14px; }
+#download code { display: block; margin-bottom: 14px; }
+#download article > button, #download dialog button, #download input {
+  width: 100%;
+  font-size: 18px;
+  padding: 12px;
+}
+#download details[hidden] + button { margin-top: 20px; }
+#download button:disabled { background: #e6ddcc; color: #645446; cursor: default; }
+#download button:enabled:hover, .dl-preview .cta:hover { background: #ff8850; }
+.dl-links { justify-content: space-between; flex-wrap: wrap; font-size: 14px; margin: 16px 0; }
+.dl-links a { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
+.dl-note { color: #705844; font-size: 14px; margin: 0; }
+#download dialog { width: 420px; max-width: 92vw; max-height: 92svh; border-radius: 20px; }
+#download dialog::backdrop { background: #211206bb; }
+#download dialog button { margin-top: 12px; }
+#download form button { background: transparent; }
+@media (max-height: 520px) {
+  #download dialog { padding: 16px; }
+  #download dialog p { margin: 8px 0; }
+  #download dialog button, #download dialog input { padding: 8px; font-size: 16px; }
+}
+@media (max-width: 1180px) {
+  #dl-title { font-size: 6vw; }
+  .dl-food { width: 60%; margin: 0 auto 18px; }
+  .dl-scan { justify-content: center; }
+}
+@media (max-width: 767px) {
+  #download { grid-template-columns: minmax(0, 460px); gap: 32px; padding: 32px 4vw 44px; }
+  .dl-scan { display: none; }
+  .dl-label { font-size: 12px; }
+  #dl-title { font-size: clamp(34px, 10vw, 52px); margin: 10px 0 0; }
+  .dl-food { position: absolute; width: 42%; bottom: -8px; right: 0; margin: 0; }
+  #download article { padding: 20px 5%; }
+  #download h3 { font-size: 22px; }
+  #download dl { font-size: 15px; gap: 9px; }
+  .dl-preview .cta { font-size: 14px; padding: 10px 14px; }
+}
