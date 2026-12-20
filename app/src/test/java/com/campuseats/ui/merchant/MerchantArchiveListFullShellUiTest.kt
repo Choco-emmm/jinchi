@@ -1,5 +1,7 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.ui.test.hasTestTag
+import com.campuseats.testutil.waitForNode
 import android.content.Context
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.semantics.SemanticsActions
@@ -110,6 +112,22 @@ class MerchantArchiveListFullShellUiTest {
             )
             targetId = target.merchant.id
         }
+    }
+
+    @Test
+    fun merchantChoiceFromDetailUpdatesLibrary() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("merchant_card_$targetId").performClick()
+        composeRule.waitForText("商家选图").performScrollTo().performClick()
+        composeRule.waitForTag("pick_food_b01_rice_bread_plain").performClick()
+        composeRule.onNodeWithText("确认选图").performClick()
+        val tag = "food_art_food_b01_rice_bread_plain"
+        composeRule.waitForNode(hasTestTag(tag), useUnmergedTree = true)
+        composeRule.onNodeWithTag("merchant_detail_back").performClick()
+        composeRule.waitForTag("merchant_card_$targetId")
+        composeRule.waitForNode(hasTestTag(tag), useUnmergedTree = true)
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test

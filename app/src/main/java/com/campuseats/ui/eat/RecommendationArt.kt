@@ -25,7 +25,7 @@ internal fun RecommendationArt(card: Recommendation, modifier: Modifier) {
     val pantry = card.pantryItem
     val menu = card.currentMenu
     val input = when {
-        pantry != null -> FoodArtInput(merchantId = pantry.merchantId, item = pantry.itemName)
+        pantry != null -> FoodArtInput(merchantId = pantry.merchantId, item = pantry.itemName, pantryId = pantry.id)
         menu == null -> {
             Icon(
                 Icons.Default.Store,
@@ -36,7 +36,9 @@ internal fun RecommendationArt(card: Recommendation, modifier: Modifier) {
             return
         }
         card.session != null -> FoodArtInput(merchantId = merchant.id, dish = menu)
-        else -> FoodArtInput(merchantId = merchant.id, merchant = merchant.name, aliases = merchant.aliases)
+        else -> FoodArtInput(
+            merchantId = merchant.id, merchant = merchant.name, aliases = merchant.aliases, merchantView = true,
+        )
     }
     FoodArtImage(input, modifier)
 }

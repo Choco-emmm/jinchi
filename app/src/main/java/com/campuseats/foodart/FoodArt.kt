@@ -19,6 +19,7 @@ data class FoodArtInput(
     val merchantView: Boolean = false,
     val merchantId: String? = null,
     val recognizedSpec: String? = null,
+    val pantryId: String? = null,
 )
 
 @Serializable
@@ -82,11 +83,21 @@ private fun picture(type: String, name: String): String {
 }
 
 fun resolveFoodArt(input: FoodArtInput): FoodArt = with(input) {
+    val automatic = automaticFoodArt(input)
+    when {
+        !merchantView && (item.isNotBlank() || dish.isNotBlank()) &&
+            itemChoice != null && itemChoice in foodPictures ->
+            automatic.copy(id = itemChoice, source = "itemChoice")
+        (merchantView || (item.isBlank() && dish.isBlank())) &&
+            merchantChoice != null && merchantChoice in foodPictures ->
+            automatic.copy(id = merchantChoice, source = "merchantChoice")
+        else -> automatic
+    }
+}
+
+private fun automaticFoodArt(input: FoodArtInput): FoodArt = with(input) {
     if (!merchantView) {
         val type = identify(item)
-        if (item.isNotBlank() && itemChoice != null && itemChoice in foodPictures) {
-            return FoodArt(type, itemChoice, "itemChoice")
-        }
         if (type != null) return FoodArt(type, picture(type, item), "item")
         identify(dish)?.let { return FoodArt(it, picture(it, dish), "dish") }
         // 仅补充编号或规格中的简称，不能覆盖冲突口味、组合或其他未知商品。
@@ -96,9 +107,6 @@ fun resolveFoodArt(input: FoodArtInput): FoodArt = with(input) {
         }?.let { spec ->
             identify(spec)?.let { return FoodArt(it, picture(it, spec), "recognizedSpec") }
         }
-    }
-    if (merchantChoice != null && merchantChoice in foodPictures) {
-        return FoodArt(null, merchantChoice, "merchantChoice")
     }
     val names = aliases + merchant
     // 同一店名内的多个主体也算冲突，不能当成名称未知再用历史覆盖。
