@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>下载今吃 Android 版</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body style="margin:0">
+<nav class="dl-preview" aria-label="首屏入口预览">
+  <strong><img src="bowl.svg" width="36" alt="">今吃 <i>Jinchi</i></strong>
+  <a class="cta" href="#download">下载 Android 版</a>
+</nav>
+<section id="download" aria-labelledby="dl-title">
+  <div class="dl-intro">
+    <span class="dl-label">✳　JINCHI　/　08</span>
+    <h2 id="dl-title">下一顿，<br>交给今吃。</h2>
+    <img class="dl-food" src="sandwich.webp" alt="">
+    <div class="dl-scan">
+      <img src="scan.png" width="118" height="118" alt="今吃官网下载区二维码">
+      <p>手机扫码下载<br><small>jinchi.choconote.cn</small></p>
+    </div>
+  </div>
+  <article>
+    <h3><img src="bowl.svg" width="46" alt="">今吃下载小票</h3>
+    <div class="dl-state"><span role="status">正在读取正式版信息…</span>
+      <button hidden>重试</button>
+    </div>
+    <dl>
+      <dt>正式版本</dt><dd>—</dd>
+      <dt>安装包大小</dt><dd>—</dd>
+      <dt>系统要求</dt><dd>—</dd>
+      <dt>处理器架构</dt><dd>—</dd>
+      <dt>价格</dt><dd>免费</dd>
+    </dl>
+    <details hidden><summary>核对 SHA-256</summary><code></code></details>
+    <button disabled>下载 APK</button>
+    <div class="dl-links">
+      <a href="../changelog/index.html">更新日志</a>
+      <a href="https://github.com/Choco-emmm/jinchi/releases">GitHub 备用下载 ↗</a>
+    </div>
+    <p class="dl-note">首次安装，打开下载的 APK，按系统提示安装。已有正式版，直接覆盖升级即可。</p>
+  </article>
+  <dialog aria-labelledby="dl-guide">
+    <h3 id="dl-guide">在浏览器中下载</h3>
+    <p>微信或 QQ 可能拦截安装包。点右上角菜单，选择「在浏览器打开」后再下载，或复制链接到浏览器。</p>
+    <input readonly aria-label="安装包链接">
+    <button type="button">复制链接</button>
+    <form method="dialog"><button>关闭</button></form>
+  </dialog>
+</section>
+</body>
+</html>
