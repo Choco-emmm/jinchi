@@ -29,7 +29,7 @@ if (-not $DeployHost) { throw "缺少服务器地址：请传入 -DeployHost 或
 if (-not $RemotePath) { throw "缺少远端目录：请传入 -RemotePath 或设置环境变量 JINCHI_DEPLOY_PATH" }
 if (-not $KeyPath -or -not (Test-Path $KeyPath)) { throw "缺少 SSH 私钥：请传入 -KeyPath 或设置环境变量 JINCHI_DEPLOY_KEY" }
 
-$sshArgs = @("-i", $KeyPath, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes")
+$sshArgs = @("-i", $KeyPath, "-o", "IdentitiesOnly=yes", "-o", "BatchMode=yes", "-o", "ConnectTimeout=15", "-o", "ServerAliveInterval=15")
 $remoteTarget = "$DeployUser@$DeployHost"
 
 function Invoke-Ssh([string]$cmd) {
@@ -88,7 +88,7 @@ try {
         Write-Host "[2/4] 生成分发目录（latest.json + 官网 + 版本化 APK）..." -ForegroundColor Cyan
         Push-Location $RepoRoot
         try {
-            & pwsh -NoProfile -File .\scripts\gradle.ps1 -Constrained :release-tools:generateDistribution "-PapkPath=$resolvedApk" "-PoutDir=$distDir"
+            & .\gradlew.bat :release-tools:generateDistribution "-PapkPath=$resolvedApk" "-PoutDir=$distDir" --console=plain
             if ($LASTEXITCODE -ne 0) { throw "generateDistribution 失败" }
         } finally {
             Pop-Location
