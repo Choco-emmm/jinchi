@@ -137,6 +137,8 @@ class OrderRecognitionService(
             "你是团购订单截图解析器。只输出一个 JSON 对象，不要 Markdown、不要解释。" +
                 "字段：items 数组（每项 name、quantity、unitPriceCents 整数分）、totalPaidCents（整数分）、" +
                 "shipDate（yyyy-MM-dd）、courier（顺丰特快/冷链、中通、圆通、韵达、京东、普通快递之一）、origin、merchantName。" +
+                "保留完整原品名。仅当同一商品的规格原文明确写出食物类型，可在该项附 specText（逐字摘录）、foodType 和明确的 flavor（口味）。" +
+                "规格须为类型或口味紧接类型，不得根据店名、其他商品或配图推测，不确定就省略。" +
                 "shipDate 只填发货/发出/寄出日期；截单、开团、取餐时间不要填进 shipDate。" +
                 "文本或截图里出现快递公司名（中通、圆通、韵达、顺丰、京东等）时填 courier，只写公司名也要填。" +
                 "merchantName 只填截图明确标出的商家/店铺名称，不能把商品名、平台名或收货人当商家；只使用截图明确出现的信息，看不清或没有的字段直接省略，严禁猜测或编造。"

@@ -25,6 +25,7 @@ data class PantryImportRow(
     val orderRowIndex: Int? = null,
     val allocatedPaidCents: Long? = null,
     val sourceScreenshotHash: String? = null,
+    val recognizedSpec: String? = null,
 )
 
 /**
@@ -37,6 +38,7 @@ fun pantryImportRowsFromPrefill(
 ): List<PantryImportRow> = prefill.items.map { item ->
     PantryImportRow(
         name = item.name,
+        recognizedSpec = item.recognizedSpec,
         quantityText = item.quantity.coerceAtLeast(1).toString(),
         unit = "份",
         priceText = if (item.unitPriceCents > 0) Money.formatYuanPlain(item.unitPriceCents) else "",

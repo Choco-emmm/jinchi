@@ -6,6 +6,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class FoodArtTest {
+    @Test
+    fun recognizedSpecRespectsFullNameFlavorAndManualChoice() {
+        val input = FoodArtInput(item = "青苹果", recognizedSpec = "青苹果米堡")
+        assertEquals("food_b02_apple", resolveFoodArt(input).id)
+        assertEquals("food_g01_plate", resolveFoodArt(input.copy(item = "芒果")).id)
+        assertEquals("food_b06_whole", resolveFoodArt(input.copy(item = "全麦吐司")).id)
+        assertEquals("food_b03_blueberry", resolveFoodArt(input.copy(itemChoice = "food_b03_blueberry")).id)
+    }
+
     @Serializable
     private data class Case(val input: FoodArtInput, val expected: FoodArt)
 

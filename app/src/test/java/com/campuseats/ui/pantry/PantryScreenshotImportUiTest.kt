@@ -286,6 +286,53 @@ class PantryScreenshotImportUiTest {
     private fun prefill(vararg items: OrderPrefillItem) = OrderPrefill(items = items.toList())
 
     @Test
+    fun screenshotSpecGuidesPreviewWithoutChangingPurchaseOrSendingExtraContext() {
+        val image = "data:image/jpeg;base64,YWJj"
+        val client = FakeL2ParserClient(Result.success(
+            """{"merchantName":"面包房","items":[{"name":"111","quantity":2,"unitPriceCents":1200,
+                "foodType":"米堡","flavor":"青苹果","specText":"青苹果米堡"}]}""",
+        ))
+        val recognition = OrderRecognitionService(
+            ocr, client, FakeClock(1_760_000_000_000L),
+            resolveVision = {
+                VisionEnvironment(VisionMode.AUTO, true, VisionSupport.SUPPORTED, true, visionPrivacyAcknowledged = true)
+            },
+            imageDataUrlProvider = { image },
+        )
+        val result = runBlocking { recognition.recognize("private.jpg").getOrThrow() }
+        var imported = emptyList<com.campuseats.storage.PantryItem>()
+        mount(requireNotNull(result.aiPrefill)) { imported = container.pantryRepository.importPantryItems(it) }
+        composeRule.onNodeWithTag("food_art_food_b02_apple").performScrollTo().assertIsDisplayed()
+        click("pantry_import_confirm")
+        composeRule.waitForIdle()
+
+        composeRule.waitForCondition("截图商品入库") { imported.isNotEmpty() }
+        val saved = imported.single()
+        assertThat(saved.merchantId).isEqualTo(merchantId)
+        assertThat(saved.itemName).isEqualTo("111")
+        assertThat(saved.quantity).isEqualTo(2)
+        assertThat(saved.referencePriceCents).isEqualTo(1200)
+        assertThat(client.calls).containsExactly(
+            com.campuseats.parser.ParseInput(
+                text = OrderRecognitionService.VISION_PROMPT,
+                imageUri = image,
+                systemPrompt = OrderRecognitionService.ORDER_SYSTEM_PROMPT,
+                module = com.campuseats.parser.AiModule.VISION,
+            ),
+        )
+    }
+
+    @Test
+    fun editingAnAbbreviatedNameDiscardsTheOriginalSpec() {
+        mount(prefill(OrderPrefillItem("111", 1, 1200, recognizedSpec = "青苹果米堡"))) {}
+        composeRule.onNodeWithTag("food_art_food_b02_apple").assertExists()
+        typeField("pantry_import_name_0", "222")
+        composeRule.onNodeWithTag("food_art_food_g01_plate").assertExists()
+        typeField("pantry_import_name_0", "全麦吐司")
+        composeRule.onNodeWithTag("food_art_food_b06_whole").assertExists()
+    }
+
+    @Test
     fun prefillRenders_editAndConfirm_persistsEditedItemUnderMerchant() {
         var saved: List<PantryItemDraft>? = null
         mount(

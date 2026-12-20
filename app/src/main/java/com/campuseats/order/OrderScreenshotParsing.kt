@@ -23,6 +23,7 @@ data class OrderPrefillItem(
     val name: String,
     val quantity: Int,
     val unitPriceCents: Long,
+    val recognizedSpec: String? = null,
 )
 
 /**
@@ -134,7 +135,14 @@ object OrderAiResultParser {
             val price = field("unitPriceCents")?.toLongOrNull()
                 ?: field("unitPriceYuan")?.toBigDecimalOrNull()?.multiply(java.math.BigDecimal(100))?.toLong()
                 ?: return@mapNotNull null
-            OrderPrefillItem(name = name, quantity = quantity, unitPriceCents = price)
+            fun literal(key: String) = (itemJson[key] as? kotlinx.serialization.json.JsonPrimitive)
+                ?.takeIf { it.isString }?.content?.trim()?.takeIf { it.isNotEmpty() }
+            val type = literal("foodType")
+            val flavor = literal("flavor")
+            val spec = literal("specText")?.takeIf {
+                type != null && ("flavor" !in itemJson || flavor != null) && it == flavor.orEmpty() + type
+            }
+            OrderPrefillItem(name = name, quantity = quantity, unitPriceCents = price, recognizedSpec = spec)
         }
 
         val ship = long("shipDateEpochDay")?.let { LocalDate.ofEpochDay(it) }
