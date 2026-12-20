@@ -1,0 +1,284 @@
+{
+  "started_utc": "2026-12-20T10:56:10.137623+00:00",
+  "browser": "147.0.7727.15",
+  "matrix": [
+    {
+      "viewport": [
+        320,
+        568
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        360,
+        640
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        375,
+        667
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        390,
+        844
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        430,
+        932
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        768,
+        1024
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1024,
+        768
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1280,
+        720
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1440,
+        900
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1920,
+        1080
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        640,
+        300
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        844,
+        390
+      ],
+      "motion": "no-preference",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        320,
+        568
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        360,
+        640
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        375,
+        667
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        390,
+        844
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        430,
+        932
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        768,
+        1024
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1024,
+        768
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1280,
+        720
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1440,
+        900
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        1920,
+        1080
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        640,
+        300
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    },
+    {
+      "viewport": [
+        844,
+        390
+      ],
+      "motion": "reduce",
+      "horizontal_overflow": false,
+      "journeys": "passed",
+      "page_errors": []
+    }
+  ],
+  "zoom": [
+    {
+      "device_scale_factor": 1,
+      "horizontal_overflow": false,
+      "visual_review": "manual pending"
+    },
+    {
+      "device_scale_factor": 1.25,
+      "horizontal_overflow": false,
+      "visual_review": "manual pending"
+    },
+    {
+      "device_scale_factor": 1.5,
+      "horizontal_overflow": false,
+      "visual_review": "manual pending"
+    },
+    {
+      "device_scale_factor": 2,
+      "horizontal_overflow": false,
+      "visual_review": "manual pending"
+    }
+  ],
+  "journeys": [],
+  "issues": [
+    {
+      "color_scheme": "dark",
+      "forced_colors": "none",
+      "overflow": false,
+      "visual_review": "manual pending"
+    },
+    {
+      "color_scheme": "light",
+      "forced_colors": "active",
+      "overflow": false,
+      "visual_review": "manual pending"
+    }
+  ],
+  "finished_utc": "2026-12-20T10:58:00.853811+00:00"
+}
