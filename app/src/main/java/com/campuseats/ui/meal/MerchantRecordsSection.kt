@@ -283,7 +283,9 @@ fun MerchantRecordsSection(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        if (record.photoPaths.isNotEmpty()) {
+                        if (record.photoPaths.isEmpty()) {
+                            MealArtwork(record.merchantId, record.itemNames)
+                        } else {
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 record.photoPaths.forEachIndexed { photoIndex, path ->
                                     MealPhotoThumbnail(
@@ -291,6 +293,7 @@ fun MerchantRecordsSection(
                                         index = photoIndex,
                                         tagPrefix = "merchant_record_photo_$index",
                                         onClick = { previewPaths = record.photoPaths },
+                                        fallback = { MealArtwork(record.merchantId, record.itemNames) },
                                     )
                                 }
                             }
