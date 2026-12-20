@@ -555,7 +555,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$merchantId").performScrollTo().performClick()
-        composeRule.onNodeWithTag("add_meal_record_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("add_meal_record_button", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.waitForTag("meal_slot_DINNER").performScrollTo().assertIsNotSelected()
         composeRule.onNodeWithTag("meal_slot_${MealSlot.SNACK.name}").performScrollTo().assertIsSelected()
     }
