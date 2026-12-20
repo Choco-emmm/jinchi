@@ -29,6 +29,7 @@
     ["d04_yogurt", "酸奶杯", 10, "酸酸甜甜，适合饭后来几勺。"],
   ];
   const pools = [rice, bread, sweet];
+  const mixedPool = pools.flat();
   let deck = [];
   let index;
   let preference;
@@ -45,10 +46,14 @@
   function deal(choice) {
     preference = choice;
     choices.forEach((button, i) => button.setAttribute("aria-pressed", i === choice));
-    // Mixed rounds always sample all three categories.
-    const groups = pools.map(shuffled);
-    const mixed = [...groups.map(group => group.pop()), ...shuffled(groups.flat()).slice(0, 2)];
-    const next = shuffled(choice ? pools[choice - 1] : mixed).slice(0, 5);
+    let next;
+    if (choice) {
+      next = shuffled(pools[choice - 1]).slice(0, 5);
+    } else {
+      const categoryPicks = pools.map(pool => shuffled(pool)[0]);
+      const remaining = shuffled(mixedPool.filter(card => !categoryPicks.includes(card)));
+      next = shuffled([...categoryPicks, ...remaining.slice(0, 2)]);
+    }
     if (next[0] === deck[0]) next.push(next.shift());
     deck = next;
     back.hidden = false;

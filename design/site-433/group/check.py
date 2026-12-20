@@ -3,7 +3,7 @@ import os
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT.parents[3] / "site-432-review" / "435"
+OUT = Path(r"D:\coding\site-432-review\web-432-polish\group")
 OUT.mkdir(parents=True, exist_ok=True)
 
 with sync_playwright() as pw:
@@ -20,6 +20,14 @@ with sync_playwright() as pw:
     group = page.locator("body > section#group")
     for term in ["授权", "绑定", "模拟群通知", "打抛饭", "16:30", "南门", "商家渠道"]:
         expect(group).to_contain_text(term)
+    expect(group.get_by_role("img", name="校园团餐时间线示例，包含开团、截单、取餐状态和两个取餐点")).to_be_visible()
+    pickup = group.get_by_role("button", name="切换取餐点")
+    pickup.click()
+    expect(pickup).to_have_text("三饭东门")
+    expect(group.locator(".gr-pickup-copy")).to_contain_text("到三饭东门拿上饭")
+    expect(group.get_by_role("status")).to_contain_text("三饭东门取餐")
+    pickup.click()
+    expect(pickup).to_have_text("南门")
 
     def press(name):
         button = group.get_by_role("button", name=name, exact=True)
@@ -68,6 +76,7 @@ with sync_playwright() as pw:
         for name in ("商家入口 · 模拟下单", "标记已跟团"):
             group.get_by_role("button", name=name, exact=True).tap()
         expect(group.get_by_role("status")).to_have_text("首页 · 待取餐")
+        expect(group).to_contain_text("17:30 到南门")
         expect(group.get_by_role("button", name="已取餐")).to_be_in_viewport(ratio=1)
         page.wait_for_timeout(400)
         page.screenshot(path=OUT / f"{width}-pickup.png")

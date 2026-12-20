@@ -69,6 +69,9 @@
 }
 #group a::after { content: " ↓" / ""; }
 #group .gr-art { position: relative; width: min(95%, 420px); aspect-ratio: 400/270; }
+#group .gr-reference { margin: 24px 0 0; width: min(100%, 470px); }
+#group .gr-reference img { position: static; display: block; width: 100%; height: auto; object-fit: contain; border: 1px solid #bda88c; border-radius: 16px; cursor: zoom-in; }
+#group .gr-reference figcaption { margin-top: 8px; color: var(--leaf); font-size: 14px; }
 #group svg { position: absolute; width: 100%; fill: none; stroke: var(--tomato); stroke-width: 4; stroke-linecap: round; }
 #group img { position: absolute; width: 84%; height: 110%; left: 6%; top: -6%; object-fit: contain; }
 #group .gr-story { min-width: 0; }
@@ -108,6 +111,8 @@
 }
 #group dt { font-size: 15px; }
 #group dd { font: 900 clamp(22px,2.6vw,36px)/1.4 Arial,sans-serif; }
+#group .gr-pickup { width: auto; min-width: 112px; margin: 0; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; box-shadow: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+#group .gr-pickup:hover { background: #e7efcf; }
 #group dl div:first-child { color: #bc3414; position: relative; }
 #group dl div:first-child::after {
   content: "";
@@ -151,6 +156,7 @@
   #group .gr-layout { display: block; max-width: 520px; }
   #group .gr-intro { position: relative; max-width: none; }
   #group .gr-art { width: 36%; position: absolute; right: 0; top: -14px; }
+  #group .gr-reference { width: 100%; margin-top: 24px; }
   #group h2 { font-size: clamp(38px,13vw,66px); margin: 30px 0 22px; }
   #group .gr-chapter { margin: 28px 0 14px; font-size: 18px; }
   #group .gr-note { margin-top: 20px; }

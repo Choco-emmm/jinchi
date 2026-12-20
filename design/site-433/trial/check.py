@@ -76,7 +76,9 @@ with sync_playwright() as playwright:
             "buttons => buttons.every(b => b.offsetHeight >= 44 && b.scrollWidth <= b.clientWidth + 1)"
         ), (width, stage)
         if len(sys.argv) > 1 and width in (320, 390, 1440) and motion == "no-preference":
-            page.screenshot(path=Path(sys.argv[1]) / f"{width}-{stage}.png",
+            out = Path(sys.argv[1])
+            out.mkdir(parents=True, exist_ok=True)
+            page.screenshot(path=out / f"{width}-{stage}.png",
                             full_page=True, animations="disabled")
 
     for motion in ("reduce", "no-preference"):
