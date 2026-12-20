@@ -35,6 +35,7 @@ import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.HomeGroupSummary
+import com.campuseats.ui.groupbuy.ActivityFoodArt
 import kotlinx.coroutines.delay
 import java.time.ZoneId
 
@@ -160,6 +161,7 @@ private fun BookableMealRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ActivityFoodArt(activity)
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 dayLabel?.let {

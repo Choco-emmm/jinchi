@@ -180,6 +180,32 @@ class HomeBookableMealsUiTest {
     // ---- AC1：多场可订按用餐日 + 午 / 晚餐分别成行，不合并 ----
 
     @Test
+    fun bookable_artTracksSessionAndMenuEvenWhenMerchantHasASignatureDish() {
+        val lunch = activity("lunch", "m", today, CampusMealSlot.LUNCH, summary = "牛肉面")
+        val dinner = activity("dinner", "m", today, CampusMealSlot.DINNER, summary = "玄米青苹果米堡")
+        val selected = mutableStateOf(lunch)
+        composeRule.setContent {
+            HomeBookableMealsSection(
+                activities = listOf(selected.value),
+                merchantNames = mapOf("m" to "招牌吐司"),
+                todayEpochDay = todayEpochDay,
+                zoneId = zone,
+                onOpenActivity = {},
+                onOpenAll = {},
+            )
+        }
+        fun checkArt(key: String) = composeRule.onNodeWithTag("food_art_$key", useUnmergedTree = true)
+            .assertIsDisplayed()
+        checkArt("food_beef_noodle_soup")
+        composeRule.runOnIdle { selected.value = dinner }
+        checkArt("food_b02_apple")
+        composeRule.runOnIdle { selected.value = dinner.copy(summary = "斑斓素米") }
+        checkArt("food_b01_rice_bread_pandan")
+        composeRule.runOnIdle { selected.value = dinner.copy(summary = "") }
+        checkArt("food_g01_plate")
+    }
+
+    @Test
     fun bookable_twoSessionsTodayDinnerAndTomorrowLunchBothRender() {
         val dinner = activity(
             "dinner", "m-a", today, CampusMealSlot.DINNER,
@@ -302,6 +328,7 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithText("线上团购").assertIsDisplayed()
         composeRule.onNodeWithText("1 场").assertIsDisplayed()
         composeRule.onNodeWithTag("home_online_group_buy_online").assertIsDisplayed()
+        composeRule.onNodeWithTag("food_art_food_g01_plate", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("冷冻贝果组合").assertIsDisplayed()
         composeRule.onNodeWithText("截单 10/9 18:00").assertIsDisplayed()
         composeRule.onNodeWithText("午餐").assertDoesNotExist()
@@ -599,14 +626,14 @@ class HomeBookableMealsUiTest {
             disposition = GroupBuyDisposition.JOINED,
             cutoffAt = now - 3_600_000L,
         )
-        val pick = order("o-1", joined.id)
+        val pick = order("o-1", joined.id).copy(items = listOf(GroupBuyOrderItem("斑斓素米", 2, 1380)))
         var openedActivityId: String? = null
 
         composeRule.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 HomePendingPickupSection(
                     entries = listOf(
-                        PendingPickupEntry.LegacyOrderEntry(pick, joined, "一号食堂"),
+                        PendingPickupEntry.LegacyOrderEntry(pick, joined.copy(summary = "牛肉面"), "一号食堂"),
                     ),
                     todayEpochDay = todayEpochDay,
                     zoneId = zone,
@@ -617,6 +644,7 @@ class HomeBookableMealsUiTest {
 
         composeRule.onNodeWithTag("home_pending_pickup").assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_pickup_o-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("food_art_food_b01_rice_bread_pandan", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("一号食堂").assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_pickup_o-1").performClick()
         assertThat(openedActivityId).isEqualTo("closed-joined")
