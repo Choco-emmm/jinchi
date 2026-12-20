@@ -1,0 +1,79 @@
+/* The sticky bar owns the anchor offset on the assembled page. */
+#group { scroll-margin-top: 0; }
+#group #group-action { scroll-margin-top: clamp(12px, 100svh - var(--bar) - 104px, 235px); }
+main > section:not(#intro) { position: relative; isolation: isolate; }
+#trial .intro > a { display: none; }
+@media (min-width: 901px) {
+  #trial .layout, #pantry .spread, #group .gr-layout,
+  #journal .spread, #personal .spread, #privacy .privacy-spread { max-width: 1120px; }
+  #trial .layout { width: min(100%, 1120px); }
+}
+#journal .toast, #privacy img, .dl-food { aspect-ratio: 1; }
+#intro .food { pointer-events: none; }
+#intro .salad { opacity: clamp(0, 2 - 3 * var(--travel, 0), 1); }
+#download { min-height: calc(100svh - var(--bar)); }
+
+/* Two paper edges between the illustrated spreads. */
+#journal::before, #download::before {
+  content: "";
+  position: absolute;
+  inset: -10px 0 auto;
+  height: 11px;
+  background: #fffbf2;
+  clip-path: polygon(0 20%, 11% 55%, 20% 18%, 35% 61%, 45% 32%, 60% 72%, 83% 15%, 94% 48%, 100% 0, 100% 100%, 0 100%);
+}
+#download::before {
+  background: radial-gradient(ellipse 24px 11px at 50% 100%, #382117 98%, transparent) 0 0/46px 100%;
+  clip-path: none;
+}
+#pantry .photo, #journal dialog {
+  background: var(--paper);
+  border: 2px solid var(--ink);
+  border-radius: 18px;
+  max-height: 94dvh;
+}
+#pantry .photo form, #journal dialog form {
+  position: sticky;
+  top: 0;
+  text-align: right;
+  z-index: 1;
+}
+#pantry .photo form { height: 0; }
+#pantry .photo form button, #journal dialog button {
+  background: var(--ink);
+  color: white;
+  border-radius: 99px;
+  min-width: 44px;
+  height: 44px;
+  padding: 0 12px;
+}
+#pantry .photo h3 { margin: 6px auto 14px; }
+html:has(dialog[open]) { overflow: hidden; }
+dialog { overscroll-behavior: contain; }
+
+@media (prefers-reduced-motion: no-preference) {
+  @supports (animation-timeline: view()) {
+    #personal .choices, #privacy .privacy-slip, #download article {
+      animation: settle linear both;
+      animation-timeline: view();
+      animation-range: entry 0% entry 55%;
+    }
+    #privacy .privacy-slip { --tilt: -1.5deg; }
+    #download article { --tilt: 1.5deg; }
+    @keyframes settle {
+      from { translate: 0 18px; rotate: var(--tilt, 0deg); }
+      to { translate: 0 0; rotate: 0deg; }
+    }
+  }
+}
+.light-motion *, .light-motion *::before, .light-motion *::after {
+  animation: none !important;
+  transition: none !important;
+}
+.light-motion #group .gr-intro { position: relative; top: auto; }
+@media (forced-colors: active) {
+  header button::before, header button::after { background: ButtonText; }
+  button, .cta, dialog, #trial [aria-pressed=true] { outline: 1px solid ButtonText; }
+  #trial [aria-pressed=true] { outline: 3px solid Highlight; }
+  a { text-decoration: underline; }
+}

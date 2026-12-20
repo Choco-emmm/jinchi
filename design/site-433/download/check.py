@@ -26,6 +26,9 @@ class Preview(SimpleHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if not self.path.startswith("/preview/"):
+            return self.send_error(404)
+        self.path = self.path.removeprefix("/preview")
         if self.path == "/latest.json":
             data = json.dumps(dict(schemaVersion=1, latest=self.latest)).encode()
         elif self.path == "/" + LATEST["apkUrl"]:
@@ -41,9 +44,18 @@ class Preview(SimpleHTTPRequestHandler):
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright() as pw:
     Thread(target=server.serve_forever, daemon=True).start()
-    base = f"http://127.0.0.1:{server.server_port}/"
+    base = f"http://127.0.0.1:{server.server_port}/preview/"
     url = base + "download/index.html"
     browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL", "chrome"))
+    home = browser.new_page()
+    home.goto(base)
+    expect(home.get_by_role("button", name="下载 APK")).to_be_enabled(timeout=1500)
+    for name in ["下载今吃", "下载 Android 版"]:
+        with home.expect_download(timeout=2000) as event:
+            home.get_by_role("link", name=name).click()
+        assert event.value.url == base + LATEST["apkUrl"]
+        assert sha256(event.value.path().read_bytes()).hexdigest() == LATEST["sha256"]
+    home.close()
     page = browser.new_page()
     entry = page.get_by_role("link", name="下载 Android 版")
     OUT.mkdir(parents=True, exist_ok=True)
@@ -82,7 +94,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
     page.get_by_role("link", name="下载 Android 版").click()
     expect(action).to_be_enabled()
     retry = page.get_by_role("button", name="重试")
-    status = page.get_by_role("status")
+    status = ticket.get_by_role("status")
     for sample in [None, dict(LATEST, versionName="0.9.9"), dict(LATEST, versionName="1.2.0-rc1")]:
         Preview.latest = sample
         page.reload()

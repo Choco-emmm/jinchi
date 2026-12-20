@@ -1,4 +1,5 @@
 (() => {
+  const site = new URL('../', document.currentScript.src);
   const root = document.querySelector('#download');
   const entries = document.querySelectorAll('a.cta[href="#download"], a.cta[href="https://jinchi.choconote.cn/#download"]');
   entries.forEach(entry => entry.href = '#download');
@@ -27,7 +28,7 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch('../latest.json', {
+      const response = await fetch(new URL('latest.json', site), {
         cache: 'no-cache', mode: 'same-origin', redirect: 'error', signal: controller.signal
       });
       if (!response.ok) throw Error();
@@ -66,7 +67,7 @@
     root.querySelector('details').hidden = false;
     status.textContent = 'Android 版 · 可下载';
     button.disabled = false;
-    const apk = new URL('../' + apkUrl, document.baseURI).href;
+    const apk = new URL(apkUrl, site).href;
     function download(event) {
       event.preventDefault();
       if (/MicroMessenger|\bQQ\//i.test(navigator.userAgent)) {
