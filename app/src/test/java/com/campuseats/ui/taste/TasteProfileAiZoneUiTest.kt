@@ -151,7 +151,7 @@ class TasteProfileAiZoneUiTest {
         runBlocking {
             composeRule.setContent { CampusEatsApp(container = container) }
             openProfileScreen()
-            composeRule.onNodeWithTag("taste_ai_coldstart").performScrollTo().assertIsDisplayed()
+            composeRule.waitForTag("taste_ai_coldstart").performScrollTo().assertIsDisplayed()
         }
     }
 

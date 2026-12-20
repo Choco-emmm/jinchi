@@ -134,6 +134,7 @@ class GroupSourceUiTest {
     private fun openMerchantDetail(name: String) {
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForText(name).performScrollTo().performClick()
+        composeRule.waitForTag("detail_source_section")
     }
 
     @Test
