@@ -268,6 +268,30 @@ class SourceMessageContextTest {
     }
 
     @Test
+    fun enhancedIncludesBeiliCardBeforeGroupBuyTriggerAndSkipsBlockedDelivery() = runTest {
+        val source = bind(ParseMode.AI_ENHANCED)
+        sources.updateKeywordList(source.id, StoredKeywordList(
+            open = listOf("跟团下单"),
+            stop = listOf("停接", "截单"),
+            block = listOf("即将截单", "今天配送"),
+        ))
+        sources.updateTriggerConfig(
+            source.id, TriggerMode.CONDITIONAL, ParseMode.AI_ENHANCED,
+            false, emptyList(), emptyList(), listOf("跟团下单"),
+        )
+        post("群主： [小程序] 12月20日（周日送达）广外、华师、华工")
+        clock.advanceByMillis(1_000)
+        post("群主： 明天送👩‍🍳，需要的宝可跟团下单🛒")
+        consumer.processDue()
+        val request = model.calls.single().text
+        assertThat(request).contains("12月20日（周日送达）")
+        assertThat(request).contains("需要的宝可跟团下单")
+        post("群主： 今天配送👩‍🍳@所有人")
+        consumer.processDue()
+        assertThat(model.callCount).isEqualTo(1)
+    }
+
+    @Test
     fun enhancedFollowUpsDoNotExtendTheOriginalThirtyMinuteWindow() = runTest {
         bind(ParseMode.AI_ENHANCED)
         post("团长：午餐接龙")
