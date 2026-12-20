@@ -37,6 +37,7 @@ import com.campuseats.storage.ActivityCardState
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.ui.pantry.InflightOrderLine
+import com.campuseats.ui.pantry.PurchaseItemArt
 import com.campuseats.ui.pantry.SpaceInflightOverviewBar
 import com.campuseats.ui.pantry.ZoneSummaryLine
 import java.time.Instant
@@ -153,6 +154,8 @@ private fun AiAdviceContent(result: PurchaseAdviceResult, host: PurchaseAdviceHo
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         InspirationTag()
                         Spacer(Modifier.width(8.dp))
+                        PurchaseItemArt(null, listOf(inspiration.label))
+                        Spacer(Modifier.width(8.dp))
                         Text(inspiration.label, fontWeight = FontWeight.SemiBold)
                     }
                     Text(inspiration.reason, style = MaterialTheme.typography.bodySmall)
@@ -176,6 +179,7 @@ private fun DecisionCard(decision: GroupBuyDecision, host: PurchaseAdviceHostSta
                 )
             }
             Text(decision.reason, style = MaterialTheme.typography.bodyMedium)
+            PurchaseItemArt(decision.merchantId, decision.suggestedItems)
             if (decision.suggestedItems.isNotEmpty()) {
                 Text(
                     "建议单品：${decision.suggestedItems.joinToString("、")}",
@@ -215,10 +219,16 @@ private fun DecisionCard(decision: GroupBuyDecision, host: PurchaseAdviceHostSta
 private fun SuggestionCard(suggestion: PurchaseSuggestion, host: PurchaseAdviceHostState) {
     Card(Modifier.testTag("purchase_suggestion_${suggestion.merchantId}")) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                suggestion.merchantName ?: suggestion.merchantId,
-                fontWeight = FontWeight.SemiBold,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PurchaseItemArt(suggestion.merchantId, listOfNotNull(suggestion.trackedItemName))
+                Column {
+                    Text(
+                        suggestion.merchantName ?: suggestion.merchantId,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    suggestion.trackedItemName?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                }
+            }
             Text(suggestion.reason, style = MaterialTheme.typography.bodyMedium)
             suggestion.targetPriceNote?.let { note ->
                 Text(
@@ -257,11 +267,14 @@ private fun LocalFallbackPanel(result: PurchaseAdviceResult, onOpenByokSettings:
                 Text("待补货 / 想买：暂无", style = MaterialTheme.typography.bodySmall)
             } else {
                 panel.replenishment.forEach { entry ->
-                    Text(
-                        "${entry.reason.displayName}：${entry.tracked.itemName}" +
-                            (entry.profile?.let { "（${it.merchant.name}）" } ?: ""),
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        PurchaseItemArt(entry.tracked.merchantId, listOf(entry.tracked.itemName))
+                        Text(
+                            "${entry.reason.displayName}：${entry.tracked.itemName}" +
+                                (entry.profile?.let { "（${it.merchant.name}）" } ?: ""),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
         }
