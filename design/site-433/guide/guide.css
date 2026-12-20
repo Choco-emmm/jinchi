@@ -80,3 +80,22 @@ html:has(dialog[open]) { overflow: hidden; }
   article button { float: none; display: block; width: 196px; margin: auto auto 18px; }
   input { padding-left: 12px; }
 }
+
+li a { color: #983615; text-decoration: underline; text-underline-offset: 3px; }
+figure {
+  margin: 16px 3px 0 0; background: #fffef9; border: 2px solid;
+  border-radius: 16px; box-shadow: 3px 4px #301e14; overflow-wrap: anywhere;
+}
+figcaption, figure strong { display: block; padding: 10px 14px; }
+figcaption { background: #ffdabe; font-weight: bold; border-radius: 14px 14px 0 0; }
+dl { margin: 10px 14px; display: grid; grid-template-columns: auto 1fr; gap: 6px 20px; }
+dt { color: #705640; }
+dd { margin: 0; font-weight: bold; }
+dd small { display: inline; }
+figure strong { border-top: 1px dashed #bcaa8c; color: #40591f; }
+@media (max-width: 480px) {
+  dl { display: block; }
+  dt { margin-top: 8px; font-size: 14px; }
+  figure strong { text-align: center; }
+  figure strong span { display: block; transform: rotate(90deg); width: 1.5em; margin: auto; }
+}

@@ -72,6 +72,22 @@ with sync_playwright() as pw:
     page.keyboard.press("Escape")
     expect(page.get_by_role("dialog")).to_have_count(0)
     page.goto(url)
+    search.fill("deepseek")
+    expect(results).to_have_count(1)
+    search.press("Enter")
+    expect(page).to_have_url(url + "#ai")
+    page.reload()
+    tutorial = page.get_by_role("article")
+    expect(tutorial.get_by_role("link", name="DeepSeek 开放平台")).to_have_attribute(
+        "href", "https://platform.deepseek.com/api_keys")
+    expect(tutorial).to_contain_text("连接成功")
+    expect(tutorial).to_contain_text("保存配置")
+    example = tutorial.get_by_role("figure")
+    expect(example).to_contain_text("https://api.deepseek.com")
+    expect(example).to_contain_text("deepseek-flash")
+    expect(tutorial).to_contain_text("不用 AI")
+    expect(tutorial.locator("input, textarea")).to_have_count(0)
+    page.get_by_role("link", name="全部章节").click()
     search.fill("密钥")
     results.get_by_text("AI 配置教程").click()
     expect(page).to_have_url(url + "#ai")
@@ -104,7 +120,7 @@ with sync_playwright() as pw:
                         document.elementFromPoint(r.left + 8, r.top + 8) === el &&
                         document.documentElement.scrollWidth <= innerWidth;
                 }"""), (motion, width, slug)
-                if output and motion == "no-preference" and width in (320, 390, 1440) and slug in ("contents", "cards", "faq"):
+                if output and motion == "no-preference" and width in (320, 390, 1440) and slug in ("contents", "cards", "faq", "ai"):
                     page.screenshot(path=output / f"{width}-{slug}.png", full_page=True)
     browser.close()
     print("Guide OK: navigation, search, image viewer, 240 layout checks")
