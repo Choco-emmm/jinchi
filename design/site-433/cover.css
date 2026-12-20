@@ -62,7 +62,6 @@ em::after {
   rotate: -3deg;
   clip-path: polygon(2% 38%,44% 10%,100% 19%,96% 48%,100% 64%,58% 65%,0 100%,4% 64%);
 }
-.rays { position: absolute; width: .62em; bottom: .55em; left: 4.58em; fill: #86a737; }
 .copy p { margin: 1.35em 0 1.9em; font-size: clamp(18px,1.56vw,25px); line-height: 1.65; font-weight: 600; }
 .copy span { white-space: nowrap; }
 small { display: block; margin-top: 1.6em; font-size: clamp(14px,1.11vw,17px); color: #715541; }
@@ -74,7 +73,7 @@ small { display: block; margin-top: 1.6em; font-size: clamp(14px,1.11vw,17px); c
   background: radial-gradient(#fff6cf66 1px, transparent 1.4px) 0 0/9px 9px, #ffcf65;
   rotate: -16deg;
 }
-.doodles { width: 100%; }
+.doodles { width: 100%; overflow: visible; }
 .phone {
   width: 46%;
   left: 27%;
@@ -90,7 +89,7 @@ small { display: block; margin-top: 1.6em; font-size: clamp(14px,1.11vw,17px); c
 .food { filter: drop-shadow(0 10px 5px #9d541824); }
 .bread { width: 33%; left: -3%; top: 10%; rotate: -16deg; }
 .tea { width: 26%; right: -5%; top: 6%; rotate: 15deg; }
-.rice { width: 27%; left: -1%; bottom: 5%; rotate: -15deg; }
+.salad { width: 27%; left: -1%; bottom: 5%; rotate: -15deg; }
 .noodles { width: 43%; right: -5%; bottom: 0; rotate: 9deg; }
 #trial { position: relative; background: #ffe0b9; text-align: center; padding: 70px 0 100px; min-height: min(650px,calc(100svh - var(--bar))); }
 #trial::before {
@@ -129,7 +128,7 @@ h2 { font-size: clamp(44px,6vw,84px); margin-block: .4em; }
   .actions a { padding: 0 .9em; height: max(44px,3.25em); }
   small { font-size: clamp(12px,3.35vw,15px); }
   .scene { width: min(105%,520px); margin-top: 25px; }
-  .tea, .rice { display: none; }
+  .tea, .salad { display: none; }
   .phone { width: 55%; left: 23%; rotate: 4deg; }
   .scene { margin-bottom: 11%; }
   .bread { top: 14%; left: -4%; }
@@ -153,12 +152,12 @@ h2 { font-size: clamp(44px,6vw,84px); margin-block: .4em; }
   .phone { animation: enter .64s .1s cubic-bezier(.22,.9,.32,1) backwards; }
   .food { animation: drop .54s .32s both; }
   .tea { animation-delay: .41s; }
-  .rice { animation-delay: .49s; }
+  .salad { animation-delay: .49s; }
   .noodles { animation-delay: .57s; }
   .scene > * { transition: translate .22s ease-out; }
   .phone { translate: var(--x, 0px) var(--y, 0px); }
   .food { translate: calc(-2 * var(--x, 0px)) calc(-2 * var(--y, 0px)); }
-  .rice {
+  .salad {
     z-index: 1;
     translate: calc(var(--travel, 0) * -27vw - 2 * var(--x, 0px)) calc(var(--travel, 0) * 410px - 2 * var(--y, 0px));
     rotate: calc(-15deg + var(--travel, 0) * 44deg);

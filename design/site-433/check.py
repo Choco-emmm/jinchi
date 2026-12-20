@@ -13,6 +13,7 @@ with sync_playwright() as pw:
     page.goto(url)
     expect(page.get_by_role("heading", level=1)).to_have_text("今天吃什么？交给今吃。")
     expect(page.get_by_text("选餐、跟团、囤货、记一餐，一个 App 就够了。")).to_be_in_viewport()
+    expect(page.get_by_role("heading", level=1).locator("svg")).to_have_count(0, timeout=500)
     primary = page.get_by_role("link", name="下载 Android 版")
     expect(primary).to_have_attribute("href", download)
     expect(primary).to_be_in_viewport()
@@ -42,6 +43,10 @@ with sync_playwright() as pw:
             page.goto(url)
             print(width, motion)
             expect(page.get_by_role("img", name="今吃实机 · 今日翻牌")).to_be_visible()
+            if width > 900:
+                salad = page.locator('#intro img[src$="food_w05_salad.webp"]')
+                expect(salad).to_be_visible(timeout=1500)
+                expect(page.locator('#intro img[src$="rice_ball.webp"]')).to_have_count(0)
             assert page.evaluate("Array.from(document.images).every(i => i.naturalWidth > 0)")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             phone = page.get_by_role("img", name="今吃实机 · 今日翻牌")
@@ -55,6 +60,19 @@ with sync_playwright() as pw:
             expect(nav if width >= 1024 else menu).to_be_visible()
             if motion == "reduce":
                 assert not page.evaluate("document.getAnimations().length")
+                # Both strokes must remain clear of the phone and floating food.
+                marks = page.locator("#intro .emphasis")
+                expect(marks).to_have_count(1, timeout=500)
+                marks.evaluate("m => m.scrollIntoView({block: 'center'})")
+                assert marks.evaluate("""m => {
+                    for (let d = 0; d <= m.getTotalLength(); d++) {
+                        const {x,y} = m.getPointAtLength(d).matrixTransform(m.getScreenCTM());
+                        if (document.elementFromPoint(x,y) !== m) return false;
+                        if (document.elementFromPoint(x,y+5)?.closest('.phone, .food')) return false;
+                    }
+                    return true;
+                }""")
+                page.evaluate("window.scrollTo(0, 0)")
             trial.click()
             expect(preview).to_be_in_viewport(ratio=1)
             assert preview.bounding_box()["y"] >= page.locator("header").bounding_box()["height"]
