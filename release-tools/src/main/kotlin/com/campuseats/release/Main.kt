@@ -13,12 +13,17 @@ fun main(args: Array<String>) {
     val sitePageFile = options.requireExisting("site-page")
     val apkFile = options.requireExisting("apk")
     val outputDir = File(options.require("out"))
+    val externalApkUrl = options["external-apk-url"]?.takeIf { it.isNotBlank() }
 
     val version = VersionProperties.parse(versionPropertiesFile.readText())
     val entries = Changelog.parse(changelogFile.readText())
 
-    val distribution = DistributionBuilder(outputDir, sitePageFile.toPath())
-        .write(version, entries, apkFile)
+    val builder = DistributionBuilder(outputDir, sitePageFile.toPath())
+    val distribution = if (externalApkUrl == null) {
+        builder.write(version, entries, apkFile)
+    } else {
+        builder.writeExternal(version, entries, apkFile, externalApkUrl)
+    }
 
     println("版本 ${version.versionName}（versionCode ${version.versionCode}）")
     println("清单：${distribution.manifest.path}")

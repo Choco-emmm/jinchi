@@ -23,22 +23,44 @@ class DistributionBuilder(
     private val sitePagePath: Path,
 ) {
     fun write(version: VersionInfo, entries: List<ChangelogEntry>, apk: File): Distribution {
-        val apkUrl = ReleaseManifest.defaultApkUrl(version.versionName)
+        return write(
+            version,
+            entries,
+            apk,
+            ReleaseManifest.defaultApkUrl(version.versionName),
+            copyApk = true,
+            external = false,
+        )
+    }
+
+    fun writeExternal(version: VersionInfo, entries: List<ChangelogEntry>, apk: File, apkUrl: String): Distribution =
+        write(version, entries, apk, apkUrl, copyApk = false, external = true)
+
+    private fun write(
+        version: VersionInfo,
+        entries: List<ChangelogEntry>,
+        apk: File,
+        apkUrl: String,
+        copyApk: Boolean,
+        external: Boolean,
+    ): Distribution {
         val manifest = File(outputDir, "latest.json")
         val sitePage = File(outputDir, "index.html")
-        val versionedApk = File(outputDir, apkUrl)
+        val versionedApk = if (copyApk) File(outputDir, apkUrl) else apk
         val releaseNotes = File(outputDir, "release-notes.md")
 
         require(version.versionName.matches(Regex("""\d+\.\d+\.\d+(?:[-+][A-Za-z0-9.-]+)?"""))) { "版本名无效" }
         require(apk.isFile && apk.length() > 0) { "安装包为空或缺失" }
-        val payload = ReleaseManifest.build(version, entries, apk, apkUrl)
-        val existing = versionedApk.exists()
+        val payload = if (external) ReleaseManifest.buildExternal(version, entries, apk, apkUrl)
+        else ReleaseManifest.build(version, entries, apk, apkUrl)
+        val existing = copyApk && versionedApk.exists()
         require(!existing || Files.mismatch(apk.toPath(), versionedApk.toPath()) == -1L) {
             "不可替换已缓存的同版本安装包，请使用新版本号或独立演练目录"
         }
-        versionedApk.parentFile.mkdirs()
+        outputDir.mkdirs()
+        if (copyApk) versionedApk.parentFile.mkdirs()
         copySiteAssets(sitePagePath.toAbsolutePath().parent, outputDir.toPath())
-        if (!existing) Files.copy(apk.toPath(), versionedApk.toPath())
+        if (copyApk && !existing) Files.copy(apk.toPath(), versionedApk.toPath())
         Files.copy(sitePagePath, sitePage.toPath(), StandardCopyOption.REPLACE_EXISTING)
         releaseNotes.writeText(entries.first().notes + "\n", Charsets.UTF_8)
         manifest.writeText(payload, Charsets.UTF_8)

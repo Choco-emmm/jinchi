@@ -87,6 +87,31 @@ class ReleaseManifestTest {
     }
 
     @Test
+    fun `builds a manifest that references the verified external release asset`() {
+        val apk = temporaryFolder.newFile("jinchi-v1.0.0.apk").apply { writeText("official-release-bytes") }
+        val officialEntries = listOf(ChangelogEntry("1.0.0", "2026-12-20", "- 正式版发布。"))
+        val releaseUrl = "https://github.com/Choco-emmm/jinchi/releases/download/v1.0.0/jinchi-v1.0.0.apk"
+
+        val root = Json.parseToJsonElement(
+            ReleaseManifest.buildExternal(VersionInfo(8, "1.0.0", 29), officialEntries, apk, releaseUrl),
+        ).jsonObject
+        val latest = root["latest"]!!.jsonObject
+
+        assertThat(latest["apkUrl"]!!.jsonPrimitive.content).isEqualTo(releaseUrl)
+        assertThat(latest["apkSizeBytes"]!!.jsonPrimitive.long).isEqualTo(apk.length())
+        assertThat(latest["sha256"]!!.jsonPrimitive.content).isEqualTo(ApkChecksum.sha256(apk))
+    }
+
+    @Test
+    fun `does not allow an external release asset over plain http`() {
+        val apk = temporaryFolder.newFile("jinchi.apk").apply { writeText("apk-bytes") }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            ReleaseManifest.buildExternal(version, entries, apk, "http://example.test/jinchi.apk")
+        }
+    }
+
+    @Test
     fun `is deterministic for the same inputs`() {
         val apk = temporaryFolder.newFile("jinchi.apk").apply { writeText("apk-bytes") }
         fun build() = ReleaseManifest.build(version, entries, apk, ReleaseManifest.defaultApkUrl("0.3.0"))
@@ -130,5 +155,20 @@ class ReleaseManifestTest {
         assertThat(deployed.apk.readText()).isEqualTo("known good")
         assertThat(deployed.sitePage.readText()).isEqualTo("original")
         assertThat(deployed.manifest.readText()).isEqualTo(originalManifest)
+    }
+
+    @Test
+    fun `external release distribution does not create a same origin apk copy`() {
+        val apk = temporaryFolder.newFile("official.apk").apply { writeText("official bytes") }
+        val siteRoot = temporaryFolder.newFolder("external-site")
+        val page = File(siteRoot, "index.html").apply { writeText("<html></html>") }
+        val output = File(temporaryFolder.root, "external-dist")
+        val url = "https://github.com/Choco-emmm/jinchi/releases/download/v0.3.0/jinchi-v0.3.0.apk"
+
+        val distribution = DistributionBuilder(output, page.toPath()).writeExternal(version, entries, apk, url)
+
+        assertThat(distribution.manifest.readText()).contains(url)
+        assertThat(distribution.apk).isEqualTo(apk)
+        assertThat(File(output, "apk/jinchi-v0.3.0.apk").exists()).isFalse()
     }
 }

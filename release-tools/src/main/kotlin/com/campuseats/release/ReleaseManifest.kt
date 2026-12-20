@@ -58,4 +58,14 @@ object ReleaseManifest {
         }
         return json.encodeToString(kotlinx.serialization.json.JsonObject.serializer(), payload) + "\n"
     }
+
+    fun buildExternal(
+        version: VersionInfo,
+        entries: List<ChangelogEntry>,
+        apk: File,
+        apkUrl: String,
+    ): String {
+        require(apkUrl.startsWith("https://")) { "外部安装包地址必须使用 HTTPS" }
+        return build(version, entries, apk, apkUrl)
+    }
 }
