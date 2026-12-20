@@ -10,6 +10,8 @@ html {
   --red: #fa5027;
   --bar: 84px;
   color-scheme: only light;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
   scroll-padding-top: var(--bar);
   background: var(--paper);
   color: var(--ink);
@@ -122,11 +124,11 @@ h1 { position: relative; white-space: nowrap; }
   nav a { padding: 13px 0; }
   #intro { flex-direction: column; padding: 36px 0 52px; }
   .copy { width: 100%; text-align: center; }
-  h1 { font-size: min(15.2vw,88px); width: fit-content; margin: auto; text-align: left; left: .18em; }
+  h1 { font-size: min(13.6vw,84px); width: fit-content; max-width: 100%; margin: auto; text-align: left; left: 0; }
   .copy p { font-size: clamp(16px,4.55vw,21px); margin: 1em 0 1.35em; }
   .copy span { display: block; }
-  .copy .actions { justify-content: center; gap: 10px; font-size: clamp(13px,3.9vw,18px); }
-  .copy .actions a { padding: 0 .9em; height: max(44px,3.25em); }
+  .copy .actions { justify-content: center; gap: 10px; font-size: clamp(13px,3.6vw,17px); }
+  .copy .actions a { padding: 0 .85em; height: max(44px,3.1em); white-space: nowrap; }
   #intro small { font-size: clamp(12px,3.35vw,15px); }
   .scene { width: min(105%,520px); margin-top: 25px; }
   .tea, .salad { display: none; }

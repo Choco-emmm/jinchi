@@ -107,7 +107,7 @@ body:has(> #trial:only-child) { margin: 0; }
   font-size: 22px;
 }
 #trial .back::before {
-  content: "？";
+  content: "?";
   display: grid;
   place-items: center;
   width: var(--art);
@@ -115,7 +115,7 @@ body:has(> #trial:only-child) { margin: 0; }
   margin: 0 auto 22px;
   background: var(--paper);
   color: var(--ink);
-  font: 900 calc(var(--art) * .72)/1 TrialTitle,sans-serif;
+  font: 900 calc(var(--art) * .68)/1 "Arial Black", "PingFang SC", "Microsoft YaHei", sans-serif;
   border: 3px solid;
   border-radius: 50%;
   box-shadow: 5px 6px;
