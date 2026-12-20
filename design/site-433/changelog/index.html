@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>更新日志 · 今吃 Jinchi</title>
+<link rel="icon" href="../assets/bowl.svg">
+<style>
+* { box-sizing:border-box }
+html { color-scheme:only light; color:#301e14; background:#fff9eb; font:16px/1.7 "Microsoft YaHei","PingFang SC",sans-serif }
+body,h1,h2 { margin:0 }
+header,header a,summary { display:flex; align-items:center }
+header { justify-content:space-between; padding:14px max(5%, (100% - 1140px)/2); border-bottom:2px solid }
+a { color:inherit }
+header a { text-decoration:none; gap:5px; font-size:28px; font-weight:900; letter-spacing:-.05em }
+i { font:bold italic .8em Georgia,serif }
+header a:last-child,button {
+  font:bold 16px/1.6 sans-serif;
+  letter-spacing:0;
+  color:#301e14;
+  padding:9px 18px;
+  border:2px solid;
+  border-radius:32px;
+  background:#ffbc5a;
+  box-shadow:3px 3px;
+  cursor:pointer;
+}
+button { display:block; margin-top:18px }
+header a:last-child:hover,button:hover { background:#ffda80 }
+main { margin:clamp(32px,7vw,96px) auto; width:min(90%,1020px); display:grid; grid-template-columns:34% 1fr; gap:5% }
+aside { position:relative }
+small { font:bold italic 18px Georgia,serif; color:#ab3417 }
+h1 { font-size:clamp(40px,5.4vw,76px); line-height:1.25; letter-spacing:-.06em }
+h1:after {
+  content:""; display:block; width:3.9em;
+  height:10px; border-top:7px solid #fa5027;
+  border-radius:50%; transform:rotate(-2deg);
+}
+aside img { width:85%; margin-top:18px; transform:rotate(-9deg) }
+#issues { min-width:0; overflow-wrap:anywhere }
+article {
+  background:#fffef8;
+  border:2px solid;
+  border-radius:18px 14px 24px 13px;
+  padding:clamp(18px,3vw,36px);
+  box-shadow:5px 6px #301e14;
+}
+strong { float:right; padding:3px 12px; background:#d1e898; border:2px solid; border-radius:48%; transform:rotate(6deg) }
+article h2 { font:bold clamp(29px,4vw,46px)/1.2 Georgia,serif }
+time,span { font-size:15px; color:#705443; display:inline-block; margin-top:9px }
+span { margin-left:14px }
+ul { padding:16px 0 0 1.3em; margin:18px 0 0; border-top:2px dashed #d9be9c }
+li::marker { color:#ec4822 }
+li+li { margin-top:7px }
+#issues>h2 { margin:38px 0 6px; font-size:22px }
+details { border-bottom:1px dashed #957a62 }
+details ul { border:none; margin:0 0 20px; padding-top:0 }
+summary { padding:14px 0; font:bold 23px Georgia,serif; cursor:pointer }
+summary::-webkit-details-marker { display:none }
+summary time { margin:0 0 0 auto; font:14px sans-serif }
+summary:after { content:"+"; margin-left:20px; color:#b03517 }
+details[open] summary:after { content:"−" }
+footer { text-align:center; color:#705443; font-size:13px; margin:36px 0 }
+footer a+a { margin-left:14px; font-size:11px }
+@media(max-width:760px) {
+  main { display:block; max-width:540px }
+  aside { margin-bottom:24px }
+  aside img { position:absolute; right:0; width:34%; max-width:135px; top:-10px; margin:0 }
+  header a { font-size:22px; gap:4px }
+  header img { width:36px }
+  header a:last-child { font-size:14px; padding:9px 12px }
+  strong { font-size:13px; padding:3px 7px }
+  time,span { font-size:13px }
+  span { margin-left:10px }
+}
+</style>
+</head>
+<body>
+<header>
+  <a href="../index.html"><img src="../assets/bowl.svg" width="50" alt="">今吃 <i>Jinchi</i></a>
+  <a href="../index.html#download">← 返回下载</a>
+</header>
+<main>
+  <aside><small>Jinchi / Android</small><h1>更新日志</h1><img src="../assets/food_b10_croissant.webp" alt=""></aside>
+  <div id="issues" aria-live="polite">正在读取版本信息…</div>
+</main>
+<footer><a href="https://github.com/Choco-emmm/jinchi">GitHub ↗</a><a href="https://beian.miit.gov.cn/">粤ICP备2026099973号-3</a></footer>
+<script>
+const issues = document.querySelector('#issues')
+function element(tag, text) {
+  const node = document.createElement(tag)
+  node.textContent = text
+  return node
+}
+
+const official = version => typeof version === "string" && /^[1-9]\d*\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(version)
+
+function render({latest, history}) {
+  const card = element('article', '')
+  const size = latest.apkSizeBytes < 1048576 ? latest.apkSizeBytes + " B" :
+    +(latest.apkSizeBytes / 1048576).toFixed(2) + " MiB"
+  card.append(element('strong', '最新正式版'), element('h2', 'v' + latest.versionName),
+    element('time', latest.publishedAt),
+    element('span', '安装包 ' + size),
+    notes(latest))
+  issues.replaceChildren(card)
+  const older = history.filter(item => official(item.versionName) &&
+    item.versionName !== latest.versionName)
+  if (older.length) issues.append(element('h2', '往期更新'))
+  for (const entry of older) {
+    const archive = element('details', '')
+    archive.setAttribute('name', 'archive')
+    const summary = element('summary', 'v' + entry.versionName + ' ')
+    summary.append(element('time', entry.publishedAt))
+    archive.append(summary, notes(entry))
+    issues.append(archive)
+  }
+}
+
+function notes(entry) {
+  const list = element('ul', '')
+  for (const line of entry.notes.trim().split(/\r?\n/)) {
+    if (line.trim()) list.append(element('li', line.replace(/^\s*[-*]\s+/, '')))
+  }
+  return list
+}
+
+function pending() {
+  issues.replaceChildren(element('article', '正式版尚未发布。首期更新将从 v1.0.0 开始。'))
+}
+
+function validEntry(entry) {
+  return typeof entry.notes === 'string' && entry.notes.trim() &&
+    /^\d{4}-\d{2}-\d{2}$/.test(entry.publishedAt) && Number.isFinite(Date.parse(entry.publishedAt))
+}
+
+async function load() {
+  issues.textContent = '正在读取版本信息…'
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 10000)
+  try {
+    const response = await fetch('../latest.json', {cache: 'no-store', mode: 'same-origin', redirect: 'error', signal: controller.signal})
+    if (!response.ok) throw Error()
+    const data = await response.json()
+    const {latest, history} = data
+    if (data.schemaVersion !== 1) throw Error()
+    if (latest === null || /^(?:0\.\d+\.\d+|\d+\.\d+\.\d+-[\w.-]+)$/.test(latest.versionName)) return pending()
+    if (!Array.isArray(history) || !official(latest.versionName) || !validEntry(latest) ||
+        ![latest.apkSizeBytes, latest.versionCode, latest.minSdk].every(n => Number.isSafeInteger(n) && n > 0) ||
+        latest.apkUrl !== 'apk/jinchi-v' + latest.versionName + '.apk' ||
+        !/^[a-f0-9]{64}$/i.test(latest.sha256) ||
+        history.some(item => official(item.versionName) && !validEntry(item))) throw Error()
+    render(data)
+  } catch {
+    const card = element('article', '版本信息读取失败，请检查网络后重试。')
+    const retry = element('button', '重试')
+    retry.onclick = load
+    card.append(retry)
+    issues.replaceChildren(card)
+  } finally {
+    clearTimeout(timer)
+  }
+}
+load()
+</script>
+</body>
+</html>
