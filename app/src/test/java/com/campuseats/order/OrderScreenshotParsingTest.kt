@@ -8,6 +8,23 @@ import java.time.LocalDate
 class OrderScreenshotParsingTest {
 
     @Test
+    fun missingOrContradictorySpecDoesNotDropOrEnrichPurchaseLines() {
+        val parsed = requireNotNull(OrderAiResultParser.parse(
+            """{"items":[
+                {"name":"111","unitPriceCents":100,"foodType":"米堡","flavor":"青苹果"},
+                {"name":"222","unitPriceCents":200,"foodType":"米堡","flavor":"青苹果","specText":"芒果米堡"},
+                {"name":"333","unitPriceCents":300,"specText":"米堡"}
+            ]}""",
+            LocalDate.of(2026, 1, 1),
+        ))
+        assertThat(parsed.items).containsExactly(
+            OrderPrefillItem("111", 1, 100),
+            OrderPrefillItem("222", 1, 200),
+            OrderPrefillItem("333", 1, 300),
+        ).inOrder()
+    }
+
+    @Test
     fun sameNameAndQuantityDoNotMergePurchaseLinesAtDifferentPrices() {
         val parsed = OrderOfflineParser.parse(
             "贝果 x2 ¥12.00\n贝果 x2 ¥15.00",

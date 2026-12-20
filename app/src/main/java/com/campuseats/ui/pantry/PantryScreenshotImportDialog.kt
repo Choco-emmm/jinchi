@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -39,6 +40,7 @@ import com.campuseats.capture.MealPhotoPort
 import com.campuseats.capture.screenshotFingerprint
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
+import com.campuseats.foodart.FoodArtInput
 import com.campuseats.order.OrderPrefill
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.MerchantProfile
@@ -49,6 +51,7 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.buildPantryImportDrafts
 import com.campuseats.storage.pantryImportRowsFromPrefill
 import com.campuseats.storage.withQuantityText
+import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.components.MerchantSelectorField
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -415,6 +418,14 @@ fun PantryScreenshotImportDialog(
                                     onCheckedChange = { updateRow(index, row.copy(selected = it)) },
                                     modifier = Modifier.testTag("pantry_import_check_$index"),
                                 )
+                                FoodArtImage(
+                                    FoodArtInput(
+                                        item = row.name,
+                                        merchantId = merchantId?.takeIf { it.isNotBlank() },
+                                        recognizedSpec = row.recognizedSpec,
+                                    ),
+                                    Modifier.padding(end = 8.dp).size(40.dp),
+                                )
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         row.name.ifBlank { "未命名商品" },
@@ -451,7 +462,7 @@ fun PantryScreenshotImportDialog(
                                 )
                             }
 
-                            field("商品名称", "name", row.name) { row.copy(name = it) }
+                            field("商品名称", "name", row.name) { row.copy(name = it, recognizedSpec = null) }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 OutlinedTextField(
                                     value = row.quantityText,

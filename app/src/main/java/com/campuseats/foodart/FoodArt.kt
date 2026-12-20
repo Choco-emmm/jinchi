@@ -18,6 +18,7 @@ data class FoodArtInput(
     val merchantChoice: String? = null,
     val merchantView: Boolean = false,
     val merchantId: String? = null,
+    val recognizedSpec: String? = null,
 )
 
 @Serializable
@@ -83,6 +84,13 @@ fun resolveFoodArt(input: FoodArtInput): FoodArt = with(input) {
         }
         if (type != null) return FoodArt(type, picture(type, item), "item")
         identify(dish)?.let { return FoodArt(it, picture(it, dish), "dish") }
+        // 仅补充编号或规格中的简称，不能覆盖冲突口味、组合或其他未知商品。
+        recognizedSpec?.takeIf { spec ->
+            val name = normalizeFoodName(item)
+            name.isNotEmpty() && (name.all(Char::isDigit) || name in normalizeFoodName(spec))
+        }?.let { spec ->
+            identify(spec)?.let { return FoodArt(it, picture(it, spec), "recognizedSpec") }
+        }
     }
     if (merchantChoice != null && merchantChoice in foodPictures) {
         return FoodArt(null, merchantChoice, "merchantChoice")
