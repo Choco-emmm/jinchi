@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="guide.css">
+  <title>使用指南 · 今吃 Jinchi</title>
+  <link rel="icon" href="../assets/bowl.svg">
+</head>
+<body>
+  <header>
+    <a href="../index.html"><img src="../assets/bowl.svg" width="44" alt="">今吃 <i>Jinchi</i></a>
+    <a href="../index.html">← 返回首页</a>
+  </header>
+  <main>
+    <section>
+      <h1 tabindex="-1">使用指南</h1>
+      <div class="search">
+        <input type="search" aria-label="搜索指南" placeholder="搜索取餐、换机、截图入库" autocomplete="off">
+        <button hidden aria-label="清空搜索">×</button>
+      </div>
+      <div role="status"></div>
+      <nav aria-label="章节"></nav>
+    </section>
+  </main>
+  <template id="reader">
+    <article>
+      <a href="#contents">← 全部章节</a>
+      <h1 tabindex="-1"></h1>
+      <p></p>
+      <ol></ol>
+      <aside></aside>
+      <footer></footer>
+    </article>
+  </template>
+  <dialog aria-label="实机大图">
+    <form method="dialog"><button>关闭 ×</button></form>
+    <img src="../assets/today.png" loading="lazy" alt="今日翻牌完整界面">
+  </dialog>
+  <script src="guide.js"></script>
+</body>
+</html>
