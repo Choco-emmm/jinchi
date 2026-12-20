@@ -170,7 +170,7 @@ fun DailyRecommendationSection(
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    "按长期饮食偏好和下方一句话需求另给一组建议；不改上方翻牌，也不受本餐条件影响。",
+                    "按长期偏好推荐，与翻牌独立",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("eat_ai_scope"),

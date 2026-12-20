@@ -337,11 +337,10 @@ class ReleaseFeedbackDeviceTest {
         }
         tag("eat_previous_button_top").performClick()
         ui.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
-        ui.onNodeWithText("调整本餐条件").performScrollTo().performClick()
+        tag("meal_conditions_toggle").performScrollTo().performClick()
         tag("meal_conditions_panel").performScrollTo()
-        ui.onNodeWithText("只影响这一餐", substring = true).assertExists()
+        ui.onNodeWithText("只影响本餐翻牌", substring = true).assertExists()
         ui.onNodeWithText("只调整翻牌顺序", substring = true).assertExists()
-        tag("meal_conditions_ai_scope").assertExists()
         ui.runOnIdle { assertEquals(2, deck.history.size) }
         tag("meal_preference_尝新").performScrollTo().performClick()
         ui.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()

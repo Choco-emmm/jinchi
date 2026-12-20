@@ -306,12 +306,6 @@ fun EatDecisionSection(
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.testTag("meal_effective_filters"),
                     )
-                    Text(
-                        "只影响下方翻牌选店；AI 帮我选按长期饮食偏好另给建议。",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.testTag("meal_conditions_scope"),
-                    )
                 }
                 OutlinedButton(
                     onClick = { showConditions = !showConditions },
@@ -319,7 +313,7 @@ fun EatDecisionSection(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                     modifier = Modifier.heightIn(min = 36.dp).testTag("meal_conditions_toggle"),
-                ) { Text(if (showConditions) "收起本餐条件" else "调整本餐条件") }
+                ) { Text(if (showConditions) "收起" else "调整条件") }
             }
         }
         LaunchedEffect(showConditions, revealConditions) {
@@ -383,7 +377,7 @@ fun EatDecisionSection(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "翻牌选店 · 本地按本餐条件排序",
+                    text = "翻牌选店",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -475,7 +469,7 @@ fun EatDecisionSection(
                         )
                     }
                     Text(
-                        text = "按本餐条件翻牌，先翻一张看看，不吃亏",
+                        text = "点卡片翻一张",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -508,13 +502,11 @@ fun EatDecisionSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("meal_next_round_hint"),
                 )
-                if (unseen.isEmpty()) {
-                    TextButton(
-                        onClick = { state.reset() },
-                        modifier = Modifier.testTag("meal_reshuffle_button"),
-                    ) {
-                        Text("重新洗牌", style = MaterialTheme.typography.labelMedium)
-                    }
+                TextButton(
+                    onClick = { state.reset() },
+                    modifier = Modifier.testTag("meal_reshuffle_button"),
+                ) {
+                    Text("重新洗牌", style = MaterialTheme.typography.labelMedium)
                 }
             }
             if (state.roundsWithoutNewAlternatives >= 2 && !state.guidanceDismissed) {
@@ -657,11 +649,15 @@ fun EatDecisionSection(
             }
         }
 
-        FlowRow {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             if (saved.isNotEmpty()) TextButton(
                 onClick = { comparing = true; aiCompareResult = null },
                 modifier = Modifier.testTag("meal_compare_alternatives"),
             ) { Text("查看并比较本餐备选（${saved.size}）") }
+            if (current != null && history.isNotEmpty()) TextButton(
+                onClick = { state.reset() },
+                modifier = Modifier.testTag("meal_reshuffle_button"),
+            ) { Text("重新洗牌") }
         }
         if (comparing) {
             val valid = validMealAlternatives(saved, recommendations, nowEpochMillis)
@@ -733,9 +729,9 @@ fun EatDecisionSection(
 }
 
 private fun preferenceSummary(preference: String): String = when (preference) {
-    "熟悉" -> "熟悉（优先常吃）"
-    "尝新" -> "尝新（多推没吃过的）"
-    else -> "均衡（常吃与尝新兼顾）"
+    "熟悉" -> "熟悉"
+    "尝新" -> "尝新"
+    else -> "均衡"
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -762,28 +758,11 @@ private fun MealConditionsPanel(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("调整本餐条件", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                "只影响这一餐，不会改动长期饮食偏好。改动后按新条件重新发牌，已留的本餐备选会保留。",
+                "只影响本餐翻牌，不影响 AI 推荐与长期偏好；已留备选会保留。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("meal_conditions_help"),
             )
-            Text(
-                "这些条件只用于上方翻牌选店；AI 帮我选按长期饮食偏好和它自己的输入框推荐，不用这里的条件，也不会改动这里的翻牌记录。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("meal_conditions_ai_scope"),
-            )
-            if (onOpenPoolRules != null) {
-                TextButton(
-                    onClick = onOpenPoolRules,
-                    modifier = Modifier.testTag("meal_open_pool_rules"),
-                ) { Text("全局长效规则：推荐候选池规则（来源开关 / 团餐取餐窗口）") }
-                Text(
-                    "上面是只影响这一餐的临时条件；全局规则长期保留，在「我的」也能找到。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
             Text("选店倾向", style = MaterialTheme.typography.labelLarge)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf("熟悉", "均衡", "尝新").forEach { label ->
@@ -796,7 +775,7 @@ private fun MealConditionsPanel(
                 }
             }
             Text(
-                "熟悉多推常吃，尝新多推没吃过的；只调整翻牌顺序，不会排除任何商家。",
+                "只调整翻牌顺序，不排除商家",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -866,6 +845,13 @@ private fun MealConditionsPanel(
                         modifier = Modifier.testTag("eat_filter_stance_${stance.name}"),
                     )
                 }
+            }
+            if (onOpenPoolRules != null) {
+                TextButton(
+                    onClick = onOpenPoolRules,
+                    contentPadding = PaddingValues(horizontal = 4.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("meal_open_pool_rules"),
+                ) { Text("推荐候选池规则（长期生效）") }
             }
         }
     }

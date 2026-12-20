@@ -124,7 +124,7 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()
         composeRule.onNodeWithText("第一家").assertExists()
         assertThat(kept).containsExactly("第一家")
-        composeRule.onNodeWithText("调整本餐条件").performScrollTo().performClick()
+        composeRule.onNodeWithText("调整条件").performScrollTo().performClick()
         composeRule.runOnIdle { assertThat(deck.history).hasSize(2) }
         composeRule.onNodeWithText("尝新").performScrollTo().performClick()
         composeRule.runOnIdle {
@@ -133,7 +133,7 @@ class EatAndMealRecordUiTest {
             assertThat(deck.aiOrder).isEmpty()
             assertThat(deck.cursor).isEqualTo(0)
         }
-        composeRule.onNodeWithText("尝新（多推没吃过的） · 全部来源 · 全部分组 · 全部印象").assertExists()
+        composeRule.onNodeWithText("尝新 · 全部来源 · 全部分组 · 全部印象").assertExists()
     }
 
     @Test
@@ -254,7 +254,7 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithTag("meal_alternative_comparison").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌商家A").assertExists()
         composeRule.onNodeWithText("重新洗牌").assertExists()
-        composeRule.onNodeWithText("调整本餐条件").assertExists()
+        composeRule.onNodeWithText("调整条件").assertExists()
         composeRule.onNodeWithText("美食灵感").assertDoesNotExist()
     }
 

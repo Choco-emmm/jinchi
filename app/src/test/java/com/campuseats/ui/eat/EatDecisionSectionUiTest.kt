@@ -280,8 +280,8 @@ class EatDecisionSectionUiTest {
         }
 
         composeRule.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
-        composeRule.onNodeWithText("均衡（常吃与尝新兼顾） · 全部来源 · 全部分组 · 全部印象").assertExists()
-        composeRule.onNodeWithText("调整本餐条件").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("均衡 · 全部来源 · 全部分组 · 全部印象").assertExists()
+        composeRule.onNodeWithText("调整条件").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
         composeRule.onNodeWithText("留备选").performScrollTo().performClick()
@@ -294,10 +294,10 @@ class EatDecisionSectionUiTest {
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(
-            "只影响这一餐，不会改动长期饮食偏好。改动后按新条件重新发牌，已留的本餐备选会保留。",
+            "只影响本餐翻牌，不影响 AI 推荐与长期偏好；已留备选会保留。",
         ).assertExists()
         composeRule.onNodeWithText(
-            "熟悉多推常吃，尝新多推没吃过的；只调整翻牌顺序，不会排除任何商家。",
+            "只调整翻牌顺序，不排除商家",
         ).assertExists()
         composeRule.onNodeWithTag("meal_temporary_demand").assertDoesNotExist()
         composeRule.runOnIdle {
@@ -313,7 +313,7 @@ class EatDecisionSectionUiTest {
         // 实际修改后收起面板、按新条件开一轮，摘要和备选保留。
         composeRule.onNodeWithTag("meal_preference_尝新").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_conditions_panel").assertDoesNotExist()
-        composeRule.onNodeWithText("尝新（多推没吃过的） · 全部来源 · 全部分组 · 全部印象").assertExists()
+        composeRule.onNodeWithText("尝新 · 全部来源 · 全部分组 · 全部印象").assertExists()
         composeRule.runOnIdle {
             assertThat(deck.history).hasSize(1)
             assertThat(deck.kept).hasSize(1)
@@ -322,17 +322,17 @@ class EatDecisionSectionUiTest {
 
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_source_DELIVERY").performScrollTo().performClick()
-        composeRule.onNodeWithText("尝新（多推没吃过的） · 只看外卖 · 全部分组 · 全部印象").assertExists()
+        composeRule.onNodeWithText("尝新 · 只看外卖 · 全部分组 · 全部印象").assertExists()
         composeRule.runOnIdle { assertThat(deck.source).isEqualTo(SupplyMode.DELIVERY) }
 
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("eat_filter_group_g-lunch").performScrollTo().performClick()
-        composeRule.onNodeWithText("尝新（多推没吃过的） · 只看外卖 · 分组 #午饭 · 全部印象").assertExists()
+        composeRule.onNodeWithText("尝新 · 只看外卖 · 分组 #午饭 · 全部印象").assertExists()
         composeRule.runOnIdle { assertThat(filters.groupId).isEqualTo("g-lunch") }
 
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("eat_filter_stance_FAVORITE").performScrollTo().performClick()
-        composeRule.onNodeWithText("尝新（多推没吃过的） · 只看外卖 · 分组 #午饭 · 印象 收藏").assertExists()
+        composeRule.onNodeWithText("尝新 · 只看外卖 · 分组 #午饭 · 印象 收藏").assertExists()
         composeRule.runOnIdle {
             assertThat(filters).isEqualTo(RecommendationFilters(groupId = "g-lunch", stance = MerchantStance.FAVORITE))
             assertThat(deck.history).hasSize(1)
@@ -458,10 +458,9 @@ class EatDecisionSectionUiTest {
                 zone = ZoneId.of("Asia/Shanghai"),
             )
         }
-        composeRule.onNodeWithTag("meal_conditions_scope", useUnmergedTree = true).assertExists()
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("这些条件只用于上方翻牌选店；AI 帮我选按长期饮食偏好和它自己的输入框推荐，不用这里的条件，也不会改动这里的翻牌记录。")
+        composeRule.onNodeWithText("只影响本餐翻牌，不影响 AI 推荐与长期偏好；已留备选会保留。")
             .assertExists()
         composeRule.onNodeWithTag("meal_temporary_demand").assertDoesNotExist()
         composeRule.onNodeWithTag("meal_temporary_ai_request").assertDoesNotExist()
@@ -587,7 +586,7 @@ class EatDecisionSectionUiTest {
         composeRule.waitForText("这轮翻完了")
         composeRule.onNodeWithText("再翻一组").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("优先翻本餐还没看过的").assertExists()
-        composeRule.onNodeWithTag("meal_reshuffle_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("meal_reshuffle_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("eat_deck_rules_button").assertExists()
     }
 }

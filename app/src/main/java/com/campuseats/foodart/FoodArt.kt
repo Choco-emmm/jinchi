@@ -66,13 +66,30 @@ fun normalizeFoodName(name: String): String =
     Normalizer.normalize(name, Normalizer.Form.NFKC).lowercase().filterNot { it.isWhitespace() }
 
 private val mixed = Regex("[+、&/,;；]|双拼|套餐|拼盘|组合|混合装")
+private val parentheticalNotes = Regex("\\([^)]*\\)|\\([^)]*$")
+private val flavorModifiers = setOf("拿铁", "酸奶", "柠檬茶", "珍珠奶茶", "冰淇淋", "焦糖布丁", "草莓蛋糕", "沙拉", "白粥")
+
+private fun coreName(name: String): String {
+    val normalized = normalizeFoodName(name)
+    return normalized.replace(parentheticalNotes, "").ifEmpty { normalized }
+}
 
 private fun identify(name: String): String? {
     // 先保留菜单行边界，避免规范化后把上一道菜的口味拼到下一道。
     if (name.trim().any { it == '\n' || it == '\r' }) return null
-    val text = normalizeFoodName(name)
+    val text = coreName(name)
     if (text.isEmpty() || mixed.containsMatchIn(text)) return null
-    return matchedTypes(text).singleOrNull()
+    val matches = matchedTypes(text)
+    if (matches.size == 1) return matches.single()
+    if (matches.size > 1) {
+        val trailing = terms.firstOrNull { (term, type) ->
+            type in matches && type !in flavorModifiers && text.endsWith(term)
+        }?.second
+        if (trailing != null && matches.all { it == trailing || it in flavorModifiers }) {
+            return trailing
+        }
+    }
+    return null
 }
 
 private fun matchedTypes(normalized: String): Set<String> {
@@ -82,14 +99,14 @@ private fun matchedTypes(normalized: String): Set<String> {
     for ((term, type) in terms) {
         if (term !in text) continue
         matches.add(type)
-        if (matches.size > 1) break
+        if (matches.size > 2) break
         text = text.replace(term, "")
     }
     return matches
 }
 
 private fun picture(type: String, name: String): String {
-    val text = normalizeFoodName(name).replace("乳酪", "奶酪").replace("加心", "夹心")
+    val text = coreName(name).replace("乳酪", "奶酪").replace("加心", "夹心")
     val matches = variants[type].orEmpty().filter { it.flavor!! in text }
     val specific = matches.filterNot { it.flavor == "夹心" }.singleOrNull()
     return specific?.key ?: matches.find { it.flavor == "夹心" }?.key ?: bases[type]?.key ?: PLATE

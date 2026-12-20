@@ -37,4 +37,24 @@ class FoodArtTest {
             resolveFoodArt(menu.copy(item = "青苹果米堡", dish = "抹茶海盐卷")),
         )
     }
+
+    @Test
+    fun subeiBagelsWithParentheticalNotesOrDrinkFlavorsResolveToBagel() {
+        val cases = listOf(
+            "海苔洋葱素贝" to "food_b03_bagel_plain",
+            "全麦黑芝麻素贝" to "food_b03_sesame",
+            "桑葚肉桂无花果素贝（生重100+20）" to "food_b03_bagel_plain",
+            "玫瑰紫米贝果(易空包、少量馅料)" to "food_b03_bagel_plain",
+            "粉红胡椒草莓白玉兰碱水米贝果（粉红胡椒属漆树科，部分对…" to "food_b03_bagel_plain",
+            "桂花拿铁素贝果" to "food_b03_bagel_plain",
+            "蓝莓酸奶贝果" to "food_b03_blueberry",
+        )
+        for ((item, expectedId) in cases) {
+            assertEquals(item, FoodArt("贝果", expectedId, FoodArtSource.ITEM), resolveFoodArt(FoodArtInput(item = item)))
+        }
+        assertEquals(
+            FoodArt(null, "food_g01_plate", FoodArtSource.FALLBACK),
+            resolveFoodArt(FoodArtInput(item = "贝果+吐司")),
+        )
+    }
 }
