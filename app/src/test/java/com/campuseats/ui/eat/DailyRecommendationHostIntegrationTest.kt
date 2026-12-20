@@ -1,6 +1,11 @@
 package com.campuseats.ui.eat
 
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasAnyAncestor
+import com.campuseats.recommend.BookableMealActivity
+import com.campuseats.recommend.Recommendation
+import com.campuseats.recommend.RecommendationFilters
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
@@ -233,6 +238,54 @@ class DailyRecommendationHostIntegrationTest {
 
         composeRule.onNodeWithTag("eat_local_flip_button").performClick()
         composeRule.waitForIdle()
+        assertThat(transport.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun offlineDeckUsesOnlyCurrentSessionOnReturnAndComparison() {
+        val container = buildContainer(online = false, configureByok = false)
+        val shop = TestFixtures.merchantProfile(name = "贝果店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        fun session(id: String, summary: String, score: Double) = Recommendation(
+            profile = shop, score = score, reasons = emptyList(), lastEatenAtEpochMillis = null,
+            referencePriceCents = null, recentGoodCount = 0, urgentCutoffAtEpochMillis = null,
+            session = BookableMealActivity(shop.merchant.id, null, null, id, summary = summary),
+        )
+        val lunch = session("lunch", "斑斓素米", 50.0)
+        val dinner = mutableStateOf(session("dinner", "青苹果米堡", 1.0))
+        composeRule.setScrollableThemedContent {
+            val host = rememberDailyRecommendationHost(container)
+            WhatToEatSection(
+                recommendations = listOf(lunch, dinner.value), groups = emptyList(),
+                filters = RecommendationFilters(), merchants = listOf(shop), onFiltersChange = {},
+                onLaunch = {}, onOpenMerchant = {}, onAddMerchant = {}, onOpenMerchantList = {},
+                dailySection = {
+                    DailyRecommendationSection(
+                        coordinator = host.coordinator, activeStatuses = host.activeStatuses,
+                        onOpenProfile = {}, onMerchantClick = {}, zoneId = container.clock.zoneId(),
+                    )
+                },
+            )
+        }
+        fun click(label: String) = composeRule.onNodeWithText(label).performScrollTo().performClick()
+        fun checkArt(key: String) = composeRule.onNodeWithTag("food_art_$key", useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
+
+        click("点牌揭晓")
+        checkArt("food_b01_rice_bread_pandan")
+        click("留备选")
+        checkArt("food_b02_apple")
+        click("上一张")
+        checkArt("food_b01_rice_bread_pandan")
+        click("换一家")
+        composeRule.runOnIdle { dinner.value = session("dinner", "", 1.0) }
+        composeRule.onNodeWithText("暂无本场菜单").assertExists()
+        checkArt("store")
+        composeRule.onNodeWithTag("meal_compare_alternatives").performScrollTo().performClick()
+        composeRule.onNode(
+            hasTestTag("food_art_food_b01_rice_bread_pandan") and
+                hasAnyAncestor(hasTestTag("meal_alternative_comparison")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         assertThat(transport.callCount).isEqualTo(0)
     }
 }

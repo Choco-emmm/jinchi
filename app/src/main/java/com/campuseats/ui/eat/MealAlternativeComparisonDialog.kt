@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
@@ -113,10 +114,12 @@ private fun MealAlternativeRow(
         return
     }
     val stamp = DateTimeFormatter.ofPattern("M月d日 HH:mm").withZone(zone)
-    val menu = item.session?.summary?.takeIf { it.isNotBlank() }
-        ?: item.profile.merchant.menuText?.takeIf { it.isNotBlank() }
+    val menu = item.currentMenu
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(item.merchantName, style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RecommendationArt(item, Modifier.size(48.dp))
+            Text(item.merchantName, style = MaterialTheme.typography.titleSmall)
+        }
         if (menu != null) {
             Text("本期菜单：$menu", modifier = Modifier.testTag("meal_alternative_menu"))
         } else {
@@ -154,7 +157,10 @@ private fun PantryAlternativeRow(
     val freshness = expiryReason?.describe() ?: "保质期内"
     val source = item.profile.merchant.aliases.firstOrNull() ?: pantry.sourceLabel ?: "私人来源"
     Column(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(pantry.itemName, style = MaterialTheme.typography.titleSmall)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RecommendationArt(item, Modifier.size(48.dp))
+            Text(pantry.itemName, style = MaterialTheme.typography.titleSmall)
+        }
         Text("囤货现货 · 剩余 ${pantry.quantity}${pantry.unit} · 存放：${pantry.storageType.displayName}")
         Text("有效期：$freshness · 来源：$source")
         pantry.referencePriceCents?.let { Text("参考单价：${Money.formatYuan(it)}") }
