@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>今吃 · 囤货试玩</title>
+  <style>body { margin: 0 }</style>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body>
+<section id="pantry" aria-labelledby="pantry-title">
+  <div class="spread">
+    <div class="kicker">04　/　囤货试玩</div>
+    <h2 id="pantry-title">囤了这么多，<em>先吃哪个？</em></h2>
+    <p>点开食物看保质期，试着吃掉一份。虚构示例，不影响真实库存。</p>
+    <button class="preview">查看囤货实机图 ↗</button>
+    <div class="tools"><strong role="status"></strong><button>↻ 重置示例</button></div>
+    <div role="group" aria-label="现货"></div>
+    <h3 hidden>只剩面包屑啦！</h3>
+    <dialog aria-labelledby="pantry-food">
+      <form method="dialog"><button aria-label="关闭">×</button></form>
+      <img alt="">
+      <h3 id="pantry-food"></h3>
+      <p></p>
+      <strong></strong>
+      <button class="eat">吃掉一份</button>
+    </dialog>
+    <div role="region" aria-label="线上团购示例" class="order">
+      <img alt="" loading="lazy">
+      <div>
+        <b>线上团购示例</b>
+        <h3>蓝莓贝果 ×2</h3>
+      </div>
+      <div>
+        <strong role="status"></strong>
+        <p>截图识别后，请核对品名和数量，再确认入库。</p>
+      </div>
+      <button>确认收货</button>
+    </div>
+    <dialog class="photo" aria-label="囤货实机图">
+      <form method="dialog"><button aria-label="关闭">×</button></form>
+      <h3>囤货实机图</h3>
+      <img alt="今吃双列现货卡片，显示余量、存放方式、临期提示和记一笔入口">
+    </dialog>
+  </div>
+</section>
+</body>
+</html>

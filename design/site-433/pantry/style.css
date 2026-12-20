@@ -1,0 +1,181 @@
+#pantry {
+  --toast: #301e14;
+  --cream: #fff9eb;
+  --tomato: #c33616;
+  background: radial-gradient(#a35c2520 .8px, transparent 1px) 0 0 / 7px 7px, #ffe2af;
+  color: var(--toast);
+  padding: clamp(36px, 5vw, 80px) 5%;
+  font: 16px/1.6 "Microsoft YaHei", "PingFang SC", sans-serif;
+  color-scheme: only light;
+}
+#pantry *, #pantry { box-sizing: border-box }
+#pantry :is(h2,h3,p) { margin: 0 }
+#pantry .spread { max-width: 1180px; margin: auto }
+#pantry .kicker {
+  display: inline-block;
+  background: #425727;
+  color: white;
+  padding: 4px 16px;
+  transform: rotate(-3deg);
+  font-weight: bold;
+}
+#pantry h2 {
+  font-size: clamp(28px, 5.1vw, 76px);
+  line-height: 1.2;
+  letter-spacing: -.05em;
+  margin: 18px 0;
+  -webkit-text-stroke: .035em;
+}
+#pantry em {
+  display: inline-block;
+  position: relative;
+  font-style: normal;
+  color: var(--tomato);
+}
+#pantry em::after {
+  content: "";
+  position: absolute;
+  bottom: -.15em;
+  left: 0;
+  width: 90%;
+  height: .14em;
+  border-top: .075em solid #fa5027;
+  border-radius: 50%;
+  transform: rotate(-2deg);
+}
+#pantry button {
+  display: inline-block;
+  width: auto;
+  height: auto;
+  margin: 0;
+  border: 0;
+  border-radius: 40px;
+  background: var(--toast);
+  color: var(--cream);
+  padding: 10px 20px;
+  line-height: 1.5;
+  font-family: inherit;
+  font-weight: bold;
+  font-size: 16px;
+  min-height: 44px;
+  cursor: pointer;
+}
+#pantry button:focus-visible { outline: 3px solid #16598e; outline-offset: 2px }
+#pantry button::before, #pantry button::after { content: none }
+#pantry .preview {
+  background: transparent;
+  color: #425727;
+  padding: 8px 0;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+#pantry .tools {
+  margin-top: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border-bottom: 2px solid;
+  padding-bottom: 10px;
+  font-size: 20px;
+}
+#pantry .tools button { color: inherit; background: transparent; padding: 8px }
+#pantry [role=group] {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0,1fr));
+}
+#pantry [role=group] button {
+  position: relative;
+  padding: 14px 0 18px;
+  background: none;
+  color: inherit;
+  border-radius: 0;
+  border-bottom: 2px solid #84411f80;
+  box-shadow: 0 5px #c477302b;
+}
+#pantry [role=group] img {
+  display: block;
+  width: min(85%, 156px);
+  aspect-ratio: 1;
+  margin: auto;
+  object-fit: contain;
+}
+#pantry small {
+  position: absolute;
+  left: 8%;
+  top: 14%;
+  color: white;
+  background: var(--tomato);
+  border-radius: 48% 53% 45% 51%;
+  transform: rotate(-12deg);
+  padding: 3px 8px;
+}
+#pantry [role=group] b { color: #80431d; font-family: Georgia,serif }
+#pantry .spread > h3 { text-align: center; padding: 60px 0 }
+#pantry .order {
+  display: flex;
+  gap: 22px;
+  align-items: center;
+  background: var(--cream);
+  padding: 14px 28px;
+  margin-top: 40px;
+  border-radius: 12px;
+  box-shadow: 0 4px #b9703533;
+}
+#pantry .order img { width: 96px; aspect-ratio: 1 }
+#pantry .order b { font-size: 14px; color: #49622b }
+#pantry .order h3 { font-size: 23px }
+#pantry .order div + div { margin: auto; border-left: 2px dashed #dfbc8a; padding-left: 4vw }
+#pantry .order p { font-size: 14px }
+#pantry .order button:disabled { background: #49622b; cursor: default }
+#pantry dialog {
+  border: 2px solid;
+  background: var(--cream);
+  color: inherit;
+  border-radius: 25px;
+  padding: 20px;
+  width: min(92%, 360px);
+  text-align: center;
+  max-height: 94dvh;
+}
+#pantry dialog::backdrop { background: #301e1499 }
+#pantry form button {
+  background: transparent;
+  color: inherit;
+  font-size: 26px;
+  position: absolute;
+  right: 0;
+  top: 0;
+}
+#pantry dialog img { width: min(180px, 25vh); aspect-ratio: 1 }
+#pantry .photo { width: min(96%, 780px); padding: 10px }
+#pantry .photo img { width: 100%; aspect-ratio: 1080/970; display: block }
+#pantry .photo h3 { font-size: 18px; margin: 4px 0 12px }
+#pantry dialog h3 { font-size: 26px }
+#pantry dialog strong { color: var(--tomato) }
+#pantry .eat { display: block; width: 100%; margin-top: 20px }
+@media (prefers-reduced-motion: no-preference) {
+  #pantry [role=group] img { transition: transform .18s }
+  #pantry button:is(:hover,:focus-visible) img { transform: translateY(-5px) rotate(-5deg) }
+}
+@media (max-width: 960px) {
+  #pantry [role=group] { grid-template-columns: repeat(4,minmax(0,1fr)) }
+  #pantry .order { display: grid; grid-template-columns: auto 1fr; gap: 12px }
+  #pantry .order div + div, #pantry .order button {
+    grid-column: 1/-1;
+    margin: 0;
+    border: none;
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
+@media (max-width: 640px) {
+  #pantry [role=group] { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  #pantry h2 { font-size: 12vw }
+  #pantry .tools, #pantry button { font-size: 15px }
+  #pantry .order { padding: 18px }
+  #pantry .order img { width: 72px }
+  #pantry .order h3 { font-size: 19px }
+}
+@media (max-height: 390px) {
+  #pantry dialog:not(.photo) img { display: none }
+}
