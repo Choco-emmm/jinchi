@@ -1,7 +1,10 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -16,8 +19,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -26,12 +32,14 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -47,10 +55,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.FavoritesImportDecision
 import com.campuseats.capture.FavoritesImportPreviewItem
 import com.campuseats.storage.MerchantStance
+import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.StancePill
 import com.campuseats.ui.components.StatusPill
 
@@ -106,9 +116,29 @@ fun FavoritesImportScreen(
                         fontWeight = FontWeight.Bold,
                     )
                 },
+                actions = {
+                    InfoHintIcon(
+                        title = "导入说明",
+                        text = "点击单行可展开改名或调整印象；勾选不需要的噪声行后点“删除已选”可快速清理。\n\n导入后可在商家详情补全分享链接或淘口令。",
+                        tag = "favorites_import_info",
+                    )
+                },
             )
         },
     ) { innerPadding ->
+        if (state is FavoritesImportUiState.Ready) {
+            FavoritesPreviewContent(
+                state = state,
+                aiState = aiState,
+                onAssistAi = onAssistAi,
+                onOpenAiSettings = onOpenAiSettings,
+                onSave = onSave,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding),
+            )
+            return@Scaffold
+        }
         Column(
             modifier = Modifier
                 .fillMaxSize()
@@ -160,21 +190,16 @@ fun FavoritesImportScreen(
                     OutlinedButton(
                         onClick = onOpenAiSettings,
                         modifier = Modifier.testTag("favorites_open_ai_settings"),
-                    ) { Text("去「AI 模型设置」配置") }
+                    ) { Text("去 AI 模型设置配置") }
                 }
 
-                is FavoritesImportUiState.Ready -> FavoritesPreviewContent(
-                    state = state,
-                    aiState = aiState,
-                    onAssistAi = onAssistAi,
-                    onOpenAiSettings = onOpenAiSettings,
-                    onSave = onSave,
-                )
+                is FavoritesImportUiState.Ready -> Unit
             }
         }
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FavoritesPreviewContent(
     state: FavoritesImportUiState.Ready,
@@ -182,6 +207,7 @@ private fun FavoritesPreviewContent(
     onAssistAi: () -> Unit,
     onOpenAiSettings: () -> Unit,
     onSave: (List<FavoritesImportDecision>) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val decisions = remember(state.items) {
         mutableStateListOf<FavoritesImportDecision>().apply {
@@ -198,198 +224,288 @@ private fun FavoritesPreviewContent(
             )
         }
     }
+    var expandedKeys by remember(state.items) { mutableStateOf<Set<String>>(emptySet()) }
+    val selectedCount = decisions.count { it.selected }
+    val allSelected = decisions.isNotEmpty() && selectedCount == decisions.size
+    val validSelectedCount = decisions.count { it.selected && it.name.isNotBlank() }
 
-    Text(
-        text = "识别到 ${decisions.size} 家候选商家，默认按待探入库。",
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        modifier = Modifier.testTag("favorites_summary"),
-    )
-
-    Row(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        OutlinedButton(
-            onClick = {
-                decisions.forEachIndexed { index, decision ->
-                    if (decision.mergeIntoMerchantId == null) {
-                        decisions[index] = decision.copy(stance = MerchantStance.TO_EXPLORE)
-                    }
-                }
-            },
-            modifier = Modifier.testTag("favorites_batch_to_explore"),
-        ) { Text("全部待探") }
-        OutlinedButton(
-            onClick = {
-                decisions.forEachIndexed { index, decision ->
-                    if (decision.mergeIntoMerchantId == null) {
-                        decisions[index] = decision.copy(stance = MerchantStance.FAVORITE)
-                    }
-                }
-            },
-            modifier = Modifier.testTag("favorites_batch_favorite"),
-        ) { Text("全部收藏") }
-    }
-
-    state.warnings.forEach { warning ->
-        Text(
-            text = "· $warning",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-    }
-    state.fallbackHint?.let { hint ->
-        Text(
-            text = hint,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("favorites_fallback_hint"),
-        )
-    }
-
-    OutlinedButton(
-        onClick = onAssistAi,
-        enabled = aiState !is FavoritesAiUi.Running,
-        modifier = Modifier.testTag("favorites_ai_assist"),
-    ) {
-        Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
-        Spacer(Modifier.width(4.dp))
-        Text(if (aiState is FavoritesAiUi.Running) "AI 解析中…" else "AI 辅助解析补充")
-    }
-    when (val ai = aiState) {
-        is FavoritesAiUi.Failed -> Text(
-            text = ai.message,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.error,
-            modifier = Modifier.testTag("favorites_ai_error"),
-        )
-        is FavoritesAiUi.Loaded -> Text(
-            text = "AI 补充解析完成，新增 ${ai.count} 个候选",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.testTag("favorites_ai_result"),
-        )
-        FavoritesAiUi.Idle, FavoritesAiUi.Running -> Unit
-    }
-
-    decisions.forEachIndexed { index, decision ->
-        Card(
-            shape = MaterialTheme.shapes.large,
-            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    Column(modifier = modifier) {
+        Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .testTag("favorites_item_$index"),
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(
-                modifier = Modifier.padding(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
+            Text(
+                text = "共 ${decisions.size} 家候选，已选 $selectedCount 家（点击行展开编辑）",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("favorites_summary"),
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Checkbox(
-                        checked = decision.selected,
-                        onCheckedChange = { checked ->
-                            decisions[index] = decision.copy(selected = checked)
-                        },
-                        modifier = Modifier.testTag("favorites_check_$index"),
-                    )
-                    StatusPill(
-                        text = decision.item.platform.displayName,
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Spacer(Modifier.weight(1f))
-                    TextButton(
-                        onClick = { decisions.removeAt(index) },
-                        modifier = Modifier.testTag("favorites_delete_$index"),
-                    ) {
-                        Icon(Icons.Default.Delete, contentDescription = "删除这一项", modifier = Modifier.size(16.dp))
-                    }
-                }
-                OutlinedTextField(
-                    value = decision.name,
-                    onValueChange = { name ->
-                        decisions[index] = decision.copy(name = name)
+                OutlinedButton(
+                    onClick = {
+                        val next = !allSelected
+                        decisions.forEachIndexed { index, d -> decisions[index] = d.copy(selected = next) }
                     },
-                    label = { Text("商家名称") },
-                    singleLine = true,
+                    enabled = decisions.isNotEmpty(),
+                    modifier = Modifier.testTag("favorites_select_all"),
+                ) { Text(if (allSelected) "全不选" else "全选") }
+                OutlinedButton(
+                    onClick = {
+                        decisions.forEachIndexed { index, d -> decisions[index] = d.copy(selected = !d.selected) }
+                    },
+                    enabled = decisions.isNotEmpty(),
+                    modifier = Modifier.testTag("favorites_invert_selection"),
+                ) { Text("反选") }
+                OutlinedButton(
+                    onClick = {
+                        val toRemove = decisions.filter { it.selected }.mapTo(mutableSetOf()) { it.item.key }
+                        decisions.removeAll { it.selected }
+                        expandedKeys = expandedKeys - toRemove
+                    },
+                    enabled = selectedCount > 0,
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                    modifier = Modifier.testTag("favorites_batch_delete"),
+                ) { Text("删除已选 ($selectedCount)") }
+                OutlinedButton(
+                    onClick = {
+                        decisions.forEachIndexed { index, decision ->
+                            if (decision.mergeIntoMerchantId == null) {
+                                decisions[index] = decision.copy(stance = MerchantStance.TO_EXPLORE)
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("favorites_batch_to_explore"),
+                ) { Text("全部待探") }
+                OutlinedButton(
+                    onClick = {
+                        decisions.forEachIndexed { index, decision ->
+                            if (decision.mergeIntoMerchantId == null) {
+                                decisions[index] = decision.copy(stance = MerchantStance.FAVORITE)
+                            }
+                        }
+                    },
+                    modifier = Modifier.testTag("favorites_batch_favorite"),
+                ) { Text("全部收藏") }
+                OutlinedButton(
+                    onClick = onAssistAi,
+                    enabled = aiState !is FavoritesAiUi.Running,
+                    modifier = Modifier.testTag("favorites_ai_assist"),
+                ) {
+                    Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (aiState is FavoritesAiUi.Running) "AI 解析中…" else "AI 辅助补充")
+                }
+            }
+
+            state.warnings.forEach { warning ->
+                Text(
+                    text = "· $warning",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            state.fallbackHint?.let { hint ->
+                Text(
+                    text = hint,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("favorites_fallback_hint"),
+                )
+            }
+
+            when (val ai = aiState) {
+                is FavoritesAiUi.Failed -> Text(
+                    text = ai.message,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.testTag("favorites_ai_error"),
+                )
+                is FavoritesAiUi.Loaded -> Text(
+                    text = "AI 补充解析完成，新增 ${ai.count} 个候选",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("favorites_ai_result"),
+                )
+                FavoritesAiUi.Idle, FavoritesAiUi.Running -> Unit
+            }
+
+            decisions.forEachIndexed { index, decision ->
+                val itemKey = decision.item.key
+                val expanded = itemKey in expandedKeys
+                fun toggleExpand() {
+                    expandedKeys = if (expanded) expandedKeys - itemKey else expandedKeys + itemKey
+                }
+                Card(
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("favorites_name_$index"),
-                )
-                if (decision.mergeIntoMerchantId != null) {
-                    val preserved = decision.item.existingStance ?: MerchantStance.TO_EXPLORE
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        .testTag("favorites_item_$index"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        StancePill(
-                            stance = preserved,
-                            modifier = Modifier.testTag("favorites_stance_preserved_$index"),
-                        )
-                        Text(
-                            text = "合并入库，保留库内原印象",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                } else {
-                    StanceSwitcherRow(
-                        stance = decision.stance,
-                        index = index,
-                        onStanceChange = { next ->
-                            decisions[index] = decision.copy(stance = next)
-                        },
-                    )
-                }
-                decision.item.existingMerchantName?.let { existingName ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = if (decision.mergeIntoMerchantId != null) {
-                                "将补充「$existingName」的${decision.item.platform.displayName}入口"
-                            } else {
-                                "库内已有「$existingName」，改为新建"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Switch(
-                            checked = decision.mergeIntoMerchantId != null,
-                            onCheckedChange = { merge ->
-                                decisions[index] = decision.copy(
-                                    mergeIntoMerchantId = if (merge) decision.item.existingMerchantId else null,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            Checkbox(
+                                checked = decision.selected,
+                                onCheckedChange = { checked ->
+                                    decisions[index] = decision.copy(selected = checked)
+                                },
+                                modifier = Modifier.testTag("favorites_check_$index"),
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clickable(onClick = ::toggleExpand)
+                                    .testTag("favorites_title_$index"),
+                            ) {
+                                Text(
+                                    text = decision.name.ifBlank { "未命名商家" },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                            },
-                            modifier = Modifier.testTag("favorites_merge_$index"),
-                        )
+                                val meta = if (decision.mergeIntoMerchantId != null) {
+                                    "${decision.item.platform.displayName} · 合并已有"
+                                } else {
+                                    "${decision.item.platform.displayName} · ${decision.stance.displayName}"
+                                }
+                                Text(
+                                    text = meta,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                )
+                            }
+                            IconButton(
+                                onClick = ::toggleExpand,
+                                modifier = Modifier.size(36.dp).testTag("favorites_expand_$index"),
+                            ) {
+                                Icon(
+                                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (expanded) "收起编辑" else "展开编辑",
+                                    modifier = Modifier.size(20.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    expandedKeys = expandedKeys - itemKey
+                                    decisions.removeAt(index)
+                                },
+                                modifier = Modifier.size(36.dp).testTag("favorites_delete_$index"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "删除这一项",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                            }
+                        }
+
+                        if (expanded) {
+                            Column(
+                                modifier = Modifier.padding(start = 8.dp, end = 8.dp, bottom = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                OutlinedTextField(
+                                    value = decision.name,
+                                    onValueChange = { name ->
+                                        decisions[index] = decision.copy(name = name)
+                                    },
+                                    label = { Text("商家名称") },
+                                    singleLine = true,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("favorites_name_$index"),
+                                )
+                                if (decision.mergeIntoMerchantId != null) {
+                                    val preserved = decision.item.existingStance ?: MerchantStance.TO_EXPLORE
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        StancePill(
+                                            stance = preserved,
+                                            modifier = Modifier.testTag("favorites_stance_preserved_$index"),
+                                        )
+                                        Text(
+                                            text = "合并入库，保留库内原印象",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                } else {
+                                    StanceSwitcherRow(
+                                        stance = decision.stance,
+                                        index = index,
+                                        onStanceChange = { next ->
+                                            decisions[index] = decision.copy(stance = next)
+                                        },
+                                    )
+                                }
+                                decision.item.existingMerchantName?.let { existingName ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Text(
+                                            text = if (decision.mergeIntoMerchantId != null) {
+                                                "补充 $existingName 的${decision.item.platform.displayName}入口"
+                                            } else {
+                                                "库内已有 $existingName，改为新建"
+                                            },
+                                            style = MaterialTheme.typography.bodySmall,
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Switch(
+                                            checked = decision.mergeIntoMerchantId != null,
+                                            onCheckedChange = { merge ->
+                                                decisions[index] = decision.copy(
+                                                    mergeIntoMerchantId = if (merge) decision.item.existingMerchantId else null,
+                                                )
+                                            },
+                                            modifier = Modifier.testTag("favorites_merge_$index"),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+        }
+
+        Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
+            Column {
+                HorizontalDivider()
+                Button(
+                    onClick = { onSave(decisions.toList()) },
+                    enabled = validSelectedCount > 0,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("favorites_save"),
+                ) {
+                    Text("导入 $validSelectedCount 家商家")
                 }
             }
         }
     }
-
-    Spacer(Modifier.height(4.dp))
-    Button(
-        onClick = { onSave(decisions.toList()) },
-        enabled = decisions.any { it.selected && it.name.isNotBlank() },
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("favorites_save"),
-    ) {
-        Text("导入 ${decisions.count { it.selected && it.name.isNotBlank() }} 家商家")
-    }
-    Text(
-        text = "导入后可在商家详情里补真实分享链接或淘口令，下次分享会自动补全该平台入口。",
-        style = MaterialTheme.typography.labelSmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
 }
 
 /**

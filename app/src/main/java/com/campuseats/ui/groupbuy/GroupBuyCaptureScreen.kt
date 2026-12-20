@@ -97,7 +97,7 @@ fun GroupBuyCaptureScreen(
                     OutlinedButton(
                         onClick = onOpenAiSettings,
                         modifier = Modifier.testTag("group_capture_open_ai_settings"),
-                    ) { Text("去「AI 模型设置」配置") }
+                    ) { Text("去 AI 模型设置配置") }
                 }
                 is GroupBuyCaptureUiState.Ready -> {
                     Text(

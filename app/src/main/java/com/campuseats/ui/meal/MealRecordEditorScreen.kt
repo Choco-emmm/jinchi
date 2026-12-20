@@ -330,7 +330,7 @@ fun MealRecordEditorScreen(
                                 TextButton(
                                     onClick = onOpenByokSettings,
                                     modifier = Modifier.testTag("meal_capture_open_settings"),
-                                ) { Text("去「AI 模型设置」配置") }
+                                ) { Text("去 AI 模型设置配置") }
                             }
                             null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
                         }

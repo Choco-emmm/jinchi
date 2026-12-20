@@ -447,7 +447,7 @@ fun GroupBuysAndLeadsSection(
                 Text(
                     text = when {
                         activities.isEmpty() -> {
-                            "暂无开团活动，点「记跟团」新建或从线索转化。"
+                            "暂无开团活动，点记跟团新建或从线索转化。"
                         }
                         segment == ActivityListSegment.PENDING_VERIFICATION -> {
                             "暂无待核实活动，缺时间的团会先暂存这里。"
@@ -817,7 +817,7 @@ private fun LeadCard(
     val stopKeyword = StopClosureLeadClassifier.hitStopKeyword(lead)
     val stopReason = StopClosureLeadClassifier.locatability(lead, stopCandidates)
     val stopBasis = buildList {
-        stopKeyword?.let { add("停接词「$it」") }
+        stopKeyword?.let { add("停接词“$it”") }
         merchantName?.takeIf { it.isNotBlank() }?.let { add("归属商家：$it") }
         lead.slots.firstOrNull()?.let { slot ->
             if (supportsMealSlot) add(slotLabel(slot, zoneId))
@@ -2229,7 +2229,7 @@ fun UrgentGroupMealBanner(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "「$name」${if (minutesLeft <= 0) "正在截单" else "${minutesLeft} 分钟后截单"}",
+                    text = "“$name”${if (minutesLeft <= 0) "正在截单" else "${minutesLeft} 分钟后截单"}",
                     style = MaterialTheme.typography.titleSmall.tabularNumerals(),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onErrorContainer,

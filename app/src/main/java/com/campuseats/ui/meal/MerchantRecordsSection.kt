@@ -123,7 +123,7 @@ fun MerchantRecordsSection(
                             onClick = { onAcceptSuggestion(visibleSuggestion) },
                             modifier = Modifier.testTag("accept_stance_suggestion_button"),
                         ) {
-                            Text("流转为「${visibleSuggestion.suggestedStance.displayName}」")
+                            Text("流转为${visibleSuggestion.suggestedStance.displayName}")
                         }
                         TextButton(
                             onClick = { dismissedSuggestionId = visibleSuggestion.sourceRecordId },

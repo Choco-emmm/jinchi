@@ -479,7 +479,7 @@ class BackupService(
     ): ImportSummary {
         val sanitized = stripUntrustedLocalPaths(file)
         requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从「导入同校清单」打开" }
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入同校清单打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, emptyMap()).copy(snapshotName = snapshotName)
@@ -499,7 +499,7 @@ class BackupService(
         val archive = BackupArchiveCodec.decodeAuto(bytes, ::decode)
         val sanitized = stripUntrustedLocalPaths(archive.file)
         requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从「导入同校清单」打开" }
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入同校清单打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, archive.images).copy(snapshotName = snapshotName)

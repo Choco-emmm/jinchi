@@ -177,8 +177,8 @@ class MealCaptureUiTest {
 
         composeRule.onNodeWithTag("capture_next").assertDoesNotExist()
         composeRule.onNodeWithText("用 AI 辅助解析").assertExists()
-        composeRule.onNodeWithText("匹配到已有商家「甜品商家A」").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("记住「甜品商家A(分店A)」为别名").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("匹配到已有商家“甜品商家A”").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("记住“甜品商家A(分店A)”为别名").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("capture_use_matched").performScrollTo().performClick()
 
         assertThat(used?.second).isEqualTo("m-a")

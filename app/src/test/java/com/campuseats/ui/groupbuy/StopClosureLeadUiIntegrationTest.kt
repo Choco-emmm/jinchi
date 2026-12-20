@@ -174,7 +174,7 @@ class StopClosureLeadUiIntegrationTest {
 
         // AC1：线索卡片展示停接触发依据、待确认原因与候选场次列表。
         composeRule.onNodeWithTag("lead_stop_basis_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_stop_basis_0").assert(hasText("停接词「停接」", substring = true))
+        composeRule.onNodeWithTag("lead_stop_basis_0").assert(hasText("停接词“停接”", substring = true))
         composeRule.onNodeWithTag("lead_stop_reason_0").assertIsDisplayed()
         composeRule.onNodeWithTag("lead_stop_reason_0").assert(hasText("只有用餐日", substring = true))
         composeRule.onNodeWithText("2 场候选活动").assertIsDisplayed()

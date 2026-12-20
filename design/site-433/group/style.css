@@ -70,7 +70,7 @@
 #group a::after { content: " ↓" / ""; }
 #group .gr-art { position: relative; width: min(95%, 420px); aspect-ratio: 400/270; }
 #group .gr-reference { margin: 24px 0 0; width: min(100%, 470px); }
-#group .gr-reference img { position: static; display: block; width: 100%; height: auto; object-fit: contain; border: 1px solid #bda88c; border-radius: 16px; cursor: zoom-in; }
+#group .gr-reference img { position: static; display: block; width: 100%; height: auto; object-fit: contain; border: 1px solid #bda88c; border-radius: 16px; }
 #group .gr-reference figcaption { margin-top: 8px; color: var(--leaf); font-size: 14px; }
 #group svg { position: absolute; width: 100%; fill: none; stroke: var(--tomato); stroke-width: 4; stroke-linecap: round; }
 #group img { position: absolute; width: 84%; height: 110%; left: 6%; top: -6%; object-fit: contain; }

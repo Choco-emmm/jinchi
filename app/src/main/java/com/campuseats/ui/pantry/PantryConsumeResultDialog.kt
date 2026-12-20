@@ -28,7 +28,7 @@ internal fun PantryConsumeResultDialog(
     AlertDialog(
         modifier = Modifier.testTag("pantry_consume_notice"),
         onDismissRequest = onDismiss,
-        title = { Text("已消耗 1 ${item.unit}「${item.itemName}」") },
+        title = { Text("已消耗 1 ${item.unit}“${item.itemName}”") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(

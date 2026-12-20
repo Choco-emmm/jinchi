@@ -458,7 +458,7 @@ fun MerchantEditorScreen(
                 value = ruleNote,
                 onValueChange = { ruleNote = it },
                 label = { Text("发团规律说明（用于 AI 托管、AI 识图与智能配置，选填）") },
-                placeholder = { Text("如：每天中午 12 点开团、周三不出摊、口令含「今天的团」") },
+                placeholder = { Text("如：每天中午 12 点开团、周三不出摊、口令含“今天的团”") },
                 minLines = 2,
                 modifier = Modifier
                     .fillMaxWidth()

@@ -260,7 +260,7 @@ private fun DownloadSection(
     when {
         download.phase == UpdateDownloadPhase.VERIFIED && permissionRequired -> {
             Text(
-                text = "已下载并校验通过。首次安装需要允许「安装未知应用」，授权后会自动继续安装。",
+                text = "已下载并校验通过。首次安装需要允许安装未知应用，授权后会自动继续安装。",
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.testTag("update_permission_guide"),
             )

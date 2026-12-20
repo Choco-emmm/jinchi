@@ -191,7 +191,7 @@ internal fun CapturePurposeSheet(
             if (reason != null) Text(reason)
             if (canRecognize) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(!manual, { manual = false }, { Text("用原内容识别") })
+                    FilterChip(!manual, { manual = false }, { Text("重识这张图") })
                     FilterChip(manual, { manual = true }, { Text("手动填写") }, Modifier.testTag("capture_manual"))
                 }
             } else {

@@ -453,7 +453,7 @@ fun GroupBuyActivityDetailScreen(
                     }
                     captureAudit?.title?.let { name ->
                         Text(
-                            "来源：$name" + (captureAudit.hitKeyword?.let { " · 命中开团词「$it」" } ?: ""),
+                            "来源：$name" + (captureAudit.hitKeyword?.let { " · 命中开团词“$it”" } ?: ""),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -888,32 +888,53 @@ private fun CampusMealDetailBlock(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Button(
-                    onClick = onLogMeal,
-                    modifier = Modifier.testTag("activity_detail_log_meal"),
-                ) {
-                    Text("去记一餐")
-                }
-                OutlinedButton(
-                    onClick = onOpenPantryDialog,
-                    modifier = Modifier.testTag("activity_detail_add_pantry"),
-                ) {
-                    Text("记入囤货")
-                }
-                FilledTonalButton(
-                    onClick = onOpenJoinDialog,
-                    modifier = Modifier.testTag("activity_detail_campus_join"),
-                ) {
-                    Text(if (isJoined) "修改取餐点 / 速记" else "已跟团")
-                }
-                if (isJoined && !activity.isClosed) {
-                    FilledTonalButton(
-                        onClick = onCompleteCampus,
-                        modifier = Modifier.testTag("activity_detail_complete"),
+                if (!isJoined) {
+                    Button(
+                        onClick = onOpenJoinDialog,
+                        modifier = Modifier.testTag("activity_detail_campus_join"),
                     ) {
-                        Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text("已取餐 / 结束")
+                        Text("已跟团")
+                    }
+                    OutlinedButton(
+                        onClick = onLogMeal,
+                        modifier = Modifier.testTag("activity_detail_log_meal"),
+                    ) {
+                        Text("去记一餐")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenPantryDialog,
+                        modifier = Modifier.testTag("activity_detail_add_pantry"),
+                    ) {
+                        Text("记入囤货")
+                    }
+                } else {
+                    Button(
+                        onClick = onLogMeal,
+                        modifier = Modifier.testTag("activity_detail_log_meal"),
+                    ) {
+                        Text("去记一餐")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenPantryDialog,
+                        modifier = Modifier.testTag("activity_detail_add_pantry"),
+                    ) {
+                        Text("记入囤货")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenJoinDialog,
+                        modifier = Modifier.testTag("activity_detail_campus_join"),
+                    ) {
+                        Text("修改取餐点 / 速记")
+                    }
+                    if (!activity.isClosed) {
+                        FilledTonalButton(
+                            onClick = onCompleteCampus,
+                            modifier = Modifier.testTag("activity_detail_complete"),
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("已取餐 / 结束")
+                        }
                     }
                 }
             }
@@ -1022,7 +1043,7 @@ private fun OnlineGroupBuyDetailBlock(
     if (orders.isEmpty()) {
         JinchiCard(modifier = Modifier.fillMaxWidth()) {
             Text(
-                text = "暂无跟团订单，可点击「记跟团订单」记录商品明细、订单截图或物流预计收货日。",
+                text = "暂无跟团订单，点下方记跟团订单可记录商品明细、订单截图或预计收货日。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(14.dp),

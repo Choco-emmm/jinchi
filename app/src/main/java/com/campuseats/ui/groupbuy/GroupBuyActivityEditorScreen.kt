@@ -528,7 +528,7 @@ fun GroupBuyActivityEditorScreen(
                     val referencedChannels = selectedProfile?.channels.orEmpty()
                     if (referencedChannels.isEmpty()) {
                         Text(
-                            text = "该商家暂无渠道，可去「编辑商家」补充。",
+                            text = "该商家暂无渠道，可去编辑商家补充。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )

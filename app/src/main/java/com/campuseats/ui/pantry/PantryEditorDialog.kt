@@ -486,7 +486,7 @@ internal fun PantryPrivateSourceSection(
             OutlinedTextField(
                 value = sourceLabel,
                 onValueChange = onSourceLabelChange,
-                label = { Text("来源说明（选填，如「老家寄的」）") },
+                label = { Text("来源说明（选填，如老家寄的）") },
                 singleLine = true,
                 modifier = Modifier
                     .weight(1f)

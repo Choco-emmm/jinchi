@@ -69,7 +69,7 @@ internal fun PantryVisionGuidance(decision: VisionDecision.EntryDisabled, onOpen
     TextButton(
         onClick = onOpenAiSettings,
         modifier = Modifier.testTag("pantry_import_open_ai_settings"),
-    ) { Text("去「AI 模型设置」配置") }
+    ) { Text("去 AI 模型设置配置") }
 }
 
 /**
@@ -331,9 +331,9 @@ fun PantryScreenshotImportDialog(
                     if (suggestedMerchantName.isNotBlank()) {
                         val matchedMerchant = merchants.firstOrNull { it.merchant.id == matchedSuggestedMerchantId }
                         val message = when {
-                            matchedMerchant == null -> "截图识别到商家「$suggestedMerchantName」，还没有匹配到现有商家。"
-                            merchantId == matchedMerchant.merchant.id -> "截图识别到「$suggestedMerchantName」，已匹配到现有商家「${matchedMerchant.merchant.name}」。"
-                            else -> "截图识别到「$suggestedMerchantName」，当前选择的是「${merchants.firstOrNull { it.merchant.id == merchantId }?.merchant?.name ?: "未选择商家"}」。"
+                            matchedMerchant == null -> "截图识别到商家“$suggestedMerchantName”，还没有匹配到现有商家。"
+                            merchantId == matchedMerchant.merchant.id -> "截图识别到“$suggestedMerchantName”，已匹配到现有商家“${matchedMerchant.merchant.name}”。"
+                            else -> "截图识别到“$suggestedMerchantName”，当前选择的是“${merchants.firstOrNull { it.merchant.id == merchantId }?.merchant?.name ?: "未选择商家"}”。"
                         }
                         Text(message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         if (matchedMerchant == null || merchantId != matchedMerchant.merchant.id) {

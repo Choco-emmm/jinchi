@@ -112,14 +112,14 @@ object LaunchCopy {
 
     fun shareCodeLabel(platformName: String): String = "${platformName}口令"
     fun opening(label: String): String = "正在打开$label"
-    fun copiedToClipboard(label: String): String = "已复制「$label」到剪贴板"
+    fun copiedToClipboard(label: String): String = "已复制“$label”到剪贴板"
     fun directOpenFallback(label: String): String = "无法直接打开，已复制$label"
     fun copiedAndOpening(label: String, appName: String): String = "已复制$label，正在打开$appName"
     fun copiedMissingApp(label: String, appName: String): String = "已复制$label，未检测到$appName"
     fun copiedManualOpen(label: String, appName: String): String = "已复制$label，请手动打开$appName"
     fun awaitingConfirm(appName: String): String = "已复制，确认后前往$appName"
-    fun copiedWechatSearchHint(name: String): String = "已复制「$name」，请在微信顶部搜索粘贴"
-    fun copiedMeituanStoreHint(name: String): String = "已复制店名「$name」，正在打开美团，粘贴搜索即可直达"
+    fun copiedWechatSearchHint(name: String): String = "已复制“$name”，请在微信顶部搜索粘贴"
+    fun copiedMeituanStoreHint(name: String): String = "已复制店名“$name”，正在打开美团，粘贴搜索即可直达"
     fun copiedEcommerceStoreHint(name: String, appName: String): String =
-        "已复制「$name」，正在打开$appName，粘贴搜索即可直达"
+        "已复制“$name”，正在打开$appName，粘贴搜索即可直达"
 }

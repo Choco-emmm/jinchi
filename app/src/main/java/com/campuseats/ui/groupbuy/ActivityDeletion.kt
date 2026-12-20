@@ -38,7 +38,7 @@ internal fun activityDeletionHandler(
     var pending by remember { mutableStateOf<LocalDeletion?>(null) }
     pending?.let { deletion ->
         BlockSheet(app, deletion, hints[deletion.source.id], upgrade, dismissHint, onSaved = {
-            scope.launch { host.showSnackbar("已为「${deletion.source.sourceName}」添加屏蔽词") }
+            scope.launch { host.showSnackbar("已为“${deletion.source.sourceName}”添加屏蔽词") }
         }) { pending = null }
     }
     return { activity, afterDelete ->
@@ -61,7 +61,7 @@ internal fun activityDeletionHandler(
                 val configured = body.isNotBlank() && app.sourceSmartConfigService.isConfigured()
                 val message = buildString {
                     append("已删除")
-                    audit.hitKeyword?.let { append("（由「$it」触发）") }
+                    audit.hitKeyword?.let { append("（由“$it”触发）") }
                     if (configured) append("\n点击将把脱敏群名、消息和近期开团摘要发给 AI")
                 }
                 val result = host.showSnackbar(message, "不再捕获同类", duration = SnackbarDuration.Short)
@@ -149,7 +149,7 @@ private fun BlockSheet(
         ) {
             Text("不再捕获同类 · ${source.sourceName}", style = MaterialTheme.typography.titleMedium)
             Text(deletion.message)
-            deletion.keyword?.let { Text("命中开团词「$it」") }
+            deletion.keyword?.let { Text("命中开团词“$it”") }
             if (deletion.requestSuggestions) {
                 when {
                     suggestions == null -> Text("AI 正在推荐屏蔽词…")
@@ -157,7 +157,7 @@ private fun BlockSheet(
                 }
             }
             suggestions.orEmpty().forEach { word ->
-                AssistChip(onClick = { add(word) }, label = { Text("+ 屏蔽「$word」") })
+                AssistChip(onClick = { add(word) }, label = { Text("+ 屏蔽“$word”") })
             }
             OutlinedTextField(
                 value = input,

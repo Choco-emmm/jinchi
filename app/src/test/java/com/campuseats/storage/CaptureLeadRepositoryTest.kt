@@ -161,7 +161,7 @@ class CaptureLeadRepositoryTest {
         assertThat(stored?.hitKeyword).isEqualTo("接龙")
         assertThat(stored?.hitOrigin).isEqualTo("GROUP")
         assertThat(stored?.hitCategory).isEqualTo("OPEN")
-        assertThat(stored?.hitExplanation).isEqualTo("命中「接龙」· 本群")
+        assertThat(stored?.hitExplanation).isEqualTo("命中“接龙”· 本群")
 
         val globalLead = repository.createLead(
             source = CaptureLeadSource.NOTIFICATION,
@@ -170,7 +170,7 @@ class CaptureLeadRepositoryTest {
             hitOrigin = "GLOBAL",
             hitCategory = "OPEN",
         )
-        assertThat(repository.getLead(globalLead.id)?.hitExplanation).isEqualTo("命中「开团」· 全局")
+        assertThat(repository.getLead(globalLead.id)?.hitExplanation).isEqualTo("命中“开团”· 全局")
     }
 
     @Test

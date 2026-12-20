@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Scaffold
@@ -919,10 +920,18 @@ private fun CampusEatsContent(
                         navController.navigate(AppRoutes.newUnboundMealRecord())
                     }
                     if (captureHost.task.status == null && inCapture && !captureHost.captureKindPickerOpen && captureHost.pendingCaptureInput?.isImage == true) {
-                        androidx.compose.material3.TextButton(
-                            onClick = captureHost::changePurpose,
-                            modifier = Modifier.statusBarsPadding().testTag("capture_change_purpose"),
-                        ) { androidx.compose.material3.Text("用原图改选用途") }
+                        androidx.compose.foundation.layout.Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 12.dp),
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.End,
+                        ) {
+                            androidx.compose.material3.TextButton(
+                                onClick = captureHost::changePurpose,
+                                modifier = Modifier.testTag("capture_change_purpose"),
+                            ) { androidx.compose.material3.Text("认错了？换用途") }
+                        }
                     }
                     if (inCapture && !captureHost.captureKindPickerOpen && captureHost.task.status == null) captureHost.captureRedirect?.let { redirect ->
                         CaptureRedirectBanner(

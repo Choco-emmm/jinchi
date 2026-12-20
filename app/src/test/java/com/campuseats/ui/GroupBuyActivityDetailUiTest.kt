@@ -439,7 +439,7 @@ class GroupBuyActivityDetailUiTest {
             CampusEatsApp(container = container, openGroupActivityId = joined.id)
         }
 
-        composeRule.waitForText("来源：午餐群 · 命中开团词「下单」")
+        composeRule.waitForText("来源：午餐群 · 命中开团词“下单”")
         // 启动直达开团活动 ID 进入详情页而非编辑页
         composeRule.onNodeWithText("开团活动详情").assertIsDisplayed()
         composeRule.onNodeWithText("编辑开团活动").assertDoesNotExist()
@@ -584,7 +584,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("activity_detail_add_pantry").performScrollTo().performClick()
         composeRule.waitForTag("pantry_name_input").performTextInput("冷冻打抛酱")
         composeRule.onNodeWithTag("pantry_save_button").performClick()
-        composeRule.waitForText("已入库「冷冻打抛酱」")
+        composeRule.waitForText("已入库“冷冻打抛酱”")
         val pantryItems = runBlocking { database.pantryItemDao().getAll() }
         assertThat(pantryItems.map { it.itemName }).contains("冷冻打抛酱")
         assertThat(pantryItems.single { it.itemName == "冷冻打抛酱" }.merchantId).isEqualTo(merchantId)

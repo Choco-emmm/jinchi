@@ -133,7 +133,7 @@ class GroupListImportService(
                 return@forEach
             }
             val merchantId = decision.merchantId?.takeIf { it.isNotBlank() }
-            requireNotNull(merchantId) { "请为「$name」选择归属商家" }
+            requireNotNull(merchantId) { "请为“$name”选择归属商家" }
             requireNotNull(merchants.observeMerchant(merchantId).first()) { "商家不存在：$name" }
             if (!decision.bindAsSource) {
                 skipped += 1

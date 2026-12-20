@@ -169,7 +169,7 @@ fun ShareImportScreen(
 
                         if (merchants.isEmpty()) {
                             Text(
-                                text = "还没有可挂载的商家，先用上面的「一键新建商家」。",
+                                text = "还没有可挂载的商家，先用上面的一键新建商家。",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

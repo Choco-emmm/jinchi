@@ -37,9 +37,9 @@ fun MerchantArchiveConfirmDialog(
         title = { Text("归档商家") },
         text = {
             Text(
-                "归档后「$merchantName」会从商家列表、推荐与采购候选中移出，" +
+                "归档后“$merchantName”会从商家列表、推荐与采购候选中移出，" +
                     "已有的开团活动、跟团订单、用餐记录与囤货条目仍按原商家保留，" +
-                    "之后可在「含已归档」筛选里恢复。",
+                    "之后可在含已归档筛选里恢复。",
             )
         },
         confirmButton = {
@@ -106,7 +106,7 @@ internal suspend fun performQuickCreateRetraction(
 
 /** 面板内快捷新建成功后的短提示；不处理时商家保持正常可用。 */
 fun quickCreateRetractionMessage(merchantName: String): String =
-    "已添加『$merchantName』"
+    "已添加“$merchantName”"
 
 /**
  * 面板内快捷新建后的撤销入口：只挂一条带「撤销」动作的 Snackbar，不打断创建流程

@@ -263,7 +263,7 @@ fun GroupBuyOrderEditorDialog(
                             TextButton(
                                 onClick = onOpenAiSettings,
                                 modifier = Modifier.testTag("order_open_ai_settings"),
-                            ) { Text("去「AI 模型设置」配置") }
+                            ) { Text("去 AI 模型设置配置") }
                         }
                         null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
                     }
@@ -453,7 +453,7 @@ fun GroupBuyOrderEditorDialog(
                 OutlinedTextField(
                     value = destinationProvince,
                     onValueChange = { destinationProvince = it },
-                    label = { Text("收货省份（默认来自「我的」设置）") },
+                    label = { Text("收货省份（默认来自我的设置）") },
                     placeholder = { Text("如：广东") },
                     singleLine = true,
                     modifier = Modifier

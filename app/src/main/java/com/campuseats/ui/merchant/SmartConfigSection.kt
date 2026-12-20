@@ -12,7 +12,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.capture.SourceSmartConfigPlan
 import com.campuseats.capture.SourceSmartConfigResult
 import com.campuseats.core.AppContainer
@@ -95,19 +97,23 @@ internal fun SmartConfigSection(
 
     Card(modifier = Modifier.fillMaxWidth().bringIntoViewRequester(anchor)) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text(
-                "本地识别按条件匹配；智能增强先筛选再交给 AI；AI 托管持续理解你已授权的来源。免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知；今吃只处理系统送达本机的通知，不读取微信关注名单。",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            if (configured && total > 0) {
-                Text(
-                    "分析会将所选来源的近期通知、来源设置和商家运行画像在本机脱敏后发给你的模型。确认后才会保存。",
-                    style = MaterialTheme.typography.bodySmall,
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("智能配置", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                InfoHintIcon(
+                    title = "智能配置说明",
+                    text = "本地识别按条件匹配；智能增强先筛选再交给 AI；AI 托管持续理解已授权来源。\n\n" +
+                        "免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知；今吃只处理系统送达的通知，不读取微信关注名单。\n\n" +
+                        "分析会将所选来源的近期通知、来源设置和商家画像在本机脱敏后发给你的模型，确认后才会保存。",
+                    tag = "smart_config_info",
                 )
-            } else if (total == 0) {
+                Spacer(Modifier.weight(1f))
                 Text(
-                    "近期没有可用通知样本，建议手动设置识别条件；不会据此建议全量识别。",
-                    style = MaterialTheme.typography.bodySmall,
+                    "近 7 天 $total 条通知",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (guide) {
@@ -117,7 +123,7 @@ internal fun SmartConfigSection(
                             onClick = { analyze(suggested) },
                             enabled = !busy,
                             modifier = Modifier.weight(1f).testTag(SmartConfigTags.GUIDE_ANALYZE),
-                        ) { Text("通知已攒够，立即分析「${suggested.sourceName}」") }
+                        ) { Text("通知已攒够，立即分析 ${suggested.sourceName}") }
                     } else {
                         Text("通知已攒够，试试生成发团规律与群词表", Modifier.weight(1f))
                     }
@@ -127,11 +133,11 @@ internal fun SmartConfigSection(
                     ) { Text("忽略") }
                 }
             }
-            Text("近 7 天 $total 条通知", style = MaterialTheme.typography.titleSmall)
             if (total == 0) {
                 Text(
-                    "暂时没有可分析的样本。可先手动设置开团词，保留微信免打扰即可。今吃只能分析实际收到的通知。",
+                    "近期没有可用通知样本，可先手动设置开团词，保留微信免打扰即可。",
                     style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (sources.size > 1 && total > 0) {

@@ -254,7 +254,7 @@ internal fun rememberGroupBuyHomeSlots(
                     scope.launch {
                         container.groupBuyRepository.setDisposition(activity.id, disposition)
                         container.groupBuyReminderScheduler.onActivitySaved(activity.id)
-                        showMessage("已切换为「${disposition.displayName}」")
+                        showMessage("已切换为${disposition.displayName}")
                     }
                 },
                 onConfirmReceipt = { activity ->
@@ -315,7 +315,7 @@ internal fun rememberGroupBuyHomeSlots(
                 onIgnoreSource = { source ->
                     scope.launch {
                         container.preferencesRepository.addIgnoredSource(source)
-                        showMessage("已忽略「$source」，后续不再捕获")
+                        showMessage("已忽略“$source”，后续不再捕获")
                     }
                 },
                 discardCountsBySource = unboundDiscardCounts,
@@ -327,7 +327,7 @@ internal fun rememberGroupBuyHomeSlots(
                                 com.campuseats.storage.BoundSourceMatcher.normalizeName(name)
                             } == com.campuseats.storage.BoundSourceMatcher.normalizeName(source)
                         }.forEach { container.captureLeadRepository.discard(it.id) }
-                        showMessage("已屏蔽「$source」，后续不再捕获")
+                        showMessage("已屏蔽“$source”，后续不再捕获")
                     }
                 },
                 onOpenKeywordLexicon = { navController.navigate(AppRoutes.SETTINGS_KEYWORDS) },

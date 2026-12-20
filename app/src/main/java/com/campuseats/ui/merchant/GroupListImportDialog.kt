@@ -181,7 +181,7 @@ fun GroupListImportDialog(
                             TextButton(
                                 onClick = onOpenAiSettings,
                                 modifier = Modifier.testTag("group_list_open_ai_settings"),
-                            ) { Text("去「AI 模型设置」配置") }
+                            ) { Text("去 AI 模型设置配置") }
                         }
                         null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
                     }
@@ -192,7 +192,7 @@ fun GroupListImportDialog(
 
                 if (rows.isEmpty()) {
                     Text(
-                        "选图后会话名会逐行列在这里；也可以点下方「＋ 添加会话」手填。",
+                        "选图后会话名会逐行列在这里；也可以点下方 ＋ 添加会话手填。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

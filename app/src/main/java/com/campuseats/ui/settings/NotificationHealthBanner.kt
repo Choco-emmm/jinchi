@@ -219,15 +219,15 @@ private fun NotifyGuideCard(onDismiss: () -> Unit) {
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            "① 微信「我 → 设置 → 新消息通知」开「通知显示消息详情」",
+            "① 微信：我 → 设置 → 新消息通知 → 开启通知显示消息详情",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            "② 系统通知设置里允许「锁屏显示通知内容」",
+            "② 系统通知设置里允许锁屏显示通知内容",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            "③ 电池与后台设为「不限制」",
+            "③ 电池与后台设为不限制",
             style = MaterialTheme.typography.bodyMedium,
         )
         FilledTonalButton(
@@ -313,7 +313,7 @@ internal fun NotificationHealthCard(
                         color = semanticColors.amber,
                     )
                     Text(
-                        "请到微信「我 → 设置 → 新消息通知」打开「通知显示消息详情」，并在系统通知设置里允许锁屏显示通知内容。",
+                        "请到微信：我 → 设置 → 新消息通知，打开通知显示消息详情，并在系统通知设置里允许锁屏显示通知内容。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -368,9 +368,9 @@ private fun BatteryKeepAliveCard(
 
         Text(
             when (android.os.Build.MANUFACTURER.lowercase()) {
-                "huawei", "honor" -> "② 在设置中搜索「应用启动管理」，找到今吃，手动允许自启动和后台活动。"
-                "xiaomi", "redmi" -> "② 在设置中搜索「自启动管理」，允许今吃后台自启动。"
-                "oppo", "realme", "oneplus", "vivo" -> "② 在设置中搜索「自启动」，允许今吃自启动和后台运行。"
+                "huawei", "honor" -> "② 在设置中搜索应用启动管理，找到今吃，手动允许自启动和后台活动。"
+                "xiaomi", "redmi" -> "② 在设置中搜索自启动管理，允许今吃后台自启动。"
+                "oppo", "realme", "oneplus", "vivo" -> "② 在设置中搜索自启动，允许今吃自启动和后台运行。"
                 else -> "② 在应用详情中检查后台运行权限。如果手机提供自启动管理，请允许今吃自启动。"
             },
             style = MaterialTheme.typography.bodyMedium,

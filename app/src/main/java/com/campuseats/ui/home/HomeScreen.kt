@@ -683,7 +683,7 @@ private fun TodayActionHomeBody(
                     val eligibleCount = merchants.count { it.merchant.stance != MerchantStance.AVOID }
                     HomeOverviewBanner(
                         title = "今日可选商家池",
-                        subtitle = "共 ${merchants.size} 家（推荐候选 ${eligibleCount} 家，已自动避开「避雷」商家）",
+                        subtitle = "共 ${merchants.size} 家（推荐候选 ${eligibleCount} 家，已自动避开避雷商家）",
                         onManageClick = onOpenMerchants,
                     )
                 }

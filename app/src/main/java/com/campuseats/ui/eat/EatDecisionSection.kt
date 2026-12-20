@@ -668,7 +668,7 @@ fun EatDecisionSection(
                 merchantNames = merchants.associate { it.merchant.id to it.merchant.name } +
                     recommendations.mapNotNull { rec ->
                         rec.pantryItem?.let { pantry ->
-                            rec.profile.merchant.id to "囤货「${pantry.itemName}」"
+                            rec.profile.merchant.id to "囤货·${pantry.itemName}"
                         }
                     }.toMap(),
                 pickupLocations = pickupLocations,

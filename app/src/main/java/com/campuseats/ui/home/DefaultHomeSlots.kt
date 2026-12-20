@@ -269,7 +269,7 @@ internal fun rememberDefaultHomeSlots(
                                 container.preferencesRepository.keepAlternative(
                                     targetEpochDay, targetSlot, pick.profile.merchant.id, null,
                                 )
-                                showMessage("已把囤货「${pantry.itemName}」留作备选")
+                                showMessage("已把囤货“${pantry.itemName}”留作备选")
                             } else {
                                 deck.kept = deck.kept.filterNot {
                                     it.profile.merchant.id == pick.profile.merchant.id && it.activityId == pick.activityId
@@ -462,11 +462,11 @@ internal fun rememberDefaultHomeSlots(
                 onSaveDraft = pantryTracked::savePantryDraft,
                 onEditStock = { original, draft ->
                     val saved = container.pantryRepository.editStock(original, draft)
-                    showMessage("已更新「${saved.itemName}」")
+                    showMessage("已更新“${saved.itemName}”")
                 },
                 onDeleteStock = { item ->
                     container.pantryRepository.delete(item.id)
-                    showMessage("已删除「${item.itemName}」")
+                    showMessage("已删除“${item.itemName}”")
                 },
                 onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onLogMeal = pantryTracked::logPantryMeal,

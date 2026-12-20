@@ -74,6 +74,9 @@ object FavoritesImportParser {
     private val SALES_LINE = Regex("""^(月售|已售|售)\s*\d+.*$""")
     private val DISTANCE_LINE = Regex("""^\d+(\.\d+)?\s*(km|m|公里|米)$""", RegexOption.IGNORE_CASE)
     private val PRICE_LINE = Regex("""^(人均|起送|配送).*$""")
+    private val PROMO_LINE = Regex(""".*(满\d+减\d+|\d+(\.\d+)?折|\d+元(券|红包|无门槛|代金券)|\d+分钟).*""")
+    private val TIME_RANGE = Regex("""^\d{1,2}:\d{2}\s*[-~至]\s*\d{1,2}:\d{2}.*$""")
+    private val RATING_MIXED = Regex("""^\d\.\d\s*分.*$""")
 
     private val NOISE_KEYWORDS = listOf(
         "收藏", "已收藏", "店铺", "商家管理", "综合", "销量", "距离", "评分",
@@ -81,6 +84,11 @@ object FavoritesImportParser {
         "搜索", "首页", "我的", "关注", "足迹", "推荐", "全部分类", "附近",
         "全部", "筛选", "排序", "进店", "营业中", "休息中", "满减", "折扣",
         "公告", "评价", "会员", "购物车", "返回", "分享", "收藏夹", "店铺收藏",
+        "专送", "蜂鸟", "准时宝", "食安险", "领券", "立减", "买一送一", "打烊",
+        "暂停营业", "可预订", "支持自取", "极速退款", "回头客", "回头率", "复购",
+        "人气榜", "好评榜", "排行榜", "找相似", "取消收藏", "去逛逛", "逛一逛",
+        "已下单", "放心吃", "点评高分", "免配送", "配送费", "打包费", "无门槛",
+        "代金券", "再来一单",
     )
 
     fun detectPlatform(text: String): FavoritesPlatform? {
@@ -144,8 +152,9 @@ object FavoritesImportParser {
 
     private fun isStoreName(line: String): Boolean {
         if (line.length < 2 || line.length > 24) return false
-        if (PURE_NUMBER.matches(line) || RATING_ONLY.matches(line)) return false
+        if (PURE_NUMBER.matches(line) || RATING_ONLY.matches(line) || RATING_MIXED.matches(line)) return false
         if (SALES_LINE.matches(line) || DISTANCE_LINE.matches(line) || PRICE_LINE.matches(line)) return false
+        if (PROMO_LINE.matches(line) || TIME_RANGE.matches(line)) return false
         if (NOISE_KEYWORDS.any { line.contains(it) }) return false
         val cjkCount = CJK.findAll(line).count()
         if (cjkCount < 2) return false

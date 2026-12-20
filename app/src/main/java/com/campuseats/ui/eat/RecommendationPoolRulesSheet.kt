@@ -154,7 +154,7 @@ fun RecommendationPoolRulesSheet(
             )
 
             Text(
-                text = "「避雷」及当日未出摊商家始终排除。",
+                text = "避雷及当日未出摊商家始终排除。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

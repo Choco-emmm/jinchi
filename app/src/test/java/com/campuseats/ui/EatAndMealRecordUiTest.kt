@@ -227,7 +227,7 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("换一家").assertExists()
         composeRule.onNodeWithText("留备选").assertExists()
         composeRule.onNodeWithText("详情").assertExists()
-        composeRule.onNodeWithText("· 你的「收藏」商家").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("· 你的收藏商家").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("· 上次参考价 ¥16.80").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("#午饭").onFirst().performScrollTo().assertIsDisplayed()
 
@@ -540,7 +540,7 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithText("还没有踩雷的品名").assertIsDisplayed()
         composeRule.onAllNodesWithText("招牌菜A").onFirst().assertIsDisplayed()
         composeRule.onNodeWithTag("stance_suggestion_card").assertIsDisplayed()
-        composeRule.onNodeWithText("最近一餐给了好评，要把这家流转为「收藏」吗？").assertIsDisplayed()
+        composeRule.onNodeWithText("最近一餐给了好评，要把这家流转为收藏吗？").assertIsDisplayed()
 
         // 「暂不」只是收起建议，不修改立场
         composeRule.onNodeWithTag("dismiss_stance_suggestion_button").performClick()
@@ -587,7 +587,7 @@ class EatAndMealRecordUiTest {
             }
         }
 
-        composeRule.onNodeWithText("最近一餐踩雷了，要把这家流转为「避雷」吗？").assertIsDisplayed()
+        composeRule.onNodeWithText("最近一餐踩雷了，要把这家流转为避雷吗？").assertIsDisplayed()
         composeRule.onNodeWithTag("accept_stance_suggestion_button").performClick()
         assertThat(accepted?.suggestedStance).isEqualTo(MerchantStance.AVOID)
     }

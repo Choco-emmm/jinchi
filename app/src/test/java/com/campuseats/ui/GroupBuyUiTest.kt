@@ -220,7 +220,7 @@ class GroupBuyUiTest {
 
         composeRule.onNodeWithText("捕获线索收件箱").assertIsDisplayed()
         composeRule.onNodeWithText("待核实 0 条").assertIsDisplayed()
-        composeRule.onAllNodesWithText("暂无开团活动，点「记跟团」新建或从线索转化。")
+        composeRule.onAllNodesWithText("暂无开团活动，点记跟团新建或从线索转化。")
             .onFirst()
             .performScrollTo()
             .assertIsDisplayed()
@@ -537,7 +537,7 @@ class GroupBuyUiTest {
                 )
             }
         }
-        composeRule.onAllNodesWithText("「甜品商家A」12 分钟后截单").assertCountEquals(0)
+        composeRule.onAllNodesWithText("“甜品商家A”12 分钟后截单").assertCountEquals(0)
 
         composeRule.runOnIdle {
             activities = listOf(
@@ -547,7 +547,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("urgent_banner").assertIsDisplayed()
-        composeRule.onNodeWithText("「甜品商家A」12 分钟后截单").assertIsDisplayed()
+        composeRule.onNodeWithText("“甜品商家A”12 分钟后截单").assertIsDisplayed()
         composeRule.onNodeWithText("还有 1 场校园团餐即将截单 · 点击直达").assertIsDisplayed()
         composeRule.onNodeWithTag("urgent_banner").performClick()
         assertThat(tapped?.id).isEqualTo("a-1")
@@ -1814,7 +1814,7 @@ class GroupBuyUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("暂无开团活动，点「记跟团」新建或从线索转化。")
+        composeRule.onNodeWithText("暂无开团活动，点记跟团新建或从线索转化。")
             .performScrollTo()
             .assertIsDisplayed()
     }

@@ -626,7 +626,7 @@ class WatchSourceSettingsUiTest {
         composeRule.onNodeWithText("按条件 · 命中 1 词 · 纯本地").performScrollTo()
         composeRule.onNodeWithTag("watch_manage_${"w-6".hashCode()}").performScrollTo().performClick()
         composeRule.onNodeWithTag("watch_trigger_${"w-6".hashCode()}").performScrollTo().performClick()
-        composeRule.waitForText("「吐司店团购群」的触发条件").assertExists()
+        composeRule.waitForText("“吐司店团购群”的触发条件").assertExists()
         composeRule.onNodeWithTag("watch_trigger_edit_mode_ANY_NOTIFICATION").performClick()
         composeRule.onNodeWithTag("watch_trigger_edit_save").performClick()
 
@@ -655,6 +655,6 @@ class WatchSourceSettingsUiTest {
         composeRule.onNodeWithTag("watch_empty_condition_${"w-7".hashCode()}")
             .performScrollTo()
             .performClick()
-        composeRule.waitForText("「空条件群」的触发条件").assertExists()
+        composeRule.waitForText("“空条件群”的触发条件").assertExists()
     }
 }

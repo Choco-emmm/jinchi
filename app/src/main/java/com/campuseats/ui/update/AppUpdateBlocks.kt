@@ -230,7 +230,7 @@ fun ProfileUpdateAutoPrompt(
                     UpdateDownloadPhase.VERIFIED -> {
                         Text(
                             text = when {
-                                permissionRequired -> "已校验通过，请允许「安装未知应用」，返回后自动继续安装。"
+                                permissionRequired -> "已校验通过，请允许安装未知应用，返回后自动继续安装。"
                                 installError != null -> installError.orEmpty()
                                 else -> "安装包已校验通过，正在拉起系统安装器…"
                             },

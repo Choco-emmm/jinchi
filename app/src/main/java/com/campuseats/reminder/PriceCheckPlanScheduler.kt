@@ -52,7 +52,7 @@ class PriceCheckPlanScheduler(
             message = ReminderMessage(
                 id = plan.id,
                 title = "查价时间到",
-                body = "「${plan.name}」${plan.triggerText} 该比价了 · ${plan.scopeLabel}",
+                body = "“${plan.name}”${plan.triggerText} 该比价了 · ${plan.scopeLabel}",
             ),
         )
     }
@@ -98,9 +98,9 @@ class PriceCheckTrigger(
                 id = plan.id,
                 title = "查价时间到",
                 body = if (targets.isEmpty()) {
-                    "「${plan.name}」该比价了 · 还没有可查价的商家"
+                    "“${plan.name}”该比价了 · 还没有可查价的商家"
                 } else {
-                    "「${plan.name}」${targets.size} 家商家待比价 · ${window.period.displayName}还没打卡吧？"
+                    "“${plan.name}”${targets.size} 家商家待比价 · ${window.period.displayName}还没打卡吧？"
                 },
             )
         )

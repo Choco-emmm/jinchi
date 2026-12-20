@@ -496,7 +496,7 @@ private fun WatchSourceCard(
                 }
             } else {
                 Text(
-                    "还没有常用取餐点；可先在「常用取餐点」里新增。",
+                    "还没有常用取餐点；可先在常用取餐点里新增。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -686,7 +686,7 @@ private fun WatchSourceCard(
         }.withGlobalOverrides(globalKeywords)
         AlertDialog(
             onDismissRequest = { editingKeywordsFor = null },
-            title = { Text("「${source.sourceName}」的群词表") },
+            title = { Text("“${source.sourceName}”的群词表") },
             text = {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -758,7 +758,7 @@ private fun WatchSourceCard(
         }
         AlertDialog(
             onDismissRequest = { editingPointsFor = null },
-            title = { Text("「${source.sourceName}」的取餐点") },
+            title = { Text("“${source.sourceName}”的取餐点") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     if (draft.isEmpty()) {
@@ -838,7 +838,7 @@ private fun WatchSourceCard(
         }
         AlertDialog(
             onDismissRequest = { editingTriggerFor = null },
-            title = { Text("「${source.sourceName}」的触发条件") },
+            title = { Text("“${source.sourceName}”的触发条件") },
             text = {
                 Column(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -996,7 +996,7 @@ private fun WatchSource.pickupPointSummary(
 @Composable
 internal fun SourceFilterGuidance() {
     Text(
-        "建议优先按开团词触发；纯开团群再选「收到即识别」。",
+        "建议优先按开团词触发；纯开团群再选收到即识别。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

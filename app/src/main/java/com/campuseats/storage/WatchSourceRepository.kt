@@ -183,7 +183,7 @@ class WatchSourceRepository(
         require(key.isNotEmpty()) { "请填写可以区分来源的会话名" }
         val matches = dao.getAll().filter { BoundSourceMatcher.normalizeName(it.sourceName) == key }
         require(matches.size <= 1 && matches.all { it.merchantId == merchantId }) {
-            "「$name」已绑定其他商家，请先到发团来源核对并解绑"
+            "“$name”已绑定其他商家，请先到发团来源核对并解绑"
         }
         return matches.singleOrNull()
     }
@@ -315,7 +315,7 @@ class WatchSourceRepository(
             val name = sourceName.trim()
             if (name != existing.sourceName) {
                 val match = existingBinding(existing.merchantId, name)
-                require(match == null || match.id == id) { "「$name」已绑定，请选择其他群聊" }
+                require(match == null || match.id == id) { "“$name”已绑定，请选择其他群聊" }
             }
             dao.upsert(existing.withEditedWords(normalized).copy(sourceName = name))
             replaceSupportedPointIds(id, pickupPointIds)

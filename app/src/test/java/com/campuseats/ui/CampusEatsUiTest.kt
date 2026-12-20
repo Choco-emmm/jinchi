@@ -421,7 +421,7 @@ class CampusEatsUiTest {
 
         composeRule.waitForTag("favorites_summary")
         composeRule.onNodeWithText("导入收藏商家").assertIsDisplayed()
-        composeRule.onNodeWithText("识别到 1 家候选商家，默认按待探入库。").assertExists()
+        composeRule.onNodeWithText("共 1 家候选，已选 1 家（点击行展开编辑）").assertExists()
         composeRule.onNodeWithTag("favorites_save").assertExists()
         assertThat(ocr.requestedUris).containsExactly("content://demo/fav-1.png", "content://demo/fav-2.png")
     }

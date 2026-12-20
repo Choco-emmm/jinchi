@@ -55,7 +55,7 @@ fun MealLedgerSection(
     onEditRecord: (MealRecord) -> Unit,
     modifier: Modifier = Modifier,
     contentPadding: PaddingValues = PaddingValues(16.dp),
-    emptyHint: String = "还没有用餐记录，点「记一餐」把今天吃过的店记下来。",
+    emptyHint: String = "还没有用餐记录，点记一餐把今天吃过的店记下来。",
 ) {
     var previewPaths by remember { mutableStateOf<List<String>?>(null) }
     if (records.isEmpty()) {

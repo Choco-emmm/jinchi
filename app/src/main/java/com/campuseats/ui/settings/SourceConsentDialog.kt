@@ -49,7 +49,7 @@ internal fun SourceConsentDialog(
     }
     AlertDialog(
         onDismissRequest = dismiss,
-        title = { Text("为「$name」开启${mode.displayName}？") },
+        title = { Text("为“$name”开启${mode.displayName}？") },
         text = {
             Text(
                 "$scope\n\n今吃将通知正文及关联上下文（近期消息、商家规律、取餐点和活动摘要）发送至 $service。$privacy。" +

@@ -57,6 +57,7 @@ import com.campuseats.parser.AiModule
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.db.AiEgressAuditLog
 import com.campuseats.storage.db.AiEgressOutcome
+import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.JinchiCard
 import java.time.Instant
 import java.time.ZoneId
@@ -205,16 +206,18 @@ fun ModelSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        "选择模型平台",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "选预设自动填地址与模型，其他兼容服务选「自定义」。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "选择模型平台",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        InfoHintIcon(
+                            title = "平台与隐私说明",
+                            text = "选择预设会自动填好地址和模型，其他兼容服务选自定义。\n\n未配置模型时不外发餐食或群消息；API Key 仅存本机 Keystore，不进备份；后台托管需按来源单独开启。",
+                            tag = "model_platform_info",
+                        )
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ModelServicePresets.ALL.forEach { preset ->
                             FilterChip(
@@ -413,10 +416,18 @@ fun ModelSettingsScreen(
                 Text(if (saving) "保存中…" else "保存配置")
             }
 
-            Text(
-                "仅发最小探测包，不读取你的截图或群消息。",
-                style = MaterialTheme.typography.bodySmall,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "连通性测试",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                InfoHintIcon(
+                    title = "测试说明",
+                    text = "测试连接仅发一条极短文本，测试识图仅发内置测试图，不会读取你的截图或群消息。",
+                    tag = "model_test_info",
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = {
@@ -514,16 +525,18 @@ fun ModelSettingsScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        "解析偏好（识图 / 文本导入）",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "自动：优先 AI，离线或失败回退本地 · 仅本地：不发 AI · 仅 AI：必须走模型。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "解析偏好（识图 / 文本）",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        InfoHintIcon(
+                            title = "解析偏好说明",
+                            text = "自动：联网且模型支持时优先 AI，离线或失败回退本地。\n仅本地：不发起 AI 请求。\n仅 AI：强制走模型，未配置或不支持时不可用。",
+                            tag = "vision_mode_info",
+                        )
+                    }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         VisionMode.entries.forEach { mode ->
                             FilterChip(

@@ -81,11 +81,14 @@ class FavoritesImportUiTest {
         }
 
         composeRule.onNodeWithTag("favorites_summary").assertIsDisplayed()
+        // 默认折叠，不直接显示输入框；点击行展开后才可编辑。
+        composeRule.onNodeWithTag("favorites_name_0").assertDoesNotExist()
+        composeRule.onNodeWithTag("favorites_expand_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("favorites_name_0").performScrollTo().performTextReplacement("甜品商家A（新店）")
         composeRule.onNodeWithTag("favorites_check_1").performScrollTo().performClick()
         // 默认按同名合并；关掉开关应改为新建。
         composeRule.onNodeWithTag("favorites_merge_0").performScrollTo().performClick()
-        composeRule.onNodeWithTag("favorites_save").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_save").performClick()
         composeRule.waitForIdle()
 
         val decisions = requireNotNull(saved)
@@ -108,7 +111,7 @@ class FavoritesImportUiTest {
         composeRule.onNodeWithTag("favorites_delete_0").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.waitForTag("favorites_name_0").assertTextContains("半糖烘焙")
+        composeRule.waitForTag("favorites_title_0").assertTextContains("半糖烘焙")
     }
 
     @Test
@@ -123,7 +126,7 @@ class FavoritesImportUiTest {
         }
 
         composeRule.onNodeWithTag("favorites_summary").assertIsDisplayed()
-        composeRule.onNodeWithText("识别到 2 家候选商家，默认按待探入库。").assertExists()
+        composeRule.onNodeWithText("共 2 家候选，已选 2 家（点击行展开编辑）").assertExists()
         composeRule.onAllNodesWithText("常驻外卖 + 收藏").fetchSemanticsNodes().isEmpty().let { assertThat(it).isTrue() }
     }
 
@@ -139,7 +142,7 @@ class FavoritesImportUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("favorites_save").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_save").performClick()
         composeRule.waitForIdle()
 
         val decisions = requireNotNull(saved)
@@ -161,17 +164,17 @@ class FavoritesImportUiTest {
 
         composeRule.onNodeWithTag("favorites_batch_favorite").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("favorites_save").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_save").performClick()
         composeRule.waitForIdle()
 
         val decisions = requireNotNull(saved)
         assertThat(decisions[1].stance).isEqualTo(MerchantStance.FAVORITE)
         assertThat(decisions[2].stance).isEqualTo(MerchantStance.FAVORITE)
 
-        // 切回「全部待探」。
+        // 切回全部待探。
         composeRule.onNodeWithTag("favorites_batch_to_explore").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("favorites_save").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_save").performClick()
         composeRule.waitForIdle()
 
         val reset = requireNotNull(saved)
@@ -191,7 +194,9 @@ class FavoritesImportUiTest {
             )
         }
 
-        // 第 1 张新卡：Chip 先切「收藏」，再从 ⋯ 菜单选「一般」。
+        // 先展开第 1、2 张新卡再修改印象。
+        composeRule.onNodeWithTag("favorites_expand_1").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("favorites_chip_favorite_1").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("favorites_stance_menu_1").performScrollTo().performClick()
@@ -199,22 +204,43 @@ class FavoritesImportUiTest {
         composeRule.onNodeWithTag("favorites_menu_neutral_1").performClick()
         composeRule.waitForIdle()
 
-        // 第 2 张新卡：从 ⋯ 菜单选「避雷」。
+        composeRule.onNodeWithTag("favorites_expand_2").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("favorites_stance_menu_2").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("favorites_menu_avoid_2").performClick()
         composeRule.waitForIdle()
 
-        // 第 1 张新卡：Chip 切回「待探」。
         composeRule.onNodeWithTag("favorites_chip_to_explore_1").performScrollTo().performClick()
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("favorites_save").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_save").performClick()
         composeRule.waitForIdle()
 
         val decisions = requireNotNull(saved)
         assertThat(decisions[1].stance).isEqualTo(MerchantStance.TO_EXPLORE)
         assertThat(decisions[2].stance).isEqualTo(MerchantStance.AVOID)
+    }
+
+    @Test
+    fun batchSelectInvertAndDeleteSelected_removesDirtyOcrItemsQuickly() {
+        composeRule.setThemedContent {
+            FavoritesImportScreen(
+                state = FavoritesImportUiState.Ready(items = threeItems),
+                onBack = {},
+                onRetry = {},
+                onSave = {},
+            )
+        }
+
+        // 取消勾选第 0 项，然后反选，只选中第 0 项，批量删除后剩余 2 项。
+        composeRule.onNodeWithTag("favorites_check_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_invert_selection").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_batch_delete").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.waitForTag("favorites_title_0").assertTextContains("半糖烘焙")
+        composeRule.waitForTag("favorites_title_1").assertTextContains("山野面包房")
     }
 
     @Test
@@ -246,7 +272,8 @@ class FavoritesImportUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("favorites_stance_preserved_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_expand_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_stance_preserved_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("避雷").assertIsDisplayed()
         // 已合并的库内商家不渲染单卡四档选择器。
         composeRule.onNodeWithTag("favorites_chip_to_explore_0").assertDoesNotExist()

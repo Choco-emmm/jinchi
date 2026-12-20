@@ -63,7 +63,7 @@ class ExpirySummaryService(
 
     private fun buildBody(count: Int, nearest: PantryItem, today: Int): String {
         val countLabel = if (count == 1) "这条" else "${count} 条"
-        return "${countLabel}囤货临期或已过期：最紧急「${nearest.itemName}」（${nearestExpiryLabel(nearest, today)}）。记得优先消耗。"
+        return "${countLabel}囤货临期或已过期：最紧急“${nearest.itemName}”（${nearestExpiryLabel(nearest, today)}）。记得优先消耗。"
     }
 
     private fun nearestExpiryLabel(item: PantryItem, today: Int): String =

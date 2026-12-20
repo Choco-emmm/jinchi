@@ -32,7 +32,7 @@ fun LaunchGuideDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    "已复制「${guide.copiedText}」，打开${guide.appName}后粘贴或搜索即可直达。"
+                    "已复制“${guide.copiedText}”，打开${guide.appName}后粘贴或搜索即可直达。"
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),

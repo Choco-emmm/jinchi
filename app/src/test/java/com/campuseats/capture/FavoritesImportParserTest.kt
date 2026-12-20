@@ -63,4 +63,27 @@ class FavoritesImportParserTest {
         assertThat(FavoritesImportParser.normalizeName(" 甜品商家 A！")).isEqualTo("甜品商家a")
         assertThat(FavoritesImportParser.normalizeName("甜品商家A")).isEqualTo("甜品商家a")
     }
+
+    @Test
+    fun meituanFavorites_dropsPromoDeliveryTimeAndBadgeNoise() {
+        val text = """
+            美团 我的收藏
+            Tai'MG 曼谷街角·东南亚风味
+            满30减5 满50减10
+            起送¥20 免配送费 32分钟
+            4.9 1.5km 月售600+
+            神券商家 品牌好店
+            营业中 10:00-22:00
+            小七餐吧(牛肉卷&意面&沙拉)
+            领5元神券 进店逛逛
+            人均¥28
+            已打烊
+        """.trimIndent()
+
+        val analysis = FavoritesImportParser.parse(listOf(text))
+
+        assertThat(analysis.candidates.map { it.name })
+            .containsExactly("Tai'MG 曼谷街角·东南亚风味", "小七餐吧(牛肉卷&意面&沙拉)")
+            .inOrder()
+    }
 }

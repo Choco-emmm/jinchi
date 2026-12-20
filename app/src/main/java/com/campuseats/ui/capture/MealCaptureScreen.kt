@@ -193,7 +193,7 @@ fun MealCaptureScreen(
                             FilledTonalButton(
                                 onClick = onOpenByokSettings,
                                 modifier = Modifier.testTag("capture_open_ai_settings"),
-                            ) { Text("去「AI 模型设置」配置") }
+                            ) { Text("去 AI 模型设置配置") }
                         }
                     }
                 }
@@ -240,7 +240,7 @@ private fun BillCaptureContent(
     }
 
     Text(
-        text = "建议截取订单列表卡片，或先展开「费用明细」再截屏，品名与用券金额才完整。",
+        text = "建议截取订单列表卡片，或先展开费用明细再截屏，品名与用券金额才完整。",
         style = MaterialTheme.typography.labelSmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -419,7 +419,7 @@ private fun OrderBindingSection(
     Text("记到哪家商家？", style = MaterialTheme.typography.labelMedium)
     candidate.matchedMerchant?.let { merchant ->
         Text(
-            text = "匹配到已有商家「${merchant.merchant.name}」",
+            text = "匹配到已有商家“${merchant.merchant.name}”",
             style = MaterialTheme.typography.bodyMedium,
             modifier = Modifier.testTag("capture_matched_name$suffix"),
         )
@@ -640,7 +640,7 @@ private fun AliasSwitch(alias: String, checked: Boolean, onChange: (Boolean) -> 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
-            Text("记住「$alias」为别名", style = MaterialTheme.typography.bodyMedium)
+            Text("记住“$alias”为别名", style = MaterialTheme.typography.bodyMedium)
             Text(
                 text = "下次同一家店截屏就能直接匹配，不用再选",
                 style = MaterialTheme.typography.labelSmall,

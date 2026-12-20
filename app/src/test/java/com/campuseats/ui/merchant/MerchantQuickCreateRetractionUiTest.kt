@@ -133,7 +133,7 @@ class MerchantQuickCreateRetractionUiTest {
         assertThat(merchantsNow().map { it.merchant.name }).contains("填错的奶茶店")
 
         // 撤回入口是非阻塞 Snackbar：出现提示与「撤回」动作。
-        composeRule.waitForNode(hasText("已添加『填错的奶茶店』"))
+        composeRule.waitForNode(hasText("已添加“填错的奶茶店”"))
         composeRule.onNodeWithText("撤销").assertExists()
         composeRule.onNodeWithText("撤销").performClick()
         composeRule.waitForIdle()
@@ -173,7 +173,7 @@ class MerchantQuickCreateRetractionUiTest {
         composeRule.waitForTag("pantry_merchant_quick_create").performClick()
         composeRule.waitForTag("pantry_merchant_new_name").performTextInput("先建的面馆")
         composeRule.onNodeWithTag("pantry_merchant_new_confirm").performClick()
-        composeRule.waitForNode(hasText("已添加『先建的面馆』"))
+        composeRule.waitForNode(hasText("已添加“先建的面馆”"))
 
         // 连续第二次新建时替换第一条提示，不补播旧消息。
         composeRule.waitForTag("pantry_merchant_open").performScrollTo().performClick()
@@ -182,14 +182,14 @@ class MerchantQuickCreateRetractionUiTest {
         composeRule.onNodeWithTag("pantry_merchant_new_confirm").performClick()
         composeRule.waitForCondition("latest quick create feedback replaces previous feedback") {
             composeRule.onAllNodesWithTag("pantry_merchant_new_name").fetchSemanticsNodes().isEmpty() &&
-                composeRule.onAllNodesWithText("已添加『新建的面馆』").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithText("已添加“新建的面馆”").fetchSemanticsNodes().isNotEmpty()
         }
-        assertThat(composeRule.onAllNodesWithText("已添加『先建的面馆』").fetchSemanticsNodes()).isEmpty()
+        assertThat(composeRule.onAllNodesWithText("已添加“先建的面馆”").fetchSemanticsNodes()).isEmpty()
 
         // 提示可通过横向滑动主动划掉；划掉不会归档新商家。
         composeRule.onNodeWithTag("global_operation_snackbar").performTouchInput { swipeRight() }
         composeRule.waitForCondition("swiped quick create feedback is dismissed") {
-            composeRule.onAllNodesWithText("已添加『新建的面馆』").fetchSemanticsNodes().isEmpty()
+            composeRule.onAllNodesWithText("已添加“新建的面馆”").fetchSemanticsNodes().isEmpty()
         }
 
         // 后续新建提示自然超时也不会归档商家。
@@ -197,7 +197,7 @@ class MerchantQuickCreateRetractionUiTest {
         composeRule.waitForTag("pantry_merchant_quick_create").performClick()
         composeRule.waitForTag("pantry_merchant_new_name").performTextInput("超时保留的面馆")
         composeRule.onNodeWithTag("pantry_merchant_new_confirm").performClick()
-        composeRule.waitForNode(hasText("已添加『超时保留的面馆』"))
+        composeRule.waitForNode(hasText("已添加“超时保留的面馆”"))
         composeRule.mainClock.advanceTimeBy(15_000L)
         composeRule.waitForIdle()
 

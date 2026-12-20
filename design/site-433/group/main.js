@@ -11,12 +11,12 @@
   pickup.addEventListener("click", () => {
     pickupIndex = (pickupIndex + 1) % pickupPoints.length;
     pickup.textContent = pickupPoints[pickupIndex];
-    pickupCopy.textContent = `标记后，首页「待取餐」会列出取餐时间和地点。到${pickupPoints[pickupIndex]}拿上饭，吃完还能顺手记一餐。`;
+    pickupCopy.textContent = `标记后，首页待取餐会列出取餐时间和地点。到${pickupPoints[pickupIndex]}拿上饭，吃完还能顺手记一餐。`;
     pickupStatus.textContent = `今吃 · 开团活动 · ${pickupPoints[pickupIndex]}取餐`;
   });
   const steps = [
     [status.textContent, hint.textContent, next.textContent],
-    ["已去商家下单", "回到今吃，手动标记这份晚餐「已跟团」，方便提醒取餐。", "标记已跟团"],
+    ["已去商家下单", "回到今吃，手动标记这份晚餐已跟团，方便提醒取餐。", "标记已跟团"],
     ["首页 · 待取餐", `已跟团，17:30 到${pickupPoints[pickupIndex]}取餐。出发前记得看看商家有没有新通知。`, "已取餐"],
     ["今晚 · 已取餐", "趁热吃吧！吃完可以把这份晚饭记进用餐记录。", "记一餐"],
     ["用餐记录 · 晚餐", "已记下今晚的泰式打抛饭。", "再试一次"],

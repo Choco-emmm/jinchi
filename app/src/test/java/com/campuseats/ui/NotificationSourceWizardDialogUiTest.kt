@@ -96,7 +96,7 @@ class NotificationSourceWizardDialogUiTest {
 
         composeRule.onNodeWithText("当前没有可新建的来源", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("已绑定或已屏蔽的来源不会显示在此列表中").assertIsDisplayed()
-        composeRule.onNodeWithText("去「发团来源」列表管理已有来源", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("去发团来源列表管理已有来源", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("上传微信群列表截图导入", substring = true).assertIsDisplayed()
         composeRule.onNodeWithTag("wizard_screenshot_import").assertIsDisplayed()
     }

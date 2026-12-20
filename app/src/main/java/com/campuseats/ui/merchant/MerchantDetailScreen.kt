@@ -67,6 +67,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.PlatformSchemes
+import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.settings.triggerParseSummary
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.LocalKeywordCategory
@@ -262,7 +263,7 @@ fun MerchantDetailScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    MerchantArt(profile, 88.dp, artHistory, editable = true)
+                    MerchantArt(profile, 64.dp, artHistory, editable = true)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -717,7 +718,7 @@ fun MerchantDetailScreen(
         AlertDialog(
             onDismissRequest = { showDeleteConfirm = false },
             title = { Text("删除商家") },
-            text = { Text("确定要删除「${profile?.merchant?.name.orEmpty()}」吗？删除后可在下方提示中一键撤销。") },
+            text = { Text("确定要删除“${profile?.merchant?.name.orEmpty()}”吗？删除后可在下方提示中一键撤销。") },
             confirmButton = {
                 Button(
                     onClick = {
@@ -1870,16 +1871,18 @@ private fun OperatingProfileSection(
                     .fillMaxWidth()
                     .testTag("merchant_default_pickup_points"),
             ) {
-                Text(
-                    "默认常用取餐点",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    "未单独指定的来源默认继承这里，勾选即保存。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "默认常用取餐点",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    InfoHintIcon(
+                        title = "默认常用取餐点",
+                        text = "未单独指定取餐点的发团来源默认继承这里，勾选即保存。",
+                        tag = "merchant_default_points_info",
+                    )
+                }
                 if (allPoints.isEmpty()) {
                     Text(
                         "尚无常用取餐点，可在下方新建。",
@@ -2095,7 +2098,7 @@ private fun EditAndPromoteSuspectedRuleDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "保存后写入「锁定规则」（AI 不会覆盖），原推测将自动隐藏。",
+                    text = "保存后写入锁定规则（AI 不会覆盖），原推测将自动隐藏。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

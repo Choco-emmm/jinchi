@@ -87,7 +87,7 @@ class FalsePositiveUiTest {
         ui.onNodeWithText("删除").performClick()
         if (hosted || imported) return activity.merchantId
         ui.waitForText("不再捕获同类")
-        ui.onNodeWithText("已删除（由「下单」触发）", substring = true).assertExists()
+        ui.onNodeWithText("已删除（由“下单”触发）", substring = true).assertExists()
         if (configured) ui.onNodeWithText("点击将把脱敏群名、消息和近期开团摘要发给 AI", substring = true).assertExists()
         assertThat(client.callCount).isEqualTo(0)
         ui.onNodeWithText("不再捕获同类").performClick()
@@ -100,7 +100,7 @@ class FalsePositiveUiTest {
         runBlocking { app.watchSourceRepository.save(id, "晚餐群", WatchSourceType.GROUP_CHAT) }
         ui.onNode(hasSetTextAction()).performTextInput("取餐码")
         ui.onNodeWithText("添加屏蔽词").performScrollTo().performClick()
-        ui.waitForText("已为「午餐群」添加屏蔽词")
+        ui.waitForText("已为“午餐群”添加屏蔽词")
         val groups = runBlocking { app.watchSourceRepository.listForMerchant(id) }
         assertThat(groups.single { it.sourceName == "午餐群" }.keywordList.block).contains("取餐码")
         assertThat(groups.single { it.sourceName == "晚餐群" }.keywordList.block)
@@ -110,11 +110,11 @@ class FalsePositiveUiTest {
 
     @Test fun recommendationRequiresUserAction() {
         delete(true)
-        ui.waitForText("+ 屏蔽「外卖柜」")
+        ui.waitForText("+ 屏蔽“外卖柜”")
         assertThat(client.callCount).isEqualTo(1)
         ui.onNodeWithText("13812345678", substring = true).assertDoesNotExist()
-        ui.onNodeWithText("+ 屏蔽「外卖柜」").performScrollTo().performClick()
-        ui.waitForText("已为「午餐群」添加屏蔽词")
+        ui.onNodeWithText("+ 屏蔽“外卖柜”").performScrollTo().performClick()
+        ui.waitForText("已为“午餐群”添加屏蔽词")
     }
 
     @Test fun hostedFailureDoesNotClaimLearningSucceeded() {
@@ -134,12 +134,12 @@ class FalsePositiveUiTest {
     @Test fun thirdDeletionOffersUpgradeOnlyForTheAffectedSource() {
         val id = delete(true, previousDeletes = 2)
         ui.waitForText("查看智能增强").performScrollTo().performClick()
-        ui.waitForText("为「午餐群」开启智能增强？")
+        ui.waitForText("为“午餐群”开启智能增强？")
         ui.onNodeWithText("example.org", substring = true).assertExists()
         ui.onNodeWithText("已开启脱敏", substring = true).assertExists()
         assertThat(runBlocking { app.watchSourceRepository.listForMerchant(id) }.all { it.parseMode == ParseMode.LOCAL_ONLY }).isTrue()
         ui.onNodeWithText("同意并保存").performClick()
-        ui.waitForText("已为「午餐群」开启智能增强")
+        ui.waitForText("已为“午餐群”开启智能增强")
         val groups = runBlocking { app.watchSourceRepository.listForMerchant(id) }
         assertThat(groups.single { it.sourceName == "午餐群" }.parseMode).isEqualTo(ParseMode.AI_ENHANCED)
     }

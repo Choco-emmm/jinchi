@@ -495,7 +495,7 @@ data class CaptureLead(
                 "GROUP" -> "本群"
                 else -> return@let null
             }
-            "命中「$keyword」· $originLabel"
+            "命中“$keyword”· $originLabel"
         }
 
     /**

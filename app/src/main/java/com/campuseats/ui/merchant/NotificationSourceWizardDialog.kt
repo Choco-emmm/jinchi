@@ -109,7 +109,7 @@ fun NotificationSourceWizardDialog(
                 )
                 if (rows.isEmpty()) {
                     Text(
-                        "当前没有可新建的来源。你可以去「发团来源」列表管理已有来源，也可以上传微信群列表截图导入。",
+                        "当前没有可新建的来源。你可以去发团来源列表管理已有来源，也可以上传微信群列表截图导入。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

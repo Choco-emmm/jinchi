@@ -29,7 +29,7 @@ data class OpenEvidence(
     /** 可用于线索 / 捕获结果展示的非空触发依据文案。 */
     fun describe(): String {
         val clues = mutableListOf<String>()
-        openKeywordHit?.let { clues += "开团词「${it.keyword}」· ${it.origin.displayName}" }
+        openKeywordHit?.let { clues += "开团词“${it.keyword}”· ${it.origin.displayName}" }
         if (atAll) clues += "@所有人"
         if (explicitDate) clues += "明确日期"
         if (specificTime) clues += "具体时刻"

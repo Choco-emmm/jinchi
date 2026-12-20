@@ -126,7 +126,7 @@ class DurableInboxConsumerService(
             if (entry.id in result.failedMessageIds) {
                 // 已精确定位写入失败，保留这一条供手动重试，不立即重放整个批次。
                 inbox.markFailed(entry.id)
-                writeAudit(entry, null, "本批新增 $created 场，本条保存失败。请在待处理队列点「重新解析」。")
+                writeAudit(entry, null, "本批新增 $created 场，本条保存失败。请在待处理队列点重新解析。")
             } else {
                 inbox.markDone(entry.id)
                 writeAudit(entry, result.byMessage[entry.id] ?: result.outcome, rejectReason = null)

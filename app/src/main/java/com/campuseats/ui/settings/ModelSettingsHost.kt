@@ -120,7 +120,7 @@ internal fun ModelSettingsHost(
         onSetVisionMode = { mode ->
             scope.launch {
                 container.preferencesRepository.setVisionMode(mode)
-                showMessage("已切换到「${mode.label}」识图")
+                showMessage("已切换到${mode.label}识图")
             }
         },
         onAcknowledgePrivacy = {

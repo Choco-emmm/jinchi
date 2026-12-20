@@ -162,9 +162,9 @@ object BookingWindowSuggestionEvaluator {
         }
         val message = when (kind) {
             WindowSuggestionKind.NEW_WINDOW ->
-                "检测到「${merchant.merchant.name}」常在 $rangeText 预订${slot.displayName}，保存为预订窗口？"
+                "检测到“${merchant.merchant.name}”常在 $rangeText 预订${slot.displayName}，保存为预订窗口？"
             WindowSuggestionKind.UPDATE_WINDOW ->
-                "检测到「${merchant.merchant.name}」${slot.displayName}时间变为 $rangeText，更新预订窗口？"
+                "检测到“${merchant.merchant.name}”${slot.displayName}时间变为 $rangeText，更新预订窗口？"
         }
         val rule = BookingWindowRule(
             id = "suggested-${merchant.merchant.id}-${slot.name.lowercase()}",

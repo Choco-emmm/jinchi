@@ -77,7 +77,7 @@ fun ShareOrderPickScreen(
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = "先在「开团」里创建或识别一场活动，再回来录订单。",
+                    text = "先在开团里创建或识别一场活动，再回来录订单。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

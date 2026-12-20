@@ -47,6 +47,7 @@ import com.campuseats.storage.backup.BackupMode
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
+import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.JinchiCard
 
 /**
@@ -105,7 +106,7 @@ fun DataBackupScreen(
             BackupCard(
                 icon = Icons.Default.Share,
                 title = "同校规则包",
-                description = "选商家和群规则分享给同学，不带个人备注与记录。",
+                infoHint = "挑选商家、渠道、发团规律与群规则分享给同学，不带个人备注、私聊和用餐记录。",
                 exportLabel = "制作规则包",
                 importLabel = "导入同校清单",
                 onExport = onExportTemplate,
@@ -117,7 +118,7 @@ fun DataBackupScreen(
             BackupCard(
                 icon = Icons.Default.Backup,
                 title = "个人全量备份",
-                description = "打包全部记录、囤货与偏好（.zip 含回看配图，也可导 JSON）。",
+                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。不含 AI 密钥。",
                 exportLabel = "导出全量备份",
                 importLabel = null,
                 onExport = onExportFull,
@@ -136,16 +137,18 @@ fun DataBackupScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        "导入全量备份",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        "增量合并只补缺；清空恢复前会自动留存回滚快照。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "导入全量备份",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        InfoHintIcon(
+                            title = "导入全量备份",
+                            text = "增量合并只补缺并保留本地编辑；清空恢复前会自动留存回滚快照，再写回备份。",
+                            tag = "import_full_info",
+                        )
+                    }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilledTonalButton(
                             onClick = { onImportFull(FullImportMode.MERGE) },
@@ -245,7 +248,7 @@ fun DataBackupScreen(
             title = { Text("回滚到该快照？") },
             text = {
                 Text(
-                    "将用快照「$snapshotName」替换当前数据；回滚前会自动再留存一份当前数据，之后仍可退回。",
+                    "将用快照“$snapshotName”替换当前数据；回滚前会自动再留存一份当前数据，之后仍可退回。",
                 )
             },
             confirmButton = {
@@ -345,16 +348,18 @@ private fun SnapshotCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                "本地回滚快照",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                "仅存本机，回滚前会自动再留一份当前快照。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "本地回滚快照",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                InfoHintIcon(
+                    title = "本地回滚快照",
+                    text = "快照仅保存在本机应用目录，不会上传。每次回滚前都会自动再留一份当前数据，防止误回滚。",
+                    tag = "snapshot_info",
+                )
+            }
             if (latest != null) {
                 Text(
                     "最新快照：$latest",
@@ -406,12 +411,12 @@ private fun ClearAllDataCard(
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.error,
                 )
+                InfoHintIcon(
+                    title = "一键清空数据",
+                    text = "清空全部商家、开团、订单、用餐、囤货与偏好并重置引导；默认保留 AI 配置，清空前自动留存可回滚快照。",
+                    tag = "clear_all_data_info",
+                )
             }
-            Text(
-                "清空本机全部业务数据并重置引导，默认保留 AI 配置并自动留快照。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             OutlinedButton(
                 onClick = onRequestClear,
                 colors = ButtonDefaults.outlinedButtonColors(
@@ -430,7 +435,7 @@ private fun ClearAllDataCard(
 private fun BackupCard(
     icon: ImageVector,
     title: String,
-    description: String,
+    infoHint: String,
     exportLabel: String,
     importLabel: String?,
     onExport: () -> Unit,
@@ -446,7 +451,7 @@ private fun BackupCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 Icon(
@@ -461,12 +466,8 @@ private fun BackupCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
+                InfoHintIcon(title = title, text = infoHint, tag = "${exportTag}_info")
             }
-            Text(
-                description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),

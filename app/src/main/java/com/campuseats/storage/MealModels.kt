@@ -159,13 +159,13 @@ data class StanceSuggestion(
                 MealSentiment.GOOD -> if (merchantStance == MerchantStance.FAVORITE) null else StanceSuggestion(
                     merchantId = latest.merchantId!!,
                     suggestedStance = MerchantStance.FAVORITE,
-                    reason = "最近一餐给了好评，要把这家流转为「收藏」吗？",
+                    reason = "最近一餐给了好评，要把这家流转为收藏吗？",
                     sourceRecordId = latest.id,
                 )
                 MealSentiment.BAD -> if (merchantStance == MerchantStance.AVOID) null else StanceSuggestion(
                     merchantId = latest.merchantId!!,
                     suggestedStance = MerchantStance.AVOID,
-                    reason = "最近一餐踩雷了，要把这家流转为「避雷」吗？",
+                    reason = "最近一餐踩雷了，要把这家流转为避雷吗？",
                     sourceRecordId = latest.id,
                 )
                 else -> null

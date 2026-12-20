@@ -46,7 +46,7 @@ internal fun PantryEatConfirmDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         modifier = Modifier.testTag("pantry_eat_dialog"),
-        title = { Text("吃掉一份「${item.itemName}」？") },
+        title = { Text("吃掉一份“${item.itemName}”？") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(

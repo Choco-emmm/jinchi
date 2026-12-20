@@ -58,7 +58,7 @@ class PantryTrackedHost internal constructor(
     fun savePantryDraft(draft: PantryItemDraft) {
         scope.launch {
             runCatching { container.pantryRepository.upsert(draft) }
-                .onSuccess { onMessage("已入库「${it.itemName}」") }
+                .onSuccess { onMessage("已入库“${it.itemName}”") }
                 .onFailure { onMessage(it.message ?: "入库失败") }
         }
     }
@@ -95,7 +95,7 @@ class PantryTrackedHost internal constructor(
     fun saveTrackedDraft(draft: TrackedItemDraft) {
         scope.launch {
             runCatching { container.trackedItemRepository.upsert(draft) }
-                .onSuccess { onMessage("已记录关注单品「${it.itemName}」") }
+                .onSuccess { onMessage("已记录关注单品“${it.itemName}”") }
                 .onFailure { onMessage(it.message ?: "记录关注单品失败") }
         }
     }
@@ -124,7 +124,7 @@ class PantryTrackedHost internal constructor(
             runCatching {
                 container.trackedItemRepository.stapleFromPantry(merchantId, item.itemName)
             }
-                .onSuccess { onMessage("已加入常回购「${it.itemName}」") }
+                .onSuccess { onMessage("已加入常回购“${it.itemName}”") }
                 .onFailure { onMessage(it.message ?: "加入常回购失败") }
         }
     }

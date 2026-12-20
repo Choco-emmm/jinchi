@@ -49,7 +49,7 @@ internal fun rememberSourceUpgrades(
                 scope.launch {
                     try {
                         app.watchSourceRepository.setParseMode(source.id, ParseMode.AI_ENHANCED)
-                        message("已为「${source.sourceName}」开启智能增强")
+                        message("已为“${source.sourceName}”开启智能增强")
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {

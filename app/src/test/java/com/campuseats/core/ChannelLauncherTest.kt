@@ -67,7 +67,7 @@ class ChannelLauncherTest {
         val outcome = launcher.launch(entry, merchantName = "甜品商家A", skipGuide = true)
 
         assertThat(outcome.status).isEqualTo(ChannelLaunchStatus.COPIED_AND_LAUNCHED_APP)
-        assertThat(outcome.message).isEqualTo("已复制店名「甜品商家A」，正在打开美团，粘贴搜索即可直达")
+        assertThat(outcome.message).isEqualTo("已复制店名“甜品商家A”，正在打开美团，粘贴搜索即可直达")
         assertThat(port.clipboardCopies.map { it.text }).containsExactly("甜品商家A")
         assertThat(port.launchedPackages).containsExactly(PlatformPackages.MEITUAN)
         assertThat(port.openedUris).isEmpty()
@@ -295,7 +295,7 @@ class ChannelLauncherTest {
         val outcome = launcher.launch(entry, skipGuide = true)
 
         assertThat(outcome.status).isEqualTo(ChannelLaunchStatus.COPIED_AND_LAUNCHED_APP)
-        assertThat(outcome.message).isEqualTo("已复制「校园团餐群A」，请在微信顶部搜索粘贴")
+        assertThat(outcome.message).isEqualTo("已复制“校园团餐群A”，请在微信顶部搜索粘贴")
         assertThat(port.clipboardCopies.last().text).isEqualTo("校园团餐群A")
         assertThat(port.launchedPackages).containsExactly(PlatformPackages.WECHAT)
     }
@@ -371,7 +371,7 @@ class ChannelLauncherTest {
         val outcome = launcher.launch(entry, merchantName = "农心旗舰店")
 
         assertThat(outcome.status).isEqualTo(ChannelLaunchStatus.COPIED_AND_LAUNCHED_APP)
-        assertThat(outcome.message).isEqualTo("已复制「农心旗舰店」，正在打开拼多多，粘贴搜索即可直达")
+        assertThat(outcome.message).isEqualTo("已复制“农心旗舰店”，正在打开拼多多，粘贴搜索即可直达")
         assertThat(port.clipboardCopies.single().text).isEqualTo("农心旗舰店")
         assertThat(port.launchedPackages).containsExactly(PlatformPackages.PDD)
     }

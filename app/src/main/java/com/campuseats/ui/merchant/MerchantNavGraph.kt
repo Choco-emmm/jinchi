@@ -259,7 +259,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                             withContext(Dispatchers.Main.immediate) {
                                 navController.popBackStack()
                             }
-                            showMessage("已保存商家「${it.merchant.name}」")
+                            showMessage("已保存商家“${it.merchant.name}”")
                         }
                         .onFailure { showMessage(it.message ?: "保存失败") }
                 }
@@ -312,7 +312,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                     scope.launch {
                         container.merchantRepository.updateStance(suggestion.merchantId, suggestion.suggestedStance)
                         dailyHost.markDirty()
-                        showMessage("已更新商家印象为「${suggestion.suggestedStance.displayName}」")
+                        showMessage("已更新商家印象为${suggestion.suggestedStance.displayName}")
                     }
                 },
             )
@@ -328,7 +328,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                 scope.launch {
                     container.merchantRepository.updateStance(merchantId, newStance)
                     dailyHost.markDirty()
-                    showMessage("已更新商家印象为「${newStance.displayName}」")
+                    showMessage("已更新商家印象为${newStance.displayName}")
                 }
             },
             onMarkOpenToday = {
@@ -584,7 +584,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                                 withContext(Dispatchers.Main.immediate) {
                                     navController.popBackStack()
                                 }
-                                showMessage("已更新商家「${it.merchant.name}」")
+                                showMessage("已更新商家“${it.merchant.name}”")
                             }
                             .onFailure { showMessage(it.message ?: "更新失败") }
                     }

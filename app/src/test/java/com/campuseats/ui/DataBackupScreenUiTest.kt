@@ -40,8 +40,10 @@ class DataBackupScreenUiTest {
         }
 
         composeRule.onNodeWithText("个人全量备份", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("export_full_button_info").performScrollTo().performClick()
         composeRule.onNodeWithText("囤货", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("偏好", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("知道了").performClick()
     }
 
     @Test
@@ -56,7 +58,9 @@ class DataBackupScreenUiTest {
                 onImportFull = { mode = it },
             )
         }
-        composeRule.onNodeWithText("清空恢复前会自动留存回滚快照", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("import_full_info").performScrollTo().performClick()
+        composeRule.onNodeWithText("清空恢复前会自动留存回滚快照", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("知道了").performClick()
         composeRule.onNodeWithTag("import_full_restore_button").performScrollTo().performClick()
         assertThat(mode).isEqualTo(FullImportMode.RESTORE)
     }
@@ -165,8 +169,9 @@ class DataBackupScreenUiTest {
             )
         }
 
-        composeRule.onNodeWithText("含回看配图", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("也可导 JSON", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("export_full_button_info").performScrollTo().performClick()
+        composeRule.onNodeWithText("回看配图为 .zip，也可仅导纯文本 JSON", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("知道了").performClick()
 
         composeRule.onNodeWithTag("export_full_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForTag("export_full_json_button").performScrollTo().assertIsDisplayed().performClick()

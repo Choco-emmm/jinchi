@@ -525,7 +525,7 @@ private fun AiZoneSection(
                 ai.slotHabits.isEmpty() && ai.summary.isBlank())
             ) {
                 Text(
-                    "尚未提炼，点击「立即更新」生成推测偏好与软避雷。",
+                    "尚未提炼，点击立即更新生成推测偏好与软避雷。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

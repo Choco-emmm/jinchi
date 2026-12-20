@@ -509,7 +509,7 @@ fun MerchantListScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "点击「新建商家」，或从截图批量导入。",
+                                text = "点击新建商家，或从截图批量导入。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

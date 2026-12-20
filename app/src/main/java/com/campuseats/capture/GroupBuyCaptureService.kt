@@ -1831,7 +1831,7 @@ class GroupBuyCaptureService(
 
     /** 命中开团词的可解释线索：命中词 + 来源词表（全局 / 本群）。 */
     private fun hitClue(hit: KeywordHit?): String =
-        if (hit == null) "" else "；命中开团词「${hit.keyword}」(${hit.origin.displayName})"
+        if (hit == null) "" else "；命中开团词“${hit.keyword}”(${hit.origin.displayName})"
 
     private data class ResolvedScope(
         val dateEpochDay: Long?,
@@ -2096,7 +2096,7 @@ class GroupBuyCaptureService(
     private fun activityReason(match: MerchantMatch, evidence: OpenEvidence): String = buildString {
         append("正文明确开订")
         val clues = mutableListOf<String>()
-        evidence.openKeywordHit?.let { clues += "开团词「${it.keyword}」(${it.origin.displayName})" }
+        evidence.openKeywordHit?.let { clues += "开团词“${it.keyword}”(${it.origin.displayName})" }
         if (evidence.atAll) clues += "@所有人"
         if (evidence.explicitDate) clues += "明确日期"
         if (evidence.specificTime) clues += "具体时刻"
@@ -2532,7 +2532,7 @@ class GroupBuyCaptureService(
             if (evidence.priceOrMenu) add("选品 / 价格片段")
             if (evidence.mealBucket) add("餐段")
         }
-        return "（${clues.joinToString("、")}）归属商家「${match.profile.merchant.name}」"
+        return "（${clues.joinToString("、")}）归属商家“${match.profile.merchant.name}”"
     }
 
     private fun ParsedSlot.millis(zone: java.time.ZoneId, minuteOfDay: Int): Long {
