@@ -95,7 +95,7 @@ try {
         }
 
         # 先传 APK 并校验远端 SHA-256
-        $manifest = Get-Content (Join-Path $distDir "latest.json") -Raw | ConvertFrom-Json
+        $manifest = Get-Content (Join-Path $distDir "latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
         $apkRel = $manifest.latest.apkUrl
         $expectedSha = $manifest.latest.sha256.ToLower()
         $localVersionedApk = Join-Path $distDir ($apkRel -replace '/', '\')
@@ -136,7 +136,7 @@ chmod -R u+rwX,go+rX,go-w '$RemotePath'
         Invoke-Scp (Join-Path $distDir "latest.json") "$RemotePath/latest.json"
         Invoke-Ssh "chmod 644 '$RemotePath/latest.json'"
         $pruneScript = (Get-Content (Join-Path $RepoRoot "scripts\prune-release-apks.sh") -Raw) -replace "`r`n", "`n"
-        $manifest = Get-Content (Join-Path $distDir "latest.json") -Raw | ConvertFrom-Json
+        $manifest = Get-Content (Join-Path $distDir "latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
         $apkRel = $manifest.latest.apkUrl
         $pruneScript | & ssh @sshArgs $remoteTarget "cd '$RemotePath' && bash -s -- '$apkRel'"
         if ($LASTEXITCODE -ne 0) { throw "清理旧 APK 失败" }
