@@ -240,7 +240,7 @@ class RulePackImportUiTest {
         assertThat(saved.groups).isEmpty()
         assertThat(saved.pickupPoints).isEmpty()
         assertThat(saved.channels).isEmpty()
-        compose.waitForIdle()
+        compose.waitUntil(5_000L) { messages.isNotEmpty() }
         assertThat(messages).hasSize(1)
         assertThat(messages.single()).contains("新增商家 1")
     }

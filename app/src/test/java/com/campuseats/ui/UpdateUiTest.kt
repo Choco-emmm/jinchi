@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.BuildConfig
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -108,7 +109,10 @@ class UpdateUiTest {
 
     @Test
     fun `home banner is absent when the app is already current`() {
-        transport.manifestText = manifestJson(versionCode = 1, versionName = "0.1.0")
+        transport.manifestText = manifestJson(
+            versionCode = BuildConfig.VERSION_CODE,
+            versionName = BuildConfig.VERSION_NAME,
+        )
 
         runBlocking { service.checkManually() }
 
@@ -130,7 +134,10 @@ class UpdateUiTest {
 
     @Test
     fun `profile entry has no badge when up to date`() {
-        transport.manifestText = manifestJson(versionCode = 1, versionName = "0.1.0")
+        transport.manifestText = manifestJson(
+            versionCode = BuildConfig.VERSION_CODE,
+            versionName = BuildConfig.VERSION_NAME,
+        )
         runBlocking { service.checkManually() }
 
         composeRule.setScrollableThemedContent { ProfileUpdateEntry(service, onOpenUpdate = {}) }
@@ -148,7 +155,7 @@ class UpdateUiTest {
         }
         composeRule.onNodeWithTag("update_current_version").assertIsDisplayed()
         composeRule.onNodeWithText("包名 cn.choconote.jinchi.debug").assertIsDisplayed()
-        composeRule.waitForNode(hasText("v0.1.0"))
+        composeRule.waitForNode(hasText("v${BuildConfig.VERSION_NAME}"))
         composeRule.onNodeWithTag("update_check_button").performScrollTo().performClick()
 
         composeRule.waitForNode(hasTestTag("update_message"))
@@ -178,7 +185,10 @@ class UpdateUiTest {
 
     @Test
     fun `manual check reports already up to date`() {
-        transport.manifestText = manifestJson(versionCode = 1, versionName = "0.1.0")
+        transport.manifestText = manifestJson(
+            versionCode = BuildConfig.VERSION_CODE,
+            versionName = BuildConfig.VERSION_NAME,
+        )
 
         composeRule.setThemedContent {
             AppUpdateRoute(service = service, installer = installer, onBack = {}, onOpenBrowserDownload = {})
@@ -289,7 +299,7 @@ class UpdateUiTest {
     }
 
     private fun manifestJson(
-        versionCode: Int = 2,
+        versionCode: Int = BuildConfig.VERSION_CODE + 1,
         versionName: String = "0.6.0",
         history: List<Pair<String, String>> = listOf(versionName to "2026-12-20"),
         sha256: String = apkSha256,
