@@ -197,6 +197,11 @@ fun NotifyCaptureSettingsScreen(
 
             var manual by remember { mutableStateOf(false) }
             SettingsCard(title = "绑定发团来源") {
+                Text(
+                    "群可开免打扰：在微信群把团长设为“关注的群成员”或靠 @所有人，攒够 5 条通知就能一键自动配置。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 FilledTonalButton(
                     onClick = onOpenSourceWizard,
                     modifier = Modifier.fillMaxWidth().testTag("source_wizard_entry"),

@@ -365,14 +365,14 @@ class ReleaseFeedbackDeviceTest {
         tag("merchant_card_$id")
         ui.onNodeWithTag("smart_library_count").assertDoesNotExist()
         app.durableInboxRepository.enqueue(InboxEnqueueRequest("晚群", "last", "合成晚饭", now))
-        tag("smart_library_count").assertTextContains("1 家商家可智能配置")
-        tag("smart_shop_$id").performScrollTo().performClick()
+        tag("smart_library_count").assertTextContains("1 家群通知已攒够")
+        tag("merchant_card_$id").performScrollTo().performClick()
         tag("smart_guide_analyze")
         ui.waitUntil(5000) { ui.onNodeWithTag("smart_guide_analyze").isDisplayed() }
         tag("merchant_detail_back").performClick()
         tag("merchant_search_input").assertTextContains("样本")
         tag("merchant_filter_include_archived").assertIsSelected()
-        tag("smart_ignore_$id").performScrollTo().performClick()
+        tag("smart_ignore_all").performScrollTo().performClick()
         ui.waitUntil(5000) { ui.onAllNodesWithTag("smart_library_count").fetchSemanticsNodes().isEmpty() }
         assertTrue(requests.toString(), requests.isEmpty())
     }

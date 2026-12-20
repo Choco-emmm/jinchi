@@ -74,6 +74,7 @@ import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.isEligibleForDailyPool
 import com.campuseats.ui.components.AddChannelEntryButton
+import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.StancePill
 import com.campuseats.ui.components.SupplyModePill
 import java.time.ZoneId
@@ -750,8 +751,15 @@ private fun MealPlanningOnboardingCard(
             TextButton(onClick = onRestore, modifier = Modifier.testTag("onboarding_restore")) {
                 Text("已有个人备份？去恢复")
             }
-            TextButton(onClick = onNotify, modifier = Modifier.testTag("onboarding_notify")) {
-                Text("接入群通知，自动追团")
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onNotify, modifier = Modifier.testTag("onboarding_notify")) {
+                    Text("接入群通知，自动追团")
+                }
+                InfoHintIcon(
+                    title = "免打扰也能追团",
+                    text = "不想被微信群刷屏，群可继续开免打扰：在微信群设置里把团长加入“关注的群成员”（或靠团长 @所有人）。系统收到约 5 条通知（通常一两天）后，就能在商家库一键自动配置规则。",
+                    tag = "onboarding_notify_info",
+                )
             }
             LocalHelpEntry(onOpenModel, onNotify, onSkip)
         }

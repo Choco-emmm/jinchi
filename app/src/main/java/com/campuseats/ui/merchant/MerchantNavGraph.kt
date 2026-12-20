@@ -108,6 +108,7 @@ internal fun NavGraphBuilder.merchantDestinations(
             onImportFavorites = onPickFavorites,
             onImportGroupList = onPickGroupList,
             onBack = { navController.popBackStack() },
+            onMessage = showMessage,
         )
     }
 

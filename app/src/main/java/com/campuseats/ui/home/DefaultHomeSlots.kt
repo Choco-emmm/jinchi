@@ -512,6 +512,7 @@ internal fun rememberDefaultHomeSlots(
                 onBatchDeleteMerchants = batchDeleteMerchants,
                 onImportFavorites = onPickFavorites,
                 onImportGroupList = onPickGroupList,
+                onMessage = showMessage,
             )
         },
     )

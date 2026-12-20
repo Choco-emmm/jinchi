@@ -36,6 +36,7 @@ fun MerchantManagementTab(
     onImportGroupList: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     onOpenSmart: (String) -> Unit = onOpenDetail,
+    onMessage: (String) -> Unit = {},
 ) {
     // 筛选状态是这个 Tab 的唯一真相来源：Chip 的选中态与列表内容都从同一份 filter 派生。
     // 列表不再靠「换 Flow 实例」驱动，而是在同一帧内由 allMerchants + filter 同步推导，
@@ -61,7 +62,7 @@ fun MerchantManagementTab(
     val configured = remember(prefs) { prefs?.let { it.l2BaseUrl.isNotBlank() && it.l2ModelName.isNotBlank() &&
         !container.l2SecretStore.read().isNullOrBlank() } == true }
     val sources by remember(container) { container.watchSourceRepository.observeAll() }.collectAsState(initial = emptyList())
-    val eligible by remember(loaded, sources, configured) {
+    val readyTargets by remember(loaded, sources, configured) {
         val bound = sources.groupBy { it.merchantId }
         val flows = loaded.mapNotNull { profile ->
             val shop = profile.merchant
@@ -69,11 +70,26 @@ fun MerchantManagementTab(
             val groupsForShop = bound[shop.id] ?: return@mapNotNull null
             combine(container.preferencesRepository.observeSmartConfigDismissed(shop.id),
                 container.sourceSmartConfigService.sampleCounts(shop.id, groupsForShop)) { dismissed, counts ->
-                shop.id.takeIf { guideEligible(shop, dismissed, counts.values.sum()) }
+                val total = counts.values.sum()
+                if (!guideEligible(shop, dismissed, total)) return@combine null
+                val bestSource = groupsForShop.maxByOrNull { src ->
+                    counts[com.campuseats.storage.BoundSourceMatcher.normalizeName(src.sourceName)] ?: 0
+                } ?: return@combine null
+                val bestCount = counts[com.campuseats.storage.BoundSourceMatcher.normalizeName(bestSource.sourceName)] ?: 0
+                if (bestCount <= 0) return@combine null
+                BatchSmartConfigTarget(
+                    merchantId = shop.id,
+                    merchantName = shop.name,
+                    source = bestSource,
+                    sampleCount = bestCount,
+                )
             }
         }
-        if (flows.isEmpty()) flowOf(emptySet<String>()) else combine(flows) { it.filterNotNull().toSet() }
-    }.collectAsState(initial = emptySet())
+        if (flows.isEmpty()) flowOf(emptyList<BatchSmartConfigTarget>())
+        else combine(flows) { it.filterNotNull() }
+    }.collectAsState(initial = emptyList())
+    val eligible = remember(readyTargets) { readyTargets.mapTo(mutableSetOf()) { it.merchantId } }
+    var activeBatchTargets by remember { mutableStateOf<List<BatchSmartConfigTarget>?>(null) }
     val filteredMerchants = remember(loaded, filter) {
         container.merchantRepository.filterMerchants(loaded, filter)
     }
@@ -85,7 +101,13 @@ fun MerchantManagementTab(
         artHistory = rememberMerchantArtHistory(container),
         smartIds = eligible,
         onOpenSmart = onOpenSmart,
-        onIgnoreSmart = { scope.launch { container.preferencesRepository.dismissSmartConfig(it) } },
+        onBatchSmartConfig = { ids ->
+            val selected = readyTargets.filter { it.merchantId in ids }
+            if (selected.isNotEmpty()) activeBatchTargets = selected
+        },
+        onIgnoreAllSmart = { ids ->
+            scope.launch { container.preferencesRepository.dismissSmartConfigAll(ids) }
+        },
         groups = groups,
         filter = filter,
         onFilterChange = {
@@ -114,4 +136,16 @@ fun MerchantManagementTab(
         onBack = onBack,
         showTopBar = onBack != null,
     )
+
+    activeBatchTargets?.let { targets ->
+        BatchSmartConfigDialog(
+            container = container,
+            targets = targets,
+            onDismiss = { activeBatchTargets = null },
+            onCompleted = { msg ->
+                activeBatchTargets = null
+                onMessage(msg)
+            },
+        )
+    }
 }

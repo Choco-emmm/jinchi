@@ -99,13 +99,16 @@ class SmartConfigUiTest {
         ui.waitForTag("merchant_card_$id")
         ui.onNodeWithTag("smart_library_count").assertDoesNotExist()
         runBlocking { app.durableInboxRepository.enqueue(InboxEnqueueRequest("晚餐群", "extra", "晚餐加场", clock.nowEpochMillis())) }
-        ui.waitForTag("smart_library_count").assertTextContains("1 家商家可智能配置")
-        ui.waitForTag("smart_shop_$id").performScrollTo().performClick()
+        ui.waitForTag("smart_library_count").assertTextContains("1 家群通知已攒够")
+        // 列表不再在每张商家卡上方插入重复提醒行。
+        ui.onAllNodesWithTag("smart_shop_$id").assertCountEquals(0)
+        ui.waitForTag("merchant_card_$id").performScrollTo().performClick()
         ui.waitForTag(SmartConfigTags.GUIDE_ANALYZE).assertExists()
         assertThat(client.calls).isEmpty()
-        ui.onNodeWithContentDescription("返回").performClick()
-        ui.waitForTag("smart_ignore_$id").performScrollTo().performClick()
-        ui.waitUntil(5000) { ui.onAllNodesWithTag("smart_shop_$id").fetchSemanticsNodes().isEmpty() }
+        ui.waitForTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForTag("merchant_list").performScrollToIndex(0)
+        ui.waitForTag("smart_ignore_all").performClick()
+        ui.waitUntil(5000) { ui.onAllNodesWithTag("smart_library_banner").fetchSemanticsNodes().isEmpty() }
         assertThat(client.calls).isEmpty()
     }
 
@@ -253,5 +256,60 @@ class SmartConfigUiTest {
         val merchant = runBlocking { app.merchantRepository.getMerchant(id)!!.merchant }
         assertThat(merchant.ruleNote).isNull()
         assertThat(merchant.bookingWindowRules).isEmpty()
+    }
+
+    @Test fun applyingSmartConfigAutoDismissesBannerEvenWithoutBookingWindow() {
+        runBlocking {
+            app.preferencesRepository.updateL2Config("https://example.org", "model")
+            secret.write("test")
+        }
+        client.response = Result.success("""{"addOpenKeywords":["开饭啦"]}""")
+        val id = openDetail()
+        receive(5)
+        ui.waitForTag(SmartConfigTags.GUIDE_ANALYZE).performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForText("应用已选").performClick()
+        ui.waitForText("已应用 1 项智能配置")
+        // 返回商家库后，即使没有生成预订窗口规则，提示条也应自动消失。
+        ui.waitForTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForTag("merchant_card_$id")
+        ui.onAllNodesWithTag("smart_library_banner").assertCountEquals(0)
+    }
+
+    @Test fun batchSmartConfigAnalyzesMultipleReadyMerchantsAndAppliesSelectedInOneTap() {
+        val (m1Id, m2Id) = runBlocking {
+            app.preferencesRepository.updateL2Config("https://example.org", "model")
+            secret.write("test")
+            val m1 = app.merchantRepository.createMerchant(
+                MerchantDraft(name = "阿强打抛饭", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+            ).merchant
+            val m2 = app.merchantRepository.createMerchant(
+                MerchantDraft(name = "小七吐司", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+            ).merchant
+            app.watchSourceRepository.save(m1.id, "阿强群", WatchSourceType.GROUP_CHAT)
+            app.watchSourceRepository.save(m2.id, "小七群", WatchSourceType.GROUP_CHAT)
+            repeat(5) { i ->
+                app.durableInboxRepository.enqueue(InboxEnqueueRequest("阿强群", "a$i", "今日午餐开饭啦$i", clock.nowEpochMillis()))
+                app.durableInboxRepository.enqueue(InboxEnqueueRequest("小七群", "b$i", "吐司开团啦$i", clock.nowEpochMillis()))
+            }
+            m1.id to m2.id
+        }
+        client.response = Result.success("""{"addOpenKeywords":["开饭啦"]}""")
+        ui.setContent { CampusEatsApp(container = app) }
+        ui.waitForTag("tab_MERCHANTS").performClick()
+        ui.waitForTag("smart_library_count").assertTextContains("2 家群通知已攒够")
+
+        ui.onNodeWithTag("smart_batch_configure").performClick()
+        ui.waitForTag("batch_smart_config_review_dialog")
+        ui.onNodeWithText("阿强打抛饭 · 阿强群").assertExists()
+        ui.onNodeWithText("小七吐司 · 小七群").assertExists()
+
+        ui.onNodeWithTag("batch_smart_config_apply").performClick()
+        ui.waitForText("已为 2 家商家应用 2 项智能配置")
+        ui.waitUntil(5000) { ui.onAllNodesWithTag("smart_library_banner").fetchSemanticsNodes().isEmpty() }
+
+        val s1 = runBlocking { app.watchSourceRepository.listForMerchant(m1Id).single() }
+        val s2 = runBlocking { app.watchSourceRepository.listForMerchant(m2Id).single() }
+        assertThat(s1.keywordList.open).contains("开饭啦")
+        assertThat(s2.keywordList.open).contains("开饭啦")
     }
 }

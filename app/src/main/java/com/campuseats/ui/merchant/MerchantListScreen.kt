@@ -115,7 +115,8 @@ fun MerchantListScreen(
     showTopBar: Boolean = true,
     smartIds: Set<String> = emptySet(),
     onOpenSmart: (String) -> Unit = onOpenDetail,
-    onIgnoreSmart: (String) -> Unit = {},
+    onBatchSmartConfig: (List<String>) -> Unit = { ids -> ids.firstOrNull()?.let(onOpenSmart) },
+    onIgnoreAllSmart: (List<String>) -> Unit = {},
     artHistory: Map<String, List<String>> = emptyMap(),
 ) {
     var showGroupDialog by remember { mutableStateOf(false) }
@@ -416,10 +417,44 @@ fun MerchantListScreen(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         val ready = merchants.filter { it.merchant.id in smartIds }
-                        if (ready.isNotEmpty()) TextButton(
-                            onClick = { onOpenSmart(ready.first().merchant.id) },
-                            modifier = Modifier.testTag("smart_library_count"),
-                        ) { Text("${ready.size} 家商家可智能配置") }
+                        if (ready.isNotEmpty()) {
+                            val readyIds = ready.map { it.merchant.id }
+                            Card(
+                                shape = RoundedCornerShape(14.dp),
+                                colors = CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("smart_library_banner"),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text(
+                                        text = "${ready.size} 家群通知已攒够",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("smart_library_count"),
+                                    )
+                                    TextButton(
+                                        onClick = { onBatchSmartConfig(readyIds) },
+                                        modifier = Modifier.testTag("smart_batch_configure"),
+                                    ) { Text("一键配置") }
+                                    TextButton(
+                                        onClick = { onIgnoreAllSmart(readyIds) },
+                                        modifier = Modifier.testTag("smart_ignore_all"),
+                                    ) { Text("全部忽略") }
+                                }
+                            }
+                        }
                         // 供给形态 filter row
                         Row(
                             modifier = Modifier
@@ -552,12 +587,6 @@ fun MerchantListScreen(
                 } else {
                     items(merchants, key = { it.merchant.id }) { profile ->
                         val id = profile.merchant.id
-                        if (id in smartIds) Row(verticalAlignment = Alignment.CenterVertically) {
-                            TextButton(onClick = { onOpenSmart(id) }, modifier = Modifier.weight(1f).testTag("smart_shop_$id")) {
-                                Text("${profile.merchant.name} · 可智能配置")
-                            }
-                            TextButton(onClick = { onIgnoreSmart(id) }, modifier = Modifier.testTag("smart_ignore_$id")) { Text("忽略") }
-                        }
                         MerchantListCard(
                             profile = profile,
                             artHistory = artHistory[id].orEmpty(),

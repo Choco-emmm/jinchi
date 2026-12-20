@@ -81,8 +81,12 @@ internal fun SmartConfigSection(
                     SourceSmartConfigResult.NoSamples -> showMessage("所选来源暂无可用通知")
                     SourceSmartConfigResult.Failed -> showMessage("模型请求失败或返回格式无效，请重试")
                     is SourceSmartConfigResult.Success -> {
-                        if (result.plan.items.isEmpty()) showMessage("当前配置已经合适，无需调整")
-                        else preview = result.plan
+                        if (result.plan.items.isEmpty()) {
+                            prefs.dismissSmartConfig(merchant.id)
+                            showMessage("当前配置已经合适，无需调整")
+                        } else {
+                            preview = result.plan
+                        }
                     }
                 }
             } catch (e: CancellationException) {
@@ -173,6 +177,7 @@ internal fun SmartConfigSection(
                     scope.launch {
                         try {
                             container.sourceSmartConfigApplier.apply(plan, selected, aiConsent = consent)
+                            prefs.dismissSmartConfig(merchant.id)
                             showMessage("已应用 ${selected.size} 项智能配置")
                         } catch (e: CancellationException) {
                             throw e

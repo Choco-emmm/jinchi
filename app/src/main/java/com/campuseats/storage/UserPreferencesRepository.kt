@@ -163,6 +163,11 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_SMART_CONFIG_DISMISSED] = it[KEY_SMART_CONFIG_DISMISSED].orEmpty() + merchantId }
     }
 
+    suspend fun dismissSmartConfigAll(merchantIds: Collection<String>) {
+        if (merchantIds.isEmpty()) return
+        dataStore.edit { it[KEY_SMART_CONFIG_DISMISSED] = it[KEY_SMART_CONFIG_DISMISSED].orEmpty() + merchantIds }
+    }
+
     /**
      * 记录主动识图 / 主动文本导入落下的活动 id：这类活动的时刻虽由 AI 产出，但不是
      * AI 托管通知的纠偏，后台学习必须跳过，避免把截图导入内容外发提炼。
