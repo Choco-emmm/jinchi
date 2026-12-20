@@ -28,9 +28,13 @@ header {
 }
 .bar, #intro { width: min(89%, 1390px); margin: auto; display: flex; align-items: center; }
 .bar { height: calc(var(--bar) - 1px); justify-content: space-between; font-weight: bold; }
-.brand { display: flex; align-items: center; font: 900 30px Cover,sans-serif; letter-spacing: -.06em; }
-.brand i { margin-left: 9px; font: bold italic 24px Georgia,serif; letter-spacing: -.05em; }
-.brand img { width: 47px; margin-right: 7px; }
+.brand {
+  display: inline-flex; align-items: center; gap: 8px;
+  font: 900 27px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif;
+  letter-spacing: -.03em; flex-shrink: 0;
+}
+.brand i { margin-left: 0; font: italic 900 24px Georgia, "Times New Roman", serif; letter-spacing: -.04em; }
+.brand img { width: 46px; height: 42px; margin-right: 0; }
 nav { display: flex; gap: clamp(12px, 2vw, 40px); }
 footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 24px; padding: 24px 5%; font-size: 14px; }
 footer a { padding-block: 12px; }
@@ -103,9 +107,9 @@ h1 { position: relative; white-space: nowrap; }
 }
 @media (max-width: 900px) {
   html { --bar: 64px; }
-  .brand { font-size: 24px; }
-  .brand img { width: 36px; }
-  .brand i { font-size: 19px; margin-left: 5px; }
+  .brand { font-size: 22px; gap: 6px; }
+  .brand img { width: 36px; height: 34px; }
+  .brand i { font-size: 19px; margin-left: 0; }
   .bar .cta { margin-left: auto; font-size: 14px; padding: 8px 15px; }
   header button {
     display: grid; align-content: center; gap: 6px; order: 2;
@@ -139,12 +143,14 @@ h1 { position: relative; white-space: nowrap; }
 }
 
 @media (max-width: 350px) {
-  .brand { font-size: 21px; }
+  .brand { font-size: 20px; gap: 5px; }
   .brand i { font-size: 16px; }
-  .brand img { width: 31px; margin-right: 5px; }
+  .brand img { width: 32px; height: 30px; margin-right: 0; }
   .bar .cta { padding-inline: 12px; }
 }
 @media (prefers-reduced-motion: no-preference) {
+  .brand img { transition: transform 240ms cubic-bezier(.34,1.38,.64,1); }
+  .brand:hover img { transform: rotate(-8deg) scale(1.06); }
 
   h1 { animation: enter .38s ease-out; }
   .phone { animation: enter .64s .1s cubic-bezier(.22,.9,.32,1) backwards; }

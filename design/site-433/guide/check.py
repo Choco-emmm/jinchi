@@ -57,12 +57,18 @@ with sync_playwright() as pw:
     expect(results).to_have_count(11)
     expect(search).to_be_focused()
     page.goto(url + "#faq")
-    page.get_by_role("link", name="团餐通知").click()
-    expect(page).to_have_url(url + "#notifications")
-    page.go_back()
-    expect(page.get_by_role("heading", level=1)).to_have_text("常见问题")
+    expect(page.locator("article footer a")).to_have_count(2)
+    page.get_by_role("link", name="回到目录").click()
+    expect(page.get_by_role("heading", level=1)).to_have_text("使用指南")
     page.goto(url + "#ai")
     expect(page.get_by_role("heading", level=1)).to_contain_text("AI")
+    expect(page.get_by_role("article")).not_to_contain_text("真机记录")
+    for slug in ("start", "shops", "cards", "notifications", "pickup", "pantry", "transit", "backup", "rules", "ai"):
+        page.goto(url + "#" + slug)
+        imgs = page.locator("article .step-shot img")
+        assert imgs.count() >= 1, f"missing step screenshots on #{slug}"
+        for i in range(imgs.count()):
+            assert imgs.nth(i).evaluate("img => img.decode().then(() => img.naturalWidth > 0)"), (slug, i)
     page.goto(url + "#cards")
     shot = page.get_by_role("img", name="今日翻牌")
     expect(shot).to_be_visible()

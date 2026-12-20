@@ -65,10 +65,10 @@
 .privacy-page { background: #fff9eb; }
 .privacy-page header, .privacy-page main { width: min(90%, 1020px); margin: auto; }
 .privacy-page header, .privacy-page header a { display: flex; align-items: center; }
-.privacy-page header { justify-content: space-between; padding: 20px 0; }
-.privacy-page header a:first-child { font-size: 26px; font-weight: 1000; gap: 6px; }
-.privacy-page header i { font: italic bold .85em Georgia, serif; }
-.privacy-page header img { width: 42px; }
+.privacy-page header { justify-content: space-between; padding: 14px 0; }
+.privacy-page header a:first-child { font: 900 27px/1 -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Noto Sans SC", "Source Han Sans SC", "Microsoft YaHei", system-ui, sans-serif; letter-spacing: -.03em; gap: 8px; }
+.privacy-page header i { font: italic 900 24px Georgia, "Times New Roman", serif; letter-spacing: -.04em; }
+.privacy-page header img { width: 46px; height: 42px; }
 .privacy-page a { color: inherit; font-weight: bold; text-underline-offset: 5px; }
 .privacy-page header a, .privacy-page nav a { text-decoration: none; }
 .privacy-page a:hover, .privacy-page article a { color: #a13616; text-decoration: underline; }
@@ -121,8 +121,9 @@
   #privacy .privacy-spread > div:first-child { position: relative; }
   #privacy h2 { font-size: clamp(28px, 8vw, 41px); }
   #privacy img { position: absolute; right: 0; top: -12px; width: 29%; max-width: 114px; }
-  .privacy-page header a:first-child { font-size: 21px; }
-  .privacy-page header img { width: 34px; }
+  .privacy-page header a:first-child { font-size: 22px; gap: 6px; }
+  .privacy-page header img { width: 36px; height: 34px; }
+  .privacy-page header i { font-size: 19px; }
   .privacy-page .privacy-cover { padding: 24px 6%; }
   .privacy-page .privacy-cover img { top: 50px; width: 26%; max-width: 100px; }
   .privacy-page h1 { font-size: 36px; }
