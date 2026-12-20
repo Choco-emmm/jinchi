@@ -88,6 +88,7 @@ class PurchaseAdviceParser {
             PurchaseSuggestion(
                 merchantId = merchantId,
                 trackedItemId = tracked?.id,
+                trackedItemName = tracked?.itemName,
                 reason = reason,
                 targetPriceNote = targetPriceNote,
                 merchantName = profile.merchant.name,

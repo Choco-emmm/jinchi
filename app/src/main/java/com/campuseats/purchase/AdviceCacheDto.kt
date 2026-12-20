@@ -27,6 +27,7 @@ data class SuggestionCacheDto(
     val reason: String,
     val targetPriceNote: String? = null,
     val merchantName: String? = null,
+    val trackedItemName: String? = null,
 )
 
 /** 持久化缓存的库外灵感条目。 */
@@ -91,6 +92,7 @@ internal object AdviceCacheCodec {
             SuggestionCacheDto(
                 merchantId = suggestion.merchantId,
                 trackedItemId = suggestion.trackedItemId,
+                trackedItemName = suggestion.trackedItemName,
                 reason = suggestion.reason,
                 targetPriceNote = suggestion.targetPriceNote,
                 merchantName = suggestion.merchantName,
@@ -127,6 +129,7 @@ internal object AdviceCacheCodec {
             PurchaseSuggestion(
                 merchantId = entry.merchantId,
                 trackedItemId = entry.trackedItemId,
+                trackedItemName = entry.trackedItemName,
                 reason = entry.reason,
                 targetPriceNote = entry.targetPriceNote,
                 merchantName = entry.merchantName,

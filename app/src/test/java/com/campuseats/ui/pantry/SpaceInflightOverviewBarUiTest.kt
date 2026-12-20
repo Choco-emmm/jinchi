@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performImeAction
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.storage.InflightOrderEntry
 import com.campuseats.storage.PantrySpaceSnapshot
@@ -127,7 +128,7 @@ class SpaceInflightOverviewBarUiTest {
                 activityId = "a-1",
                 merchantId = "m-1",
                 merchantName = "线上面包房",
-                itemNames = listOf("原味贝果", "碱水面包"),
+                itemNames = listOf("斑斓素米", "玄米青苹果米堡", "抹茶流心麻薯软欧"),
                 totalItemCount = 5,
                 shipLabel = "预计收货 12/15–12/16 · 顺丰特快/冷链",
             ),
@@ -142,7 +143,11 @@ class SpaceInflightOverviewBarUiTest {
         composeRule.onNodeWithTag("space_inflight_card_o-1").assertIsDisplayed().performClick()
         assertThat(opened).isEqualTo("a-1")
         composeRule.onNodeWithText("线上面包房").assertIsDisplayed()
-        composeRule.onNodeWithText("原味贝果、碱水面包").assertIsDisplayed()
+        composeRule.onNodeWithText("斑斓素米、玄米青苹果米堡、抹茶流心麻薯软欧").assertIsDisplayed()
+        listOf("food_b01_rice_bread_pandan", "food_b02_apple", "food_g01_plate").forEach { key ->
+            composeRule.onNodeWithTag("food_art_$key", useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
+        }
         composeRule.onNodeWithText("5 件").assertIsDisplayed()
         composeRule.onNodeWithText("预计收货 12/15–12/16 · 顺丰特快/冷链").assertIsDisplayed()
     }
