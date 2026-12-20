@@ -25,7 +25,10 @@ class MealIdentity303Test {
     @Test fun shelfLifeAdviceIsNotMealSessionEvidence() {
         val text = "[小程序] 进来看看吧！\n同学们，今天🈶新鲜烘烤的面包和雪媚娘～中午大部分就截单转移库存啦\n💗这么冷的天，面包可以常温放到周二早餐吃"
         assertThat(MealIdentity.declaredMeal(text)).isNull()
+        assertThat(MealIdentity.declaredMeal("面包最近天冷常温保存可到周二早餐")).isNull()
         assertThat(MealIdentity.declaredMeal("可以当午餐吃")).isNull()
+        assertThat(MealIdentity.declaredMeal("明天早餐接龙")).isEqualTo(CampusMealSlot.BREAKFAST)
+        assertThat(MealIdentity.declaredMeal("常温面包早餐开团啦")).isEqualTo(CampusMealSlot.BREAKFAST)
         assertThat(MealIdentity.declaredMeal("明天午餐接龙")).isEqualTo(CampusMealSlot.LUNCH)
     }
 

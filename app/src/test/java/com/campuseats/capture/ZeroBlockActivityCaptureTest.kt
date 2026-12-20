@@ -325,6 +325,54 @@ class ZeroBlockActivityCaptureTest {
         assertThat(groupBuys.observeActivities().first()).isEmpty()
     }
 
+    // 12/19 晚潮汕实际文案：正文有「明天周日」且结尾「常温保存可到周二早餐」（无「吃」字），
+    // 不能把保质期说明当成早餐场，应归到周日晚餐并使用晚餐预订窗口。
+    @Test
+    fun sundayOrderLinkWithNoEatShelfLifeAdvice_createsSundayDinnerNotBreakfast() = runTest {
+        val target = merchant("潮汕姐弟甜品屋")
+        val source = bindGroup(target.merchant.id, "潮汕姐弟甜品屋(广工2")
+        merchants.updateBookingWindowRules(
+            target.merchant.id,
+            listOf(
+                BookingWindowRule(
+                    id = "dinner", slot = CampusMealSlot.DINNER,
+                    openMinuteOfDay = 630, cutoffMinuteOfDay = 990, openDayOffset = 1, pickupMinuteOfDay = 1040,
+                ),
+            ),
+        )
+        watchSources.updateKeywordList(
+            source.id,
+            StoredKeywordList(
+                open = listOf("开团", "跟团", "下单", "接龙", "链接来啦", "停接", "截单"),
+                stop = listOf("停接", "截单"),
+                block = listOf("今天配送"),
+            ),
+        )
+        watchSources.updateTriggerConfig(
+            source.id, TriggerMode.CONDITIONAL, ParseMode.LOCAL_ONLY, false,
+            emptyList(), emptyList(), listOf("开团", "跟团", "下单", "接龙", "链接来啦", "停接", "截单"),
+        )
+        clock.setMillis(Instant.parse("2026-12-19T15:25:00Z").toEpochMilli()) // 12/19 23:25 CST
+        val outcome = service.ingestNotification(
+            groupKey = "潮汕姐弟甜品屋(广工2",
+            messageId = "m-sunday-dinner",
+            text = "[小程序] 进来看看吧！\n" +
+                "明天周日的下单链接来啦！\n" +
+                "有12款面包\n" +
+                "有10个口味雪媚娘\n" +
+                "现在下单选择多哦！\n" +
+                "雪媚没有冰箱需尽快吃，不能隔夜，面包最近天冷常温保存可到周二早餐",
+            epochMillis = now,
+        )
+
+        assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        val activity = groupBuys.observeActivities().first().single()
+        assertThat(activity.mealSlot).isEqualTo(CampusMealSlot.DINNER)
+        assertThat(activity.mealDateEpochDay).isEqualTo(java.time.LocalDate.of(2026, 12, 20).toEpochDay())
+        assertThat(activity.cutoffAtEpochMillis).isNotNull()
+        assertThat(activity.pickupAtEpochMillis).isNotNull()
+    }
+
     // AC6：未绑定来源的通知只落线索，且该路径零外发（不调用 L2 / AI 客户端）。
     @Test
     fun unboundNotification_leavesLeadAndNeverCallsAi() = runTest {
