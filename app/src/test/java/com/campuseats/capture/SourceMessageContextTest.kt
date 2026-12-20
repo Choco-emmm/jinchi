@@ -252,6 +252,22 @@ class SourceMessageContextTest {
     }
 
     @Test
+    fun enhancedIncludesSameSenderCardBeforeTriggerAsContext() = runTest {
+        bind(ParseMode.AI_ENHANCED)
+        post("群主：随便聊聊")
+        post("群主：[小程序] 12月20日（周日送达）广外、华师、华工")
+        consumer.processDue()
+        assertThat(model.callCount).isEqualTo(0)
+        clock.advanceByMillis(60_000)
+        post("群主：明天送，需要的宝可午餐接龙")
+        consumer.processDue()
+        val request = model.calls.single().text
+        assertThat(request).contains("12月20日（周日送达）")
+        assertThat(request).contains("需要的宝可午餐接龙")
+        assertThat(request).doesNotContain("随便聊聊")
+    }
+
+    @Test
     fun enhancedFollowUpsDoNotExtendTheOriginalThirtyMinuteWindow() = runTest {
         bind(ParseMode.AI_ENHANCED)
         post("团长：午餐接龙")

@@ -992,21 +992,43 @@ class GroupBuyCaptureService(
         if (parseMode == ParseMode.AI_HOSTED) return current to history
 
         // 智能增强按时间重放触发条件。身份不明的消息即使自身命中，也不能授权任何续报。
-        val anchors = mutableMapOf<String, Long>()
+        val timeline = (history + current).sortedBy { it.epochMillis }
         fun sender(message: HostedBatchMessage) = SourceTriggerPolicy.senderFromBody(message.text)
-        fun eligible(message: HostedBatchMessage): Boolean {
-            val name = sender(message)
-            if (acceptsMessage(message.text)) {
-                if (name != null) anchors[name] = message.epochMillis
-                return true
-            }
-            val triggeredAt = name?.let(anchors::get) ?: return false
-            return message.epochMillis - triggeredAt in 0L..DurableInboxRepository.CONTEXT_WINDOW_MILLIS
+        val acceptedIds = timeline.filter { acceptsMessage(it.text) }.mapTo(mutableSetOf()) { it.id }
+        val upcomingAnchors = mutableMapOf<String, MutableList<Long>>()
+        timeline.forEach { message ->
+            if (message.id !in acceptedIds) return@forEach
+            val name = sender(message) ?: return@forEach
+            upcomingAnchors.getOrPut(name) { mutableListOf() } += message.epochMillis
         }
-        val linked = history.filter(::eligible)
-        val selected = current.filter(::eligible)
-        val senders = selected.mapNotNull(::sender).toSet()
-        return selected to linked.filter { sender(it) in senders }
+
+        val anchors = mutableMapOf<String, Long>()
+        val includedIds = mutableSetOf<String>()
+        timeline.forEach { message ->
+            val name = sender(message)
+            if (message.id in acceptedIds) {
+                if (name != null) anchors[name] = message.epochMillis
+                includedIds += message.id
+                return@forEach
+            }
+            if (name == null) return@forEach
+            val afterTrigger = anchors[name]?.let { message.epochMillis - it in 0L..DurableInboxRepository.CONTEXT_WINDOW_MILLIS } == true
+            // 开团卡片常在触发词消息之前单独送达；同一发送人、窗口内且带卡片/明确日期的前置消息
+            // 是本次开团的上下文，不能因自身未命中触发词而被丢掉。
+            val beforeTrigger = !afterTrigger && looksLikePreTriggerContext(message) &&
+                upcomingAnchors[name].orEmpty().any { it - message.epochMillis in 0L..DurableInboxRepository.CONTEXT_WINDOW_MILLIS }
+            if (afterTrigger || beforeTrigger) includedIds += message.id
+        }
+        val currentIds = current.mapTo(mutableSetOf()) { it.id }
+        val historyIds = history.mapTo(mutableSetOf()) { it.id }
+        return timeline.filter { it.id in includedIds && it.id in currentIds } to
+            timeline.filter { it.id in includedIds && it.id in historyIds }
+    }
+
+    private fun looksLikePreTriggerContext(message: HostedBatchMessage): Boolean {
+        val text = message.text
+        if (PRE_TRIGGER_ATTACHMENT_MARKERS.any { text.contains(it, ignoreCase = true) }) return true
+        return GroupBuyTimeParser.parse(text, receiptClock(message.epochMillis)).any { it.hasExplicitDate }
     }
 
     private suspend fun executeHostedBatch(
@@ -2525,5 +2547,6 @@ class GroupBuyCaptureService(
         const val ESTIMATED_CUTOFF_LEAD_MILLIS = 30 * 60_000L
         const val ALERT_COOLDOWN_MILLIS = 30_000L
         const val DEFAULT_ALERT_KEY = "capture"
+        val PRE_TRIGGER_ATTACHMENT_MARKERS = listOf("[小程序]", "[链接]", "[图片]", "小程序", "https://", "http://")
     }
 }
