@@ -114,6 +114,19 @@ class AppUpdateService(
         runCheck(manual = false)
     }
 
+    /**
+     * 进入「我的」页时的自动检查：比启动冷却短（60 秒防抖），方便发版后切到「我的」立即发现新版本。
+     * 离线或失败静默跳过，不打断浏览。
+     */
+    suspend fun checkOnProfileTab() {
+        if (!_state.value.configured || _state.value.checking) return
+        restoreCachedManifest()
+        val lastChecked = preferences.observePreferences().first().lastUpdateCheckEpochMillis
+        val now = clock.nowEpochMillis()
+        if (lastChecked != null && now - lastChecked < PROFILE_CHECK_COOLDOWN_MILLIS && _state.value.latest != null) return
+        runCheck(manual = false)
+    }
+
     /** 手动检查无视冷却，并给出「已是最新」「发现新版本」或网络失败的明确反馈。 */
     suspend fun checkManually() {
         if (!_state.value.configured) {
@@ -265,5 +278,6 @@ class AppUpdateService(
 
     companion object {
         const val AUTO_CHECK_INTERVAL_MILLIS: Long = 24L * 60 * 60 * 1000
+        const val PROFILE_CHECK_COOLDOWN_MILLIS: Long = 60L * 1000
     }
 }

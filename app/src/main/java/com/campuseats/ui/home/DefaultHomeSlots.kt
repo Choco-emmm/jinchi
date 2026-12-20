@@ -50,6 +50,7 @@ import com.campuseats.ui.purchase.PurchaseAdviceHostState
 import com.campuseats.ui.settings.KeepAliveHintBar
 import com.campuseats.ui.taste.TasteProfileEntryCard
 import com.campuseats.ui.update.HomeUpdateBanner
+import com.campuseats.ui.update.ProfileUpdateAutoPrompt
 import com.campuseats.ui.update.ProfileUpdateEntry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -186,6 +187,18 @@ internal fun rememberDefaultHomeSlots(
             ProfileUpdateEntry(
                 service = container.appUpdateService,
                 onOpenUpdate = { navController.navigate(AppRoutes.UPDATE) },
+            )
+        },
+        profileUpdatePrompt = {
+            ProfileUpdateAutoPrompt(
+                service = container.appUpdateService,
+                installer = container.apkInstallerPort,
+                onOpenBrowserDownload = { url ->
+                    val outcome = container.externalLaunchPort.openUri(url)
+                    if (outcome != com.campuseats.core.LaunchAttemptResult.LAUNCHED) {
+                        showMessage("没有可用的浏览器，请手动复制下载地址")
+                    }
+                },
             )
         },
         tasteProfileEntry = {

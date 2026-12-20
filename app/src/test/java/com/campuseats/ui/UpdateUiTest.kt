@@ -29,6 +29,7 @@ import com.campuseats.update.AppUpdateService
 import com.campuseats.update.InstallLaunchResult
 import com.campuseats.ui.update.AppUpdateRoute
 import com.campuseats.ui.update.HomeUpdateBanner
+import com.campuseats.ui.update.ProfileUpdateAutoPrompt
 import com.campuseats.ui.update.ProfileUpdateEntry
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -279,6 +280,42 @@ class UpdateUiTest {
 
         composeRule.waitForNode(hasText("重试下载"))
         assertThat(installer.installRequests).isEmpty()
+    }
+
+    @Test
+    fun `entering profile tab auto-checks and pops up a one-tap update dialog`() {
+        composeRule.setThemedContent {
+            ProfileUpdateAutoPrompt(
+                service = service,
+                installer = installer,
+                onOpenBrowserDownload = {},
+            )
+        }
+
+        composeRule.waitForNode(hasTestTag("update_prompt_dialog"))
+        composeRule.onNodeWithText("发现新版本 v0.6.0").assertIsDisplayed()
+        composeRule.onNodeWithTag("update_dialog_confirm").performClick()
+
+        composeRule.awaitUntil { installer.installRequests.isNotEmpty() }
+        assertThat(installer.installRequests).hasSize(1)
+    }
+
+    @Test
+    fun `dismissing profile update dialog hides it for the same version`() {
+        composeRule.setThemedContent {
+            ProfileUpdateAutoPrompt(
+                service = service,
+                installer = installer,
+                onOpenBrowserDownload = {},
+            )
+        }
+
+        composeRule.waitForNode(hasTestTag("update_prompt_dialog"))
+        composeRule.onNodeWithTag("update_dialog_dismiss").performClick()
+
+        composeRule.awaitUntil { service.state.value.bannerVisible.not() }
+        composeRule.waitForIdle()
+        assertThat(composeRule.onAllNodesWithTagCount("update_prompt_dialog")).isEqualTo(0)
     }
 
     private fun androidx.compose.ui.test.junit4.ComposeContentTestRule.onAllNodesWithTagCount(tag: String): Int =

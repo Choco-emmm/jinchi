@@ -99,6 +99,7 @@ data class HomeScreenSlots(
     val urgentBanner: (@Composable () -> Unit)? = null,
     val updateBanner: (@Composable () -> Unit)? = null,
     val profileUpdateEntry: (@Composable () -> Unit)? = null,
+    val profileUpdatePrompt: (@Composable () -> Unit)? = null,
     val eatQuickCapture: @Composable () -> Unit = {},
     val eatDecisionContent: (@Composable (List<MerchantProfile>, Long, MealSlot) -> Unit)? = null,
     val priceCheckSection: @Composable () -> Unit = {},
@@ -440,28 +441,31 @@ fun HomeScreen(
             ) {
                 slots.merchantManagementBody()
             }
-            HomeTab.PROFILE -> ProfileTabBody(
-                dailyEnabled = daily,
-                groupsEnabled = groups,
-                pantryEnabled = pantry,
-                contentPadding = innerPadding,
-                keepAlivePending = keepAlivePending,
-                defaultProvince = defaultProvince,
-                onOpenProvince = onOpenProvince,
-                onOpenBackup = onOpenBackup,
-                onOpenNotifySettings = onOpenNotifySettings,
-                onOpenByokSettings = onOpenByokSettings,
-                onOpenPickupPoints = onOpenPickupPoints,
-                onOpenScheduleReminder = onOpenScheduleReminder,
-                onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
-                onOpenMealLedger = onOpenMealLedger,
-                onOpenPoolRules = onOpenPoolRules,
-                updateEntry = slots.profileUpdateEntry,
-                tasteProfileEntry = { slots.tasteProfileEntry() },
-                copyGuideDirectJump = copyGuideDirectJump,
-                onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
-                onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,
-            )
+            HomeTab.PROFILE -> {
+                slots.profileUpdatePrompt?.invoke()
+                ProfileTabBody(
+                    dailyEnabled = daily,
+                    groupsEnabled = groups,
+                    pantryEnabled = pantry,
+                    contentPadding = innerPadding,
+                    keepAlivePending = keepAlivePending,
+                    defaultProvince = defaultProvince,
+                    onOpenProvince = onOpenProvince,
+                    onOpenBackup = onOpenBackup,
+                    onOpenNotifySettings = onOpenNotifySettings,
+                    onOpenByokSettings = onOpenByokSettings,
+                    onOpenPickupPoints = onOpenPickupPoints,
+                    onOpenScheduleReminder = onOpenScheduleReminder,
+                    onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
+                    onOpenMealLedger = onOpenMealLedger,
+                    onOpenPoolRules = onOpenPoolRules,
+                    updateEntry = slots.profileUpdateEntry,
+                    tasteProfileEntry = { slots.tasteProfileEntry() },
+                    copyGuideDirectJump = copyGuideDirectJump,
+                    onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
+                    onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,
+                )
+            }
         }
     }
 }
