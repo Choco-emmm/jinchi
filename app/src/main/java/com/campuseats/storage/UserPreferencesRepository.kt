@@ -294,6 +294,12 @@ class UserPreferencesRepository(
     }
 
     /** 保存个人选餐习惯，不改变候选池规则、记餐、团餐活动或提醒设置。 */
+    fun observePantryGrid(): Flow<Boolean> = dataStore.data.map { it[KEY_PANTRY_GRID] == true }
+
+    suspend fun setPantryGrid(enabled: Boolean) {
+        dataStore.edit { it[KEY_PANTRY_GRID] = enabled }
+    }
+
     fun observeStartupPending(): Flow<Boolean> = dataStore.data.map { it[KEY_STARTUP_PENDING] == true }
 
     suspend fun beginStartup() {
@@ -1189,6 +1195,7 @@ class UserPreferencesRepository(
         private val KEY_USUAL_MEAL_SLOTS = stringSetPreferencesKey("usual_meal_slots")
         private val KEY_MEAL_DECISION_TIMES = stringSetPreferencesKey("meal_decision_times")
         private val KEY_MEAL_PREFERRED_SOURCES = stringSetPreferencesKey("meal_preferred_sources")
+        private val KEY_PANTRY_GRID = booleanPreferencesKey("pantry_grid")
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")

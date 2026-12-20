@@ -421,7 +421,14 @@ internal fun rememberDefaultHomeSlots(
         groupQuickCapture = groupSlots.groupQuickCapture,
         groupActivityContent = groupSlots.groupActivityContent,
         pantryBody = { bodyModifier, contentPadding ->
+            val grid by remember(container) {
+                container.preferencesRepository.observePantryGrid()
+            }.collectAsStateWithLifecycle(initialValue = false)
             PantryTabContent(
+                grid = grid,
+                onGridChange = { enabled ->
+                    scope.launch { container.preferencesRepository.setPantryGrid(enabled) }
+                },
                 onOpenActivity = { id -> navController.navigate(AppRoutes.groupActivityDetail(id)) },
                 stock = pantryTracked.stock,
                 depleted = pantryTracked.depleted,

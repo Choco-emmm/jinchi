@@ -1,7 +1,9 @@
 package com.campuseats.ui
 
 import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
@@ -11,7 +13,9 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
@@ -126,6 +130,71 @@ class PantryEndToEndUiTest {
 
     private fun currentEntity() = runBlocking {
         database.pantryItemDao().getById(ITEM_ID)!!
+    }
+
+    @Test
+    fun layout_gridShowsBatchAndSurvivesLeavingPantry() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_pantry_card").performClick()
+        composeRule.waitForTag("pantry_card_$ITEM_ID").assert(hasText(ITEM_NAME))
+        composeRule.onNodeWithTag("pantry_merchant_$ITEM_ID", useUnmergedTree = true)
+            .assert(hasText("冷冻 · 面包房"))
+        composeRule.onNodeWithText("网格").performScrollTo().performClick()
+        composeRule.waitForNode(hasTestTag("food_art_food_b03_bagel_plain"), useUnmergedTree = true)
+        composeRule.onNodeWithTag("pantry_card_$ITEM_ID")
+            .assert(hasText(ITEM_NAME) and hasText("1 袋") and hasText("临期") and hasText("冷冻"))
+        composeRule.onNodeWithTag("group_subtab_GROUP").performClick()
+        composeRule.onNodeWithTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForText("列表").assertIsDisplayed()
+    }
+
+    @Test
+    fun layout_searchKeepsExpiryOrderAndEditsOnlySelectedLongNamedBatch() {
+        val longName = "手工烘焙低糖少油早餐家庭分享装独立包装每日现做限量供应斑斓素米"
+        runBlocking {
+            val batch = PantryItemDraft(
+                id = "later",
+                merchantId = merchantId,
+                itemName = longName,
+                quantity = 6,
+                unit = "个",
+                storageType = PantryStorageType.FREEZER,
+                expiresOnEpochDay = clock.today().toEpochDay().toInt() + 5,
+            )
+            container.pantryRepository.upsert(batch)
+            container.pantryRepository.upsert(
+                batch.copy(id = "first", quantity = 4, expiresOnEpochDay = clock.today().toEpochDay().toInt() + 2),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_pantry_card").performClick()
+        composeRule.waitForTag("pantry_search_input").performTextReplacement("斑斓")
+        val first = composeRule.waitForTag("pantry_card_first").assert(hasText(longName))
+        val later = composeRule.waitForTag("pantry_card_later")
+        fun firstBounds() = first.fetchSemanticsNode().boundsInRoot
+        fun laterBounds() = later.fetchSemanticsNode().boundsInRoot
+        assertThat(firstBounds().top).isLessThan(laterBounds().top)
+        composeRule.onNodeWithText("网格").performClick()
+        composeRule.waitForText("列表")
+        composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
+        assertThat(firstBounds().top).isEqualTo(laterBounds().top)
+        assertThat(firstBounds().left).isLessThan(laterBounds().left)
+        composeRule.onAllNodesWithTag("food_art_food_b01_rice_bread_pandan", useUnmergedTree = true)
+            .assertCountEquals(2)
+        first.assert(hasText("4 个")).performClick()
+        val name = composeRule.waitForTag("pantry_name_input").assert(hasText(longName))
+        val layouts = mutableListOf<TextLayoutResult>()
+        name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        assertThat(layouts.single().lineCount).isGreaterThan(1)
+        composeRule.onNodeWithTag("pantry_quantity_input").performTextReplacement("3")
+        composeRule.onNodeWithTag("pantry_save_button").performClick()
+        composeRule.waitForNode(hasTestTag("pantry_card_first") and hasText("3 个"))
+        composeRule.onNodeWithText("列表").performClick()
+        composeRule.waitForText("网格")
+        composeRule.onNodeWithTag("pantry_search_input").assert(hasText("斑斓"))
+        later.assert(hasText("6 个"))
+        first.assert(hasText("3 个")).performClick()
+        composeRule.waitForTag("pantry_quantity_input").assert(hasText("3"))
     }
 
     @Test
