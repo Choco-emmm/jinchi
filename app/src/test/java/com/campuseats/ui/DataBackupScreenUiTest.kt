@@ -8,6 +8,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.backup.BackupMode
 import com.campuseats.storage.backup.ExportSummary
+import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.waitForTag
@@ -43,6 +44,24 @@ class DataBackupScreenUiTest {
         composeRule.onNodeWithText("囤货条目", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("温区空间配置", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("自动生成偏好", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun restoreExplainsAutomaticArtworkFallbackAndRequestsFullRestore() {
+        var mode: FullImportMode? = null
+        composeRule.setThemedContent {
+            DataBackupScreen(
+                onBack = {},
+                onExportTemplate = {},
+                onImportTemplate = {},
+                onExportFull = {},
+                onImportFull = { mode = it },
+            )
+        }
+        composeRule.onNodeWithText("商家和商品选图", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("自动配图", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("import_full_restore_button").performScrollTo().performClick()
+        assertThat(mode).isEqualTo(FullImportMode.RESTORE)
     }
 
     @Test
