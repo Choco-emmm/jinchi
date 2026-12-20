@@ -9,10 +9,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.backup.AndroidBackupDocumentStore
 import com.campuseats.storage.backup.GroupRuleTemplate
 import com.campuseats.storage.backup.RulePack
@@ -31,6 +36,7 @@ import com.campuseats.storage.backup.RulePackChannel
 import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.setThemedContent
+import com.campuseats.testutil.waitForTag
 import com.campuseats.ui.settings.RulePackExportScreen
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
@@ -146,5 +152,113 @@ class RulePackExportUiTest {
         runBlocking { store.writeRulePack(Uri.fromFile(destination).toString(), saved!!) }
         assertThat(json).isEqualTo(saved!!.encode())
         assertThat(destination.readText()).isEqualTo(json)
+    }
+
+    @Test
+    fun searchAndFilterRulePackMerchantsLikeMerchantLibrary() {
+        fun choice(
+            id: String,
+            name: String,
+            mode: String,
+            aliases: List<String> = emptyList(),
+            groups: List<String> = emptyList(),
+            stance: MerchantStance = MerchantStance.TO_EXPLORE,
+            archived: Boolean = false,
+        ) = RulePackChoice(
+            id = id,
+            merchant = RulePackMerchant(name = name, supplyMode = mode, aliases = aliases, groups = groups),
+            availablePoints = emptyList(),
+            stance = stance,
+            isArchived = archived,
+        )
+        val catalog = RulePackCatalog(
+            listOf(
+                choice(
+                    "beili", "北理雪媚娘", "CAMPUS_GROUP_MEAL", aliases = listOf("雪媚娘"),
+                    groups = listOf("甜品", "夜宵"), stance = MerchantStance.FAVORITE,
+                ),
+                choice(
+                    "chaoshan", "潮汕姐弟甜品屋", "ONLINE_BAKERY", aliases = listOf("潮汕甜品"),
+                    groups = listOf("甜品"),
+                ),
+                choice(
+                    "breakfast", "老街早餐", "DELIVERY", groups = listOf("早点"),
+                    stance = MerchantStance.AVOID, archived = true,
+                ),
+                choice(
+                    "store", "街角便利店", "RETAIL_BRAND", aliases = listOf("MILK"),
+                    stance = MerchantStance.NEUTRAL,
+                ),
+            ),
+            1_760_000_000_000L,
+        )
+        compose.setThemedContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                Box(Modifier.width(300.dp)) {
+                    RulePackExportScreen(catalog, onCancel = {}, onSave = {}, onShare = {})
+                }
+            }
+        }
+        compose.onNodeWithTag("pack_compact_top_bar").assertIsDisplayed()
+        compose.onNodeWithText("北理雪媚娘").assertExists()
+        compose.onNodeWithText("老街早餐").assertDoesNotExist()
+
+        // 搜索商家名 / 别名；已选但被筛选隐藏的商家不丢选择。
+        compose.onNodeWithTag("pack_search_input").performTextInput("潮汕")
+        compose.onNodeWithText("潮汕姐弟甜品屋").assertExists()
+        compose.onNodeWithText("北理雪媚娘").assertDoesNotExist()
+        compose.onNodeWithText("筛选后可分享 1 / 4 家", substring = true).assertExists()
+        compose.onNodeWithText("潮汕姐弟甜品屋").performScrollTo().performClick()
+        compose.onNodeWithText("已选 1 家商家").assertExists()
+        compose.onNodeWithTag("pack_search_clear").performClick()
+        compose.onNodeWithText("北理雪媚娘").assertExists()
+        compose.onNodeWithText("已选 1 家商家").assertExists()
+
+        // 底部筛选面板：供给形态 + 自定义分组组合筛选，角标显示激活条件数。
+        compose.onNodeWithTag("pack_filter_sheet_button").performClick()
+        compose.waitForTag("pack_filter_bottom_sheet").assertIsDisplayed()
+        compose.onNodeWithTag("pack_sheet_supply_CAMPUS_GROUP_MEAL").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_sheet_group_0").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_filter_sheet_done").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pack_filter_active_badge", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .onChild()
+            .assertTextEquals("2")
+        compose.onNodeWithText("筛选后可分享 1 / 4 家", substring = true).assertExists()
+        compose.onNodeWithText("北理雪媚娘").assertExists()
+        compose.onNodeWithText("潮汕姐弟甜品屋").assertDoesNotExist()
+        compose.onNodeWithText("已选 1 家商家").assertExists()
+
+        // 重置筛选不影响搜索词（此时为空），被隐藏的已选商家重新出现。
+        compose.onNodeWithTag("pack_filter_sheet_button").performClick()
+        compose.onNodeWithTag("pack_filter_sheet_reset").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_filter_sheet_done").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onAllNodesWithTag("pack_filter_active_badge").assertCountEquals(0)
+        compose.onNodeWithText("潮汕姐弟甜品屋").assertExists()
+
+        // 别名搜索与「含已归档」筛选。
+        compose.onNodeWithTag("pack_search_input").performTextInput("MILK")
+        compose.onNodeWithText("街角便利店").assertExists()
+        compose.onNodeWithText("北理雪媚娘").assertDoesNotExist()
+        compose.onNodeWithTag("pack_search_clear").performClick()
+        compose.onNodeWithTag("pack_filter_sheet_button").performClick()
+        compose.onNodeWithTag("pack_sheet_include_archived").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_filter_sheet_done").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithText("老街早餐").assertExists()
+        compose.onNodeWithTag("pack_filter_active_badge", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .onChild()
+            .assertTextEquals("1")
+
+        // 空结果给出一键清除搜索与筛选，清除后回到默认（归档商家重新隐藏）。
+        compose.onNodeWithTag("pack_search_input").performTextInput("不存在")
+        compose.onNodeWithTag("pack_no_filtered_merchants").assertExists()
+        compose.onNodeWithTag("pack_clear_all_filters").performScrollTo().performClick()
+        compose.onNodeWithText("老街早餐").assertDoesNotExist()
+        compose.onNodeWithText("北理雪媚娘").assertExists()
+        compose.onAllNodesWithTag("pack_filter_active_badge").assertCountEquals(0)
     }
 }

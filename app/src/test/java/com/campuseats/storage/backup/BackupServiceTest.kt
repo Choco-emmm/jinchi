@@ -230,6 +230,27 @@ class BackupServiceTest {
     }
 
     @Test
+    fun rulePackCatalogExposesLocalFilterMetadataWithoutSerializingIt() = runTest {
+        seedSampleData()
+        val before = service.rulePackCatalog()
+        val choice = before.choices.single()
+        assertThat(choice.stance).isEqualTo(MerchantStance.FAVORITE)
+        assertThat(choice.isArchived).isFalse()
+        assertThat(before.filterChoices(RulePackFilter(stance = MerchantStance.FAVORITE)).map { it.id })
+            .containsExactly(choice.id)
+
+        merchants.setArchived(choice.id, true)
+        val archived = service.rulePackCatalog()
+        assertThat(archived.choices.single().isArchived).isTrue()
+        assertThat(archived.filterChoices(RulePackFilter())).isEmpty()
+        assertThat(archived.filterChoices(RulePackFilter(includeArchived = true)).map { it.id })
+            .containsExactly(choice.id)
+        val json = archived.preview(setOf(choice.id)).encode()
+        assertThat(json).doesNotContain("stance")
+        assertThat(json).doesNotContain("isArchived")
+    }
+
+    @Test
     fun rulePackOmitsKeywordWordsWhenLegacyProvenanceIsUnknown() = runTest {
         seedSampleData()
         val sources = WatchSourceRepository(database, clock)

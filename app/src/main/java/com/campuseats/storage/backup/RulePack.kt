@@ -6,6 +6,8 @@ import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.WatchSourceEntity
 import kotlinx.serialization.Serializable
@@ -55,17 +57,46 @@ data class GroupRuleTemplate(
     val block: List<String> = emptyList(),
 )
 
-/** 本地 id 和候选地点只用于勾选，不进入序列化路径。 */
+/** 本地 id、候选地点与筛选元数据只用于勾选，不进入序列化路径。 */
 data class RulePackChoice(
     val id: String,
     val merchant: RulePackMerchant,
     val availablePoints: List<String>,
+    val stance: MerchantStance = MerchantStance.TO_EXPLORE,
+    val isArchived: Boolean = false,
+)
+
+/** 与商家库同口径的筛选条件：搜索商家名 / 别名、供给形态、商家印象、分组与是否含已归档。 */
+data class RulePackFilter(
+    val query: String = "",
+    val supplyMode: SupplyMode? = null,
+    val stance: MerchantStance? = null,
+    val group: String? = null,
+    val includeArchived: Boolean = false,
 )
 
 class RulePackCatalog(
     val choices: List<RulePackChoice>,
     private val updatedAtEpochMillis: Long,
 ) {
+    fun filterChoices(filter: RulePackFilter): List<RulePackChoice> {
+        val query = filter.query.trim()
+        return choices.filter { choice ->
+            val merchant = choice.merchant
+            if (!filter.includeArchived && choice.isArchived) return@filter false
+            if (filter.supplyMode != null &&
+                runCatching { SupplyMode.fromCode(merchant.supplyMode) }.getOrNull() != filter.supplyMode
+            ) return@filter false
+            if (filter.stance != null && choice.stance != filter.stance) return@filter false
+            if (filter.group != null && filter.group !in merchant.groups) return@filter false
+            if (query.isNotEmpty() &&
+                !merchant.name.contains(query, ignoreCase = true) &&
+                merchant.aliases.none { it.contains(query, ignoreCase = true) }
+            ) return@filter false
+            true
+        }
+    }
+
     fun preview(
         merchantIds: Set<String>,
         pickupPoints: Map<String, Set<String>> = emptyMap(),
@@ -110,6 +141,8 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
         RulePackChoice(
             id = id,
             availablePoints = pointIds.mapNotNull(points::get).distinct(),
+            stance = merchant.stance,
+            isArchived = merchant.isArchived,
             merchant = RulePackMerchant(
                 name = merchant.name, supplyMode = merchant.supplyMode.code, aliases = merchant.aliases,
                 groups = memberships[id].orEmpty().mapNotNull { link -> groups[link.groupId] },

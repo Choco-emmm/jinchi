@@ -3,6 +3,8 @@ package com.campuseats.ui.settings
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,22 +12,31 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FilterList
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -35,12 +46,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.RulePackFilter
 import com.campuseats.storage.backup.RulePackMerchant
 import java.time.Instant
 import java.time.ZoneId
@@ -61,6 +75,37 @@ fun RulePackExportScreen(
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var points by remember { mutableStateOf(emptyMap<String, Set<String>>()) }
     var preview by remember { mutableStateOf<RulePack?>(null) }
+
+    var query by remember { mutableStateOf("") }
+    var supplyMode by remember { mutableStateOf<SupplyMode?>(null) }
+    var stance by remember { mutableStateOf<MerchantStance?>(null) }
+    var group by remember { mutableStateOf<String?>(null) }
+    var includeArchived by remember { mutableStateOf(false) }
+    var showFilterSheet by remember { mutableStateOf(false) }
+    val filter = RulePackFilter(
+        query = query,
+        supplyMode = supplyMode,
+        stance = stance,
+        group = group,
+        includeArchived = includeArchived,
+    )
+    val filterGroups = remember(catalog.choices) {
+        catalog.choices.flatMap { it.merchant.groups }.distinct()
+    }
+    val visibleChoices = remember(catalog.choices, filter) { catalog.filterChoices(filter) }
+    val activeFilterCount = listOf(
+        supplyMode != null,
+        stance != null,
+        group != null,
+        includeArchived,
+    ).count { it }
+    val resetFilters = {
+        supplyMode = null
+        stance = null
+        group = null
+        includeArchived = false
+    }
+
     val pack = preview
     val selectionScroll = rememberScrollState()
     val back: () -> Unit = {
@@ -81,46 +126,90 @@ fun RulePackExportScreen(
             )
         },
     ) { padding ->
-        Column(
-            Modifier.fillMaxSize().padding(padding).imePadding()
-                .verticalScroll(if (pack == null) selectionScroll else rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            if (pack == null) {
-                Text("只勾选想分享的商家。公开取餐点需单独勾选，只分享地点名。")
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("包名（选填）") })
-                OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth().testTag("pack_author"),
-                    label = { Text("署名（选填）") })
-                OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("备注（选填）") })
-                Text("已选 ${selected.size} 家商家", style = MaterialTheme.typography.titleSmall)
-                if (catalog.choices.isEmpty()) Text("暂无可分享的商家，请先添加商家。")
-                catalog.choices.forEach { choice ->
-                    val id = choice.id
-                    val checked = id in selected
-                    PackCheckbox(choice.merchant.name, checked) {
-                        selected = if (it) selected + id else selected - id
-                        if (!it) points = points - id
-                    }
-                    if (checked && choice.availablePoints.isNotEmpty()) {
-                        Column(Modifier.padding(start = 24.dp)) {
-                            Text("公开取餐点（选填）", style = MaterialTheme.typography.labelLarge)
-                            val chosen = points[id].orEmpty()
-                            choice.availablePoints.forEach { point ->
-                                PackCheckbox(point, point in chosen) {
-                                    points = points + (id to if (it) chosen + point else chosen - point)
+        if (pack == null) {
+            Column(
+                Modifier.fillMaxSize().padding(padding).imePadding(),
+            ) {
+                if (catalog.choices.isNotEmpty()) {
+                    PackSearchFilterBar(
+                        query = query,
+                        onQueryChange = { query = it },
+                        activeFilterCount = activeFilterCount,
+                        onOpenFilters = { showFilterSheet = true },
+                    )
+                }
+                Column(
+                    Modifier.fillMaxWidth().weight(1f).verticalScroll(selectionScroll).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text("只勾选想分享的商家。公开取餐点需单独勾选，只分享地点名。")
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("包名（选填）") })
+                    OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth().testTag("pack_author"),
+                        label = { Text("署名（选填）") })
+                    OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("备注（选填）") })
+                    Text("已选 ${selected.size} 家商家", style = MaterialTheme.typography.titleSmall)
+                    if (catalog.choices.isEmpty()) {
+                        Text("暂无可分享的商家，请先添加商家。")
+                    } else {
+                        if (visibleChoices.size != catalog.choices.size) {
+                            Text(
+                                "筛选后可分享 ${visibleChoices.size} / ${catalog.choices.size} 家",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("pack_filter_result_count"),
+                            )
+                        }
+                        if (visibleChoices.isEmpty()) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth().testTag("pack_no_filtered_merchants"),
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("没有符合条件的商家", style = MaterialTheme.typography.titleSmall)
+                                TextButton(
+                                    onClick = {
+                                        query = ""
+                                        resetFilters()
+                                    },
+                                    modifier = Modifier.testTag("pack_clear_all_filters"),
+                                ) { Text("清除搜索和筛选") }
+                            }
+                        } else {
+                            visibleChoices.forEach { choice ->
+                                val id = choice.id
+                                val checked = id in selected
+                                PackCheckbox(choice.merchant.name, checked) {
+                                    selected = if (it) selected + id else selected - id
+                                    if (!it) points = points - id
+                                }
+                                if (checked && choice.availablePoints.isNotEmpty()) {
+                                    Column(Modifier.padding(start = 24.dp)) {
+                                        Text("公开取餐点（选填）", style = MaterialTheme.typography.labelLarge)
+                                        val chosen = points[id].orEmpty()
+                                        choice.availablePoints.forEach { point ->
+                                            PackCheckbox(point, point in chosen) {
+                                                points = points + (id to if (it) chosen + point else chosen - point)
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
                     }
+                    Button(
+                        onClick = { preview = catalog.preview(selected, points, name, author, note) },
+                        enabled = selected.isNotEmpty(),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) { Text("预览规则包") }
+                    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("取消") }
                 }
-                Button(
-                    onClick = { preview = catalog.preview(selected, points, name, author, note) },
-                    enabled = selected.isNotEmpty(),
-                    modifier = Modifier.fillMaxWidth(),
-                ) { Text("预览规则包") }
-                TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("取消") }
-            } else {
+            }
+        } else {
+            Column(
+                Modifier.fillMaxSize().padding(padding).imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 val date = Instant.ofEpochMilli(pack.updatedAtEpochMillis).atZone(ZoneId.systemDefault())
                 Text(pack.name ?: "同校规则包", style = MaterialTheme.typography.titleLarge)
                 Text("共 ${pack.merchants.size} 家商家 · 更新时间 ${date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
@@ -135,6 +224,250 @@ fun RulePackExportScreen(
                     Text("保存 JSON 文件")
                 }
                 TextButton(onClick = back, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("返回修改") }
+            }
+        }
+    }
+
+    if (showFilterSheet && pack == null) {
+        RulePackFilterBottomSheet(
+            filter = filter,
+            groups = filterGroups,
+            activeFilterCount = activeFilterCount,
+            onFilterChange = {
+                query = it.query
+                supplyMode = it.supplyMode
+                stance = it.stance
+                group = it.group
+                includeArchived = it.includeArchived
+            },
+            onDismiss = { showFilterSheet = false },
+        )
+    }
+}
+
+@Composable
+private fun PackSearchFilterBar(
+    query: String,
+    onQueryChange: (String) -> Unit,
+    activeFilterCount: Int,
+    onOpenFilters: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 6.dp)
+            .testTag("pack_compact_top_bar"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutlinedTextField(
+            value = query,
+            onValueChange = onQueryChange,
+            placeholder = {
+                Text(
+                    text = "搜索商家或别名",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            trailingIcon = if (query.isNotEmpty()) {
+                {
+                    IconButton(
+                        onClick = { onQueryChange("") },
+                        modifier = Modifier.testTag("pack_search_clear"),
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = "清空搜索")
+                    }
+                }
+            } else {
+                null
+            },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .weight(1f)
+                .testTag("pack_search_input"),
+        )
+        IconButton(
+            onClick = onOpenFilters,
+            modifier = Modifier.testTag("pack_filter_sheet_button"),
+        ) {
+            BadgedBox(
+                badge = {
+                    if (activeFilterCount > 0) {
+                        Badge(modifier = Modifier.testTag("pack_filter_active_badge")) {
+                            Text("$activeFilterCount")
+                        }
+                    }
+                },
+            ) {
+                Icon(
+                    imageVector = Icons.Default.FilterList,
+                    contentDescription = "筛选",
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun RulePackFilterBottomSheet(
+    filter: RulePackFilter,
+    groups: List<String>,
+    activeFilterCount: Int,
+    onFilterChange: (RulePackFilter) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        modifier = Modifier.testTag("pack_filter_bottom_sheet"),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "筛选商家",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                TextButton(
+                    onClick = {
+                        onFilterChange(
+                            filter.copy(
+                                supplyMode = null,
+                                stance = null,
+                                group = null,
+                                includeArchived = false,
+                            ),
+                        )
+                    },
+                    enabled = activeFilterCount > 0,
+                    modifier = Modifier.testTag("pack_filter_sheet_reset"),
+                ) {
+                    Text("重置")
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "供给形态",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    FilterChip(
+                        selected = filter.supplyMode == null,
+                        onClick = { onFilterChange(filter.copy(supplyMode = null)) },
+                        label = { Text("全部形态") },
+                    )
+                    SupplyMode.all.forEach { mode ->
+                        FilterChip(
+                            selected = filter.supplyMode == mode,
+                            onClick = {
+                                onFilterChange(
+                                    filter.copy(
+                                        supplyMode = if (filter.supplyMode == mode) null else mode,
+                                    ),
+                                )
+                            },
+                            label = { Text(mode.displayName) },
+                            modifier = Modifier.testTag("pack_sheet_supply_${mode.code}"),
+                        )
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "商家印象",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    MerchantStance.entries.forEach { item ->
+                        FilterChip(
+                            selected = filter.stance == item,
+                            onClick = {
+                                onFilterChange(
+                                    filter.copy(
+                                        stance = if (filter.stance == item) null else item,
+                                    ),
+                                )
+                            },
+                            label = { Text(item.displayName) },
+                            modifier = Modifier.testTag("pack_sheet_stance_${item.name}"),
+                        )
+                    }
+                }
+            }
+
+            if (groups.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "自定义分组",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        groups.forEachIndexed { index, group ->
+                            FilterChip(
+                                selected = filter.group == group,
+                                onClick = {
+                                    onFilterChange(
+                                        filter.copy(group = if (filter.group == group) null else group),
+                                    )
+                                },
+                                label = { Text("#$group") },
+                                modifier = Modifier.testTag("pack_sheet_group_$index"),
+                            )
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(
+                    text = "归档状态",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                FilterChip(
+                    selected = filter.includeArchived,
+                    onClick = { onFilterChange(filter.copy(includeArchived = !filter.includeArchived)) },
+                    label = { Text("含已归档") },
+                    modifier = Modifier.testTag("pack_sheet_include_archived"),
+                )
+            }
+
+            Button(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("pack_filter_sheet_done"),
+            ) {
+                Text("完成")
             }
         }
     }
