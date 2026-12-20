@@ -570,6 +570,9 @@ fun MealRecordEditorScreen(
                     .testTag("meal_review_input"),
             )
 
+            if (existing != null && photoPaths.isEmpty()) {
+                MealArtwork(boundMerchantId, chips)
+            }
             if (photoPort != null || photoPaths.isNotEmpty() || sourcePhotoUri != null || capturedSourceUri != null) {
                 Text(
                     text = "回看图（${photoPaths.size}/${MealInsights.MAX_PHOTOS}，仅存本机）",
@@ -598,7 +601,7 @@ fun MealRecordEditorScreen(
                                 index = index,
                                 tagPrefix = "meal_photo",
                                 onClick = { previewIndex = index },
-                                delete = null,
+                                fallback = { MealArtwork(boundMerchantId, chips) },
                             )
                             IconButton(
                                 onClick = { pendingDeleteIndex = index },

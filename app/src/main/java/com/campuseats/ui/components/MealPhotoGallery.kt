@@ -167,6 +167,7 @@ fun MealPhotoThumbnail(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     delete: (() -> Unit)? = null,
+    fallback: (@Composable () -> Unit)? = null,
 ) {
     Box(
         modifier = modifier
@@ -186,6 +187,8 @@ fun MealPhotoThumbnail(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
+        } else if (fallback != null) {
+            fallback()
         } else {
             Text(
                 text = "图 ${index + 1}",
