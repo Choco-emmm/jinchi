@@ -166,5 +166,21 @@ class KeywordResolutionTest {
         assertThat(open.size).isEqualTo(open.toSet().size)
     }
 
+    // 旧群词表可能把停接词复制进了 open；同一词只归停接，不能再作为开团词触发成场。
+    @Test
+    fun legacyStopWordCopiedIntoOpenOnlyCountsAsStop() {
+        val legacy = StoredKeywordList(
+            open = listOf("接龙", "截单"),
+            stop = listOf("截单"),
+            block = emptyList(),
+        )
+        val effective = resolveKeywords(legacy, null)
+
+        assertThat(effective.open.map { it.keyword }).containsExactly("接龙")
+        assertThat(effective.hitOpen("中午大部分就截单转移库存啦")).isNull()
+        assertThat(parser.parse("中午大部分就截单转移库存啦", clock, effective).action)
+            .isEqualTo(CaptureAction.STOP_CLOSED)
+    }
+
     private fun KeywordList.originOfFirstOpen(): KeywordOrigin? = open.firstOrNull()?.origin
 }

@@ -15,6 +15,8 @@ fun formatNotificationSamples(
     maxUniqueMessages: Int = Int.MAX_VALUE,
     maxMessageChars: Int = Int.MAX_VALUE,
     maxTotalChars: Int = Int.MAX_VALUE,
+    /** 可选前置标注（例如智能配置的触发命中状态），仅加在时间之后、正文之前。 */
+    annotate: (DurableInboxEntry) -> String? = { null },
 ): String {
     if (entries.isEmpty() || maxUniqueMessages <= 0 || maxTotalChars <= 0) return ""
     val grouped = entries.sortedBy { it.receivedAt }
@@ -27,7 +29,8 @@ fun formatNotificationSamples(
         val received = Instant.ofEpochMilli(rows.first().receivedAt).atZone(zoneId)
         val frequency = if (rows.size == 1) "" else " ×${rows.size}"
         val shown = if (body.length > maxMessageChars) body.take(maxMessageChars) + "…" else body
-        "${sampleTime.format(received)} $shown$frequency"
+        val note = annotate(rows.first())?.trim()?.takeIf { it.isNotEmpty() }?.let { "[$it] " }.orEmpty()
+        "${sampleTime.format(received)} $note$shown$frequency"
     }
     if (maxTotalChars == Int.MAX_VALUE) return lines.joinToString("\n")
     val kept = ArrayDeque<String>()

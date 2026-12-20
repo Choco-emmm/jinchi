@@ -193,9 +193,11 @@ fun resolveKeywords(global: StoredKeywordList, group: StoredKeywordList?): Keywo
         (groupNormalized.totalCount() > 0 || groupNormalized.followsGlobal != null)
     val source = if (useGroup) groupNormalized!! else global.normalized()
     val origin = if (useGroup) KeywordOrigin.GROUP else KeywordOrigin.GLOBAL
+    // 旧版群词表把停接词复制进了 open；同一词只归停接，不能再作为开团词触发成场。
+    val stopSet = source.stop.toSet()
 
     return KeywordList(
-        open = source.open.map { KeywordEntry(it, origin, LocalKeywordCategory.OPEN) },
+        open = source.open.filterNot { it in stopSet }.map { KeywordEntry(it, origin, LocalKeywordCategory.OPEN) },
         stop = source.stop.map { KeywordEntry(it, origin, LocalKeywordCategory.STOP) },
         block = source.block.map { KeywordEntry(it, origin, LocalKeywordCategory.BLOCK) },
     )

@@ -419,4 +419,17 @@ class GroupBuyTimeParserTest {
         assertThat(keywords.hitOpen("今天不开团，明天正常开团")?.keyword).isEqualTo("开团")
         assertThat(GroupBuyKeywords.hasOpenAction("不限量开团啦")).isTrue()
     }
+
+    @Test
+    fun shelfLifeAdviceDoesNotCreateBreakfastSlot() {
+        val text = "[小程序] 进来看看吧！\n" +
+            "同学们，今天🈶新鲜烘烤的面包和雪媚娘～中午大部分就截单转移库存啦\n" +
+            "💗这么冷的天，面包可以常温放到周二早餐吃"
+        val slots = GroupBuyTimeParser.parse(text, clock)
+
+        assertThat(slots.none { it.bucket == TimeBucket.MORNING }).isTrue()
+        assertThat(slots.none { it.rawText.contains("早餐") }).isTrue()
+        assertThat(slots.map { it.bucket }).containsExactly(TimeBucket.NOON)
+        assertThat(slots.single().dateEpochDay).isEqualTo(today.toEpochDay())
+    }
 }

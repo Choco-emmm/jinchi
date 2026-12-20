@@ -3,8 +3,13 @@ package com.campuseats.capture
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.parser.ParseMode
+import com.campuseats.parser.StoredKeywordList
+import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.ActivityStage
+import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.ChannelEntryDraft
@@ -278,6 +283,46 @@ class ZeroBlockActivityCaptureTest {
         assertThat(activity.cutoffAtEpochMillis).isNull()
         assertThat(activity.pickupAtEpochMillis).isNull()
         assertThat(activity.summary).doesNotContain("参考上次")
+    }
+
+    // 库存 / 保质期建议里的「放到周二早餐吃」不是早餐场；旧词表把停接词混进 open 也不能反过来当成开团词。
+    @Test
+    fun shelfLifeAdviceInInventoryNotice_doesNotCreateBreakfastActivity() = runTest {
+        val target = merchant("潮汕姐弟甜品屋")
+        val source = bindGroup(target.merchant.id, "潮汕姐弟甜品屋(广工2")
+        merchants.updateBookingWindowRules(
+            target.merchant.id,
+            listOf(
+                BookingWindowRule(
+                    id = "dinner", slot = CampusMealSlot.DINNER,
+                    openMinuteOfDay = 630, cutoffMinuteOfDay = 990, openDayOffset = 1, pickupMinuteOfDay = 1040,
+                ),
+            ),
+        )
+        watchSources.updateKeywordList(
+            source.id,
+            StoredKeywordList(
+                open = listOf("开团", "接龙", "链接来啦", "停接", "截单"),
+                stop = listOf("停接", "截单"),
+                block = listOf("今天配送"),
+            ),
+        )
+        watchSources.updateTriggerConfig(
+            source.id, TriggerMode.CONDITIONAL, ParseMode.LOCAL_ONLY, false,
+            emptyList(), emptyList(), listOf("开团", "接龙", "链接来啦", "停接", "截单"),
+        )
+        clock.setMillis(Instant.parse("2026-12-19T15:28:00Z").toEpochMilli())
+        val outcome = service.ingestNotification(
+            groupKey = "潮汕姐弟甜品屋(广工2",
+            messageId = "m1",
+            text = "[小程序] 进来看看吧！\n" +
+                "同学们，今天🈶新鲜烘烤的面包和雪媚娘～中午大部分就截单转移库存啦\n" +
+                "💗这么冷的天，面包可以常温放到周二早餐吃",
+            epochMillis = now,
+        )
+
+        assertThat(outcome).isNotInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
     }
 
     // AC6：未绑定来源的通知只落线索，且该路径零外发（不调用 L2 / AI 客户端）。

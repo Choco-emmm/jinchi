@@ -141,7 +141,8 @@ object GroupBuyTimeParser {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .flatMap { line ->
-                line.split(CLAUSE_DELIMITERS).map { it.trim() }.filter { it.isNotEmpty() }
+                line.split(CLAUSE_DELIMITERS).map { MealIdentity.stripConsumptionAdvice(it.trim()).trim() }
+                    .filter { it.isNotEmpty() }
             }
             .toList()
         // 整条通知里出现的第一个明确日期作为缺日期分句的归属锚点；

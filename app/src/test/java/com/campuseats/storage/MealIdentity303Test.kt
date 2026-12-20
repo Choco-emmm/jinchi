@@ -22,6 +22,13 @@ class MealIdentity303Test {
         }
     }
 
+    @Test fun shelfLifeAdviceIsNotMealSessionEvidence() {
+        val text = "[小程序] 进来看看吧！\n同学们，今天🈶新鲜烘烤的面包和雪媚娘～中午大部分就截单转移库存啦\n💗这么冷的天，面包可以常温放到周二早餐吃"
+        assertThat(MealIdentity.declaredMeal(text)).isNull()
+        assertThat(MealIdentity.declaredMeal("可以当午餐吃")).isNull()
+        assertThat(MealIdentity.declaredMeal("明天午餐接龙")).isEqualTo(CampusMealSlot.LUNCH)
+    }
+
     @Test fun ordinaryHistoryRespectsBothEndsOfEachMeal() {
         for ((slot, range) in mapOf(CampusMealSlot.BREAKFAST to 300..660, CampusMealSlot.LUNCH to 540..900, CampusMealSlot.DINNER to 720..1439)) {
             for (minute in listOf(range.first - 1, range.first, range.last, range.last + 1)) {

@@ -70,7 +70,18 @@ object MealIdentity {
     }
 
     private val mealNames = Regex("早餐|早饭|午餐|午饭|中午团|下午团|下午餐|下午配送|(?:今|明)晚(?=继续团|开团|配送|取餐)|晚餐|晚饭|晚团")
-    fun declaredMeal(text: String): CampusMealSlot? = mealNames.findAll(text).map {
+
+    /**
+     * 保质期 / 食用建议里的餐段词不是开团场次证据，例如「面包可以常温放到周二早餐吃」。
+     * 保留其它正文，仅抹掉这类“放到 / 当 / 留到……某餐吃”的消费建议片段。
+     */
+    private val consumptionAdvice = Regex(
+        """(?:当|当作|作为)[^，,。！？!?\n]{0,12}?(?:早餐|早饭|午餐|午饭|晚餐|晚饭)(?:[^，,。！？!?\n]{0,3}?吃)?|(?:放到|放在|留到|留着|留|常温|冷藏|冷冻|保存|存放)[^，,。！？!?\n]{0,12}?(?:早餐|早饭|午餐|午饭|晚餐|晚饭)[^，,。！？!?\n]{0,3}?吃""",
+    )
+
+    internal fun stripConsumptionAdvice(text: String): String = consumptionAdvice.replace(text, " ")
+
+    fun declaredMeal(text: String): CampusMealSlot? = mealNames.findAll(stripConsumptionAdvice(text)).map {
         when (it.value) {
             "早餐", "早饭" -> CampusMealSlot.BREAKFAST
             "午餐", "午饭", "中午团" -> CampusMealSlot.LUNCH

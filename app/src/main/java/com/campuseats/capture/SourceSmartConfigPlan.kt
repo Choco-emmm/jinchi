@@ -3,6 +3,7 @@ package com.campuseats.capture
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.SourceTriggerPolicy
 import com.campuseats.parser.StoredKeywordList
+import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.TriggerMode
 import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
@@ -48,6 +49,10 @@ class SourceSmartConfigPlan internal constructor(
     val addOpenKeywords: List<String>,
     val addBlockKeywords: List<String>,
     val ruleNote: String?,
+    /** 近期小程序卡片 / 链接 / 图片开团消息未命中触发条件时建议新增的附件载体。 */
+    val addTriggerAttachments: List<TriggerAttachmentKind> = emptyList(),
+    /** 仅发开团通知且未命中触发条件时建议新增的发送人。 */
+    val addTriggerSenders: List<String> = emptyList(),
 ) {
     val items: List<SourceSmartConfigItem> = buildList {
         bookingWindows.forEach { window ->
@@ -71,6 +76,12 @@ class SourceSmartConfigPlan internal constructor(
         }
         addOpenKeywords.forEach { add(SourceSmartConfigItem("open:$it", "新增开团词", it)) }
         addBlockKeywords.forEach { add(SourceSmartConfigItem("block:$it", "新增屏蔽词", it)) }
+        addTriggerAttachments.forEach {
+            add(SourceSmartConfigItem("attach:${it.name}", "新增附件载体", it.displayName))
+        }
+        addTriggerSenders.forEach {
+            add(SourceSmartConfigItem("sender:$it", "新增发送人", it))
+        }
         ruleNote?.let {
             add(SourceSmartConfigItem("note", "发团规律说明", it, merchant.ruleNote?.takeIf(String::isNotBlank)))
         }
@@ -169,7 +180,8 @@ internal fun parseSourceSmartConfig(
             .distinctBy { it.slot }
             .filterNot { proposed -> merchant.bookingWindowRules.any { it.hasSameBusinessSemantics(proposed) } }
     } else emptyList()
-    var suggestion = (json["sourceSuggestion"] as? JsonObject)?.sourceSuggestion()
+    val suggestionJson = json["sourceSuggestion"] as? JsonObject
+    var suggestion = suggestionJson?.sourceSuggestion()
     val hasLockedOperatingRules = !merchant.ruleNote.isNullOrBlank() || merchant.bookingWindowRules.isNotEmpty()
     if (hasLockedOperatingRules && source.parseMode.usesAi && suggestion?.parseMode == ParseMode.LOCAL_ONLY) {
         // Smart config supplements manually locked operating rules; it cannot downgrade an AI source.
@@ -189,14 +201,59 @@ internal fun parseSourceSmartConfig(
                 nonOpenMessages.none { it.contains(keyword, ignoreCase = true) }
         }
     }
+    val attachmentAdditions = suggestionJson?.attachmentAdditions(observedMessages, existing.open).orEmpty()
+        .filterNot { it in source.triggerAttachments }
+    val senderAdditions = suggestionJson?.senderAdditions(observedMessages, existing.open, source.triggerSenders).orEmpty()
     val safeBlockKeywords = json.keywords("addBlockKeywords", existing.block)
         .filterNot { word -> containsProtectedBookingSignal(word) || merchant.ruleNote.orEmpty().contains(word) ||
             (existing.open + existing.stop + openKeywords).any { it.contains(word) || word.contains(it) } }
     val supplementalRuleNote = json["ruleNote"].text().takeUnless { !merchant.ruleNote.isNullOrBlank() }
     return SourceSmartConfigPlan(
         merchant, source, windows, suggestion?.takeUnless { it.copy(reason = "") == source.settings() }, openKeywords,
-        safeBlockKeywords, supplementalRuleNote,
+        safeBlockKeywords, supplementalRuleNote, attachmentAdditions, senderAdditions,
     )
+}
+
+private fun JsonObject.attachmentAdditions(
+    observedMessages: List<String>,
+    configuredOpenWords: List<String>,
+): List<TriggerAttachmentKind> {
+    if (observedMessages.isEmpty() ||
+        observedMessages.none { looksLikeOpenAnnouncement(it, configuredOpenWords) }
+    ) return emptyList()
+    val kinds = array("addTriggerAttachments").mapNotNull { element ->
+        when ((element as? JsonPrimitive)?.takeIf { it.isString }?.content?.trim()?.uppercase()) {
+            "MINI_PROGRAM", "MINIPROGRAM", "小程序", "小程序卡片" -> TriggerAttachmentKind.MINI_PROGRAM
+            "LINK", "链接" -> TriggerAttachmentKind.LINK
+            "IMAGE", "图片" -> TriggerAttachmentKind.IMAGE
+            else -> null
+        }
+    }.distinct()
+    return kinds.filter { kind -> observedMessages.any { kind in SourceTriggerPolicy.detectAttachments(it) } }
+}
+
+private fun JsonObject.senderAdditions(
+    observedMessages: List<String>,
+    configuredOpenWords: List<String>,
+    existingSenders: List<String>,
+): List<String> {
+    val observedBySender = observedMessages.mapNotNull { message ->
+        SourceTriggerPolicy.senderFromBody(message)?.let { it to message }
+    }.groupBy({ it.first }, { it.second })
+    return array("addTriggerSenders").mapNotNull { it.text() }
+        .map { it.trim() }
+        .filter { candidate ->
+            candidate.length in 2..12 && candidate.none(Char::isWhitespace) &&
+                existingSenders.none { it.equals(candidate, ignoreCase = true) } &&
+                observedBySender.entries.any { (sender, messages) ->
+                    sender.equals(candidate, ignoreCase = true) &&
+                        messages.any { looksLikeOpenAnnouncement(it, configuredOpenWords) } &&
+                        messages.none {
+                            looksLikeNonOpenAnnouncement(it) && !looksLikeOpenAnnouncement(it, configuredOpenWords)
+                        }
+                }
+        }
+        .distinctBy { it.lowercase() }
 }
 
 /** Business status signals must never become whole-message noise filters, including via a crafted model result. */

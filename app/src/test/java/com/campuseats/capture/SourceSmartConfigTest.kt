@@ -378,6 +378,43 @@ class SourceSmartConfigTest {
         assertThat(request.text).contains("…")
     }
 
+    @Test fun unmatchedMiniProgramCardSuggestsAddingAttachmentCondition() = runBlocking<Unit> {
+        val source = prepare()
+        app.watchSourceRepository.updateTriggerConfig(
+            source.id, TriggerMode.CONDITIONAL, ParseMode.LOCAL_ONLY, false,
+            emptyList(), emptyList(), listOf("跟团下单"),
+        )
+        val bodies = listOf("群主：[小程序] 进来看看吧！", "群主：跟团下单")
+        bodies.forEachIndexed { index, body ->
+            app.durableInboxRepository.enqueue(InboxEnqueueRequest("一群", "attach-$index", body, clock.nowEpochMillis()))
+        }
+        client.response = Result.success(
+            """{"sourceSuggestion":{"addTriggerAttachments":["MINI_PROGRAM","IMAGE"],"addTriggerSenders":["陌生人","店长"]}}""",
+        )
+        val plan = analyze(source)
+        val request = client.calls.single()
+        assertThat(request.text).contains("triggerMode=CONDITIONAL")
+        assertThat(request.text).contains("附件载体=无 发送人=无")
+        assertThat(request.text).contains("触发词：[跟团下单]")
+        assertThat(request.text).contains("未命中当前触发（附件载体未勾选：小程序）")
+        assertThat(request.text).contains("命中当前触发")
+        assertThat(plan.addTriggerAttachments).containsExactly(TriggerAttachmentKind.MINI_PROGRAM)
+        assertThat(plan.addTriggerSenders).isEmpty()
+        val item = plan.items.single { it.id == "attach:MINI_PROGRAM" }
+        assertThat(item.title).isEqualTo("新增附件载体")
+        assertThat(item.suggestion).isEqualTo("小程序")
+        assertThat(item.defaultSelected).isTrue()
+        assertThat(plan.items.none { it.id == "attach:IMAGE" }).isTrue()
+
+        app.sourceSmartConfigApplier.apply(plan, setOf("attach:MINI_PROGRAM"))
+        val current = app.watchSourceRepository.listForMerchant(source.merchantId).single { it.id == source.id }
+        assertThat(current.triggerAttachments).containsExactly(TriggerAttachmentKind.MINI_PROGRAM)
+        assertThat(current.triggerSenders).isEmpty()
+        assertThat(current.triggerKeywords).containsExactly("跟团下单")
+        assertThat(current.triggerMode).isEqualTo(TriggerMode.CONDITIONAL)
+        assertThat(current.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+    }
+
     @Test fun invalidResponseAndRequestFailureAreReportedWithoutPartialSuggestions() = runBlocking {
         val source = prepare()
         for (response in listOf(Result.success("无法识别"), Result.failure(IllegalStateException()))) {

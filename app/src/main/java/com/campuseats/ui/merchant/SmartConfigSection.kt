@@ -210,7 +210,8 @@ private fun SmartConfigPreview(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 plan.items.groupBy { it.title }.forEach { (title, items) ->
-                    val append = items.first().id.startsWith("open:") || items.first().id.startsWith("block:")
+                    val append = items.first().id.startsWith("open:") || items.first().id.startsWith("block:") ||
+                        items.first().id.startsWith("attach:") || items.first().id.startsWith("sender:")
                     Text(
                         if (append) "$title · 增量追加" else title,
                         style = MaterialTheme.typography.titleSmall,

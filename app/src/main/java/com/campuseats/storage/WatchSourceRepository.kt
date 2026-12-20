@@ -105,6 +105,8 @@ class WatchSourceRepository(
                         parseMode = next.parseMode,
                         keywordList = next.keywordList.forStorage(global),
                         triggerKeywords = next.triggerKeywords,
+                        triggerSenders = next.triggerSenders,
+                        triggerAttachments = next.triggerAttachments.map { it.name }.distinct(),
                     ),
                 )
             }

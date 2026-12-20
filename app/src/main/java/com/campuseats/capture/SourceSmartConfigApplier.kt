@@ -24,6 +24,8 @@ class SourceSmartConfigApplier(
         }
         val open = plan.addOpenKeywords.filter { "open:$it" in selectedIds }
         val block = plan.addBlockKeywords.filter { "block:$it" in selectedIds && !containsProtectedBookingSignal(it) }
+        val attachments = plan.addTriggerAttachments.filter { "attach:${it.name}" in selectedIds }
+        val senders = plan.addTriggerSenders.filter { "sender:$it" in selectedIds }
         val id = plan.merchant.id
         sources.applySmartConfig(plan.source.id) { current ->
             val merchant = checkNotNull(merchants.getMerchant(id)?.merchant) { "商家已删除" }
@@ -34,6 +36,8 @@ class SourceSmartConfigApplier(
             check(current.merchantId == id && current.sourceName == plan.source.sourceName &&
                 merchant.deletedAtEpochMillis == null && merchant.supplyMode == plan.merchant.supplyMode &&
                 (settings == null || current.settings() == plan.source.settings()) &&
+                (attachments.isEmpty() || current.triggerAttachments == plan.source.triggerAttachments) &&
+                (senders.isEmpty() || current.triggerSenders == plan.source.triggerSenders) &&
                 (note == null || merchant.ruleNote == plan.merchant.ruleNote) &&
                 merchant.bookingWindowRules.filter { it.slot in slots } ==
                     plan.merchant.bookingWindowRules.filter { it.slot in slots }
@@ -58,11 +62,16 @@ class SourceSmartConfigApplier(
                 triggerAtAll = settings.triggerAtAll,
                 parseMode = settings.parseMode,
             )
-            if (open.isEmpty() && block.isEmpty()) return@applySmartConfig next
-            val base = current.configKeywords(global)
-            val words = base.setWords(LocalKeywordCategory.OPEN, base.open + open)
-                .setWords(LocalKeywordCategory.BLOCK, base.block + block)
-            next.copy(keywordList = words, triggerKeywords = words.open)
+            val withKeywords = if (open.isEmpty() && block.isEmpty()) next else {
+                val base = current.configKeywords(global)
+                val words = base.setWords(LocalKeywordCategory.OPEN, base.open + open)
+                    .setWords(LocalKeywordCategory.BLOCK, base.block + block)
+                next.copy(keywordList = words, triggerKeywords = words.open)
+            }
+            withKeywords.copy(
+                triggerAttachments = (current.triggerAttachments + attachments).distinct(),
+                triggerSenders = (current.triggerSenders + senders).distinct(),
+            )
         }
     }
 
