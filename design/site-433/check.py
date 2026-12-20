@@ -1,0 +1,74 @@
+"""Run python check.py with Playwright installed. Set BROWSER_CHANNEL to use system Chrome."""
+import os
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+url = Path(__file__).with_name("index.html").resolve().as_uri()
+download = "https://jinchi.choconote.cn/#download"
+
+with sync_playwright() as pw:
+    browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+    page = browser.new_page(offline=True, viewport={"width": 390, "height": 844})
+    page.goto(url)
+    expect(page.get_by_role("heading", level=1)).to_have_text("今天吃什么？交给今吃。")
+    expect(page.get_by_text("选餐、跟团、囤货、记一餐，一个 App 就够了。")).to_be_in_viewport()
+    primary = page.get_by_role("link", name="下载 Android 版")
+    expect(primary).to_have_attribute("href", download)
+    expect(primary).to_be_in_viewport()
+
+    menu = page.get_by_role("button", name="菜单")
+    menu.click(timeout=1500)
+    nav = page.get_by_role("navigation")
+    for name in ["功能介绍", "翻牌试玩", "使用指南", "常见问题", "GitHub"]:
+        expect(nav.get_by_role("link", name=name)).to_be_visible()
+    page.keyboard.press("Escape")
+    expect(nav).to_be_hidden()
+    trial = page.get_by_role("link", name="先翻一张试试 ↓")
+    trial.click()
+    preview = page.get_by_role("heading", name="翻牌试玩")
+    expect(preview).to_be_in_viewport(ratio=1)
+    menu.click()
+    nav.get_by_text("功能介绍").click()
+    expect(nav).to_be_hidden()
+    expect(primary).to_be_in_viewport()
+
+    for motion in ("reduce", "no-preference"):
+        page.emulate_media(reduced_motion=motion)
+        for width, height in [(320, 568), (360, 640), (375, 667), (390, 844),
+                              (430, 932), (768, 1024), (844, 390), (1024, 768),
+                              (1280, 720), (1440, 900), (1920, 1080)]:
+            page.set_viewport_size({"width": width, "height": height})
+            page.goto(url)
+            print(width, motion)
+            expect(page.get_by_role("img", name="今吃实机 · 今日翻牌")).to_be_visible()
+            assert page.evaluate("Array.from(document.images).every(i => i.naturalWidth > 0)")
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            phone = page.get_by_role("img", name="今吃实机 · 今日翻牌")
+            assert phone.evaluate("i => Math.abs(i.clientWidth * 2136/1080 - i.clientHeight) < 2")
+            brand = page.get_by_role("link", name="今吃 Jinchi").bounding_box()
+            top_download = page.get_by_role("link", name="下载今吃").bounding_box()
+            assert top_download["x"] - brand["x"] - brand["width"] >= 12
+            if height >= 568:
+                for control in [primary, trial]:
+                    expect(control).to_be_in_viewport(ratio=1)
+            expect(nav if width >= 1024 else menu).to_be_visible()
+            if motion == "reduce":
+                assert not page.evaluate("document.getAnimations().length")
+            trial.click()
+            expect(preview).to_be_in_viewport(ratio=1)
+            assert preview.bounding_box()["y"] >= page.locator("header").bounding_box()["height"]
+    for motion in ("reduce", "no-preference"):
+        page.emulate_media(reduced_motion=motion)
+        page.mouse.move(960, 540)
+        page.goto(url)
+        phone = page.get_by_role("img", name="今吃实机 · 今日翻牌")
+        page.evaluate("Promise.all(document.getAnimations().map(a => a.finished))")
+        start = phone.bounding_box()["x"]
+        page.mouse.move(1700, 640)
+        if motion == "reduce":
+            page.wait_for_timeout(250)
+            assert phone.bounding_box()["x"] == start
+        else:
+            page.wait_for_function("(x) => Math.abs(document.querySelector('img[alt*=实机]').getBoundingClientRect().x - x) > 1", arg=start, timeout=1500)
+    browser.close()
