@@ -1,8 +1,8 @@
 package com.campuseats.ui.pantry
 
+import com.campuseats.ui.components.FoodArtTags
 import android.app.Activity
 import android.content.Context
-import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -10,6 +10,7 @@ import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
@@ -21,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.core.app.ActivityOptionsCompat
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -135,8 +137,9 @@ class PantryScreenshotImportUiTest {
         fun finish(image: String?) {
             val request = checkNotNull(pending)
             pending = null
-            if (image == null) dispatchResult(request, Activity.RESULT_CANCELED, null)
-            else dispatchResult(request, Activity.RESULT_OK, Intent().setData(Uri.parse(image)))
+            val delivered = if (image == null) dispatchResult(request, Activity.RESULT_CANCELED, null)
+            else dispatchResult(request, Uri.parse(image))
+            check(delivered) { "选图请求已失效" }
         }
     }
 
@@ -206,12 +209,9 @@ class PantryScreenshotImportUiTest {
     fun pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches() {
         openPantry()
         ocr.text = "贝果 x2 ¥12.00"
-        click("pantry_import_button")
-        composeRule.runOnIdle { picker.finish("content://demo/first") }
-        waitForRecognition("pantry_import_name_0")
-        composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("贝果")
+        pickAndCheckFirstRow("content://demo/first", "贝果")
         assertThat(ocr.requestedUris).hasSize(1)
-        typeField("pantry_import_name_0", "红豆贝果")
+        composeRule.onNodeWithTag("pantry_import_name_0").performTextReplacement("红豆贝果")
 
         ocr.failWith = IllegalStateException("模拟 OCR 失败")
         click("pantry_import_scan")
@@ -231,14 +231,22 @@ class PantryScreenshotImportUiTest {
         click("group_subtab_GROUP")
         click("group_subtab_PANTRY")
         composeRule.waitForText("当前现货 2")
-        click("pantry_import_button")
-        composeRule.runOnIdle { picker.finish("content://demo/second") }
-        waitForRecognition("pantry_import_name_0")
-        composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("吐司")
+        pickAndCheckFirstRow("content://demo/second", "吐司")
         click("pantry_import_confirm")
         composeRule.waitForText("这张截图里的商品还有在库记录，没有重复添加；可编辑现有条目，或在现货列表把这张截图对应的全部批次删除后再重新识别")
         composeRule.onNodeWithTag("pantry_import_cancel").performClick()
         assertThat(allItems().map { it.itemName }).containsExactly("红豆贝果", "吐司")
+    }
+
+    private fun pickAndCheckFirstRow(uri: String, expectedName: String) {
+        composeRule.waitForTag("pantry_import_button").performScrollTo().assertIsDisplayed().assertIsEnabled()
+            .performClick()
+        composeRule.runOnIdle { picker.finish(uri) }
+        composeRule.waitForTag("pantry_import_confirm")
+        waitForRecognition("pantry_import_name_0")
+        composeRule.onNodeWithTag("pantry_import_name_0").performScrollTo().assertIsDisplayed()
+            .assertTextContains(expectedName)
+        composeRule.onNodeWithTag("pantry_import_confirm").assertIsEnabled()
     }
 
     // IO completion is posted to Compose's frame clock; advance frames even when the dialog is otherwise idle.
@@ -302,7 +310,7 @@ class PantryScreenshotImportUiTest {
         val result = runBlocking { recognition.recognize("private.jpg").getOrThrow() }
         var imported = emptyList<com.campuseats.storage.PantryItem>()
         mount(requireNotNull(result.aiPrefill)) { imported = container.pantryRepository.importPantryItems(it) }
-        composeRule.onNodeWithTag("food_art_food_b02_apple").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(FoodArtTags.image("food_b02_apple")).performScrollTo().assertIsDisplayed()
         click("pantry_import_confirm")
         composeRule.waitForIdle()
 
@@ -325,11 +333,11 @@ class PantryScreenshotImportUiTest {
     @Test
     fun editingAnAbbreviatedNameDiscardsTheOriginalSpec() {
         mount(prefill(OrderPrefillItem("111", 1, 1200, recognizedSpec = "青苹果米堡"))) {}
-        composeRule.onNodeWithTag("food_art_food_b02_apple").assertExists()
+        composeRule.onNodeWithTag(FoodArtTags.image("food_b02_apple")).assertExists()
         typeField("pantry_import_name_0", "222")
-        composeRule.onNodeWithTag("food_art_food_g01_plate").assertExists()
+        composeRule.onNodeWithTag(FoodArtTags.image("food_g01_plate")).assertExists()
         typeField("pantry_import_name_0", "全麦吐司")
-        composeRule.onNodeWithTag("food_art_food_b06_whole").assertExists()
+        composeRule.onNodeWithTag(FoodArtTags.image("food_b06_whole")).assertExists()
     }
 
     @Test

@@ -1,5 +1,6 @@
 package com.campuseats.ui
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
@@ -379,7 +380,7 @@ class GroupBuyActivityDetailUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
         fun checkArt(parent: String) = composeRule.onNode(
-            hasTestTag("food_art_food_b02_apple") and hasAnyAncestor(hasTestTag(parent)),
+            hasTestTag(FoodArtTags.image("food_b02_apple")) and hasAnyAncestor(hasTestTag(parent)),
             useUnmergedTree = true,
         ).performScrollTo().assertIsDisplayed()
 

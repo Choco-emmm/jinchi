@@ -1,5 +1,6 @@
 package com.campuseats.ui.meal
 
+import com.campuseats.ui.components.FoodArtTags
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
@@ -117,7 +118,7 @@ class MealPhotoPreviewUiTest {
                 photoPort = FakePhotoPort(), onBack = {}, onSave = { saved = it },
             )
         }
-        val art = composeRule.onNodeWithTag("food_art_food_b01_rice_bread_pandan", useUnmergedTree = true)
+        val art = composeRule.onNodeWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
         composeRule.onNode(hasContentDescription("回看图 1"), true).performScrollTo().assertIsDisplayed()
         art.assertDoesNotExist()
         composeRule.onNodeWithTag("meal_photo_delete_0").performScrollTo().performClick()
@@ -189,7 +190,7 @@ class MealPhotoPreviewUiTest {
             MealLedgerSection(listOf(first.value) + others, mapOf("m-1" to "吐司店"), zone, {})
         }
         fun row(id: String) = hasAnyAncestor(hasTestTag("ledger_record_$id"))
-        val art = hasTestTag("food_art_food_b01_rice_bread_pandan")
+        val art = hasTestTag(FoodArtTags.image("food_b01_rice_bread_pandan"))
         composeRule.onNode(row("fresh") and art, true).assertIsDisplayed()
         composeRule.runOnIdle { first.value = meal }
         composeRule.onNode(row("fresh") and hasContentDescription("回看图 1"), true).assertIsDisplayed()
@@ -197,7 +198,7 @@ class MealPhotoPreviewUiTest {
         for (id in listOf("missing", "broken", "plain")) {
             composeRule.onNode(row(id) and art, true).assertIsDisplayed()
         }
-        composeRule.onNode(row("unknown") and hasTestTag("food_art_food_g01_plate"), true).assertIsDisplayed()
+        composeRule.onNode(row("unknown") and hasTestTag(FoodArtTags.image("food_g01_plate")), true).assertIsDisplayed()
         composeRule.onNodeWithText("111", useUnmergedTree = true).assertIsDisplayed()
     }
 
@@ -209,8 +210,8 @@ class MealPhotoPreviewUiTest {
         val date = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
         composeRule.setContent { MealLedgerSection(listOf(meal, second), mapOf("m-1" to "打卡商家"), zone, {}) }
         val receipt = hasAnyAncestor(hasTestTag("ledger_day_$date"))
-        composeRule.onNode(receipt and hasTestTag("food_art_food_b01_rice_bread_pandan"), true).assertIsDisplayed()
-        composeRule.onNode(receipt and hasTestTag("food_art_food_g01_plate"), true).assertIsDisplayed()
+        composeRule.onNode(receipt and hasTestTag(FoodArtTags.image("food_b01_rice_bread_pandan")), true).assertIsDisplayed()
+        composeRule.onNode(receipt and hasTestTag(FoodArtTags.image("food_g01_plate")), true).assertIsDisplayed()
         composeRule.onNode(receipt and hasContentDescription("回看图 1"), true).assertDoesNotExist()
         composeRule.onNodeWithText("2 餐 · ¥18.50").assertIsDisplayed()
     }
@@ -231,7 +232,7 @@ class MealPhotoPreviewUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("ledger_photo_r-ledger_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("${FoodArtTags.ledgerPhoto("r-ledger")}_0").performScrollTo().performClick()
         composeRule.waitForTag("photo_preview_dialog").assertIsDisplayed()
         composeRule.onNodeWithText("第 1 / 2 张").assertIsDisplayed()
         composeRule.onNodeWithTag("photo_preview_next").performClick()
@@ -269,7 +270,7 @@ class MealPhotoPreviewUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("food_art_food_b01_rice_bread_pandan", useUnmergedTree = true)
+        composeRule.onNodeWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_record_photo_0_0").performScrollTo().performClick()
         composeRule.waitForTag("photo_preview_dialog").assertIsDisplayed()

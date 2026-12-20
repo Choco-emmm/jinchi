@@ -427,7 +427,13 @@ internal fun rememberDefaultHomeSlots(
             PantryTabContent(
                 grid = grid,
                 onGridChange = { enabled ->
-                    scope.launch { container.preferencesRepository.setPantryGrid(enabled) }
+                    scope.launch {
+                        try {
+                            container.preferencesRepository.setPantryGrid(enabled)
+                        } catch (_: java.io.IOException) {
+                            showMessage("囤货布局保存失败，请重试")
+                        }
+                    }
                 },
                 onOpenActivity = { id -> navController.navigate(AppRoutes.groupActivityDetail(id)) },
                 stock = pantryTracked.stock,

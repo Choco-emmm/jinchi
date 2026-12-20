@@ -1,5 +1,6 @@
 package com.campuseats.ui
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
@@ -137,15 +138,15 @@ class PrivatePantryUiTest {
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
 
         composeRule.waitForTag("pantry_card_$LABELED_ID").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_merchant_$LABELED_ID", useUnmergedTree = true)
+        composeRule.onNodeWithTag(FoodArtTags.merchant(LABELED_ID), useUnmergedTree = true)
             .assert(hasText("老妈寄的", substring = true))
-        composeRule.onNodeWithTag("pantry_merchant_$LABELED_ID", useUnmergedTree = true)
+        composeRule.onNodeWithTag(FoodArtTags.merchant(LABELED_ID), useUnmergedTree = true)
             .assert(!hasClickAction())
 
         composeRule.waitForTag("pantry_card_$PLAIN_ID").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_merchant_$PLAIN_ID", useUnmergedTree = true)
+        composeRule.onNodeWithTag(FoodArtTags.merchant(PLAIN_ID), useUnmergedTree = true)
             .assert(hasText("私人来源", substring = true))
-        composeRule.onNodeWithTag("pantry_merchant_$PLAIN_ID", useUnmergedTree = true)
+        composeRule.onNodeWithTag(FoodArtTags.merchant(PLAIN_ID), useUnmergedTree = true)
             .assert(!hasClickAction())
 
         // 私人条目不向商家列表写入任何记录。

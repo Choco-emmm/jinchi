@@ -1,5 +1,6 @@
 package com.campuseats.ui.purchase
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
@@ -179,14 +180,14 @@ class PurchaseAdviceUiTest {
         for (section in listOf("purchase_local_panel", card, "purchase_local_panel")) {
             keys.forEach { key ->
                 composeRule.onNode(
-                    hasTestTag("food_art_$key") and hasAnyAncestor(hasTestTag(section)),
+                    hasTestTag(FoodArtTags.image(key)) and hasAnyAncestor(hasTestTag(section)),
                     useUnmergedTree = true,
                 ).performScrollTo().assertIsDisplayed()
             }
         }
         composeRule.onNodeWithText("在途 面包房：斑斓素米、玄米青苹果米堡、抹茶流心麻薯软欧（6 份）")
             .performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("food_art_food_b01_soy", useUnmergedTree = true)
+        composeRule.onNodeWithTag(FoodArtTags.image("food_b01_soy"), useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
         assertThat(runBlocking { container.pantrySpaceInflightService.observeSnapshot().first() }).isEqualTo(before)
         assertThat(transport.callCount).isEqualTo(0)
@@ -233,15 +234,21 @@ class PurchaseAdviceUiTest {
         assertThat(result.suggestions.map { it.trackedItemId }).containsExactly(tracked.id, null).inOrder()
         val cards = composeRule.onAllNodesWithTag("purchase_suggestion_$merchantId", useUnmergedTree = true)
         cards.assertCountEquals(2)
-        cards[0].assert(hasAnyDescendant(hasTestTag("food_art_food_b01_soy")))
-        cards[1].assert(hasAnyDescendant(hasTestTag("food_art_food_g01_plate")))
+        cards[0].assert(hasAnyDescendant(hasTestTag(FoodArtTags.image("food_b01_soy"))))
+        cards[1].assert(hasAnyDescendant(hasTestTag(FoodArtTags.image("food_g01_plate"))))
         result.suggestions.forEachIndexed { index, suggestion ->
             cards[index].assert(hasAnyDescendant(hasText(suggestion.reason)))
         }
-        for (key in listOf("food_b01_rice_bread_pandan", "food_b02_apple", "food_b09_matcha")) {
-            composeRule.onNodeWithTag("food_art_$key", useUnmergedTree = true)
+        for (key in listOf("food_b01_rice_bread_pandan", "food_b02_apple")) {
+            composeRule.onNodeWithTag(FoodArtTags.image(key), useUnmergedTree = true)
                 .performScrollTo().assertIsDisplayed()
         }
+        val inspiration = "purchase_inspiration_0"
+        composeRule.waitForTag(inspiration).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            hasTestTag(FoodArtTags.image("food_b09_matcha")) and hasAnyAncestor(hasTestTag(inspiration)),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         composeRule.onNode(hasText(tracked.itemName) and hasAnyAncestor(hasTestTag("purchase_suggestion_$merchantId")))
             .performScrollTo().assertIsDisplayed()
         assertThat(transport.callCount).isEqualTo(calls)

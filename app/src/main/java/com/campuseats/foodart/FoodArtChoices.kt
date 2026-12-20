@@ -2,12 +2,16 @@ package com.campuseats.foodart
 
 import kotlinx.serialization.Serializable
 
-/** 空品名只用于商家代表图。私人来源使用批次 ID，绝不以来源说明匹配。 */
+/**
+ * 空品名只用于商家代表图。私人来源使用批次 ID，绝不以来源说明匹配。
+ * 同一编号可对应多种口味，旧选图缺规格时只匹配同样无规格的商品。
+ */
 @Serializable
 data class FoodArtTarget(
     val merchantId: String?,
     val fullName: String = "",
     val pantryId: String? = null,
+    val recognizedSpec: String? = null,
 )
 
 @Serializable
@@ -19,8 +23,9 @@ fun FoodArtInput.artTarget(): FoodArtTarget? {
     if (item.isBlank() && dish.trim().any { it == '\n' || it == '\r' }) return null
     val name = normalizeFoodName(item.ifBlank { dish })
     if (name.isBlank()) return null
-    if (shop != null) return FoodArtTarget(shop, name)
-    return pantryId?.takeIf(String::isNotBlank)?.let { FoodArtTarget(null, name, it) }
+    val spec = recognizedSpec?.let(::normalizeFoodName)?.takeIf { it.isNotBlank() && it != name }
+    if (shop != null) return FoodArtTarget(shop, name, recognizedSpec = spec)
+    return pantryId?.takeIf(String::isNotBlank)?.let { FoodArtTarget(null, name, it, spec) }
 }
 
 class FoodArtChoices(values: List<FoodArtChoice>) {

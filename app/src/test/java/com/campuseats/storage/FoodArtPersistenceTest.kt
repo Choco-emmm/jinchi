@@ -34,20 +34,20 @@ class FoodArtPersistenceTest {
             val backup: PersonalPreferencesBackupStore = repo
             val saved = backup.readFoodArtChoices()
             val choices = FoodArtChoices(saved)
-            assertEquals("itemChoice", choices.resolve(gift).source)
-            assertEquals("item", choices.resolve(gift.copy(pantryId = "another")).source)
-            assertEquals("item", choices.resolve(gift.copy(pantryId = null)).source)
+            assertEquals(FoodArtSource.ITEM_CHOICE, choices.resolve(gift).source)
+            assertEquals(FoodArtSource.ITEM, choices.resolve(gift.copy(pantryId = "another")).source)
+            assertEquals(FoodArtSource.ITEM, choices.resolve(gift.copy(pantryId = null)).source)
             repo.setFoodArtChoice(requireNotNull(shop.artTarget()), null)
             val reset = FoodArtChoices(backup.readFoodArtChoices())
-            assertEquals("fallback", reset.resolve(shop).source)
-            assertEquals("itemChoice", reset.resolve(item).source)
+            assertEquals(FoodArtSource.FALLBACK, reset.resolve(shop).source)
+            assertEquals(FoodArtSource.ITEM_CHOICE, reset.resolve(item).source)
             backup.writeFoodArtChoices(saved)
             repo.setFoodArtChoice(requireNotNull(item.artTarget()), null)
             val other = FoodArtChoices(backup.readFoodArtChoices())
-            assertEquals("merchantChoice", other.resolve(shop).source)
-            assertEquals("item", other.resolve(item).source)
+            assertEquals(FoodArtSource.MERCHANT_CHOICE, other.resolve(shop).source)
+            assertEquals(FoodArtSource.ITEM, other.resolve(item).source)
             backup.writeFoodArtChoices(saved.map { it.copy(pictureKey = "missing") })
-            assertEquals("item", FoodArtChoices(backup.readFoodArtChoices()).resolve(item).source)
+            assertEquals(FoodArtSource.ITEM, FoodArtChoices(backup.readFoodArtChoices()).resolve(item).source)
         }
     }
 }

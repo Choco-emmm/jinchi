@@ -1,6 +1,6 @@
 package com.campuseats.ui.pantry
 
-import com.campuseats.foodart.FoodArtInput
+import com.campuseats.ui.components.foodArtInput
 import com.campuseats.ui.components.FoodArtPicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -213,9 +213,7 @@ fun PantryEditorDialog(
             ) {
                 if (existing != null) {
                     if (merchantId == existing.merchantId && itemName == existing.itemName) {
-                        FoodArtPicker(FoodArtInput(
-                            item = existing.itemName, merchantId = existing.merchantId, pantryId = existing.id,
-                        ))
+                        FoodArtPicker(existing.foodArtInput())
                     }
                     Text(
                         if (existing.initialStockQuantity == null) {

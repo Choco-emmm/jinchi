@@ -51,7 +51,14 @@ internal fun merchantArtHistory(
     }
 
     val imported = batches.groupBy { it.sourceOrderId?.takeIf(String::isNotBlank) }.toMutableMap()
-    imported.remove(null).orEmpty().forEach { record(it.merchantId, listOf(it.itemName)) }
+    val screenshots = imported.remove(null).orEmpty().groupBy {
+        it.merchantId to it.sourceScreenshotHash?.takeIf(String::isNotBlank)
+    }
+    for ((source, stock) in screenshots) {
+        val (merchantId, hash) = source
+        if (hash == null) stock.forEach { record(merchantId, listOf(it.itemName)) }
+        else record(merchantId, stock.map { it.itemName })
+    }
     for (order in orders) {
         val merchantId = merchantByActivity[order.activityId] ?: continue
         val stock = imported.remove(order.id).orEmpty().filter { it.merchantId == merchantId }
