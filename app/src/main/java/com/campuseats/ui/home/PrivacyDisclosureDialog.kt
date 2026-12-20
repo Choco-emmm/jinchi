@@ -39,6 +39,8 @@ internal fun PrivacyDisclosureDialog(
                 }
                 Text("备份与分享", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text("个人备份含全部记录与图片；同校规则包只含勾选的商家规则，不含用餐记录和群消息。")
+                Text("清单作者账号", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text("登录时，同校清单服务验证并保存邮箱，公开署名只使用昵称。登录凭证在本机加密保存，不随备份或清单分享。访客仍能浏览、导入、关注、制作和私发清单。")
                 Text("可选权限", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text("通知使用权（自动追团）、通知/日历（提醒）、大致定位（选省份）、安装未知应用（应用内更新）均为可选，拒绝不影响手动使用。")
             }

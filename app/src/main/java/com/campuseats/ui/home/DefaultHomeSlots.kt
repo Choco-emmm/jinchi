@@ -209,6 +209,7 @@ internal fun rememberDefaultHomeSlots(
                 onClick = { navController.navigate(AppRoutes.TASTE_PROFILE) },
             )
         },
+        authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
         eatQuickCapture = {
             EatQuickCaptureBar(
                 onPickImage = onPickImage,
