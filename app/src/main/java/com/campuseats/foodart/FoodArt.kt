@@ -1,0 +1,98 @@
+package com.campuseats.foodart
+
+import java.text.Normalizer
+import kotlinx.serialization.Serializable
+
+/**
+ * itemChoice 已由调用方按商家 ID 与规范化完整品名限定。dish 只接收目标场次明确单菜。
+ * history 是同商家按履约去重后的独立品名，未知品名也占分母，仅用于商家代表图。
+ */
+@Serializable
+data class FoodArtInput(
+    val item: String = "",
+    val dish: String = "",
+    val merchant: String = "",
+    val aliases: List<String> = emptyList(),
+    val history: List<String> = emptyList(),
+    val itemChoice: String? = null,
+    val merchantChoice: String? = null,
+    val merchantView: Boolean = false,
+    val merchantId: String? = null,
+)
+
+@Serializable
+data class FoodArt(val type: String?, val id: String, val source: String)
+
+private const val PLATE = "food_g01_plate"
+private val bases = foodPictures.values.filter { it.type != null && it.flavor == null }.associateBy { it.type }
+private val variants = foodPictures.values.filter { it.flavor != null }.groupBy { it.type }
+private val aliases = mapOf(
+    "米面包" to listOf("素米", "素米面包"),
+    "贝果" to listOf("素贝", "米贝果", "碱水米贝果", "bagel"),
+    "馒头" to listOf("加心馒", "夹心馒", "米馒头"),
+    "软欧" to listOf("软欧包"),
+    "吐司" to listOf("吐司面包"),
+    "海盐卷" to listOf("盐面包"),
+    "麻糍" to listOf("麻糬"),
+    "包子" to listOf("肉包", "菜包"),
+    "烧卖" to listOf("烧麦"),
+    "牛肉面" to listOf("牛肉拉面"),
+    "馄饨" to listOf("云吞"),
+    "番茄炒蛋盖饭" to listOf("番茄鸡蛋盖饭"),
+    "芝士汉堡" to listOf("芝士牛肉汉堡"),
+    "煎饼果子" to listOf("煎饼馃子"),
+    "可颂" to listOf("牛角包"),
+)
+private val terms = foodPictures.values.mapNotNull { it.type }.distinct().flatMap { type ->
+    (aliases[type].orEmpty() + type).map { it to type }
+}.sortedByDescending { it.first.length }
+
+fun normalizeFoodName(name: String): String =
+    Normalizer.normalize(name, Normalizer.Form.NFKC).lowercase().filterNot { it.isWhitespace() }
+
+private val mixed = Regex("[+、&/,;；]|双拼|套餐|拼盘|组合|混合装")
+
+private fun identify(name: String): String? {
+    // 先保留菜单行边界，避免规范化后把上一道菜的口味拼到下一道。
+    if (name.trim().any { it == '\n' || it == '\r' }) return null
+    var text = normalizeFoodName(name)
+    if (text.isEmpty() || mixed.containsMatchIn(text)) return null
+    if ("软欧" in text) text = text.replace("麻糍", "").replace("麻薯", "")
+    var match: String? = null
+    for ((term, type) in terms) {
+        if (term !in text) continue
+        if (match != null && match != type) return null
+        match = type
+        text = text.replace(term, "")
+    }
+    return match
+}
+
+private fun picture(type: String, name: String): String {
+    val text = normalizeFoodName(name).replace("乳酪", "奶酪").replace("加心", "夹心")
+    val matches = variants[type].orEmpty().filter { it.flavor!! in text }
+    val specific = matches.filterNot { it.flavor == "夹心" }.singleOrNull()
+    return specific?.key ?: matches.find { it.flavor == "夹心" }?.key ?: bases[type]?.key ?: PLATE
+}
+
+fun resolveFoodArt(input: FoodArtInput): FoodArt = with(input) {
+    if (!merchantView) {
+        val type = identify(item)
+        if (item.isNotBlank() && itemChoice != null && itemChoice in foodPictures) {
+            return FoodArt(type, itemChoice, "itemChoice")
+        }
+        if (type != null) return FoodArt(type, picture(type, item), "item")
+        identify(dish)?.let { return FoodArt(it, picture(it, dish), "dish") }
+    }
+    if (merchantChoice != null && merchantChoice in foodPictures) {
+        return FoodArt(null, merchantChoice, "merchantChoice")
+    }
+    val named = (aliases + merchant).mapNotNull(::identify).distinct()
+    named.singleOrNull()?.let { return FoodArt(null, bases[it]?.key ?: PLATE, "merchant") }
+    if (merchantView && named.isEmpty() && history.size >= 3) {
+        val counts = history.mapNotNull(::identify).groupingBy { it }.eachCount()
+        val dominant = counts.entries.find { it.value >= 3 && it.value >= history.size * 0.8 }
+        bases[dominant?.key]?.let { return FoodArt(null, it.key, "history") }
+    }
+    FoodArt(null, PLATE, "fallback")
+}

@@ -1,0 +1,1057 @@
+[
+  {
+    "input": {
+      "item": "米面包"
+    },
+    "expected": {
+      "type": "米面包",
+      "id": "food_b01_rice_bread_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "米堡·夹心示意"
+    },
+    "expected": {
+      "type": "米堡",
+      "id": "food_b02_filled",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_bagel_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "夹心贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b04_bagel_filled",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "恰巴塔"
+    },
+    "expected": {
+      "type": "恰巴塔",
+      "id": "food_b05_ciabatta",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "厚切方吐司"
+    },
+    "expected": {
+      "type": "吐司",
+      "id": "food_b06_toast_thick_square",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "碱水包"
+    },
+    "expected": {
+      "type": "碱水包",
+      "id": "food_b07_pretzel_bun",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "碱水棒"
+    },
+    "expected": {
+      "type": "碱水棒",
+      "id": "food_b08_pretzel_stick",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "海盐卷"
+    },
+    "expected": {
+      "type": "海盐卷",
+      "id": "food_b09_salt_roll",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "可颂"
+    },
+    "expected": {
+      "type": "可颂",
+      "id": "food_b10_croissant",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "蓝莓奶酪软欧"
+    },
+    "expected": {
+      "type": "软欧",
+      "id": "food_b11_blueberry_soft",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "法棍"
+    },
+    "expected": {
+      "type": "法棍",
+      "id": "food_b12_baguette",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "菠萝包"
+    },
+    "expected": {
+      "type": "菠萝包",
+      "id": "food_b13_pineapple",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "司康"
+    },
+    "expected": {
+      "type": "司康",
+      "id": "food_b14_scone",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "肉桂卷"
+    },
+    "expected": {
+      "type": "肉桂卷",
+      "id": "food_b15_cinnamon",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "烧卖"
+    },
+    "expected": {
+      "type": "烧卖",
+      "id": "food_c01_shumai",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "包子"
+    },
+    "expected": {
+      "type": "包子",
+      "id": "food_c02_baozi_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "馒头"
+    },
+    "expected": {
+      "type": "馒头",
+      "id": "food_c03_mantou_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "水饺"
+    },
+    "expected": {
+      "type": "水饺",
+      "id": "food_c04_dumpling_boiled",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "白皮麻糍"
+    },
+    "expected": {
+      "type": "麻糍",
+      "id": "food_c06_mochi",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "油条"
+    },
+    "expected": {
+      "type": "油条",
+      "id": "food_c10_youtiao",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "煎饼果子"
+    },
+    "expected": {
+      "type": "煎饼果子",
+      "id": "food_c11_jianbing",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "粽子"
+    },
+    "expected": {
+      "type": "粽子",
+      "id": "food_c12_zongzi",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "煎饺"
+    },
+    "expected": {
+      "type": "煎饺",
+      "id": "food_pan_fried_dumplings",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "葱油饼"
+    },
+    "expected": {
+      "type": "葱油饼",
+      "id": "food_scallion_pancake",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "春卷"
+    },
+    "expected": {
+      "type": "春卷",
+      "id": "food_spring_roll",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "馄饨"
+    },
+    "expected": {
+      "type": "馄饨",
+      "id": "food_wonton_soup",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "饭团"
+    },
+    "expected": {
+      "type": "饭团",
+      "id": "food_r01_rice_ball",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "蛋炒饭"
+    },
+    "expected": {
+      "type": "蛋炒饭",
+      "id": "food_r02_egg_fried_rice",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "打抛饭"
+    },
+    "expected": {
+      "type": "打抛饭",
+      "id": "food_r03_thai_basil_rice",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "咖喱饭"
+    },
+    "expected": {
+      "type": "咖喱饭",
+      "id": "food_r04_curry_rice",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "照烧鸡腿饭"
+    },
+    "expected": {
+      "type": "照烧鸡腿饭",
+      "id": "food_r08_chicken",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "蛋包饭"
+    },
+    "expected": {
+      "type": "蛋包饭",
+      "id": "food_r09_omelet",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "白粥"
+    },
+    "expected": {
+      "type": "白粥",
+      "id": "food_r10_porridge",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "卤肉饭"
+    },
+    "expected": {
+      "type": "卤肉饭",
+      "id": "food_braised_pork_rice",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "白米饭"
+    },
+    "expected": {
+      "type": "白米饭",
+      "id": "food_rice_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "番茄炒蛋盖饭"
+    },
+    "expected": {
+      "type": "番茄炒蛋盖饭",
+      "id": "food_tomato_egg_rice",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "汤面"
+    },
+    "expected": {
+      "type": "汤面",
+      "id": "food_n01_noodle_soup",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "炒面"
+    },
+    "expected": {
+      "type": "炒面",
+      "id": "food_n02_stir_fried_noodles",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "汤米线"
+    },
+    "expected": {
+      "type": "汤米线",
+      "id": "food_n06_rice_noodle",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "意大利面"
+    },
+    "expected": {
+      "type": "意大利面",
+      "id": "food_n07_pasta",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "牛肉面"
+    },
+    "expected": {
+      "type": "牛肉面",
+      "id": "food_beef_noodle_soup",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "拌面"
+    },
+    "expected": {
+      "type": "拌面",
+      "id": "food_mixed_noodles",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "炒米粉"
+    },
+    "expected": {
+      "type": "炒米粉",
+      "id": "food_stir_fried_rice_vermicelli",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "芝士汉堡"
+    },
+    "expected": {
+      "type": "芝士汉堡",
+      "id": "food_w01_burger",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "三明治"
+    },
+    "expected": {
+      "type": "三明治",
+      "id": "food_w02_sandwich",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "披萨"
+    },
+    "expected": {
+      "type": "披萨",
+      "id": "food_w03_pizza",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "炸鸡腿"
+    },
+    "expected": {
+      "type": "炸鸡腿",
+      "id": "food_w04_chicken",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "沙拉"
+    },
+    "expected": {
+      "type": "沙拉",
+      "id": "food_w05_salad",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "卷饼"
+    },
+    "expected": {
+      "type": "卷饼",
+      "id": "food_w06_wrap",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "珍珠奶茶"
+    },
+    "expected": {
+      "type": "珍珠奶茶",
+      "id": "food_d01_boba",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "拿铁"
+    },
+    "expected": {
+      "type": "拿铁",
+      "id": "food_d02_latte",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "柠檬茶"
+    },
+    "expected": {
+      "type": "柠檬茶",
+      "id": "food_d03_lemon",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "酸奶"
+    },
+    "expected": {
+      "type": "酸奶",
+      "id": "food_d04_yogurt",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "草莓蛋糕"
+    },
+    "expected": {
+      "type": "草莓蛋糕",
+      "id": "food_d05_cake",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "蛋挞"
+    },
+    "expected": {
+      "type": "蛋挞",
+      "id": "food_d06_tart",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "焦糖布丁"
+    },
+    "expected": {
+      "type": "焦糖布丁",
+      "id": "food_d07_pudding",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "冰淇淋"
+    },
+    "expected": {
+      "type": "冰淇淋",
+      "id": "food_d08_icecream",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "可可米面包"
+    },
+    "expected": {
+      "type": "米面包",
+      "id": "food_b01_cocoa",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "抹茶米面包"
+    },
+    "expected": {
+      "type": "米面包",
+      "id": "food_b01_matcha",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "斑斓米面包"
+    },
+    "expected": {
+      "type": "米面包",
+      "id": "food_b01_rice_bread_pandan",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "豆奶米面包"
+    },
+    "expected": {
+      "type": "米面包",
+      "id": "food_b01_soy",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "青苹果米堡"
+    },
+    "expected": {
+      "type": "米堡",
+      "id": "food_b02_apple",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "芒果奶酪米堡"
+    },
+    "expected": {
+      "type": "米堡",
+      "id": "food_b02_mango",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "草莓奶酪米堡"
+    },
+    "expected": {
+      "type": "米堡",
+      "id": "food_b02_rice_burger_strawberry",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "蓝莓贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_blueberry",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "芝士贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_cheese",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "可可贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_cocoa",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "抹茶贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_matcha",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "芝麻贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_sesame",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "葡萄干吐司"
+    },
+    "expected": {
+      "type": "吐司",
+      "id": "food_b06_raisin",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "全麦吐司"
+    },
+    "expected": {
+      "type": "吐司",
+      "id": "food_b06_whole",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "抹茶海盐卷"
+    },
+    "expected": {
+      "type": "海盐卷",
+      "id": "food_b09_matcha",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "黑芝麻馒头"
+    },
+    "expected": {
+      "type": "馒头",
+      "id": "food_c02_black_sesame_mantou",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "南瓜馒头"
+    },
+    "expected": {
+      "type": "馒头",
+      "id": "food_c03_pumpkin",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "紫薯馒头"
+    },
+    "expected": {
+      "type": "馒头",
+      "id": "food_c03_purple",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "奥利奥粉麻糍"
+    },
+    "expected": {
+      "type": "麻糍",
+      "id": "food_c06_mochi_cookie_powder",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "黄豆粉麻糍"
+    },
+    "expected": {
+      "type": "麻糍",
+      "id": "food_c06_mochi_soy_powder",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "111"
+    },
+    "expected": {
+      "type": null,
+      "id": "food_g01_plate",
+      "source": "fallback"
+    }
+  },
+  {
+    "input": {
+      "item": "斑斓素米"
+    },
+    "expected": {
+      "type": "米面包",
+      "id": "food_b01_rice_bread_pandan",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "豆奶素米面包"
+    },
+    "expected": {
+      "type": "米面包",
+      "id": "food_b01_soy",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "玄米青苹果米堡"
+    },
+    "expected": {
+      "type": "米堡",
+      "id": "food_b02_apple",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "米馒头"
+    },
+    "expected": {
+      "type": "馒头",
+      "id": "food_c03_mantou_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "食养加心馒"
+    },
+    "expected": {
+      "type": "馒头",
+      "id": "food_c03_mantou_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "黑芝麻食养加心馒"
+    },
+    "expected": {
+      "type": "馒头",
+      "id": "food_c02_black_sesame_mantou",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "素贝"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_bagel_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "玫瑰紫米贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_bagel_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "碱水米贝果"
+    },
+    "expected": {
+      "type": "贝果",
+      "id": "food_b03_bagel_plain",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "抹茶海盐卷"
+    },
+    "expected": {
+      "type": "海盐卷",
+      "id": "food_b09_matcha",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "抹茶流心麻薯软欧"
+    },
+    "expected": {
+      "type": "软欧",
+      "id": "food_g01_plate",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "贝果+吐司"
+    },
+    "expected": {
+      "type": null,
+      "id": "food_g01_plate",
+      "source": "fallback"
+    }
+  },
+  {
+    "input": {
+      "item": "奶茶"
+    },
+    "expected": {
+      "type": null,
+      "id": "food_g01_plate",
+      "source": "fallback"
+    }
+  },
+  {
+    "input": {
+      "item": "米堡"
+    },
+    "expected": {
+      "type": "米堡",
+      "id": "food_b02_filled",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "merchant": "恰巴塔店",
+      "item": "蓝莓厚切吐司"
+    },
+    "expected": {
+      "type": "吐司",
+      "id": "food_b06_toast_thick_square",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "merchant": "恰巴塔店",
+      "merchantView": true
+    },
+    "expected": {
+      "type": null,
+      "id": "food_b05_ciabatta",
+      "source": "merchant"
+    }
+  },
+  {
+    "input": {
+      "history": [
+        "素贝",
+        "贝果",
+        "紫米贝果"
+      ],
+      "merchantView": true
+    },
+    "expected": {
+      "type": null,
+      "id": "food_b03_bagel_plain",
+      "source": "history"
+    }
+  },
+  {
+    "input": {
+      "history": [
+        "素贝",
+        "贝果",
+        "紫米贝果"
+      ]
+    },
+    "expected": {
+      "type": null,
+      "id": "food_g01_plate",
+      "source": "fallback"
+    }
+  },
+  {
+    "input": {
+      "history": [
+        "素贝"
+      ],
+      "merchantView": true
+    },
+    "expected": {
+      "type": null,
+      "id": "food_g01_plate",
+      "source": "fallback"
+    }
+  },
+  {
+    "input": {
+      "history": [
+        "素贝",
+        "贝果",
+        "紫米贝果",
+        "吐司",
+        "馒头"
+      ],
+      "merchantView": true
+    },
+    "expected": {
+      "type": null,
+      "id": "food_g01_plate",
+      "source": "fallback"
+    }
+  },
+  {
+    "input": {
+      "item": "111",
+      "dish": "水饺"
+    },
+    "expected": {
+      "type": "水饺",
+      "id": "food_c04_dumpling_boiled",
+      "source": "dish"
+    }
+  },
+  {
+    "input": {
+      "item": "吐司",
+      "merchantChoice": "food_g02_bowl"
+    },
+    "expected": {
+      "type": "吐司",
+      "id": "food_b06_toast_thick_square",
+      "source": "item"
+    }
+  },
+  {
+    "input": {
+      "item": "吐司",
+      "itemChoice": "food_g02_bowl"
+    },
+    "expected": {
+      "type": "吐司",
+      "id": "food_g02_bowl",
+      "source": "itemChoice"
+    }
+  },
+  {
+    "input": {
+      "item": "吐司",
+      "itemChoice": "missing"
+    },
+    "expected": {
+      "type": "吐司",
+      "id": "food_b06_toast_thick_square",
+      "source": "item"
+    }
+  }
+]
