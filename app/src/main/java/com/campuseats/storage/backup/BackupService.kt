@@ -56,6 +56,7 @@ import com.campuseats.storage.db.TrackedItemEntity
 import com.campuseats.storage.db.WatchSourceEntity
 import com.campuseats.storage.db.dayMaskToDays
 import com.campuseats.storage.db.daysToDayMask
+import com.campuseats.update.AppVersion
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import java.time.DayOfWeek
@@ -187,6 +188,7 @@ class BackupService(
     private val preferences: PersonalPreferencesBackupStore? = null,
     /** 本地回看图字节读写端口；为 null 时仅做结构化 JSON 往返，不读写图片文件。 */
     private val photoPort: BackupPhotoPort? = null,
+    private val currentVersion: AppVersion = AppVersion.current,
 ) {
     private val merchantDao get() = database.merchantDao()
     private val groupDao get() = database.customGroupDao()
@@ -208,7 +210,7 @@ class BackupService(
     // 导出
     // ---------------------------------------------------------------------
 
-    suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis())
+    suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis(), currentVersion)
 
     /** 同校清单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
     suspend fun exportTemplate(): BackupFile {
@@ -465,11 +467,15 @@ class BackupService(
     suspend fun previewTemplate(bytes: ByteArray): TemplateImportPreview =
         previewPublicPack(decodePublicFile(bytes))
 
-    private suspend fun previewPublicPack(pack: RulePack) =
-        database.withTransaction { database.previewPublicPack(pack) }
+    private suspend fun previewPublicPack(pack: RulePack): TemplateImportPreview {
+        pack.checkCompatibility(currentVersion)
+        return database.withTransaction { database.previewPublicPack(pack) }
+    }
 
-    suspend fun confirmTemplate(preview: TemplateImportPreview, selectedIds: Set<String>): ImportSummary =
-        database.commitPublicPack(preview, selectedIds.toSet(), clock.nowEpochMillis())
+    suspend fun confirmTemplate(preview: TemplateImportPreview, selectedIds: Set<String>): ImportSummary {
+        preview.pack.checkCompatibility(currentVersion)
+        return database.commitPublicPack(preview, selectedIds.toSet(), clock.nowEpochMillis())
+    }
 
     /** 全量备份导入（纯结构化）：增量合并或清空恢复；两种模式执行前都强制在本地留存可读回的回滚快照。 */
     suspend fun importFull(

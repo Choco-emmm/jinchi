@@ -152,6 +152,7 @@ open class AppContainer(
     private val updatesDir: java.io.File =
         java.io.File(System.getProperty("java.io.tmpdir"), "campus-eats-updates"),
     private val backupPhotoPort: BackupPhotoPort? = null,
+    private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
 ) {
     private val injectedNotificationGateway: NotificationGateway = notificationGateway
     private val injectedWakeLockPort: WakeLockPort = wakeLockPort
@@ -610,6 +611,7 @@ open class AppContainer(
             keywords = preferencesRepository,
             preferences = preferencesRepository,
             photoPort = backupPhotoPort,
+            currentVersion = currentVersion,
         )
     }
 
@@ -767,10 +769,7 @@ open class AppContainer(
             transport = injectedAppUpdateTransport
                 ?: com.campuseats.update.HttpUrlConnectionAppUpdateTransport(),
             manifestUrl = com.campuseats.BuildConfig.UPDATE_MANIFEST_URL,
-            currentVersion = com.campuseats.update.AppVersion(
-                code = com.campuseats.BuildConfig.VERSION_CODE,
-                name = com.campuseats.BuildConfig.VERSION_NAME,
-            ),
+            currentVersion = currentVersion,
             deviceSdk = android.os.Build.VERSION.SDK_INT,
             updatesDir = updatesDir,
         )
