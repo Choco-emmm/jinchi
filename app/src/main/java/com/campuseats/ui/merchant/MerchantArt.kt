@@ -14,6 +14,7 @@ import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.ui.components.FoodArtImage
+import com.campuseats.ui.components.FoodArtPicker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -66,16 +67,15 @@ internal fun merchantArtHistory(
 }
 
 @Composable
-internal fun MerchantArt(profile: MerchantProfile, size: Dp, history: List<String>) {
+internal fun MerchantArt(profile: MerchantProfile, size: Dp, history: List<String>, editable: Boolean = false) {
     val merchant = profile.merchant
-    FoodArtImage(
-        input = FoodArtInput(
-            merchantId = merchant.id,
-            merchant = merchant.name,
-            aliases = merchant.aliases,
-            history = history,
-            merchantView = true,
-        ),
-        modifier = Modifier.size(size),
+    val input = FoodArtInput(
+        merchantId = merchant.id,
+        merchant = merchant.name,
+        aliases = merchant.aliases,
+        history = history,
+        merchantView = true,
     )
+    FoodArtImage(input, Modifier.size(size))
+    if (editable) FoodArtPicker(input)
 }

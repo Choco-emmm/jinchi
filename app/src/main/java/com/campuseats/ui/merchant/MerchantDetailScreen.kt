@@ -262,7 +262,7 @@ fun MerchantDetailScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    MerchantArt(profile, 88.dp, artHistory)
+                    MerchantArt(profile, 88.dp, artHistory, editable = true)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),

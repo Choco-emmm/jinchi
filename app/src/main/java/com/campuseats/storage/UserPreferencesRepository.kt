@@ -1,5 +1,8 @@
 package com.campuseats.storage
 
+import com.campuseats.foodart.FoodArtChoice
+import com.campuseats.foodart.FoodArtTarget
+import kotlinx.coroutines.flow.distinctUntilChanged
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
@@ -130,6 +133,29 @@ class UserPreferencesRepository(
     private val dataStore: DataStore<Preferences>,
     private val clock: Clock = SystemClock(),
 ) : LocalKeywordStore, PersonalPreferencesBackupStore {
+    private val foodArtKey = stringPreferencesKey("food_art_choices")
+
+    private fun decodeFoodArtChoices(encoded: String?): List<FoodArtChoice> =
+        encoded?.let { backupJson.decodeFromString<List<FoodArtChoice>>(it) }.orEmpty()
+
+    fun observeFoodArtChoices(): Flow<List<FoodArtChoice>> =
+        dataStore.data.map { it[foodArtKey] }.distinctUntilChanged().map { decodeFoodArtChoices(it) }
+
+    suspend fun setFoodArtChoice(target: FoodArtTarget, pictureKey: String?) {
+        dataStore.edit { prefs ->
+            val others = decodeFoodArtChoices(prefs[foodArtKey]).filterNot { it.target == target }
+            prefs[foodArtKey] = Json.encodeToString(
+                if (pictureKey == null) others else others + FoodArtChoice(target, pictureKey),
+            )
+        }
+    }
+
+    override suspend fun readFoodArtChoices() = observeFoodArtChoices().first()
+
+    override suspend fun writeFoodArtChoices(values: List<FoodArtChoice>) {
+        dataStore.edit { it[foodArtKey] = Json.encodeToString(values) }
+    }
+
     fun observeSmartConfigDismissed(merchantId: String): Flow<Boolean> =
         dataStore.data.map { merchantId in it[KEY_SMART_CONFIG_DISMISSED].orEmpty() }
 

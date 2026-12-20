@@ -8,12 +8,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.foodart.foodPictures
-import com.campuseats.foodart.resolveFoodArt
 
 /** 仅展示内置示意图，品名由宿主以文字提供。 */
 @Composable
 fun FoodArtImage(input: FoodArtInput, modifier: Modifier = Modifier) {
-    val picture = remember(input) { foodPictures.getValue(resolveFoodArt(input).id) }
+    val choices = LocalFoodArt.current
+    val picture = remember(input, choices) { foodPictures.getValue(choices.resolve(input).id) }
     Image(
         painter = painterResource(picture.drawable),
         contentDescription = null,

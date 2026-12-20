@@ -146,6 +146,30 @@ class DailyRecommendationHostIntegrationTest {
     }
 
     @Test
+    fun visibleSessionArtTracksSameProductCorrectionAndReset() {
+        val repo = buildContainer(online = false, configureByok = false).preferencesRepository
+        val shop = TestFixtures.merchantProfile(supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        val id = shop.merchant.id
+        val card = Recommendation(
+            profile = shop, score = 1.0, reasons = emptyList(), lastEatenAtEpochMillis = null,
+            referencePriceCents = null, recentGoodCount = 0, urgentCutoffAtEpochMillis = null,
+            session = BookableMealActivity(id, null, null, "lunch", summary = "斑斓素米"),
+        )
+        composeRule.setScrollableThemedContent {
+            com.campuseats.ui.components.ProvideFoodArt(repo) {
+                RecommendationArt(card, androidx.compose.ui.Modifier)
+            }
+        }
+        val target = com.campuseats.foodart.FoodArtTarget(id, "斑斓素米")
+        fun art(key: String) = composeRule.waitForNode(hasTestTag("food_art_$key"), useUnmergedTree = true)
+        art("food_b01_rice_bread_pandan")
+        kotlinx.coroutines.runBlocking { repo.setFoodArtChoice(target, "food_g02_bowl") }
+        art("food_g02_bowl")
+        kotlinx.coroutines.runBlocking { repo.setFoodArtChoice(target, null) }
+        art("food_b01_rice_bread_pandan")
+    }
+
+    @Test
     fun optInLoadsOncePerSlotAndOnlyForToday() {
         val container = buildContainer(online = true, configureByok = true)
         runBlocking { container.preferencesRepository.setAutoDailyRecommendation(true) }

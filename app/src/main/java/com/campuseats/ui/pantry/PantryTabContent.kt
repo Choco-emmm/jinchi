@@ -389,9 +389,10 @@ private fun PantryItemCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
+            val art = FoodArtInput(item = item.itemName, merchantId = item.merchantId, pantryId = item.id)
             if (grid) {
                 FoodArtImage(
-                    input = FoodArtInput(item = item.itemName, merchantId = item.merchantId),
+                    input = art,
                     modifier = Modifier.fillMaxWidth().height(104.dp),
                 )
                 Text(
@@ -421,6 +422,7 @@ private fun PantryItemCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    FoodArtImage(art, Modifier.padding(end = 8.dp).size(44.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(

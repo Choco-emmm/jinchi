@@ -133,6 +133,41 @@ class PantryEndToEndUiTest {
     }
 
     @Test
+    fun previewCancelConfirmAndResetAcrossPantryLayouts() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_pantry_card").performClick()
+        fun open() = composeRule.waitForTag("pantry_card_$ITEM_ID").performClick()
+        fun preview() {
+            composeRule.waitForText("商品选图").performScrollTo().performClick()
+            composeRule.waitForTag("pick_food_b01_rice_bread_plain").performClick()
+            composeRule.waitForTag("preview_food_b01_rice_bread_plain")
+        }
+        fun close() = composeRule.waitForTag("pantry_cancel_button").performClick()
+        fun art(id: String) = composeRule.waitForNode(hasTestTag("food_art_$id"), useUnmergedTree = true)
+        open()
+        preview()
+        composeRule.onNodeWithTag("cancel_food_art").performClick()
+        close()
+        art("food_b03_bagel_plain")
+        open()
+        preview()
+        composeRule.onNodeWithText("确认选图").performClick()
+        composeRule.waitForNode(hasTestTag("chosen_food_b01_rice_bread_plain"), useUnmergedTree = true)
+        close()
+        art("food_b01_rice_bread_plain")
+        composeRule.onNodeWithText("网格").performScrollTo().performClick()
+        composeRule.waitForText("列表")
+        art("food_b01_rice_bread_plain")
+        open()
+        composeRule.waitForText("商品选图").performScrollTo().performClick()
+        composeRule.waitForText("恢复自动").performClick()
+        composeRule.onNodeWithText("确认选图").performClick()
+        composeRule.waitForNode(hasTestTag("chosen_auto"), useUnmergedTree = true)
+        close()
+        art("food_b03_bagel_plain")
+    }
+
+    @Test
     fun layout_gridShowsBatchAndSurvivesLeavingPantry() {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("home_pantry_card").performClick()
