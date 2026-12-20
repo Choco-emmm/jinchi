@@ -10,6 +10,7 @@ import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import com.campuseats.BuildConfig
+import com.campuseats.R
 
 /**
  * 生产实现：独立「开团提醒」高优先级通知渠道（与查价渠道 `price_check_reminders` 隔离），
@@ -57,7 +58,7 @@ class AndroidGroupBuyReminderPort(
             )
         }
         val builder = NotificationCompat.Builder(context, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setSmallIcon(R.drawable.ic_stat_jinchi)
             .setContentTitle(message.title)
             .setContentText(message.body)
             .setStyle(NotificationCompat.BigTextStyle().bigText(message.body))
