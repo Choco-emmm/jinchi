@@ -1,8 +1,8 @@
 # 12 月 19 日通知捕获与开团活动真机联动验收（调试包）
 
-测试时间：2026-12-19 20:3x–23:56（Asia/Shanghai），含第一轮基线（19:59 安装包）、第二轮修复复跑 / 扩展覆盖（22:08 安装包）、第三轮手动转换去重 / 忽略来源补测（22:35 安装包）、第四轮真实 DeepSeek AI 辅助解析（22:56–23:05）与第五轮智能增强 / AI 托管真机覆盖（23:1x–23:56）。
+测试时间：2026-12-19 20:3x–23:56（Asia/Shanghai），含第一轮基线（19:59 安装包）、第二轮修复复跑 / 扩展覆盖（22:08 安装包）、第三轮手动转换去重 / 忽略来源补测（22:35 安装包）、第四轮真实 DeepSeek AI 辅助解析（22:56–23:05）、第五轮智能增强 / AI 托管真机覆盖（23:1x–23:56）与第六轮 AI 智能配置真机端到端（2026-12-20 10:27–10:45）。
 测试设备：备用机 HMA-AL00 / Android 10，serial `66J0218B29010907`。
-被测包：`cn.choconote.jinchi.debug`，`versionName=0.1.0`，最新安装更新时间 `2026-12-19 22:35:19`。
+被测包：`cn.choconote.jinchi.debug`，`versionName=0.1.0`；第六轮安装更新时间 `2026-12-20 10:37:34`，APK SHA-256 `4bac1ae84b8a4af4478e910672718f64d419740ea8ec057e2d630f217fab3c99`。
 发送端：Windows 桌面微信，仅向白名单群「测试01」发送；手机微信保持后台，今吃调试版保持前台。
 说明：测试期间 `com.campuseats` 也在活跃监听列表，其旧通知「开团捕获 · 吃吃吃」为残留，不计入结果；只统计调试包 UI、捕获日志与调试包通知。第五轮中途再次见到该旧包残留通知后已 `am force-stop com.campuseats`（并 force-stop `com.campuseats.qa1217`）。未手工改 App DB，未删除 / 撤回测试消息。
 
@@ -115,6 +115,19 @@
 | H4 停接走本地兜底 | 发送 `星期日接龙停止接单` | 无新增 L2CALL（未调 AI）；捕获日志 23:56 `已捕获线索` 展示原文 `星期日接龙停止接单`；未自动关闭任何活动（首次发送 `Sent=False` 后重试，群内留下重复文本，捕获侧只落一条线索） | ✅ `BookingStatusNotice.matches` 单条消息走本地确定性兜底；多候选不误关，落待核实捕获线索 |
 | 收尾清理 | 来源切回纯本地；清 API Key；丢弃停接线索；跳过新增的两场活动；force-stop 旧包与 qa 包 | 来源恢复 `按条件 · 命中 11 词 · 纯本地`；toast `已清除本机 API Key`，字段标签恢复为 `API Key`；线索 toast `已丢弃该线索` 后 `待核实 0 条`；两场均 toast `已切换为「已跳过」`，活动筛选 `待核实 0`；活动总数 `共 10 场`；`com.campuseats`、`com.campuseats.qa1217` 已 force-stop，前台为调试包 | ✅ 收尾后来源 / 密钥 / 收件箱干净，仅保留 2 场已跳过活动记录 |
 
+### 第六轮：AI 智能配置真机端到端（2026-12-20 10:27–10:45，安装包 `4bac1ae8…`）
+
+配置与清理说明：本机环境变量 `DEEPSEEK_API_KEY` 仅通过「我的 → 今吃帮助 → 配置 AI 模型 → DeepSeek → API Key → 保存配置」写入真机调试包（`deepseek-flash`，`https://api.deepseek.com`），未写入仓库、日志或本文档；测试结束后已点「清除本机 API Key」，字段恢复占位 `API Key`，截图 `notify-test-r5\model-key-cleared.png`。来源「测试01」绑定 `JChi19-USB`（线上团购），无锁定规则，分析前近 7 天 53 条通知；本轮 `S-01` 应用建议后 3 个屏蔽词与 1 条发团规律说明保留在测试来源中（开团词仍 11 词，纯本地）。
+
+| 编号 | 消息 / 操作 | 结果 | 结论 |
+| --- | --- | --- | --- |
+| 首次尝试（修复前） | `JChi19-USB` 详情点 `✨ 从近期通知智能配置` 两次 | 两次等待约 30 秒后 snackbar `模型请求失败或返回格式无效，请重试`；L2CALL `model=deepseek-flash failed elapsedMs=30206 / 30172 error=SocketTimeoutException`；同设备 `测试连接` 成功 `350 ms`（L2CALL `status=200 elapsedMs=312`） | ❌ 53 条通知未限长，真实请求触发 30s 读超时；立即补样本上限修复 |
+| 根因修复 | `SourceSmartConfigService.analyze` + `NotificationSamples.formatNotificationSamples` | 智能配置样本最多取最新 24 条唯一正文、单条最多 240 字符、样本总预算 1600 字符（超出按最新行保留），上下文合计数千字符内；新增 `SourceSmartConfigTest#largeInboxIsBoundedToRecentSamplesForFastAnalysis` 与 `NotificationSamplesTest#cappedSamplesKeepNewestMessagesWithinBudget` | ✅ 定向 30 项通过；重新构建安装 `4bac1ae8…`（原设备 Key 保留） |
+| 修复后复测 | 再次点 `✨ 从近期通知智能配置` | L2CALL `model=deepseek-flash image=false status=200 elapsedMs=16826`；弹出 `智能配置 · 测试01`：`新增屏蔽词 · 增量追加` 含 `大家中午好`、`今天天气不错`、`app-debug.apk`；`发团规律说明` 为「近7天该发送人主要发布午餐开团/接龙并附11:50或11:55取餐时间，同时混有取消、停接、恢复接单及问候/文件类通知。」；4 项默认勾选 | ✅ 真实模型在 30s 内返回结构化建议，可逐项确认 |
+| 应用建议（S-01） | 点 `应用已选` | 弹窗关闭；商家详情 `锁定规则` 下显示 `发团规律说明` 及上述规则；`近 7 天` 通知数 53→47（新增屏蔽词已排除样本）；群消息识别页来源卡 `按条件 · 命中 11 词 · 纯本地`，本地识别词表 `开团 11 词 · 停接 10 词 · 屏蔽 30 词`（新增 3 个屏蔽词）；截图 `notify-test-r5\smart-applied.png` | ✅ 仅确认后保存，触发词未变，不替换锁定规则（本轮无锁定规则） |
+| 隐私 / 业务状态过滤（S-02） | 审核真实返回建议与本机保存结果 | 屏蔽词仅 3 个寒暄 / 文件名短语，无手机号、订单号、地址；`取消 / 停接 / 恢复接单 / 开团 / 接龙` 等业务状态词未被建议为屏蔽词或触发词；规则说明仅写入发团规律，未改本地开团 / 停接词表；脱敏与响应过滤由 `SourceSmartConfigTest`（脱敏外发、锁定规则不替换、删除通知只用安全屏蔽词等）覆盖 | ✅ 真机建议内容安全 + 自动化脱敏 / 过滤通过 |
+| 收尾清理 | `我的 → 今吃帮助 → 配置 AI 模型 → 清除本机 API Key` | 截图确认 API Key 输入框占位恢复 `API Key`（非已保存）；来源「测试01」保留本轮已应用的 3 个屏蔽词 + 1 条规律说明，仍为纯本地 | ✅ 密钥已清除，应用状态为 S-01 预期结果 |
+
 ## User story 矩阵
 
 | 编号 | 经典 user story | 预期 | 最终结果 | 证据 / 说明 |
@@ -142,12 +155,12 @@
 
 ### 智能增强、AI 托管与相关智能能力 user story
 
-说明：状态区分「真机通过」「自动化通过（真机未执行）」「部分真机 + 自动化」。下列自动化文件为现有关键测试，本轮未改业务代码，也未逐个重跑这些定向用例（沿用第三轮 `verifyCampus` 2506 唯一用例、最终 `failed=0` 的结果）。
+说明：状态区分「真机通过」「自动化通过（真机未执行）」「部分真机 + 自动化」。第六轮已补做 S-01 / S-02 真机端到端，并修复智能配置样本未限长导致 30s 超时的问题；其余列为现有关键自动化测试，随第六轮全量 `verifyCampus` 一并回归（2511 唯一用例，最终 `failed=0`）。
 
 | 编号 | 经典 user story | 预期 | 最终结果 | 证据 / 说明 |
 | --- | --- | --- | --- | --- |
-| S-01 | 来源近期通知里模式稳定、可归纳时，用户可点「从近期通知智能配置」获得建议并确认应用 | 有证据才建议；用户确认后才应用；缺配置 / 样本时跳过 | 自动化通过（真机未执行） | `SourceSmartConfigTest`、`SmartConfigUiTest`；入口文案 `✨ 从近期通知智能配置`，成功 toast `已应用 N 项智能配置`；不自动替换锁定规则 |
-| S-02 | 智能配置不能把隐私或业务状态误变成屏蔽词 / 触发词，修正和忽略后不能复活旧建议 | 只上传脱敏目标上下文并过滤响应；仅对受影响本地来源建议托管；混合消息尊重发送人 / 屏蔽 / 忽略 | 自动化通过（真机未执行） | `SourceSmartConfigTest`（删除通知只用安全屏蔽词、自定义屏蔽词本地化、锁定规则不替换、仅脱敏目标上下文外发等） |
+| S-01 | 来源近期通知里模式稳定、可归纳时，用户可点「从近期通知智能配置」获得建议并确认应用 | 有证据才建议；用户确认后才应用；缺配置 / 样本时跳过 | 真机通过（修复后） | 第六轮：首次 53 条通知因样本未限长连续 30s `SocketTimeoutException`；改为最新 24 条唯一正文 / 单条 240 字 / 总预算 1600 字后，真实 DeepSeek `status=200 elapsedMs=16826`，弹窗给出 3 个屏蔽词 + 1 条发团规律说明，确认应用后来源卡 `屏蔽 30 词`、开团 11 词不变；`SourceSmartConfigTest`、`SmartConfigUiTest`、`NotificationSamplesTest` |
+| S-02 | 智能配置不能把隐私或业务状态误变成屏蔽词 / 触发词，修正和忽略后不能复活旧建议 | 只上传脱敏目标上下文并过滤响应；仅对受影响本地来源建议托管；混合消息尊重发送人 / 屏蔽 / 忽略 | 真机通过（内容安全）+ 自动化 | 第六轮真实建议仅 `大家中午好`、`今天天气不错`、`app-debug.apk` 三个安全屏蔽词 + 1 条描述性规律说明，无手机号 / 订单 / 地址或取消 / 停接 / 开团等业务状态屏蔽词 / 触发词，开团 11 词不变；`SourceSmartConfigTest`（删除通知只用安全屏蔽词、自定义屏蔽词本地化、锁定规则不替换、仅脱敏目标上下文外发等） |
 | S-03 | 用户从截图入口识别时，先判断图片类型再走订单 / 群团购视觉识别；模糊或不可读图片不猜测 | 明确类型只发必要视觉数据；不可读给恢复入口；超时 / 不确定不调用 | 自动化通过（真机未执行） | `SmartCaptureRouterTest`（图片分类与订单识别只发视觉数据、明确群截图单次请求、不可读不发送空引用、超时不确定不猜） |
 | S-04 | 用户在来源规则里开启「智能增强」时，理解会外发哪些内容并逐来源同意；取消不保存 | 逐来源同意；同意后仅命中触发词才进入 AI；触发词保持 | 真机通过 | E1：取消未保存；同意并保存后来源卡 `按条件 · 命中 11 词 · 智能增强`，11 词不变 |
 | S-05 | 智能增强下，屏蔽来源 / 屏蔽词 / 发送人限制和不命中触发词的普通消息不应产生模型费用 | 本地预筛后零外发 | 真机通过 + 自动化 | E2 审计无新增、捕获日志 `已忽略`、活动数不变；`GroupBuyAutofillAndHosted268Test#enhancedFiltersBlockedAndNonTriggerMessagesBeforeCallingModel`、`#senderAndIgnoreRestrictionsApplyBeforeLocalAggregationAndBeforeAi` |
@@ -183,17 +196,22 @@
 9. **AI 托管形态（已拍板修复，自动化通过，待真机复验）**：确认为线上商家 `JChi19-USB` 下模型输出 `supplyMode: CAMPUS_GROUP_MEAL` 覆盖了商家形态。收口改为 AI 托管活动形态固定跟随绑定商家的供给形态，不再解析 / 采信模型返回的 `supplyMode`；托管 prompt 移除该字段并明确「固定跟随已知商家」；新增 `GroupBuyHostedActionsContextTest#onlineHostedActionFollowsMerchantSupplyModeInsteadOfModelOverride` 固定线上商家遇到模型误判仍落线上团购且无餐段。
 10. **AI 托管停接落线索观察**：`星期日接龙停止接单` 因 `BookingStatusNotice.matches` 单条消息优先走本地停接兜底且同作用域多场候选无法唯一归属，落待核实捕获线索、不误关；行为安全且与 S1H / S1K 一致，后续可评估是否给这类线索提供「确认停接归属」快捷候选。
 11. **桌面微信发送重试风险**：本轮发送停接文本时脚本返回 `Sent=False InputLeft=文本`，重试后群内出现重复文本；未删除 / 撤回，调试包按去重只落一条线索。后续真机脚本应在重试前先 `probe`，或给发送消息加幂等检查，避免重复测试消息。
-12. **智能能力真机覆盖空白**：第五轮重点在通知捕获链路下的智能增强与 AI 托管真机；智能配置、AI 识图（订单截图 / 菜单识别）、AI 每日推荐、AI 采购建议、商家运行画像 / AI 推测规律目前为自动化测试覆盖，未做真机端到端（S-01～S-03、S-16～S-21）；下一轮可按上表逐项补真机验收。
-13. **验证口径**：第五轮真机未改业务代码；代码收口阶段合并前四轮修复与以上两项托管修复后重新执行全量 `.\scripts\gradle.ps1 -Constrained`（`run-20261220-042332-272-83424.log`）：2509 个唯一用例，首轮 2503 通过，2 项既有 UI flaky（`GroupSourceUiTest#detailSourceAddsAndTogglesSource`、`PantryScreenshotImportUiTest#pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches`）自动重试 x2 恢复，最终 0 失败、4 跳过；`:app:lintDebug` 通过；新 debug APK SHA-256 `3fa6f05862656922867fc08917ef09633b9786dc2c4c3106b3874cd34a4b1631`。本轮两项修复以自动化回归为准，尚未在备用机真机复验。
+12. **智能能力真机覆盖剩余空白**：第五轮重点在通知捕获链路下的智能增强与 AI 托管真机；第六轮已完成智能配置（S-01 / S-02）真机端到端。AI 识图（订单截图 / 菜单识别）、AI 每日推荐、AI 采购建议、商家运行画像 / AI 推测规律目前仍为自动化测试覆盖，未做真机端到端（S-03、S-16～S-21）；下一轮可按上表逐项补真机验收。
+13. **验证口径（第五轮收口）**：第五轮真机未改业务代码；代码收口阶段合并前四轮修复与以上两项托管修复后重新执行全量 `.\scripts\gradle.ps1 -Constrained`（`run-20261220-042332-272-83424.log`）：2509 个唯一用例，首轮 2503 通过，2 项既有 UI flaky（`GroupSourceUiTest#detailSourceAddsAndTogglesSource`、`PantryScreenshotImportUiTest#pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches`）自动重试 x2 恢复，最终 0 失败、4 跳过；`:app:lintDebug` 通过；新 debug APK SHA-256 `3fa6f05862656922867fc08917ef09633b9786dc2c4c3106b3874cd34a4b1631`。本轮两项修复以自动化回归为准，尚未在备用机真机复验。
+14. **AI 智能配置真机超时（已修复）**：第六轮首次真实调用两次均在 30s 触发 `SocketTimeoutException`；同设备 `测试连接` 正常（350ms），主机近似请求成功，确认是 53 条近期通知未限长导致智能配置提示词过大、`deepseek-flash` 响应超时。修复：`SourceSmartConfigService` 调用 `formatNotificationSamples` 时限制最新 24 条唯一正文、单条 240 字符、样本总预算 1600 字符（按最新行保留，超出正文追加 `…`）；新增 `SourceSmartConfigTest#largeInboxIsBoundedToRecentSamplesForFastAnalysis` 与 `NotificationSamplesTest#cappedSamplesKeepNewestMessagesWithinBudget`。真机复测 `status=200 elapsedMs=16826`，返回可应用建议。
+15. **验证口径（第六轮修复）**：定向 `NotificationSamplesTest` + `SourceSmartConfigTest` + `SmartConfigUiTest` 30 项通过（`run-20261220-103551-223-29972.log`）；全量 `.\scripts\gradle.ps1 -Constrained`（`run-20261220-104046-945-69488.log`）2512 项中 2511 个唯一用例，首轮 2506 通过、1 项既有 UI flaky（`PantryScreenshotImportUiTest#pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches`）自动重试 x2 恢复、4 跳过、最终 0 失败；`:app:lintDebug` 通过；新 debug APK SHA-256 `4bac1ae84b8a4af4478e910672718f64d419740ea8ec057e2d630f217fab3c99`，已覆盖安装到备用机（`lastUpdateTime=2026-12-20 10:37:34`）。
 
 ## 结论
 
-前三轮修复均已完成自动化与真机验证：第一轮两个核心阻塞（绑定来源明确开团不自动成场、未来截单被倒计时 / 停接污染）、第二轮显式日期停接定位与「本团取消」短句分类、第三轮改绑后转场形态 / 同日重复活动与过期线上活动定位歧义均已修复；第四轮用本机环境变量中的 DeepSeek 密钥完成真实 AI 辅助解析与 AI 草稿转场验证（测试后已清除密钥）；第五轮在真实 DeepSeek 配置下完成智能增强 / AI 托管真机覆盖：智能增强逐来源同意、不命中零外发、命中调 AI 成功建场（`星期三接龙`）、显式日期归场歧义安全忽略（收口阶段已修复并补自动化，待真机复验）；AI 托管逐来源同意、无触发词闲聊仍调 AI 并 SKIP、有效接龙缺截单落待核实、停接走本地兜底落线索不误关，且审计 / Token / 脱敏均可见；收口阶段同时固定 AI 托管活动形态跟随绑定商家供给形态。当前自动化覆盖含智能配置、智能路由、视觉模式与订单 / 菜单识别、AI 每日推荐、AI 采购建议、商家运行画像 / AI 推测规则、审计与 Token、重试 / 降级等 23 条智能能力 user story（部分真机、其余自动化）。收尾时备用机待核实捕获线索 0 条；活动共 10 场（含本轮新增后标记跳过 2 场及此前 1 场）；忽略来源 0 条；API Key 已清除；来源「测试01」恢复 `按条件 · 命中 11 词 · 纯本地`；`com.campuseats` 与 `com.campuseats.qa1217` 已 force-stop，前台为调试包。仍未真机覆盖未绑定来源（US-18）、线索原文截断 UX 观察，以及智能配置 / AI 识图 / AI 每日推荐 / AI 采购建议 / 商家运行画像的真机端到端。
+前三轮修复均已完成自动化与真机验证：第一轮两个核心阻塞（绑定来源明确开团不自动成场、未来截单被倒计时 / 停接污染）、第二轮显式日期停接定位与「本团取消」短句分类、第三轮改绑后转场形态 / 同日重复活动与过期线上活动定位歧义均已修复；第四轮用本机环境变量中的 DeepSeek 密钥完成真实 AI 辅助解析与 AI 草稿转场验证（测试后已清除密钥）；第五轮在真实 DeepSeek 配置下完成智能增强 / AI 托管真机覆盖：智能增强逐来源同意、不命中零外发、命中调 AI 成功建场（`星期三接龙`）、显式日期归场歧义安全忽略（收口阶段已修复并补自动化，待真机复验）；AI 托管逐来源同意、无触发词闲聊仍调 AI 并 SKIP、有效接龙缺截单落待核实、停接走本地兜底落线索不误关，且审计 / Token / 脱敏均可见；收口阶段同时固定 AI 托管活动形态跟随绑定商家供给形态。第六轮用本机 DeepSeek 密钥完成 AI 智能配置真机端到端：发现并修复 53 条未限长通知导致的 30s 超时后，真实返回 3 个安全屏蔽词 + 1 条发团规律说明，用户确认后应用成功且开团 11 词不变，随后清除本机 API Key。当前自动化覆盖含智能配置、智能路由、视觉模式与订单 / 菜单识别、AI 每日推荐、AI 采购建议、商家运行画像 / AI 推测规则、审计与 Token、重试 / 降级等 23 条智能能力 user story（S-01 / S-02 已真机通过，其余部分真机 / 自动化）。收尾时备用机待核实捕获线索 0 条；活动共 10 场（含新增后标记跳过 2 场及此前 1 场）；忽略来源 0 条；API Key 已清除；来源「测试01」保留本轮应用的 3 个屏蔽词（屏蔽 30 词）与 1 条规律说明，仍为 `按条件 · 命中 11 词 · 纯本地`；`com.campuseats` 与 `com.campuseats.qa1217` 已 force-stop。仍未真机覆盖未绑定来源（US-18）、线索原文截断 UX 观察，以及 AI 识图 / AI 每日推荐 / AI 采购建议 / 商家运行画像的真机端到端。
 
 ## 证据清单
 
 证据目录：
 
+- 第六轮（AI 智能配置真机，2026-12-20）：`C:\Users\renpe\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\.sessions\38461209128995074\agents\m_0cwrzrSpb50\notify-test-r5\`
+  - 真机证据：`start.xml`、`merchants.xml`、`merchant-detail.xml`、`merchant-configured.xml`、`merchant-ready.xml`、`smart-before.png`、`smart-result.png`、`smart-result2.png`、`smart-wait.xml`、`smart-wait2.xml`、`smart-applied.png`、`model-key-cleared.png`、`cur.xml` / `cur.png`；L2CALL 修复前 `failed elapsedMs=30206 / 30172 SocketTimeoutException`，修复后 `status=200 elapsedMs=16826`
+  - 脚本 / 主机对照：`ui-helper.ps1`、`test-deepseek-smartconfig.ps1`
 - 第五轮（智能增强 / AI 托管 / 智能能力）：`C:\Users\renpe\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\.sessions\38461209128995074\agents\m_0cwrzrSpb50\notify-test-r4\`
   - 配置 / 审计 / Key 清理：`ui-audit-before-enhanced2.xml`、`ui-audit-after-nonmatch.xml`、`ui-audit-after-enhanced-ok.xml`、`ui-audit-after-hosted-chat.xml`、`audit-hosted-chat.png`、`ui-audit-after-hosted-create.xml`、`audit-hosted-create.png`、`ui-model-before-clear.xml`、`ui-model-clear-key-find.xml`、`ui-clear-key-dialog.xml`、`ui-model-key-cleared.xml`
   - 智能增强：`enhanced-selected.png`、`consent-enhanced.png`、`enhanced-saved.png`、`ui-groupbuy-baseline.png`、`after-enhanced.png`、`after-enhanced-bottom2.png`、`ui-capture-logs-enhanced-fresh.xml`～`ui-capture-logs-enhanced-fresh4.xml`、`ui-capture-logs-after-enhanced-ok.xml`、`ui-capture-logs-after-enhanced-ok2.xml`、`ui-groupbuy-after-enhanced-ok.xml`、`ui-groupbuy-list-after-enhanced.xml`、`ui-groupbuy-after-wed.xml`、`ui-groupbuy-after-wed2.xml`、`ui-groupbuy-new-wed.xml`、`ui-groupbuy-new-wed2.xml`、`ui-find-new-wed-1.xml`、`ui-find-new-wed-2.xml`、`ui-after-wed-top.xml`

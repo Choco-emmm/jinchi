@@ -356,6 +356,28 @@ class SourceSmartConfigTest {
         assertThat(items(600, "WEEKLY").single().suggestion).contains("重复周期 每天 → 每周 2、5")
     }
 
+    @Test fun largeInboxIsBoundedToRecentSamplesForFastAnalysis() = runBlocking {
+        val source = prepare(SupplyMode.ONLINE_BAKERY)
+        clock.advanceByMillis(120_000)
+        val now = clock.nowEpochMillis()
+        repeat(60) { index ->
+            app.durableInboxRepository.enqueue(
+                InboxEnqueueRequest(
+                    "一群",
+                    "bulk-$index",
+                    "第${index}号开团提醒 " + "今天有新鲜面包和自提安排".repeat(24),
+                    now - (60 - index) * 1000L,
+                ),
+            )
+        }
+        analyze(source)
+        val request = client.calls.single()
+        assertThat(request.text).contains("第59号开团提醒")
+        assertThat(request.text).doesNotContain("第0号开团提醒")
+        assertThat(request.text.length).isAtMost(2600)
+        assertThat(request.text).contains("…")
+    }
+
     @Test fun invalidResponseAndRequestFailureAreReportedWithoutPartialSuggestions() = runBlocking {
         val source = prepare()
         for (response in listOf(Result.success("无法识别"), Result.failure(IllegalStateException()))) {
