@@ -19,6 +19,7 @@ body:has(> #trial:only-child) { margin: 0; }
   align-content: center;
   box-sizing: border-box;
 }
+#trial .intro a { display: block; width: fit-content; padding: 10px 0; color: var(--green); }
 #trial * { box-sizing: border-box; }
 #trial [hidden] { display: none !important; }
 #trial button::before, #trial button::after { display: none; }

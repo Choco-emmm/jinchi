@@ -27,7 +27,7 @@
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 10000);
     try {
-      const response = await fetch('./latest.json', {
+      const response = await fetch('../latest.json', {
         cache: 'no-cache', mode: 'same-origin', redirect: 'error', signal: controller.signal
       });
       if (!response.ok) throw Error();
@@ -66,16 +66,17 @@
     root.querySelector('details').hidden = false;
     status.textContent = 'Android 版 · 可下载';
     button.disabled = false;
+    const apk = new URL('../' + apkUrl, document.baseURI).href;
     function download(event) {
       event.preventDefault();
       if (/MicroMessenger|\bQQ\//i.test(navigator.userAgent)) {
-        address.value = new URL(apkUrl, document.baseURI).href;
+        address.value = apk;
         copy.textContent = '复制链接';
         dialog.showModal();
         return;
       }
       const link = document.createElement('a');
-      link.href = apkUrl;
+      link.href = apk;
       link.download = '';
       link.click();
     }

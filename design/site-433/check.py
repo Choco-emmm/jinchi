@@ -5,7 +5,7 @@ from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
 
 url = Path(__file__).with_name("index.html").resolve().as_uri()
-download = "https://jinchi.choconote.cn/#download"
+download = "download/index.html"
 
 with sync_playwright() as pw:
     browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
@@ -27,12 +27,36 @@ with sync_playwright() as pw:
     expect(nav).to_be_hidden()
     trial = page.get_by_role("link", name="先翻一张试试 ↓")
     trial.click()
+    expect(page.get_by_role("button", name="翻开第一张")).to_be_visible()
+    for name in ["翻开第一张"] + ["换一张"] * 4:
+        page.get_by_role("button", name=name).click()
+    expect(page.get_by_text("五张翻完", exact=False)).to_be_visible()
+    page.get_by_role("link", name="返回首页").click()
+    expect(primary).to_be_in_viewport()
     preview = page.get_by_role("heading", name="翻牌试玩")
-    expect(preview).to_be_in_viewport(ratio=1)
+    preview.scroll_into_view_if_needed()
     menu.click()
     nav.get_by_text("功能介绍").click()
     expect(nav).to_be_hidden()
     expect(primary).to_be_in_viewport()
+
+    for width in (320, 390, 901, 1440):
+        page.set_viewport_size({"width": width, "height": 844})
+        for link in [primary, page.get_by_role("link", name="下载今吃")]:
+            link.click()
+            expect(page.get_by_role("heading", name="今吃下载小票")).to_be_visible()
+            page.get_by_role("link", name="返回首页").click()
+            expect(primary).to_be_in_viewport()
+        for label in ["使用指南", "常见问题", "翻牌试玩"]:
+            if menu.is_visible():
+                menu.click()
+            nav.get_by_role("link", name=label).click()
+            expect(page.get_by_role("heading", name=label, exact=True)).to_be_visible()
+            page.get_by_role("link", name="返回首页").click()
+            expect(primary).to_be_in_viewport()
+        page.get_by_role("link", name="开始翻牌").click()
+        expect(page.get_by_role("button", name="翻开第一张")).to_be_visible()
+        page.get_by_role("link", name="返回首页").click()
 
     for motion in ("reduce", "no-preference"):
         page.emulate_media(reduced_motion=motion)
@@ -73,7 +97,7 @@ with sync_playwright() as pw:
                     return true;
                 }""")
                 page.evaluate("window.scrollTo(0, 0)")
-            trial.click()
+            preview.scroll_into_view_if_needed()
             expect(preview).to_be_in_viewport(ratio=1)
             assert preview.bounding_box()["y"] >= page.locator("header").bounding_box()["height"]
     for motion in ("reduce", "no-preference"):

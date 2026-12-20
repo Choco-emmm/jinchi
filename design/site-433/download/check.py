@@ -9,7 +9,7 @@ from threading import Thread
 from playwright.sync_api import sync_playwright, expect
 
 ROOT = Path(__file__).resolve().parent
-OUT = ROOT.parents[3] / "site-432-review" / "438"
+OUT = Path(os.environ.get("SHOTS", ROOT.parents[3] / "site-432-review" / "438"))
 APK = b"preview fixture " * 1048576
 LATEST = dict(versionCode=100, versionName="1.0.0", minSdk=29,
               apkUrl="apk/jinchi-v1.0.0.apk", apkSizeBytes=len(APK),
@@ -20,7 +20,7 @@ class Preview(SimpleHTTPRequestHandler):
     latest = LATEST
 
     def __init__(self, *args):
-        super().__init__(*args, directory=str(ROOT))
+        super().__init__(*args, directory=str(ROOT.parent))
 
     def log_message(self, *args):
         pass
@@ -41,7 +41,8 @@ class Preview(SimpleHTTPRequestHandler):
 
 with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright() as pw:
     Thread(target=server.serve_forever, daemon=True).start()
-    url = f"http://127.0.0.1:{server.server_port}/index.html"
+    base = f"http://127.0.0.1:{server.server_port}/"
+    url = base + "download/index.html"
     browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL", "chrome"))
     page = browser.new_page()
     entry = page.get_by_role("link", name="下载 Android 版")
@@ -72,9 +73,14 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
     assert download.path().read_bytes() == APK
     with page.expect_download(timeout=2000) as event:
         entry.click()
-    assert event.value.url == url.replace("index.html", LATEST["apkUrl"])
+    assert event.value.url == base + LATEST["apkUrl"]
 
-    expect(ticket.locator('a', has_text="更新日志")).to_have_attribute("href", "../changelog/index.html")
+    ticket.get_by_role("link", name="更新日志").click()
+    expect(page.get_by_role("heading", name="更新日志")).to_be_visible()
+    page.get_by_role("link", name="返回下载").click()
+    expect(page.locator(":target")).to_be_in_viewport()
+    page.get_by_role("link", name="下载 Android 版").click()
+    expect(action).to_be_enabled()
     retry = page.get_by_role("button", name="重试")
     status = page.get_by_role("status")
     for sample in [None, dict(LATEST, versionName="0.9.9"), dict(LATEST, versionName="1.2.0-rc1")]:
@@ -119,12 +125,16 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
         mobile.screenshot(path=OUT / "guide.png")
         dialog.get_by_role("button", name="复制链接").click()
         expect(dialog.get_by_role("button", name="已复制")).to_be_visible()
-        assert mobile.evaluate("navigator.clipboard.readText()") == url.replace("index.html", LATEST["apkUrl"])
+        assert mobile.evaluate("navigator.clipboard.readText()") == base + LATEST["apkUrl"]
         mobile.keyboard.press("Escape")
         expect(trigger).to_be_focused()
         trigger.click()
         dialog.get_by_text("关闭").click()
         expect(dialog).not_to_be_visible()
+        mobile.get_by_role("link", name="返回首页").click()
+        mobile.get_by_role("link", name="先翻一张试试").click()
+        mobile.get_by_role("button", name="翻开第一张").click()
+        expect(mobile.get_by_text("1 / 5", exact=True)).to_be_visible()
         mobile.close()
     page.goto(url)
     expect(action).to_be_enabled()

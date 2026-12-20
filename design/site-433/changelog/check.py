@@ -111,5 +111,6 @@ with sync_playwright() as pw:
     assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
     back.click()
     expect(page).to_have_url(url.removesuffix("changelog/") + "index.html#download")
+    expect(page.locator(":target")).to_be_in_viewport()
     browser.close()
 server.shutdown()

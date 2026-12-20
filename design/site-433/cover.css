@@ -29,7 +29,10 @@ header {
 .brand { display: flex; align-items: center; font: 900 30px Cover,sans-serif; letter-spacing: -.06em; }
 .brand i { margin-left: 9px; font: bold italic 24px Georgia,serif; letter-spacing: -.05em; }
 .brand img { width: 47px; margin-right: 7px; }
-nav { display: flex; gap: 3vw; }
+nav { display: flex; gap: clamp(12px, 2vw, 40px); }
+footer { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 24px; padding: 24px 5%; font-size: 14px; }
+footer a { padding-block: 12px; }
+footer a:hover { text-decoration: underline; }
 nav a:hover { color: #bb3612; }
 button { display: none; }
 .cta, .actions a {
@@ -96,6 +99,7 @@ small { display: block; margin-top: 1.6em; font-size: clamp(14px,1.11vw,17px); c
   content: ""; position: absolute; inset: -15px 0 auto; height: 16px;
   background: radial-gradient(ellipse 32px 16px at 50% 100%, #ffe0b9 98%,transparent) 0 0/62px 100%;
 }
+#trial p { margin: 12px 0 24px; }
 #trial img { width: min(45vw,240px); rotate: -9deg; }
 h2 { font-size: clamp(44px,6vw,84px); margin-block: .4em; }
 @media (max-width: 900px) {

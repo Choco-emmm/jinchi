@@ -4,7 +4,7 @@
   color: #301e14;
   background: #fff9eb;
 }
-.dl-preview, .dl-preview strong, #download h3, .dl-scan, .dl-links, .dl-state {
+.dl-preview, .dl-preview .home, #download h3, .dl-scan, .dl-links, .dl-state {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -13,9 +13,8 @@
   justify-content: space-between;
   padding: 14px max(4vw, (100vw - 1120px)/2);
 }
-.dl-preview strong { font-size: 22px; gap: 5px; }
-.dl-preview i { font-size: 18px; }
-.dl-preview a, #download button {
+.dl-preview .home { font-weight: bold; gap: 5px; color: inherit; text-decoration: none; }
+.dl-preview .cta, #download button {
   background: #ff602e;
   color: #301e14;
   font: inherit;
@@ -82,7 +81,7 @@
 }
 #download details[hidden] + button { margin-top: 20px; }
 #download button:disabled { background: #e6ddcc; color: #645446; cursor: default; }
-#download button:enabled:hover, .dl-preview a:hover { background: #ff8850; }
+#download button:enabled:hover, .dl-preview .cta:hover { background: #ff8850; }
 .dl-links { justify-content: space-between; flex-wrap: wrap; font-size: 14px; margin: 16px 0; }
 .dl-links a { color: inherit; text-decoration: underline; text-underline-offset: 4px; }
 .dl-note { color: #705844; font-size: 14px; margin: 0; }
@@ -109,6 +108,5 @@
   #download article { padding: 20px 5%; }
   #download h3 { font-size: 22px; }
   #download dl { font-size: 15px; gap: 9px; }
-  .dl-preview a { font-size: 14px; padding: 10px 14px; }
-  .dl-preview i { display: none; }
+  .dl-preview .cta { font-size: 14px; padding: 10px 14px; }
 }
