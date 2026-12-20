@@ -271,19 +271,19 @@ internal fun NotificationHealthCard(
     val semanticColors = LocalSemanticColors.current
     SettingsCard(title = "最近通知状态") {
         Text(
-            "只记录最近 20 条或 7 天内通知的元数据：时间、来源 App、正文长度、是否有正文；不保存标题、正文和群名。",
+            "只记录最近 20 条或 7 天内微信通知的元数据：时间、来源 App、正文长度、是否有正文；不保存标题、正文和群名。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         if (health.isEmpty) {
             Text(
-                "尚未收到通知；消息到达后这里会显示最近通知的元数据。",
+                "尚未收到微信通知；微信消息到达后这里会显示最近通知的元数据。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                health.records.forEach { record ->
+                health.trackedRecords.forEach { record ->
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
                             "${formatTime(record.epochMillis, zoneId)} · 来源：${sourceAppDisplayName(record.sourceAppPackage)}",

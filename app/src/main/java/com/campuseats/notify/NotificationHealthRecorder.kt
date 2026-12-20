@@ -10,8 +10,9 @@ class NotificationHealthRecorder(
     private val preferences: UserPreferencesRepository,
 ) {
 
-    /** 记录一条通知的健康元数据；旧记录在仓储侧按 7 天窗口与最近 20 条裁剪。 */
+    /** 记录一条微信通知的健康元数据；旧记录在仓储侧按 7 天窗口与最近 20 条裁剪。 */
     suspend fun record(snapshot: NotificationSnapshot) {
+        if (!isNotificationHealthSource(snapshot.packageName)) return
         val cleanedBody = resolveBodyText(snapshot).trim()
         preferences.recordNotificationHealth(
             epochMillis = snapshot.postTimeMillis,

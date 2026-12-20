@@ -106,7 +106,7 @@ class UserPreferencesNotificationHealthTest {
         // 恰好超出窗口 1 毫秒：丢弃。
         preferences.recordNotificationHealth(
             epochMillis = now - 7 * DAY_MILLIS - 1,
-            sourceAppPackage = "com.koudai.weidian.buyer",
+            sourceAppPackage = "com.tencent.mm",
             bodyLength = 0,
             titlePresent = false,
             bodyPresent = false,
@@ -114,7 +114,7 @@ class UserPreferencesNotificationHealthTest {
         // 恰好在窗口边界：保留。
         preferences.recordNotificationHealth(
             epochMillis = now - 7 * DAY_MILLIS,
-            sourceAppPackage = "com.tencent.wework",
+            sourceAppPackage = "com.tencent.mm",
             bodyLength = 12,
             titlePresent = true,
             bodyPresent = true,
@@ -129,9 +129,31 @@ class UserPreferencesNotificationHealthTest {
         )
 
         val status = preferences.observeNotificationHealth().first()
-        assertThat(status.records.map { it.sourceAppPackage })
-            .containsExactly("com.tencent.mm", "com.tencent.wework")
-            .inOrder()
+        assertThat(status.records.map { it.bodyLength }).containsExactly(24, 12).inOrder()
+    }
+
+    @Test
+    fun nonWechatRecords_areIgnored() = runTest {
+        val now = clock.nowEpochMillis()
+        preferences.recordNotificationHealth(
+            epochMillis = now,
+            sourceAppPackage = "com.koudai.weidian.buyer",
+            bodyLength = 0,
+            titlePresent = false,
+            bodyPresent = false,
+        )
+        preferences.recordNotificationHealth(
+            epochMillis = now - 60_000L,
+            sourceAppPackage = "com.tencent.wework",
+            bodyLength = 12,
+            titlePresent = true,
+            bodyPresent = true,
+        )
+
+        val status = preferences.observeNotificationHealth().first()
+        assertThat(status.isEmpty).isTrue()
+        assertThat(status.records).isEmpty()
+        assertThat(preferences.readNotificationHealthJson()).isNull()
     }
 
     @Test

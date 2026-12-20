@@ -19,6 +19,7 @@ import com.campuseats.core.VisionSupport
 import com.campuseats.notify.NotificationHealthCodec
 import com.campuseats.notify.NotificationHealthRecord
 import com.campuseats.notify.NotificationHealthStatus
+import com.campuseats.notify.isNotificationHealthSource
 import com.campuseats.parser.GroupBuyKeywords
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.StoredKeywordList
@@ -1024,9 +1025,11 @@ class UserPreferencesRepository(
         titlePresent: Boolean,
         bodyPresent: Boolean,
     ) {
+        if (!isNotificationHealthSource(sourceAppPackage)) return
         dataStore.edit { prefs ->
             val now = clock.nowEpochMillis()
             val existing = NotificationHealthCodec.decode(prefs[KEY_NOTIFY_HEALTH_RECORDS_JSON])
+                .filter { isNotificationHealthSource(it.sourceAppPackage) }
             val merged = (listOf(
                 NotificationHealthRecord(
                     epochMillis = epochMillis,
@@ -1043,12 +1046,12 @@ class UserPreferencesRepository(
         }
     }
 
-    /** 观察健康卡元数据：只包含 7 天窗口内、最近 20 条，按时间倒序。 */
+    /** 观察健康卡元数据：只包含微信来源、7 天窗口内、最近 20 条，按时间倒序。 */
     fun observeNotificationHealth(): Flow<NotificationHealthStatus> =
         dataStore.data.map { prefs ->
             val now = clock.nowEpochMillis()
             val records = NotificationHealthCodec.decode(prefs[KEY_NOTIFY_HEALTH_RECORDS_JSON])
-                .filter { it.epochMillis >= now - NotificationHealthStatus.WINDOW_MILLIS }
+                .filter { isNotificationHealthSource(it.sourceAppPackage) && it.epochMillis >= now - NotificationHealthStatus.WINDOW_MILLIS }
                 .sortedByDescending { it.epochMillis }
                 .take(NotificationHealthStatus.MAX_RECORDS)
             NotificationHealthStatus(records)

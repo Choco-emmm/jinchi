@@ -24,21 +24,32 @@ data class NotificationHealthRecord(
 )
 
 /**
+ * 当前首发只接入微信通知；健康卡只跟踪微信来源，避免企业微信 / 微店 / 其他 App
+ * 的无正文通知触发「通知详情可能被隐藏」误报。
+ */
+fun isNotificationHealthSource(packageName: String?): Boolean =
+    packageName == PlatformPackages.WECHAT
+
+/**
  * 通知健康卡展示的元数据集合；已按 [MAX_RECORDS] 条上限与 [WINDOW_MILLIS] 天窗口裁剪，
  * 列表按时间倒序（最新在前）。
  */
 data class NotificationHealthStatus(
     val records: List<NotificationHealthRecord> = emptyList(),
 ) {
-    /** 还没有收到过通知，健康卡展示空态。 */
+    /** 只展示微信通知的元数据；同时兼容过滤旧版本落盘的其他平台记录。 */
+    val trackedRecords: List<NotificationHealthRecord>
+        get() = records.filter { isNotificationHealthSource(it.sourceAppPackage) }
+
+    /** 还没有收到过微信通知，健康卡展示空态。 */
     val isEmpty: Boolean
-        get() = records.isEmpty()
+        get() = trackedRecords.isEmpty()
 
-    /** 最新一条通知；空态为 null。 */
+    /** 最新一条微信通知；空态为 null。 */
     val latestOrNull: NotificationHealthRecord?
-        get() = records.firstOrNull()
+        get() = trackedRecords.firstOrNull()
 
-    /** 最新一条标题为空或正文为空：系统通知详情 / 锁屏内容可能被隐藏，需要提示用户检查设置。 */
+    /** 最新一条微信通知标题为空或正文为空：系统通知详情 / 锁屏内容可能被隐藏，需要提示用户检查设置。 */
     val needsVisibilityHint: Boolean
         get() = latestOrNull?.let { !it.titlePresent || !it.bodyPresent } ?: false
 

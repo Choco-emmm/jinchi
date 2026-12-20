@@ -51,7 +51,7 @@ class NotificationCaptureOrchestrator(
     }
 
     private suspend fun handleLocked(snapshot: NotificationSnapshot): NotificationHandleResult {
-        // 健康卡只记元数据（时间 / 来源 App / 正文长度 / 存在性标志），不记标题、正文、群名。
+        // 健康卡只记微信通知的元数据（时间 / 来源 App / 正文长度 / 存在性标志），不记标题、正文、群名。
         healthRecorder.record(snapshot)
         val prefs = preferences.observePreferences().first()
         val decision = policy.decide(snapshot, prefs.toNotificationPolicy())

@@ -144,6 +144,26 @@ class NotificationHealthRecorderTest {
     }
 
     @Test
+    fun record_ignoresNonWechatNotificationsAndKeepsWarningClear() = runTest {
+        recorder.record(snap(title = "夜宵拼团群", text = "明天 11:40 开团", id = 1))
+        recorder.record(
+            snap(
+                packageName = "com.koudai.weidian.buyer",
+                title = null,
+                text = "",
+                id = 2,
+                postTimeMillis = 1_760_000_120_000L,
+            ),
+        )
+
+        val status = preferences.observeNotificationHealth().first()
+        assertThat(status.records).hasSize(1)
+        assertThat(status.latestOrNull?.sourceAppPackage).isEqualTo("com.tencent.mm")
+        assertThat(status.latestOrNull?.bodyPresent).isTrue()
+        assertThat(status.needsVisibilityHint).isFalse()
+    }
+
+    @Test
     fun clearHealth_removesRecordedMetadata() = runTest {
         recorder.record(snap(title = "夜宵拼团群", text = "明天 11:40 开团"))
         recorder.clear()

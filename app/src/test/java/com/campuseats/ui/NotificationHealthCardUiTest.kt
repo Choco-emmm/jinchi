@@ -76,7 +76,7 @@ class NotificationHealthCardUiTest {
 
         assertThat(composeRule.onAllNodesWithText("最近通知状态").fetchSemanticsNodes()).hasSize(1)
         composeRule.onNodeWithText("最近通知状态").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("尚未收到通知；消息到达后这里会显示最近通知的元数据。")
+        composeRule.onNodeWithText("尚未收到微信通知；微信消息到达后这里会显示最近通知的元数据。")
             .performScrollTo()
             .assertIsDisplayed()
         composeRule.onNodeWithTag("notify_health_warning").assertDoesNotExist()
@@ -123,7 +123,7 @@ class NotificationHealthCardUiTest {
     }
 
     @Test
-    fun multipleRecords_listNewestFirst_withEarlierEntriesVisible() {
+    fun multipleWechatRecords_listNewestFirst_withEarlierEntriesVisible() {
         val health = NotificationHealthStatus(
             records = listOf(
                 NotificationHealthRecord(
@@ -135,20 +135,71 @@ class NotificationHealthCardUiTest {
                 ),
                 NotificationHealthRecord(
                     epochMillis = 1_760_000_000_000L,
+                    sourceAppPackage = "com.tencent.mm",
+                    bodyLength = 12,
+                    titlePresent = true,
+                    bodyPresent = true,
+                ),
+            ),
+        )
+        mount(health)
+
+        assertThat(
+            composeRule.onAllNodesWithText("来源：微信", substring = true).fetchSemanticsNodes(),
+        ).hasSize(2)
+        composeRule.onNodeWithText("正文长度：24 字 · 有正文", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("正文长度：12 字 · 有正文", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("notify_health_warning").assertDoesNotExist()
+    }
+
+    @Test
+    fun legacyNonWechatRecords_areHiddenAndDoNotTriggerWarning() {
+        val health = NotificationHealthStatus(
+            records = listOf(
+                NotificationHealthRecord(
+                    epochMillis = 1_760_000_120_000L,
                     sourceAppPackage = "com.koudai.weidian.buyer",
                     bodyLength = 0,
                     titlePresent = false,
                     bodyPresent = false,
+                ),
+                NotificationHealthRecord(
+                    epochMillis = 1_760_000_060_000L,
+                    sourceAppPackage = "com.tencent.mm",
+                    bodyLength = 24,
+                    titlePresent = true,
+                    bodyPresent = true,
                 ),
             ),
         )
         mount(health)
 
         composeRule.onNodeWithText("来源：微信", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("来源：微店", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("正文长度：24 字 · 有正文", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("正文长度：0 字 · 无正文", substring = true).performScrollTo().assertIsDisplayed()
-        // 最新一条内容完整，不触发黄色告警。
+        composeRule.onNodeWithText("来源：微店", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("正文长度：0 字 · 无正文", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("notify_health_warning").assertDoesNotExist()
+    }
+
+    @Test
+    fun onlyLegacyNonWechatRecords_showEmptyState() {
+        mount(
+            NotificationHealthStatus(
+                records = listOf(
+                    NotificationHealthRecord(
+                        epochMillis = 1_760_000_060_000L,
+                        sourceAppPackage = "com.tencent.wework",
+                        bodyLength = 0,
+                        titlePresent = false,
+                        bodyPresent = false,
+                    ),
+                ),
+            ),
+        )
+
+        composeRule.onNodeWithText("尚未收到微信通知；微信消息到达后这里会显示最近通知的元数据。")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("来源：企业微信", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("notify_health_warning").assertDoesNotExist()
     }
 
@@ -181,7 +232,7 @@ class NotificationHealthCardUiTest {
 
         composeRule.onNodeWithText("来源：微信", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("正文长度：24 字 · 有正文", substring = true).assertDoesNotExist()
-        composeRule.onNodeWithText("尚未收到通知；消息到达后这里会显示最近通知的元数据。")
+        composeRule.onNodeWithText("尚未收到微信通知；微信消息到达后这里会显示最近通知的元数据。")
             .performScrollTo()
             .assertIsDisplayed()
     }
