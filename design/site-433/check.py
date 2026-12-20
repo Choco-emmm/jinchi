@@ -64,7 +64,7 @@ with sync_playwright() as pw:
     page.get_by_role("button", name="重新洗牌").click()
     expect(page.get_by_role("button", name="翻开第一张")).to_be_visible()
     page.get_by_role("link", name="跳过讲解").click()
-    for label in ("商家入口 · 模拟下单", "标记已跟团", "已取餐", "记一餐"):
+    for label in ("去商家下单", "标记已跟团", "已取餐", "记一餐"):
         page.get_by_role("button", name=label, exact=True).click()
     expect(page.locator("#group").get_by_role("status")).to_contain_text("用餐记录")
     bread = page.get_by_role("button", name="黄油可颂")
@@ -190,7 +190,7 @@ with sync_playwright() as pw:
     assert not compact.evaluate("document.getAnimations().length")
     compact.emulate_media(color_scheme="dark", forced_colors="active")
     compact.get_by_role("link", name="跳过讲解").click()
-    expect(compact.get_by_role("button", name="商家入口 · 模拟下单")).to_be_in_viewport(ratio=1)
+    expect(compact.get_by_role("button", name="去商家下单")).to_be_in_viewport(ratio=1)
     compact.get_by_role("button", name="查看囤货实机图").click()
     dialog = compact.get_by_role("dialog")
     dialog.evaluate("d => d.scrollTop = d.scrollHeight")

@@ -18,7 +18,7 @@ with sync_playwright() as pw:
     page.set_default_timeout(1500)
     page.goto((ROOT / "index.html").as_uri())
     group = page.locator("body > section#group")
-    for term in ["授权", "绑定", "模拟群通知", "打抛饭", "16:30", "南门", "商家渠道"]:
+    for term in ["授权", "绑定", "小满晚餐群", "打抛饭", "16:30", "南门", "商家渠道"]:
         expect(group).to_contain_text(term)
     expect(group.get_by_role("img", name="校园团餐时间线示例，包含开团、截单、取餐状态和两个取餐点")).to_be_visible()
     pickup = group.get_by_role("button", name="切换取餐点")
@@ -34,7 +34,7 @@ with sync_playwright() as pw:
         button.press("Enter")
 
     def run_story():
-        press("商家入口 · 模拟下单")
+        press("去商家下单")
         expect(page.locator(":focus")).to_have_text("标记已跟团")
         press("标记已跟团")
         expect(group.get_by_role("status")).to_have_text("首页 · 待取餐")
@@ -44,7 +44,7 @@ with sync_playwright() as pw:
         press("记一餐")
         expect(group).to_contain_text("已记下今晚的泰式打抛饭")
         press("再试一次")
-        expect(group.get_by_role("button", name="商家入口 · 模拟下单")).to_be_visible()
+        expect(group.get_by_role("button", name="去商家下单")).to_be_visible()
 
     for motion in ("no-preference", "reduce"):
         page.emulate_media(reduced_motion=motion)
@@ -58,7 +58,7 @@ with sync_playwright() as pw:
             skip = group.get_by_role("link", name="跳过讲解")
             skip.focus()
             page.keyboard.press("Enter")
-            expect(page.locator(":focus")).to_have_text("商家入口 · 模拟下单")
+            expect(page.locator(":focus")).to_have_text("去商家下单")
             run_story()
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), width
             if motion == "reduce":
@@ -73,7 +73,7 @@ with sync_playwright() as pw:
         page.emulate_media(color_scheme="dark", forced_colors=forced, reduced_motion="no-preference")
         page.goto((ROOT / "index.html").as_uri())
         group.get_by_role("link", name="跳过讲解").tap()
-        for name in ("商家入口 · 模拟下单", "标记已跟团"):
+        for name in ("去商家下单", "标记已跟团"):
             group.get_by_role("button", name=name, exact=True).tap()
         expect(group.get_by_role("status")).to_have_text("首页 · 待取餐")
         expect(group).to_contain_text("17:30 到南门")
