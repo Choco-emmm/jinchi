@@ -13,19 +13,6 @@ root = here.parent
 
 
 class Preview(SimpleHTTPRequestHandler):
-    # Simulate #443 without changing the cover or publishing a second footer.
-    def do_GET(self):
-        if self.path != "/":
-            return super().do_GET()
-        home = (root / "index.html").read_text("utf8")
-        section = (here / "section.html").read_text("utf8")
-        html = home.replace("</head>", '<link rel="stylesheet" href="privacy/style.css"></head>')
-        html = html.replace("</main>", section + '</main><footer><a href="privacy/">隐私政策</a></footer>')
-        self.send_response(200)
-        self.send_header("Content-Type", "text/html;charset=utf-8")
-        self.end_headers()
-        self.wfile.write(html.encode())
-
     def log_message(self, *args):
         pass
 
@@ -43,7 +30,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Preview, directory=str(root))
     page.on("request", lambda request: requests.append(request.url))
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
-    page.goto(base + "#privacy")
+    page.goto(base + "index.html#privacy")
     summary = page.locator("#privacy")
     for phrase in ("本机", "检查更新", "AI", "模型服务商"):
         expect(summary).to_contain_text(phrase, timeout=800)
@@ -55,7 +42,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Preview, directory=str(root))
     expect(page.get_by_role("link", name="GitHub Issues")).to_have_attribute(
         "href", "https://github.com/Choco-emmm/jinchi/issues")
     page.get_by_role("link", name="返回首页").first.click()
-    expect(page).to_have_url(base + "#privacy")
+    expect(page).to_have_url(base + "index.html#privacy")
 
     def check_layout():
         assert page.evaluate("document.documentElement.scrollWidth <= innerWidth"), page.viewport_size
@@ -82,20 +69,20 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Preview, directory=str(root))
             check_layout()
             capture("summary")
             entry = summary if motion == "no-preference" else page.get_by_role("contentinfo")
-            entry.get_by_role("link").click()
-            expect(page).to_have_url(base + "privacy/")
+            entry.get_by_role("link", name="隐私政策").click()
+            expect(page).to_have_url(base + "privacy/index.html")
             check_layout()
             capture("policy")
             page.get_by_role("link", name="可选 AI").click()
             expect(page.get_by_role("heading", name="哪些内容会发给 AI？")).to_be_in_viewport()
             page.get_by_role("link", name="返回首页").last.click()
-            expect(page).to_have_url(base + "#privacy")
+            expect(page).to_have_url(base + "index.html#privacy")
             expect(summary).to_be_in_viewport()
     session = page.context.new_cdp_session(page)
     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 2})
     assert page.evaluate("visualViewport.scale") == 2
     check_layout()
-    page.goto(base + "privacy/")
+    page.goto(base + "privacy/index.html")
     session.send("Emulation.setPageScaleFactor", {"pageScaleFactor": 2})
     check_layout()
     assert not errors, errors

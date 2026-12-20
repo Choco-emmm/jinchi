@@ -7,18 +7,20 @@
   <link rel="icon" href="assets/bowl.svg">
   <link rel="stylesheet" href="cover.css">
   <script defer src="cover.js"></script>
+  <link rel="stylesheet" href="privacy/style.css">
 </head>
 <body>
   <header>
     <div class="bar">
       <a class="brand" href="#intro"><img src="assets/bowl.svg" alt="">今吃 <i>Jinchi</i></a>
-      <a class="cta" href="https://jinchi.choconote.cn/#download">下载今吃</a>
+      <a class="cta" href="download/index.html">下载今吃</a>
       <button aria-expanded="false" aria-controls="links" aria-label="菜单"></button>
       <nav id="links">
         <a href="#intro">功能介绍</a>
-        <a href="#trial">翻牌试玩</a>
-        <a href="https://github.com/Choco-emmm/jinchi#快速上手用户">使用指南</a>
-        <a href="https://jinchi.choconote.cn/#privacy">常见问题</a>
+        <a href="trial/index.html">翻牌试玩</a>
+        <a href="guide/index.html">使用指南</a>
+        <a href="guide/index.html#faq">常见问题</a>
+        <a href="#privacy">隐私</a>
         <a href="https://github.com/Choco-emmm/jinchi">GitHub ↗</a>
       </nav>
     </div>
@@ -29,11 +31,11 @@
         <h1>今天吃什么？<br>交给<em>今吃。</em></h1>
         <p>选餐、跟团、囤货、记一餐，<span>一个 App 就够了。</span></p>
         <div class="actions">
-          <a class="cta" href="https://jinchi.choconote.cn/#download">
+          <a id="download" class="cta" href="download/index.html">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2v13m-6-6 6 6 6-6M3 15v5q0 1 2 1h14q2 0 2-1v-5"/></svg>
             下载 Android 版
           </a>
-          <a href="#trial">先翻一张试试 ↓</a>
+          <a href="trial/index.html">先翻一张试试 ↓</a>
         </div>
         <small>Android 10+ · 免费开源 · 无需注册 · 本地优先</small>
       </div>
@@ -57,8 +59,33 @@
     </section>
     <section id="trial">
       <img src="assets/food_b02_rice_burger_strawberry.webp" alt=""><h2>翻牌试玩</h2>
-      <p>第二屏预览 · 暂未开放互动</p>
+      <p>选个口味，翻五张牌，留两张比一比。</p>
+      <a class="cta" href="trial/index.html">开始翻牌</a>
+    </section>
+    <section id="privacy" aria-labelledby="privacy-title">
+      <div class="privacy-spread">
+        <div>
+          <strong class="privacy-kicker">07　/　隐私笔记</strong>
+          <h2 id="privacy-title">这一餐，<br>记在自己手机里。</h2>
+          <img src="assets/food_w05_salad.webp" alt="" loading="lazy">
+        </div>
+        <div class="privacy-slip">
+          <h3>留在本机</h3>
+          <p>商家、囤货和用餐记录保存在本机。无需注册，不配 AI 也能翻牌、记餐。</p>
+          <h3>联网检查更新</h3>
+          <p>启动时可能联网获取版本清单，不会附上餐食记录或群消息。</p>
+          <h3>AI 由你选</h3>
+          <p>配置并启用后，相关文字、图片或偏好会发给你选的模型服务商。给某个来源开启 AI 托管后，通知和上下文也会在后台发出。</p>
+          <a href="privacy/index.html">查看完整隐私政策 <span aria-hidden="true">↗</span></a>
+        </div>
+      </div>
     </section>
   </main>
+  <footer>
+    <a href="privacy/index.html">隐私政策</a>
+    <a href="changelog/index.html">更新日志</a>
+    <a href="https://github.com/Choco-emmm/jinchi">GitHub ↗</a>
+    <a href="https://beian.miit.gov.cn/">粤ICP备2026099973号-3</a>
+  </footer>
 </body>
 </html>
