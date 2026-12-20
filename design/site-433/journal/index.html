@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>饮食手账与个性化 · 今吃</title>
+  <style>body { margin: 0; }</style>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body>
+<section id="journal" aria-labelledby="journal-title">
+  <div class="spread">
+    <div>
+      <p class="folio">05　饮食手账</p>
+      <h2 id="journal-title">上次那片吐司，<br><em>还想再吃吗？</em></h2>
+      <p>翻开用餐记录，黑芝麻吐司实付 6.25 元，<br>还给了好评。下次想吃，去商家库翻翻收藏。</p>
+      <img class="toast" loading="lazy" src="toast.webp" alt="">
+    </div>
+    <div class="clippings">
+      <button type="button" aria-label="查看用餐记录大图">
+        <span class="crop"><img src="08.png" loading="lazy" alt="早午餐，黑芝麻庞多米吐司，实付 6.25 元，好评"></span>
+        一餐的实付和评价 <b>查看大图 ↗</b>
+      </button>
+      <button type="button" aria-label="查看商家收藏大图">
+        <span class="crop"><img src="09b.png" loading="lazy" alt="商家库按收藏筛选，回看收藏的线上团购商家"></span>
+        收藏过的商家 <b>查看大图 ↗</b>
+      </button>
+      <p>Android 实机截图 · 店名与时间已遮盖</p>
+    </div>
+  </div>
+  <dialog aria-label="实机大图">
+    <form method="dialog"><button autofocus>关闭 ×</button></form>
+    <img alt="">
+  </dialog>
+</section>
+<section id="personal" aria-labelledby="personal-title">
+  <div class="spread">
+    <div>
+      <p class="folio">06　个性化与可选 AI</p>
+      <h2 id="personal-title">下一餐，<br><em>想换换口味？</em></h2>
+      <p>收藏商家、翻牌选餐、管理囤货和记一餐，<br>在本机就能用，无需密钥。</p>
+    </div>
+    <div class="choices">
+      <h3>本地翻牌 <small>离线可用</small></h3>
+      <p>在「本餐条件」里选「尝新」，翻牌顺序就会变。这只影响本餐翻牌，不会改写长期饮食偏好，也不影响 AI 推荐。</p>
+      <h3>AI 帮我选 <small>可选</small></h3>
+      <p>单独输入「今天想吃碗热汤面」，AI 会参考你的长期饮食偏好和用餐记录，另给一份带理由的建议。吃什么，还是你定。</p>
+      <p class="consent">使用前，在 App 内配置服务商、模型和密钥。相关输入、偏好和记录会发给所选服务商，可能产生费用。商家备注默认随推荐请求发送，可在模型设置中关闭。若要用 AI 处理通知，还需开启通知访问，并按发团来源逐个授权。</p>
+    </div>
+  </div>
+</section>
+</body>
+</html>
