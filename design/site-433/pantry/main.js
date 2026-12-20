@@ -2,6 +2,16 @@
   const root = document.querySelector('#pantry');
   const wall = root.querySelector('[role="group"]');
   const base = document.currentScript.src;
+  // Use the same URLs as the cover and deck on the assembled page.
+  const shared = document.querySelector('#intro') ? {
+    b10: '../assets/food_b10_croissant.webp',
+    b03_blueberry: '../trial/assets/food_b03_blueberry.webp',
+    b07: '../trial/assets/food_b07_pretzel_bun.webp',
+    d04: '../trial/assets/food_d04_yogurt.webp',
+    d06: '../trial/assets/food_d06_tart.webp',
+    d07: '../trial/assets/food_d07_pudding.webp',
+  } : {};
+  const art = id => new URL(shared[id] || 'art/' + id + '.webp', base);
   const sample = [
     ['b10', '黄油可颂', 2, 3, 1],
     ['d06', '酥皮蛋挞', 1, 2, 0],
@@ -23,7 +33,7 @@
     photo.querySelector('img').src = new URL('art/pantry.png', base);
     photo.showModal();
   };
-  root.querySelector('.order img').src = new URL('art/b03_blueberry.webp', base);
+  root.querySelector('.order img').src = art('b03_blueberry');
   const reset = root.querySelector('.tools button');
   const eat = dialog.querySelector('.eat');
   let stock, bagels;
@@ -61,7 +71,7 @@
     wall.nextElementSibling.hidden = stock.length > 0;
     wall.replaceChildren(...stock.map(([id, name, count, life, days], index) => {
       const button = document.createElement('button');
-      const src = new URL('art/' + id + '.webp', base);
+      const src = art(id);
       button.innerHTML = `<img src="${src}" alt="" loading="lazy">
         <span>${name} <b>×${count}</b></span>${days <= 2 ? '<small>临期</small>' : ''}`;
       button.onclick = () => {

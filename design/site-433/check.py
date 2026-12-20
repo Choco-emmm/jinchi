@@ -68,6 +68,7 @@ with sync_playwright() as pw:
         page.get_by_role("button", name=label, exact=True).click()
     expect(page.locator("#group").get_by_role("status")).to_contain_text("用餐记录")
     bread = page.get_by_role("button", name="黄油可颂")
+    assert bread.locator("img").evaluate("i => i.src") == page.locator("#intro .bread").evaluate("i => i.src")
     for _ in range(2):
         bread.click()
         page.get_by_role("button", name="吃掉一份").click()
@@ -121,7 +122,7 @@ with sync_playwright() as pw:
                 salad = page.locator('#intro img[src$="food_w05_salad.webp"]')
                 expect(salad).to_be_visible(timeout=1500)
                 expect(page.locator('#intro img[src$="rice_ball.webp"]')).to_have_count(0)
-            assert page.evaluate("Array.from(document.querySelectorAll('#intro img')).every(i => i.naturalWidth > 0)")
+            page.locator("#intro img:visible").evaluate_all("images => Promise.all(images.map(i => i.decode()))")
             assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
             phone = page.get_by_role("img", name="今吃实机 · 今日翻牌")
             assert phone.evaluate("i => Math.abs(i.clientWidth * 2136/1080 - i.clientHeight) < 2")

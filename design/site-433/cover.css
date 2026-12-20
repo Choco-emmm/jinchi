@@ -88,7 +88,7 @@ h1 { position: relative; white-space: nowrap; }
   box-shadow: inset 0 0 0 2px #816856, -3px 4px #332112, 3px 24px 35px #79461044;
   padding: 1.45%;
 }
-.phone img { display: block; width: 100%; border-radius: 12% / 6%; }
+.phone img { display: block; height: auto; width: 100%; border-radius: 12% / 6%; }
 .food { filter: drop-shadow(0 10px 5px #9d541824); }
 .bread { width: 33%; left: -3%; top: 10%; rotate: -16deg; }
 .tea { width: 26%; right: -5%; top: 6%; rotate: 15deg; }
