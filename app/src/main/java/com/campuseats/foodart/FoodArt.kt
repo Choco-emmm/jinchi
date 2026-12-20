@@ -56,17 +56,22 @@ private val mixed = Regex("[+、&/,;；]|双拼|套餐|拼盘|组合|混合装")
 private fun identify(name: String): String? {
     // 先保留菜单行边界，避免规范化后把上一道菜的口味拼到下一道。
     if (name.trim().any { it == '\n' || it == '\r' }) return null
-    var text = normalizeFoodName(name)
+    val text = normalizeFoodName(name)
     if (text.isEmpty() || mixed.containsMatchIn(text)) return null
+    return matchedTypes(text).singleOrNull()
+}
+
+private fun matchedTypes(normalized: String): Set<String> {
+    var text = normalized
     if ("软欧" in text) text = text.replace("麻糍", "").replace("麻薯", "")
-    var match: String? = null
+    val matches = mutableSetOf<String>()
     for ((term, type) in terms) {
         if (term !in text) continue
-        if (match != null && match != type) return null
-        match = type
+        matches.add(type)
+        if (matches.size > 1) break
         text = text.replace(term, "")
     }
-    return match
+    return matches
 }
 
 private fun picture(type: String, name: String): String {
@@ -95,7 +100,12 @@ fun resolveFoodArt(input: FoodArtInput): FoodArt = with(input) {
     if (merchantChoice != null && merchantChoice in foodPictures) {
         return FoodArt(null, merchantChoice, "merchantChoice")
     }
-    val named = (aliases + merchant).mapNotNull(::identify).distinct()
+    val names = aliases + merchant
+    // 同一店名内的多个主体也算冲突，不能当成名称未知再用历史覆盖。
+    if (merchantView && names.any { matchedTypes(normalizeFoodName(it)).size > 1 }) {
+        return FoodArt(null, PLATE, "fallback")
+    }
+    val named = names.mapNotNull(::identify).distinct()
     named.singleOrNull()?.let { return FoodArt(null, bases[it]?.key ?: PLATE, "merchant") }
     if (merchantView && named.isEmpty() && history.size >= 3) {
         val counts = history.mapNotNull(::identify).groupingBy { it }.eachCount()

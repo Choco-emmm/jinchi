@@ -104,6 +104,7 @@ fun MerchantListScreen(
     smartIds: Set<String> = emptySet(),
     onOpenSmart: (String) -> Unit = onOpenDetail,
     onIgnoreSmart: (String) -> Unit = {},
+    artHistory: Map<String, List<String>> = emptyMap(),
 ) {
     var showGroupDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -456,6 +457,7 @@ fun MerchantListScreen(
                         }
                         MerchantListCard(
                             profile = profile,
+                            artHistory = artHistory[id].orEmpty(),
                             onClick = { onOpenDetail(profile.merchant.id) },
                             onLaunchPreferred = { onLaunchPreferred(profile) },
                             onEdit = { onEditMerchant(profile.merchant.id) },
@@ -492,6 +494,7 @@ fun MerchantListScreen(
 @Composable
 private fun MerchantListCard(
     profile: MerchantProfile,
+    artHistory: List<String>,
     onClick: () -> Unit,
     onLaunchPreferred: () -> Unit,
     onEdit: () -> Unit,
@@ -512,7 +515,8 @@ private fun MerchantListCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                MerchantArt(profile, 48.dp, artHistory)
+                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
