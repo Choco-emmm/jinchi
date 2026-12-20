@@ -40,7 +40,7 @@ tasks.register<JavaExec>("generateDistribution") {
     args(
         "--version-properties", resolved("versionProperties", "app/version.properties"),
         "--changelog", resolved("changelog", "CHANGELOG.md"),
-        "--site-page", resolved("sitePage", "release/site/index.html"),
+        "--site-page", resolved("sitePage", "design/site-433/index.html"),
         "--apk", resolved("apkPath", "app/build/outputs/apk/release/app-release.apk"),
         "--out", resolved("outDir", "build/release-dist"),
     )

@@ -89,7 +89,7 @@ h1 { position: relative; white-space: nowrap; }
   padding: 1.45%;
 }
 .phone img { display: block; height: auto; width: 100%; border-radius: 12% / 6%; }
-.food { filter: drop-shadow(0 10px 5px #9d541824); }
+.food { height: auto; filter: drop-shadow(0 10px 5px #9d541824); }
 .bread { width: 33%; left: -3%; top: 10%; rotate: -16deg; }
 .tea { width: 26%; right: -5%; top: 6%; rotate: 15deg; }
 .salad { width: 27%; left: -1%; bottom: 5%; rotate: -15deg; }

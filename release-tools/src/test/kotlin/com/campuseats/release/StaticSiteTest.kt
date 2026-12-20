@@ -73,6 +73,40 @@ class StaticSiteTest {
     }
 
     @Test
+    fun `relaunched 8-section site reads same-origin latest json and has no external assets`() {
+        val siteDir = repoRoot.resolve("design/site-433")
+        val home = siteDir.resolve("index.html").readText()
+        val downloadJs = siteDir.resolve("download/main.js").readText()
+        val changelog = siteDir.resolve("changelog/index.html").readText()
+        val externalAssetPattern = Regex(
+            """(<(?:script|img|source|iframe)\b[^>]*\bsrc\s*=\s*[\"'](?:https?:)?//|<link\b[^>]*\bhref\s*=\s*[\"'](?:https?:)?//|url\(\s*[\"']?(?:https?:)?//|@import\b)""",
+            RegexOption.IGNORE_CASE,
+        )
+
+        assertThat(externalAssetPattern.containsMatchIn(home)).isFalse()
+        assertThat(externalAssetPattern.containsMatchIn(changelog)).isFalse()
+        assertThat(home).contains("粤ICP备2026099973号-3")
+        assertThat(downloadJs).contains("new URL('latest.json', site)")
+        assertThat(downloadJs).contains("apk/jinchi-v\${versionName}.apk")
+        assertThat(changelog).contains("fetch('../latest.json'")
+        listOf(
+            "cover.css",
+            "cover.js",
+            "site.css",
+            "download/index.html",
+            "changelog/index.html",
+            "privacy/index.html",
+            "guide/index.html",
+            "trial/main.js",
+            "group/main.js",
+            "pantry/main.js",
+            "journal/main.js",
+        ).forEach { rel ->
+            assertThat(siteDir.resolve(rel).isFile).isTrue()
+        }
+    }
+
+    @Test
     fun `repository changelog top entry matches the version properties`() {
         val version = VersionProperties.parse(repoRoot.resolve("app/version.properties").readText())
         val entries = Changelog.parse(repoRoot.resolve("CHANGELOG.md").readText())

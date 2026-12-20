@@ -55,6 +55,7 @@ class ReleaseManifestTest {
         assertThat(latest["apkSizeBytes"]!!.jsonPrimitive.long).isEqualTo(apk.length())
         assertThat(latest["sha256"]!!.jsonPrimitive.content).isEqualTo(ApkChecksum.sha256(apk))
         assertThat(latest["minSdk"]!!.jsonPrimitive.int).isEqualTo(29)
+        assertThat(latest["abis"]!!.jsonArray.map { it.jsonPrimitive.content }).containsExactly("arm64-v8a")
         assertThat(latest["notes"]!!.jsonPrimitive.content).isEqualTo("- 应用内更新。")
 
         val history = root["history"]!!.jsonArray.map { it.jsonObject }
@@ -155,6 +156,32 @@ class ReleaseManifestTest {
         assertThat(deployed.apk.readText()).isEqualTo("known good")
         assertThat(deployed.sitePage.readText()).isEqualTo("original")
         assertThat(deployed.manifest.readText()).isEqualTo(originalManifest)
+    }
+
+    @Test
+    fun `copies nested static site pages and assets while excluding dev scripts`() {
+        val apk = temporaryFolder.newFile("app-release.apk").apply { writeText("apk-bytes") }
+        val siteRoot = temporaryFolder.newFolder("site-433")
+        val sitePage = File(siteRoot, "index.html").apply { writeText("<html>home</html>") }
+        File(siteRoot, "site.css").writeText("body{}")
+        File(siteRoot, "build.py").writeText("# dev script")
+        File(siteRoot, "README.md").writeText("# docs")
+        File(siteRoot, "cover.template.html").writeText("template")
+        File(siteRoot, "download/main.js").apply { parentFile.mkdirs(); writeText("console.log('ok')") }
+        File(siteRoot, "download/check.py").writeText("# test")
+        File(siteRoot, "__pycache__/build.cpython-312.pyc").apply { parentFile.mkdirs(); writeText("pyc") }
+        val output = File(temporaryFolder.root, "multi-page-dist")
+
+        DistributionBuilder(output, sitePage.toPath()).write(version, entries, apk)
+
+        assertThat(File(output, "index.html").readText()).isEqualTo("<html>home</html>")
+        assertThat(File(output, "site.css").isFile).isTrue()
+        assertThat(File(output, "download/main.js").isFile).isTrue()
+        assertThat(File(output, "build.py").exists()).isFalse()
+        assertThat(File(output, "README.md").exists()).isFalse()
+        assertThat(File(output, "cover.template.html").exists()).isFalse()
+        assertThat(File(output, "download/check.py").exists()).isFalse()
+        assertThat(File(output, "__pycache__").exists()).isFalse()
     }
 
     @Test

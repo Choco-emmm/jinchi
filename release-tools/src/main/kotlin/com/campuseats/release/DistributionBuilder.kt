@@ -59,7 +59,7 @@ class DistributionBuilder(
         }
         outputDir.mkdirs()
         if (copyApk) versionedApk.parentFile.mkdirs()
-        copySiteAssets(sitePagePath.toAbsolutePath().parent, outputDir.toPath())
+        copySiteTree(sitePagePath.toAbsolutePath().parent, sitePagePath.toAbsolutePath().normalize(), outputDir.toPath())
         if (copyApk && !existing) Files.copy(apk.toPath(), versionedApk.toPath())
         Files.copy(sitePagePath, sitePage.toPath(), StandardCopyOption.REPLACE_EXISTING)
         releaseNotes.writeText(entries.first().notes + "\n", Charsets.UTF_8)
@@ -73,20 +73,23 @@ class DistributionBuilder(
         )
     }
 
-    private fun copySiteAssets(siteRoot: Path, outputRoot: Path) {
-        val sourceAssets = siteRoot.resolve("assets")
-        if (!Files.exists(sourceAssets, LinkOption.NOFOLLOW_LINKS)) return
-        require(Files.isDirectory(sourceAssets, LinkOption.NOFOLLOW_LINKS)) {
-            "静态资源路径不是目录：$sourceAssets"
+    private fun copySiteTree(siteRoot: Path, sitePage: Path, outputRoot: Path) {
+        val normalizedSiteRoot = siteRoot.toAbsolutePath().normalize()
+        val normalizedOutputRoot = outputRoot.toAbsolutePath().normalize()
+        if (!Files.exists(normalizedSiteRoot, LinkOption.NOFOLLOW_LINKS)) return
+        require(Files.isDirectory(normalizedSiteRoot, LinkOption.NOFOLLOW_LINKS)) {
+            "静态站点路径不是目录：$normalizedSiteRoot"
         }
 
-        val targetAssets = outputRoot.resolve("assets")
-        Files.walk(sourceAssets).use { paths ->
+        Files.walk(normalizedSiteRoot).use { paths ->
             paths.sorted().forEach { source ->
+                if (source == normalizedSiteRoot || source == sitePage) return@forEach
+                if (source.startsWith(normalizedOutputRoot)) return@forEach
+                val relative = normalizedSiteRoot.relativize(source)
+                if (shouldExcludeFromDistribution(relative)) return@forEach
                 require(!Files.isSymbolicLink(source)) { "静态资源不支持符号链接：$source" }
-                val relative = sourceAssets.relativize(source)
-                val target = targetAssets.resolve(relative).normalize()
-                require(target.startsWith(targetAssets.normalize())) { "静态资源路径越界：$source" }
+                val target = normalizedOutputRoot.resolve(relative).normalize()
+                require(target.startsWith(normalizedOutputRoot)) { "静态资源路径越界：$source" }
                 if (Files.isDirectory(source, LinkOption.NOFOLLOW_LINKS)) {
                     Files.createDirectories(target)
                 } else if (Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
@@ -97,5 +100,21 @@ class DistributionBuilder(
                 }
             }
         }
+    }
+
+    private fun shouldExcludeFromDistribution(relative: Path): Boolean {
+        val segments = (0 until relative.nameCount).map { relative.getName(it).toString() }
+        if (segments.any { it.startsWith(".") || it == "__pycache__" }) return true
+        if (segments.first() in RESERVED_ROOT_ENTRIES) return true
+        val fileName = segments.last()
+        return fileName.endsWith(".py") ||
+            fileName.endsWith(".pyc") ||
+            fileName.endsWith(".apk") ||
+            fileName == "README.md" ||
+            fileName.endsWith(".template.html")
+    }
+
+    private companion object {
+        val RESERVED_ROOT_ENTRIES = setOf("apk", "latest.json", "release-notes.md")
     }
 }

@@ -1,6 +1,7 @@
 package com.campuseats.release
 
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -27,6 +28,7 @@ object ReleaseManifest {
         entries: List<ChangelogEntry>,
         apk: File,
         apkUrl: String,
+        abis: List<String> = listOf("arm64-v8a"),
     ): String {
         require(entries.isNotEmpty()) { "更新日志为空，无法生成清单" }
         val latestEntry = entries.first()
@@ -44,6 +46,7 @@ object ReleaseManifest {
                 put("apkSizeBytes", apk.length())
                 put("sha256", ApkChecksum.sha256(apk))
                 put("minSdk", version.minSdk)
+                put("abis", buildJsonArray { abis.forEach { add(JsonPrimitive(it)) } })
                 put("notes", latestEntry.notes)
             }
             put("history", buildJsonArray {

@@ -159,8 +159,7 @@ jobs:
           rsync -az --ignore-existing --chmod=D755,F644 dist/apk/ "$target/apk/"
           ssh -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
             "cd '$DEPLOY_PATH' && echo '$sha  $apk' | sha256sum -c -"
-          rsync -az --chmod=D755,F644 dist/assets/ "$target/assets/"
-          rsync -az --chmod=F644 dist/index.html dist/release-notes.md "$target/"
+          rsync -az --delete --exclude '/apk/' --exclude '/latest.json' --chmod=D755,F644 dist/ "$target/"
           rsync -az --chmod=F644 dist/latest.json "$target/"
           # Retain the active APK even when restoring an older distribution.
           ssh -o StrictHostKeyChecking=accept-new "$DEPLOY_USER@$DEPLOY_HOST" \
