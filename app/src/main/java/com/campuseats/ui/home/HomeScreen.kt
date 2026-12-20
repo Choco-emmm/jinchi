@@ -672,7 +672,7 @@ private fun TodayActionHomeBody(
                 item(key = "home_flip_cards") {
                     HomeEmptyGuideCard(
                         title = "还没有常吃或团餐商家",
-                        description = "先把常点的美团 / 淘宝闪购外卖店或校园团餐团长录入商家库，配置首选渠道入口后即可一键直达点单。",
+                        description = "先加几家常吃的外卖或团餐店，马上开始翻牌。",
                         actionText = "添加第一家商家",
                         onAction = onCreateMerchant,
                         tag = "eat_empty_guide",
@@ -727,11 +727,9 @@ private fun MealPlanningOnboardingCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("欢迎来到今吃 · 三步快速上手", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("三步开始用今吃", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                "1. 先选常用场景（外卖翻牌 / 微信群追团 / 囤货管理）\n" +
-                    "2. 在「商家」加几家常吃的店，或截屏导入美团 / 淘宝收藏\n" +
-                    "3. 追团再按需开启群通知；不配 AI 也能离线完整使用",
+                "① 选常用场景 · ② 加几家常吃店 · ③ 追团再开群通知（离线也可用）",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -820,7 +818,7 @@ private fun GroupBuysAndLeadsTabBody(
             item {
                 HomeEmptyGuideCard(
                     title = "还没有开团追踪商家",
-                    description = "添加关注的线上团购店（微店 / 快团团 / 群接龙）或校园团餐群，后续可统一汇总开团活动与捕获线索。",
+                    description = "添加团购店或团餐群，统一追开团与截单。",
                     actionText = "添加开团商家",
                     onAction = onCreateMerchant,
                     tag = "group_empty_guide",

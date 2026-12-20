@@ -211,7 +211,7 @@ fun ModelSettingsScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "选你已有账号的平台。预设会填好地址和模型，其他兼容服务选「自定义」。",
+                        "选预设自动填地址与模型，其他兼容服务选「自定义」。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -244,7 +244,7 @@ fun ModelSettingsScreen(
                         style = MaterialTheme.typography.bodyMedium,
                     )
                     Text(
-                        "复制密钥，粘贴到下方并保存配置。测试和使用都可能收费，请先查看平台计费规则。保存不会开启后台 AI 托管，需按发团来源单独授权。",
+                        "粘贴密钥后保存（测试与使用可能收费；后台托管需单独开启）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -520,10 +520,7 @@ fun ModelSettingsScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "主动识图与主动文本导入共用这套偏好：自动——联网且模型支持图片时直传 AI，失败 / 离线 / 不支持回退本地规则；" +
-                            "仅本地——只走离线 OCR 与本地规则，不发起 AI 请求；" +
-                            "仅 AI——不走本地规则，能力未知仍尝试直传，未配置或模型明确不支持时入口禁用并引导去配置。" +
-                            "任何模式都不会后台静默请求。",
+                        "自动：优先 AI，离线或失败回退本地 · 仅本地：不发 AI · 仅 AI：必须走模型。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -625,14 +622,7 @@ fun ModelSettingsScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "未配置模型时，群消息与餐食数据不会发送给 AI。手动识图 / 文本识别由你发起；" +
-                            "开启 AI 托管、AI 推荐或采购建议后，会按对应设置连接所选模型。启动时仍可能检查版本清单，但不会附带本机餐食或群消息。" +
-                            "外发文本可在本机脱敏，并在发送前展开预览。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        "API Key 仅经本机 Android Keystore 加密存储：不写入数据库、不进入备份 JSON、不打印日志。",
+                        "未配置模型时不外发餐食或群消息；密钥仅存本机 Keystore，不进备份。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -663,10 +653,9 @@ fun ModelSettingsScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             if (aiRedactBeforeSend) {
-                                "已开启：手机号、12 位以上长订单号、房间号/门牌在本机隐藏后再外发；" +
-                                    "校园楼栋取餐点（如 3 号楼、A 栋）原样保留。"
+                                "已开启：隐藏手机号、长单号与门牌（保留楼栋取餐点）。"
                             } else {
-                                "已关闭：将直发原文，请自行确认隐私边界。"
+                                "已关闭：直发原文。"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -684,7 +673,7 @@ fun ModelSettingsScreen(
                     Column(Modifier.weight(1f)) {
                         Text("按餐段自动生成每日推荐", style = MaterialTheme.typography.titleSmall)
                         Text(
-                            "开启后，查看今天的餐段时会向已配置的模型请求推荐，可能产生费用。关闭后仍可手动请求。",
+                            "查看今日餐段时自动请求模型（按量计费），关闭后可手动触发。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -721,10 +710,9 @@ fun ModelSettingsScreen(
                         Spacer(Modifier.height(8.dp))
                         Text(
                             if (aiIncludeMerchantNotes) {
-                                "已开启：商家备注将随上下文参与 AI 每日推荐、AI 采购建议与饮食偏好提炼；" +
-                                    "后台 AI 托管在任何情况下都不会发送商家备注。"
+                                "已开启：仅用于推荐、采购与偏好（不进后台托管）。"
                             } else {
-                                "已关闭：商家备注仅保存在本机，不会进入推荐、采购、偏好或后台托管。"
+                                "已关闭：商家备注仅留本机。"
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,

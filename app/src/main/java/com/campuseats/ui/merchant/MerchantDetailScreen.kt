@@ -802,7 +802,7 @@ fun MerchantDetailScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "用于 AI 托管、AI 识图与智能配置（只读锁定规则，不进入 AI 每日推荐或 AI 采购建议）。",
+                        "仅作发团与识图参考（不会发给推荐或采购 AI）。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1847,7 +1847,7 @@ private fun OperatingProfileSection(
             }
             if (lockedRules.isEmpty()) {
                 Text(
-                    "暂无锁定规则；可在预订窗口、默认常用取餐点或编辑商家中补充发团规律说明。",
+                    "暂无锁定规则，可点右上角补充。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1876,7 +1876,7 @@ private fun OperatingProfileSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 Text(
-                    "未单独指定取餐点的发团来源（及 0 来源商家）默认继承这里；勾选即保存。",
+                    "未单独指定的来源默认继承这里，勾选即保存。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

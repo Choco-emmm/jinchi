@@ -522,7 +522,7 @@ fun EatDecisionSection(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "想换个口味吗？可以调整本餐的选店倾向和来源，只影响这一餐，已留的备选会保留。",
+                            "换个口味或来源试试，仅影响本餐。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                         )
@@ -758,7 +758,7 @@ private fun MealConditionsPanel(
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("调整本餐条件", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             Text(
-                "只影响本餐翻牌，不影响 AI 推荐与长期偏好；已留备选会保留。",
+                "仅影响本餐翻牌，不改长期偏好。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("meal_conditions_help"),

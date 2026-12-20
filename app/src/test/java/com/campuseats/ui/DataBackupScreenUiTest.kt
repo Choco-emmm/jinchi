@@ -40,10 +40,8 @@ class DataBackupScreenUiTest {
         }
 
         composeRule.onNodeWithText("个人全量备份", substring = true).assertIsDisplayed()
-        // 描述必须覆盖囤货条目、三温区空间配置与自动生成偏好，而非只罗列旧六项业务记录。
-        composeRule.onNodeWithText("囤货条目", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("温区空间配置", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("自动生成偏好", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("囤货", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("偏好", substring = true).assertIsDisplayed()
     }
 
     @Test
@@ -58,8 +56,7 @@ class DataBackupScreenUiTest {
                 onImportFull = { mode = it },
             )
         }
-        composeRule.onNodeWithText("商家和商品选图", substring = true).performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("自动配图", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("清空恢复前会自动留存回滚快照", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("import_full_restore_button").performScrollTo().performClick()
         assertThat(mode).isEqualTo(FullImportMode.RESTORE)
     }
@@ -169,7 +166,7 @@ class DataBackupScreenUiTest {
         }
 
         composeRule.onNodeWithText("含回看配图", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("AI 推测规律", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("也可导 JSON", substring = true).assertIsDisplayed()
 
         composeRule.onNodeWithTag("export_full_button").performScrollTo().assertIsDisplayed().performClick()
         composeRule.waitForTag("export_full_json_button").performScrollTo().assertIsDisplayed().performClick()

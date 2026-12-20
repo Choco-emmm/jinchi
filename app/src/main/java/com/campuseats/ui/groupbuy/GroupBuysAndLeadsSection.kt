@@ -299,7 +299,7 @@ fun GroupBuysAndLeadsSection(
                 modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = "暂无待核实的捕获线索。群消息与截屏抓取会先落在这里，确认后再转成正式开团活动。",
+                    text = "暂无新线索，群消息与截屏会暂存这里。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(14.dp),
@@ -447,10 +447,10 @@ fun GroupBuysAndLeadsSection(
                 Text(
                     text = when {
                         activities.isEmpty() -> {
-                            "还没有开团活动。可以从上面的捕获线索 1 键转化，或手动新建一场校园团餐 / 线上团购开团。"
+                            "暂无开团活动，点「记跟团」新建或从线索转化。"
                         }
                         segment == ActivityListSegment.PENDING_VERIFICATION -> {
-                            "暂无待核实活动：缺开团/截单时刻或 AI 低置信度落库的活动会先放这里，补全时间后自动移出"
+                            "暂无待核实活动，缺时间的团会先暂存这里。"
                         }
                         else -> "当前筛选条件下没有开团活动。"
                     },

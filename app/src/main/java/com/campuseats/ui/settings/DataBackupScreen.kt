@@ -105,7 +105,7 @@ fun DataBackupScreen(
             BackupCard(
                 icon = Icons.Default.Share,
                 title = "同校规则包",
-                description = "逐家选择商家，核对渠道、分组、发团规律和群规则后分享 JSON。取餐点默认不选，不带私聊、个人备注或用餐记录。",
+                description = "选商家和群规则分享给同学，不带个人备注与记录。",
                 exportLabel = "制作规则包",
                 importLabel = "导入同校清单",
                 onExport = onExportTemplate,
@@ -117,7 +117,7 @@ fun DataBackupScreen(
             BackupCard(
                 icon = Icons.Default.Backup,
                 title = "个人全量备份",
-                description = "导出全部结构化业务记录（商家、渠道、分组、用餐记录、查价计划、开团活动、囤货条目、三温区空间配置、自动生成偏好与 AI 推测规律），连同本地识别词表定制一并打包为 .zip（含回看配图）；也可仅导出纯文本 JSON。",
+                description = "打包全部记录、囤货与偏好（.zip 含回看配图，也可导 JSON）。",
                 exportLabel = "导出全量备份",
                 importLabel = null,
                 onExport = onExportFull,
@@ -142,7 +142,7 @@ fun DataBackupScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "增量合并只补缺，保留本地编辑。清空恢复会先留存可回滚快照，再写回备份。商家和商品选图分别恢复，未保存选择或插画已失效时使用自动配图。",
+                        "增量合并只补缺；清空恢复前会自动留存回滚快照。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -193,8 +193,7 @@ fun DataBackupScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        "将清空本机所有商家、渠道、分组、开团活动、跟团订单、用餐记录、囤货条目、发团来源与偏好设置，并恢复新手引导。" +
-                            "清空前会自动留存一份本地快照，误操作可立即回滚。",
+                        "将清空所有商家、开团、订单、用餐、囤货与偏好并恢复引导。清空前会自动留存本地快照，可随时回滚。",
                     )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -352,7 +351,7 @@ private fun SnapshotCard(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                "快照保存在应用本地备份目录，仅本机可读，不会上传；回滚前会自动再留存一份当前数据。",
+                "仅存本机，回滚前会自动再留一份当前快照。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -409,7 +408,7 @@ private fun ClearAllDataCard(
                 )
             }
             Text(
-                "清空本机全部商家、开团、订单、用餐记录、囤货、发团来源与偏好设置，并恢复新手引导。默认保留 AI 模型配置，清空前会自动留存可回滚快照。",
+                "清空本机全部业务数据并重置引导，默认保留 AI 配置并自动留快照。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

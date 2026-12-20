@@ -252,9 +252,9 @@ fun PantryTabContent(
                             )
                             Text(
                                 text = when {
-                                    searchActive -> "可以清除搜索后查看完整列表。"
-                                    showDepleted -> "耗尽的批次会收在这里，可一键再次补货入库。"
-                                    else -> "把买回来的零售食品 / 团购到货按批次入库，跟踪存放方式、生产日期与到期日。"
+                                    searchActive -> "清除搜索可查看全部囤货。"
+                                    showDepleted -> "耗尽批次会收在这里，可一键补货。"
+                                    else -> "记录零售与团购到货，到期前提醒。"
                                 },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,

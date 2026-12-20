@@ -73,7 +73,7 @@ fun MealPlanningPreferencesScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "选择首页展示的功能模块，并调整今日各区块的顺序。关闭入口不会删除相关数据或追踪。",
+                "开关首页模块并调整顺序，关闭不会删数据。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -93,7 +93,7 @@ fun MealPlanningPreferencesScreen(
                 MealHomeSection.entries.forEach { section ->
                     ToggleRow(
                         title = section.title,
-                        description = "关闭后只隐藏首页入口，相关数据和追踪仍会保留。",
+                        description = null,
                         checked = section in preferences.homeSections,
                         tag = "meal_home_section_${section.name.lowercase()}",
                     ) { checked ->
@@ -156,8 +156,8 @@ private fun HomeOrderEditor(prefs: MealPlanningPreferences, save: (MealPlanningP
         save(prefs.copy(flipCardsPinned = it))
     }
     Text(
-        if (prefs.smartHomeOrder) "按本机使用次数排列。长按拖动或用按钮调整，切换为手动排序。"
-        else "手动排序中。关闭的模块会保留位置。",
+        if (prefs.smartHomeOrder) "按使用频率自动排，长按或点按钮可手动调。"
+        else "手动排序中。",
         style = MaterialTheme.typography.bodySmall,
     )
     val order = orderHomeSections(

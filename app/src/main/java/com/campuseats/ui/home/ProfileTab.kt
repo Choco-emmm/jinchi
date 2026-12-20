@@ -84,44 +84,44 @@ fun ProfileTabBody(
         )
         ProfileEntryCard(
             title = "隐私与权限说明",
-            description = "查看本机保存、群通知、AI 外发、备份和可选权限的用途。",
+            description = "数据存储、权限与 AI 外发说明",
             tag = "profile_privacy",
             onClick = { privacyDisclosureOpen = true },
         )
         if (dailyEnabled) ProfileEntryCard(
             title = "用餐复盘",
-            description = "回看全部用餐记录，补录价格、体感与照片。",
+            description = "历史用餐记录与照片补录",
             tag = "profile_meal_ledger",
             onClick = onOpenMealLedger,
         )
         ProfileEntryCard(
             title = "备份与同校分享",
-            description = "用带图 .zip 备份换机、制作同校规则包，或一键清空全部本机数据。",
+            description = "导入导出、规则包与清空数据",
             tag = "profile_backup",
             onClick = onOpenBackup,
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "默认收货省份",
-            description = defaultProvince?.let { "当前：$it，用于跟团订单预计收货推演。" }
-                ?: "未设置，跟团订单无法自动推演跨省时效。",
+            description = defaultProvince?.let { "当前：$it" }
+                ?: "未设置，用于预计到货时间",
             tag = "profile_province",
             onClick = onOpenProvince,
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "常用取餐点",
-            description = "宿舍楼、办公楼、食堂、校门等自提点与匹配别名，仅记自提点不记外卖地址。",
+            description = "自提点与匹配别名",
             tag = "profile_pickup_points",
             onClick = onOpenPickupPoints,
         )
         if (dailyEnabled) ProfileEntryCard(
             title = "推荐候选池规则",
-            description = "全局生效、长期保留：开关外卖 / 校园团餐 / 无活动常驻团餐 / 囤货现货，设定团餐取餐窗口；本餐临时条件在今日首页调整。",
+            description = "设置外卖、团餐与囤货是否参与翻牌",
             tag = "profile_pool_rules",
             onClick = onOpenPoolRules,
         )
         ProfileEntryCard(
             title = "首页模块和显示顺序",
-            description = "选择首页展示的功能模块并调整今日首页顺序。",
+            description = "模块开关与首页排序",
             tag = "profile_meal_planning",
             onClick = onOpenMealPlanningPreferences,
         )
@@ -132,13 +132,13 @@ fun ProfileTabBody(
         )
         if (!groupsEnabled) ProfileEntryCard(
             title = "常用来源",
-            description = "查看已绑定的群，管理监听与来源设置。",
+            description = "管理已绑定的群与监听",
             tag = "profile_sources",
             onClick = onOpenNotifySettings,
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "群消息识别",
-            description = "管理发团来源、识别方式和异常排查。",
+            description = "发团来源与监听状态",
             tag = "profile_notify",
             badge = if (keepAlivePending) "后台保活待处理" else null,
             badgeTag = "profile_keepalive_badge",
@@ -146,7 +146,7 @@ fun ProfileTabBody(
         )
         ProfileEntryCard(
             title = "AI 模型设置",
-            description = "配置所选服务，查看 AI 外发范围、脱敏、用量和审计记录。",
+            description = "模型接入、脱敏与用量",
             tag = "profile_byok",
             onClick = onOpenByokSettings,
         )
@@ -157,7 +157,7 @@ fun ProfileTabBody(
         )
         if (pantryEnabled) ProfileEntryCard(
             title = "定时与提醒",
-            description = "临期汇总、每日 AI 采购建议与查价计划统一在这里管理。",
+            description = "临期汇总、采购建议与查价提醒",
             tag = "profile_schedule_reminder",
             onClick = onOpenScheduleReminder,
         )
@@ -184,9 +184,9 @@ fun ProfileTabBody(
                     )
                     Text(
                         text = if (copyGuideDirectJump) {
-                            "已跳过引导：点击需粘贴 / 搜索的渠道时直接复制并跳转。"
+                            "直接复制并跳转"
                         } else {
-                            "点击需粘贴 / 搜索的渠道时，先复制并弹出引导确认窗。"
+                            "跳转前先弹确认窗"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,

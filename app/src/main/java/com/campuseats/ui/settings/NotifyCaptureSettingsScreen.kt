@@ -996,7 +996,7 @@ private fun WatchSource.pickupPointSummary(
 @Composable
 internal fun SourceFilterGuidance() {
     Text(
-        "免打扰群也可能收到配送和促销提醒。优先选「开始接龙」等开团用语，只有收到的几乎都是开团通知时才考虑收到即识别。",
+        "建议优先按开团词触发；纯开团群再选「收到即识别」。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1006,12 +1006,12 @@ internal fun SourceFilterGuidance() {
 internal fun SourceParseModeExplanation(mode: ParseMode) {
     if (mode == ParseMode.LOCAL_ONLY) SourceFilterGuidance()
     val summary = when (mode) {
-        ParseMode.LOCAL_ONLY -> "只在本机识别，可离线使用，不产生模型费用。"
-        ParseMode.AI_ENHANCED -> "先在本机筛选疑似团餐消息，再将符合条件的消息和上下文发给你配置的 AI 服务，可能产生费用。没有触发标记的首条消息可能会被筛掉。"
-        ParseMode.AI_HOSTED -> "把今吃收到的这个来源的新消息和近期上下文发给你配置的 AI 服务，无需命中触发词。AI 会判断开团、截团、菜单和配送变化，可能产生更多模型费用。"
+        ParseMode.LOCAL_ONLY -> "纯本机离线识别，不产生模型费用。"
+        ParseMode.AI_ENHANCED -> "本机初筛后再发给 AI（可能收费）。"
+        ParseMode.AI_HOSTED -> "直接发给 AI 判断开团与截单（无需触发词，可能产生更多费用）。"
     }
     Text(
-        if (mode.usesAi) "$summary 被屏蔽的来源和消息不会发送。" else summary,
+        if (mode.usesAi) "$summary 已屏蔽消息不发送。" else summary,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
@@ -1023,7 +1023,7 @@ internal fun HostedSenderField(value: String, onChange: (String) -> Unit, tag: S
         value = value,
         onValueChange = onChange,
         label = { Text("仅处理这些发送人（可选）") },
-        supportingText = { Text("昵称用逗号分隔。留空时不限制，设置后其他人或身份不明的公告、提及也会被忽略。") },
+        supportingText = { Text("多个昵称用逗号隔开，留空则不限。") },
         singleLine = true,
         modifier = Modifier.fillMaxWidth().testTag(tag),
     )
@@ -1204,7 +1204,7 @@ private fun AuditLogCard(
             }
         }
         Text(
-            "只记录已生成线索或开团活动的消息；被丢弃的普通私聊不会写入这里。",
+            "只记录生成了线索或活动的通知。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
