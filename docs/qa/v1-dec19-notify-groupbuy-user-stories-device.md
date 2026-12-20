@@ -1,8 +1,8 @@
 # 12 月 19 日通知捕获与开团活动真机联动验收（调试包）
 
-测试时间：2026-12-19 20:3x–23:56（Asia/Shanghai），含第一轮基线（19:59 安装包）、第二轮修复复跑 / 扩展覆盖（22:08 安装包）、第三轮手动转换去重 / 忽略来源补测（22:35 安装包）、第四轮真实 DeepSeek AI 辅助解析（22:56–23:05）、第五轮智能增强 / AI 托管真机覆盖（23:1x–23:56）与第六轮 AI 智能配置真机端到端（2026-12-20 10:27–10:45）。
+测试时间：2026-12-19 20:3x–23:56（Asia/Shanghai），含第一轮基线（19:59 安装包）、第二轮修复复跑 / 扩展覆盖（22:08 安装包）、第三轮手动转换去重 / 忽略来源补测（22:35 安装包）、第四轮真实 DeepSeek AI 辅助解析（22:56–23:05）、第五轮智能增强 / AI 托管真机覆盖（23:1x–23:56）、第六轮 AI 智能配置真机端到端（2026-12-20 10:27–10:45）与第七轮智能配置「新增附件载体」真机复验（2026-12-20 13:18–13:35）。
 测试设备：备用机 HMA-AL00 / Android 10，serial `66J0218B29010907`。
-被测包：`cn.choconote.jinchi.debug`，`versionName=0.1.0`；第六轮安装更新时间 `2026-12-20 10:37:34`，APK SHA-256 `4bac1ae84b8a4af4478e910672718f64d419740ea8ec057e2d630f217fab3c99`。
+被测包：`cn.choconote.jinchi.debug`，`versionName=0.1.0`；第七轮安装更新时间 `2026-12-20 13:11:38`，APK SHA-256 `91f66ae15f93aee7ded7799467510df8f15cef578dd2c6b5ccccb89d5f6a4d34`（第六轮为 `4bac1ae8…`）。
 发送端：Windows 桌面微信，仅向白名单群「测试01」发送；手机微信保持后台，今吃调试版保持前台。
 说明：测试期间 `com.campuseats` 也在活跃监听列表，其旧通知「开团捕获 · 吃吃吃」为残留，不计入结果；只统计调试包 UI、捕获日志与调试包通知。第五轮中途再次见到该旧包残留通知后已 `am force-stop com.campuseats`（并 force-stop `com.campuseats.qa1217`）。未手工改 App DB，未删除 / 撤回测试消息。
 
@@ -128,6 +128,20 @@
 | 隐私 / 业务状态过滤（S-02） | 审核真实返回建议与本机保存结果 | 屏蔽词仅 3 个寒暄 / 文件名短语，无手机号、订单号、地址；`取消 / 停接 / 恢复接单 / 开团 / 接龙` 等业务状态词未被建议为屏蔽词或触发词；规则说明仅写入发团规律，未改本地开团 / 停接词表；脱敏与响应过滤由 `SourceSmartConfigTest`（脱敏外发、锁定规则不替换、删除通知只用安全屏蔽词等）覆盖 | ✅ 真机建议内容安全 + 自动化脱敏 / 过滤通过 |
 | 收尾清理 | `我的 → 今吃帮助 → 配置 AI 模型 → 清除本机 API Key` | 截图确认 API Key 输入框占位恢复 `API Key`（非已保存）；来源「测试01」保留本轮已应用的 3 个屏蔽词 + 1 条规律说明，仍为纯本地 | ✅ 密钥已清除，应用状态为 S-01 预期结果 |
 
+### 第七轮：AI 智能配置「新增附件载体」真机复验（2026-12-20 13:18–13:35，安装包 `91f66ae1…`）
+
+配置与清理说明：覆盖安装新调试包后通知监听一度断连（首页「修复监听」→ 通知使用权页关闭再开启「今吃调试版」后恢复，健康卡 `通知捕获运行正常`）。从本机环境变量 `DEEPSEEK_API_KEY` 写入调试包 `deepseek-flash`，未写入仓库、日志或本文档；测试结束已点「清除本机 API Key」，输入框标签恢复 `API Key`。来源「测试01」绑定 `JChi19-USB`，测试前 `按条件 · 命中 11 词 · 纯本地`，附件载体 / 发送人均未配置。
+
+| 编号 | 消息 / 操作 | 结果 | 结论 |
+| --- | --- | --- | --- |
+| 监听恢复 | 修复前发送 `[小程序] 进来看看吧！【r6AI配置】`；随后系统通知使用权关闭再开启 | 修复前通知未被处理，详情保持 47 条；恢复后发送 `[小程序] 进来看看吧！【r7AI配置】`，健康卡 13:18 有正文 38 字，详情 47→48 条 | ✅ 重装后监听断连需重开系统权限；恢复后通知正常入库 |
+| 首次分析（样本语义不足） | 48 条样本（只有单张 `[小程序] 进来看看吧` 卡片，无同主题开团文字）点 `✨ 从近期通知智能配置` | AI 外发审计新增 `智能配置 · 已脱敏 · 成功`，Token 7836 · 13:19；页面提示 `当前配置已经合适，无需调整`，无预览弹窗 | ⚠️ 真实调用成功但当样本缺少明确开团表达时不硬推附件载体（与 prompt「明确开团消息被标未命中」约束一致） |
+| 补齐北理式配对样本 | 发送 `【r7AI配置】明天午餐群接龙，跟团下单`（模拟小程序卡片 + 后续开团文字；手机微信需先唤醒，通知才更新到达） | 详情 48→49 条；捕获日志 13:27 `已生成开团活动` `aff6655f-f200-4170-9366-ff466cec6135` | ✅ 形成「卡片未命中 + 后随开团文字命中」的北理式样本 |
+| 第二次分析 | 49 条样本点 `✨ 从近期通知智能配置` | 约 18s 弹出 `智能配置 · 测试01`：`新增附件载体 · 增量追加` → `小程序`，该行 `checkable=true checked=true`（默认勾选）；唯一建议项 | ✅ 模型发现小程序卡片漏配并给出默认勾选的附件载体建议 |
+| 应用与持久化 | 点 `应用已选` | toast `已应用 1 项智能配置`；群消息识别来源卡变为 `按条件 · 命中 11 词 · 附件 1 类 · 纯本地`；打开来源触发条件确认：`纯本地识别`✅、`按条件触发`✅、`@所有人`未勾选、`小程序`✅；11 个触发词保持 `跟随全局` 未改 | ✅ 只增量加入 `triggerAttachments=[MINI_PROGRAM]`，保留原触发词 / 纯本地 / 按条件 |
+| 应用后入库 | 发送 `[小程序] 进来看看吧！【r8生效验证】` | 详情 49→50 条；正文无餐次 / 日期，无新活动或线索 | ✅ 新通知正常入库；该极简卡片不构成可成场正文 |
+| 收尾清理 | `AI 模型设置 → 清除本机 API Key` | toast `已清除本机 API Key`；`model_key` 占位恢复 `API Key`；来源保持已应用的 `附件 1 类` 配置（测试来源） | ✅ 设备不保留密钥 |
+
 ## User story 矩阵
 
 | 编号 | 经典 user story | 预期 | 最终结果 | 证据 / 说明 |
@@ -182,6 +196,7 @@
 | S-21 | 用户手动修正或确认商家规律后，系统可生成「AI 推测规律」供确认，但锁定 / 忽略规则不被覆盖，未配置或解析失败时保留样本不丢 | 显式修正入队；高优先级快速 distill；锁定 / 忽略规则不变；禁用来源 / 本地来源不触发模型；并发去重；脱敏；生效规则进入下一轮上下文 | 自动化通过（真机未执行） | `MerchantOperatingProfileServiceTest`、`MerchantLearningServiceTest`（规则晋升 / 忽略 / 清除、混合来源隔离、不可解析响应保留样本、并发只发一次、脱敏） |
 | S-22 | 所有智能能力都遵守上下文最小化：两个已绑定来源互不串上下文、商家私密备注不进请求、未列 / 未知发送人不进 AI 托管 | 来源隔离；私密备注之外发；发送人 / 屏蔽 / 忽略规则前置 | 部分真机 + 自动化 | 真机 E1 / H1 同意弹窗与审计「已脱敏」；自动化 `GroupBuyHostedActionsContextTest`（两来源快照隔离、省略私密备注、仅本地 / 未绑定来源零外发）、`GroupBuyAutofillAndHosted268Test`（未列 / 未知发送人拒绝）、`RecommendationPromptConsentTest`、`PurchaseAdviceServiceTest#merchantPrivateNote_neverReachesPurchaseRequestBody` |
 | S-23 | 未配置 AI、离线或调用失败时，各智能增强能力不崩溃、不阻塞主流程，并能明确显示已回退 / 未调用 | 未配置零调用；可回退本地则回退；需人工处理的提示配置入口 | 部分真机 + 自动化 | 真机第四轮未配置 `AI 辅助解析` 提示前往配置；本轮 E2 本地预筛零外发；自动化 `HostedRetryFallbackTest`、`SourceSmartConfigTest#missingConfigurationOrSamplesSkipsInference`、`DailyRecommendationServiceTest#notConfiguredNeverCallsTransportAndFallsBackLocally`、`PurchaseAdviceServiceTest#notConfiguredNeverCallsTransportAndReturnsLocalPanel`、`MenuRecognitionServiceTest#aiOnlyNotConfigured_disablesWithoutOcrOrAi` |
+| S-24 | 智能配置能从近期通知发现「小程序卡片未命中当前触发」的漏配缺口，建议新增附件载体并在用户确认后持久化，同时保留原触发词与解析模式 | 仅在近期样本中有明确开团表达且载体出现在样本中时建议；默认勾选；只增量应用附件载体，保留原触发词 / 纯本地 / 条件模式 | 真机通过（第七轮，需北理式配对样本） | 真机：仅单张模糊卡片时真实模型返回无建议；补齐「[小程序] 进来看看吧」卡片 + 后续「明天午餐群接龙，跟团下单」后，智能配置弹出默认勾选的 `新增附件载体 · 小程序`，应用后来源卡显示 `附件 1 类`，触发条件页 `小程序` 已勾选且 11 词 / 纯本地 / 按条件保留；`SourceSmartConfigTest#unmatchedMiniProgramCardSuggestsAddingAttachmentCondition` |
 
 ## 新增发现 / 后续问题
 
@@ -202,15 +217,16 @@
 15. **验证口径（第六轮修复）**：定向 `NotificationSamplesTest` + `SourceSmartConfigTest` + `SmartConfigUiTest` 30 项通过（`run-20261220-103551-223-29972.log`）；全量 `.\scripts\gradle.ps1 -Constrained`（`run-20261220-104046-945-69488.log`）2512 项中 2511 个唯一用例，首轮 2506 通过、1 项既有 UI flaky（`PantryScreenshotImportUiTest#pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches`）自动重试 x2 恢复、4 跳过、最终 0 失败；`:app:lintDebug` 通过；新 debug APK SHA-256 `4bac1ae84b8a4af4478e910672718f64d419740ea8ec057e2d630f217fab3c99`，已覆盖安装到备用机（`lastUpdateTime=2026-12-20 10:37:34`）。
 16. **通知健康卡口径收口（已修复）**：首发只接入微信通知；此前健康卡在渠道过滤前记录所有 App 通知，且 `needsVisibilityHint` 只看最新一条记录，其他 App / 旧版落盘的非微信无正文记录会误触发「无正文」或「通知详情可能被隐藏」。现 `isNotificationHealthSource` 限定微信来源，记录 / 仓库读取 / 健康卡展示均过滤非微信记录（旧数据也隐藏），文案改为只记录微信通知；新增 `NotificationHealthRecorderTest#record_ignoresNonWechatNotificationsAndKeepsWarningClear`、`UserPreferencesNotificationHealthTest#nonWechatRecords_areIgnored` 与 `NotificationHealthCardUiTest` 旧版非微信记录用例。定向 21 项通过（`run-20261220-112926-835-81376.log`）；全量 `.\scripts\gradle.ps1 -Constrained`（`run-20261220-113012-384-83340.log`）2515 个唯一用例，首轮 2510 通过、1 项既有 UI flaky 自动重试恢复、4 跳过、最终 0 失败；`:app:lintDebug` 通过；新 debug APK SHA-256 `45f547cd4b39f61082855c80d9419d1e01c438f878ce5a274aa79e763bd4d454`，已覆盖安装到备用机（`lastUpdateTime=2026-12-20 11:37:22`）。
 17. **北理雪媚娘未识别排查 + 智能增强前置卡片上下文（已修复，自动化通过）**：用户备份显示该来源 `parseMode` 为 `AI_GROUP_HOSTED`（AI 托管，不是智能增强），并含本群屏蔽词 `今天配送` / `即将截单`；截图群聊右上角为免打扰，备份中该商家只有 12/14 与 12/18 两场遗留活动，没有 12/20 场，备份本身不含收件箱 / 捕获日志。智能增强真实上下文规则：以触发消息为锚点，仅带同一发送人在触发后 30 分钟窗口内的续报（历史最多 8 条），触发前单独到达的小程序卡片会被丢弃。修复：`GroupBuyCaptureService.selectModelMessages` 允许把**同一发送人、触发前 30 分钟内、带小程序 / 链接 / 图片载体或明确日期**的前置消息作为上下文随触发消息发送；普通闲聊仍不外发，身份不明与触发后窗口边界行为不变。新增 `SourceMessageContextTest#enhancedIncludesSameSenderCardBeforeTriggerAsContext`、`#enhancedIncludesBeiliCardBeforeGroupBuyTriggerAndSkipsBlockedDelivery`；定向 `SourceMessageContextTest` 9 项通过（`run-20261220-120830-413-68724.log`）；全量 `.\scripts\gradle.ps1 -Constrained`（`run-20261220-115527-131-87416.log`）2516 个唯一用例，首轮 2511 通过、1 项既有 UI flaky（`PantryScreenshotImportUiTest#pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches`）自动重试 x2 恢复、4 跳过、最终 0 失败；`:app:lintDebug` 通过；新 debug APK SHA-256 `28b28895ec06b6bd596deee5cb7aebbb994c071e8b70ab80ba493010ad6d6a8c`。
-18. **潮汕姐弟甜品屋「放到周二早餐吃」误成早餐场 + 智能配置补齐触发条件建议（已修复，自动化通过，待真机复验）**：
+18. **潮汕姐弟甜品屋「放到周二早餐吃」误成早餐场 + 智能配置补齐触发条件建议（修复自动化通过；智能配置附件载体真机复验通过）**：
     - 误判链路：备份中该来源为纯本地识别、仅配置 DINNER 预订窗口；群聊原文是「今天有新鲜烘烤的面包和雪媚娘～中午大部分就截单转移库存啦 / 面包可以常温放到周二早餐吃」。`MealIdentity.declaredMeal` 在整段任意位置命中「早餐」，`GroupBuyTimeParser.parse` 又把「放到周二早餐吃」解析成 `12/22 早餐` 槽位，`singleMealSlot` 选中后绕过晚餐窗口，用收到时刻 `12/19 23:28` 作为 openAt、截单 / 取餐为空，落成可订中的错误早餐活动；同时旧版来源 `keywordList.open` / `triggerKeywords` 混入了 `截单` 等停接词。
     - 修复：`MealIdentity.stripConsumptionAdvice` 清除「常温 / 放到 / 留到 / 当……早餐吃」等保质期、食用建议片段，`declaredMeal` 与 `GroupBuyTimeParser.parse` 共用；`resolveKeywords` 对旧词表中同时出现在 `stop` 的词不再保留在生效 `open` 中（停接优先，不把「截单」当开团词）。原始潮汕通知在纯本地 + 晚餐窗口下不再生成任何开团活动；已有误建活动不会自动删除，需手动清理。
     - 智能配置增强：`SourceSmartConfigService` 向模型补充当前 `triggerMode / triggerAtAll / 附件载体 / 发送人 / 触发词`，并在每条近期通知样本行首标注 `[命中当前触发]` 或 `[未命中当前触发（附件载体未勾选：小程序；发送人未勾选：xxx）]`；`CONFIG_PROMPT` 允许 `sourceSuggestion` 返回 `addTriggerAttachments`（仅 MINI_PROGRAM / LINK / IMAGE）与 `addTriggerSenders`，并约束普通图片 / 库存卡片不推荐、只推荐只发开团通知的发送人、不删除已有条件。`parseSourceSmartConfig` 本地校验载体须在样本出现、发送人须来自样本昵称前缀且该发送人无混杂非开团消息；`SourceSmartConfigPlan` 产出默认勾选的「新增附件载体 / 新增发送人」增量项，`SourceSmartConfigApplier` 与 `WatchSourceRepository.applySmartConfig` 持久化 `triggerAttachments / triggerSenders`，`SmartConfigSection` 增量分组标题覆盖 `attach:` / `sender:`。北理场景下模型会看到卡片的「未命中当前触发（附件载体未勾选：小程序）」并可在应用后自动补选小程序载体，保留原触发词 `跟团下单` 与其他配置。
     - 新增测试：`MealIdentity303Test#shelfLifeAdviceIsNotMealSessionEvidence`、`GroupBuyTimeParserTest#shelfLifeAdviceDoesNotCreateBreakfastSlot`、`KeywordResolutionTest#legacyStopWordCopiedIntoOpenOnlyCountsAsStop`、`ZeroBlockActivityCaptureTest#shelfLifeAdviceInInventoryNotice_doesNotCreateBreakfastActivity`、`SourceSmartConfigTest#unmatchedMiniProgramCardSuggestsAddingAttachmentCondition`。定向 78 项全部通过；SmartConfigUiTest + SourceSmartConfigTest 29 项通过；全量 `.\scripts\gradle.ps1 -Constrained`（`run-20261220-130027-751-64088.log`）2522 个唯一用例，首轮 2517 通过、1 项既有 UI flaky（`PantryScreenshotImportUiTest#pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches`）自动重试 x2 恢复、4 跳过、最终 0 失败；`:app:lintDebug` 与 `:verifyCampus` 通过；新 debug APK SHA-256 `91f66ae15f93aee7ded7799467510df8f15cef578dd2c6b5ccccb89d5f6a4d34`。
+19. **智能配置附件载体真机复验（通过，含语义样本提示）**：第七轮用真实 DeepSeek 验证——只有单张语义模糊的 `[小程序] 进来看看吧` 卡片时返回成功但无建议（不硬推）；补齐「小程序卡片 + 后随 `明天午餐群接龙，跟团下单`」北理式配对样本后，弹出默认勾选的 `新增附件载体 · 增量追加 → 小程序`，确认应用后来源卡 `按条件 · 命中 11 词 · 附件 1 类 · 纯本地`，触发条件页 `小程序` 已勾选、`@所有人` 未勾选，原 11 个触发词与纯本地 / 按条件模式保留；测试后已清除本机 API Key。证据见 `notify-test-r6\poll3_9.xml`（勾选态）、`source_after_apply.xml`、`source_trigger.xml`、`model_key_cleared.xml` 与 `audit_entry.xml`（Token 7836 · 12-20 13:19 智能配置成功）。
 
 ## 结论
 
-前三轮修复均已完成自动化与真机验证：第一轮两个核心阻塞（绑定来源明确开团不自动成场、未来截单被倒计时 / 停接污染）、第二轮显式日期停接定位与「本团取消」短句分类、第三轮改绑后转场形态 / 同日重复活动与过期线上活动定位歧义均已修复；第四轮用本机环境变量中的 DeepSeek 密钥完成真实 AI 辅助解析与 AI 草稿转场验证（测试后已清除密钥）；第五轮在真实 DeepSeek 配置下完成智能增强 / AI 托管真机覆盖：智能增强逐来源同意、不命中零外发、命中调 AI 成功建场（`星期三接龙`）、显式日期归场歧义安全忽略（收口阶段已修复并补自动化，待真机复验）；AI 托管逐来源同意、无触发词闲聊仍调 AI 并 SKIP、有效接龙缺截单落待核实、停接走本地兜底落线索不误关，且审计 / Token / 脱敏均可见；收口阶段同时固定 AI 托管活动形态跟随绑定商家供给形态。第六轮用本机 DeepSeek 密钥完成 AI 智能配置真机端到端：发现并修复 53 条未限长通知导致的 30s 超时后，真实返回 3 个安全屏蔽词 + 1 条发团规律说明，用户确认后应用成功且开团 11 词不变，随后清除本机 API Key。随后按首发只接微信的口径收口通知健康卡：只记录 / 展示微信来源，旧版其他平台记录也隐藏，不再让其他 App 的无正文通知触发误报。当前自动化覆盖含智能配置、智能路由、视觉模式与订单 / 菜单识别、AI 每日推荐、AI 采购建议、商家运行画像 / AI 推测规则、审计与 Token、重试 / 降级等 23 条智能能力 user story（S-01 / S-02 已真机通过，其余部分真机 / 自动化）。收尾时备用机待核实捕获线索 0 条；活动共 10 场（含新增后标记跳过 2 场及此前 1 场）；忽略来源 0 条；API Key 已清除；来源「测试01」保留本轮应用的 3 个屏蔽词（屏蔽 30 词）与 1 条规律说明，仍为 `按条件 · 命中 11 词 · 纯本地`；`com.campuseats` 与 `com.campuseats.qa1217` 已 force-stop。仍未真机覆盖未绑定来源（US-18）、线索原文截断 UX 观察，以及 AI 识图 / AI 每日推荐 / AI 采购建议 / 商家运行画像的真机端到端。
+前三轮修复均已完成自动化与真机验证：第一轮两个核心阻塞（绑定来源明确开团不自动成场、未来截单被倒计时 / 停接污染）、第二轮显式日期停接定位与「本团取消」短句分类、第三轮改绑后转场形态 / 同日重复活动与过期线上活动定位歧义均已修复；第四轮用本机环境变量中的 DeepSeek 密钥完成真实 AI 辅助解析与 AI 草稿转场验证（测试后已清除密钥）；第五轮在真实 DeepSeek 配置下完成智能增强 / AI 托管真机覆盖：智能增强逐来源同意、不命中零外发、命中调 AI 成功建场（`星期三接龙`）、显式日期归场歧义安全忽略（收口阶段已修复并补自动化，待真机复验）；AI 托管逐来源同意、无触发词闲聊仍调 AI 并 SKIP、有效接龙缺截单落待核实、停接走本地兜底落线索不误关，且审计 / Token / 脱敏均可见；收口阶段同时固定 AI 托管活动形态跟随绑定商家供给形态。第六轮用本机 DeepSeek 密钥完成 AI 智能配置真机端到端：发现并修复 53 条未限长通知导致的 30s 超时后，真实返回 3 个安全屏蔽词 + 1 条发团规律说明，用户确认后应用成功且开团 11 词不变，随后清除本机 API Key。随后按首发只接微信的口径收口通知健康卡：只记录 / 展示微信来源，旧版其他平台记录也隐藏，不再让其他 App 的无正文通知触发误报。当前自动化覆盖含智能配置、智能路由、视觉模式与订单 / 菜单识别、AI 每日推荐、AI 采购建议、商家运行画像 / AI 推测规则、审计与 Token、重试 / 降级等 24 条智能能力 user story（S-01 / S-02 / S-24 已真机通过，其余部分真机 / 自动化）。第七轮以真实 DeepSeek 复验智能配置附件载体：单张语义模糊卡片不带建议；北理式「卡片 + 后续群接龙文字」样本会得到默认勾选的 `新增附件载体 · 小程序`，应用后保留 11 个开团词 / 纯本地 / 按条件并持久化；测试后已清除本机 API Key，来源「测试01」保留 `附件 1 类`。收尾时备用机待核实捕获线索 0 条；活动共 10 场（含新增后标记跳过 2 场及此前 1 场）；忽略来源 0 条；API Key 已清除；来源「测试01」保留本轮应用的 3 个屏蔽词（屏蔽 30 词）与 1 条规律说明，仍为 `按条件 · 命中 11 词 · 附件 1 类 · 纯本地`；`com.campuseats` 与 `com.campuseats.qa1217` 已 force-stop。仍未真机覆盖未绑定来源（US-18）、线索原文截断 UX 观察，以及 AI 识图 / AI 每日推荐 / AI 采购建议 / 商家运行画像的真机端到端。
 
 ## 证据清单
 
@@ -218,6 +234,11 @@
 
 - 第六轮（AI 智能配置真机，2026-12-20）：`C:\Users\renpe\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\.sessions\38461209128995074\agents\m_0cwrzrSpb50\notify-test-r5\`
   - 真机证据：`start.xml`、`merchants.xml`、`merchant-detail.xml`、`merchant-configured.xml`、`merchant-ready.xml`、`smart-before.png`、`smart-result.png`、`smart-result2.png`、`smart-wait.xml`、`smart-wait2.xml`、`smart-applied.png`、`model-key-cleared.png`、`cur.xml` / `cur.png`；L2CALL 修复前 `failed elapsedMs=30206 / 30172 SocketTimeoutException`，修复后 `status=200 elapsedMs=16826`
+- 第七轮（智能配置附件载体真机复验，2026-12-20 13:18–13:35）：`C:\Users\renpe\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\.sessions\38461209128995074\agents\m_0cwrzrSpb50\notify-test-r6\`
+  - 监听恢复 / 入库计数：`today_after_r7.xml`、`detail_r7_b.xml`（48 条）、`detail_after_pair.xml`（49 条）、`detail_after_effect.xml`（50 条）
+  - 分析 / 审计：`audit_entry.xml`（13:19 智能配置成功 Token 7836）、`audit_top.xml`、`poll3_9.xml`（新增附件载体 · 小程序，checked=true）
+  - 应用与持久化：`after_apply.xml`（已应用 1 项）、`source_after_apply.xml`（附件 1 类）、`source_trigger.xml`（纯本地识别 / 按条件触发 / 小程序 checked=true）
+  - 收尾：`model_key_cleared.xml`（API Key 恢复占位）
   - 脚本 / 主机对照：`ui-helper.ps1`、`test-deepseek-smartconfig.ps1`
 - 第五轮（智能增强 / AI 托管 / 智能能力）：`C:\Users\renpe\AppData\Local\Doubao\User Data\Default\.doubao\agent_mode\workspace\.sessions\38461209128995074\agents\m_0cwrzrSpb50\notify-test-r4\`
   - 配置 / 审计 / Key 清理：`ui-audit-before-enhanced2.xml`、`ui-audit-after-nonmatch.xml`、`ui-audit-after-enhanced-ok.xml`、`ui-audit-after-hosted-chat.xml`、`audit-hosted-chat.png`、`ui-audit-after-hosted-create.xml`、`audit-hosted-create.png`、`ui-model-before-clear.xml`、`ui-model-clear-key-find.xml`、`ui-clear-key-dialog.xml`、`ui-model-key-cleared.xml`
