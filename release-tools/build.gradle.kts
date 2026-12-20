@@ -44,4 +44,5 @@ tasks.register<JavaExec>("generateDistribution") {
         "--apk", resolved("apkPath", "app/build/outputs/apk/release/app-release.apk"),
         "--out", resolved("outDir", "build/release-dist"),
     )
+    providers.gradleProperty("externalApkUrl").orNull?.let { args("--external-apk-url", it) }
 }
