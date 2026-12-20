@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>隐私政策 · 今吃 Jinchi</title>
+  <link rel="icon" href="../assets/bowl.svg">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body class="privacy-page">
+  <header>
+    <a href="../"><img src="../assets/bowl.svg" alt="">今吃 <i>Jinchi</i></a>
+    <a href="../#privacy">← 返回首页</a>
+  </header>
+  <main>
+    <div class="privacy-cover">
+      <strong class="privacy-kicker">今吃 Android 版与官网</strong>
+      <h1>隐私政策</h1>
+      <p>记一餐、管囤货、翻牌选餐，都不需要账号或 AI 密钥。哪些数据留在手机里？什么时候会联网？你可以按需授权，随时调整。</p>
+      <img src="../assets/food_w05_salad.webp" alt="">
+    </div>
+    <nav aria-label="政策目录">
+      <a href="#local">本机记录</a>
+      <a href="#messages">群通知</a>
+      <a href="#permissions">系统权限</a>
+      <a href="#model">可选 AI</a>
+      <a href="#share">备份与分享</a>
+      <a href="#network">联网与更新</a>
+      <a href="#contact">联系我们</a>
+    </nav>
+    <article>
+      <section id="local">
+        <h2>哪些记录留在手机里？</h2>
+        <p>今吃把商家、来源配置、订单、囤货、用餐照片、评价、金额和口味偏好保存在本机，用来展示记录、安排提醒和推荐餐食。没有今吃账号云同步。待核实的捕获线索会保留到你处理或删除。</p>
+        <p>你可以在应用内编辑或删除记录。清除应用存储或卸载会移除应用私有数据，换机前请先备份。已导出的文件、同步到日历的事项和发给他人的副本需要单独处理。</p>
+      </section>
+      <section id="messages">
+        <h2>允许读取通知后会怎样？</h2>
+        <p>授予<strong>通知使用权</strong>后，Android 可将支持应用的通知交给今吃，用于发现开团和截单信息。今吃不读取完整聊天记录。你可以屏蔽来源、过滤关键词或限制发送人。在系统中关闭通知使用权可停止自动捕获，仍可手动录入。</p>
+        <ul>
+          <li>本机短期收件箱中的通知正文，未绑定来源最多保留 48 小时，已绑定来源最多保留 7 天。</li>
+          <li>通知健康卡只保留最近 7 天内最多 20 条时间、应用和正文状态信息，不含群名、标题或正文。</li>
+          <li>捕获记录包含来源、标题和本机脱敏后的正文摘要，保留 7 天。健康卡数据和捕获记录均可手动清空。</li>
+        </ul>
+      </section>
+      <section id="permissions">
+        <h2>其他系统权限用在哪里？</h2>
+        <p>你可以在 Android 设置中调整权限。拒绝某项授权会影响对应功能。</p>
+        <ul>
+          <li><strong>发送通知</strong>用于显示开团、取餐等提醒。关闭后仍可在应用内查看。</li>
+          <li><strong>后台运行</strong>用到前台服务、唤醒锁和开机后恢复任务，也可申请忽略电池优化。限制后台运行可能导致提醒延迟或遗漏。</li>
+          <li><strong>读写日历</strong>用于在开启订单同步时查找可写日历、写入和移除相关事项。拒绝后仍可保存订单。日历账号可能将事项同步到其他设备。</li>
+          <li><strong>大致位置</strong>仅在你点选定位省份时获取最近位置，由系统地理编码服务换算省份。是否联网取决于设备服务，也可手选省份。</li>
+          <li><strong>图片与文件</strong>通过系统选择器或分享入口接收你选择的内容，用于配图、识别和导入。导出时由你指定保存位置。</li>
+        </ul>
+      </section>
+      <section id="model">
+        <h2>哪些内容会发给 AI？</h2>
+        <p>配置模型并启用相关功能后，请求会发往你指定的服务商，例如 DeepSeek、智谱、通义千问、Kimi、OpenAI 或自定义接口。请核对地址和服务商的数据留存、使用与计费规则。测试连接、查询余额也可能携带密钥向服务商发起请求。</p>
+        <p><strong>主动识别与推荐。</strong>手动识别会发送你提交的文字或图片。选餐、采购建议和偏好分析可能使用你的输入、饮食偏好、用餐与囤货记录、商家信息等。你可在模型设置里关闭商家备注外发。</p>
+        <p><strong>后台识别。</strong>逐个授权发团来源后，按条件识别会先在本机筛选。AI 托管无需命中开团触发词，符合来源、屏蔽词与发送人限制的通知都可能自动外发，包括正文、近期消息、商家规律、取餐点和活动摘要，不含商家备注。要停止该来源的外发，请在群消息识别中改回本地识别。</p>
+        <p>本机文字脱敏可能遗漏敏感信息，关闭后可能发送原文。请先遮盖图片中的姓名、地址和订单号。外发审计在本机保留 7 天，可在 AI 模型设置中查看和清空。清空本机记录不会删除服务商已收到的数据。</p>
+        <p>API Key 用于向服务商验证身份，由 Android Keystore 保护并加密保存在本机，不进入个人备份。官网不接收密钥。若密钥泄露，请到服务商处撤销。</p>
+      </section>
+      <section id="share">
+        <h2>分享前，先检查哪些内容？</h2>
+        <p><strong>个人备份</strong>用于换机恢复。ZIP 可能含照片、订单、个人餐食和来源配置，纯文本 JSON 也可能含私人记录。请妥善保管，别把个人备份当作分享清单。</p>
+        <p><strong>校园规则包</strong>不含个人用餐记录和群消息，但所选商家规则、来源名称、关键词、链接、备注和取餐点仍可能透露身份。分享前逐项检查群名和备注，删去私人信息。导入他人的规则包时先预览再确认。</p>
+      </section>
+      <section id="network">
+        <h2>不用 AI 也会联网吗？</h2>
+        <p>会。今吃使用网络访问和网络状态权限。启动时可能从 jinchi.choconote.cn 获取版本清单，自动检查间隔至少 24 小时，手动检查不受此限制。请求不附带餐食或群消息。下载并校验更新包后，安装需要系统允许今吃<strong>安装未知应用</strong>，拒绝后可继续使用旧版。</p>
+        <p>访问官网、读取发行清单或下载安装包时，提供内容的服务器会收到 IP 地址和请求路径等连接信息。官网不使用行为追踪、第三方广告或非必要 Cookie。前往 GitHub 或商家平台后，相应服务按各自的隐私政策处理数据。</p>
+      </section>
+      <section id="contact">
+        <h2>有隐私问题？</h2>
+        <p>请通过 <a href="https://github.com/Choco-emmm/jinchi/issues">GitHub Issues</a> 联系今吃维护者。这里是公开讨论区，请只描述问题和应用版本，不要上传密钥、备份、群消息或未遮挡个人信息的截图。</p>
+        <a href="../#privacy">← 返回首页</a>
+      </section>
+    </article>
+  </main>
+</body>
+</html>
