@@ -352,7 +352,7 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForText("编辑现货")
-        composeRule.waitForNode(hasText("原订单和关联不变", substring = true))
+        composeRule.waitForNode(hasText("修改只影响本批现货", substring = true))
         composeRule.waitForTag("pantry_quantity_input").performScrollTo().assert(hasText("7"))
             .performTextReplacement("8")
         composeRule.onNodeWithTag("pantry_save_button").performClick()
@@ -436,7 +436,7 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForTag("pantry_delete_button").performScrollTo().performClick()
-        composeRule.waitForNode(hasText("删除后这批现货的余量、购买份数和消耗历史会一起移除", substring = true))
+        composeRule.waitForNode(hasText("删除后本批现货与消耗记录无法恢复", substring = true))
         composeRule.onNodeWithTag("pantry_delete_confirm").performScrollTo().performClick()
         composeRule.waitForCondition("stock deleted") {
             runBlocking { database.pantryItemDao().getById(ITEM_ID) == null }

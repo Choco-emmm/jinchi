@@ -220,7 +220,7 @@ class GroupBuyUiTest {
 
         composeRule.onNodeWithText("捕获线索收件箱").assertIsDisplayed()
         composeRule.onNodeWithText("待核实 0 条").assertIsDisplayed()
-        composeRule.onAllNodesWithText("还没有开团活动。可以从上面的捕获线索 1 键转化，或手动新建一场校园团餐 / 线上团购开团。")
+        composeRule.onAllNodesWithText("暂无开团活动，点「记跟团」新建或从线索转化。")
             .onFirst()
             .performScrollTo()
             .assertIsDisplayed()
@@ -823,7 +823,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onAllNodesWithTag("activity_pickup_time").assertCountEquals(0)
-        composeRule.onNodeWithText("线上团购不设取餐时刻，也不会进入首页校园团餐临期提醒。")
+        composeRule.onNodeWithText("线上团购不设取餐时刻。")
             .performScrollTo()
             .assertIsDisplayed()
 
@@ -1814,7 +1814,7 @@ class GroupBuyUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("还没有开团活动。可以从上面的捕获线索 1 键转化，或手动新建一场校园团餐 / 线上团购开团。")
+        composeRule.onNodeWithText("暂无开团活动，点「记跟团」新建或从线索转化。")
             .performScrollTo()
             .assertIsDisplayed()
     }

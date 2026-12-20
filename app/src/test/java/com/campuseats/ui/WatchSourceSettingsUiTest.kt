@@ -126,7 +126,7 @@ class WatchSourceSettingsUiTest {
         render()
         composeRule.onNodeWithText("新来源默认设置").performScrollTo().performClick()
         composeRule.onNodeWithText("只影响之后添加的来源", substring = true).assertExists()
-        composeRule.onNodeWithText("配送", substring = true).assertExists()
+        composeRule.onNodeWithText("开团词触发", substring = true).assertExists()
         composeRule.onNodeWithTag("new_source_at_all").assertIsOff()
     }
 

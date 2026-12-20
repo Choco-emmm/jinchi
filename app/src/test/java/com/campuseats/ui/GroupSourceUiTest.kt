@@ -384,12 +384,12 @@ class GroupSourceUiTest {
         composeRule.onNodeWithTag("detail_source_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("发团来源（0）").assertIsDisplayed()
         composeRule
-            .onNodeWithText("尚未绑定发团来源；绑定后该群 / 客服的开团消息可直接生成今日活动。")
+            .onNodeWithText("未绑定发团来源，绑定后可自动抓开团。")
             .assertDoesNotExist()
 
         composeRule.onNodeWithTag("detail_source_expand").performScrollTo().performClick()
         composeRule
-            .onNodeWithText("尚未绑定发团来源；绑定后该群 / 客服的开团消息可直接生成今日活动。")
+            .onNodeWithText("未绑定发团来源，绑定后可自动抓开团。")
             .performScrollTo()
             .assertIsDisplayed()
     }

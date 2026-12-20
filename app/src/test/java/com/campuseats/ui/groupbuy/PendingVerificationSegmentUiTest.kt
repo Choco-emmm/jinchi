@@ -183,7 +183,7 @@ class PendingVerificationSegmentUiTest {
         )
 
         rule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
-        rule.onNodeWithText("暂无待核实活动：缺开团/截单时刻或 AI 低置信度落库的活动会先放这里，补全时间后自动移出")
+        rule.onNodeWithText("暂无待核实活动，缺时间的团会先暂存这里。")
             .performScrollTo()
             .assertIsDisplayed()
     }

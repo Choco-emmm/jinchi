@@ -294,7 +294,7 @@ class EatDecisionSectionUiTest {
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText(
-            "只影响本餐翻牌，不影响 AI 推荐与长期偏好；已留备选会保留。",
+            "仅影响本餐翻牌，不改长期偏好。",
         ).assertExists()
         composeRule.onNodeWithText(
             "只调整翻牌顺序，不排除商家",
@@ -460,7 +460,7 @@ class EatDecisionSectionUiTest {
         }
         composeRule.onNodeWithTag("meal_conditions_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("只影响本餐翻牌，不影响 AI 推荐与长期偏好；已留备选会保留。")
+        composeRule.onNodeWithText("仅影响本餐翻牌，不改长期偏好。")
             .assertExists()
         composeRule.onNodeWithTag("meal_temporary_demand").assertDoesNotExist()
         composeRule.onNodeWithTag("meal_temporary_ai_request").assertDoesNotExist()
@@ -505,9 +505,9 @@ class EatDecisionSectionUiTest {
             composeRule.onNodeWithTag("eat_deck_rules_line_$index").assertExists()
         }
         composeRule.onNodeWithTag("eat_deck_rules_line_4")
-            .assert(hasText("本餐从头再翻", substring = true))
+            .assert(hasText("重新洗牌", substring = true))
         composeRule.onNodeWithTag("eat_deck_rules_line_5")
-            .assert(hasText("翻牌不调用 AI、不需要联网", substring = true))
+            .assert(hasText("翻牌纯本地离线", substring = true))
     }
 
     @Test

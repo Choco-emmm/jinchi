@@ -331,7 +331,7 @@ class NotifySettingsUiTest {
         composeRule.onNodeWithText("通知显示消息详情", substring = true)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("系统锁屏显示通知内容", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("锁屏显示通知内容", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("电池与后台", substring = true).performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("notify_guide_dismiss").performScrollTo().performClick()
