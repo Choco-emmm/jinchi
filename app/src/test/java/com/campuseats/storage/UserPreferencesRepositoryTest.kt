@@ -348,4 +348,45 @@ class UserPreferencesRepositoryTest {
 
         scope.cancel()
     }
+
+    @Test
+    fun backgroundUpdateCheckKeys_doNotMarkOnboardingCompleted() = runTest {
+        val (repository, scope) = buildRepository()
+        assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
+
+        // 模拟冷启动自动检查更新、首页点击计数、囤货视图等写入：不应把新装用户误判为老用户。
+        repository.setCachedUpdateManifestJson("""{"latest":{"versionCode":4}}""")
+        repository.setLastUpdateCheckEpochMillis(1_760_000_000_000L)
+        repository.recordHomeSectionUse(MealHomeSection.FLIP_CARDS)
+        repository.setPantryGrid(true)
+
+        assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
+        scope.cancel()
+    }
+
+    @Test
+    fun clearUserData_resetsOnboardingAndRespectsClearAiConfig() = runTest {
+        val (repository, scope) = buildRepository()
+        repository.completeMealPlanningOnboarding()
+        repository.updateL2Config("https://api.example.com/v1", "glm-4.5")
+        repository.setDefaultProvince("上海")
+        repository.setLastUpdateCheckEpochMillis(1_760_000_000_000L)
+
+        // 默认清空保留 AI 配置，同时显式重置新手引导为未完成。
+        repository.clearUserData(clearAiConfig = false)
+        val keptAi = repository.observePreferences().first()
+        assertThat(keptAi.mealPlanning.onboardingCompleted).isFalse()
+        assertThat(keptAi.defaultProvince).isNull()
+        assertThat(keptAi.l2BaseUrl).isEqualTo("https://api.example.com/v1")
+        assertThat(keptAi.l2ModelName).isEqualTo("glm-4.5")
+        assertThat(keptAi.lastUpdateCheckEpochMillis).isEqualTo(1_760_000_000_000L)
+
+        // 勾选一并清除 AI 配置后，Base URL 与模型名清空。
+        repository.clearUserData(clearAiConfig = true)
+        val wipedAi = repository.observePreferences().first()
+        assertThat(wipedAi.mealPlanning.onboardingCompleted).isFalse()
+        assertThat(wipedAi.l2BaseUrl).isEmpty()
+        assertThat(wipedAi.l2ModelName).isEmpty()
+        scope.cancel()
+    }
 }

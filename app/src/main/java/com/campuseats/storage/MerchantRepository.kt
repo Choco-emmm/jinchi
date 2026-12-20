@@ -336,6 +336,32 @@ class MerchantRepository(
         )
     }
 
+    /**
+     * 批量软删除商家（常用于清理本地 OCR 误导入的脏数据）。
+     * 在单事务内逐一标记 `deletedAtEpochMillis`，返回实际被删除的商家 ID 列表供撤销恢复。
+     */
+    suspend fun softDeleteMerchants(merchantIds: Collection<String>): List<String> {
+        val distinctIds = merchantIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (distinctIds.isEmpty()) return emptyList()
+        val now = clock.nowEpochMillis()
+        val deleted = mutableListOf<String>()
+        database.withTransaction {
+            distinctIds.forEach { merchantId ->
+                val existing = merchantDao.getMerchantWithRelations(merchantId)?.merchant ?: return@forEach
+                if (existing.deletedAtEpochMillis == null) {
+                    merchantDao.updateMerchant(
+                        existing.copy(
+                            deletedAtEpochMillis = now,
+                            updatedAtEpochMillis = now,
+                        )
+                    )
+                    deleted += merchantId
+                }
+            }
+        }
+        return deleted
+    }
+
     suspend fun restoreMerchant(merchantId: String) {
         val existing = requireNotNull(merchantDao.getMerchantWithRelations(merchantId)) { "商家不存在" }
         merchantDao.updateMerchant(
@@ -344,6 +370,26 @@ class MerchantRepository(
                 updatedAtEpochMillis = clock.nowEpochMillis(),
             )
         )
+    }
+
+    /** 批量恢复软删除商家，用于批量删除后的「撤销」操作。 */
+    suspend fun restoreMerchants(merchantIds: Collection<String>) {
+        val distinctIds = merchantIds.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (distinctIds.isEmpty()) return
+        val now = clock.nowEpochMillis()
+        database.withTransaction {
+            distinctIds.forEach { merchantId ->
+                val existing = merchantDao.getMerchantWithRelations(merchantId)?.merchant ?: return@forEach
+                if (existing.deletedAtEpochMillis != null) {
+                    merchantDao.updateMerchant(
+                        existing.copy(
+                            deletedAtEpochMillis = null,
+                            updatedAtEpochMillis = now,
+                        )
+                    )
+                }
+            }
+        }
     }
 
     suspend fun permanentlyDeleteMerchant(merchantId: String) {

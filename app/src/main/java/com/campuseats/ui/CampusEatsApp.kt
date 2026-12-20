@@ -474,6 +474,7 @@ private fun CampusEatsContent(
         val quickCreateMerchant = merchantActions.quickCreateMerchant
         val archiveMerchant = merchantActions.archiveMerchant
         val restoreArchivedMerchant = merchantActions.restoreArchivedMerchant
+        val batchDeleteMerchants = merchantActions.batchDeleteMerchants
         val recentMerchantIds = remember(groupBuyActivities) {
             groupBuyActivities
                 .sortedByDescending { it.updatedAtEpochMillis }
@@ -572,6 +573,7 @@ private fun CampusEatsContent(
             onPickImage = pickers.pickImage,
             onQuickImport = { quickImportHint = ContextHint.FAVORITES },
             restoreArchivedMerchant = restoreArchivedMerchant,
+            batchDeleteMerchants = batchDeleteMerchants,
             onPickFavorites = pickers.pickFavorites,
             onPickGroupList = pickers.pickGroupList,
             onOpenPoolRules = { showPoolRules = true },
@@ -658,6 +660,7 @@ private fun CampusEatsContent(
                     onMealTargetSlotChange = { mealTargetSlot = it },
                     mealPlanningOnboardingPending = firstSteps.welcome,
                     onOpenMealPlanningPreferences = {
+                        firstSteps.configure()
                         navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES)
                     },
                     onSkipMealPlanningOnboarding = firstSteps.skip,
@@ -734,6 +737,7 @@ private fun CampusEatsContent(
                 todayEpochDay = todayEpochDay,
                 archiveMerchant = archiveMerchant,
                 restoreArchivedMerchant = restoreArchivedMerchant,
+                batchDeleteMerchants = batchDeleteMerchants,
                 merchantRecordsSlot = merchantRecordsSlot,
                 onPickFavorites = pickers.pickFavorites,
                 onPickGroupList = pickers.pickGroupList,

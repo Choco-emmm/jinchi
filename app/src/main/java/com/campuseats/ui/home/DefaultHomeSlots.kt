@@ -81,6 +81,7 @@ internal fun rememberDefaultHomeSlots(
     onPickImage: () -> Unit,
     onQuickImport: () -> Unit,
     restoreArchivedMerchant: (String) -> Unit,
+    batchDeleteMerchants: (List<String>) -> Unit = {},
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
     onOpenPoolRules: () -> Unit,
@@ -508,6 +509,7 @@ internal fun rememberDefaultHomeSlots(
                     scope.launch { container.merchantRepository.deleteGroup(groupId) }
                 },
                 onRestoreMerchant = restoreArchivedMerchant,
+                onBatchDeleteMerchants = batchDeleteMerchants,
                 onImportFavorites = onPickFavorites,
                 onImportGroupList = onPickGroupList,
             )

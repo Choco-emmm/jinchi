@@ -31,6 +31,7 @@ fun MerchantManagementTab(
     onCreateGroup: (String) -> Unit,
     onDeleteGroup: (String) -> Unit,
     onRestoreMerchant: (String) -> Unit = {},
+    onBatchDeleteMerchants: ((List<String>) -> Unit)? = null,
     onImportFavorites: () -> Unit,
     onImportGroupList: () -> Unit = {},
     onBack: (() -> Unit)? = null,
@@ -101,6 +102,13 @@ fun MerchantManagementTab(
         onCreateGroup = onCreateGroup,
         onDeleteGroup = onDeleteGroup,
         onRestoreMerchant = onRestoreMerchant,
+        onBatchDeleteMerchants = { ids ->
+            if (onBatchDeleteMerchants != null) {
+                onBatchDeleteMerchants(ids)
+            } else {
+                scope.launch { container.merchantRepository.softDeleteMerchants(ids) }
+            }
+        },
         onImportFavorites = onImportFavorites,
         onImportGroupList = onImportGroupList,
         onBack = onBack,

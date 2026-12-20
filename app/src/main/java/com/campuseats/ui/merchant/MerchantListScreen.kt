@@ -1,5 +1,9 @@
 package com.campuseats.ui.merchant
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -26,6 +30,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
@@ -39,6 +44,10 @@ import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -53,6 +62,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.ScaffoldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -65,6 +75,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -97,6 +108,7 @@ fun MerchantListScreen(
     onCreateGroup: (String) -> Unit,
     onDeleteGroup: (String) -> Unit,
     onRestoreMerchant: (String) -> Unit = {},
+    onBatchDeleteMerchants: (List<String>) -> Unit = {},
     onImportFavorites: () -> Unit = {},
     onImportGroupList: () -> Unit = {},
     onBack: (() -> Unit)? = null,
@@ -109,9 +121,27 @@ fun MerchantListScreen(
     var showGroupDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
+    var selectionMode by remember { mutableStateOf(false) }
+    var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var showBatchDeleteConfirm by remember { mutableStateOf(false) }
     val useInlineCreateAction = LocalDensity.current.fontScale >= 1.25f ||
         LocalConfiguration.current.screenWidthDp <= 360
     val listState = rememberLazyListState()
+    val visibleIds = remember(merchants) { merchants.mapTo(mutableSetOf()) { it.merchant.id } }
+    val allVisibleSelected = visibleIds.isNotEmpty() && visibleIds.all { it in selectedIds }
+
+    fun exitSelectionMode() {
+        selectionMode = false
+        selectedIds = emptySet()
+    }
+
+    fun toggleSelect(id: String) {
+        selectedIds = if (id in selectedIds) selectedIds - id else selectedIds + id
+    }
+
+    BackHandler(enabled = selectionMode) {
+        exitSelectionMode()
+    }
     val activeFilterCount = listOf(
         filter.supplyMode != null,
         filter.stance != null,
@@ -270,11 +300,84 @@ fun MerchantListScreen(
                             },
                             modifier = Modifier.testTag("merchant_manage_groups"),
                         )
+                        DropdownMenuItem(
+                            text = { Text("批量选择删除") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Checklist, contentDescription = null)
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                selectionMode = true
+                            },
+                            modifier = Modifier.testTag("merchant_batch_select_menu"),
+                        )
                     }
                 }
             }
 
-            if (!useInlineCreateAction) {
+            if (selectionMode) {
+                Surface(
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .testTag("merchant_selection_bar"),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        IconButton(
+                            onClick = ::exitSelectionMode,
+                            modifier = Modifier.testTag("merchant_selection_close"),
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "退出多选")
+                        }
+                        Text(
+                            text = "已选 ${selectedIds.size} 家",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("merchant_selection_count"),
+                        )
+                        TextButton(
+                            onClick = {
+                                selectedIds = if (allVisibleSelected) {
+                                    selectedIds - visibleIds
+                                } else {
+                                    selectedIds + visibleIds
+                                }
+                            },
+                            enabled = visibleIds.isNotEmpty(),
+                            modifier = Modifier.testTag("merchant_selection_select_all"),
+                        ) {
+                            Text(if (allVisibleSelected) "取消全选" else "全选")
+                        }
+                        Button(
+                            onClick = { showBatchDeleteConfirm = true },
+                            enabled = selectedIds.isNotEmpty(),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.error,
+                                contentColor = MaterialTheme.colorScheme.onError,
+                            ),
+                            modifier = Modifier.testTag("merchant_selection_delete"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text("删除")
+                        }
+                    }
+                }
+            } else if (!useInlineCreateAction) {
                 // Keep the creation action outside the scrolling cards, never over their actions.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
                     TextButton(onClick = onCreateMerchant, modifier = Modifier.testTag("fab_create_merchant")) {
@@ -283,7 +386,7 @@ fun MerchantListScreen(
                     }
                 }
             }
-            if (useInlineCreateAction) {
+            if (!selectionMode && useInlineCreateAction) {
                 FilledTonalButton(
                     onClick = onCreateMerchant,
                     modifier = Modifier
@@ -458,10 +561,26 @@ fun MerchantListScreen(
                         MerchantListCard(
                             profile = profile,
                             artHistory = artHistory[id].orEmpty(),
-                            onClick = { onOpenDetail(profile.merchant.id) },
+                            selectionMode = selectionMode,
+                            selected = id in selectedIds,
+                            onClick = {
+                                if (selectionMode) {
+                                    toggleSelect(id)
+                                } else {
+                                    onOpenDetail(id)
+                                }
+                            },
+                            onLongClick = {
+                                if (!selectionMode) {
+                                    selectionMode = true
+                                    selectedIds = setOf(id)
+                                } else {
+                                    toggleSelect(id)
+                                }
+                            },
                             onLaunchPreferred = { onLaunchPreferred(profile) },
-                            onEdit = { onEditMerchant(profile.merchant.id) },
-                            onRestore = { onRestoreMerchant(profile.merchant.id) },
+                            onEdit = { onEditMerchant(id) },
+                            onRestore = { onRestoreMerchant(id) },
                         )
                     }
                     item(key = "merchant_bottom_spacer") { Spacer(Modifier.height(72.dp)) }
@@ -488,22 +607,81 @@ fun MerchantListScreen(
             onDeleteGroup = onDeleteGroup,
         )
     }
+
+    if (showBatchDeleteConfirm && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchDeleteConfirm = false },
+            modifier = Modifier.testTag("merchant_batch_delete_dialog"),
+            title = { Text("删除所选 $count 家商家？") },
+            text = {
+                Text("删除后将从商家库、推荐与翻牌候选中移除这 $count 家商家，操作后可在顶部提示中立即撤销。")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val toDelete = selectedIds.toList()
+                        showBatchDeleteConfirm = false
+                        exitSelectionMode()
+                        onBatchDeleteMerchants(toDelete)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.testTag("merchant_batch_delete_confirm"),
+                ) {
+                    Text("确认删除")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatchDeleteConfirm = false },
+                    modifier = Modifier.testTag("merchant_batch_delete_cancel"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+@OptIn(ExperimentalLayoutApi::class, ExperimentalFoundationApi::class)
 @Composable
 private fun MerchantListCard(
     profile: MerchantProfile,
     artHistory: List<String>,
+    selectionMode: Boolean,
+    selected: Boolean,
     onClick: () -> Unit,
+    onLongClick: () -> Unit,
     onLaunchPreferred: () -> Unit,
     onEdit: () -> Unit,
     onRestore: () -> Unit,
 ) {
-    JinchiCard(
-        onClick = onClick,
+    val shape = RoundedCornerShape(20.dp)
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val border = if (selected) {
+        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
+    } else {
+        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+    }
+    Card(
+        shape = shape,
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = border,
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick,
+            )
             .testTag("merchant_card_${profile.merchant.id}"),
     ) {
         Column(
@@ -515,6 +693,13 @@ private fun MerchantListCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
+                if (selectionMode) {
+                    Checkbox(
+                        checked = selected,
+                        onCheckedChange = { onClick() },
+                        modifier = Modifier.testTag("merchant_select_checkbox_${profile.merchant.id}"),
+                    )
+                }
                 MerchantArt(profile, 48.dp, artHistory)
                 Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
                     Row(
@@ -542,7 +727,9 @@ private fun MerchantListCard(
                         )
                     }
                 }
-                if (profile.merchant.isArchived) {
+                if (selectionMode) {
+                    // 多选状态下隐藏单卡跳转 / 编辑按钮，避免误触外链。
+                } else if (profile.merchant.isArchived) {
                     FilledTonalButton(
                         onClick = onRestore,
                         modifier = Modifier.testTag("merchant_restore_${profile.merchant.id}"),

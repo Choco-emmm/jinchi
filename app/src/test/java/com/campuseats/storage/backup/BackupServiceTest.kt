@@ -4427,4 +4427,20 @@ class BackupServiceTest {
             db.close()
         }
     }
+
+    @Test
+    fun clearAllData_wipesTablesAndLeavesRecoverableRollbackSnapshot() = runTest {
+        seedSampleData()
+        assertThat(merchants.observeAllMerchants().first()).isNotEmpty()
+
+        val snapshotName = service.clearAllData(store)
+        assertThat(snapshotName).startsWith("rollback-")
+        assertThat(merchants.observeAllMerchants().first()).isEmpty()
+        assertThat(database.groupBuyActivityDao().getAllActivities()).isEmpty()
+        assertThat(database.mealRecordDao().getAllRecords()).isEmpty()
+
+        // 误清空后可通过自动留存的本地快照完整恢复。
+        service.restoreSnapshot(snapshotName, store)
+        assertThat(merchants.observeAllMerchants().first()).isNotEmpty()
+    }
 }

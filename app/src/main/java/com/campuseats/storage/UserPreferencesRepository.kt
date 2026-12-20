@@ -295,7 +295,7 @@ class UserPreferencesRepository(
                     }
                 } else MealPlanningSource.entries.toSet(),
                 onboardingCompleted = prefs[KEY_MEAL_ONBOARDING_COMPLETED]
-                    ?: prefs.asMap().keys.any { it.name !in NEW_MEAL_PREFERENCE_KEYS },
+                    ?: prefs.asMap().keys.any { it.name !in NON_LEGACY_ONBOARDING_KEYS },
             ),
         )
     }
@@ -341,6 +341,32 @@ class UserPreferencesRepository(
 
     suspend fun completeMealPlanningOnboarding() {
         dataStore.edit { it[KEY_MEAL_ONBOARDING_COMPLETED] = true }
+    }
+
+    /**
+     * 一键清空本地业务偏好并重置新手引导。
+     * 默认保留 AI 模型连接配置（Base URL / 模型名 / 识图与脱敏偏好 / 计价阈值）及更新检查缓存；
+     * 传 [clearAiConfig] = true 时连同 AI 模型偏好一并清除（密钥由调用方经 L2SecretStore 清理）。
+     */
+    suspend fun clearUserData(clearAiConfig: Boolean = false) {
+        dataStore.edit { prefs ->
+            val preserved = linkedMapOf<Preferences.Key<*>, Any>()
+            val keepKeys = if (clearAiConfig) {
+                SYSTEM_PRESERVED_KEYS
+            } else {
+                SYSTEM_PRESERVED_KEYS + AI_CONFIG_PREFERENCE_KEYS
+            }
+            prefs.asMap().forEach { (key, value) ->
+                if (key.name in keepKeys) preserved[key] = value
+            }
+            prefs.clear()
+            @Suppress("UNCHECKED_CAST")
+            preserved.forEach { (key, value) ->
+                prefs[key as Preferences.Key<Any>] = value
+            }
+            // 显式置为 false，避免保留 AI 配置键时触发老用户兜底判定而跳过新手引导。
+            prefs[KEY_MEAL_ONBOARDING_COMPLETED] = false
+        }
     }
 
     suspend fun updateMealPlanningPreferences(preferences: MealPlanningPreferences) {
@@ -1225,14 +1251,55 @@ class UserPreferencesRepository(
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
-        private val NEW_MEAL_PREFERENCE_KEYS = setOf(
+        /**
+         * 不应把新装用户误判为「旧版升级老用户」的键集合：
+         * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
+         */
+        private val NON_LEGACY_ONBOARDING_KEYS = setOf(
             "meal_planning_scenes",
             "meal_home_sections",
+            "meal_home_order",
+            "meal_home_usage",
+            "meal_smart_home_order",
+            "meal_flip_cards_pinned",
             "usual_meal_slots",
             "meal_decision_times",
             "meal_preferred_sources",
             "meal_onboarding_completed",
             "meal_preferences_initialized",
+            "startup_pending",
+            "pantry_grid",
+            "meal_alternatives",
+            "last_update_check_epoch_millis",
+            "dismissed_update_version_code",
+            "cached_update_manifest_json",
+            "last_notify_rebind_epoch_millis",
+            "notify_health_records_json",
+            "lexicon_seed_fingerprint",
+            "last_balance_refresh_epoch_millis",
+        )
+
+        private val SYSTEM_PRESERVED_KEYS = setOf(
+            "last_update_check_epoch_millis",
+            "dismissed_update_version_code",
+            "cached_update_manifest_json",
+        )
+
+        private val AI_CONFIG_PREFERENCE_KEYS = setOf(
+            "l2_base_url",
+            "l2_model_name",
+            "vision_probe_cache",
+            "vision_override",
+            "vision_mode",
+            "vision_privacy_acknowledged",
+            "order_vision_direct_enabled",
+            "order_vision_privacy_acknowledged",
+            "ai_redact_before_send",
+            "ai_include_merchant_notes",
+            "usage_input_price_per_million_tokens",
+            "usage_output_price_per_million_tokens",
+            "usage_threshold_type",
+            "usage_threshold_value",
         )
 
         /** 未绑定群丢弃事件保留窗口：近 7 天，超出窗口的事件不参与降噪引导计数。 */

@@ -211,6 +211,23 @@ fun DataBackupHost(
                 }.onFailure { onMessage(it.message ?: "回滚失败") }
             }
         },
+        onClearAllData = { clearAiConfig ->
+            scope.launch {
+                runCatching {
+                    val snapshotName = container.backupService.clearAllData(container.backupFileStore)
+                    container.preferencesRepository.clearUserData(clearAiConfig = clearAiConfig)
+                    if (clearAiConfig) {
+                        container.l2SecretStore.clear()
+                    }
+                    snapshotName
+                }.onSuccess { snapshotName ->
+                    exportSummary = null
+                    lastImportSummary = null
+                    snapshots = container.backupService.listSnapshots(container.backupFileStore)
+                    onMessage("已清空全部本地数据，可随时回滚快照：$snapshotName")
+                }.onFailure { onMessage(it.message ?: "清空数据失败") }
+            }
+        },
     )
 }
 

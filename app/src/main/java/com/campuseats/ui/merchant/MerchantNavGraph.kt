@@ -75,6 +75,7 @@ internal fun NavGraphBuilder.merchantDestinations(
     todayEpochDay: Int,
     archiveMerchant: (String, Boolean) -> Unit,
     restoreArchivedMerchant: (String) -> Unit,
+    batchDeleteMerchants: (List<String>) -> Unit = {},
     merchantRecordsSlot: (@Composable (String) -> Unit)?,
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
@@ -103,6 +104,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                 }
             },
             onRestoreMerchant = restoreArchivedMerchant,
+            onBatchDeleteMerchants = batchDeleteMerchants,
             onImportFavorites = onPickFavorites,
             onImportGroupList = onPickGroupList,
             onBack = { navController.popBackStack() },

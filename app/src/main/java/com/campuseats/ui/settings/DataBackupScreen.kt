@@ -15,9 +15,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Backup
+import androidx.compose.material.icons.filled.DeleteForever
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
@@ -34,6 +37,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
@@ -62,8 +66,11 @@ fun DataBackupScreen(
     snapshots: List<String> = emptyList(),
     lastImportSummary: ImportSummary? = null,
     onRollback: (String) -> Unit = {},
+    onClearAllData: (clearAiConfig: Boolean) -> Unit = {},
 ) {
     var pendingRollback by remember { mutableStateOf<String?>(null) }
+    var showClearConfirm by remember { mutableStateOf(false) }
+    var clearAiConfig by remember { mutableStateOf(false) }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -168,7 +175,68 @@ fun DataBackupScreen(
                 snapshots = snapshots,
                 onRollback = { name -> pendingRollback = name },
             )
+
+            ClearAllDataCard(
+                onRequestClear = {
+                    clearAiConfig = false
+                    showClearConfirm = true
+                },
+            )
         }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            modifier = Modifier.testTag("clear_all_data_confirm_dialog"),
+            title = { Text("清空全部本地数据？") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "将清空本机所有商家、渠道、分组、开团活动、跟团订单、用餐记录、囤货条目、发团来源与偏好设置，并恢复新手引导。" +
+                            "清空前会自动留存一份本地快照，误操作可立即回滚。",
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Checkbox(
+                            checked = clearAiConfig,
+                            onCheckedChange = { clearAiConfig = it },
+                            modifier = Modifier.testTag("clear_ai_config_checkbox"),
+                        )
+                        Text(
+                            text = "同时清除 AI 模型配置与 API 密钥",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val includeAi = clearAiConfig
+                        showClearConfirm = false
+                        onClearAllData(includeAi)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.error,
+                        contentColor = MaterialTheme.colorScheme.onError,
+                    ),
+                    modifier = Modifier.testTag("clear_all_data_confirm_button"),
+                ) {
+                    Text("确认清空")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showClearConfirm = false },
+                    modifier = Modifier.testTag("clear_all_data_cancel_button"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
     }
 
     pendingRollback?.let { snapshotName ->
@@ -307,6 +375,52 @@ private fun SnapshotCard(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ClearAllDataCard(
+    onRequestClear: () -> Unit,
+) {
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("clear_all_data_card"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(
+                    imageVector = Icons.Default.DeleteForever,
+                    contentDescription = null,
+                    modifier = Modifier.width(20.dp),
+                    tint = MaterialTheme.colorScheme.error,
+                )
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    "一键清空数据",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            Text(
+                "清空本机全部商家、开团、订单、用餐记录、囤货、发团来源与偏好设置，并恢复新手引导。默认保留 AI 模型配置，清空前会自动留存可回滚快照。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            OutlinedButton(
+                onClick = onRequestClear,
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
+                ),
+                modifier = Modifier.testTag("clear_all_data_button"),
+            ) {
+                Text("清空全部本地数据")
             }
         }
     }

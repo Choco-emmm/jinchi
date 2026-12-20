@@ -11,6 +11,7 @@ internal data class FirstSteps(
     val welcome: Boolean,
     val next: Boolean,
     val groupRoute: String,
+    val configure: () -> Unit,
     val skip: () -> Unit,
     val dismiss: () -> Unit,
 )
@@ -44,6 +45,7 @@ internal fun rememberFirstSteps(
     return FirstSteps(
         welcome && !completed, pending && !finished,
         if (canOpen) AppRoutes.newGroupActivity() else AppRoutes.newMerchant(SupplyMode.CAMPUS_GROUP_MEAL),
+        configure = { if (welcome && !completed) scope.launch { prefs.beginStartup() } },
         skip = { scope.launch { prefs.completeMealPlanningOnboarding() } },
         dismiss = { scope.launch { prefs.finishStartup() } },
     )

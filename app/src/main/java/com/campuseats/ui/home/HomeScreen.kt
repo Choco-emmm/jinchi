@@ -3,6 +3,8 @@ package com.campuseats.ui.home
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -340,10 +342,24 @@ fun HomeScreen(
                     groups,
                 showFlipCards = daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections,
                 startupCard = if (!startupPending) null else ({ openPantry ->
-                    StartupCard(groups, daily, pantry, listenerConnected, onStartupMeal, onStartupGroup,
-                        onOpenNotifySettings, onStartupBind, openPantry, onOpenBackup, onStartupDismiss)
+                    StartupCard(
+                        groups = groups,
+                        daily = daily,
+                        pantry = pantry,
+                        merchantsEmpty = merchants.isEmpty(),
+                        connected = listenerConnected,
+                        addMerchant = { onCreateMerchant(SupplyMode.DELIVERY) },
+                        meal = onStartupMeal,
+                        group = onStartupGroup,
+                        notify = onOpenNotifySettings,
+                        bind = onStartupBind,
+                        openPantry = openPantry,
+                        restore = onOpenBackup,
+                        dismiss = onStartupDismiss,
+                    )
                 }),
                 mealPlanningOnboardingPending = mealPlanningOnboardingPending,
+                onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
                 onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
                 onRestore = onOpenBackup,
                 onNotify = onOpenNotifySettings,
@@ -501,6 +517,7 @@ private fun TodayActionHomeBody(
     onHomeSectionUse: (MealHomeSection) -> Unit,
     startupCard: (@Composable (() -> Unit) -> Unit)?,
     mealPlanningOnboardingPending: Boolean,
+    onOpenMealPlanningPreferences: () -> Unit,
     onSkipMealPlanningOnboarding: () -> Unit,
     onRestore: () -> Unit,
     onNotify: () -> Unit,
@@ -534,6 +551,8 @@ private fun TodayActionHomeBody(
         if (mealPlanningOnboardingPending) {
             item {
                 MealPlanningOnboardingCard(
+                    onOpenPreferences = onOpenMealPlanningPreferences,
+                    onAddMerchant = onCreateMerchant,
                     onSkip = onSkipMealPlanningOnboarding,
                     onRestore = onRestore,
                     onNotify = onNotify,
@@ -689,8 +708,11 @@ private fun TodayActionHomeBody(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MealPlanningOnboardingCard(
+    onOpenPreferences: () -> Unit,
+    onAddMerchant: () -> Unit,
     onRestore: () -> Unit,
     onNotify: () -> Unit,
     onOpenModel: () -> Unit,
@@ -705,14 +727,27 @@ private fun MealPlanningOnboardingCard(
             modifier = Modifier.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text("开始使用今吃", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+            Text("欢迎来到今吃 · 三步快速上手", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
             Text(
-                "可以先逛逛，也可以恢复个人备份或接入群通知。",
+                "1. 先选常用场景（外卖翻牌 / 微信群追团 / 囤货管理）\n" +
+                    "2. 在「商家」加几家常吃的店，或截屏导入美团 / 淘宝收藏\n" +
+                    "3. 追团再按需开启群通知；不配 AI 也能离线完整使用",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
-            OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
-                Text("先逛逛")
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Button(onClick = onOpenPreferences, modifier = Modifier.testTag("meal_planning_onboarding_setup")) {
+                    Text("设置习惯")
+                }
+                OutlinedButton(onClick = onAddMerchant, modifier = Modifier.testTag("onboarding_add_merchant")) {
+                    Text("添加第一家店")
+                }
+                OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
+                    Text("先逛逛")
+                }
             }
             TextButton(onClick = onRestore, modifier = Modifier.testTag("onboarding_restore")) {
                 Text("已有个人备份？去恢复")
@@ -957,7 +992,8 @@ private fun HomeQuickMerchantCard(
 
 @Composable
 private fun StartupCard(
-    groups: Boolean, daily: Boolean, pantry: Boolean, connected: Boolean,
+    groups: Boolean, daily: Boolean, pantry: Boolean, merchantsEmpty: Boolean, connected: Boolean,
+    addMerchant: () -> Unit,
     meal: () -> Unit, group: () -> Unit, notify: () -> Unit, bind: () -> Unit,
     openPantry: () -> Unit, restore: () -> Unit, dismiss: () -> Unit,
 ) {
@@ -973,6 +1009,11 @@ private fun StartupCard(
                 Button(onClick = group, modifier = Modifier.testTag("startup_group")) { Text("手动添加开团") }
                 TextButton(onClick = if (connected) bind else notify, modifier = Modifier.testTag(if (connected) "startup_bind" else "startup_notify")) {
                     Text(if (connected) "绑定常用群" else "可选 · 接入群通知")
+                }
+            }
+            if (daily && merchantsEmpty) {
+                Button(onClick = addMerchant, modifier = Modifier.testTag("startup_add_merchant")) {
+                    Text("添加第一家商家")
                 }
             }
             if (daily) TextButton(onClick = meal, modifier = Modifier.testTag("startup_record_meal")) {

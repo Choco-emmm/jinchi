@@ -218,4 +218,31 @@ class DataBackupScreenUiTest {
         composeRule.onNodeWithText("商家 2", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("张回看图", substring = true).assertDoesNotExist()
     }
+
+    @Test
+    fun clearAllDataCard_confirmDialogRespectsAiConfigCheckbox() {
+        val calls = mutableListOf<Boolean>()
+        composeRule.setThemedContent {
+            DataBackupScreen(
+                onBack = {},
+                onExportTemplate = {},
+                onImportTemplate = {},
+                onExportFull = {},
+                onImportFull = {},
+                onClearAllData = { calls += it },
+            )
+        }
+
+        // 默认不清除 AI 配置
+        composeRule.onNodeWithTag("clear_all_data_button").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForTag("clear_all_data_confirm_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("clear_all_data_confirm_button").performClick()
+        assertThat(calls).containsExactly(false)
+
+        // 勾选「同时清除 AI 模型配置与 API 密钥」后传 true
+        composeRule.onNodeWithTag("clear_all_data_button").performScrollTo().performClick()
+        composeRule.waitForTag("clear_ai_config_checkbox").performClick()
+        composeRule.onNodeWithTag("clear_all_data_confirm_button").performClick()
+        assertThat(calls).containsExactly(false, true).inOrder()
+    }
 }

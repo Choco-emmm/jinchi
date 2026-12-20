@@ -1,6 +1,8 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.eat.DailyRecommendationHost
@@ -53,4 +55,31 @@ internal class MerchantActions(
         }
     }
     val restoreArchivedMerchant: (String) -> Unit = { merchantId -> archiveMerchant(merchantId, false) }
+
+    // 批量软删除商家：标记删除并通知每日推荐脏状态，弹出可撤销 Snackbar；点「撤销」整批恢复。
+    val batchDeleteMerchants: (List<String>) -> Unit = { merchantIds ->
+        scope.launch {
+            runCatching { container.merchantRepository.softDeleteMerchants(merchantIds) }
+                .onSuccess { deleted ->
+                    if (deleted.isEmpty()) return@onSuccess
+                    dailyHost.markDirty()
+                    snackbarHostState.currentSnackbarData?.dismiss()
+                    val result = snackbarHostState.showSnackbar(
+                        message = "已删除 ${deleted.size} 家商家",
+                        actionLabel = "撤销",
+                        withDismissAction = true,
+                        duration = SnackbarDuration.Short,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        runCatching { container.merchantRepository.restoreMerchants(deleted) }
+                            .onSuccess {
+                                dailyHost.markDirty()
+                                showMessage("已撤销删除 ${deleted.size} 家商家")
+                            }
+                            .onFailure { showMessage(it.message ?: "撤销删除失败") }
+                    }
+                }
+                .onFailure { showMessage(it.message ?: "批量删除商家失败") }
+        }
+    }
 }

@@ -45,6 +45,8 @@ internal fun LocalHelpEntry(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                Text("三步快速上手", style = MaterialTheme.typography.titleSmall)
+                Text("① 在「商家」手动添加常吃的店，或右上角菜单截图导入美团 / 淘宝收藏；② 回「今日」翻牌选餐，长按商家卡片可多选批量删除；③ 需要自动追微信群团餐时再去「群消息识别」开启通知监听。")
                 Text("不配 AI 能做什么？", style = MaterialTheme.typography.titleSmall)
                 Text("离线也能添加商家、翻牌选餐、手动记餐和管理现货。以后想试 AI，去「我的 → AI 模型设置」。")
                 Text("在哪里找功能？", style = MaterialTheme.typography.titleSmall)

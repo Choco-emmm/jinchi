@@ -8,12 +8,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
+import androidx.compose.ui.test.performTouchInput
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantStance
@@ -171,5 +173,52 @@ class MerchantListScreen258UiTest {
 
         assertThat(latestFilter).isEqualTo(MerchantFilter(query = "奶茶"))
         composeRule.onAllNodesWithTag("merchant_filter_active_badge").assertCountEquals(0)
+    }
+
+    @Test
+    fun longPressMultiSelect_selectsCardsAndConfirmsBatchDelete() {
+        val merchants = listOf(
+            TestFixtures.merchantProfile(id = "m-1", name = "误导店铺1", stance = MerchantStance.TO_EXPLORE),
+            TestFixtures.merchantProfile(id = "m-2", name = "误导店铺2", stance = MerchantStance.TO_EXPLORE),
+            TestFixtures.merchantProfile(id = "m-3", name = "保留店铺3", stance = MerchantStance.FAVORITE),
+        )
+        var deletedIds: List<String> = emptyList()
+        var openedDetail: String? = null
+
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = merchants,
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = { openedDetail = it },
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                onBatchDeleteMerchants = { deletedIds = it },
+                showTopBar = false,
+            )
+        }
+
+        // 长按第一张卡片进入多选模式并选中该项，不触发进入详情。
+        composeRule.onNodeWithTag("merchant_card_m-1").performTouchInput { longClick() }
+        composeRule.waitForTag("merchant_selection_bar").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_selection_count").assertTextEquals("已选 1 家")
+        assertThat(openedDetail).isNull()
+
+        // 多选模式下点击第二张卡片追加选中。
+        composeRule.onNodeWithTag("merchant_card_m-2").performClick()
+        composeRule.onNodeWithTag("merchant_selection_count").assertTextEquals("已选 2 家")
+        assertThat(openedDetail).isNull()
+
+        // 点击删除并确认，回调收到两家 ID 且退出多选模式。
+        composeRule.onNodeWithTag("merchant_selection_delete").performClick()
+        composeRule.waitForTag("merchant_batch_delete_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_batch_delete_confirm").performClick()
+
+        assertThat(deletedIds).containsExactly("m-1", "m-2")
+        composeRule.onAllNodesWithTag("merchant_selection_bar").assertCountEquals(0)
     }
 }

@@ -656,4 +656,20 @@ class MerchantRepositoryTest {
         )
         assertThat(repository.observeMerchant(created.merchant.id).first()!!.merchant.menuText).isNull()
     }
+
+    @Test
+    fun softDeleteMerchants_andRestoreMerchants_handleBatchAtomically() = runTest {
+        val m1 = repository.createQuickMerchant("脏数据1", SupplyMode.DELIVERY)
+        val m2 = repository.createQuickMerchant("脏数据2", SupplyMode.DELIVERY)
+        val m3 = repository.createQuickMerchant("正常好店", SupplyMode.DELIVERY)
+
+        val deleted = repository.softDeleteMerchants(listOf(m1.merchant.id, m2.merchant.id, "missing-id"))
+        assertThat(deleted).containsExactly(m1.merchant.id, m2.merchant.id)
+        assertThat(repository.observeMerchants(MerchantFilter(includeArchived = true)).first().map { it.merchant.id })
+            .containsExactly(m3.merchant.id)
+
+        repository.restoreMerchants(deleted)
+        assertThat(repository.observeMerchants().first().map { it.merchant.id })
+            .containsExactly(m1.merchant.id, m2.merchant.id, m3.merchant.id)
+    }
 }

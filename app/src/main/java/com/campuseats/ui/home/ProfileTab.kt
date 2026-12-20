@@ -96,7 +96,7 @@ fun ProfileTabBody(
         )
         ProfileEntryCard(
             title = "备份与同校分享",
-            description = "用带图 .zip 备份换机，或制作同校规则包分享给同学。",
+            description = "用带图 .zip 备份换机、制作同校规则包，或一键清空全部本机数据。",
             tag = "profile_backup",
             onClick = onOpenBackup,
         )
