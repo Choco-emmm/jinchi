@@ -362,4 +362,15 @@ class DurableInboxConsumerServiceTest {
         assertThat(preview).doesNotContain("1234567890123")
         assertThat(preview).doesNotContain("内环东路1号")
     }
+
+    @Test
+    fun auditOutcomeLabels_areExplicitStableConstantsNotClassNames() {
+        assertThat(GroupBuyCaptureOutcome.Ignored.auditOutcome).isEqualTo("Ignored")
+        assertThat(GroupBuyCaptureOutcome.FulfillmentIgnored.auditOutcome).isEqualTo("Ignored")
+        assertThat(GroupBuyCaptureOutcome.AutoPromoted(emptyList(), createdCount = 1).auditOutcome)
+            .isEqualTo("AutoPromoted")
+        assertThat(GroupBuyCaptureOutcome.AutoPromoted(emptyList(), createdCount = 0).auditOutcome)
+            .isEqualTo("ExistingActivity")
+        assertThat(GroupBuyCaptureOutcome.ClosedExisting(emptyList()).auditOutcome).isEqualTo("ClosedExisting")
+    }
 }

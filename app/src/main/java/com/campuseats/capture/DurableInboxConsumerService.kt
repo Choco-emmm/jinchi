@@ -192,12 +192,7 @@ class DurableInboxConsumerService(
             is GroupBuyCaptureOutcome.AutoPromoted -> outcome.hit
             else -> null
         }
-        val outcomeLabel = when (outcome) {
-            null -> FAILED_OUTCOME
-            is GroupBuyCaptureOutcome.AutoPromoted -> outcome.auditLabel
-            GroupBuyCaptureOutcome.FulfillmentIgnored -> "Ignored"
-            else -> outcome::class.simpleName ?: UNKNOWN_OUTCOME
-        }
+        val outcomeLabel = outcome?.auditOutcome ?: FAILED_OUTCOME
         auditRepository.record(
             sourceName = null,
             channelId = null,

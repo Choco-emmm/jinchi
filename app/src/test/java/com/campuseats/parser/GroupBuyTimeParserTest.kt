@@ -432,4 +432,22 @@ class GroupBuyTimeParserTest {
         assertThat(slots.map { it.bucket }).containsExactly(TimeBucket.NOON)
         assertThat(slots.single().dateEpochDay).isEqualTo(today.toEpochDay())
     }
+
+    @Test
+    fun bareDayOfMonthAndEveningMidnight_parseFutureCutoffWithoutMisparsingRoomOrTailNumbers() {
+        val dec20 = FakeClock(
+            LocalDate.of(2026, 12, 20).atTime(20, 1).atZone(ZoneId.of("Asia/Shanghai")).toInstant().toEpochMilli(),
+            ZoneId.of("Asia/Shanghai"),
+        )
+        val text = "@所有人 新一期25号发货~圣诞定款蛋糕卷仅限本地，恰巴塔两款口味各限定15个 本期23号晚上12点截单"
+        val cutoff = FutureCutoffDetector.detect(text, dec20)
+        assertThat(cutoff).isNotNull()
+        assertThat(LocalDate.ofEpochDay(cutoff!!.slot.dateEpochDay)).isEqualTo(LocalDate.of(2026, 12, 23))
+        assertThat(cutoff.slot.cutoffMinuteOfDay).isEqualTo(23 * 60 + 59)
+
+        // 中午 12 点保持正午 12:00；尾号 / 楼栋号不得误判为日期。
+        val noonSlot = GroupBuyTimeParser.parse("明天中午12点开团", dec20).single()
+        assertThat(noonSlot.openMinuteOfDay).isEqualTo(12 * 60)
+        assertThat(GroupBuyTimeParser.parse("尾号23号到3号楼取餐", dec20)).isEmpty()
+    }
 }

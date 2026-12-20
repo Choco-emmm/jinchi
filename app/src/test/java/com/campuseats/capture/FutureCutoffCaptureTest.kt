@@ -349,4 +349,47 @@ class FutureCutoffCaptureTest {
         assertThat(prompt).contains("SKIP")
         assertThat(prompt).contains("线上团购")
     }
+
+    @Test
+    fun onlineNewBatchWithBareDayEveningMidnightCutoff_createsActivityEvenIfAiMisclassifiesStopClose() = runTest {
+        val dec20 = LocalDate.of(2026, 12, 20)
+        clock = FakeClock(epochMillis(dec20, 20, 1), zone)
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "阿星面包",
+                supplyMode = SupplyMode.ONLINE_BAKERY,
+                channels = emptyList(),
+            ),
+        )
+        val source = watchSources.save(
+            merchantId = merchant.merchant.id,
+            sourceType = WatchSourceType.GROUP_CHAT,
+            sourceName = "广东）阿星的吃包群",
+            triggerMode = TriggerMode.CONDITIONAL,
+            triggerAtAll = true,
+            triggerKeywords = listOf("开团", "截单"),
+            parseMode = ParseMode.AI_ENHANCED,
+        )
+
+        val text = "阿星本人: @所有人 新一期25号发货~圣诞定款蛋糕卷仅限本地，恰巴塔两款口味各限定15个 本期23号晚上12点截单"
+        val misclassifyingAi = object : L2ParserClient {
+            override suspend fun parse(input: ParseInput): Result<String> =
+                Result.success("""{"actions":[{"action":"STOP_CLOSE","confidence":"HIGH"}]}""")
+        }
+        val service = newService(misclassifyingAi)
+
+        val result = service.ingestHostedBatchWithResults(
+            HostedBatchRequest(
+                sourceKey = "广东）阿星的吃包群",
+                expectedSourceId = source.id,
+                current = listOf(HostedBatchMessage("m-axing", text, clock.nowEpochMillis(), null, false)),
+                history = emptyList(),
+            ),
+        )
+
+        assertThat(result.outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        val activity = groupBuys.observeActivities().first().single()
+        assertThat(activity.merchantId).isEqualTo(merchant.merchant.id)
+        assertThat(activity.cutoffAtEpochMillis).isEqualTo(epochMillis(LocalDate.of(2026, 12, 23), 23, 59))
+    }
 }

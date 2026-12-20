@@ -42,6 +42,10 @@ object GroupBuyTimeParser {
 
     private val MONTH_DAY = Regex("""(\d{1,2})\s*月\s*(\d{1,2})\s*[日号]?""")
     private val DOT_DAY = Regex("""(?<!\d)(\d{1,2})[./-](\d{1,2})(?!\d)""")
+    private val DAY_OF_MONTH = Regex("""(?<!\d)(\d{1,2})\s*号(?!\d)""")
+    private val NON_DATE_DAY_PREFIX = Regex("""(?:尾号|手机后|排号|取餐号|取货号|序号|单号|编号|桌号|房号|楼号|第)\s*$""")
+    private val NON_DATE_DAY_SUFFIX = Regex("""^\s*(?:楼|栋|幢|室|层|窗|口|桌|线|站|门|柜|箱|馆|区|座|院|堂|饭|厅|群)""")
+    private val EVENING_MIDNIGHT_MARKER = Regex("""(?:晚上|今晚|明晚|晚间|半夜)\s*$""")
     private val WEEKDAY = Regex("""(?:周|星期)([一二三四五六日天])""")
     private val RELAY_DAY = Regex("""(?:本|下)?(?:周|星期)[一二三四五六日天]\s*(?:的|场)?\s*接龙""")
     private val RELAY_DATE_PREFIX = """(?:(?:\d{1,2}\s*月\s*\d{1,2}\s*[日号]?)|(?<!\d)\d{1,2}[./-]\d{1,2}(?!\d)|今天|今日|明天|明日|后天)"""
@@ -338,7 +342,28 @@ object GroupBuyTimeParser {
             containsAny(line, "后天") -> return DateResolution(today.plusDays(2), explicit = true)
             containsAny(line, "今天", "今日", "今晚") -> return DateResolution(today, explicit = true)
         }
+        DAY_OF_MONTH.findAll(line).forEach { m ->
+            val day = m.groupValues[1].toIntOrNull() ?: return@forEach
+            if (day !in 1..31) return@forEach
+            val prefix = line.substring(0, m.range.first)
+            val suffix = line.substring(m.range.last + 1)
+            if (NON_DATE_DAY_PREFIX.containsMatchIn(prefix) || NON_DATE_DAY_SUFFIX.containsMatchIn(suffix)) {
+                return@forEach
+            }
+            val date = nearestDayOfMonth(today, day) ?: return@forEach
+            return DateResolution(date, explicit = true)
+        }
         return null
+    }
+
+    private fun nearestDayOfMonth(today: LocalDate, day: Int): LocalDate? {
+        val candidates = (-1..1).mapNotNull { offset ->
+            val ym = java.time.YearMonth.from(today).plusMonths(offset.toLong())
+            if (day <= ym.lengthOfMonth()) ym.atDay(day) else null
+        }
+        // 优先近期未来（当天 ~ 未来 20 天），避免月初 / 月末通知被误判到上个月。
+        return candidates.filter { it.toEpochDay() >= today.toEpochDay() }.minByOrNull { it.toEpochDay() - today.toEpochDay() }
+            ?: candidates.minByOrNull { kotlin.math.abs(it.toEpochDay() - today.toEpochDay()) }
     }
 
     private fun explicitBucketOf(line: String): TimeBucket? {
@@ -378,14 +403,18 @@ object GroupBuyTimeParser {
         val isNoon = containsAny(maskedPeriodText, "中午", "午餐", "午饭")
         val isMorning = containsAny(maskedPeriodText, *MORNING_MARKERS)
         val explicitDawn = containsAny(maskedPeriodText, *DAWN_MARKERS)
-        if (hour in 1..11 && isEvening && allowPmShift) hour += 12
-        if (hour in 1..6 && isNoon) hour += 12
         val minute = when {
             minuteText.isNullOrBlank() -> 0
             minuteText == "半" -> 30
             else -> parseNumeric(minuteText) ?: return null
         }
         if (minute !in 0..59) return null
+        // 「晚上12点 / 今晚12点」指当日午夜 23:59，而非正午 12:00；「中午12点」保持 12:00。
+        if (hour == 12 && minute == 0 && !isNoon && !isMorning && EVENING_MIDNIGHT_MARKER.containsMatchIn(maskedPrefix)) {
+            return 23 * 60 + 59
+        }
+        if (hour in 1..11 && isEvening && allowPmShift) hour += 12
+        if (hour in 1..6 && isNoon) hour += 12
         // 凌晨防呆：原文未明示「凌晨 / 半夜」时，1..5 点的口语时刻不得落出 00:00–06:00 倒挂时刻；
         // 有午后 / 中午语境或消息在午后送达时顺延到下午，仍无上下文则丢弃该异常时刻。
         if (!explicitDawn && hour in 1..5 && hour * 60 + minute < DAWN_END_MINUTE) {

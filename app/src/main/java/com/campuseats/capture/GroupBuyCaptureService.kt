@@ -102,6 +102,9 @@ import java.time.LocalDate
  * 自动捕获编排结果。
  */
 sealed interface GroupBuyCaptureOutcome {
+    /** 写入捕获审计日志的稳定标识，禁止依赖反射或 `::class.simpleName`（避免 Release 混淆后出现 `j0` 等类名）。 */
+    val auditOutcome: String
+
     /** 满足自动晋升门槛，已生成 / 合并正式开团活动；[reason] 为可展示的触发依据。 */
     data class AutoPromoted(
         val activities: List<GroupBuyActivity>,
@@ -111,6 +114,7 @@ sealed interface GroupBuyCaptureOutcome {
         val createdCount: Int = activities.size,
     ) : GroupBuyCaptureOutcome {
         val auditLabel get() = if (createdCount == 0) "ExistingActivity" else "AutoPromoted"
+        override val auditOutcome: String get() = auditLabel
     }
 
     /** 未达晋升门槛，落入捕获线索收件箱待核实；[reason] 为触发依据或待确认原因；[silent] 表示不提醒。 */
@@ -121,25 +125,37 @@ sealed interface GroupBuyCaptureOutcome {
         /** 停接线索不可唯一定位的原因；普通开团线索为 null。供线索分类展示，不持久化。 */
         val reasonCode: StopClosureLocatability? = null,
         val hit: KeywordHit? = null,
-    ) : GroupBuyCaptureOutcome
+    ) : GroupBuyCaptureOutcome {
+        override val auditOutcome: String get() = "LeadCreated"
+    }
 
     /** 停接联动：已把当日未结束活动标为已停接，未新建活动。 */
-    data class ClosedExisting(val activities: List<GroupBuyActivity>) : GroupBuyCaptureOutcome
+    data class ClosedExisting(val activities: List<GroupBuyActivity>) : GroupBuyCaptureOutcome {
+        override val auditOutcome: String get() = "ClosedExisting"
+    }
 
     /** 截单倒计时：唯一定位到场次并更新截单时间，场次仍在接单；已重排该场提醒。 */
     data class CutoffUpdated(
         val activity: GroupBuyActivity,
         val reason: String? = null,
-    ) : GroupBuyCaptureOutcome
+    ) : GroupBuyCaptureOutcome {
+        override val auditOutcome: String get() = "CutoffUpdated"
+    }
 
     /** 配送变更只更新既有场次，不触发开团或截单提醒。 */
-    data class DeliveryUpdated(val activity: GroupBuyActivity) : GroupBuyCaptureOutcome
+    data class DeliveryUpdated(val activity: GroupBuyActivity) : GroupBuyCaptureOutcome {
+        override val auditOutcome: String get() = "DeliveryUpdated"
+    }
 
     /** 噪声 / 空文本 / 弱信号，静默忽略。 */
-    data object Ignored : GroupBuyCaptureOutcome
+    data object Ignored : GroupBuyCaptureOutcome {
+        override val auditOutcome: String get() = "Ignored"
+    }
 
     /** 纯履约到货 / 存柜通知：已忽略且未创建任何开团活动，捕获审计记为已忽略。 */
-    data object FulfillmentIgnored : GroupBuyCaptureOutcome
+    data object FulfillmentIgnored : GroupBuyCaptureOutcome {
+        override val auditOutcome: String get() = "Ignored"
+    }
 }
 
 /** 截屏识别编排结果；[fallbackHint] 为 AI 不可用后回退离线识别的用户可见提示；[windowSuggestion] 为 #241 预订窗口轻量建议。 */
@@ -177,7 +193,7 @@ private val HOSTED_ACTION_PROMPT = """
 只要开订或截单时间已明确（含依据商家预订窗口推算），即使消息未写取餐点或取餐时间，confidence 仍标 HIGH；仅在开订与截单都无法推算，或无法确认该消息是否为开团通知时标 LOW。
 有疑似开团证据但无法确认开团意图时，openingIntentUncertain 必须为 true，即使已有开订或截单时刻。MERGE_UPDATE 仅在新证据使目标场次本身是否开团存疑时设为 true。普通补充消息、缺少取餐信息或单纯缺时刻均为 false。没有开团依据就 SKIP，不要编造价格、时间或商家名。
 若今日某场次已在「今日已截团/已结束活动」中，且本次是无日期的新开团通知，请结合商家的「预订窗口」与「发团规律说明」判断归入明日对应场次还是当日加开场次（动作 CREATE）；若仅为纯取餐提醒/到货通知则输出 SKIP。
-未来截单预告（通知中给出晚于当前时刻的截单/截团/截止时刻）：返回 MERGE_UPDATE，在目标既有活动上更新 cutoffAt；这类消息仍在接单，绝不返回 STOP_CLOSE。
+未来截单预告（通知中给出晚于当前时刻的截单/截团/截止时刻）：若已有对应进行中活动，返回 MERGE_UPDATE 在目标既有活动上更新 cutoffAt；若当前无对应进行中活动且属于新一期开团/发货/限量截单预告（如「新一期25号发货，23号晚上12点截单」），返回 CREATE 新建活动；这类消息仍在接单，绝不返回 STOP_CLOSE。
 MERGE_UPDATE 只填写本次明确补充或变更的字段。补菜单时 summary 给出更新后的完整菜单摘要，改配送只填 deliveryStart 和 deliveryEnd，未变化的字段留空。
 纯到货 / 存柜 / 取餐通知（无开团动作、无价格商品、无截单时刻）：返回 SKIP，不新建活动。
 线上团购（快递发货形态）没有午 / 晚餐段概念，餐段留空，不要为其推断餐段。
@@ -610,6 +626,12 @@ class GroupBuyCaptureService(
         val unclearStop = notification && BookingStatusNotice.ambiguousStop(eligibilityText) && contextParse.futureCutoff == null
         val explicitStop = notification && !continuing && BookingStatusNotice.stops(eligibilityText)
         if (explicitStop) result = contextParse.copy(action = CaptureAction.STOP_CLOSED)
+        // 已绑定来源携带严格未来截单预告且无独立开团词时，不被降级为 NEUTRAL，改走截单更新 / 待核实建团链路。
+        if (!activeImport && watchMerchantId != null && result.action == CaptureAction.STOP_CLOSED &&
+            result.futureCutoff != null && openHit == null
+        ) {
+            result = result.copy(action = CaptureAction.FUTURE_CUTOFF, matchedHit = null)
+        }
         val stopClosureEligible = explicitStop || result.action == CaptureAction.STOP_CLOSED &&
             StopClosureEligibility.isPureStatusStop(eligibilityText, contextEvidence, contextParse.slots)
         if ((activeImport || !stopClosureEligible) && result.action == CaptureAction.STOP_CLOSED) {
@@ -1547,8 +1569,11 @@ class GroupBuyCaptureService(
             when (action.type) {
                 HostedActionType.SKIP -> continue
                 HostedActionType.STOP_CLOSE -> {
+                    if (rerunActivityId == null && com.campuseats.parser.FutureCutoffDetector.detect(mergedText, receiptClock(receivedAt)) != null) {
+                        return fallback()
+                    }
                     if (rerunActivityId != null || BookingStatusNotice.ambiguousStop(mergedText) || BookingStatusNotice.personal(mergedText) ||
-                        BookingStatusNotice.continues(mergedText) || com.campuseats.parser.FutureCutoffDetector.detect(mergedText, receiptClock(receivedAt)) != null) continue
+                        BookingStatusNotice.continues(mergedText)) continue
                     if (ambiguous) continue
                     // 回指目标只接受上下文中出现过的进行中活动 id；缺失时按唯一定位兜底。
                     val target = when {
