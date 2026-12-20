@@ -84,44 +84,39 @@ fun ProfileTabBody(
         )
         ProfileEntryCard(
             title = "隐私与权限说明",
-            description = "数据存储、权限与 AI 外发说明",
             tag = "profile_privacy",
             onClick = { privacyDisclosureOpen = true },
         )
         if (dailyEnabled) ProfileEntryCard(
             title = "用餐复盘",
-            description = "历史用餐记录与照片补录",
             tag = "profile_meal_ledger",
             onClick = onOpenMealLedger,
         )
         ProfileEntryCard(
             title = "备份与同校分享",
-            description = "导入导出、规则包与清空数据",
+            description = "备份 / 规则包 / 清空数据",
             tag = "profile_backup",
             onClick = onOpenBackup,
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "默认收货省份",
-            description = defaultProvince?.let { "当前：$it" }
-                ?: "未设置，用于预计到货时间",
+            description = defaultProvince?.let { "当前：$it" } ?: "未设置",
             tag = "profile_province",
             onClick = onOpenProvince,
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "常用取餐点",
-            description = "自提点与匹配别名",
             tag = "profile_pickup_points",
             onClick = onOpenPickupPoints,
         )
         if (dailyEnabled) ProfileEntryCard(
             title = "推荐候选池规则",
-            description = "设置外卖、团餐与囤货是否参与翻牌",
+            description = "翻牌来源与取餐窗口",
             tag = "profile_pool_rules",
             onClick = onOpenPoolRules,
         )
         ProfileEntryCard(
             title = "首页模块和显示顺序",
-            description = "模块开关与首页排序",
             tag = "profile_meal_planning",
             onClick = onOpenMealPlanningPreferences,
         )
@@ -132,13 +127,11 @@ fun ProfileTabBody(
         )
         if (!groupsEnabled) ProfileEntryCard(
             title = "常用来源",
-            description = "管理已绑定的群与监听",
             tag = "profile_sources",
             onClick = onOpenNotifySettings,
         )
         if (groupsEnabled) ProfileEntryCard(
             title = "群消息识别",
-            description = "发团来源与监听状态",
             tag = "profile_notify",
             badge = if (keepAlivePending) "后台保活待处理" else null,
             badgeTag = "profile_keepalive_badge",
@@ -146,7 +139,6 @@ fun ProfileTabBody(
         )
         ProfileEntryCard(
             title = "AI 模型设置",
-            description = "模型接入、脱敏与用量",
             tag = "profile_byok",
             onClick = onOpenByokSettings,
         )
@@ -157,7 +149,6 @@ fun ProfileTabBody(
         )
         if (pantryEnabled) ProfileEntryCard(
             title = "定时与提醒",
-            description = "临期汇总、采购建议与查价提醒",
             tag = "profile_schedule_reminder",
             onClick = onOpenScheduleReminder,
         )

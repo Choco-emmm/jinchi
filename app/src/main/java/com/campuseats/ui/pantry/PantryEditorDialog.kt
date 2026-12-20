@@ -225,8 +225,8 @@ fun PantryEditorDialog(
                     )
                     Text(
                         buildString {
-                            if (existing.sourceOrderId != null) append("已关联跟团订单。修改或删除只影响这批现货，原订单和关联不变。")
-                            append("原入库量与已消耗历史只读；这里可以校正剩余数量、购买总份数、日期、存放和参考单价。")
+                            if (existing.sourceOrderId != null) append("已关联跟团订单，修改只影响本批现货。")
+                            append("原入库量与已消耗历史只读，这里可校正余量与资料。")
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -294,7 +294,7 @@ fun PantryEditorDialog(
                             Text(if (existing.purchasedQuantity == null) "购买总份数（选填）" else "购买总份数")
                         },
                         supportingText = {
-                            Text("整单买入份数，用于折算参考单价；改动会按实付重算，原入库量与已消耗记录不变")
+                            Text("整单买入份数（用于折算单价，不改原入库量）")
                         },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth().testTag("pantry_purchased_quantity_input"),
@@ -408,7 +408,7 @@ fun PantryEditorDialog(
                         }
                     } else {
                         Text(
-                            "删除后这批现货的余量、购买份数和消耗历史会一起移除，且无法恢复。若同一张截图还录入了其他商品，要等它们全部删除后，这张截图才能重新识别。",
+                            "删除后本批现货与消耗记录无法恢复；同截图多件商品需全删后才能重扫。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.error,
                         )

@@ -62,21 +62,21 @@ fun RecommendationPoolRulesSheet(
             )
             PoolSwitchRow(
                 title = "常驻外卖",
-                description = "美团 / 闪购等随时可点的外卖商家。",
+                description = "随时可点的外卖店",
                 checked = policy.includeDelivery,
                 testTag = "pool_rule_delivery",
                 onCheckedChange = { onUpdate(policy.copy(includeDelivery = it)) },
             )
             PoolSwitchRow(
                 title = "有可订中活动的校园团餐",
-                description = "此刻正在接单、且取餐时间命中下方窗口的团餐。",
+                description = "接单中且命中取餐窗口的团",
                 checked = policy.includeActiveCampusGroupMeal,
                 testTag = "pool_rule_active_campus",
                 onCheckedChange = { onUpdate(policy.copy(includeActiveCampusGroupMeal = it)) },
             )
             PoolSwitchRow(
                 title = "无活动但常驻的校园团餐",
-                description = "当前未开团 / 已截团的常驻团餐商家，默认不进推荐。",
+                description = "未开团的常驻团餐（默认关闭）",
                 checked = policy.includePermanentCampusGroupMealWithoutActivity,
                 testTag = "pool_rule_permanent_campus",
                 onCheckedChange = {
@@ -85,7 +85,7 @@ fun RecommendationPoolRulesSheet(
             )
             PoolSwitchRow(
                 title = "家里囤货现货",
-                description = "把当前有现货的囤货条目放进翻牌与 AI 帮我选的候选，可直接吃掉一份，默认关闭。",
+                description = "把现货纳入翻牌，可直接消耗（默认关闭）",
                 checked = policy.includePantryStock,
                 testTag = "pool_rule_pantry",
                 onCheckedChange = { onUpdate(policy.copy(includePantryStock = it)) },
@@ -154,7 +154,7 @@ fun RecommendationPoolRulesSheet(
             )
 
             Text(
-                text = "「避雷」商家与当日未标记出摊的临时出摊商家始终排除，不受以上规则影响。",
+                text = "「避雷」及当日未出摊商家始终排除。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

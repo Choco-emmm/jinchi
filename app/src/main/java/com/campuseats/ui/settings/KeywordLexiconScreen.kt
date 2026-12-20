@@ -97,7 +97,7 @@ fun KeywordLexiconScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "新绑定的群默认跟随这里的设置。单独改过的类别只用本群的词。",
+                "新群默认跟随全局；单独改过的群用本群词。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -264,7 +264,7 @@ private fun EmptyOpenKeywordsNotice(onRestoreAllDefaults: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
             Text(
-                "「发团来源」仍可能命中，但普通群需要至少一个开团词才会落线索。",
+                "普通群需至少保留 1 个开团词才会落线索。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
             )
@@ -312,7 +312,7 @@ private fun KeywordChip(
 }
 
 private fun categoryHint(category: LocalKeywordCategory): String = when (category) {
-    LocalKeywordCategory.OPEN -> "命中即视为明确的「开团动作」，普通群据此生成捕获线索或开团活动。"
-    LocalKeywordCategory.STOP -> "命中即联动关闭当日还没结束的活动，而不是当成新开团。"
-    LocalKeywordCategory.BLOCK -> "命中的消息整条按噪声丢弃，即使同时带开团词也不会落库。"
+    LocalKeywordCategory.OPEN -> "命中后触发开团线索或活动。"
+    LocalKeywordCategory.STOP -> "命中后自动关闭当日进行中的团。"
+    LocalKeywordCategory.BLOCK -> "命中即整条忽略（优先于开团词）。"
 }

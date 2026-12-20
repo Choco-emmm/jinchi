@@ -375,7 +375,7 @@ fun TasteProfileScreen(
         AlertDialog(
             onDismissRequest = { confirmReset = false },
             title = { Text("重置 AI 推测？") },
-            text = { Text("仅清空 AI 推测的偏好、软避雷、餐段习惯与摘要，并清除提炼水位线；你的忌口、手动偏好与临时状态会保留。") },
+            text = { Text("仅清空 AI 推测内容，你的固定偏好与忌口不受影响。") },
             confirmButton = {
                 TextButton(
                     onClick = {
@@ -919,7 +919,7 @@ private fun BudgetCard(
                     .testTag("taste_budget_global"),
             )
             Text(
-                "默认价可由六个餐段分别覆盖；只作每日推荐参考，不作为采购预算。",
+                "仅作翻牌与推荐参考，可按餐段单独覆盖。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -1029,7 +1029,7 @@ private fun ClearUserArea(onConfirm: () -> Unit) {
         AlertDialog(
             onDismissRequest = { showConfirm = false },
             title = { Text("清空我的固定偏好？") },
-            text = { Text("将删除你维护的硬性忌口、手动偏好、临时状态、预算与备注，清空后可短时撤销。") },
+            text = { Text("将清空固定偏好、忌口、预算与备注（支持短时撤销）。") },
             confirmButton = {
                 TextButton(
                     onClick = {

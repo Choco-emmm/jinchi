@@ -19,11 +19,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.ui.components.JinchiCard
 
-/** 「我的」Tab 的通用入口卡片：标题 + 说明 + 可选徽标，右侧箭头表示会进入二级页。 */
+/** 「我的」Tab 的通用入口卡片：标题 + 可选副标题 / 徽标，右侧箭头表示会进入二级页。 */
 @Composable
 internal fun ProfileEntryCard(
     title: String,
-    description: String,
+    description: String? = null,
     tag: String,
     badge: String? = null,
     badgeTag: String = "profile_entry_badge",
@@ -38,7 +38,7 @@ internal fun ProfileEntryCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(horizontal = 16.dp, vertical = if (description == null && badge == null) 14.dp else 16.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -51,11 +51,13 @@ internal fun ProfileEntryCard(
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text(
-                    description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (!description.isNullOrBlank()) {
+                    Text(
+                        description,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 if (badge != null) {
                     Text(
                         text = badge,

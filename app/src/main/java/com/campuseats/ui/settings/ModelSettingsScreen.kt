@@ -318,7 +318,7 @@ fun ModelSettingsScreen(
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            "手改标记优先于预设提示与实测结果；清除标记后结论按实测缓存判定。",
+                            "手动标记优先于自动探测，清除后按实测判定。",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -414,7 +414,7 @@ fun ModelSettingsScreen(
             }
 
             Text(
-                "测试连接只发一条短文本，测试识图只附带内置测试图。两项可分别测试，不读取你的截图或群消息。",
+                "仅发最小探测包，不读取你的截图或群消息。",
                 style = MaterialTheme.typography.bodySmall,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -554,8 +554,7 @@ fun ModelSettingsScreen(
                     title = { Text("允许 AI 识图发送图片？") },
                     text = {
                         Text(
-                            "切到该档位后，你手动触发的订单 / 记一餐 / 识团 / 收藏导入会把压缩后的截图直接发给当前配置的 AI 模型。" +
-                                "截图里可能有姓名、电话、地址等信息，请确认你信任该模型服务后再继续。确认后不再重复询问。",
+                            "手动识图会把压缩截图发给当前模型（可能含订单隐私），确认信任该服务后继续。",
                         )
                     },
                     confirmButton = {

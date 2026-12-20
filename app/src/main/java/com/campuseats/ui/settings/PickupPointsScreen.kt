@@ -94,7 +94,7 @@ fun PickupPointsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                "别名用于从团购原文里匹配取餐点描述；大小写、空格与「楼下 / 门口 / 自提」等后缀会自动归一。这里只记自提点，不记外卖收货地址。",
+                "别名用于自动匹配团购自提点（仅记自提点，不记外卖地址）。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -123,7 +123,7 @@ fun PickupPointsScreen(
 
             if (points.isEmpty()) {
                 Text(
-                    "还没有常用取餐点。点「新增取餐点」记下宿舍楼、办公楼、食堂、校门等常去的自提点。",
+                    "暂无取餐点，点下方添加常去自提点。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("pickup_points_empty"),

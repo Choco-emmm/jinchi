@@ -554,7 +554,7 @@ fun MerchantDetailScreen(
             if (sourceExpanded) {
                 if (watchSources.isEmpty()) {
                     Text(
-                        text = "尚未绑定发团来源；绑定后该群 / 客服的开团消息可直接生成今日活动。",
+                        text = "未绑定发团来源，绑定后可自动抓开团。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -1604,9 +1604,9 @@ private fun WatchSourceEditDialog(
                     )
                     Text(
                         text = if (draftParse == ParseMode.AI_HOSTED || draftMode == TriggerMode.ANY_NOTIFICATION) {
-                            "收到符合限制的通知就识别，仍需根据正文判断是否开团。"
+                            "收到即识别（仍按正文判断是否开团）。"
                         } else {
-                            "仅当消息命中下方任一条件（开团触发词 / @所有人 / 指定发送人 / 附件）时触发，适合闲聊较多的群。"
+                            "命中开团词 / @所有人 / 指定发送人时触发，适合闲聊群。"
                         },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1655,7 +1655,7 @@ private fun WatchSourceEditDialog(
                             value = draftSenders,
                             onValueChange = { draftSenders = it },
                             label = { Text("仅处理这些发送人（可选）") },
-                            supportingText = { Text("昵称用逗号分隔。设置后，其他人或身份不明的公告、提及也会被忽略。") },
+                            supportingText = { Text("多个昵称用逗号隔开，设置后仅处理这些人。") },
                             singleLine = true,
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2002,7 +2002,7 @@ private fun OperatingProfileSection(
             onDismissRequest = { showClearActiveConfirm = false },
             title = { Text("清空全部推测规律？") },
             text = {
-                Text("仅删除该店当前生效中的推测规律；已划掉屏蔽的规律会永久保留，不会被重新写出。")
+                Text("仅清除当前生效的推测规律，已屏蔽项保持屏蔽。")
             },
             confirmButton = {
                 TextButton(
@@ -2095,7 +2095,7 @@ private fun EditAndPromoteSuspectedRuleDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "保存后将直接写入「锁定规则」（最高权威，AI 不会覆盖），原推测文案将自动屏蔽不再复现。",
+                    text = "保存后写入「锁定规则」（AI 不会覆盖），原推测将自动隐藏。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

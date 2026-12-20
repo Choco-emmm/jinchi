@@ -393,7 +393,7 @@ fun GroupBuyActivityEditorScreen(
             ) {
                 Text("还没有可归属的商家", style = MaterialTheme.typography.titleMedium)
                 Text(
-                    text = "开团活动必须归属到一个商家。可以直接在下面新建，建完会自动选中并回到当前表单。",
+                    text = "请先选择或新建一个归属商家。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -486,9 +486,9 @@ fun GroupBuyActivityEditorScreen(
             }
             Text(
                 text = if (isCampusMeal) {
-                    "到点自提：填取餐时刻，截单可按提前 30 分钟推算，30 分钟内会进首页临期提醒。"
+                    "填取餐时刻可自动推算截单，临近截单会进首页提醒。"
                 } else {
-                    "线上团购不设取餐时刻，也不会进入首页校园团餐临期提醒。"
+                    "线上团购不设取餐时刻。"
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -528,7 +528,7 @@ fun GroupBuyActivityEditorScreen(
                     val referencedChannels = selectedProfile?.channels.orEmpty()
                     if (referencedChannels.isEmpty()) {
                         Text(
-                            text = "该商家还没有配置渠道入口，可先去「编辑商家」添加。",
+                            text = "该商家暂无渠道，可去「编辑商家」补充。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -544,7 +544,7 @@ fun GroupBuyActivityEditorScreen(
                             }
                         }
                         Text(
-                            text = "引用跟随商家入口更新；入口被删除后活动回落为无入口。",
+                            text = "跟随商家渠道更新。",
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -831,7 +831,7 @@ fun GroupBuyActivityEditorScreen(
 
             if (isCampusMeal) {
                 Text(
-                    text = "只填取餐时刻时，截单时刻会按提前 30 分钟推算并标记为「推算」。",
+                    text = "仅填取餐时刻时，截单默认按提前 30 分钟推算。",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

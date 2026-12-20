@@ -43,9 +43,9 @@ internal fun SourceConsentDialog(
         ?: "模型设置中指定的服务（当前未配置有效地址）"
     val privacy = if (preferences.aiRedactBeforeSend) "已开启脱敏" else "已关闭脱敏，将发送原文"
     val scope = if (mode == ParseMode.AI_HOSTED) {
-        "无需命中触发词，会处理该来源全部符合限制的通知，模型费用可能更高。"
+        "无需触发词，全部消息发给 AI 判断，费用可能更高。"
     } else {
-        "先在本机按条件筛选，只为符合条件的消息启动识别，用量通常低于托管，可能产生费用。"
+        "先本机筛选再交给 AI，用量低于托管（可能收费）。"
     }
     AlertDialog(
         onDismissRequest = dismiss,

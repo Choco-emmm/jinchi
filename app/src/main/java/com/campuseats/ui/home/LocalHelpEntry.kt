@@ -31,7 +31,6 @@ internal fun LocalHelpEntry(
     } else {
         ProfileEntryCard(
             title = "今吃帮助",
-            description = "快速上手与常见问题",
             tag = "profile_help",
             onClick = { open = true },
         )

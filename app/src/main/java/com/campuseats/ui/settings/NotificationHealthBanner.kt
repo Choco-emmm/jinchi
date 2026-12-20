@@ -183,8 +183,8 @@ private fun PermissionCard(
 ) {
     SettingsCard(title = "通知使用权") {
         Text(
-            if (granted) "已允许今吃读取通知。连接状态以系统回调为准，无需等待群里发消息。"
-            else "自动追团需要读取通知。在系统设置中找到今吃，允许通知使用权。也可以先手动使用。",
+            if (granted) "已授权读取通知，状态以系统连接为准。"
+            else "自动追团需开启通知使用权，也可暂不开启手动使用。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -214,20 +214,20 @@ private fun PermissionCard(
 private fun NotifyGuideCard(onDismiss: () -> Unit) {
     SettingsCard(title = "通知监听三步引导") {
         Text(
-            "按下面三步设置，锁屏和后台才能正常收到微信群消息：",
+            "锁屏和后台收到微信群消息需完成：",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            "① 微信通知显示消息详情：在微信「我 → 设置 → 新消息通知」打开「通知显示消息详情」，锁屏也能看到群消息正文。",
+            "① 微信「我 → 设置 → 新消息通知」开「通知显示消息详情」",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            "② 系统锁屏显示通知内容：在系统通知设置里允许在锁屏上显示通知内容。",
+            "② 系统通知设置里允许「锁屏显示通知内容」",
             style = MaterialTheme.typography.bodyMedium,
         )
         Text(
-            "③ 电池与后台：允许后台运行、不受电池优化限制，消息才不会被系统清掉。",
+            "③ 电池与后台设为「不限制」",
             style = MaterialTheme.typography.bodyMedium,
         )
         FilledTonalButton(
@@ -248,7 +248,7 @@ private fun KeepAliveNotificationCard(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
                 Text(
-                    "开启后显示一条常驻通知，保持后台监听微信群消息；不想被通知打扰时可以随时关闭。",
+                    "显示常驻通知以保持后台监听，可随时关闭。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -271,7 +271,7 @@ internal fun NotificationHealthCard(
     val semanticColors = LocalSemanticColors.current
     SettingsCard(title = "最近通知状态") {
         Text(
-            "只记录最近 20 条或 7 天内微信通知的元数据：时间、来源 App、正文长度、是否有正文；不保存标题、正文和群名。",
+            "仅记近 20 条 / 7 天元数据（时间、来源、字数），不存正文和群名。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -343,7 +343,7 @@ private fun BatteryKeepAliveCard(
 ) {
     SettingsCard(title = "后台保活") {
         Text(
-            "开团提醒、跟团发货与查价都靠本地闹钟。系统清理后台会吞掉提醒，建议两步都做完：",
+            "避免系统清后台吞掉提醒，建议完成两步：",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
