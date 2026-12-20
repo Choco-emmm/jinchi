@@ -81,6 +81,7 @@ fun MerchantManagementTab(
     // 避免整棵子树重建把底部筛选面板（BottomSheet）中途关闭（同时保留 #178 回到顶部语义）。
     MerchantListScreen(
         merchants = filteredMerchants,
+        artHistory = rememberMerchantArtHistory(container),
         smartIds = eligible,
         onOpenSmart = onOpenSmart,
         onIgnoreSmart = { scope.launch { container.preferencesRepository.dismissSmartConfig(it) } },

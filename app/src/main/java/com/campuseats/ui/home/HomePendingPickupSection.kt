@@ -28,6 +28,7 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.PendingPickupEntry
+import com.campuseats.ui.groupbuy.ActivityFoodArt
 import java.time.ZoneId
 
 /**
@@ -151,6 +152,7 @@ private fun CampusPendingPickupRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ActivityFoodArt(activity, entry.legacyOrders)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             if (dayLabel != null || slotLabel != null) {
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -175,8 +177,6 @@ private fun CampusPendingPickupRow(
                     text = it,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
                 )
             }
             Text(
@@ -249,6 +249,7 @@ private fun LegacyPendingPickupRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        ActivityFoodArt(activity, listOf(order))
         Column(Modifier.weight(1f)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 dayLabel?.let {

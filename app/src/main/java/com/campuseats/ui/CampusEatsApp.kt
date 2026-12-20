@@ -11,6 +11,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
+import com.campuseats.ui.components.ProvideFoodArt
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -170,8 +171,10 @@ fun CampusEatsApp(
     onRulePackUriConsumed: () -> Unit = {},
 ) {
     CompositionLocalProvider(LocalCalendarPermission provides container.calendarPermissionPort) {
-        CampusEatsContent(container, homeSlots, merchantRecordsSlot, sharedText, sharedImageUris,
-            openGroupActivityId, openPurchaseAdvice, openedRulePackUri, onRulePackUriConsumed)
+        ProvideFoodArt(container.preferencesRepository) {
+            CampusEatsContent(container, homeSlots, merchantRecordsSlot, sharedText, sharedImageUris,
+                openGroupActivityId, openPurchaseAdvice, openedRulePackUri, onRulePackUriConsumed)
+        }
     }
 }
 

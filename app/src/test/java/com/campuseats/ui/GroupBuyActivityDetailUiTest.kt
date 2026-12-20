@@ -1,5 +1,6 @@
 package com.campuseats.ui
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
@@ -12,6 +13,7 @@ import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
@@ -356,6 +358,57 @@ class GroupBuyActivityDetailUiTest {
     }
 
     @Test
+    fun campusArtFollowsTheJoinedSessionFromGroupListToPickupAndCompletion() {
+        val merchantId = createCampusMerchant("招牌吐司")
+        val point = runBlocking { container.pickupPointRepository.upsert(PickupPointDraft(name = "三饭")).id }
+        val activity = runBlocking {
+            container.groupBuyRepository.upsert(
+                GroupBuyActivityDraft(
+                    merchantId = merchantId,
+                    activityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
+                    summary = "玄米青苹果米堡",
+                    openAtEpochMillis = now - 3_600_000L,
+                    cutoffAtEpochMillis = now + 3_600_000L,
+                    pickupAtEpochMillis = now + 7_200_000L,
+                    mealDateEpochDay = clock.today().toEpochDay(),
+                    mealSlot = CampusMealSlot.DINNER,
+                    pickupPointId = point,
+                    providedPickupPointIds = listOf(point),
+                    bookingState = BookingState.ACCEPTING,
+                ),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        fun checkArt(parent: String) = composeRule.onNode(
+            hasTestTag(FoodArtTags.image("food_b02_apple")) and hasAnyAncestor(hasTestTag(parent)),
+            useUnmergedTree = true,
+        ).performScrollTo().assertIsDisplayed()
+
+        composeRule.waitForTag("tab_GROUP_BUYS").performClick()
+        composeRule.waitForTag("activity_card_0").performScrollTo()
+        checkArt("activity_card_0")
+        composeRule.onNodeWithTag("activity_card_0").performClick()
+        composeRule.waitForTag("activity_detail_header")
+        checkArt("activity_detail_header")
+        composeRule.onNodeWithText("截单 10/9 17:53", substring = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
+        composeRule.onNodeWithTag("campus_join_point_$point").performClick()
+        composeRule.onNodeWithTag("campus_join_save").performClick()
+        composeRule.waitForText("跟团状态：已跟团")
+        composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForTag("tab_TODAY").performClick()
+        val pickup = "home_pending_pickup_${activity.id}"
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag(pickup))
+        checkArt(pickup)
+        composeRule.onNodeWithText("取餐 10/9 18:53", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("取餐点：三饭", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("home_pending_complete_${activity.id}").performScrollTo().performClick()
+        composeRule.waitForCondition("已取餐场次退出待取餐") {
+            composeRule.onAllNodesWithTag(pickup).fetchSemanticsNodes().isEmpty()
+        }
+    }
+
+    @Test
     fun homePendingPickupAndLaunchArgOpenDetailScreen() {
         val merchantId = createCampusMerchant()
         val joined = runBlocking {
@@ -502,7 +555,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$merchantId").performScrollTo().performClick()
-        composeRule.onNodeWithTag("add_meal_record_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("add_meal_record_button", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.waitForTag("meal_slot_DINNER").performScrollTo().assertIsNotSelected()
         composeRule.onNodeWithTag("meal_slot_${MealSlot.SNACK.name}").performScrollTo().assertIsSelected()
     }

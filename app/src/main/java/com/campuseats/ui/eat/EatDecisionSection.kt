@@ -77,7 +77,6 @@ import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.recommend.RecommendationReason
 import com.campuseats.storage.CustomGroup
-import com.campuseats.storage.Merchant
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryFreshness
@@ -88,7 +87,6 @@ import com.campuseats.ui.components.StatusPill
 import com.campuseats.ui.components.SupplyModePill
 import com.campuseats.ui.theme.TABULAR_NUMERALS
 import com.campuseats.ui.theme.tabularNumerals
-import kotlin.math.abs
 
 private const val VISIBLE_CARDS_PER_ROUND = 5
 
@@ -438,19 +436,19 @@ fun EatDecisionSection(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Image(
-                            painter = painterResource(R.drawable.deck_art_onigiri),
+                            painter = painterResource(R.drawable.food_r01_rice_ball),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.size(64.dp),
                         )
                         Image(
-                            painter = painterResource(R.drawable.deck_art_bowl),
+                            painter = painterResource(R.drawable.food_g02_bowl),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.size(96.dp),
                         )
                         Image(
-                            painter = painterResource(R.drawable.deck_art_curry),
+                            painter = painterResource(R.drawable.food_r04_curry_rice),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier.size(64.dp),
@@ -959,12 +957,7 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
                 .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Image(
-                painter = painterResource(mealArtRes(merchant)),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(if (compact) 82.dp else 112.dp),
-            )
+            RecommendationArt(recommendation, Modifier.size(if (compact) 82.dp else 112.dp))
         }
         Text(
             text = merchant.name,
@@ -1105,12 +1098,7 @@ private fun PantryRecommendationBody(
                 .background(MaterialTheme.colorScheme.surfaceContainerLow, RoundedCornerShape(18.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            Image(
-                painter = painterResource(mealArtRes(recommendation.profile.merchant)),
-                contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.size(if (compact) 82.dp else 112.dp),
-            )
+            RecommendationArt(recommendation, Modifier.size(if (compact) 82.dp else 112.dp))
         }
         Text(
             text = pantry.itemName,
@@ -1221,13 +1209,13 @@ private fun EatEmptyCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Image(
-                    painter = painterResource(R.drawable.deck_art_onigiri),
+                    painter = painterResource(R.drawable.food_r01_rice_ball),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(62.dp),
                 )
                 Image(
-                    painter = painterResource(R.drawable.deck_art_bowl),
+                    painter = painterResource(R.drawable.food_g02_bowl),
                     contentDescription = null,
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.size(82.dp),
@@ -1256,49 +1244,6 @@ private fun EatEmptyCard(
                 Spacer(Modifier.width(6.dp))
                 Text(actionText, fontWeight = FontWeight.SemiBold)
             }
-        }
-    }
-}
-
-/** 从品牌审稿目录现成食物单图中按店名与供给形态选一张，不使用旧吉祥物。 */
-internal fun mealArtRes(merchant: Merchant): Int {
-    val name = buildString {
-        append(merchant.name)
-        merchant.aliases.forEach { append(' ').append(it) }
-        append(" ").append(merchant.notes.orEmpty())
-    }.lowercase()
-    fun has(vararg words: String) = words.any { it in name }
-    return when {
-        has("麻辣烫", "麻辣拌", "冒菜", "串串") -> R.drawable.deck_art_malatang
-        has("拉面", "汤面", "豚骨", "米线", "粉") -> R.drawable.deck_art_ramen
-        has("泡面", "方便面", "杯面", "宿舍面") -> R.drawable.deck_art_cup_noodles
-        has("饭团", "寿司", "紫菜包饭") -> R.drawable.deck_art_onigiri
-        has("咖喱", "蛋包饭") -> R.drawable.deck_art_curry
-        has("贝果", "轻食", "沙拉", "健康") -> R.drawable.deck_art_bagel
-        has("蛋糕", "蛋糕卷", "甜卷", "甜品") -> R.drawable.deck_art_cherry_roll
-        has("抹茶", "拿铁", "奶茶", "茶饮", "饮品", "饮料", "咖啡") -> R.drawable.deck_art_milk_tea
-        has("可颂", "牛角包", "牛角", "黄油卷", "盐面包", "面包", "吐司", "三明治", "卷饼", "饼", "烘焙") -> R.drawable.deck_art_shio_pan
-        has("照烧", "烤肉", "鸡排", "鸡腿", "便当", "卤肉", "叉烧") -> R.drawable.deck_art_teriyaki
-        has("饭", "盖饭", "煲仔", "炒饭", "食堂", "快餐") -> R.drawable.deck_art_curry
-        merchant.supplyMode == SupplyMode.CAMPUS_GROUP_MEAL -> R.drawable.deck_art_curry
-        merchant.supplyMode == SupplyMode.ONLINE_BAKERY -> R.drawable.deck_art_shio_pan
-        merchant.supplyMode == SupplyMode.RETAIL_BRAND -> R.drawable.deck_art_milk_tea
-        else -> {
-            val arts = listOf(
-                R.drawable.deck_art_onigiri,
-                R.drawable.deck_art_curry,
-                R.drawable.deck_art_cream_bun,
-                R.drawable.deck_art_shio_pan,
-                R.drawable.deck_art_matcha,
-                R.drawable.deck_art_cherry_roll,
-                R.drawable.deck_art_teriyaki,
-                R.drawable.deck_art_ramen,
-                R.drawable.deck_art_bagel,
-                R.drawable.deck_art_cup_noodles,
-                R.drawable.deck_art_milk_tea,
-                R.drawable.deck_art_malatang,
-            )
-            arts[abs(merchant.id.hashCode()) % arts.size]
         }
     }
 }

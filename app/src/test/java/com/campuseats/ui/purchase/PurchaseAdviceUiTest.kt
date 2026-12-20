@@ -1,12 +1,17 @@
 package com.campuseats.ui.purchase
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -23,6 +28,8 @@ import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
+import com.campuseats.storage.GroupBuyOrderDraft
+import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
@@ -139,7 +146,7 @@ class PurchaseAdviceUiTest {
             container.trackedItemRepository.upsert(
                 TrackedItemDraft(
                     merchantId = merchantId,
-                    itemName = "全麦面包",
+                    itemName = "豆奶素米面包",
                     tag = TrackedItemTag.WANT_TO_TRY,
                 ),
             )
@@ -149,6 +156,41 @@ class PurchaseAdviceUiTest {
     private fun openAiBody(inner: String): Result<String> {
         val content = JsonPrimitive(inner).toString()
         return Result.success("""{"choices":[{"message":{"content":$content}}]}""")
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h700dp")
+    fun offlinePanelAndInflightKeepSameArtAndCountsAfterScrolling() {
+        val names = listOf("斑斓素米", "玄米青苹果米堡", "抹茶流心麻薯软欧")
+        val order = runBlocking {
+            container.groupBuyOrderRepository.upsert(
+                GroupBuyOrderDraft(
+                    activityId = activityId,
+                    items = names.map { GroupBuyOrderItem(it, 2, 900) },
+                ),
+            )
+        }
+        val before = runBlocking { container.pantrySpaceInflightService.observeSnapshot().first() }
+        openPurchaseSheet()
+        composeRule.waitForTag("purchase_local_panel")
+        sheetBarToggle().performScrollTo().performClick()
+        val card = "space_inflight_card_${order.id}"
+        composeRule.waitForTag(card)
+        val keys = listOf("food_b01_rice_bread_pandan", "food_b02_apple", "food_g01_plate")
+        for (section in listOf("purchase_local_panel", card, "purchase_local_panel")) {
+            keys.forEach { key ->
+                composeRule.onNode(
+                    hasTestTag(FoodArtTags.image(key)) and hasAnyAncestor(hasTestTag(section)),
+                    useUnmergedTree = true,
+                ).performScrollTo().assertIsDisplayed()
+            }
+        }
+        composeRule.onNodeWithText("在途 面包房：斑斓素米、玄米青苹果米堡、抹茶流心麻薯软欧（6 份）")
+            .performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag(FoodArtTags.image("food_b01_soy"), useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
+        assertThat(runBlocking { container.pantrySpaceInflightService.observeSnapshot().first() }).isEqualTo(before)
+        assertThat(transport.callCount).isEqualTo(0)
     }
 
     @Test
@@ -165,6 +207,51 @@ class PurchaseAdviceUiTest {
         composeRule.onNodeWithTag("purchase_local_panel").performScrollTo().assertIsDisplayed()
         composeRule.waitForNode(hasTestTag("purchase_config_guide"), timeoutMillis = 10_000L)
         composeRule.onNodeWithTag("purchase_config_guide").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun adviceKeepsServiceOrderAndUsesOnlyExplicitProductsForArt() {
+        val tracked = runBlocking {
+            container.preferencesRepository.updateL2Config("https://api.example.com/v1", "demo-model")
+            secretStore.write("sk-test-key")
+            container.trackedItemRepository.trackedItems().single()
+        }
+        transport.response = openAiBody(
+            """
+            {"summary":"本周建议",
+             "groupBuyDecisions":[{"activityId":"$activityId","verdict":"WATCH","reason":"比较",
+                 "suggestedItems":["斑斓素米","玄米青苹果米堡"]}],
+             "purchaseSuggestions":[
+                 {"merchantId":"$merchantId","trackedItemId":"${tracked.id}","reason":"补货"},
+                 {"merchantId":"$merchantId","reason":"留意吐司价格"}],
+             "openInspirations":[{"label":"抹茶海盐卷","reason":"尝新"}]}
+            """.trimIndent(),
+        )
+        openPurchaseSheet()
+        composeRule.waitForTag("purchase_decision_$activityId")
+        val calls = transport.callCount
+        val result = runBlocking { requireNotNull(container.purchaseAdviceService.peek(null)) }
+        assertThat(result.suggestions.map { it.trackedItemId }).containsExactly(tracked.id, null).inOrder()
+        val cards = composeRule.onAllNodesWithTag("purchase_suggestion_$merchantId", useUnmergedTree = true)
+        cards.assertCountEquals(2)
+        cards[0].assert(hasAnyDescendant(hasTestTag(FoodArtTags.image("food_b01_soy"))))
+        cards[1].assert(hasAnyDescendant(hasTestTag(FoodArtTags.image("food_g01_plate"))))
+        result.suggestions.forEachIndexed { index, suggestion ->
+            cards[index].assert(hasAnyDescendant(hasText(suggestion.reason)))
+        }
+        for (key in listOf("food_b01_rice_bread_pandan", "food_b02_apple")) {
+            composeRule.onNodeWithTag(FoodArtTags.image(key), useUnmergedTree = true)
+                .performScrollTo().assertIsDisplayed()
+        }
+        val inspiration = "purchase_inspiration_0"
+        composeRule.waitForTag(inspiration).performScrollTo().assertIsDisplayed()
+        composeRule.onNode(
+            hasTestTag(FoodArtTags.image("food_b09_matcha")) and hasAnyAncestor(hasTestTag(inspiration)),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
+        composeRule.onNode(hasText(tracked.itemName) and hasAnyAncestor(hasTestTag("purchase_suggestion_$merchantId")))
+            .performScrollTo().assertIsDisplayed()
+        assertThat(transport.callCount).isEqualTo(calls)
     }
 
     @Test

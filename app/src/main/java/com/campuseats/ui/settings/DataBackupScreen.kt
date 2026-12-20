@@ -135,7 +135,7 @@ fun DataBackupScreen(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        "增量合并只补缺、不覆盖本地编辑；清空恢复会先在本地留存可回滚快照，再清库写回。",
+                        "增量合并只补缺，保留本地编辑。清空恢复会先留存可回滚快照，再写回备份。商家和商品选图分别恢复，未保存选择或插画已失效时使用自动配图。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )

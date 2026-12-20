@@ -300,6 +300,7 @@ private fun InflightOrderCard(entry: InflightOrderEntry, onClick: () -> Unit) {
                     fontWeight = FontWeight.Bold,
                 )
             }
+            PurchaseItemArt(entry.merchantId, entry.itemNames)
             Text(
                 text = entry.itemNames.joinToString("、"),
                 style = MaterialTheme.typography.bodySmall,

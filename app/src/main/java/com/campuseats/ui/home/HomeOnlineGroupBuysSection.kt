@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyTimes
+import com.campuseats.ui.groupbuy.ActivityFoodArt
 import java.time.ZoneId
 
 @Composable
@@ -55,13 +56,16 @@ internal fun HomeOnlineGroupBuysSection(
                     elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
                 ) {
                     Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                        Text(
-                            merchantNames[activity.merchantId] ?: "商家已删除",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            ActivityFoodArt(activity)
+                            Text(
+                                merchantNames[activity.merchantId] ?: "商家已删除",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
                         if (activity.summary.isNotBlank()) Text(
                             activity.summary,
                             style = MaterialTheme.typography.bodySmall,

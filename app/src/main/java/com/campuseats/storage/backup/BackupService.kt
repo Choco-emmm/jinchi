@@ -2,6 +2,9 @@ package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
 import com.campuseats.core.Clock
+import com.campuseats.foodart.FoodArtChoice
+import com.campuseats.foodart.foodPictures
+import com.campuseats.foodart.normalizeFoodName
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.TriggerMode
@@ -260,6 +263,9 @@ class BackupService(
         val activities = activityDao.getAllActivities().filter { it.merchantId in merchantIds }
         val activityIds = activities.map { it.id }.toSet()
         val activityLinks = activityLinkDao.listAll().groupBy { it.activityId }
+        val pantryItems = pantryDao.getAll()
+            .filter { it.merchantId == null || it.merchantId in merchantIds }
+            .map { it.toDto() }
 
         return BackupFile(
             schemaVersion = BACKUP_SCHEMA_VERSION,
@@ -300,9 +306,7 @@ class BackupService(
                 .filter { it.activityId in activityIds }
                 .map { it.toDto() },
             // 私人来源囤货条目归属为空，同样随全量备份保留；模板导出整段剥离。
-            pantryItems = pantryDao.getAll()
-                .filter { it.merchantId == null || it.merchantId in merchantIds }
-                .map { it.toDto() },
+            pantryItems = pantryItems,
             trackedItems = trackedDao.getAll()
                 .filter { it.merchantId in merchantIds }
                 .map { it.toDto() },
@@ -315,6 +319,7 @@ class BackupService(
             tentativeMeals = preferences?.readTentativeMeals(),
             mealPlanning = preferences?.readMealPlanning(),
             mealAlternatives = preferences?.readMealAlternatives().orEmpty(),
+            foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
         )
@@ -628,10 +633,38 @@ class BackupService(
         mergeWatchSources(file, summary)
         val activityIdMap = mergeActivities(file, merchantIdMap, summary)
         mergeOrders(file, activityIdMap, archiveImages, summary)
-        mergePantry(file)
+        mergePantry(file, merchantIdMap)
         mergeTracked(file, merchantIdMap, summary)
+        preferences?.let { store ->
+            val incoming = file.foodArtChoices.validChoices(merchantIdMap.keys, file.pantryItems).map { choice ->
+                val target = choice.target
+                val localId = target.merchantId?.let { merchantIdMap.getValue(it) }
+                choice.copy(target = target.copy(merchantId = localId))
+            }
+            if (incoming.isNotEmpty()) {
+                val local = store.readFoodArtChoices().filter { it.pictureKey in foodPictures }
+                store.writeFoodArtChoices((local + incoming).distinctBy { it.target })
+            }
+        }
         // 增量合并保留本机画像手改，不被备份覆盖；画像随清空恢复路径整行覆写。
         return summary
+    }
+
+    private fun List<FoodArtChoice>.validChoices(
+        merchantIds: Set<String>,
+        pantryItems: List<PantryItemDto>,
+    ): List<FoodArtChoice> {
+        if (isEmpty()) return emptyList()
+        val privateItems = pantryItems.filter { it.merchantId == null }.associateBy { it.id }
+        return filter { choice ->
+            val (merchantId, fullName, pantryId) = choice.target
+            choice.pictureKey in foodPictures && when {
+                !merchantId.isNullOrBlank() -> pantryId == null && merchantId in merchantIds
+                merchantId == null && !pantryId.isNullOrBlank() && fullName.isNotBlank() ->
+                    privateItems[pantryId]?.let { normalizeFoodName(it.itemName) } == fullName
+                else -> false
+            }
+        }
     }
 
     private suspend fun restoreFull(
@@ -658,6 +691,9 @@ class BackupService(
             insertAll(file, mealPhotosById, orderPhotosById)
             persistProfile(file.tasteProfile)
         }
+        preferences?.writeFoodArtChoices(
+            file.foodArtChoices.validChoices(file.merchants.map { it.id }.toSet(), file.pantryItems),
+        )
 
         return ImportSummary(
             merchantsAdded = file.merchants.size,
@@ -949,11 +985,12 @@ class BackupService(
         }
     }
 
-    private suspend fun mergePantry(file: BackupFile) {
+    private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>) {
         val existingIds = pantryDao.getAll().map { it.id }.toSet()
         for (dto in file.pantryItems) {
             if (dto.id in existingIds) continue
-            pantryDao.insert(dto.toEntity())
+            val localId = if (dto.merchantId == null) null else merchantIdMap[dto.merchantId] ?: continue
+            pantryDao.insert(dto.copy(merchantId = localId).toEntity())
         }
     }
 
@@ -1458,6 +1495,8 @@ class BackupService(
         consumedQuantity = consumedQuantity,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
+        recognizedSpec = recognizedSpec,
+        sourceScreenshotHash = sourceScreenshotHash,
         note = note,
         sourceLabel = sourceLabel,
         depletedAtEpochMillis = depletedAtEpochMillis,
@@ -1492,6 +1531,8 @@ class BackupService(
             ?.takeIf { quantity >= 0 && it > quantity }?.let { it.toLong() - quantity } ?: 0L,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
+        recognizedSpec = recognizedSpec,
+        sourceScreenshotHash = sourceScreenshotHash,
         note = note,
         sourceLabel = sourceLabel,
         depletedAtEpochMillis = depletedAtEpochMillis,

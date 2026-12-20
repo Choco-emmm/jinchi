@@ -1,6 +1,10 @@
 package com.campuseats.ui.merchant
 
+import com.campuseats.ui.components.FoodArtTags
+import androidx.compose.ui.test.hasTestTag
+import com.campuseats.testutil.waitForNode
 import android.content.Context
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.assertIsDisplayed
@@ -17,6 +21,7 @@ import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
+import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
@@ -111,6 +116,22 @@ class MerchantArchiveListFullShellUiTest {
     }
 
     @Test
+    fun merchantChoiceFromDetailUpdatesLibrary() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("merchant_card_$targetId").performClick()
+        composeRule.waitForText("商家选图").performScrollTo().performClick()
+        composeRule.waitForTag(FoodArtTags.pick("food_b01_rice_bread_plain")).performClick()
+        composeRule.onNodeWithText("确认选图").performClick()
+        val tag = FoodArtTags.image("food_b01_rice_bread_plain")
+        composeRule.waitForNode(hasTestTag(tag), useUnmergedTree = true)
+        composeRule.onNodeWithTag("merchant_detail_back").performClick()
+        composeRule.waitForTag("merchant_card_$targetId")
+        composeRule.waitForNode(hasTestTag(tag), useUnmergedTree = true)
+        composeRule.onNodeWithTag(tag, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
     fun archivingFromDetail_thenIncludeArchivedChip_revealsBadgedCardWithRestore() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
@@ -185,5 +206,61 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.waitForTag("merchant_card_$targetId")
         composeRule.onNodeWithText(targetName).assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_restore_$targetId").assertExists()
+    }
+
+    @Test
+    fun foodArtUpdatesWhenThirdIndependentMealArrivesAndMatchesDetail() {
+        fun recordMeal() = runBlocking {
+            container.mealRecordRepository.upsert(
+                MealRecordDraft(merchantId = targetId, itemNames = listOf("蓝莓贝果")),
+            )
+        }
+        repeat(2) { recordMeal() }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("merchant_card_$targetId")
+        val art = FoodArtTags.image("food_b03_bagel_plain")
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertDoesNotExist()
+        recordMeal()
+        composeRule.waitUntil(10_000L) {
+            composeRule.onAllNodesWithTag(art, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_card_$targetId").performClick()
+        composeRule.waitForTag("merchant_detail_back")
+        composeRule.waitUntil(10_000L) {
+            composeRule.onAllNodesWithTag("merchant_list").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag(art, useUnmergedTree = true).fetchSemanticsNodes().size == 1
+        }
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun foodArtFromAliasFollowsMerchantThroughScrollAndDetail() {
+        clock.advanceByMillis(60_000)
+        val id = runBlocking {
+            container.merchantRepository.createMerchant(
+                MerchantDraft(
+                    name = "小店",
+                    aliases = listOf("小店贝果"),
+                    supplyMode = SupplyMode.ONLINE_BAKERY,
+                    stance = MerchantStance.TO_EXPLORE,
+                    channels = emptyList(),
+                ),
+            ).merchant.id
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
+        val art = FoodArtTags.image("food_b03_bagel_plain")
+        composeRule.waitForTag("merchant_card_$id")
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_list").performScrollToIndex(22)
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsNotDisplayed()
+        composeRule.onNodeWithTag("merchant_list").performScrollToIndex(0)
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_card_$id").performClick()
+        composeRule.waitForTag("merchant_detail_back")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
     }
 }

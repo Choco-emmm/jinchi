@@ -145,6 +145,7 @@ fun MerchantDetailScreen(
     /** 来源编辑里就地新增常用取餐点；返回新建的点，选择器自动勾选。 */
     onAddPickupPoint: suspend (String) -> PickupPoint? = { null },
     recordsSlot: @Composable (String) -> Unit = {},
+    artHistory: List<String> = emptyList(),
     pantrySlot: @Composable (String) -> Unit = {},
     trackedSlot: @Composable (String) -> Unit = {},
     /** 「正在开的团」区块插槽：宿主注入该商家的开团活动列表。 */
@@ -261,6 +262,7 @@ fun MerchantDetailScreen(
                     modifier = Modifier.padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
+                    MerchantArt(profile, 88.dp, artHistory, editable = true)
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),

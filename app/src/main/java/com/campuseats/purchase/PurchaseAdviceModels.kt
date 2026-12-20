@@ -58,6 +58,7 @@ data class PurchaseSuggestion(
     val targetPriceNote: String?,
     val merchantName: String?,
     val profile: MerchantProfile?,
+    val trackedItemName: String? = null,
 )
 
 /**

@@ -1,6 +1,12 @@
 package com.campuseats.ui.eat
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.hasAnyAncestor
+import com.campuseats.recommend.BookableMealActivity
+import com.campuseats.recommend.Recommendation
+import com.campuseats.recommend.RecommendationFilters
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.isEnabled
@@ -141,6 +147,30 @@ class DailyRecommendationHostIntegrationTest {
     }
 
     @Test
+    fun visibleSessionArtTracksSameProductCorrectionAndReset() {
+        val repo = buildContainer(online = false, configureByok = false).preferencesRepository
+        val shop = TestFixtures.merchantProfile(supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        val id = shop.merchant.id
+        val card = Recommendation(
+            profile = shop, score = 1.0, reasons = emptyList(), lastEatenAtEpochMillis = null,
+            referencePriceCents = null, recentGoodCount = 0, urgentCutoffAtEpochMillis = null,
+            session = BookableMealActivity(id, null, null, "lunch", summary = "斑斓素米"),
+        )
+        composeRule.setScrollableThemedContent {
+            com.campuseats.ui.components.ProvideFoodArt(repo) {
+                RecommendationArt(card, androidx.compose.ui.Modifier)
+            }
+        }
+        val target = com.campuseats.foodart.FoodArtTarget(id, "斑斓素米")
+        fun art(key: String) = composeRule.waitForNode(hasTestTag(FoodArtTags.image(key)), useUnmergedTree = true)
+        art("food_b01_rice_bread_pandan")
+        kotlinx.coroutines.runBlocking { repo.setFoodArtChoice(target, "food_g02_bowl") }
+        art("food_g02_bowl")
+        kotlinx.coroutines.runBlocking { repo.setFoodArtChoice(target, null) }
+        art("food_b01_rice_bread_pandan")
+    }
+
+    @Test
     fun optInLoadsOncePerSlotAndOnlyForToday() {
         val container = buildContainer(online = true, configureByok = true)
         runBlocking { container.preferencesRepository.setAutoDailyRecommendation(true) }
@@ -233,6 +263,54 @@ class DailyRecommendationHostIntegrationTest {
 
         composeRule.onNodeWithTag("eat_local_flip_button").performClick()
         composeRule.waitForIdle()
+        assertThat(transport.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun offlineDeckUsesOnlyCurrentSessionOnReturnAndComparison() {
+        val container = buildContainer(online = false, configureByok = false)
+        val shop = TestFixtures.merchantProfile(name = "贝果店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        fun session(id: String, summary: String, score: Double) = Recommendation(
+            profile = shop, score = score, reasons = emptyList(), lastEatenAtEpochMillis = null,
+            referencePriceCents = null, recentGoodCount = 0, urgentCutoffAtEpochMillis = null,
+            session = BookableMealActivity(shop.merchant.id, null, null, id, summary = summary),
+        )
+        val lunch = session("lunch", "斑斓素米", 50.0)
+        val dinner = mutableStateOf(session("dinner", "青苹果米堡", 1.0))
+        composeRule.setScrollableThemedContent {
+            val host = rememberDailyRecommendationHost(container)
+            WhatToEatSection(
+                recommendations = listOf(lunch, dinner.value), groups = emptyList(),
+                filters = RecommendationFilters(), merchants = listOf(shop), onFiltersChange = {},
+                onLaunch = {}, onOpenMerchant = {}, onAddMerchant = {}, onOpenMerchantList = {},
+                dailySection = {
+                    DailyRecommendationSection(
+                        coordinator = host.coordinator, activeStatuses = host.activeStatuses,
+                        onOpenProfile = {}, onMerchantClick = {}, zoneId = container.clock.zoneId(),
+                    )
+                },
+            )
+        }
+        fun click(label: String) = composeRule.onNodeWithText(label).performScrollTo().performClick()
+        fun checkArt(key: String) = composeRule.onNodeWithTag(FoodArtTags.image(key), useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed()
+
+        click("点牌揭晓")
+        checkArt("food_b01_rice_bread_pandan")
+        click("留备选")
+        checkArt("food_b02_apple")
+        click("上一张")
+        checkArt("food_b01_rice_bread_pandan")
+        click("换一家")
+        composeRule.runOnIdle { dinner.value = session("dinner", "", 1.0) }
+        composeRule.onNodeWithText("暂无本场菜单").assertExists()
+        checkArt("store")
+        composeRule.onNodeWithTag("meal_compare_alternatives").performScrollTo().performClick()
+        composeRule.onNode(
+            hasTestTag(FoodArtTags.image("food_b01_rice_bread_pandan")) and
+                hasAnyAncestor(hasTestTag("meal_alternative_comparison")),
+            useUnmergedTree = true,
+        ).assertIsDisplayed()
         assertThat(transport.callCount).isEqualTo(0)
     }
 }

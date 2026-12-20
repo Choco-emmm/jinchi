@@ -53,11 +53,13 @@ data class PantryItemEntity(
     val allocatedPaidCents: Long? = null,
     val sourceScreenshotHash: String? = null,
     @ColumnInfo(defaultValue = "0") val consumedQuantity: Long = 0,
+    val recognizedSpec: String? = null,
 ) {
     fun toDomain(): PantryItem = PantryItem(
         id = id,
         merchantId = merchantId,
         itemName = itemName,
+        recognizedSpec = recognizedSpec,
         quantity = quantity,
         unit = unit,
         storageType = storageType,
@@ -70,6 +72,7 @@ data class PantryItemEntity(
         consumedQuantity = consumedQuantity,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
+        sourceScreenshotHash = sourceScreenshotHash,
         note = note,
         sourceLabel = sourceLabel,
         depletedAtEpochMillis = depletedAtEpochMillis,
@@ -83,6 +86,11 @@ data class PantryItemEntity(
                 id = existing?.id ?: draft.id ?: "",
                 merchantId = draft.merchantId,
                 itemName = draft.itemName,
+                recognizedSpec = when {
+                    existing == null -> draft.recognizedSpec
+                    existing.itemName == draft.itemName -> existing.recognizedSpec
+                    else -> null
+                },
                 quantity = draft.quantity,
                 unit = draft.unit,
                 storageType = draft.storageType,

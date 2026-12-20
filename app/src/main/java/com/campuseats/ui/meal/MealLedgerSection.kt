@@ -1,5 +1,6 @@
 package com.campuseats.ui.meal
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.MaterialTheme
@@ -44,6 +46,7 @@ private val TIME_LABEL = DateTimeFormatter.ofPattern("HH:mm")
  * 用餐记录分段（ADR-0008「用餐记录」Tab）：
  * 按日分段列出每餐，段头给出当天餐数与花费合计，行内可点开补录。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun MealLedgerSection(
     records: List<MealRecord>,
@@ -97,23 +100,28 @@ fun MealLedgerSection(
             item(key = "day-$date") {
                 val priced = dayRecords.mapNotNull { it.paidPriceCents }
                 val totalText = if (priced.isEmpty()) "—" else Money.formatYuan(priced.sum())
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("ledger_day_$date"),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = date.format(DAY_LABEL),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "${dayRecords.size} 餐 · $totalText",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                Column(Modifier.fillMaxWidth().testTag("ledger_day_$date")) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = date.format(DAY_LABEL),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "${dayRecords.size} 餐 · $totalText",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        dayRecords.forEach { meal ->
+                            MealArtwork(meal.merchantId, meal.itemNames, Modifier.size(32.dp))
+                        }
+                    }
                 }
             }
             items(dayRecords, key = { it.id }) { record ->
@@ -253,14 +261,17 @@ private fun MealLedgerRow(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                if (record.photoPaths.isNotEmpty()) {
+                if (record.photoPaths.isEmpty()) {
+                    MealArtwork(record.merchantId, record.itemNames)
+                } else {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         record.photoPaths.forEachIndexed { index, path ->
                             MealPhotoThumbnail(
                                 path = path,
                                 index = index,
-                                tagPrefix = "ledger_photo_${record.id}",
+                                tagPrefix = FoodArtTags.ledgerPhoto(record.id),
                                 onClick = { onPreviewPhotos(record.photoPaths) },
+                                fallback = { MealArtwork(record.merchantId, record.itemNames) },
                             )
                         }
                     }

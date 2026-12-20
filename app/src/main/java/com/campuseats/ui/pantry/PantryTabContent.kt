@@ -1,11 +1,13 @@
 package com.campuseats.ui.pantry
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -15,8 +17,10 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -47,6 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.VisionDecision
+import com.campuseats.ui.components.foodArtInput
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PRIVATE_SOURCE_FALLBACK
@@ -59,6 +64,7 @@ import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.ReplenishmentEntry
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.expiryRelativeLabel
+import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -90,6 +96,8 @@ fun PantryTabContent(
     onSetSpaceCap: (PantryStorageType, Int?) -> Unit,
     onSetSpaceNote: (PantryStorageType, String?) -> Unit,
     modifier: Modifier = Modifier,
+    grid: Boolean = false,
+    onGridChange: (Boolean) -> Unit = {},
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     recognition: OrderRecognitionService? = null,
     photoPort: MealPhotoPort? = null,
@@ -101,7 +109,8 @@ fun PantryTabContent(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
     var screenshotUri by rememberSaveable { mutableStateOf<String?>(null) }
-    val pickScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val screenshotContract = remember { ActivityResultContracts.GetContent() }
+    val pickScreenshot = rememberLauncherForActivityResult(screenshotContract) { uri ->
         if (uri != null) screenshotUri = uri.toString()
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
@@ -133,12 +142,14 @@ fun PantryTabContent(
             .fillMaxSize()
             .padding(contentPadding),
     ) {
-        LazyColumn(
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(if (grid) 2 else 1),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 SpaceInflightOverviewBar(
                     onOpenActivity = onOpenActivity,
                     snapshot = spaceSnapshot,
@@ -148,14 +159,14 @@ fun PantryTabContent(
                 )
             }
 
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 ReplenishmentSection(
                     entries = replenishment,
                     onLaunch = onLaunchReplenishment,
                 )
             }
 
-            item {
+            item(span = { GridItemSpan(maxLineSpan) }) {
                 Column(Modifier.fillMaxWidth()) {
                     OutlinedTextField(
                         value = searchQuery,
@@ -177,7 +188,7 @@ fun PantryTabContent(
                             }
                         },
                     )
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = !showDepleted,
                             onClick = { showDepleted = false },
@@ -190,8 +201,11 @@ fun PantryTabContent(
                             label = { Text("历史批次 ${filteredDepleted.size}") },
                             modifier = Modifier.testTag("pantry_toggle_depleted"),
                         )
+                        TextButton(onClick = { onGridChange(!grid) }) {
+                            Text(if (grid) "列表" else "网格")
+                        }
                     }
-                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = { pickScreenshot.launch("image/*") },
                             enabled = recognition != null && photoPort != null && visionDecision !is VisionDecision.EntryDisabled,
@@ -215,7 +229,7 @@ fun PantryTabContent(
             }
 
             if (list.isEmpty()) {
-                item {
+                item(span = { GridItemSpan(maxLineSpan) }) {
                     Card(
                         shape = RoundedCornerShape(16.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -264,6 +278,7 @@ fun PantryTabContent(
                     merchantName = item.merchantId?.let { merchantNames[it] },
                     todayEpochDay = todayEpochDay,
                     depleted = showDepleted,
+                    grid = grid,
                     onConsume = {
                         actionScope.launch {
                             if (onConsume(item)) notice = item
@@ -349,6 +364,7 @@ private fun PantryItemCard(
     merchantName: String?,
     todayEpochDay: Int,
     depleted: Boolean,
+    grid: Boolean,
     onConsume: () -> Unit,
     onOpenEditor: () -> Unit,
     onOpenMerchant: () -> Unit,
@@ -375,61 +391,82 @@ private fun PantryItemCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = item.itemName,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        PantryFreshnessPill(freshness = freshness, semantic = semantic)
-                    }
+            val art = item.foodArtInput()
+            if (grid) {
+                FoodArtImage(
+                    input = art,
+                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                )
+                Text(
+                    text = item.itemName,
+                    style = MaterialTheme.typography.titleSmall,
+                    maxLines = 2,
+                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    PantryQuantity(item)
+                    Text(item.storageType.displayName, style = MaterialTheme.typography.bodyMedium)
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    PantryFreshnessPill(freshness = freshness, semantic = semantic)
                     Text(
-                        text = buildString {
-                            append(item.storageType.displayName)
-                            affiliation?.let { append(" · $it") }
-                        },
+                        text = expiryRelativeLabel(item.daysUntilExpiry(todayEpochDay)),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .testTag("pantry_merchant_${item.id}")
-                            .let {
-                                if (item.merchantId != null && merchantName != null) {
-                                    it.clickable(onClick = onOpenMerchant)
-                                } else {
-                                    it
-                                }
-                            },
                     )
                 }
-                Text(
-                    text = "${item.quantity} ${item.unit}",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag("pantry_quantity_${item.id}"),
-                )
-            }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FoodArtImage(art, Modifier.padding(end = 8.dp).size(44.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = item.itemName,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            PantryFreshnessPill(freshness = freshness, semantic = semantic)
+                        }
+                        Text(
+                            text = buildString {
+                                append(item.storageType.displayName)
+                                affiliation?.let { append(" · $it") }
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .testTag(FoodArtTags.merchant(item.id))
+                                .let {
+                                    if (item.merchantId != null && merchantName != null) {
+                                        it.clickable(onClick = onOpenMerchant)
+                                    } else {
+                                        it
+                                    }
+                                },
+                        )
+                    }
+                    PantryQuantity(item, FontWeight.Bold)
+                }
 
-            Text(
-                text = pantryDateLine(item, todayEpochDay),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            if (item.referencePriceCents != null) {
                 Text(
-                    text = "参考价 ${item.referencePriceText}",
+                    text = pantryDateLine(item, todayEpochDay),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+
+                if (item.referencePriceCents != null) {
+                    Text(
+                        text = "参考价 ${item.referencePriceText}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (depleted) {
                     TextButton(
                         onClick = onOpenEditor,
@@ -479,4 +516,14 @@ private fun pantryDateLine(item: PantryItem, todayEpochDay: Int): String {
     }
     if (parts.isEmpty()) parts += "无到期日"
     return parts.joinToString("，")
+}
+
+@Composable
+private fun PantryQuantity(item: PantryItem, weight: FontWeight? = null) {
+    Text(
+        text = "${item.quantity} ${item.unit}",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = weight,
+        modifier = Modifier.testTag(FoodArtTags.quantity(item.id)),
+    )
 }

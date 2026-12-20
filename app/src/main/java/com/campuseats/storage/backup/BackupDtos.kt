@@ -1,5 +1,6 @@
 package com.campuseats.storage.backup
 
+import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.storage.MealAlternative
 import com.campuseats.storage.TentativeMeal
 import com.campuseats.storage.MealPlanningPreferences
@@ -304,6 +305,8 @@ data class PantryItemDto(
     val reminderDaysBefore: Int = PantryItem.DEFAULT_REMINDER_DAYS_BEFORE,
     val referencePriceCents: Long? = null,
     val sourceOrderId: String? = null,
+    val recognizedSpec: String? = null,
+    val sourceScreenshotHash: String? = null,
     val note: String? = null,
     val sourceLabel: String? = null,
     val depletedAtEpochMillis: Long? = null,
@@ -411,6 +414,7 @@ data class BackupFile(
     val mealPlanning: MealPlanningPreferences? = null,
     val tentativeMeals: List<TentativeMeal>? = null,
     val mealAlternatives: List<MealAlternative> = emptyList(),
+    val foodArtChoices: List<FoodArtChoice> = emptyList(),
     /** 发团来源及其支持取餐点集合：仅全量备份携带；旧备份缺该字段时按空列表处理，模板导出固定为空。 */
     val watchSources: List<WatchSourceDto> = emptyList(),
     /** 商家 AI 推测规律（含已屏蔽墓碑）：仅全量备份携带；模板导出固定为空。 */

@@ -1,8 +1,15 @@
 package com.campuseats.storage.backup
 
+import com.campuseats.foodart.FoodArtSource
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.foodart.FoodArtChoice
+import com.campuseats.foodart.FoodArtChoices
+import com.campuseats.foodart.FoodArtInput
+import com.campuseats.foodart.FoodArtTarget
+import com.campuseats.foodart.artTarget
+import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.MerchantSuspectedRuleRepository
 import com.campuseats.storage.SuspectedRuleCategory
 import com.campuseats.storage.SuspectedRuleCandidate
@@ -58,7 +65,12 @@ import com.campuseats.storage.TemporaryStatus
 import com.campuseats.storage.UserLockedProfile
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
+import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
@@ -3764,6 +3776,8 @@ class BackupServiceTest {
             ),
         )
 
+        val art = FoodArtChoice(FoodArtTarget(merchant.merchant.id, "黄油吐司"), "food_g02_bowl")
+        prefsStore.writeFoodArtChoices(listOf(art))
         val exported = archiveService.exportFullArchive()
         assertThat(BackupArchiveCodec.isZip(exported.bytes)).isTrue()
         assertThat(exported.summary.images).isEqualTo(2)
@@ -3784,6 +3798,7 @@ class BackupServiceTest {
             database = targetDb,
             clock = clock,
             merchants = MerchantRepository(targetDb, clock),
+            preferences = InMemoryPersonalPreferencesBackupStore(),
             photoPort = targetPhotoPort,
         )
         val targetSnapshotStore = DirectoryBackupFileStore(File(tempFolder.root, "zip-target-snapshots"))
@@ -3791,6 +3806,7 @@ class BackupServiceTest {
 
         // 再次导出并读回，检查跨安装后是否仍可独立备份关联记录与图片。
         val readback = BackupArchiveCodec.decodeArchive(targetService.exportFullArchive().bytes, targetService::decode)
+        assertThat(readback.file.foodArtChoices).containsExactly(art)
         assertThat(readback.file.merchants).isEqualTo(decodedArchive.file.merchants)
         assertThat(readback.file.groupBuyActivities).isEqualTo(decodedArchive.file.groupBuyActivities)
         assertThat(readback.file.groupBuyOrders).isEqualTo(decodedArchive.file.groupBuyOrders)
@@ -4193,6 +4209,110 @@ class BackupServiceTest {
         assertThat(existingRules.single().status.name).isEqualTo("IGNORED")
         assertThat(rulesRepo.listActive("m-brand-new").map { it.text }).containsExactly("周五出摊")
     }
+
+    @Test
+    fun personalArchiveRestoresIndependentFoodArtAfterReopen() = runTest {
+        seedSampleData()
+        merchants.createMerchant(
+            MerchantDraft(id = "other", name = "另一家", supplyMode = SupplyMode.DELIVERY, channels = emptyList()),
+        )
+        val batch = pantry.upsert(
+            PantryItemDraft(
+                merchantId = null, itemName = "111", quantity = 1, unit = "个",
+                recognizedSpec = "蓝莓贝果", sourceScreenshotHash = "a".repeat(64),
+                storageType = PantryStorageType.FREEZER, sourceLabel = "家人寄来",
+            ),
+        )
+        val session = SupervisorJob(backgroundScope.coroutineContext.job)
+        val scope = CoroutineScope(backgroundScope.coroutineContext + session)
+        val prefs = UserPreferencesRepository(TestFixtures.newTestDataStore(tempFolder.root, scope), clock)
+        val backup = BackupService(database, clock, merchants, preferences = prefs)
+        val shop = FoodArtInput(merchantId = "merchant-shared-1", merchantView = true)
+        val item = FoodArtInput(merchantId = shop.merchantId, item = "蓝莓贝果")
+        val other = item.copy(merchantId = "other")
+        val gift = FoodArtInput(item = "111", recognizedSpec = "蓝莓贝果", pantryId = batch.id)
+        prefs.setFoodArtChoice(requireNotNull(gift.artTarget()), "food_b05_ciabatta")
+        prefs.setFoodArtChoice(requireNotNull(shop.artTarget()), "food_b05_ciabatta")
+        prefs.setFoodArtChoice(requireNotNull(item.artTarget()), "food_g02_bowl")
+        prefs.setFoodArtChoice(requireNotNull(other.artTarget()), "food_b05_ciabatta")
+        prefs.setFoodArtChoice(requireNotNull(other.artTarget()), null)
+
+        assertThat(backup.encode(backup.exportTemplate())).doesNotContain("foodArtChoices")
+        val archive = backup.exportFullArchive()
+        assertThat(archive.summary.images).isEqualTo(0)
+        prefs.writeFoodArtChoices(emptyList())
+        prefs.setFoodArtChoice(requireNotNull(other.artTarget()), "food_g02_bowl")
+        backup.importFullArchive(archive.bytes, FullImportMode.RESTORE, store)
+        session.cancelAndJoin()
+        val reopened = UserPreferencesRepository(TestFixtures.newTestDataStore(tempFolder.root, backgroundScope), clock)
+        val restored = FoodArtChoices(reopened.readFoodArtChoices())
+        val restoredBatch = pantry.observeStock().first().single { it.id == batch.id }
+        assertThat(restoredBatch.itemName).isEqualTo("111")
+        assertThat(restoredBatch.recognizedSpec).isEqualTo("蓝莓贝果")
+        assertThat(restoredBatch.sourceScreenshotHash).isEqualTo("a".repeat(64))
+        assertThat(restored.resolve(gift).id).isEqualTo("food_b05_ciabatta")
+        assertThat(restored.resolve(gift.copy(pantryId = "another")).source).isEqualTo(FoodArtSource.RECOGNIZED_SPEC)
+        assertThat(restored.resolve(shop).id).isEqualTo("food_b05_ciabatta")
+        assertThat(restored.resolve(item.copy(item = "蓝莓 贝果")).id).isEqualTo("food_g02_bowl")
+        assertThat(restored.resolve(item.copy(item = "红豆贝果")).source).isEqualTo(FoodArtSource.ITEM)
+        assertThat(restored.resolve(other).source).isEqualTo(FoodArtSource.ITEM)
+    }
+
+    @Test
+    fun legacyRestoreClearsChoicesAndRollbackRecoversOnlyValidOwnersAndKeys() = runTest {
+        seedSampleData()
+        val legacy = service.encode(service.exportFull())
+        assertThat(legacy).doesNotContain("foodArtChoices")
+        val shop = FoodArtTarget("merchant-shared-1")
+        val confirmed = FoodArtChoice(shop, "food_b05_ciabatta")
+        prefsStore.writeFoodArtChoices(listOf(confirmed, FoodArtChoice(FoodArtTarget("deleted"), "food_g02_bowl")))
+        val text = service.encode(service.exportFull())
+        assertThat(text).contains("food_b05_ciabatta")
+        assertThat(text).doesNotContain("food_g02_bowl")
+        val result = service.importFullArchive(legacy.toByteArray(), FullImportMode.RESTORE, store)
+        assertThat(prefsStore.readFoodArtChoices()).isEmpty()
+        service.restoreSnapshot(requireNotNull(result.snapshotName), store)
+        assertThat(prefsStore.readFoodArtChoices()).containsExactly(confirmed)
+
+        val item = FoodArtInput(merchantId = shop.merchantId, item = "蓝莓贝果")
+        val expired = FoodArtChoice(requireNotNull(item.artTarget()), "retired_picture")
+        val file = service.decode(text).copy(foodArtChoices = listOf(confirmed, expired))
+        service.importFull(file, FullImportMode.RESTORE, store)
+        assertThat(prefsStore.readFoodArtChoices()).containsExactly(confirmed)
+        assertThat(FoodArtChoices(prefsStore.readFoodArtChoices()).resolve(item).source).isEqualTo(FoodArtSource.ITEM)
+        assertThat(meals.allRecords().single().itemNames).containsExactly("招牌菜A")
+    }
+
+    @Test
+    fun mergeRemapsFoodArtToMatchedMerchantWithoutOverwritingLocalChoice() = runTest {
+        merchants.createMerchant(
+            MerchantDraft(id = "local", name = "面包店", supplyMode = SupplyMode.DELIVERY, channels = emptyList()),
+        )
+        val local = FoodArtChoice(FoodArtTarget("local"), "food_g02_bowl")
+        prefsStore.writeFoodArtChoices(listOf(local))
+        val base = service.exportFull()
+        val product = FoodArtChoice(FoodArtTarget("remote", "吐司"), "food_b05_ciabatta")
+        val incoming = base.copy(
+            merchants = listOf(base.merchants.single().copy(id = "remote")),
+            pantryItems = listOf(
+                PantryItemDto(
+                    id = "batch", merchantId = "remote", itemName = "吐司", quantity = 1,
+                    unit = "袋", storageType = "FREEZER", createdAtEpochMillis = 1, updatedAtEpochMillis = 1,
+                ),
+            ),
+            foodArtChoices = listOf(product, FoodArtChoice(FoodArtTarget("remote"), "food_b05_ciabatta")),
+        )
+        repeat(2) { service.importFull(incoming, FullImportMode.MERGE, store) }
+        assertThat(prefsStore.readFoodArtChoices()).containsExactly(
+            local, product.copy(target = FoodArtTarget("local", "吐司")),
+        )
+        val batch = pantry.observeStock().first().single()
+        assertThat(batch.merchantId).isEqualTo("local")
+        val choices = FoodArtChoices(prefsStore.readFoodArtChoices())
+        assertThat(choices.resolve(FoodArtInput(item = batch.itemName, merchantId = batch.merchantId)).id)
+            .isEqualTo("food_b05_ciabatta")
+    }
+
     @Test
     fun mealAlternativesSurviveRestartAndPersonalRestoreOnly() = runTest {
         val data = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.root, backgroundScope)

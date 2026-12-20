@@ -1,5 +1,7 @@
 package com.campuseats.ui.pantry
 
+import com.campuseats.ui.components.foodArtInput
+import com.campuseats.ui.components.FoodArtPicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -210,6 +212,9 @@ fun PantryEditorDialog(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 if (existing != null) {
+                    if (merchantId == existing.merchantId && itemName == existing.itemName) {
+                        FoodArtPicker(existing.foodArtInput())
+                    }
                     Text(
                         if (existing.initialStockQuantity == null) {
                             "原入库量未知 · 升级后已消耗 ${existing.consumedQuantity}"
@@ -249,7 +254,6 @@ fun PantryEditorDialog(
                         value = itemName,
                         onValueChange = { itemName = it; error = null },
                         label = { Text("品名") },
-                        singleLine = true,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("pantry_name_input"),
