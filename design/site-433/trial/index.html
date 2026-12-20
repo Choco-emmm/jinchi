@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>今吃 · 翻牌试玩</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body>
+  <section id="trial" aria-labelledby="trial-title">
+    <div class="layout">
+      <div class="intro">
+        <small>02　/　官网示例</small>
+        <h2 id="trial-title">翻牌试玩</h2>
+        <p>选个口味，翻五张牌。看中的先留着比一比。</p>
+        <div class="choices" role="group" aria-label="官网示例选项">
+          <button>随便吃吃</button><button>想吃米饭</button>
+          <button>面包脑袋</button><button>来点甜的</button>
+        </div>
+        <p class="note">选项、商家和价格均为官网示例。<br>本地试玩，无需注册、授权或 AI。</p>
+      </div>
+      <div class="game">
+        <div class="stack">
+          <button class="back" aria-label="翻开第一张">翻开第一张</button>
+          <div class="face" aria-live="polite" hidden>
+            <span class="shop"></span><span class="count"></span><img alt="">
+            <h3></h3>
+            <strong></strong>
+            <p></p>
+          </div>
+        </div>
+        <div class="actions" hidden>
+          <button class="previous">上一张</button>
+          <button class="save">留备选</button>
+          <button class="next">换一张</button>
+        </div>
+        <div class="foot" hidden>
+          <span role="status"></span><button class="shuffle">重新洗牌</button>
+        </div>
+      </div>
+      <div class="comparison" hidden>
+        <b>比较备选</b>
+        <ul aria-label="比较备选"></ul>
+      </div>
+    </div>
+  </section>
+</body>
+</html>
