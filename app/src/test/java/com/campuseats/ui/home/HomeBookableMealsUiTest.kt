@@ -1,5 +1,6 @@
 package com.campuseats.ui.home
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.verticalScroll
@@ -194,7 +195,7 @@ class HomeBookableMealsUiTest {
                 onOpenAll = {},
             )
         }
-        fun checkArt(key: String) = composeRule.onNodeWithTag("food_art_$key", useUnmergedTree = true)
+        fun checkArt(key: String) = composeRule.onNodeWithTag(FoodArtTags.image(key), useUnmergedTree = true)
             .assertIsDisplayed()
         checkArt("food_beef_noodle_soup")
         composeRule.runOnIdle { selected.value = dinner }
@@ -328,7 +329,7 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithText("线上团购").assertIsDisplayed()
         composeRule.onNodeWithText("1 场").assertIsDisplayed()
         composeRule.onNodeWithTag("home_online_group_buy_online").assertIsDisplayed()
-        composeRule.onNodeWithTag("food_art_food_g01_plate", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(FoodArtTags.image("food_g01_plate"), useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("冷冻贝果组合").assertIsDisplayed()
         composeRule.onNodeWithText("截单 10/9 18:00").assertIsDisplayed()
         composeRule.onNodeWithText("午餐").assertDoesNotExist()
@@ -644,7 +645,7 @@ class HomeBookableMealsUiTest {
 
         composeRule.onNodeWithTag("home_pending_pickup").assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_pickup_o-1").assertIsDisplayed()
-        composeRule.onNodeWithTag("food_art_food_b01_rice_bread_pandan", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("一号食堂").assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_pickup_o-1").performClick()
         assertThat(openedActivityId).isEqualTo("closed-joined")

@@ -91,6 +91,7 @@ fun buildPantryImportDrafts(
             else -> drafts += PantryItemDraft(
                 merchantId = merchantId,
                 sourceScreenshotHash = row.sourceScreenshotHash,
+                recognizedSpec = row.recognizedSpec,
                 itemName = cleanedName,
                 quantity = qty,
                 purchasedQuantity = purchased,

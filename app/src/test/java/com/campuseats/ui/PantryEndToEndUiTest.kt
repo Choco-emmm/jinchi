@@ -1,10 +1,17 @@
 package com.campuseats.ui
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+import com.campuseats.testutil.TestFixtures
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.job
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,9 +23,6 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.text.TextLayoutResult
-import androidx.datastore.core.DataStoreFactory
-import androidx.datastore.core.okio.OkioStorage
-import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
@@ -42,8 +46,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.runBlocking
-import okio.FileSystem
-import okio.Path.Companion.toOkioPath
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -51,7 +53,7 @@ import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.io.File
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h1900dp")
@@ -75,6 +77,17 @@ class PantryEndToEndUiTest {
         const val ITEM_NAME = "冷冻贝果"
     }
 
+    private fun openContainer() {
+        prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        resourceRule.prefsScope = prefsScope
+        container = AppContainer(
+            clock = clock,
+            database = database,
+            preferencesRepository = UserPreferencesRepository(TestFixtures.newTestDataStore(tempFolder.root, prefsScope)),
+            externalLaunchPort = FakeExternalLaunchPort(),
+        )
+    }
+
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
@@ -82,24 +95,8 @@ class PantryEndToEndUiTest {
             .allowMainThreadQueries()
             .build()
         clock = FakeClock(1_760_000_000_000L)
-        prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        val prefsDir = tempFolder.newFolder("pantry_prefs")
-        val dataStore = DataStoreFactory.create(
-            storage = OkioStorage(
-                fileSystem = FileSystem.SYSTEM,
-                serializer = PreferencesSerializer,
-                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
-            ),
-            scope = prefsScope,
-        )
-        container = AppContainer(
-            clock = clock,
-            database = database,
-            preferencesRepository = UserPreferencesRepository(dataStore),
-            externalLaunchPort = FakeExternalLaunchPort(),
-        )
         resourceRule.database = database
-        resourceRule.prefsScope = prefsScope
+        openContainer()
 
         runBlocking {
             val profile = container.merchantRepository.createMerchant(
@@ -139,20 +136,20 @@ class PantryEndToEndUiTest {
         fun open() = composeRule.waitForTag("pantry_card_$ITEM_ID").performClick()
         fun preview() {
             composeRule.waitForText("商品选图").performScrollTo().performClick()
-            composeRule.waitForTag("pick_food_b01_rice_bread_plain").performClick()
-            composeRule.waitForTag("preview_food_b01_rice_bread_plain")
+            composeRule.waitForTag(FoodArtTags.pick("food_b01_rice_bread_plain")).performClick()
+            composeRule.waitForTag(FoodArtTags.preview("food_b01_rice_bread_plain"))
         }
         fun close() = composeRule.waitForTag("pantry_cancel_button").performClick()
-        fun art(id: String) = composeRule.waitForNode(hasTestTag("food_art_$id"), useUnmergedTree = true)
+        fun art(id: String) = composeRule.waitForNode(hasTestTag(FoodArtTags.image(id)), useUnmergedTree = true)
         open()
         preview()
-        composeRule.onNodeWithTag("cancel_food_art").performClick()
+        composeRule.onNodeWithTag(FoodArtTags.CANCEL).performClick()
         close()
         art("food_b03_bagel_plain")
         open()
         preview()
         composeRule.onNodeWithText("确认选图").performClick()
-        composeRule.waitForNode(hasTestTag("chosen_food_b01_rice_bread_plain"), useUnmergedTree = true)
+        composeRule.waitForNode(hasTestTag(FoodArtTags.chosen("food_b01_rice_bread_plain")), useUnmergedTree = true)
         close()
         art("food_b01_rice_bread_plain")
         composeRule.onNodeWithText("网格").performScrollTo().performClick()
@@ -162,30 +159,70 @@ class PantryEndToEndUiTest {
         composeRule.waitForText("商品选图").performScrollTo().performClick()
         composeRule.waitForText("恢复自动").performClick()
         composeRule.onNodeWithText("确认选图").performClick()
-        composeRule.waitForNode(hasTestTag("chosen_auto"), useUnmergedTree = true)
+        composeRule.waitForNode(hasTestTag(FoodArtTags.chosen(null)), useUnmergedTree = true)
         close()
         art("food_b03_bagel_plain")
     }
 
     @Test
-    fun layout_gridShowsBatchAndSurvivesLeavingPantry() {
-        composeRule.setContent { CampusEatsApp(container = container) }
+    fun layout_gridShowsBatchAndSurvivesRestart() {
+        val mounted = mutableStateOf(true)
+        composeRule.setContent { if (mounted.value) CampusEatsApp(container = container) }
         composeRule.waitForTag("home_pantry_card").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").assert(hasText(ITEM_NAME))
-        composeRule.onNodeWithTag("pantry_merchant_$ITEM_ID", useUnmergedTree = true)
+        composeRule.onNodeWithTag(FoodArtTags.merchant(ITEM_ID), useUnmergedTree = true)
             .assert(hasText("冷冻 · 面包房"))
         composeRule.onNodeWithText("网格").performScrollTo().performClick()
-        composeRule.waitForNode(hasTestTag("food_art_food_b03_bagel_plain"), useUnmergedTree = true)
+        composeRule.waitForNode(hasTestTag("pantry_card_$ITEM_ID") and hasText("冷冻"))
+        composeRule.waitForNode(hasTestTag(FoodArtTags.image("food_b03_bagel_plain")), useUnmergedTree = true)
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID")
             .assert(hasText(ITEM_NAME) and hasText("1 袋") and hasText("临期") and hasText("冷冻"))
         composeRule.onNodeWithTag("group_subtab_GROUP").performClick()
         composeRule.onNodeWithTag("group_subtab_PANTRY").performClick()
         composeRule.waitForText("列表").assertIsDisplayed()
+
+        composeRule.runOnIdle { mounted.value = false }
+        composeRule.waitForIdle()
+        runBlocking { prefsScope.coroutineContext.job.cancelAndJoin() }
+        openContainer()
+        composeRule.runOnIdle { mounted.value = true }
+        composeRule.waitForTag("home_pantry_card").performClick()
+        composeRule.waitForText("列表").assertIsDisplayed()
+        composeRule.waitForTag("pantry_card_$ITEM_ID").assert(hasText("冷冻"))
     }
 
     @Test
+    fun depletedFilterKeepsNumberedBatchAndItsArtAcrossLayouts() {
+        runBlocking {
+            val pantry = container.pantryRepository
+            pantry.upsert(
+                PantryItemDraft(
+                    id = "old", merchantId = merchantId, itemName = "111", quantity = 1,
+                    unit = "份", storageType = PantryStorageType.FREEZER, recognizedSpec = "青苹果米堡",
+                ),
+            )
+            pantry.consumeOne("old")
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_pantry_card").performClick()
+        composeRule.waitForTag("pantry_toggle_depleted").performClick()
+        val oldBatch = hasAnyAncestor(hasTestTag("pantry_card_old"))
+        composeRule.waitForNode(oldBatch and hasText("111"), useUnmergedTree = true)
+        for ((toggle, next) in listOf("网格" to "列表", "列表" to "网格")) {
+            composeRule.onNodeWithText(toggle).performClick()
+            composeRule.waitForText(next)
+            composeRule.onNodeWithTag("pantry_toggle_depleted").assertIsSelected()
+            composeRule.onNode(oldBatch and hasText("111"), useUnmergedTree = true).assertIsDisplayed()
+            composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
+            composeRule.onNode(oldBatch and hasTestTag(FoodArtTags.image("food_b02_apple")), useUnmergedTree = true)
+                .assertIsDisplayed()
+        }
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun layout_searchKeepsExpiryOrderAndEditsOnlySelectedLongNamedBatch() {
-        val longName = "手工烘焙低糖少油早餐家庭分享装独立包装每日现做限量供应斑斓素米"
+        val longName = "手工烘焙低糖少油早餐家庭分享装独立包装每日现做限量供应".repeat(2) + "斑斓素米"
         runBlocking {
             val batch = PantryItemDraft(
                 id = "later",
@@ -214,13 +251,16 @@ class PantryEndToEndUiTest {
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
         assertThat(firstBounds().top).isEqualTo(laterBounds().top)
         assertThat(firstBounds().left).isLessThan(laterBounds().left)
-        composeRule.onAllNodesWithTag("food_art_food_b01_rice_bread_pandan", useUnmergedTree = true)
+        composeRule.onAllNodesWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
             .assertCountEquals(2)
         first.assert(hasText("4 个")).performClick()
         val name = composeRule.waitForTag("pantry_name_input").assert(hasText(longName))
         val layouts = mutableListOf<TextLayoutResult>()
         name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
-        assertThat(layouts.single().lineCount).isGreaterThan(1)
+        val layout = layouts.single()
+        assertThat(layout.lineCount).isGreaterThan(1)
+        assertThat(layout.getLineEnd(layout.lineCount - 1)).isEqualTo(longName.length)
+        assertThat(layout.hasVisualOverflow).isFalse()
         composeRule.onNodeWithTag("pantry_quantity_input").performTextReplacement("3")
         composeRule.onNodeWithTag("pantry_save_button").performClick()
         composeRule.waitForNode(hasTestTag("pantry_card_first") and hasText("3 个"))
@@ -316,7 +356,7 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("pantry_quantity_input").performScrollTo().assert(hasText("7"))
             .performTextReplacement("8")
         composeRule.onNodeWithTag("pantry_save_button").performClick()
-        composeRule.waitForNode(hasTestTag("pantry_quantity_$ITEM_ID") and hasText("8 个"), useUnmergedTree = true)
+        composeRule.waitForNode(hasTestTag(FoodArtTags.quantity(ITEM_ID)) and hasText("8 个"), useUnmergedTree = true)
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForText("原入库 10 · 已消耗 3")
         composeRule.waitForNode(hasText("原入库量与已消耗历史只读", substring = true))
@@ -455,7 +495,7 @@ class PantryEndToEndUiTest {
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForTag("group_subtab_PANTRY").performClick()
-        composeRule.waitForTag("pantry_merchant_$ITEM_ID").performClick()
+        composeRule.waitForTag(FoodArtTags.merchant(ITEM_ID)).performClick()
 
         composeRule.waitForTag("detail_pantry_section").assertIsDisplayed()
         composeRule.waitForTag("detail_pantry_card_$ITEM_ID").assertIsDisplayed()

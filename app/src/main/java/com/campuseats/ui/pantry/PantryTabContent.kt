@@ -1,5 +1,6 @@
 package com.campuseats.ui.pantry
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
@@ -50,7 +51,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.VisionDecision
-import com.campuseats.foodart.FoodArtInput
+import com.campuseats.ui.components.foodArtInput
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PRIVATE_SOURCE_FALLBACK
@@ -108,7 +109,8 @@ fun PantryTabContent(
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var manual by rememberSaveable { mutableStateOf(false) }
     var screenshotUri by rememberSaveable { mutableStateOf<String?>(null) }
-    val pickScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+    val screenshotContract = remember { ActivityResultContracts.GetContent() }
+    val pickScreenshot = rememberLauncherForActivityResult(screenshotContract) { uri ->
         if (uri != null) screenshotUri = uri.toString()
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
@@ -389,7 +391,7 @@ private fun PantryItemCard(
             modifier = Modifier.padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            val art = FoodArtInput(item = item.itemName, merchantId = item.merchantId, pantryId = item.id)
+            val art = item.foodArtInput()
             if (grid) {
                 FoodArtImage(
                     input = art,
@@ -402,11 +404,7 @@ private fun PantryItemCard(
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(
-                        text = "${item.quantity} ${item.unit}",
-                        style = MaterialTheme.typography.titleMedium,
-                        modifier = Modifier.testTag("pantry_quantity_${item.id}"),
-                    )
+                    PantryQuantity(item)
                     Text(item.storageType.displayName, style = MaterialTheme.typography.bodyMedium)
                 }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -440,7 +438,7 @@ private fun PantryItemCard(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier
-                                .testTag("pantry_merchant_${item.id}")
+                                .testTag(FoodArtTags.merchant(item.id))
                                 .let {
                                     if (item.merchantId != null && merchantName != null) {
                                         it.clickable(onClick = onOpenMerchant)
@@ -450,12 +448,7 @@ private fun PantryItemCard(
                                 },
                         )
                     }
-                    Text(
-                        text = "${item.quantity} ${item.unit}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.testTag("pantry_quantity_${item.id}"),
-                    )
+                    PantryQuantity(item, FontWeight.Bold)
                 }
 
                 Text(
@@ -523,4 +516,14 @@ private fun pantryDateLine(item: PantryItem, todayEpochDay: Int): String {
     }
     if (parts.isEmpty()) parts += "无到期日"
     return parts.joinToString("，")
+}
+
+@Composable
+private fun PantryQuantity(item: PantryItem, weight: FontWeight? = null) {
+    Text(
+        text = "${item.quantity} ${item.unit}",
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = weight,
+        modifier = Modifier.testTag(FoodArtTags.quantity(item.id)),
+    )
 }

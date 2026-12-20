@@ -1,5 +1,6 @@
 package com.campuseats.ui.eat
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material3.Icon
@@ -8,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import com.campuseats.foodart.FoodArtInput
+import com.campuseats.ui.components.foodArtInput
 import com.campuseats.recommend.Recommendation
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.components.FoodArtImage
@@ -25,13 +27,13 @@ internal fun RecommendationArt(card: Recommendation, modifier: Modifier) {
     val pantry = card.pantryItem
     val menu = card.currentMenu
     val input = when {
-        pantry != null -> FoodArtInput(merchantId = pantry.merchantId, item = pantry.itemName, pantryId = pantry.id)
+        pantry != null -> pantry.foodArtInput()
         menu == null -> {
             Icon(
                 Icons.Default.Store,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = modifier.testTag("food_art_store"),
+                modifier = modifier.testTag(FoodArtTags.STORE),
             )
             return
         }

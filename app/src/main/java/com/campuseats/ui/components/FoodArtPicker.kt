@@ -42,7 +42,7 @@ internal fun FoodArtPicker(input: FoodArtInput) {
     var open by remember(target) { mutableStateOf(false) }
     TextButton(
         onClick = { open = true },
-        modifier = Modifier.testTag("chosen_${selected ?: "auto"}"),
+        modifier = Modifier.testTag(FoodArtTags.chosen(selected)),
     ) {
         if (!input.merchantView) {
             val picture = foodPictures.getValue(choices.resolve(input).id)
@@ -72,7 +72,7 @@ internal fun FoodArtPicker(input: FoodArtInput) {
                 })
                 Image(
                     painterResource(preview.drawable), preview.name,
-                    Modifier.size(88.dp).testTag("preview_${preview.key}"),
+                    Modifier.size(88.dp).testTag(FoodArtTags.preview(preview.key)),
                 )
                 Text(if (draft == null) "自动 · ${preview.name}" else preview.name)
                 TextButton(onClick = { draft = null }, enabled = !saving) { Text("恢复自动") }
@@ -87,7 +87,7 @@ internal fun FoodArtPicker(input: FoodArtInput) {
                             shape = MaterialTheme.shapes.medium,
                             color = if (draft == picture.key) MaterialTheme.colorScheme.primaryContainer
                                 else MaterialTheme.colorScheme.surfaceContainerHigh,
-                            modifier = Modifier.testTag("pick_${picture.key}"),
+                            modifier = Modifier.testTag(FoodArtTags.pick(picture.key)),
                         ) {
                             Image(painterResource(picture.drawable), picture.name, Modifier.size(68.dp).padding(4.dp))
                         }
@@ -99,7 +99,7 @@ internal fun FoodArtPicker(input: FoodArtInput) {
         dismissButton = {
             TextButton(
                 onClick = { open = false }, enabled = !saving,
-                modifier = Modifier.testTag("cancel_food_art"),
+                modifier = Modifier.testTag(FoodArtTags.CANCEL),
             ) { Text("取消") }
         },
         confirmButton = {

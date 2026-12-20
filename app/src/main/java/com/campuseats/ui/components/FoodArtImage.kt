@@ -8,6 +8,11 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.foodart.foodPictures
+import com.campuseats.storage.PantryItem
+
+internal fun PantryItem.foodArtInput() = FoodArtInput(
+    item = itemName, merchantId = merchantId, pantryId = id, recognizedSpec = recognizedSpec,
+)
 
 /** 仅展示内置示意图，品名由宿主以文字提供。 */
 @Composable
@@ -17,6 +22,6 @@ fun FoodArtImage(input: FoodArtInput, modifier: Modifier = Modifier) {
     Image(
         painter = painterResource(picture.drawable),
         contentDescription = null,
-        modifier = modifier.testTag("food_art_${picture.key}"),
+        modifier = modifier.testTag(FoodArtTags.image(picture.key)),
     )
 }

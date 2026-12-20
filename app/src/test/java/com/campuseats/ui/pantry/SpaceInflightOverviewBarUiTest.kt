@@ -1,5 +1,6 @@
 package com.campuseats.ui.pantry
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -145,7 +146,7 @@ class SpaceInflightOverviewBarUiTest {
         composeRule.onNodeWithText("线上面包房").assertIsDisplayed()
         composeRule.onNodeWithText("斑斓素米、玄米青苹果米堡、抹茶流心麻薯软欧").assertIsDisplayed()
         listOf("food_b01_rice_bread_pandan", "food_b02_apple", "food_g01_plate").forEach { key ->
-            composeRule.onNodeWithTag("food_art_$key", useUnmergedTree = true)
+            composeRule.onNodeWithTag(FoodArtTags.image(key), useUnmergedTree = true)
                 .performScrollTo().assertIsDisplayed()
         }
         composeRule.onNodeWithText("5 件").assertIsDisplayed()

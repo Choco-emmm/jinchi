@@ -40,6 +40,27 @@ class PantryScreenshotImportRepositoryTest {
         pantry = PantryRepository(database, clock)
     }
 
+    @Test
+    fun numberedBatchKeepsSpecificationUntilRenamed() = runTest {
+        val row = PantryImportRow(
+            name = "111", quantityText = "2", unit = "个", priceText = "",
+            storageType = PantryStorageType.FREEZER, recognizedSpec = "青苹果米堡",
+            sourceScreenshotHash = "a".repeat(64),
+        )
+        val draft = buildPantryImportDrafts(null, listOf(row)).first.single()
+        pantry.importPantryItems(listOf(draft))
+        val item = pantry.observeStock().first().single()
+        assertThat(item.itemName).isEqualTo("111")
+        assertThat(item.sourceScreenshotHash).isEqualTo(row.sourceScreenshotHash)
+        assertThat(item.recognizedSpec).isEqualTo("青苹果米堡")
+        val edit = draft.copy(id = item.id, recognizedSpec = null, quantity = 1)
+        pantry.editStock(item, edit)
+        val updated = pantry.observeStock().first().single()
+        assertThat(updated.recognizedSpec).isEqualTo("青苹果米堡")
+        pantry.editStock(updated, edit.copy(itemName = "112"))
+        assertThat(pantry.observeStock().first().single().recognizedSpec).isNull()
+    }
+
     @After
     fun tearDown() {
         database.close()

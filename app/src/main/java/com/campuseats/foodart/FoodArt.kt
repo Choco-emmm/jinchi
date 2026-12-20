@@ -2,6 +2,7 @@ package com.campuseats.foodart
 
 import java.text.Normalizer
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerialName
 
 /**
  * itemChoice 已由调用方按商家 ID 与规范化完整品名限定。dish 只接收目标场次明确单菜。
@@ -23,7 +24,19 @@ data class FoodArtInput(
 )
 
 @Serializable
-data class FoodArt(val type: String?, val id: String, val source: String)
+enum class FoodArtSource {
+    @SerialName("item") ITEM,
+    @SerialName("dish") DISH,
+    @SerialName("merchant") MERCHANT,
+    @SerialName("itemChoice") ITEM_CHOICE,
+    @SerialName("merchantChoice") MERCHANT_CHOICE,
+    @SerialName("recognizedSpec") RECOGNIZED_SPEC,
+    @SerialName("fallback") FALLBACK,
+    @SerialName("history") HISTORY,
+}
+
+@Serializable
+data class FoodArt(val type: String?, val id: String, val source: FoodArtSource)
 
 private const val PLATE = "food_g01_plate"
 private val bases = foodPictures.values.filter { it.type != null && it.flavor == null }.associateBy { it.type }
@@ -87,10 +100,10 @@ fun resolveFoodArt(input: FoodArtInput): FoodArt = with(input) {
     when {
         !merchantView && (item.isNotBlank() || dish.isNotBlank()) &&
             itemChoice != null && itemChoice in foodPictures ->
-            automatic.copy(id = itemChoice, source = "itemChoice")
+            automatic.copy(id = itemChoice, source = FoodArtSource.ITEM_CHOICE)
         (merchantView || (item.isBlank() && dish.isBlank())) &&
             merchantChoice != null && merchantChoice in foodPictures ->
-            automatic.copy(id = merchantChoice, source = "merchantChoice")
+            automatic.copy(id = merchantChoice, source = FoodArtSource.MERCHANT_CHOICE)
         else -> automatic
     }
 }
@@ -98,27 +111,27 @@ fun resolveFoodArt(input: FoodArtInput): FoodArt = with(input) {
 private fun automaticFoodArt(input: FoodArtInput): FoodArt = with(input) {
     if (!merchantView) {
         val type = identify(item)
-        if (type != null) return FoodArt(type, picture(type, item), "item")
-        identify(dish)?.let { return FoodArt(it, picture(it, dish), "dish") }
+        if (type != null) return FoodArt(type, picture(type, item), FoodArtSource.ITEM)
+        identify(dish)?.let { return FoodArt(it, picture(it, dish), FoodArtSource.DISH) }
         // 仅补充编号或规格中的简称，不能覆盖冲突口味、组合或其他未知商品。
         recognizedSpec?.takeIf { spec ->
             val name = normalizeFoodName(item)
             name.isNotEmpty() && (name.all(Char::isDigit) || name in normalizeFoodName(spec))
         }?.let { spec ->
-            identify(spec)?.let { return FoodArt(it, picture(it, spec), "recognizedSpec") }
+            identify(spec)?.let { return FoodArt(it, picture(it, spec), FoodArtSource.RECOGNIZED_SPEC) }
         }
     }
     val names = aliases + merchant
     // 同一店名内的多个主体也算冲突，不能当成名称未知再用历史覆盖。
     if (merchantView && names.any { matchedTypes(normalizeFoodName(it)).size > 1 }) {
-        return FoodArt(null, PLATE, "fallback")
+        return FoodArt(null, PLATE, FoodArtSource.FALLBACK)
     }
     val named = names.mapNotNull(::identify).distinct()
-    named.singleOrNull()?.let { return FoodArt(null, bases[it]?.key ?: PLATE, "merchant") }
+    named.singleOrNull()?.let { return FoodArt(null, bases[it]?.key ?: PLATE, FoodArtSource.MERCHANT) }
     if (merchantView && named.isEmpty() && history.size >= 3) {
         val counts = history.mapNotNull(::identify).groupingBy { it }.eachCount()
         val dominant = counts.entries.find { it.value >= 3 && it.value >= history.size * 0.8 }
-        bases[dominant?.key]?.let { return FoodArt(null, it.key, "history") }
+        bases[dominant?.key]?.let { return FoodArt(null, it.key, FoodArtSource.HISTORY) }
     }
-    FoodArt(null, PLATE, "fallback")
+    FoodArt(null, PLATE, FoodArtSource.FALLBACK)
 }

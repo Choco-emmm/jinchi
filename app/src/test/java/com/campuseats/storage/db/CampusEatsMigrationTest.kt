@@ -1606,6 +1606,25 @@ class CampusEatsMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migration42To43_keepsNumberedBatchWithoutInferringSpec() {
+        val name = "migration-42-43-test"
+        helper.createDatabase(name, 42).apply {
+            execSQL(
+                "INSERT INTO pantry_items (id, itemName, quantity, unit, storageType, reminderDaysBefore, " +
+                    "createdAtEpochMillis, updatedAtEpochMillis) VALUES ('p', '111', 1, '份', 'FREEZER', 7, 1, 1)"
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 43, true, CampusEatsDatabase.MIGRATION_42_43)
+        db.query("SELECT itemName, recognizedSpec FROM pantry_items WHERE id = 'p'").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getString(0)).isEqualTo("111")
+            assertThat(cursor.isNull(1)).isTrue()
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB_NAME = "migration-7-8-test"
         const val DB_NAME_8_9 = "migration-8-9-test"

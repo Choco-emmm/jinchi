@@ -114,7 +114,7 @@ class SmartConfigUiTest {
         ui.waitForTag(SmartConfigTags.ANALYZE)
         ui.onNodeWithTag(SmartConfigTags.ANALYZE).assertIsNotEnabled()
         ui.onNodeWithText("本地识别按条件匹配", substring = true).assertIsDisplayed()
-        ui.onNodeWithText("近期没有可用通知样本", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("近期没有可用通知样本", substring = true).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("配置模型后可用").assertExists()
         ui.onNodeWithText("可先手动设置开团词，保留微信免打扰即可", substring = true).assertExists()
         ui.onNodeWithText("免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知", substring = true).assertExists()

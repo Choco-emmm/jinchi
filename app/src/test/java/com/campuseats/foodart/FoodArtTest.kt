@@ -31,9 +31,9 @@ class FoodArtTest {
     @Test
     fun multipleDishesCannotSupplyEachOthersFlavor() {
         val menu = FoodArtInput(dish = "抹茶布丁\n海盐卷")
-        assertEquals(FoodArt(null, "food_g01_plate", "fallback"), resolveFoodArt(menu))
+        assertEquals(FoodArt(null, "food_g01_plate", FoodArtSource.FALLBACK), resolveFoodArt(menu))
         assertEquals(
-            FoodArt("米堡", "food_b02_apple", "item"),
+            FoodArt("米堡", "food_b02_apple", FoodArtSource.ITEM),
             resolveFoodArt(menu.copy(item = "青苹果米堡", dish = "抹茶海盐卷")),
         )
     }

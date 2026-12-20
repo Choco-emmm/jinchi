@@ -633,7 +633,7 @@ class BackupService(
         mergeWatchSources(file, summary)
         val activityIdMap = mergeActivities(file, merchantIdMap, summary)
         mergeOrders(file, activityIdMap, archiveImages, summary)
-        mergePantry(file)
+        mergePantry(file, merchantIdMap)
         mergeTracked(file, merchantIdMap, summary)
         preferences?.let { store ->
             val incoming = file.foodArtChoices.validChoices(merchantIdMap.keys, file.pantryItems).map { choice ->
@@ -985,11 +985,12 @@ class BackupService(
         }
     }
 
-    private suspend fun mergePantry(file: BackupFile) {
+    private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>) {
         val existingIds = pantryDao.getAll().map { it.id }.toSet()
         for (dto in file.pantryItems) {
             if (dto.id in existingIds) continue
-            pantryDao.insert(dto.toEntity())
+            val localId = if (dto.merchantId == null) null else merchantIdMap[dto.merchantId] ?: continue
+            pantryDao.insert(dto.copy(merchantId = localId).toEntity())
         }
     }
 
@@ -1494,6 +1495,8 @@ class BackupService(
         consumedQuantity = consumedQuantity,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
+        recognizedSpec = recognizedSpec,
+        sourceScreenshotHash = sourceScreenshotHash,
         note = note,
         sourceLabel = sourceLabel,
         depletedAtEpochMillis = depletedAtEpochMillis,
@@ -1528,6 +1531,8 @@ class BackupService(
             ?.takeIf { quantity >= 0 && it > quantity }?.let { it.toLong() - quantity } ?: 0L,
         allocatedPaidCents = allocatedPaidCents,
         sourceOrderId = sourceOrderId,
+        recognizedSpec = recognizedSpec,
+        sourceScreenshotHash = sourceScreenshotHash,
         note = note,
         sourceLabel = sourceLabel,
         depletedAtEpochMillis = depletedAtEpochMillis,

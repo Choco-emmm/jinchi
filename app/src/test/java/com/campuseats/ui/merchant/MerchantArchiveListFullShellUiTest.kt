@@ -1,5 +1,6 @@
 package com.campuseats.ui.merchant
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.compose.ui.test.hasTestTag
 import com.campuseats.testutil.waitForNode
 import android.content.Context
@@ -120,9 +121,9 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$targetId").performClick()
         composeRule.waitForText("商家选图").performScrollTo().performClick()
-        composeRule.waitForTag("pick_food_b01_rice_bread_plain").performClick()
+        composeRule.waitForTag(FoodArtTags.pick("food_b01_rice_bread_plain")).performClick()
         composeRule.onNodeWithText("确认选图").performClick()
-        val tag = "food_art_food_b01_rice_bread_plain"
+        val tag = FoodArtTags.image("food_b01_rice_bread_plain")
         composeRule.waitForNode(hasTestTag(tag), useUnmergedTree = true)
         composeRule.onNodeWithTag("merchant_detail_back").performClick()
         composeRule.waitForTag("merchant_card_$targetId")
@@ -218,7 +219,7 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$targetId")
-        val art = "food_art_food_b03_bagel_plain"
+        val art = FoodArtTags.image("food_b03_bagel_plain")
         composeRule.onNodeWithTag(art, useUnmergedTree = true).assertDoesNotExist()
         recordMeal()
         composeRule.waitUntil(10_000L) {
@@ -250,7 +251,7 @@ class MerchantArchiveListFullShellUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
-        val art = "food_art_food_b03_bagel_plain"
+        val art = FoodArtTags.image("food_b03_bagel_plain")
         composeRule.waitForTag("merchant_card_$id")
         composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_list").performScrollToIndex(22)

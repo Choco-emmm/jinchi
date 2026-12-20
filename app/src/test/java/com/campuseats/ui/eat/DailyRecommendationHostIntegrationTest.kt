@@ -1,5 +1,6 @@
 package com.campuseats.ui.eat
 
+import com.campuseats.ui.components.FoodArtTags
 import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.hasAnyAncestor
@@ -161,7 +162,7 @@ class DailyRecommendationHostIntegrationTest {
             }
         }
         val target = com.campuseats.foodart.FoodArtTarget(id, "斑斓素米")
-        fun art(key: String) = composeRule.waitForNode(hasTestTag("food_art_$key"), useUnmergedTree = true)
+        fun art(key: String) = composeRule.waitForNode(hasTestTag(FoodArtTags.image(key)), useUnmergedTree = true)
         art("food_b01_rice_bread_pandan")
         kotlinx.coroutines.runBlocking { repo.setFoodArtChoice(target, "food_g02_bowl") }
         art("food_g02_bowl")
@@ -291,7 +292,7 @@ class DailyRecommendationHostIntegrationTest {
             )
         }
         fun click(label: String) = composeRule.onNodeWithText(label).performScrollTo().performClick()
-        fun checkArt(key: String) = composeRule.onNodeWithTag("food_art_$key", useUnmergedTree = true)
+        fun checkArt(key: String) = composeRule.onNodeWithTag(FoodArtTags.image(key), useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
 
         click("点牌揭晓")
@@ -306,7 +307,7 @@ class DailyRecommendationHostIntegrationTest {
         checkArt("store")
         composeRule.onNodeWithTag("meal_compare_alternatives").performScrollTo().performClick()
         composeRule.onNode(
-            hasTestTag("food_art_food_b01_rice_bread_pandan") and
+            hasTestTag(FoodArtTags.image("food_b01_rice_bread_pandan")) and
                 hasAnyAncestor(hasTestTag("meal_alternative_comparison")),
             useUnmergedTree = true,
         ).assertIsDisplayed()

@@ -1,5 +1,6 @@
 package com.campuseats.ui.meal
 
+import com.campuseats.ui.components.FoodArtTags
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -268,7 +269,7 @@ private fun MealLedgerRow(
                             MealPhotoThumbnail(
                                 path = path,
                                 index = index,
-                                tagPrefix = "ledger_photo_${record.id}",
+                                tagPrefix = FoodArtTags.ledgerPhoto(record.id),
                                 onClick = { onPreviewPhotos(record.photoPaths) },
                                 fallback = { MealArtwork(record.merchantId, record.itemNames) },
                             )
