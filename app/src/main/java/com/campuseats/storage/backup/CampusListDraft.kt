@@ -1,0 +1,55 @@
+package com.campuseats.storage.backup
+
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+/** 本机商家 ID 只用来继续编辑，分享时重新从勾选的对外值生成规则包。 */
+@Serializable
+data class CampusListDraft(
+    val id: String,
+    val name: String,
+    val author: String,
+    val note: String,
+    val merchants: Map<String, RulePackMerchant>,
+) {
+    fun resume(catalog: RulePackCatalog): RulePackCatalog {
+        val local = catalog.choices.associateBy { it.id }
+        val saved = merchants.map { (id, merchant) ->
+            val choice = local[id] ?: RulePackChoice(id, merchant, emptyList())
+            choice.copy(
+                merchant = merchant,
+                availablePoints = (choice.availablePoints + merchant.pickupPoints).distinct(),
+                isArchived = false,
+            )
+        }
+        return RulePackCatalog(saved + catalog.choices.filterNot { it.id in merchants }, catalog.updatedAtEpochMillis)
+    }
+}
+
+class CampusListDraftStore(private val directory: File) {
+    suspend fun list(): List<CampusListDraft> = withContext(Dispatchers.IO) {
+        directory.listFiles().orEmpty().filter { it.extension == "json" }
+            .sortedByDescending { it.lastModified() }
+            .map { backupJson.decodeFromString<CampusListDraft>(it.readText()) }
+    }
+
+    suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
+        val id = UUID.fromString(draft.id)
+        directory.mkdirs()
+        val temp = File.createTempFile("draft", ".tmp", directory)
+        try {
+            temp.writeText(backupJson.encodeToString(draft))
+            Files.move(temp.toPath(), File(directory, "$id.json").toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temp.delete()
+        }
+        Unit
+    }
+}

@@ -39,6 +39,7 @@ fun ProfileTabBody(
     defaultProvince: String? = null,
     onOpenProvince: () -> Unit = {},
     onOpenBackup: () -> Unit,
+    onOpenCreator: () -> Unit = {},
     onOpenNotifySettings: () -> Unit,
     onOpenByokSettings: () -> Unit,
     onOpenPickupPoints: () -> Unit = {},
@@ -93,7 +94,13 @@ fun ProfileTabBody(
             onClick = onOpenMealLedger,
         )
         ProfileEntryCard(
-            title = "备份与同校分享",
+            title = "创作中心",
+            description = "制作同校清单 / 本机草稿",
+            tag = "profile_creator",
+            onClick = onOpenCreator,
+        )
+        ProfileEntryCard(
+            title = "个人备份与恢复",
             description = "备份 / 规则包 / 清空数据",
             tag = "profile_backup",
             onClick = onOpenBackup,

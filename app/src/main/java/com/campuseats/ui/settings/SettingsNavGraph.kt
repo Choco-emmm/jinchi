@@ -76,6 +76,18 @@ internal fun NavGraphBuilder.settingsDestinations(
         )
     }
 
+    composable(
+        AppRoutes.CAMPUS_LISTS,
+        arguments = listOf(navArgument("section") { type = NavType.StringType }),
+    ) { entry ->
+        CampusListsHost(
+            container = container,
+            startInCreator = entry.arguments?.getString("section") == "create",
+            onBack = { navController.popBackStack() },
+            onMessage = showMessage,
+        )
+    }
+
     composable(AppRoutes.TASTE_PROFILE) {
         TasteProfileScreen(
             repository = container.tasteProfileRepository,

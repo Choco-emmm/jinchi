@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.BackupMode
+import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
@@ -232,11 +233,14 @@ fun DataBackupHost(
 }
 
 @Composable
-private fun RulePackExportHost(
+internal fun RulePackExportHost(
     catalog: RulePackCatalog,
     container: AppContainer,
     onCancel: () -> Unit,
     onMessage: (String) -> Unit,
+    draft: CampusListDraft? = null,
+    savingDraft: Boolean = false,
+    onSaveDraft: ((CampusListDraft) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -258,7 +262,9 @@ private fun RulePackExportHost(
     RulePackExportScreen(
         catalog = catalog,
         onCancel = onCancel,
-        busy = pending != null,
+        busy = pending != null || savingDraft,
+        draft = draft,
+        onSaveDraft = onSaveDraft,
         onSave = { pack ->
             pending = pack
             runCatching { save.launch("jinchi-rules.json") }.onFailure {

@@ -52,6 +52,7 @@ import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackFilter
@@ -59,6 +60,7 @@ import com.campuseats.storage.backup.RulePackMerchant
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,12 +70,16 @@ fun RulePackExportScreen(
     onSave: (RulePack) -> Unit,
     onShare: (RulePack) -> Unit,
     busy: Boolean = false,
+    draft: CampusListDraft? = null,
+    onSaveDraft: ((CampusListDraft) -> Unit)? = null,
 ) {
-    var name by remember { mutableStateOf("") }
-    var author by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    var points by remember { mutableStateOf(emptyMap<String, Set<String>>()) }
+    var name by remember { mutableStateOf(draft?.name.orEmpty()) }
+    var author by remember { mutableStateOf(draft?.author.orEmpty()) }
+    var note by remember { mutableStateOf(draft?.note.orEmpty()) }
+    var selected by remember { mutableStateOf(draft?.merchants?.keys.orEmpty()) }
+    var points by remember {
+        mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.pickupPoints.toSet() })
+    }
     var preview by remember { mutableStateOf<RulePack?>(null) }
 
     var query by remember { mutableStateOf("") }
@@ -143,7 +149,8 @@ fun RulePackExportScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("只勾选想分享的商家。公开取餐点需单独勾选，只分享地点名。")
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("包名（选填）") })
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("pack_name"),
+                        label = { Text("包名（选填）") })
                     OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth().testTag("pack_author"),
                         label = { Text("署名（选填）") })
                     OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("备注（选填）") })
@@ -200,7 +207,20 @@ fun RulePackExportScreen(
                         enabled = selected.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("预览规则包") }
-                    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("取消") }
+                    if (onSaveDraft != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val merchants = catalog.choices.filter { it.id in selected }.associate { choice ->
+                                    choice.id to choice.merchant.copy(pickupPoints = points[choice.id].orEmpty().toList())
+                                }
+                                onSaveDraft(CampusListDraft(draft?.id ?: UUID.randomUUID().toString(),
+                                    name, author, note, merchants))
+                            },
+                            enabled = !busy && selected.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("保存草稿") }
+                    }
+                    TextButton(onClick = back, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("取消") }
                 }
             }
         } else {

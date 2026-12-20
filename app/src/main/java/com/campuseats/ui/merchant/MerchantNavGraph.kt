@@ -107,6 +107,7 @@ internal fun NavGraphBuilder.merchantDestinations(
             onBatchDeleteMerchants = batchDeleteMerchants,
             onImportFavorites = onPickFavorites,
             onImportGroupList = onPickGroupList,
+            onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
             onBack = { navController.popBackStack() },
         )
     }

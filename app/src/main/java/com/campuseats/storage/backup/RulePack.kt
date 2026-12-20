@@ -77,7 +77,7 @@ data class RulePackFilter(
 
 class RulePackCatalog(
     val choices: List<RulePackChoice>,
-    private val updatedAtEpochMillis: Long,
+    internal val updatedAtEpochMillis: Long,
 ) {
     fun filterChoices(filter: RulePackFilter): List<RulePackChoice> {
         val query = filter.query.trim()
