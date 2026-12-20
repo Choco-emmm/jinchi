@@ -52,6 +52,7 @@ fun ProfileTabBody(
     copyGuideDirectJump: Boolean = false,
     onToggleCopyGuideDirectJump: (Boolean) -> Unit = {},
     onResetCopyGuideDirectJump: () -> Unit = {},
+    authorAccountEntry: @Composable () -> Unit = {},
 ) {
     var privacyDisclosureOpen by remember { mutableStateOf(false) }
     if (privacyDisclosureOpen) {
@@ -105,6 +106,7 @@ fun ProfileTabBody(
             tag = "profile_backup",
             onClick = onOpenBackup,
         )
+        authorAccountEntry()
         if (groupsEnabled) ProfileEntryCard(
             title = "默认收货省份",
             description = defaultProvince?.let { "当前：$it" } ?: "未设置",

@@ -1,0 +1,187 @@
+"""Campus list API. Run behind an HTTPS reverse proxy on the same host."""
+import hashlib
+import hmac
+import json
+import re
+import secrets
+import sqlite3
+import time
+from contextlib import closing
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS authors (
+    id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, nickname TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+    digest TEXT PRIMARY KEY, author_id TEXT NOT NULL REFERENCES authors, expires INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS codes (
+    email TEXT PRIMARY KEY, digest BLOB NOT NULL, sent INTEGER NOT NULL, attempts INTEGER NOT NULL
+);
+"""
+
+
+class ApiError(Exception):
+    def __init__(self, status, reason):
+        self.status, self.reason = status, reason
+
+
+def token_hash(token):
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+class Request:
+    def __init__(self, server, db, token):
+        self.server = server
+        self.db = db
+        self.token = token_hash(token)
+        self.now = int(server.clock())
+
+    def author(self):
+        row = self.db.execute(
+            "SELECT id, nickname FROM authors JOIN sessions ON id=author_id "
+            "WHERE digest=? AND expires>?", (self.token, self.now)
+        ).fetchone()
+        if not row:
+            raise ApiError(401, "login_required")
+        return dict(row)
+
+    def dispatch(self, route, data):
+        if route in ("auth/code", "auth/login"):
+            email = data["email"].strip().lower()
+            if len(email) > 254 or not re.fullmatch(
+                r"[a-z0-9_+-]+(?:\.[a-z0-9_+-]+)*@(?:[a-z0-9-]+\.)+[a-z]{2,63}", email
+            ):
+                raise ApiError(400, "invalid_email")
+
+            def digest(code):
+                return hmac.digest(self.server.code_key, f"{email}:{code}".encode(), "sha256")
+
+            row = self.db.execute("SELECT * FROM codes WHERE email=?", (email,)).fetchone()
+            if route == "auth/code":
+                if row and row["sent"] > self.now - 60:
+                    raise ApiError(429, "wait")
+                code = f"{secrets.randbelow(1000000):06d}"
+                self.db.execute("DELETE FROM codes WHERE sent<=?", (self.now - 600,))
+                self.db.execute("DELETE FROM sessions WHERE expires<=?", (self.now,))
+                self.db.execute("INSERT OR REPLACE INTO codes VALUES (?,?,?,0)", (email, digest(code), self.now))
+                self.db.commit()  # Release the writer lock before contacting SMTP.
+                try:
+                    self.server.send_code(email, code)
+                except OSError:
+                    self.db.execute("DELETE FROM codes WHERE email=? AND digest=?", (email, digest(code)))
+                    self.db.commit()
+                    raise
+                return {}
+
+            if not row or row["sent"] <= self.now - 600 or row["attempts"] >= 5:
+                raise ApiError(400, "invalid_code")
+            if not hmac.compare_digest(row["digest"], digest(data["code"])):
+                self.db.execute("UPDATE codes SET attempts=attempts+1 WHERE email=?", (email,))
+                self.db.commit()
+                raise ApiError(400, "invalid_code")
+            self.db.execute("DELETE FROM codes WHERE email=?", (email,))
+            author_id = secrets.token_hex(16)
+            self.db.execute(
+                "INSERT INTO authors VALUES (?,?,?) ON CONFLICT(email) DO NOTHING",
+                (author_id, email, "同学" + author_id[:5])
+            )
+            author = self.db.execute("SELECT id,nickname FROM authors WHERE email=?", (email,)).fetchone()
+            token = secrets.token_urlsafe(32)
+            self.db.execute("INSERT INTO sessions VALUES (?,?,?)",
+                            (token_hash(token), author["id"], self.now + 30 * 86400))
+            return dict(author, token=token)
+
+        if route == "auth/me":
+            return self.author()
+        if route == "auth/logout":
+            self.db.execute("DELETE FROM sessions WHERE digest=?", (self.token,))
+            return {}
+        if route == "auth/rename":
+            author = self.author()
+            nickname = data["nickname"].strip()
+            if not re.fullmatch(r"[\w· -]{1,24}", nickname) or re.search(r"\d{6}", nickname):
+                raise ApiError(400, "invalid_nickname")
+            self.db.execute("UPDATE authors SET nickname=? WHERE id=?", (nickname, author["id"]))
+            return self.author()
+        raise ApiError(404, "not_found")
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *args):
+        pass  # Request paths can contain sensitive user input.
+
+    def do_POST(self):
+        try:
+            size = int(self.headers["Content-Length"] or 0)
+            if not self.path.startswith("/v1/") or not 0 < size <= 4096:
+                raise ApiError(400, "invalid_request")
+            data = json.loads(self.rfile.read(size))
+            if not isinstance(data, dict):
+                raise ApiError(400, "invalid_request")
+            authorization = self.headers.get("Authorization", "")
+            token = authorization[7:] if authorization.startswith("Bearer ") else ""
+            with closing(sqlite3.connect(self.server.database)) as db, db:
+                db.row_factory = sqlite3.Row
+                db.execute("PRAGMA foreign_keys=ON")
+                db.execute("BEGIN IMMEDIATE")
+                body = Request(self.server, db, token).dispatch(self.path[4:], data)
+            status = 200
+        except ApiError as exc:
+            status, body = exc.status, {"error": exc.reason}
+        except (KeyError, ValueError, TypeError, AttributeError):
+            status, body = 400, {"error": "invalid_request"}
+        except (sqlite3.Error, OSError):
+            status, body = 503, {"error": "unavailable"}
+        raw = json.dumps(body).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+
+def make_server(database, send_code, clock=time.time, port=8787):
+    with closing(sqlite3.connect(database)) as db:
+        db.executescript(SCHEMA)
+    server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    server.database = database
+    server.clock = clock
+    server.send_code = send_code
+    server.code_key = secrets.token_bytes(32)
+    return server
+
+
+def send_code(email, code):
+    import os
+    import smtplib
+    import ssl
+    from email.message import EmailMessage
+
+    env = os.environ
+    if not all(env.get(name) for name in ("SMTP_HOST", "SMTP_SENDER", "SMTP_USER", "SMTP_PASSWORD")):
+        raise OSError("SMTP disabled")
+
+    message = EmailMessage()
+    message["Subject"] = "今吃 · 清单作者登录验证码"
+    message["From"] = env["SMTP_SENDER"]
+    message["To"] = email
+    message.set_content(f"你的验证码是 {code}，10 分钟内有效。请勿转发。如非本人操作，请忽略。")
+    with smtplib.SMTP_SSL(env["SMTP_HOST"], int(env.get("SMTP_PORT", "465")),
+                          timeout=8, context=ssl.create_default_context()) as smtp:
+        smtp.login(env["SMTP_USER"], env["SMTP_PASSWORD"])
+        smtp.send_message(message)
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--database", default=Path(__file__).with_name("campus.sqlite3"))
+    parser.add_argument("--port", type=int, default=8787)
+    args = parser.parse_args()
+    with make_server(args.database, send_code, port=args.port) as api:
+        api.serve_forever()

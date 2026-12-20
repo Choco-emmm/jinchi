@@ -111,6 +111,7 @@ data class HomeScreenSlots(
     val groupTopBarAction: (@Composable () -> Unit)? = null,
     val merchantManagementBody: @Composable () -> Unit = {},
     val tasteProfileEntry: @Composable () -> Unit = {},
+    val authorAccountEntry: @Composable () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -479,6 +480,7 @@ fun HomeScreen(
                     onOpenPoolRules = onOpenPoolRules,
                     updateEntry = slots.profileUpdateEntry,
                     tasteProfileEntry = { slots.tasteProfileEntry() },
+                    authorAccountEntry = slots.authorAccountEntry,
                     copyGuideDirectJump = copyGuideDirectJump,
                     onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
                     onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,
