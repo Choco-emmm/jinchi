@@ -145,6 +145,7 @@ class GroupListImportService(
                     merchantId = merchantId,
                     sourceName = name,
                     publicTemplateId = decision.publicTemplateId,
+                    confirmTriggerExpansion = decision.confirmTriggerExpansion,
                 )
             } else {
                 skipped += 1

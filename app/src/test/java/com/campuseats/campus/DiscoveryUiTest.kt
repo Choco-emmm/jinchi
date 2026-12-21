@@ -1,0 +1,300 @@
+package com.campuseats.campus
+
+import android.content.Context
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.test.*
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.testutil.*
+import com.campuseats.ui.CampusEatsApp
+import com.campuseats.ui.settings.CampusListsHost
+import com.campuseats.update.AppVersion
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.*
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.IOException
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w360dp-h900dp")
+class DiscoveryUiTest {
+    private val compose = createComposeRule()
+    private val resources = UiResourceLifecycleRule()
+    private val temp = TemporaryFolder()
+    @get:Rule val rules = uiTestRuleChain(resources, compose, temp)
+
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private val entries = (1..20).map { CatalogMerchant("e$it", "午餐$it") }
+    private val work = CatalogWork(
+        id = "work-1", school = "大学", campus = "东区", name = "食堂", author = "甲",
+        note = "新生常吃", contentVersion = 2, updated = 1_760_000_000L,
+        schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current, merchants = entries,
+    )
+    private val otherWork = CatalogWork(
+        id = "work-2", school = "学院", campus = "西区", name = "夜宵", author = "乙",
+        note = "", contentVersion = 1, updated = 1_760_000_000L,
+        schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current,
+        merchants = listOf(CatalogMerchant("o1", "烧烤摊")),
+    )
+
+    private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
+    private val scopes = mutableListOf<CoroutineScope>()
+
+    @Before
+    fun clearSavedSchool() {
+        context.getSharedPreferences("catalog", Context.MODE_PRIVATE).edit().clear().commit()
+    }
+
+    @org.junit.After
+    fun closeExtras() {
+        scopes.forEach { it.cancel() }
+        dbs.forEach { it.close() }
+        scopes.clear()
+        dbs.clear()
+    }
+
+    private fun newContainer(
+        service: CampusListService,
+        currentVersion: AppVersion = AppVersion.current,
+        pendingDir: java.io.File = temp.root.resolve("pending"),
+    ): AppContainer {
+        val db = TestFixtures.newInMemoryDb(context)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        dbs += db
+        scopes += scope
+        return AppContainer(
+            clock = FakeClock(1_760_000_000_000L),
+            database = db,
+            preferencesRepository = UserPreferencesRepository(TestFixtures.newTestDataStore(temp.newFolder(), scope)),
+            externalLaunchPort = FakeExternalLaunchPort(),
+            campusListService = service,
+            pendingImportsDir = pendingDir,
+            currentVersion = currentVersion,
+        )
+    }
+
+    private fun deliveryFor(target: CatalogWork, ids: List<String>) = CatalogDelivery(
+        id = target.id,
+        contentVersion = target.contentVersion,
+        updated = target.updated,
+        entryIds = ids,
+        content = Submission(
+            school = target.school,
+            campus = target.campus,
+            name = target.name,
+            author = target.author,
+            note = target.note,
+            merchants = ids.map { id ->
+                val name = target.merchants.single { it.id == id }.name
+                RulePackMerchant(name = name, supplyMode = "DELIVERY", ruleNote = "公开规则")
+            },
+            schemaVersion = target.schemaVersion,
+            senderAppVersion = target.senderAppVersion,
+        ),
+    )
+
+    @Test
+    fun selectsSchoolLocallySearchesPreviewsCancelsThenImportsThreeOfTwentyIntoImportedTab() {
+        val requests = mutableListOf<Pair<String, JsonObject>>()
+        val service = CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            requests += path to body
+            when (path) {
+                "catalog" -> buildJsonObject {
+                    put("works", Json.encodeToJsonElement(listOf(work, otherWork)))
+                }
+                "catalog/select" -> {
+                    val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
+                    Json.encodeToJsonElement(deliveryFor(work, ids)).jsonObject
+                }
+                else -> error("unexpected path $path")
+            }
+        }
+        val container = newContainer(service)
+        val messages = mutableListOf<String>()
+        val openedMerchants = mutableListOf<String>()
+        val hostKey = mutableStateOf(0)
+        compose.setThemedContent {
+            androidx.compose.runtime.key(hostKey.value) {
+                CampusListsHost(
+                    container = container,
+                    startInCreator = false,
+                    onMerchant = { openedMerchants += it },
+                    onUpdate = {},
+                    onBack = {},
+                    onMessage = { messages += it },
+                )
+            }
+        }
+
+        compose.waitForText("大学").assertIsDisplayed()
+        compose.onNodeWithText("学院").assertIsDisplayed()
+        compose.onNodeWithText("搜索学校、校区、清单或商家").performTextInput("午餐17")
+        compose.onNodeWithText("学院").assertDoesNotExist()
+        compose.onNodeWithText("大学").performClick()
+        compose.waitForText("东区").performClick()
+
+        val prefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
+        assertThat(prefs.getString("school", null)).isEqualTo("大学")
+        assertThat(prefs.getString("campus", null)).isEqualTo("东区")
+
+        compose.waitForText("选择商家 · 食堂").performScrollTo().performClick()
+        listOf("午餐1", "午餐9", "午餐17").forEach { label ->
+            compose.onNodeWithText(label).performScrollTo().performClick()
+        }
+        compose.onNodeWithText("预览差异（3 家）").performScrollTo().performClick()
+        compose.waitForText("确认导入").assertIsDisplayed()
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+        compose.waitForIdle()
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
+
+        compose.onNodeWithText("预览差异（3 家）").performScrollTo().performClick()
+        compose.waitForText("确认导入").performScrollTo().performClick()
+        compose.waitForText("食堂 · 甲").assertIsDisplayed()
+        compose.onNodeWithText("大学 东区").assertIsDisplayed()
+        compose.onNodeWithText("午餐1 · 第2版").assertIsDisplayed()
+        compose.onNodeWithText("午餐9 · 第2版").assertIsDisplayed()
+        compose.onNodeWithText("午餐17 · 第2版").assertIsDisplayed()
+
+        val imported = runBlocking { container.database.catalogImportDao().all() }
+        assertThat(imported.map { it.entryId }).containsExactly("e1", "e9", "e17")
+        val targetLocalId = imported.single { it.entryId == "e9" }.merchantId
+        compose.onNodeWithText("午餐9 · 第2版").performScrollTo().performClick()
+        assertThat(openedMerchants).containsExactly(targetLocalId)
+        assertThat(messages.last()).contains("新增商家 3")
+
+        // Reopen without touching prefs: saved school and campus load directly.
+        hostKey.value = 1
+        compose.waitForText("切换学校 · 大学 东区").assertIsDisplayed()
+        compose.waitForText("选择商家 · 食堂").assertIsDisplayed()
+        assertThat(requests.filter { it.first == "catalog/select" }).hasSize(2)
+        requests.filter { it.first == "catalog/select" }.forEach { (_, body) ->
+            assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
+        }
+    }
+
+    @Test
+    fun olderReceiverRetainsPinnedRevisionAfterUpgradeResumesSameVersionAndRefusesStale() {
+        val pendingDir = temp.root.resolve("shared-pending")
+        val newerSender = AppVersion(999, "9.9.9")
+        var published = work.copy(senderAppVersion = newerSender)
+        val unsupported = otherWork.copy(
+            id = "work-future", school = "大学", campus = "东区", name = "新版格式",
+            schemaVersion = RULE_PACK_VERSION + 1,
+        )
+        var selectCalls = 0
+        val service = CampusListService { path, body, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject {
+                    put("works", Json.encodeToJsonElement(listOf(published, unsupported)))
+                }
+                "catalog/select" -> {
+                    selectCalls++
+                    val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
+                    Json.encodeToJsonElement(deliveryFor(published, ids)).jsonObject
+                }
+                else -> error("unexpected path $path")
+            }
+        }
+        val activeContainer = mutableStateOf(newContainer(service, AppVersion(1, "1.0"), pendingDir))
+        var updateOpened = 0
+        compose.setThemedContent {
+            androidx.compose.runtime.key(activeContainer.value) {
+                CampusListsHost(
+                    container = activeContainer.value,
+                    startInCreator = false,
+                    onMerchant = {},
+                    onUpdate = { updateOpened++ },
+                    onBack = {},
+                    onMessage = {},
+                )
+            }
+        }
+
+        compose.waitForText("大学").performClick()
+        compose.waitForText("东区").performClick()
+
+        // Unsupported format version is rejected with clear message and zero select calls.
+        compose.waitForText("选择商家 · 新版格式").performScrollTo().performClick()
+        compose.onNodeWithText("烧烤摊").performScrollTo().performClick()
+        compose.onNodeWithText("预览差异（1 家）").performScrollTo().performClick()
+        compose.waitForText("暂不支持此规则包格式，请更新今吃后重试").assertIsDisplayed()
+        assertThat(selectCalls).isEqualTo(0)
+        compose.onNodeWithText("返回目录").performScrollTo().performClick()
+
+        // Higher sender app version triggers upgrade dialog and retains pinned revision.
+        compose.waitForText("选择商家 · 食堂").performScrollTo().performClick()
+        listOf("午餐1", "午餐9", "午餐17").forEach { label ->
+            compose.onNodeWithText(label).performScrollTo().performClick()
+        }
+        compose.onNodeWithText("预览差异（3 家）").performScrollTo().performClick()
+        compose.waitForText("导入同校清单需要升级").assertIsDisplayed()
+        compose.onNodeWithText("v9.9.9", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("v1.0", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("前往更新").performClick()
+        assertThat(updateOpened).isEqualTo(1)
+        assertThat(runBlocking { activeContainer.value.backupService.exportFull().merchants }).isEmpty()
+
+        // Upgrade app, but server moved to v3: pinned v2 must fail with stale error, never substitute v3.
+        published = published.copy(contentVersion = 3)
+        val upgraded = newContainer(service, newerSender, pendingDir)
+        activeContainer.value = upgraded
+        val selectCallsBeforeStale = selectCalls
+        compose.waitForText("继续导入 食堂 · 第2版").performScrollTo().performClick()
+        compose.waitForText("原版次已失效或下架，请刷新目录后重新选择。").assertIsDisplayed()
+        assertThat(selectCalls).isEqualTo(selectCallsBeforeStale)
+        assertThat(runBlocking { upgraded.backupService.exportFull().merchants }).isEmpty()
+
+        // When exact v2 revision is available again, resuming opens preview before writing.
+        published = published.copy(contentVersion = 2)
+        compose.onNodeWithText("继续导入 食堂 · 第2版").performScrollTo().performClick()
+        compose.waitForText("确认导入").assertIsDisplayed()
+        assertThat(runBlocking { upgraded.backupService.exportFull().merchants }).isEmpty()
+        compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForText("午餐17 · 第2版").assertIsDisplayed()
+        assertThat(runBlocking { upgraded.pendingListImports.entries() }).isEmpty()
+    }
+
+    @Test
+    fun offlineOnboardingCanBeSkippedAndContinuedLaterFromMerchantsTab() {
+        var offline = true
+        val service = CampusListService { path, _, _ ->
+            if (offline) throw IOException("offline")
+            check(path == "catalog")
+            buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+        }
+        val container = newContainer(service)
+        compose.setContent {
+            CampusEatsApp(container = container)
+        }
+
+        compose.waitForTag("onboarding_campus_lists").performScrollTo().performClick()
+        compose.waitForText("无法完成操作，请检查网络或存储空间后重试。可先返回，稍后从商家页继续。").assertIsDisplayed()
+        compose.onNodeWithTag("campus_lists_back").performClick()
+
+        compose.waitForTag("meal_planning_onboarding_skip").performScrollTo().performClick()
+        compose.waitForCondition("onboarding dismissed") {
+            compose.onAllNodesWithTag("meal_planning_onboarding").fetchSemanticsNodes().isEmpty()
+        }
+
+        offline = false
+        compose.onNodeWithTag("tab_MERCHANTS").performClick()
+        compose.waitForTag("merchant_more_menu_button").performClick()
+        compose.waitForText("同校清单").performClick()
+        compose.waitForText("大学").assertIsDisplayed()
+    }
+}

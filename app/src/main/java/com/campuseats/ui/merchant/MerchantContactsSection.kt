@@ -51,6 +51,7 @@ internal fun MerchantContactsSection(
     repository: MerchantContactRepository,
     launcher: ExternalLaunchPort,
     showMessage: (String) -> Unit,
+    onContactsChanged: () -> Unit = {},
 ) {
     val contacts by remember(repository, merchantId) {
         repository.observeForMerchant(merchantId)
@@ -121,6 +122,7 @@ internal fun MerchantContactsSection(
             repository.save(contact)
             expanded = true
             editing = null
+            onContactsChanged()
         }
     }
     removing?.let { contact ->
@@ -134,6 +136,7 @@ internal fun MerchantContactsSection(
                     scope.launch {
                         try {
                             repository.remove(merchantId, contact.id)
+                            onContactsChanged()
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {

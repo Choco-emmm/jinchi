@@ -125,6 +125,7 @@ fun HomeScreen(
     onLaunchPreferred: (MerchantProfile) -> Unit,
     onEditMerchant: (String) -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenCampusLists: () -> Unit = {},
     onOpenCreator: () -> Unit = {},
     onOpenContactReport: () -> Unit = {},
     onOpenByokSettings: () -> Unit,
@@ -365,6 +366,7 @@ fun HomeScreen(
                 onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
                 onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
                 onRestore = onOpenBackup,
+                onDiscover = onOpenCampusLists,
                 onNotify = onOpenNotifySettings,
                 onOpenModel = onOpenByokSettings,
                 mealTargetEpochDay = mealTargetEpochDay,
@@ -526,6 +528,7 @@ private fun TodayActionHomeBody(
     onOpenMealPlanningPreferences: () -> Unit,
     onSkipMealPlanningOnboarding: () -> Unit,
     onRestore: () -> Unit,
+    onDiscover: () -> Unit,
     onNotify: () -> Unit,
     onOpenModel: () -> Unit,
     mealTargetEpochDay: Long,
@@ -561,6 +564,7 @@ private fun TodayActionHomeBody(
                     onAddMerchant = onCreateMerchant,
                     onSkip = onSkipMealPlanningOnboarding,
                     onRestore = onRestore,
+                    onDiscover = onDiscover,
                     onNotify = onNotify,
                     onOpenModel = onOpenModel,
                 )
@@ -720,6 +724,7 @@ private fun MealPlanningOnboardingCard(
     onOpenPreferences: () -> Unit,
     onAddMerchant: () -> Unit,
     onRestore: () -> Unit,
+    onDiscover: () -> Unit,
     onNotify: () -> Unit,
     onOpenModel: () -> Unit,
     onSkip: () -> Unit,
@@ -752,6 +757,9 @@ private fun MealPlanningOnboardingCard(
                 OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
                     Text("先逛逛")
                 }
+            }
+            TextButton(onClick = onDiscover, modifier = Modifier.testTag("onboarding_campus_lists")) {
+                Text("在线选校，导入同校清单")
             }
             TextButton(onClick = onRestore, modifier = Modifier.testTag("onboarding_restore")) {
                 Text("已有个人备份？去恢复")

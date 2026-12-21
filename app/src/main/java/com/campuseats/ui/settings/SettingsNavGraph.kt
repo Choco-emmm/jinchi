@@ -84,6 +84,8 @@ internal fun NavGraphBuilder.settingsDestinations(
         CampusListsHost(
             container = container,
             startInCreator = entry.arguments?.getString("section") == "create",
+            onMerchant = { navController.navigate(AppRoutes.merchantDetail(it)) },
+            onUpdate = { navController.navigate(AppRoutes.UPDATE) },
             onBack = { navController.popBackStack() },
             onMessage = showMessage,
         )
@@ -150,6 +152,7 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
     refreshBatteryState: () -> Unit,
     onOpenSourceWizard: () -> Unit,
     onOpenScreenshotImport: () -> Unit,
+    onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMessage(msg) },
 ) {
     composable(AppRoutes.SETTINGS_NOTIFY) {
         val preferences = currentPreferences()
@@ -201,6 +204,7 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                         configured = preferences.l2BaseUrl.isNotBlank() && preferences.l2ModelName.isNotBlank() &&
                             !container.l2SecretStore.read().isNullOrBlank(),
                         onIgnore = {}, showMessage = showMessage, sourceDetail = true,
+                        onApplied = { count -> onShareableSaved("已应用 $count 项智能配置") },
                     )
                 }
             },
@@ -253,7 +257,10 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                 )
             },
             onRemoveWatchSource = { id ->
-                scope.launch { container.watchSourceRepository.delete(id) }
+                scope.launch {
+                    container.watchSourceRepository.delete(id)
+                    onShareableSaved(null)
+                }
             },
             onUpdateWatchTriggerConfig = { id, mode, parse, atAll, senders, attachments, keywords ->
                 scope.launch {
@@ -261,7 +268,8 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                         container.watchSourceRepository.updateTriggerConfig(
                             id, mode, parse, atAll, senders, attachments, keywords,
                         )
-                    }.onFailure { showMessage(it.message ?: "更新触发条件失败") }
+                    }.onSuccess { onShareableSaved(null) }
+                        .onFailure { showMessage(it.message ?: "更新触发条件失败") }
                 }
             },
             onToggleWatchSource = { id, enabled ->
@@ -270,14 +278,15 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
             onUpdateWatchKeywords = { id, keywordList ->
                 scope.launch {
                     container.watchSourceRepository.updateKeywordList(id, keywordList)
-                    showMessage("已保存该来源词表（${keywordList.totalCount()} 个词）")
+                    onShareableSaved("已保存该来源词表（${keywordList.totalCount()} 个词）")
                 }
             },
             onUpdateWatchSupportedPoints = { id, pointIds ->
                 scope.launch {
                     runCatching {
                         container.watchSourceRepository.replaceSupportedPointIds(id, pointIds)
-                    }.onFailure { showMessage(it.message ?: "更新来源取餐点失败") }
+                    }.onSuccess { onShareableSaved(null) }
+                        .onFailure { showMessage(it.message ?: "更新来源取餐点失败") }
                 }
             },
             onOpenMerchant = { merchantId ->
@@ -346,6 +355,7 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
     currentPriceCheckPlans: () -> List<PriceCheckPlan>,
     showNewSeedHint: () -> Boolean,
     acknowledgeSeedHint: () -> Unit,
+    onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMessage(msg) },
 ) {
     composable(AppRoutes.SETTINGS_SCHEDULE) {
         val preferences = currentPreferences()
@@ -403,11 +413,15 @@ internal fun NavGraphBuilder.scheduleAndPreferenceDestinations(
             onSave = { draft ->
                 scope.launch {
                     runCatching { container.pickupPointRepository.upsert(draft) }
+                        .onSuccess { onShareableSaved(null) }
                         .onFailure { showMessage(it.message ?: "保存失败") }
                 }
             },
             onDelete = { point ->
-                scope.launch { container.pickupPointRepository.delete(point.id) }
+                scope.launch {
+                    container.pickupPointRepository.delete(point.id)
+                    onShareableSaved(null)
+                }
             },
             onMoveUp = { point ->
                 scope.launch { container.pickupPointRepository.moveUp(point.id) }

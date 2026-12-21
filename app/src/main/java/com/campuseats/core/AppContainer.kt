@@ -157,10 +157,22 @@ open class AppContainer(
         com.campuseats.campus.HttpCampusListService(com.campuseats.BuildConfig.CAMPUS_LIST_SERVICE_URL),
     authorTokenStore: SecretStore = MemoryOnlySecretStore(),
     pendingImportsDir: java.io.File = java.io.File(updatesDir.parentFile, "pending-" + java.util.UUID.randomUUID()),
+    campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
+    campusSyncDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-sync-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
+    val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
+    private val campusRuleSyncStore = com.campuseats.campus.CampusRuleSyncStore(campusSyncDir)
+    val campusRuleSyncService: com.campuseats.campus.CampusRuleSyncService by lazy {
+        com.campuseats.campus.CampusRuleSyncService(
+            backupService = backupService,
+            authorAccount = authorAccount,
+            draftStore = campusListDraftStore,
+            syncStore = campusRuleSyncStore,
+        )
+    }
     private val injectedNotificationGateway: NotificationGateway = notificationGateway
     private val injectedWakeLockPort: WakeLockPort = wakeLockPort
     private val injectedReconnectPort: NotificationReconnectPort = reconnectPort
@@ -827,6 +839,8 @@ open class AppContainer(
                 activeNotificationSource = AndroidActiveNotificationSource(),
                 apkInstallerPort = com.campuseats.update.AndroidApkInstallerPort(appContext),
                 pendingImportsDir = appContext.noBackupFilesDir.resolve("pending-list-imports"),
+                campusDraftsDir = appContext.noBackupFilesDir.resolve("campus-list-drafts"),
+                campusSyncDir = appContext.noBackupFilesDir.resolve("campus-list-sync"),
                 updatesDir = java.io.File(appContext.cacheDir, "updates"),
                 backupPhotoPort = DirectoryBackupPhotoStore(java.io.File(appContext.filesDir, "meal_photos")),
             )

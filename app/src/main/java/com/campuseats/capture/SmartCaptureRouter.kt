@@ -11,6 +11,8 @@ import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseInput
 import com.campuseats.parser.Redactor
 import com.campuseats.storage.MealPlanningScene
+import com.campuseats.storage.backup.PERSONAL_BACKUP_MESSAGE
+import com.campuseats.storage.backup.backupJson
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.serialization.json.Json
@@ -105,6 +107,9 @@ sealed interface SmartCaptureResult {
         val reason: String?,
         val canRecognize: Boolean = true,
     ) : SmartCaptureResult
+
+    /** 明确不属于智能捕获的载荷（例如个人全量备份），不进入识别或用途选择。 */
+    data class Rejected(val message: String) : SmartCaptureResult
 }
 
 /**
@@ -175,6 +180,9 @@ class SmartCaptureRouter(
 
     /** 文本输入路由：粘贴群文本 / 系统分享文本经此入口。 */
     suspend fun routeText(text: String, hint: ContextHint = ContextHint.NONE, explicit: Boolean = false, stage: (String) -> Unit = {}): SmartCaptureResult {
+        if (isPersonalBackupText(text)) {
+            return SmartCaptureResult.Rejected(PERSONAL_BACKUP_MESSAGE)
+        }
         val env = resolveVision()
         val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
         val aiAllowed = decision is VisionDecision.DirectUpload
@@ -334,11 +342,31 @@ fun CaptureKind.displayName(): String = when (this) {
     CaptureKind.FAVORITES -> "店铺收藏"
 }
 
+/** 类型在用途选择按钮上的中文文案。 */
+fun CaptureKind.purposeLabel(): String = when (this) {
+    CaptureKind.FAVORITES -> "添加或更新商家"
+    CaptureKind.GROUP_BUY -> "识别开团活动"
+    CaptureKind.ORDER -> "记录跟团订单"
+    CaptureKind.MEAL -> "记一餐"
+}
+
 /** 纠偏提示条文案：「已自动识别为跟团订单，点此改回开团活动」。 */
 fun CaptureRedirect.bannerMessage(): String =
     "已自动识别为${target.displayName()}，点此改回${originalHint.asKind()?.displayName() ?: "上一类型"}"
 
 internal fun CaptureKind.visibleFor(scenes: Set<MealPlanningScene>): Boolean = when (this) {
     CaptureKind.GROUP_BUY, CaptureKind.ORDER -> MealPlanningScene.GROUP_BUYS in scenes
-    CaptureKind.MEAL, CaptureKind.FAVORITES -> MealPlanningScene.DELIVERY in scenes
+    CaptureKind.MEAL -> MealPlanningScene.DELIVERY in scenes
+    CaptureKind.FAVORITES -> MealPlanningScene.DELIVERY in scenes || MealPlanningScene.GROUP_BUYS in scenes
+}
+
+/** 识别个人全量备份 JSON，防止个人备份误入智能捕获或外发给模型。 */
+internal fun isPersonalBackupText(text: String): Boolean {
+    val trimmed = text.trim()
+    if (!trimmed.startsWith("{")) return false
+    val root = runCatching { backupJson.parseToJsonElement(trimmed) }.getOrNull() as? JsonObject ?: return false
+    val mode = (root["mode"] as? JsonPrimitive)?.contentOrNull
+    if (mode == "FULL") return true
+    if ("type" in root && "exportedAtEpochMillis" in root) return true
+    return "schemaVersion" in root && "exportedAtEpochMillis" in root && mode != "TEMPLATE"
 }

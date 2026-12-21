@@ -243,3 +243,51 @@ class PublicationTest(test_auth.ServiceFixture):
         shop["contacts"] = []
         removed = self.post("works/submit", self.alice, **request)
         self.assertEqual("pending", removed["status"])
+
+    def test_selective_multi_work_rule_sync_preserves_unselected_work_and_keywords(self):
+        alice = self.login("sync-author@example.org")["token"]
+        self.server.admin_token = "admin"
+        works = []
+        for idx, title in enumerate(("东区清单", "午餐合集", "全校清单")):
+            content = dict(
+                sample(),
+                name=title,
+                merchants=[
+                    dict(
+                        name="老张轻食",
+                        supplyMode="CAMPUS_GROUP_MEAL",
+                        pickupPoints=["北门"],
+                        bookingWindowRules=[dict(id="r0", slot="LUNCH", openMinuteOfDay=540, cutoffMinuteOfDay=660)],
+                        groupTemplates=[dict(referenceName="参考规则 1", open=["开团"], block=[])],
+                    ),
+                ],
+            )
+            first = self.post("works/submit", alice, content=content)
+            live = self.post("admin/review", "admin", id=first["id"], entryIds=first["entryIds"], action="approve")
+            works.append(live)
+
+        # Sync ONLY cutoff time (660 -> 630) to work 0 and work 1; leave block keywords empty and work 2 untouched.
+        for target in works[:2]:
+            updated = dict(target["content"])
+            shop = dict(target["content"]["merchants"][0])
+            shop["bookingWindowRules"] = [dict(id="r0", slot="LUNCH", openMinuteOfDay=540, cutoffMinuteOfDay=630)]
+            updated["merchants"] = [shop]
+            live = self.post(
+                "works/submit",
+                alice,
+                id=target["id"],
+                baseVersion=1,
+                entryIds=target["entryIds"],
+                content=updated,
+            )
+            self.assertEqual(("published", 2), (live["status"], live["contentVersion"]))
+            self.assertEqual(630, live["content"]["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"])
+            self.assertEqual([], live["content"]["merchants"][0]["groupTemplates"][0]["block"])
+
+        # Third work remains untouched at v1 with original 660 cutoff.
+        by_id = {item["id"]: item for item in self.post("works/mine", alice)["works"]}
+        third = by_id[works[2]["id"]]
+        self.assertEqual(("published", 1), (third["status"], third["contentVersion"]))
+        self.assertEqual(660, third["content"]["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"])
+        self.assertEqual([], third["content"]["merchants"][0]["groupTemplates"][0]["block"])
+

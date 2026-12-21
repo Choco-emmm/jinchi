@@ -9,4 +9,6 @@ data class GroupListSourceDraft(
     val sourceName: String,
     /** Explicit opt-in to reuse one imported public template. */
     val publicTemplateId: String? = null,
+    /** Confirmation when applying a template expands trigger scope. */
+    val confirmTriggerExpansion: Boolean = true,
 )
