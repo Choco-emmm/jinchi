@@ -57,3 +57,80 @@ class PublicationTest(test_auth.ServiceFixture):
             content["merchants"][0].update(extra)
             self.post("works/submit", token, 400, content=content)
         self.assertEqual([], self.post("works/mine", token)["works"])
+
+    def published(self, count=1):
+        self.alice = self.login("a@example.org")["token"]
+        self.server.admin_token = self.admin = "admin-only"
+        self.content = sample()
+        self.content["merchants"] = [dict(self.content["merchants"][0], name=f"店{i}",
+            bookingWindowRules=[dict(id="r0", slot="LUNCH", cutoffMinuteOfDay=660)]) for i in range(count)]
+        first = self.post("works/submit", self.alice, content=self.content)
+        self.key = first["id"]
+        self.entries = first["entryIds"]
+        self.post("admin/review", self.admin, id=self.key, entryIds=self.entries, action="approve")
+        return dict(id=self.key, baseVersion=1, entryIds=self.entries, content=self.content)
+
+    def test_revision_history(self):
+        request = self.published()
+        bob = self.login("b@example.org")["token"]
+        self.content["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"] = 630
+        self.post("works/submit", bob, 404, **request)
+        for _ in range(2):
+            live = self.post("works/submit", self.alice, **request)
+            self.assertEqual(("published", 2, self.entries), (live["status"], live["contentVersion"], live["entryIds"]))
+        self.post("works/version", bob, 404, id=self.key, version=1)
+        self.now += 61
+        other = self.login("a@example.org")["token"]
+        self.assertEqual([live], self.post("works/mine", other)["works"])
+        previous = self.post("works/version", other, id=self.key, version=1)
+        self.assertEqual(660, previous["content"]["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"])
+        self.assertEqual(self.entries, previous["entryIds"])
+        self.content["merchants"][0]["ruleNote"] = "上午"
+        self.post("works/submit", self.alice, 409, **request)
+
+    def test_pending_revision_isolated_until_approval(self):
+        request = self.published(10)
+        for merchant in self.content["merchants"]:
+            merchant["ruleNote"] = "周二开团"
+        merchant["contacts"] = ["微信"]
+        self.post("works/submit", self.alice, 400, **request)
+        del merchant["contacts"]
+        pending = self.post("works/submit", self.alice, **request)
+        self.assertEqual(("pending", 1), (pending["status"], pending["contentVersion"]))
+        query = dict(id=self.key, contentVersion=1, entryIds=self.entries)
+        self.assertNotIn("ruleNote", self.post("catalog/select", **query)["content"]["merchants"][0])
+        review = dict(id=self.key, entryIds=self.entries, reviewToken=pending["reviewToken"])
+        self.post("admin/review", self.admin, action="return", reason="核实", **review)
+        self.now += 61
+        other = self.login("a@example.org")["token"]
+        self.assertEqual(1, self.post("catalog")["works"][0]["contentVersion"])
+        returned = self.post("works/mine", other)["works"][0]
+        self.assertEqual(("returned", "核实"), (returned["status"], returned["reason"]))
+        merchant["ruleNote"] = "周四开团"
+        fixed = self.post("works/submit", other, **request)
+        self.post("admin/review", self.admin, 409, action="approve", **review)
+        self.post("works/version", other, 404, id=self.key, version=2)
+        old = self.post("works/version", other, id=self.key, version=1)
+        self.assertNotIn("ruleNote", old["content"]["merchants"][0])
+        review["reviewToken"] = fixed["reviewToken"]
+        live = self.post("admin/review", self.admin, action="approve", **review)
+        self.assertEqual(2, self.post("catalog")["works"][0]["contentVersion"])
+        self.assertEqual((2, self.content), (live["contentVersion"], live["content"]))
+
+    def test_replace_entry_preserves_unchanged_identity(self):
+        request = self.published(2)
+        request["entryIds"] = [self.entries[0], self.entries[0]]
+        self.post("works/submit", self.alice, 400, **request)
+        request["entryIds"][1] = None
+        self.content["merchants"][1]["name"] = "新店"
+        next_work = self.post("works/submit", self.alice, **request)
+        self.assertEqual(self.entries[0], next_work["entryIds"][0])
+        self.assertNotIn(next_work["entryIds"][1], self.entries)
+        self.assertEqual(next_work, self.post("works/submit", self.alice, **request))
+
+    def test_sender_version_alone_does_not_make_a_release(self):
+        request = self.published()
+        self.content["senderAppVersion"] = dict(name="2.0", code=40)
+        unchanged = self.post("works/submit", self.alice, **request)
+        self.assertEqual(1, unchanged["contentVersion"])
+        self.assertEqual(20, unchanged["content"]["senderAppVersion"]["code"])

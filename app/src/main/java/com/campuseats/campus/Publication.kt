@@ -46,6 +46,7 @@ data class AuthorWork(
     fun correction(owner: String) = CampusListDraft(
         UUID.randomUUID().toString(), content.name, content.author, content.note,
         entryIds.zip(content.merchants).toMap(), content.school, content.campus, id, owner,
+        contentVersion, entryIds.associateWith { it },
     )
 }
 
@@ -54,9 +55,18 @@ private val wire = Json { ignoreUnknownKeys = true }
 suspend fun AuthorAccount.works(owner: String): List<AuthorWork> =
     wire.decodeFromJsonElement(post(owner, "works/mine", buildJsonObject {}).getValue("works"))
 
-suspend fun AuthorAccount.submit(owner: String, workId: String?, content: Submission): AuthorWork =
-    wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
-        if (workId != null) put("id", workId)
-        put("content", wire.encodeToJsonElement(content))
+suspend fun AuthorAccount.version(owner: String, id: String, version: Int): AuthorWork =
+    wire.decodeFromJsonElement(post(owner, "works/version", buildJsonObject {
+        put("id", id)
+        put("version", version)
     }))
 
+suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content: Submission): AuthorWork =
+    wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
+        draft.workId?.let { put("id", it) }
+        if (draft.baseVersion > 0) {
+            put("baseVersion", draft.baseVersion)
+            put("entryIds", wire.encodeToJsonElement(draft.merchants.keys.map { draft.entryIds[it] }))
+        }
+        put("content", wire.encodeToJsonElement(content))
+    }))

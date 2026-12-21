@@ -96,4 +96,3 @@ class ServiceTest(ServiceFixture):
         for email in ("malformed", "one@example.org\nBcc: two@example.org", "a..b@example.org"):
             self.post("auth/code", email=email, status=400)
         self.assertEqual({}, self.inbox)
-

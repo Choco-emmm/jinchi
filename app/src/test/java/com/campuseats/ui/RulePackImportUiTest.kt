@@ -268,7 +268,12 @@ class RulePackImportUiTest {
         compose.waitForText("新增").assertIsOn()
         compose.onNodeWithText("补缺").assertIsOn()
         compose.onNodeWithText("无需变更").assertIsNotEnabled()
-        compose.onNodeWithText("匹配不确定").assertIsNotEnabled()
+        compose.onNodeWithText("匹配不确定").performScrollTo().performClick()
+        compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForText("保留独立商家").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("确认导入").assertIsNotEnabled()
+        compose.onNodeWithText("跳过").performScrollTo().performClick()
+        compose.waitForText("已跳过")
         compose.onNodeWithText("确认导入").performScrollTo().assertIsDisplayed().performClick()
         compose.waitForCondition("导入完成") { messages.isNotEmpty() }
         assertThat(messages.single()).contains("新增商家 1、补充 1、跳过 2")

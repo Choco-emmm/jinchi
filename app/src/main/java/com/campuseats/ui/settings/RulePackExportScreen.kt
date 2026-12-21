@@ -248,7 +248,7 @@ fun RulePackExportScreen(
                                 val merchants = catalog.selectedMerchants(selected, points, edits, contacts)
                                 onSaveDraft(CampusListDraft(draft?.id ?: UUID.randomUUID().toString(),
                                     name, author, note, merchants, draft?.school.orEmpty(), draft?.campus.orEmpty(),
-                                    draft?.workId, draft?.owner))
+                                    draft?.workId, draft?.owner, draft?.baseVersion ?: 0, draft?.entryIds.orEmpty()))
                             },
                             enabled = !busy && selected.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
@@ -555,8 +555,22 @@ private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, chan
         ChooseFields(source.channels, value.channels, { "渠道入口 · ${it.label} ${it.rawTarget}" }) {
             change(value.copy(channels = it))
         }
-        ChooseFields(source.bookingWindowRules, value.bookingWindowRules, { "${it.repeatLabel()} · ${it.describeRule()}" }) {
+        var editingWindow by remember { mutableStateOf<Int?>(null) }
+        val windows = value.bookingWindowRules
+        ChooseFields(source.bookingWindowRules, windows, { "${it.repeatLabel()} · ${it.describeRule()}" }) {
             change(value.copy(bookingWindowRules = it))
+        }
+        windows.forEachIndexed { index, rule ->
+            TextButton(onClick = { editingWindow = index }) { Text("修改预订时间 · ${rule.describeRule()}") }
+        }
+        TextButton(onClick = { editingWindow = windows.size }) { Text("添加预订时间") }
+        editingWindow?.let { index ->
+            com.campuseats.ui.merchant.BookingRuleDialog(windows.getOrNull(index), { editingWindow = null }) { rule ->
+                val next = windows.toMutableList()
+                if (index == next.size) next.add(rule) else next[index] = rule
+                change(value.copy(bookingWindowRules = next))
+                editingWindow = null
+            }
         }
         ChooseFields(source.groupTemplates, value.groupTemplates, { "参考规则 · ${it.referenceName}" }) {
             change(value.copy(groupTemplates = it))
