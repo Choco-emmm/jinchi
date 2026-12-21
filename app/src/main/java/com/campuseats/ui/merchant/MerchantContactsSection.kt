@@ -243,7 +243,7 @@ private fun ContactEditor(original: MerchantContact, onDismiss: () -> Unit, onSa
 }
 
 @Composable
-private fun ContactQrPreview(encoded: String) {
+internal fun ContactQrPreview(encoded: String) {
     val image by produceState<android.graphics.Bitmap?>(null, encoded) {
         value = withContext(Dispatchers.Default) { ContactQrImage.decode(encoded) }
     }
