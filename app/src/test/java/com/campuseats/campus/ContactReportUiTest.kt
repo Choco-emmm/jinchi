@@ -216,7 +216,7 @@ class ContactReportUiTest {
     fun rejectedReportAndUnauthorizedReceiptTokenShowClearFeedback() {
         val service = CampusListService { path, _, token ->
             when (path) {
-                "catalog" -> buildJsonObject { put("works", JsonArray(emptyList())) }
+                "catalog" -> buildJsonObject { put("works", buildJsonArray {}) }
                 "reports/status" -> {
                     if (token != "valid-token") throw CampusServiceError(403, "forbidden")
                     buildJsonObject {

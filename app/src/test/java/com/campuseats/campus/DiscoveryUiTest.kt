@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.*
 import com.campuseats.ui.CampusEatsApp
@@ -87,11 +88,12 @@ class DiscoveryUiTest {
         )
     }
 
-    private fun deliveryFor(target: CatalogWork, ids: List<String>) = CatalogDelivery(
+    private fun deliveryFor(target: CatalogWork, ids: List<String>, contacts: Map<String, List<RulePackContact>> = emptyMap()) = CatalogDelivery(
         id = target.id,
         contentVersion = target.contentVersion,
         updated = target.updated,
         entryIds = ids,
+        confirmToken = "confirm-${target.id}-${target.contentVersion}-${ids.joinToString("-")}",
         content = Submission(
             school = target.school,
             campus = target.campus,
@@ -100,7 +102,10 @@ class DiscoveryUiTest {
             note = target.note,
             merchants = ids.map { id ->
                 val name = target.merchants.single { it.id == id }.name
-                RulePackMerchant(name = name, supplyMode = "DELIVERY", ruleNote = "公开规则")
+                RulePackMerchant(
+                    name = name, supplyMode = "DELIVERY", ruleNote = "公开规则",
+                    contacts = contacts[id].orEmpty(),
+                )
             },
             schemaVersion = target.schemaVersion,
             senderAppVersion = target.senderAppVersion,
@@ -121,6 +126,13 @@ class DiscoveryUiTest {
                     val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
                     Json.encodeToJsonElement(deliveryFor(work, ids)).jsonObject
                 }
+                "catalog/deliver" -> {
+                    val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
+                    assertThat(body.keys).contains("confirmToken")
+                    Json.encodeToJsonElement(deliveryFor(work, ids).copy(confirmToken = "")).jsonObject
+                }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                "catalog/import" -> buildJsonObject { put("importCount", 1) }
                 else -> error("unexpected path $path")
             }
         }
@@ -207,6 +219,12 @@ class DiscoveryUiTest {
                     val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
                     Json.encodeToJsonElement(deliveryFor(published, ids)).jsonObject
                 }
+                "catalog/deliver" -> {
+                    val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
+                    assertThat(body.keys).contains("confirmToken")
+                    Json.encodeToJsonElement(deliveryFor(published, ids).copy(confirmToken = "")).jsonObject
+                }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
                 else -> error("unexpected path $path")
             }
         }

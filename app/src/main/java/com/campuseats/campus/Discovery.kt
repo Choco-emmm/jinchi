@@ -27,12 +27,22 @@ data class CatalogDelivery(
     val id: String, val contentVersion: Int, val updated: Long,
     val entryIds: List<String>, val content: Submission,
     val importCount: Int = 0,
+    /** 仅预览响应携带；确认导入后凭它按同一作品版次与商家范围换取联系方式。 */
+    val confirmToken: String = "",
 ) {
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
             senderAppVersion, contentVersion)
     }
 }
+
+@Serializable
+data class CatalogContactNotice(
+    val workId: String,
+    val entryId: String,
+    val field: String,
+    val updated: Long = 0,
+)
 
 private val catalogJson = Json { ignoreUnknownKeys = true }
 
@@ -67,6 +77,51 @@ suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): Cata
     return result
 }
 
+internal suspend fun CampusListService.deliverContacts(preview: CatalogDelivery): CatalogDelivery {
+    if (preview.content.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
+    if (preview.confirmToken.isBlank()) throw CampusServiceError(403, "confirmation_required")
+    val ids = preview.entryIds
+    val names = preview.content.merchants.map { it.name }
+    val response = post("catalog/deliver", buildJsonObject {
+        put("id", preview.id)
+        put("contentVersion", preview.contentVersion)
+        put("entryIds", Json.encodeToJsonElement(ids))
+        put("confirmToken", preview.confirmToken)
+    }, null)
+    val result = catalogJson.decodeFromJsonElement<CatalogDelivery>(response)
+    require(result.id == preview.id && result.contentVersion == preview.contentVersion && result.entryIds == ids)
+    with(result.content) {
+        require(school == preview.content.school && campus == preview.content.campus &&
+            name == preview.content.name && author == preview.content.author)
+        require(schemaVersion == preview.content.schemaVersion &&
+            senderAppVersion == preview.content.senderAppVersion)
+        require(merchants.map { it.name } == names)
+        require(merchants.all { merchant -> merchant.contacts.all {
+            it.wechatId.length <= 128 && it.phone.length <= 64 && it.joinInstructions.length <= 4096
+        } })
+    }
+    return result
+}
+
+suspend fun CampusListService.contactNotices(
+    items: List<Pair<String, String>>,
+): List<CatalogContactNotice> {
+    if (items.isEmpty()) return emptyList()
+    val notices = mutableListOf<CatalogContactNotice>()
+    items.distinct().chunked(100).forEach { chunk ->
+        val response = post("catalog/notices", buildJsonObject {
+            put("items", Json.encodeToJsonElement(chunk.map { (workId, entryId) ->
+                buildJsonObject {
+                    put("workId", workId)
+                    put("entryId", entryId)
+                }
+            }))
+        }, null)
+        notices += catalogJson.decodeFromJsonElement<List<CatalogContactNotice>>(response.getValue("notices"))
+    }
+    return notices
+}
+
 internal suspend fun CampusListService.resumeCatalog(
     imports: PendingListImports, entry: PendingListImports.Entry,
 ): CatalogDelivery {
@@ -86,6 +141,17 @@ internal suspend fun AppContainer.previewCatalog(delivery: CatalogDelivery): Tem
         MatchCampus(delivery.content.school, delivery.content.campus), campuses,
     )
     return backupService.reviewTemplate(preview, preview.merchants.map { it.sourceId }.toSet())
+}
+
+internal suspend fun AppContainer.recheckCatalogDelivery(
+    preview: TemplateImportPreview, delivery: CatalogDelivery,
+): TemplateImportPreview {
+    val ids = checkNotNull(preview.reviewedIds)
+    require(ids == preview.merchants.map { it.sourceId }.toSet() && ids.size == delivery.entryIds.size)
+    val deliveredContacts = delivery.entryIds.indices.associate { index ->
+        index.toString() to delivery.content.merchants[index].contacts
+    }
+    return backupService.reviewTemplate(preview, ids, preview.decisions, deliveredContacts)
 }
 
 internal data class CatalogCommitResult(val summary: ImportSummary, val rows: List<CatalogImport>)

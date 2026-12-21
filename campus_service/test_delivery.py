@@ -1,0 +1,230 @@
+from test_auth import ServiceFixture
+from test_publication import sample
+
+
+class DeliveryTest(ServiceFixture):
+    def setUp(self):
+        super().setUp()
+        self.server.admin_token = "admin"
+        self.alice = self.login("alice@example.org")["token"]
+        self.bob = self.login("bob@example.org")["token"]
+
+    def publish(self, token, content):
+        submitted = self.post("works/submit", token, content=content)
+        admin_work = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == submitted["id"])
+        return self.post(
+            "admin/review", "admin", id=submitted["id"], entryIds=submitted["entryIds"],
+            action="approve", reviewedContacts=admin_work.get("contactReview", []),
+            reviewToken=admin_work["reviewToken"],
+        )
+
+    def content(self, name="北区合集", merchants=None, author="小林"):
+        value = sample()
+        value["name"] = name
+        value["author"] = author
+        if merchants is not None:
+            value["merchants"] = merchants
+        return value
+
+    def preview(self, work, ids=None, version=None):
+        return self.post(
+            "catalog/select", id=work["id"], contentVersion=version or work["contentVersion"],
+            entryIds=ids or work["entryIds"],
+        )
+
+    def deliver(self, work, preview, version=None):
+        return self.post(
+            "catalog/deliver", id=work["id"], contentVersion=version or work["contentVersion"],
+            entryIds=preview["entryIds"], confirmToken=preview["confirmToken"],
+        )
+
+    def report_and_disable(self, work, entry_id, field, value):
+        report = self.post(
+            "reports/submit", workId=work["id"], entryId=entry_id, kind="stop_sharing",
+            source="web", targetField=field, reporterName="商家老板", reporterContact="13900009999",
+            claim="要求停止分享该联系方式", evidence="权属证明",
+        )
+        admin_report = next(
+            r for r in self.post("admin/reports", "admin", workId=work["id"])["reports"] if r["id"] == report["id"]
+        )
+        match = next(c for c in admin_report["merchantContacts"] if c.get(field) == value)
+        ref = match["refs"][field]
+        verified = self.post(
+            "admin/reports/review", "admin", id=report["id"],
+            reviewToken=admin_report["reviewToken"], action="verify_disable",
+            reason="已核实停止分享请求", nextStep="作者可修改或申请复核",
+            verifiedContacts=[dict(index=match["index"], field=field, ref=ref)],
+        )
+        self.assertEqual("disabled", verified["status"])
+        return report, ref
+
+    def test_preview_and_unconfirmed_requests_never_return_contacts(self):
+        merchants = [
+            dict(
+                name=f"午餐{i}", supplyMode="DELIVERY",
+                contacts=[dict(wechatId=f"wx_secret_{i}", phone=f"1380000{i:04d}")],
+            ) for i in range(20)
+        ]
+        work = self.publish(self.alice, self.content(merchants=merchants))
+        chosen = [work["entryIds"][7], work["entryIds"][3], work["entryIds"][9]]
+
+        overview = self.post("catalog")
+        self.assertNotIn("wx_secret_", str(overview))
+        self.assertNotIn("1380000", str(overview))
+        self.assertEqual(20, overview["works"][0]["contactMerchantCount"])
+
+        preview = self.preview(work, chosen)
+        self.assertEqual(chosen, preview["entryIds"])
+        self.assertTrue(preview["confirmToken"])
+        for raw in ("wx_secret_", "1380000", '"contacts"'):
+            self.assertNotIn(raw, str(preview))
+        self.assertFalse(any(m.get("contacts") for m in preview["content"]["merchants"]))
+
+        payload = dict(id=work["id"], contentVersion=1, entryIds=chosen, confirmToken=preview["confirmToken"])
+        self.post("catalog/deliver", status=400, id=work["id"], contentVersion=1, entryIds=chosen)
+        self.post("catalog/deliver", status=400, id=work["id"], contentVersion=1, entryIds=chosen, confirmToken="")
+        self.post("catalog/deliver", status=403, **dict(payload, confirmToken="not-issued"))
+        self.post("catalog/deliver", status=403, **dict(payload, entryIds=[chosen[0], chosen[1]]))
+        self.post("catalog/deliver", status=400, **dict(payload, entryIds=[chosen[0], chosen[0]]))
+        self.post("catalog/deliver", status=403, **dict(payload, contentVersion=2))
+        self.post("catalog/deliver", status=400, **dict(payload, extra=True))
+        self.assertEqual(0, self.post("catalog")["works"][0]["importCount"])
+
+        first = self.deliver(work, preview)
+        self.assertEqual(chosen, first["entryIds"])
+        self.assertEqual(["午餐7", "午餐3", "午餐9"], [m["name"] for m in first["content"]["merchants"]])
+        self.assertEqual("wx_secret_7", first["content"]["merchants"][0]["contacts"][0]["wechatId"])
+        self.assertNotIn("wx_secret_0", str(first))
+        self.assertNotIn("wx_secret_19", str(first))
+        self.assertEqual(first, self.deliver(work, preview))
+        self.assertEqual(0, self.post("catalog")["works"][0]["importCount"])
+
+        fast = self.preview(work, [work["entryIds"][0]])
+        self.now += 1801
+        self.post("catalog/deliver", status=403, id=work["id"], contentVersion=1,
+                  entryIds=[work["entryIds"][0]], confirmToken=fast["confirmToken"])
+        self.post("catalog/select", status=404, id=work["id"], contentVersion=2, entryIds=work["entryIds"])
+
+        fresh = self.preview(work, [work["entryIds"][0]])
+        updated_content = dict(work["content"], merchants=[
+            dict(work["content"]["merchants"][0], ruleNote="改规则")
+        ] + work["content"]["merchants"][1:])
+        revised = self.post(
+            "works/submit", self.alice, id=work["id"], baseVersion=1,
+            entryIds=work["entryIds"], content=updated_content,
+        )
+        self.assertEqual(2, revised["contentVersion"])
+        self.assertEqual("published", revised["status"])
+        self.post("catalog/deliver", status=404, id=work["id"], contentVersion=1,
+                  entryIds=fresh["entryIds"], confirmToken=fresh["confirmToken"])
+        v2_preview = self.preview(work, [work["entryIds"][0]], version=2)
+        self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
+                  action="remove", reason="下架")
+        self.post("catalog/deliver", status=404, id=work["id"], contentVersion=2,
+                  entryIds=v2_preview["entryIds"], confirmToken=v2_preview["confirmToken"])
+
+    def test_delivery_rechecks_disabled_for_old_copied_and_rewritten_contacts(self):
+        merchants = [
+            dict(
+                name="老张轻食", supplyMode="CAMPUS_GROUP_MEAL", pickupPoints=["北门"],
+                contacts=[
+                    dict(wechatId="wx_disable_me", phone="13800001111", joinInstructions="备注北区"),
+                    dict(phone="13900002222"),
+                ],
+            ),
+            dict(
+                name="老张轻食", supplyMode="CAMPUS_GROUP_MEAL", pickupPoints=["南门"],
+                contacts=[dict(wechatId="other_wx")],
+            ),
+            dict(
+                name="隔壁店", supplyMode="CAMPUS_GROUP_MEAL", pickupPoints=["东门"],
+                contacts=[dict(wechatId="neighbor_wx")],
+            ),
+        ]
+        original = self.publish(self.alice, self.content(name="原清单", merchants=merchants))
+        copied_merchants = [
+            dict(
+                name="北区老张", supplyMode="CAMPUS_GROUP_MEAL",
+                contacts=[dict(wechatId="  WX_DISABLE_ME  ", phone="13800009999")],
+            ),
+            dict(name="老张轻食", supplyMode="CAMPUS_GROUP_MEAL", contacts=[dict(wechatId="same_name_other")]),
+        ]
+        copied = self.publish(self.bob, self.content(name="复制清单", author="小陈", merchants=copied_merchants))
+
+        original_preview = self.preview(original)
+        copied_preview = self.preview(copied)
+        _, ref = self.report_and_disable(original, original["entryIds"][0], "wechatId", "wx_disable_me")
+
+        delivered = self.deliver(original, original_preview)
+        first = delivered["content"]["merchants"][0]
+        self.assertNotIn("wechatId", first["contacts"][0])
+        self.assertEqual("13800001111", first["contacts"][0]["phone"])
+        self.assertEqual("备注北区", first["contacts"][0]["joinInstructions"])
+        self.assertEqual([dict(phone="13900002222")], first["contacts"][1:])
+        self.assertEqual("other_wx", delivered["content"]["merchants"][1]["contacts"][0]["wechatId"])
+        self.assertEqual("neighbor_wx", delivered["content"]["merchants"][2]["contacts"][0]["wechatId"])
+
+        copied_delivered = self.deliver(copied, copied_preview)
+        self.assertNotIn("wechatId", copied_delivered["content"]["merchants"][0]["contacts"][0])
+        self.assertEqual("13800009999", copied_delivered["content"]["merchants"][0]["contacts"][0]["phone"])
+        self.assertEqual("same_name_other", copied_delivered["content"]["merchants"][1]["contacts"][0]["wechatId"])
+        self.assertNotIn("wx_disable_me", str(delivered).lower())
+        self.assertNotIn("WX_DISABLE_ME", str(copied_delivered))
+        for private in ("商家老板", "13900009999", "权属证明", "已核实停止分享请求"):
+            self.assertNotIn(private, str(delivered))
+
+        notice = self.post("catalog/notices", items=[
+            dict(workId=original["id"], entryId=original["entryIds"][0]),
+            dict(workId=copied["id"], entryId=copied["entryIds"][0]),
+            dict(workId=original["id"], entryId=original["entryIds"][1]),
+        ])
+        self.assertEqual([
+            dict(workId=original["id"], entryId=original["entryIds"][0], field="wechatId", updated=self.now),
+            dict(workId=copied["id"], entryId=copied["entryIds"][0], field="wechatId", updated=self.now),
+        ], notice["notices"])
+        for secret in ("wx_disable_me", "13800001111", "商家老板", "13900009999", "权属证明"):
+            self.assertNotIn(secret, str(notice))
+        self.post("catalog/notices", status=400, items=[dict(workId=original["id"])])
+        self.post("catalog/notices", status=400, items=[
+            dict(workId=original["id"], entryId="entry")
+        ] * 101)
+
+        # Re-publishing a rewritten old contact (normalized whitespace/case) stays filtered.
+        rewritten_merchants = [dict(merchants[0], contacts=[
+            dict(wechatId=" WX_DISABLE_ME ", phone="13800001111", joinInstructions="备注北区"),
+        ])]
+        rewritten = self.post(
+            "works/submit", self.alice, id=original["id"], baseVersion=1,
+            entryIds=[original["entryIds"][0]],
+            content=dict(original["content"], merchants=rewritten_merchants),
+        )
+        self.assertEqual("pending", rewritten["status"])
+        admin_work = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == original["id"])
+        self.post(
+            "admin/review", "admin", id=original["id"], entryIds=[original["entryIds"][0]],
+            action="approve", reviewToken=admin_work["reviewToken"],
+            reviewedContacts=admin_work.get("contactReview", []),
+        )
+        v2_preview = self.preview(original, [original["entryIds"][0]], version=2)
+        v2_delivered = self.deliver(original, v2_preview, version=2)
+        self.assertNotIn("wechatId", v2_delivered["content"]["merchants"][0]["contacts"][0])
+        self.assertEqual("13800001111", v2_delivered["content"]["merchants"][0]["contacts"][0]["phone"])
+        self.post("catalog/deliver", status=404, id=original["id"], contentVersion=1,
+                  entryIds=original_preview["entryIds"], confirmToken=original_preview["confirmToken"])
+
+        appeal = self.post(
+            "works/contact-appeals", self.alice, workId=original["id"], entryId=original["entryIds"][0],
+            field="wechatId", ref=ref, message="商家确认授权继续分享",
+        )
+        self.post("admin/contact-appeals/review", "admin", id=appeal["id"],
+                  action="approve", resolution="核实授权")
+        restored_preview = self.preview(original, [original["entryIds"][0]], version=2)
+        restored = self.deliver(original, restored_preview, version=2)
+        self.assertEqual(
+            "wx_disable_me",
+            restored["content"]["merchants"][0]["contacts"][0]["wechatId"].strip().lower(),
+        )
+        self.assertEqual([], self.post("catalog/notices", items=[
+            dict(workId=original["id"], entryId=original["entryIds"][0]),
+            dict(workId=copied["id"], entryId=copied["entryIds"][0]),
+        ])["notices"])

@@ -120,7 +120,11 @@ class Request:
         if route == "catalog":
             return catalog.catalog(self.db, data)
         if route == "catalog/select":
-            return catalog.select(self.db, data)
+            return catalog.select(self.db, data, self.now)
+        if route == "catalog/deliver":
+            return catalog.deliver(self.db, data, self.now)
+        if route == "catalog/notices":
+            return catalog.notices(self.db, data)
         if route == "catalog/import":
             return import_counts.record(self.db, data, self.now)
         if route == "reports/submit":
@@ -172,6 +176,8 @@ class Handler(BaseHTTPRequestHandler):
                 if self.path in (
                     "/v1/works/submit",
                     "/v1/catalog/select",
+                    "/v1/catalog/deliver",
+                    "/v1/catalog/notices",
                     "/v1/admin/review",
                     "/v1/reports/submit",
                     "/v1/reports/supplement",
@@ -215,7 +221,9 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(database, send_code, clock=time.time, port=8787):
     with closing(sqlite3.connect(database)) as db:
-        db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA + restrictions.SCHEMA)
+        db.executescript(
+            SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA + restrictions.SCHEMA + catalog.SCHEMA
+        )
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database
     server.admin_token = ""

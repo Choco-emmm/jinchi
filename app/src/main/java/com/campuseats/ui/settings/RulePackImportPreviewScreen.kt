@@ -34,6 +34,7 @@ fun RulePackImportPreviewScreen(
     onToggle: (String) -> Unit,
     onCancel: () -> Unit,
     confirming: Boolean = false,
+    contactsChecked: Boolean = false,
     onDecide: ((String, MatchDecision) -> Unit)? = null,
     onConfirm: () -> Unit,
 ) {
@@ -45,7 +46,8 @@ fun RulePackImportPreviewScreen(
             Text(when {
                 preview.reviewedIds == null -> "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
                 preview.needsDecision || preview.decisions.isNotEmpty() -> "共享联系人可能对应不同配送范围，请核对后确认。"
-                else -> "已在本机完成联系方式核对，确认后写入所选变化。"
+                contactsChecked -> "已在本机完成联系方式核对，确认后写入所选变化。"
+                else -> "已按清单规则核对本机资料；点击确认导入后才会获取所选商家的联系方式，并在本机再次核对重复。确认前不会写入。"
             })
 
             preview.merchants.sortedBy { it.status }.forEach { diff ->

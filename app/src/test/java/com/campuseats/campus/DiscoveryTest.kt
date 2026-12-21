@@ -110,7 +110,7 @@ class DiscoveryTest {
     private fun delivery(version: Int) = CatalogDelivery(work.id, version, work.updated, chosen,
         Submission(work.school, work.campus, work.name, work.author, work.note,
             entries.filter { it.id in chosen }.map { RulePackMerchant(it.name, "DELIVERY", ruleNote = "公开规则") },
-            work.schemaVersion, work.senderAppVersion))
+            work.schemaVersion, work.senderAppVersion), confirmToken = "confirm-$version")
 
     @Test fun afterUpgradeOnlyResumePinnedEntriesFromTheSameRevision() = runBlocking {
         val old = PendingListImports(temp.root, AppVersion(1, "1"))

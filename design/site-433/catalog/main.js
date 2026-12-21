@@ -33,7 +33,9 @@ const supplementSubmit = document.querySelector('#supplement-submit');
 const STATUS_LABELS = {
   submitted: '已受理，待核实',
   needs_supplement: '待补充材料',
-  verified_ready: '已核实，待停用处理',
+  disabled: '已核实并立即停用',
+  restored: '复核后已恢复',
+  verified_ready: '已核实，待停用处理（旧状态）',
   rejected: '已驳回',
 };
 
