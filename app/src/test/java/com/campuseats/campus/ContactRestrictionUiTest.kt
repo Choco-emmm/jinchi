@@ -45,6 +45,7 @@ class ContactRestrictionUiTest {
                     put("token", "token")
                 }
                 "works/mine" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "works/feedback" -> buildJsonObject { put("feedback", JsonArray(emptyList())) }
                 "works/contact-restrictions" -> buildJsonObject {
                     put("emailNotifications", notificationsEnabled)
                     put("restrictions", buildJsonArray {

@@ -43,6 +43,7 @@ with sync_playwright() as pw:
     expect(page.get_by_role("article")).to_contain_text("备注")
     expect(page.get_by_role("article")).to_contain_text("确认导入")
     expect(page.get_by_role("article")).to_contain_text("停用提醒")
+    expect(page.get_by_role("article")).to_contain_text("向清单作者反馈")
     page.get_by_role("link", name="全部章节").click()
     search = page.get_by_role("searchbox")
     search.fill("  增量合并 ")

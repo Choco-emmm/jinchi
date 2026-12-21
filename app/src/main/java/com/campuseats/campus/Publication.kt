@@ -80,6 +80,37 @@ data class AuthorWork(
     }
 }
 
+/** 采纳只改本机草稿的发团规律说明（带幂等标记），不自动投稿或发布。 */
+fun CampusListDraft.adoptFeedback(item: FeedbackItem): CampusListDraft {
+    val localId = entryIds.entries.firstOrNull { it.value == item.entryId }?.key
+        ?: merchants.entries.firstOrNull { it.value.name == item.merchantName }?.key
+        ?: error("清单中未找到对应商家")
+    val merchant = merchants.getValue(localId)
+    val marker = "【清单反馈】${item.message}"
+    val previous = merchant.ruleNote.orEmpty()
+    if (previous.contains(marker)) return this
+    val nextNote = if (previous.isBlank()) marker else previous.trimEnd() + "\n" + marker
+    return copy(merchants = merchants + (localId to merchant.copy(ruleNote = nextNote)))
+}
+
+@Serializable
+data class FeedbackItem(
+    val id: String,
+    val workId: String,
+    val entryId: String,
+    val kind: String = "correction",
+    val message: String = "",
+    val status: String = "open",
+    val resolution: String = "",
+    val workName: String = "",
+    val merchantName: String = "",
+    val school: String = "",
+    val campus: String = "",
+    val workVersion: Int = 1,
+    val created: Long = 0,
+    val updated: Long = 0,
+)
+
 @Serializable
 data class ContactAppealView(
     val id: String = "",
@@ -152,3 +183,24 @@ suspend fun AuthorAccount.submitContactAppeal(
 suspend fun AuthorAccount.setEmailNotifications(owner: String, enabled: Boolean): Boolean =
     post(owner, "works/notifications", buildJsonObject { put("enabled", enabled) })
         .getValue("enabled").jsonPrimitive.boolean
+
+suspend fun CampusListService.submitFeedback(
+    workId: String,
+    entryId: String,
+    message: String,
+    kind: String = "correction",
+): FeedbackItem = wire.decodeFromJsonElement(post("feedback/submit", buildJsonObject {
+    put("workId", workId)
+    put("entryId", entryId)
+    put("kind", kind)
+    put("message", message.trim())
+}, null))
+
+suspend fun AuthorAccount.feedback(owner: String): List<FeedbackItem> =
+    wire.decodeFromJsonElement(post(owner, "works/feedback", buildJsonObject {}).getValue("feedback"))
+
+suspend fun AuthorAccount.handleFeedback(owner: String, id: String, action: String): FeedbackItem =
+    wire.decodeFromJsonElement(post(owner, "works/feedback/handle", buildJsonObject {
+        put("id", id)
+        put("action", action)
+    }))

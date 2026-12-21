@@ -68,6 +68,15 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 - 作者 POST `/v1/works/notifications`（受限）传 `{"enabled": true|false}` 保存邮件通知偏好，传空对象读取；默认开启。停用、复核通过/驳回时在数据库提交后向受影响且开启偏好的作者发送邮件（失败静默不回滚审核/停用结果）。邮件不含举报人信息。
 - 管理员 POST `/v1/admin/contact-restrictions`（受限，可按 `appealStatus` 筛选）查看当前停用项与作者复核申请（含脱敏值、作者昵称、作品/商家和申请说明）；POST `/v1/admin/contact-appeals/review` 传 `id`、`action`（`approve` 恢复 / `reject` 维持停用）和必填 `resolution`（≤500 字）。批准恢复会解除该项停用并把关联举报标记为 `restored`；驳回或批准都记录处理说明并通知作者。
 
+## 清单反馈与作者邮件
+
+普通资料纠错或补充通过清单反馈发给具体作品的作者，不进入公开评论、举报审核或管理员队列；`reports/submit` 的 `correction` 等类型继续返回 `correction_uses_author_feedback`。
+
+- 访客或提交者 POST `/v1/feedback/submit` 传 `workId`、`entryId`、`kind`（`correction` 资料有误 / `supplement` 补充资料）、`message`（1–500 字），不接收提交者身份或作者邮箱等多余字段。服务端校验该作品当前已发布且 `entryId` 属于该版，记录作者、作品版次、清单/商家展示名和反馈内容，返回受理回执（id、status、workId、workName、merchantName、workVersion、kind、created），不返回作者登录邮箱或提交者信息。作品下架、版次不存在或条目不符返回 404。
+- 若作者开启邮件通知，提交后会在数据库提交后向该作者的登录邮箱发送标题含清单名、正文含商家名和反馈消息的测试/生产邮件；邮件只含作者需要处理的反馈，不含提交者身份或作者邮箱回显。作者关闭邮件通知时仍保存站内反馈，仅不发邮件；SMTP 投递失败不回滚已保存的反馈。
+- 作者 POST `/v1/works/feedback`（受限，空对象）只返回本人作品收到的反馈，含 workId、workVersion、entryId、workName、merchantName、kind、message、status（open、adopted、ignored）、resolution、created、updated；不包含作者邮箱或提交者隐私。换机重新登录仍可恢复反馈与处理状态。
+- 作者 POST `/v1/works/feedback/handle`（受限）传 `id` 与 `action`（`adopt` 采纳到草稿 / `ignore` 忽略）。仅反馈所属作者可操作，其他作者返回 404；已处理项再次操作返回 409。后端只记录处理状态，客户端采纳时把反馈追加到对应商家规则说明的本机草稿，需作者核对后按现有审核规则明确提交，不会自动发布。
+
 ## 管理员审核界面
 
 - 受保护的静态审核台位于 `design/site-433/admin/`，同源访问路径为 `/admin/`。页面源码和静态资源不包含令牌；令牌只保存在管理员本机浏览器，以及云服务器运行本服务时的环境变量 `CAMPUS_ADMIN_TOKEN` 中，请求仅通过 `Authorization: Bearer` 发往同源 `/v1/admin/*`。
