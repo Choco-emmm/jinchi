@@ -124,6 +124,7 @@ object AppRoutes {
     const val MEAL_CAPTURE = "capture/meal?uri={uri}"
     const val TASTE_PROFILE = "taste/profile"
     const val BACKUP = "settings/backup"
+    const val CAMPUS_LISTS = "campus-lists/{section}"
     const val BYOK_SETTINGS = "settings/l2"
     const val SETTINGS_NOTIFY = "settings/notify"
     const val SETTINGS_SCHEDULE = "settings/schedule"
@@ -138,6 +139,7 @@ object AppRoutes {
         "merchant/new?supplyMode=${supplyMode.code}"
 
     fun merchantDetail(merchantId: String): String = "merchant/$merchantId"
+    fun campusLists(creator: Boolean = false) = if (creator) "campus-lists/create" else "campus-lists/discover"
     fun merchantEdit(merchantId: String): String = "merchant/$merchantId/edit"
     fun newMealRecord(merchantId: String): String = "meal/new?merchantId=$merchantId"
     fun newUnboundMealRecord(): String = MEAL_NEW_UNBOUND
@@ -645,6 +647,7 @@ private fun CampusEatsContent(
                     onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                     onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                     onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
+                    onOpenCreator = { navController.navigate(AppRoutes.campusLists(creator = true)) },
                     onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
                     onOpenPickupPoints = { navController.navigate(AppRoutes.SETTINGS_PICKUP_POINTS) },

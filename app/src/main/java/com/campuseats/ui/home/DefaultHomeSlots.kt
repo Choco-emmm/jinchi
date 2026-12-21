@@ -513,6 +513,7 @@ internal fun rememberDefaultHomeSlots(
                 onBatchDeleteMerchants = batchDeleteMerchants,
                 onImportFavorites = onPickFavorites,
                 onImportGroupList = onPickGroupList,
+                onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
             )
         },
     )
