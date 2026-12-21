@@ -111,6 +111,7 @@ fun MerchantListScreen(
     onBatchDeleteMerchants: (List<String>) -> Unit = {},
     onImportFavorites: () -> Unit = {},
     onImportGroupList: () -> Unit = {},
+    onOpenCampusLists: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     showTopBar: Boolean = true,
     smartIds: Set<String> = emptySet(),
@@ -267,6 +268,14 @@ fun MerchantListScreen(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false },
                     ) {
+                        DropdownMenuItem(
+                            text = { Text("同校清单") },
+                            leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null) },
+                            onClick = {
+                                showMoreMenu = false
+                                onOpenCampusLists()
+                            },
+                        )
                         DropdownMenuItem(
                             text = { Text("导入美团 / 淘宝闪购收藏截图") },
                             leadingIcon = {

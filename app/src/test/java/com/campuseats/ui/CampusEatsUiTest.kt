@@ -110,6 +110,43 @@ class CampusEatsUiTest {
     }
 
     @Test
+    fun guestCanStartCampusListFromMerchantsAndResumeLocalDraftFromProfile() {
+        val local = runBlocking {
+            container.merchantRepository.createMerchant(
+                MerchantDraft(
+                    name = "柳园早茶", aliases = emptyList(), supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                    stance = MerchantStance.FAVORITE, noteUrl = null, channels = emptyList(),
+                    ruleNote = "本机规则",
+                ),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container) }
+        composeRule.waitForTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("merchant_more_menu_button").performClick()
+        composeRule.waitForText("同校清单").performClick()
+        composeRule.waitForText("发现").assertIsDisplayed()
+        composeRule.onNodeWithText("已导入").performClick()
+        composeRule.onNodeWithText("创作中心").performClick()
+        fun click(text: String) = composeRule.waitForText(text).performScrollTo().performClick()
+        click("制作清单")
+        composeRule.waitForTag("pack_name").performScrollTo().performTextInput("早餐合集")
+        click("柳园早茶")
+        click("编辑对外资料")
+        composeRule.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("周三截单")
+        click("保存草稿")
+        composeRule.waitForText("本机草稿")
+        composeRule.waitForText("早餐合集").assertIsDisplayed()
+        composeRule.onNodeWithTag("campus_lists_back").performClick()
+        composeRule.waitForTag("tab_PROFILE").performClick()
+        composeRule.waitForTag("profile_creator").performScrollTo().performClick()
+        click("早餐合集")
+        click("预览规则包")
+        composeRule.waitForText("发团规律说明 周三截单").performScrollTo().assertIsDisplayed()
+        assertThat(runBlocking { container.merchantRepository.getMerchant(local.merchant.id) }?.merchant?.ruleNote)
+            .isEqualTo("本机规则")
+    }
+
+    @Test
     fun merchantContactCanBeSkippedThenUsedInWechatWithoutBindingAnySource() {
         val merchant = runBlocking {
             container.merchantRepository.createMerchant(

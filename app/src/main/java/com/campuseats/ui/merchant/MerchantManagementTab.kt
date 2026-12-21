@@ -34,6 +34,7 @@ fun MerchantManagementTab(
     onBatchDeleteMerchants: ((List<String>) -> Unit)? = null,
     onImportFavorites: () -> Unit,
     onImportGroupList: () -> Unit = {},
+    onOpenCampusLists: () -> Unit = {},
     onBack: (() -> Unit)? = null,
     onOpenSmart: (String) -> Unit = onOpenDetail,
 ) {
@@ -111,6 +112,7 @@ fun MerchantManagementTab(
         },
         onImportFavorites = onImportFavorites,
         onImportGroupList = onImportGroupList,
+        onOpenCampusLists = onOpenCampusLists,
         onBack = onBack,
         showTopBar = onBack != null,
     )

@@ -52,6 +52,7 @@ import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackFilter
@@ -59,6 +60,7 @@ import com.campuseats.storage.backup.RulePackMerchant
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,12 +70,18 @@ fun RulePackExportScreen(
     onSave: (RulePack) -> Unit,
     onShare: (RulePack) -> Unit,
     busy: Boolean = false,
+    draft: CampusListDraft? = null,
+    onSaveDraft: ((CampusListDraft) -> Unit)? = null,
 ) {
-    var name by remember { mutableStateOf("") }
-    var author by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    var points by remember { mutableStateOf(emptyMap<String, Set<String>>()) }
+    var name by remember { mutableStateOf(draft?.name.orEmpty()) }
+    var author by remember { mutableStateOf(draft?.author.orEmpty()) }
+    var note by remember { mutableStateOf(draft?.note.orEmpty()) }
+    var selected by remember { mutableStateOf(draft?.merchants?.keys.orEmpty()) }
+    var edits by remember { mutableStateOf(draft?.merchants.orEmpty()) }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var points by remember {
+        mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.pickupPoints.toSet() })
+    }
     var preview by remember { mutableStateOf<RulePack?>(null) }
 
     var query by remember { mutableStateOf("") }
@@ -93,6 +101,14 @@ fun RulePackExportScreen(
         catalog.choices.flatMap { it.merchant.groups }.distinct()
     }
     val visibleChoices = remember(catalog.choices, filter) { catalog.filterChoices(filter) }
+    val visibleIds = remember(visibleChoices) { visibleChoices.map { it.id }.toSet() }
+    fun select(ids: Set<String>, checked: Boolean) {
+        selected = if (checked) selected + ids else selected - ids
+        if (!checked) {
+            points = points - ids
+            if (editing?.let(ids::contains) == true) editing = null
+        }
+    }
     val activeFilterCount = listOf(
         supplyMode != null,
         stance != null,
@@ -143,7 +159,8 @@ fun RulePackExportScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("只勾选想分享的商家。公开取餐点需单独勾选，只分享地点名。")
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("包名（选填）") })
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("pack_name"),
+                        label = { Text("包名（选填）") })
                     OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth().testTag("pack_author"),
                         label = { Text("署名（选填）") })
                     OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("备注（选填）") })
@@ -174,12 +191,26 @@ fun RulePackExportScreen(
                                 ) { Text("清除搜索和筛选") }
                             }
                         } else {
+                            val allChecked = selected.containsAll(visibleIds)
+                            TextButton(onClick = { select(visibleIds, !allChecked) }) {
+                                Text(if (allChecked) "取消选择当前 ${visibleIds.size} 家" else "全选当前 ${visibleIds.size} 家")
+                            }
                             visibleChoices.forEach { choice ->
                                 val id = choice.id
                                 val checked = id in selected
                                 PackCheckbox(choice.merchant.name, checked) {
-                                    selected = if (it) selected + id else selected - id
-                                    if (!it) points = points - id
+                                    select(setOf(id), it)
+                                }
+                                if (checked) {
+                                    TextButton(
+                                        onClick = { editing = if (editing == id) null else id },
+                                        modifier = Modifier.padding(start = 24.dp).testTag("pack_edit_$id"),
+                                    ) { Text(if (editing == id) "收起对外资料" else "编辑对外资料") }
+                                    if (editing == id) {
+                                        PublicFields(choice.merchant, edits[id] ?: choice.merchant) {
+                                            edits = edits + (id to it)
+                                        }
+                                    }
                                 }
                                 if (checked && choice.availablePoints.isNotEmpty()) {
                                     Column(Modifier.padding(start = 24.dp)) {
@@ -196,11 +227,22 @@ fun RulePackExportScreen(
                         }
                     }
                     Button(
-                        onClick = { preview = catalog.preview(selected, points, name, author, note) },
-                        enabled = selected.isNotEmpty(),
+                        onClick = { preview = catalog.preview(selected, points, name, author, note, edits) },
+                        enabled = !busy && selected.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("预览规则包") }
-                    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("取消") }
+                    if (onSaveDraft != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val merchants = catalog.selectedMerchants(selected, points, edits)
+                                onSaveDraft(CampusListDraft(draft?.id ?: UUID.randomUUID().toString(),
+                                    name, author, note, merchants))
+                            },
+                            enabled = !busy && selected.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("保存草稿") }
+                    }
+                    TextButton(onClick = back, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("取消") }
                 }
             }
         } else {
@@ -482,6 +524,37 @@ private fun PackCheckbox(label: String, checked: Boolean, change: (Boolean) -> U
     ) {
         Checkbox(checked, onCheckedChange = null)
         Text(label)
+    }
+}
+
+@Composable
+private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, change: (RulePackMerchant) -> Unit) {
+    Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("这里只修改清单中的资料，不影响本机商家。", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value.ruleNote.orEmpty(),
+            onValueChange = { change(value.copy(ruleNote = it.ifBlank { null })) },
+            label = { Text("对外发团规律说明（清空则不分享）") },
+            modifier = Modifier.fillMaxWidth().testTag("pack_rule_note"),
+        )
+        ChooseFields(source.aliases, value.aliases, { "别名 · $it" }) { change(value.copy(aliases = it)) }
+        ChooseFields(source.groups, value.groups, { "分组 · $it" }) { change(value.copy(groups = it)) }
+        ChooseFields(source.channels, value.channels, { "渠道入口 · ${it.label} ${it.rawTarget}" }) {
+            change(value.copy(channels = it))
+        }
+        ChooseFields(source.bookingWindowRules, value.bookingWindowRules, { "${it.repeatLabel()} · ${it.describeRule()}" }) {
+            change(value.copy(bookingWindowRules = it))
+        }
+        ChooseFields(source.groupTemplates, value.groupTemplates, { "参考规则 · ${it.referenceName}" }) {
+            change(value.copy(groupTemplates = it))
+        }
+    }
+}
+
+@Composable
+private fun <T> ChooseFields(source: List<T>, selected: List<T>, label: (T) -> String, change: (List<T>) -> Unit) {
+    (source + selected).distinct().forEach { item ->
+        PackCheckbox(label(item), item in selected) { change(if (it) selected + item else selected - item) }
     }
 }
 
