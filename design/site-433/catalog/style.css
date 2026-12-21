@@ -7,20 +7,30 @@ body {
   margin: auto;
   overflow-wrap: anywhere;
 }
-header, .filters:not([hidden]) { display: flex; align-items: center; gap: 16px; }
-header { justify-content: space-between; padding: 24px 0; }
+header, .filters:not([hidden]), .panel-head { display: flex; align-items: center; gap: 16px; }
+header, .panel-head { justify-content: space-between; }
+header { padding: 24px 0; }
 a { color: inherit; text-decoration: none; font-weight: bold; }
-button, select, .cta { border: 1px solid; border-radius: 24px; font: inherit; padding: 9px 16px; cursor: pointer; }
-.cta, button { background: #af3515; color: white; font-weight: bold; }
-label { flex: 1; min-width: 0; font-weight: bold; }
-select { display: block; width: 100%; margin-top: 6px; background: white; color: inherit; }
+button, select, input, textarea, .cta { border: 1px solid #d5bfa9; border-radius: 16px; font: inherit; padding: 9px 14px; }
+button, select, .cta { border-radius: 24px; cursor: pointer; }
+.cta, button { background: #af3515; border-color: #af3515; color: white; font-weight: bold; max-width: 100%; }
+button.secondary { background: white; color: #301e14; border-color: #d5bfa9; }
+label { display: block; flex: 1; min-width: 0; font-weight: bold; margin-top: 12px; }
+select, input, textarea { display: block; width: 100%; max-width: 100%; margin-top: 6px; background: white; color: inherit; font-weight: normal; }
 .filters { margin-top: 32px; }
+.filters label { margin-top: 0; }
 h1 { margin: 16px 0 0; font-size: clamp(36px, 7vw, 58px); letter-spacing: -.04em; }
-[role=status], small, aside { color: #775642; }
-article { padding: 22px; margin-bottom: 18px; border: 1px solid #eddcc8; background: white; border-radius: 22px; }
+[role=status], small, aside, .muted { color: #775642; }
+article, .panel { padding: 22px; margin-bottom: 18px; border: 1px solid #eddcc8; background: white; border-radius: 22px; }
 h2 { margin: 0; }
-article p:last-child { padding-top: 12px; border-top: 1px dashed #eddcc8; margin-bottom: 0; }
+article p:last-of-type { padding-top: 12px; border-top: 1px dashed #eddcc8; }
+.card-action { margin-top: 12px; }
+.notice, .result { margin-top: 14px; padding: 14px; border-radius: 14px; background: #fff9eb; border: 1px solid #eddcc8; }
+.result p { margin: 4px 0; }
+.error { color: #af3515; font-weight: bold; }
+form button[type=submit] { margin-top: 14px; }
 aside { padding: 32px 0; font-size: 14px; }
 @media (max-width: 520px) {
   .filters:not([hidden]) { display: grid; grid-template-columns: 100%; }
+  .panel-head { flex-wrap: wrap; }
 }
