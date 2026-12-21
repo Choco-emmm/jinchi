@@ -36,9 +36,13 @@ import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEntryDisabledReason
+import com.campuseats.parser.StoredKeywordList
+import com.campuseats.storage.BoundSourceMatcher
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.PublicGroupTemplateEntity
+import com.campuseats.storage.previewPublicTemplate
 import com.campuseats.ui.components.MerchantSelectorField
 import kotlinx.coroutines.launch
 
@@ -49,6 +53,7 @@ private data class GroupListRowState(
     val merchantId: String? = null,
     val bindAsSource: Boolean = true,
     val publicTemplateId: String? = null,
+    val confirmTriggerExpansion: Boolean = false,
 )
 
 /**
@@ -69,7 +74,14 @@ fun GroupListImportDialog(
     publicTemplates: Map<String, List<PublicGroupTemplateEntity>> = emptyMap(),
     /** 系统分享 / 路由带入的已选图片 URI；进入表单后直接识别，不要求再次选图。 */
     initialImageUri: String? = null,
+    scopedMerchantId: String? = null,
+    globalKeywords: StoredKeywordList = StoredKeywordList(),
+    defaultTriggerAtAll: Boolean = false,
+    existingWatchSources: List<WatchSource> = emptyList(),
 ) {
+    val availableMerchants = remember(merchants, scopedMerchantId) {
+        if (scopedMerchantId == null) merchants else merchants.filter { it.merchant.id == scopedMerchantId }
+    }
     var previewItems by remember { mutableStateOf<List<GroupListPreviewItem>>(emptyList()) }
     var rows by remember { mutableStateOf<List<GroupListRowState>>(emptyList()) }
     var scanBusy by remember { mutableStateOf(false) }
@@ -77,10 +89,22 @@ fun GroupListImportDialog(
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
 
+    fun findExistingSource(merchantId: String?, name: String): WatchSource? {
+        if (merchantId.isNullOrBlank()) return null
+        val key = BoundSourceMatcher.normalizeName(name)
+        if (key.isEmpty()) return null
+        return existingWatchSources.firstOrNull {
+            it.merchantId == merchantId && BoundSourceMatcher.normalizeName(it.sourceName) == key
+        }
+    }
+
     fun applyPreview(preview: List<GroupListPreviewItem>) {
         previewItems = preview
         rows = preview.map { item ->
-            GroupListRowState(name = item.name, merchantId = item.existingMerchantId)
+            GroupListRowState(
+                name = item.name,
+                merchantId = scopedMerchantId ?: item.existingMerchantId,
+            )
         }
         error = null
     }
@@ -122,7 +146,7 @@ fun GroupListImportDialog(
         rows = rows.toMutableList().also { it[index] = transform(it[index]) }
     }
 
-    fun manualRow(): GroupListRowState = GroupListRowState(name = "")
+    fun manualRow(): GroupListRowState = GroupListRowState(name = "", merchantId = scopedMerchantId)
 
     fun submit() {
         val decisions = rows.mapIndexed { index, row ->
@@ -135,12 +159,23 @@ fun GroupListImportDialog(
                 merchantId = row.merchantId,
                 bindAsSource = row.bindAsSource,
                 publicTemplateId = row.publicTemplateId,
+                confirmTriggerExpansion = row.confirmTriggerExpansion,
             )
         }
         val incomplete = decisions.filter { it.selected && (it.name.isEmpty() || it.merchantId == null) }
+        val unconfirmedExpansion = rows.any { row ->
+            if (!row.selected || !row.bindAsSource) return@any false
+            val templateId = row.publicTemplateId ?: return@any false
+            val template = publicTemplates[row.merchantId].orEmpty().firstOrNull { it.id == templateId }
+                ?: return@any false
+            val existing = findExistingSource(row.merchantId, row.name)
+            val preview = previewPublicTemplate(existing, template, globalKeywords, existing?.triggerAtAll ?: defaultTriggerAtAll)
+            preview.expandsTriggerScope && !row.confirmTriggerExpansion
+        }
         when {
             decisions.none { it.selected } -> error = "请至少勾选一个会话"
             incomplete.isNotEmpty() -> error = "请为勾选的会话填写名称并选择归属商家"
+            unconfirmedExpansion -> error = "请先确认扩大触发范围后再导入"
             else -> onConfirm(decisions)
         }
     }
@@ -228,14 +263,24 @@ fun GroupListImportDialog(
                                     .testTag("group_list_name_$index"),
                             )
                         }
-                        MerchantSelectorField(
-                            merchants = merchants,
-                            selectedMerchantId = row.merchantId,
-                            label = "归属商家",
-                            onSelect = { id -> updateRow(index) { r -> r.copy(merchantId = id) } },
-                            quickCreate = onQuickCreateMerchant,
-                            tagPrefix = "group_list_merchant_$index",
-                        )
+                        if (scopedMerchantId == null) {
+                            MerchantSelectorField(
+                                merchants = availableMerchants,
+                                selectedMerchantId = row.merchantId,
+                                label = "归属商家",
+                                onSelect = { id ->
+                                    updateRow(index) { r ->
+                                        r.copy(
+                                            merchantId = id,
+                                            publicTemplateId = null,
+                                            confirmTriggerExpansion = false,
+                                        )
+                                    }
+                                },
+                                quickCreate = onQuickCreateMerchant,
+                                tagPrefix = "group_list_merchant_$index",
+                            )
+                        }
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -253,11 +298,29 @@ fun GroupListImportDialog(
                         }
                         if (row.bindAsSource) {
                             val templates = publicTemplates[row.merchantId].orEmpty()
+                                .filter { it.merchantId == row.merchantId }
+                            val existingSource = findExistingSource(row.merchantId, row.name)
                             if (templates.isNotEmpty()) PublicTemplatePicker(
                                 templates = templates,
                                 selectedId = row.publicTemplateId,
-                                onSelect = { id -> updateRow(index) { r -> r.copy(publicTemplateId = id) } },
+                                onSelect = { id ->
+                                    updateRow(index) { r ->
+                                        r.copy(
+                                            publicTemplateId = id,
+                                            confirmTriggerExpansion = false,
+                                        )
+                                    }
+                                    error = null
+                                },
                                 tagPrefix = "group_list_template_$index",
+                                globalKeywords = globalKeywords,
+                                existingSource = existingSource,
+                                defaultTriggerAtAll = existingSource?.triggerAtAll ?: defaultTriggerAtAll,
+                                confirmTriggerExpansion = row.confirmTriggerExpansion,
+                                onConfirmTriggerExpansionChange = { confirmed ->
+                                    updateRow(index) { r -> r.copy(confirmTriggerExpansion = confirmed) }
+                                    error = null
+                                },
                             )
                         }
                     }
