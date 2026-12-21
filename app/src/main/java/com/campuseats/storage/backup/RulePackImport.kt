@@ -38,7 +38,8 @@ data class TemplateMerchantDiff internal constructor(
     val pickupPoints: List<String>,
     val missingGroupTemplates: List<GroupRuleTemplate>,
     internal val target: MerchantWithRelations?,
-    private val defaults: List<String>,
+    internal val defaults: List<String>,
+    val candidates: List<MatchCandidate> = emptyList(),
     val missingContacts: List<RulePackContact> = emptyList(),
 ) {
     private val configuredSlots = target?.merchant?.toDomain()?.bookingWindowRules.orEmpty()
@@ -48,10 +49,37 @@ data class TemplateMerchantDiff internal constructor(
     val selectable get() = status == TemplateDiffStatus.ADD || status == TemplateDiffStatus.FILL
 }
 
+data class MatchCampus(val schoolId: String, val campusId: String? = null)
+
+data class MatchCandidate(
+    val id: String,
+    val name: String,
+    val campuses: Set<MatchCampus>,
+    val sharesContact: Boolean,
+    val pickupPoints: List<String>,
+)
+
+sealed interface MatchDecision {
+    data class Merge(val localId: String) : MatchDecision
+    data object Separate : MatchDecision
+    data object Skip : MatchDecision
+}
+
+internal data class MatchContext(
+    val campus: MatchCampus? = null,
+    val locals: Map<String, Set<MatchCampus>> = emptyMap(),
+    val selected: Set<String>? = null,
+    val decisions: Map<String, MatchDecision> = emptyMap(),
+)
+
 class TemplateImportPreview internal constructor(
     val pack: RulePack,
     val merchants: List<TemplateMerchantDiff>,
+    internal val context: MatchContext = MatchContext(),
 ) {
+    val decisions get() = context.decisions
+    val reviewedIds get() = context.selected
+    val needsDecision get() = merchants.any { it.sourceId in reviewedIds.orEmpty() && it.status == TemplateDiffStatus.AMBIGUOUS }
     val selectableIds get() = merchants.filter { it.selectable }.map { it.sourceId }.toSet()
 }
 
@@ -190,7 +218,16 @@ private val groupNumber = Regex("""(?:第)?[0-9一二三四五六七八九十]+(
 private fun matchKeys(name: String, aliases: List<String>): Set<String> =
     (aliases + name).map(::normalizeName).filter { it.isNotEmpty() && !groupNumber.matches(it) }.toSet()
 
-internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): TemplateImportPreview {
+private fun RulePackContact.keys() = listOfNotNull(
+    normalizeName(wechatId).takeIf { it.isNotEmpty() }?.let { "wx:$it" },
+    phone.filter(Char::isDigit).takeIf { it.isNotEmpty() }?.let { "tel:$it" },
+    qrBase64.takeIf { it.isNotBlank() }?.let { "qr:$it" },
+)
+
+internal suspend fun CampusEatsDatabase.previewPublicPack(
+    pack: RulePack,
+    context: MatchContext = MatchContext(),
+): TemplateImportPreview {
     val index = mutableMapOf<String, MutableSet<String>>()
     val locals = merchantDao().getAllMerchants().filter { it.deletedAtEpochMillis == null }.associateBy { it.id }
     for (merchant in locals.values) {
@@ -202,16 +239,46 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
     val defaults = merchantPickupPointDao().listAll().groupBy { it.merchantId }
     val keys = pack.merchants.map { matchKeys(it.name, it.aliases) }
     val candidates = keys.map { names -> names.flatMap { index[it].orEmpty() }.toSet() }
-    val publicTemplates = pack.merchants.indices.associate { index ->
-        val targetId = candidates[index].singleOrNull()
-        index to (targetId?.let { publicGroupTemplateDao().listForMerchant(it) } ?: emptyList())
+    val pointNames = pickupPointDao().getAll().associate { it.id to it.name }
+    val selectedKeys = pack.merchants.mapIndexed { i, row ->
+        if (i.toString() in context.selected.orEmpty()) row.contacts.flatMap { it.keys() }.toSet() else emptySet()
     }
+    val contactIndex = mutableMapOf<String, MutableSet<String>>()
+    if (selectedKeys.any { it.isNotEmpty() }) {
+        merchantContactDao().listAll().filter { it.merchantId in locals }.forEach { contact ->
+            contact.forSharing().keys().forEach { key -> contactIndex.getOrPut(key) { mutableSetOf() }.add(contact.merchantId) }
+        }
+    }
+    val contactUses = selectedKeys.flatten().groupingBy { it }.eachCount()
     val nameUses = keys.flatten().groupingBy { it }.eachCount()
     val targetUses = candidates.flatten().groupingBy { it }.eachCount()
 
     val rows = pack.merchants.mapIndexed { i, row ->
-        val matches = candidates[i]
-        val target = matches.singleOrNull()?.let { id ->
+        val sourceId = i.toString()
+        val decision = context.decisions[sourceId]
+        val contacts = selectedKeys[i].flatMap { contactIndex[it].orEmpty() }.toSet()
+        val matches = candidates[i] + contacts
+        val options = matches.sorted().map { id ->
+            MatchCandidate(
+                id, locals.getValue(id).name, context.locals[id].orEmpty(), id in contacts,
+                defaults[id].orEmpty().mapNotNull { pointNames[it.pickupPointId] },
+            )
+        }
+        val campusConflict = context.campus?.let { incoming ->
+            options.any { candidate -> candidate.campuses.isNotEmpty() && candidate.campuses.none {
+                it.schoolId == incoming.schoolId &&
+                    (it.campusId == null || incoming.campusId == null || it.campusId == incoming.campusId)
+            } }
+        } == true
+        val ambiguous = campusConflict || keys[i].isEmpty() || keys[i].any { nameUses.getValue(it) > 1 } ||
+            matches.size > 1 || candidates[i].any { targetUses.getValue(it) > 1 } ||
+            contacts.isNotEmpty() || selectedKeys[i].any { contactUses.getValue(it) > 1 }
+        val targetId = when (decision) {
+            is MatchDecision.Merge -> decision.localId.also { require(it in matches) { "本机商家已变化，请重新核对" } }
+            MatchDecision.Separate, MatchDecision.Skip -> null
+            null -> matches.singleOrNull().takeUnless { ambiguous }
+        }
+        val target = targetId?.let { id ->
             MerchantWithRelations(
                 locals.getValue(id), channels[id].orEmpty(), refs[id].orEmpty().mapNotNull { groups[it.groupId] },
             )
@@ -221,19 +288,23 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
         val knownGroups = target?.groups.orEmpty().map { normalizeName(it.name) }.toSet()
         val missingGroups = row.groups.filterNot { normalizeName(it) in knownGroups }
         val localPoints = defaults[target?.merchant?.id].orEmpty().map { it.pickupPointId }
-        val points = if (localPoints.isEmpty()) row.pickupPoints else emptyList()
-        val knownTemplateNames = publicTemplates[i].orEmpty().map { it.referenceKey }.toSet()
-        val missingTemplates = row.groupTemplates.filterNot { normalizeName(it.referenceName) in knownTemplateNames }
-        val knownContacts = if (target == null || row.contacts.isEmpty()) emptySet() else {
+        val knownPoints = localPoints.mapNotNull { pointNames[it] }.map(::normalizeName)
+        val points = if (localPoints.isEmpty() || decision is MatchDecision.Merge) {
+            row.pickupPoints.filterNot { normalizeName(it) in knownPoints }
+        } else emptyList()
+        val knownTemplates = targetId?.let { publicGroupTemplateDao().listForMerchant(it) }.orEmpty()
+        val missingTemplates = row.missingTemplates(knownTemplates, decision is MatchDecision.Merge)
+        val knownContacts = if (sourceId !in context.selected.orEmpty() || target == null || row.contacts.isEmpty()) emptySet() else {
             merchantContactDao().listForMerchant(target.merchant.id).map { it.forSharing() }.toSet()
         }
         val diff = TemplateMerchantDiff(
             i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, missingGroups, points, missingTemplates, target, localPoints,
+            candidates = options,
             missingContacts = row.contacts.filterNot { it in knownContacts },
         )
         val status = when {
-            keys[i].isEmpty() || keys[i].any { nameUses.getValue(it) > 1 } ||
-                matches.size > 1 || matches.any { targetUses.getValue(it) > 1 } -> TemplateDiffStatus.AMBIGUOUS
+            decision == MatchDecision.Skip -> TemplateDiffStatus.SKIP
+            ambiguous && decision == null -> TemplateDiffStatus.AMBIGUOUS
             target == null -> TemplateDiffStatus.ADD
             missingChannels.isNotEmpty() || missingGroups.isNotEmpty() || points.isNotEmpty() ||
                 diff.missingWindows.isNotEmpty() || diff.missingRuleNote != null -> TemplateDiffStatus.FILL
@@ -242,7 +313,33 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
         }
         diff.copy(status = status)
     }
-    return TemplateImportPreview(pack, rows)
+    return TemplateImportPreview(pack, rows, context)
+}
+
+private fun RulePackMerchant.missingTemplates(
+    known: List<PublicGroupTemplateEntity>,
+    explicitMerge: Boolean,
+): List<GroupRuleTemplate> {
+    val used = known.map { it.referenceKey }.toMutableSet()
+    return groupTemplates.mapNotNull { template ->
+        if (used.add(normalizeName(template.referenceName))) return@mapNotNull template
+        if (!explicitMerge) return@mapNotNull null
+        val base = "${template.referenceName} · $name"
+        var label = template.referenceName
+        var suffix = 1
+        while (!used.add(normalizeName(label))) {
+            val saved = known.find { it.referenceKey == normalizeName(label) }
+            if (saved != null && saved.triggerAtAll == template.triggerAtAll &&
+                saved.triggerAttachments == template.triggerAttachments.map { it.name } &&
+                saved.triggerKeywords == template.triggerKeywords &&
+                saved.keywordList.open == template.open.ifEmpty { template.triggerKeywords } &&
+                saved.keywordList.stop == template.stop && saved.keywordList.block == template.block
+            ) return@mapNotNull null
+            label = if (suffix == 1) base else "$base $suffix"
+            suffix++
+        }
+        template.copy(referenceName = label)
+    }
 }
 
 internal suspend fun CampusEatsDatabase.commitPublicPack(
@@ -250,22 +347,35 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
     selectedIds: Set<String>,
     now: Long,
 ): ImportSummary = withTransaction {
-    require(preview.selectableIds.containsAll(selectedIds)) { "只能选择新增或补缺的商家" }
     val selected = preview.merchants.filter { it.sourceId in selectedIds }
-    val fresh = previewPublicPack(preview.pack).merchants.filter { it.sourceId in selectedIds }
+    require(selected.size == selectedIds.size && selected.none { it.status == TemplateDiffStatus.AMBIGUOUS }) {
+        "请先核对疑似重复商家"
+    }
+    require(preview.reviewedIds == selectedIds ||
+        (preview.reviewedIds == null && selected.none { it.incoming.contacts.isNotEmpty() })) { "请先核对选中范围" }
+    val fresh = previewPublicPack(preview.pack, preview.context).merchants.filter { it.sourceId in selectedIds }
     require(fresh == selected) { "商家资料在预览后有变化，请重新预览并确认" }
 
     val summary = ImportSummary(
-        skipped = preview.merchants.size - selected.size,
+        skipped = preview.merchants.size - selected.count { it.selectable },
         merchantsFilled = fresh.count { it.status == TemplateDiffStatus.FILL },
     )
     val groups = customGroupDao().getAllGroups().associateBy { normalizeName(it.name) }.toMutableMap()
     val points = pickupPointDao().getAll().associateBy { normalizeName(it.name) }.toMutableMap()
     var groupOrder = customGroupDao().maxSortOrder()
-    for (diff in fresh) {
+    val written = mutableSetOf<String>()
+    for (original in fresh) {
+        // Several confirmed rows may add data to the same shop. Recompute gaps after prior writes.
+        val diff = if (original.target?.merchant?.id in written) {
+            previewPublicPack(preview.pack, preview.context).merchants.single { it.sourceId == original.sourceId }
+        } else original
         val row = diff.incoming
         val local = diff.target?.merchant
         val id = local?.id ?: UUID.randomUUID().toString()
+        if (preview.decisions[diff.sourceId] == MatchDecision.Skip) continue
+        summary.localMerchantIds[diff.sourceId] = id
+        if (!diff.selectable) continue
+        written.add(id)
         // Never persist external ids. A missing slot may have several distinct repeat schedules.
         val additions = diff.missingWindows.map { it.copy(id = UUID.randomUUID().toString()) }
         val windows = if (additions.isEmpty()) local?.lunchBookingWindow else {
@@ -311,7 +421,7 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
                 pickupPointDao().insert(created)
                 created
             }
-            MerchantPickupPointEntity(id, point.id, index)
+            MerchantPickupPointEntity(id, point.id, diff.defaults.size + index)
         })
         publicGroupTemplateDao().upsertAll(diff.missingGroupTemplates.map { template ->
             val key = normalizeName(template.referenceName)

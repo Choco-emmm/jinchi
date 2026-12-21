@@ -94,6 +94,7 @@ data class ImportSummary(
     var snapshotName: String? = null,
     /** 仅同校清单按商家统计补缺，个人备份保留原有条目统计。 */
     val merchantsFilled: Int? = null,
+    val localMerchantIds: MutableMap<String, String> = mutableMapOf(),
 )
 
 /**
@@ -472,12 +473,26 @@ class BackupService(
         return confirmTemplate(preview, preview.selectableIds)
     }
 
-    suspend fun previewTemplate(bytes: ByteArray): TemplateImportPreview =
-        previewPublicPack(decodePublicFile(bytes))
+    suspend fun previewTemplate(
+        bytes: ByteArray,
+        campus: MatchCampus? = null,
+        localCampuses: Map<String, Set<MatchCampus>> = emptyMap(),
+    ): TemplateImportPreview = previewPublicPack(decodePublicFile(bytes), MatchContext(campus, localCampuses))
 
-    private suspend fun previewPublicPack(pack: RulePack): TemplateImportPreview {
+    private suspend fun previewPublicPack(pack: RulePack, context: MatchContext = MatchContext()): TemplateImportPreview {
         pack.checkCompatibility(currentVersion)
-        return database.withTransaction { database.previewPublicPack(pack) }
+        return database.withTransaction { database.previewPublicPack(pack, context) }
+    }
+
+    suspend fun reviewTemplate(
+        preview: TemplateImportPreview,
+        selectedIds: Set<String>,
+        decisions: Map<String, MatchDecision> = emptyMap(),
+    ): TemplateImportPreview {
+        require(preview.merchants.map { it.sourceId }.toSet().containsAll(selectedIds))
+        require(selectedIds.containsAll(decisions.keys))
+        require(preview.reviewedIds == null || preview.reviewedIds == selectedIds)
+        return previewPublicPack(preview.pack, preview.context.copy(selected = selectedIds.toSet(), decisions = decisions.toMap()))
     }
 
     suspend fun confirmTemplate(preview: TemplateImportPreview, selectedIds: Set<String>): ImportSummary {

@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.campuseats.storage.backup.MatchDecision
 import com.campuseats.storage.backup.TemplateDiffStatus
 import com.campuseats.storage.backup.TemplateImportPreview
 
@@ -33,6 +34,7 @@ fun RulePackImportPreviewScreen(
     onToggle: (String) -> Unit,
     onCancel: () -> Unit,
     confirming: Boolean = false,
+    onDecide: ((String, MatchDecision) -> Unit)? = null,
     onConfirm: () -> Unit,
 ) {
     Scaffold(topBar = { TopAppBar(title = { Text("同校清单增量导入") }) }) { insets ->
@@ -40,16 +42,21 @@ fun RulePackImportPreviewScreen(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("仅补充缺少的资料，保留本机设置。匹配不确定的商家将跳过。", style = MaterialTheme.typography.bodyMedium)
+            Text(if (preview.reviewedIds == null) "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
+                else "共享联系人可能对应不同配送范围，请核对后确认。")
+
             preview.merchants.sortedBy { it.status }.forEach { diff ->
                 val selected = diff.sourceId in selectedIds
+                val enabled = preview.reviewedIds == null && !confirming &&
+                    (diff.selectable || (onDecide != null && diff.status == TemplateDiffStatus.AMBIGUOUS))
+                if (preview.reviewedIds != null && !selected) return@forEach
                 Row(
-                    Modifier.fillMaxWidth().toggleable(selected, enabled = diff.selectable && !confirming, role = Role.Checkbox) {
+                    Modifier.fillMaxWidth().toggleable(selected, enabled = enabled, role = Role.Checkbox) {
                         onToggle(diff.sourceId)
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = selected, onCheckedChange = null, enabled = diff.selectable)
+                    Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
                     Column(Modifier.weight(1f)) {
                         Text(diff.incoming.name, style = MaterialTheme.typography.titleMedium)
                         Text(when(diff.status) {
@@ -58,6 +65,29 @@ fun RulePackImportPreviewScreen(
                             TemplateDiffStatus.SKIP -> "无需变更"
                             TemplateDiffStatus.AMBIGUOUS -> "匹配不确定"
                         }, style = MaterialTheme.typography.bodySmall)
+                        if (preview.decisions[diff.sourceId] == MatchDecision.Skip) Text("已跳过")
+                        if (preview.reviewedIds != null && onDecide != null &&
+                            (diff.status == TemplateDiffStatus.AMBIGUOUS || diff.sourceId in preview.decisions)
+                        ) {
+                            diff.candidates.forEachIndexed { index, candidate ->
+                                val choice = MatchDecision.Merge(candidate.id)
+                                val detail = (candidate.campuses.map { it.campusId ?: it.schoolId } + candidate.pickupPoints)
+                                    .joinToString(" · ")
+                                if (candidate.sharesContact) Text("联系方式相同")
+                                OutlinedButton(
+                                    enabled = !confirming && preview.decisions[diff.sourceId] != choice,
+                                    onClick = { onDecide(diff.sourceId, choice) },
+                                ) { Text("合并到 ${index + 1}. ${candidate.name} $detail") }
+                            }
+                            OutlinedButton(
+                                enabled = !confirming && preview.decisions[diff.sourceId] != MatchDecision.Separate,
+                                onClick = { onDecide(diff.sourceId, MatchDecision.Separate) },
+                            ) { Text("保留独立商家") }
+                            OutlinedButton(
+                                enabled = !confirming && preview.decisions[diff.sourceId] != MatchDecision.Skip,
+                                onClick = { onDecide(diff.sourceId, MatchDecision.Skip) },
+                            ) { Text("跳过") }
+                        }
                         diff.channels.forEach { channel ->
                             Text("${channel.platform.displayName} · ${channel.label} · ${channel.rawTarget}", style = MaterialTheme.typography.bodySmall)
                         }
@@ -95,7 +125,7 @@ fun RulePackImportPreviewScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming) { Text(if (confirming) "正在导入" else "确认导入") }
+                Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming && !preview.needsDecision) { Text(if (confirming) "正在导入" else "确认导入") }
                 OutlinedButton(onClick = onCancel, enabled = !confirming) { Text("取消") }
             }
         }
