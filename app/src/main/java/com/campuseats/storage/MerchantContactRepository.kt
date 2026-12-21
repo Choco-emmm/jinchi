@@ -44,8 +44,7 @@ class MerchantContactRepository(database: CampusEatsDatabase) {
 
     suspend fun save(contact: MerchantContact) {
         require(contact.id.isNotBlank() && contact.merchantId.isNotBlank() && !contact.isEmpty())
-        require(contact.wechatId.length <= 128 && contact.phone.length <= 64 && contact.joinInstructions.length <= 4096)
-        require(contact.qrBase64.length <= (MAX_QR_BYTES + 2) / 3 * 4)
+        checkContactSize(contact.wechatId, contact.phone, contact.qrBase64, contact.joinInstructions)
         dao.save(contact)
     }
 
@@ -53,5 +52,10 @@ class MerchantContactRepository(database: CampusEatsDatabase) {
 
     companion object {
         const val MAX_QR_BYTES = 256 * 1024
+
+        internal fun checkContactSize(wechatId: String, phone: String, qr: String, instructions: String) {
+            require(wechatId.length <= 128 && phone.length <= 64 && instructions.length <= 4096)
+            require(qr.length <= (MAX_QR_BYTES + 2) / 3 * 4)
+        }
     }
 }
