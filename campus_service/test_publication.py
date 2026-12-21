@@ -134,3 +134,39 @@ class PublicationTest(test_auth.ServiceFixture):
         unchanged = self.post("works/submit", self.alice, **request)
         self.assertEqual(1, unchanged["contentVersion"])
         self.assertEqual(20, unchanged["content"]["senderAppVersion"]["code"])
+
+    def test_mixed_revision_needs_each_contact_review_and_stays_private(self):
+        request = self.published(2)
+        shop = self.content["merchants"][0]
+        shop["ruleNote"] = "周三"
+        shop["contacts"] = [dict(wechatId="owner_1", joinInstructions="请报学校"), dict(phone="13800000000")]
+        pending = self.post("works/submit", self.alice, **request)
+        self.assertEqual("pending", pending["status"])
+        self.assertNotIn("contactReview", pending)
+        self.assertEqual(1, self.post("catalog")["works"][0]["contentVersion"])
+        review = self.post("admin/works", self.admin)["works"][0]["contactReview"]
+        self.assertEqual([0, 1], [item["index"] for item in review])
+        args = dict(id=self.key, entryIds=self.entries, reviewToken=pending["reviewToken"])
+        self.post("admin/review", self.admin, 400, action="approve", reviewedContacts=review[:1], **args)
+        self.post("admin/review", self.admin, action="return", reason="核对电话", **args)
+        self.assertEqual("核对电话", self.post("works/mine", self.alice)["works"][0]["reason"])
+        shop["contacts"][1]["phone"] = "138-0000-0000"
+        fixed = self.post("works/submit", self.alice, **request)
+        self.assertEqual(review, self.post("admin/works", self.admin)["works"][0]["contactReview"])
+        args["reviewToken"] = fixed["reviewToken"]
+        self.post("admin/review", self.admin, action="approve", reviewedContacts=review, **args)
+        overview = self.post("catalog")["works"][0]
+        self.assertEqual(1, overview["contactMerchantCount"])
+        self.assertTrue(overview["merchants"][0]["hasContacts"])
+        self.assertFalse(overview["merchants"][1].get("hasContacts"))
+        selected = self.post("catalog/select", id=self.key, contentVersion=2, entryIds=self.entries)
+        for private in ("owner_1", "请报学校", "138-0000", "contacts", "refs"):
+            self.assertNotIn(private, str([overview, selected]))
+        request["baseVersion"] = 2
+        shop["ruleNote"] = "周五"
+        self.assertEqual("published", self.post("works/submit", self.alice, **request)["status"])
+        request["baseVersion"] = 3
+        shop["contacts"][0]["joinInstructions"] = "请报校区"
+        self.assertEqual("pending", self.post("works/submit", self.alice, **request)["status"])
+        old = self.post("works/version", self.alice, id=self.key, version=2)
+        self.assertEqual("请报学校", old["content"]["merchants"][0]["contacts"][0]["joinInstructions"])

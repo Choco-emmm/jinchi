@@ -26,10 +26,37 @@ def review_token(row):
     return hashlib.sha256(snapshot.encode()).hexdigest()
 
 
-def work(row):
-    return dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
+def contact_refs(contact):
+    """Internal channel identities across releases and copies. Never send to readers."""
+    refs = {}
+    for field, value in contact.items():
+        if not value:
+            continue
+        if field != "qrBase64":
+            value = unicodedata.normalize("NFKC", value).casefold()
+            if field == "phone":
+                value = re.sub(r"\D", "", value)
+                if len(value) == 13 and value.startswith("861"):
+                    value = value[2:]
+            else:
+                value = re.sub(r"[\s\u200b\ufeff]", "", value)
+        refs[field] = hashlib.sha256(f"{field}:{value}".encode()).hexdigest()
+    return refs
+
+
+def contact_review(entries, content):
+    return [dict(entryId=key, index=i, refs=contact_refs(contact))
+            for key, merchant in zip(entries, content["merchants"])
+            for i, contact in enumerate(merchant.get("contacts", []))]
+
+
+def work(row, admin=False):
+    result = dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
                 contentVersion=row["version"], content=json.loads(row["content"]),
                 entryIds=json.loads(row["entries"]))
+    if admin and (review := contact_review(result["entryIds"], result["content"])):
+        result["contactReview"] = review
+    return result
 
 
 def mine(db, owner):
@@ -80,7 +107,15 @@ def validate(content):
     merchants = items(content, "merchants")
     check(merchants)
     for merchant in merchants:
-        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints", "name")
+        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts", "name")
+        for contact in items(merchant, "contacts"):
+            fields(contact, "wechatId phone joinInstructions")
+            for key, limit in (("wechatId", 128), ("phone", 64), ("joinInstructions", 4096)):
+                value = contact.get(key, "")
+                check(isinstance(value, str) and len(value) <= limit)
+            check(any(value.strip() for value in contact.values()))
+            if contact.get("phone"):
+                check(re.search(r"\d", contact["phone"]))
         check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND"))
         text(merchant.get("ruleNote", ""))
         for key in ("aliases", "groups", "pickupPoints"):
@@ -127,6 +162,8 @@ BULK_REVIEW_COUNT = 10
 def requires_review(previous, content, entries):
     before = dict(zip(previous["entryIds"], previous["content"]["merchants"]))
     after = dict(zip(entries, content["merchants"]))
+    if any(m.get("contacts", []) != before.get(key, {}).get("contacts", []) for key, m in after.items()):
+        return True
     changed = sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
     return changed >= BULK_REVIEW_COUNT or any(
         previous["content"][key] != content[key] for key in ("school", "campus", "name", "author", "note")
@@ -156,7 +193,7 @@ def revise(db, owner, row, data, now):
     if requires_review(previous, content, entries):
         return work(candidate)
     return review(db, dict(id=row["id"], entryIds=entries, action="approve",
-                           reviewToken=review_token(candidate)), now)
+                           reviewedContacts=contact_review(entries, content), reviewToken=review_token(candidate)), now)
 
 
 def submit(db, owner, data, now):
@@ -198,7 +235,9 @@ def review(db, data, now):
     version = row["version"]
     reason = ""
     if action == "approve":
-        validate(json.loads(row["content"]))
+        content = json.loads(row["content"])
+        validate(content)
+        check(data.get("reviewedContacts", []) == contact_review(data["entryIds"], content))
         version += 1
         db.execute("INSERT INTO releases VALUES (?,?,?,?,?)",
                    (key, version, now, row["content"], row["entries"]))

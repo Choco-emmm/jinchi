@@ -99,7 +99,7 @@ class Request:
                 raise ApiError(403, "admin_required")
             if route == "admin/works":
                 rows = self.db.execute("SELECT * FROM works ORDER BY updated DESC")
-                return {"works": [publication.work(row) for row in rows]}
+                return {"works": [publication.work(row, admin=True) for row in rows]}
             if route == "admin/review":
                 return publication.review(self.db, data, self.now)
         if route == "catalog":
@@ -134,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers["Content-Length"] or 0)
-            limit = 1024 * 1024 if self.path in ("/v1/works/submit", "/v1/catalog/select") else 4096
+            limit = 1024 * 1024 if self.path in ("/v1/works/submit", "/v1/catalog/select", "/v1/admin/review") else 4096
             if not self.path.startswith("/v1/") or not 0 < size <= limit:
                 raise ApiError(400, "invalid_request")
             data = json.loads(self.rfile.read(size))
