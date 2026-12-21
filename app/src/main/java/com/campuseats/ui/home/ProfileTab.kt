@@ -40,6 +40,7 @@ fun ProfileTabBody(
     onOpenProvince: () -> Unit = {},
     onOpenBackup: () -> Unit,
     onOpenCreator: () -> Unit = {},
+    onOpenContactReport: () -> Unit = {},
     onOpenNotifySettings: () -> Unit,
     onOpenByokSettings: () -> Unit,
     onOpenPickupPoints: () -> Unit = {},
@@ -83,6 +84,12 @@ fun ProfileTabBody(
             "数据与档案",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ProfileEntryCard(
+            title = "商家停止分享请求",
+            description = "按清单和商家提交，管理员核实",
+            tag = "profile_contact_report",
+            onClick = onOpenContactReport,
         )
         ProfileEntryCard(
             title = "隐私与权限说明",

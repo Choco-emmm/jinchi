@@ -125,6 +125,7 @@ object AppRoutes {
     const val TASTE_PROFILE = "taste/profile"
     const val BACKUP = "settings/backup"
     const val CAMPUS_LISTS = "campus-lists/{section}"
+    const val CONTACT_REPORT = "settings/contact-report"
     const val BYOK_SETTINGS = "settings/l2"
     const val SETTINGS_NOTIFY = "settings/notify"
     const val SETTINGS_SCHEDULE = "settings/schedule"
@@ -657,6 +658,7 @@ private fun CampusEatsContent(
                     onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                     onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
                     onOpenCreator = { navController.navigate(AppRoutes.campusLists(creator = true)) },
+                    onOpenContactReport = { navController.navigate(AppRoutes.CONTACT_REPORT) },
                     onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
                     onOpenPickupPoints = { navController.navigate(AppRoutes.SETTINGS_PICKUP_POINTS) },

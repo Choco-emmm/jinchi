@@ -20,8 +20,77 @@
       <label>校区<select id="campus"></select></label>
     </div>
     <p role="status">正在加载同校清单…</p>
-    <button hidden>重试</button>
+    <button id="retry" type="button" hidden>重试</button>
     <div id="works"></div>
+
+    <section id="report-panel" class="panel" hidden>
+      <div class="panel-head">
+        <h2>商家停止分享联系方式</h2>
+        <button id="report-close" type="button" class="secondary">收起</button>
+      </div>
+      <p id="report-target" class="muted"></p>
+      <p class="muted">无需注册作者账号。官网不为受理而展示隐藏联系方式；提交后不自动下架或停用，由管理员核实后再处理。您的身份、联系方式和举证材料仅管理员可见，不会向清单作者公开。</p>
+      <label>请求类型
+        <select id="report-kind">
+          <option value="stop_sharing">商家要求停止分享联系方式（交管理员核实）</option>
+          <option value="correction">普通资料纠错或补充（如截单时间、取餐点有误）</option>
+        </select>
+      </label>
+      <p id="report-correction-hint" class="notice" hidden>普通资料纠错不进入举报流程。请在今吃打开对应商家详情，向清单作者发送纠错或补充建议。</p>
+      <form id="report-form">
+        <label>涉事商家
+          <select id="report-merchant" required></select>
+        </label>
+        <label>涉事联系方式类型（选填）
+          <select id="report-field">
+            <option value="">不限 / 未说明</option>
+            <option value="wechatId">微信号</option>
+            <option value="phone">电话</option>
+            <option value="qrBase64">二维码</option>
+            <option value="joinInstructions">入群说明</option>
+          </select>
+        </label>
+        <label>您的称呼
+          <input id="report-name" type="text" maxlength="100" required placeholder="例如：张老板">
+        </label>
+        <label>联系您的方式（仅管理员核实用，不向作者公开）
+          <input id="report-contact" type="text" maxlength="200" required placeholder="手机、微信或邮箱">
+        </label>
+        <label>停止分享说明
+          <textarea id="report-claim" rows="3" maxlength="2000" required placeholder="说明您与该商家的关系及希望停止分享的原因"></textarea>
+        </label>
+        <label>权属或关系证明
+          <textarea id="report-evidence" rows="3" maxlength="4000" required placeholder="填写门店与联系方式归属说明等核实材料"></textarea>
+        </label>
+        <p id="report-error" class="error" hidden></p>
+        <button id="report-submit" type="submit">提交停止分享请求</button>
+      </form>
+      <div id="report-result" class="result" hidden></div>
+    </section>
+
+    <section id="report-lookup" class="panel">
+      <h2>查询举报进度 / 补充材料</h2>
+      <p class="muted">提交停止分享请求后，凭受理编号和查询回执码查看本人处理进度与简要理由，其他人不可查看。</p>
+      <form id="lookup-form">
+        <label>受理编号
+          <input id="lookup-id" type="text" maxlength="128" required placeholder="输入受理编号">
+        </label>
+        <label>查询回执码
+          <input id="lookup-token" type="text" maxlength="256" required placeholder="输入查询回执码">
+        </label>
+        <p id="lookup-error" class="error" hidden></p>
+        <button id="lookup-submit" type="submit">查询进度</button>
+      </form>
+      <div id="lookup-result" class="result" hidden></div>
+      <form id="supplement-form" hidden>
+        <label>补充材料说明
+          <textarea id="supplement-note" rows="3" maxlength="4000" required placeholder="补充能够证明您与涉事联系方式关系的材料说明"></textarea>
+        </label>
+        <p id="supplement-error" class="error" hidden></p>
+        <button id="supplement-submit" type="submit">提交补充材料</button>
+      </form>
+    </section>
+
     <aside>官网只展示审核通过的概览，不提供商家联系方式。私发文件可能含联系方式，转发前请先征得同意。</aside>
   </main>
 </body>

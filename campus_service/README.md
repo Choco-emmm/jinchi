@@ -48,3 +48,11 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 - `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name，附有联系方式时标记 `hasContacts: true`）；有附联系方式商家时提供 `contactMerchantCount`。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
 - `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料（不含任何联系方式），格式同作者作品，省略 status 和 reason，商家顺序与请求一致。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
 - 用 `python -B design/site-433/catalog/check.py` 运行窄屏联调测试。需要 Playwright，可设置环境变量 BROWSER_CHANNEL 为 chrome。测试仅访问临时回环服务。
+
+## 商家停止分享举报与核实
+
+无需作者账号即可按作品与商家条目发起举报；提交举报不自动下架作品或停用联系方式，且接口不返回作品中保存的微信号、电话、二维码或入群说明。普通资料纠错不进入该流程。
+
+- 访客 POST `/v1/reports/submit` 传 `workId`、`entryId`、`kind`（仅接受 `stop_sharing`；传 `correction` 等普通纠错返回 400）、`source`（`web` 或 `app`）、可选 `targetField`、`reporterName`、`reporterContact`、`claim`、`evidence` 及可选 `evidenceImages`（最多 2 张 PNG/JPEG Base64，单张不超过 256 KiB）。返回 `id`、仅本次返回一次的 `receiptToken` 以及当前状态 `submitted`。
+- 举报人以 `Authorization: Bearer <receiptToken>` 调用 POST `/v1/reports/status`（传 `id`）查看结果、简要理由 `reason` 和后续建议 `nextStep`；调用 POST `/v1/reports/supplement`（传 `id`、`note` 和/或 `evidenceImages`）在待核实或待补件状态补充材料。未带令牌返回 401，其他角色或他人令牌返回 403。
+- 管理员以 `CAMPUS_ADMIN_TOKEN` 调用 POST `/v1/admin/reports`（可按 `reportStatus`、`workId` 筛选）查看举报材料及严格限定在对应 `(workId, entryId)` 内的 `merchantContacts`；调用 POST `/v1/admin/reports/review` 传 `id`、`reviewToken`、`action`（`request_supplement`、`reject`、`verify_disable`）、`reason`、`nextStep`（`verify_disable` 另传归属于该 `(workId, entryId)` 的 `verifiedContacts`）。状态变为 `verified_ready` 后可供下一步单项停用处理。作者接口与公开接口均不暴露举报人身份、联系方式和举证材料。
