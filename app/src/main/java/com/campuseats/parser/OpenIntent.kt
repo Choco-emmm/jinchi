@@ -62,7 +62,7 @@ object OpenIntentClassifier {
 
     private val atAllMarkers = listOf("@所有人", "@全体成员", "[有人@我]", "有人@我", "@我")
     private val attachmentMarkers = listOf("[小程序]", "[链接]", "[图片]", "小程序", "https://", "http://")
-    private val questionMarkers = listOf("请问", "有没有", "大家", "谁要", "哪里买", "拼吗", "团吗", "还有吗")
+    private val questionMarkers = listOf("请问", "有没有", "谁要", "哪里买", "拼吗", "团吗", "还有吗")
     private val priceRegex = Regex("""\d+\s*(?:元|块|¥|￥)""")
     private val menuWords = listOf("菜单", "套餐", "口味", "品名", "配料", "奶酪球", "吐司", "贝果")
     private val previewMarkers = listOf("预告价", "上新预告", "预告", "选品清单", "选品")

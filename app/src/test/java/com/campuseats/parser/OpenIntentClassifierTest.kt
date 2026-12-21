@@ -82,6 +82,15 @@ class OpenIntentClassifierTest {
     }
 
     @Test
+    fun announcementAddressingEveryone_isNotQuestion() {
+        val evidence = examine("这是今天的菜单和配送时间，欢迎大家下单@所有人")
+
+        assertThat(evidence.question).isFalse()
+        assertThat(evidence.openKeywordHit?.keyword).isEqualTo("下单")
+        assertThat(OpenIntentClassifier.classify(evidence)).isEqualTo(OpenIntent.CONFIRMED_OPEN)
+    }
+
+    @Test
     fun plainSmallTalk_isNeutral() {
         val evidence = examine("可以的，好的亲")
 

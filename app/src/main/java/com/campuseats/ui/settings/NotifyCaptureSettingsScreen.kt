@@ -44,6 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.capture.SourceCheckupFinding
+import com.campuseats.capture.SourceCheckupIssue
+import com.campuseats.capture.SourceConfigCheckupEvaluator
 import com.campuseats.notify.NotificationHealthStatus
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.LocalKeywordCategory
@@ -117,10 +120,12 @@ fun NotifyCaptureSettingsScreen(
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit = { _, _ -> },
     onUpdateWatchSupportedPoints: (String, List<String>) -> Unit = { _, _ -> },
     onOpenMerchant: (String) -> Unit = {},
-    smartConfig: @Composable (com.campuseats.storage.Merchant, WatchSource) -> Unit = { _, _ -> },
+    smartConfig: @Composable (com.campuseats.storage.Merchant, WatchSource, () -> Unit) -> Unit = { _, _, _ -> },
     globalKeywords: StoredKeywordList = StoredKeywordList(),
     auditLogs: List<CaptureAuditLog>,
     zoneId: ZoneId,
+    /** 配置体检与 24 小时零到达判断的当前时刻；由宿主传入容器时钟。 */
+    nowMillis: Long = 0L,
     inboxEntries: List<DurableInboxEntry> = emptyList(),
     onResubmitInbox: (String) -> Unit = {},
     notifyGuideSeen: Boolean = false,
@@ -146,6 +151,19 @@ fun NotifyCaptureSettingsScreen(
     onOpenSourceWizard: () -> Unit = {},
     onOpenScreenshotImport: () -> Unit = {},
 ) {
+    val sourceCheckups: Map<String, List<SourceCheckupFinding>> = remember(
+        watchSources, inboxEntries, globalKeywords, ignoredSources, nowMillis,
+    ) {
+        watchSources.associate { source ->
+            source.id to SourceConfigCheckupEvaluator.fromInbox(
+                source = source,
+                inboxEntries = inboxEntries,
+                globalKeywords = globalKeywords,
+                ignoredSources = ignoredSources,
+                nowMillis = nowMillis,
+            )
+        }
+    }
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -233,6 +251,7 @@ fun NotifyCaptureSettingsScreen(
                 onUpdateWatchSupportedPoints = onUpdateWatchSupportedPoints,
                 onOpenMerchant = onOpenMerchant,
                 smartConfig = smartConfig,
+                sourceCheckups = sourceCheckups,
             )
 
             var defaultsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
@@ -303,7 +322,8 @@ private fun WatchSourceCard(
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit,
     onUpdateWatchSupportedPoints: (String, List<String>) -> Unit,
     onOpenMerchant: (String) -> Unit,
-    smartConfig: @Composable (com.campuseats.storage.Merchant, WatchSource) -> Unit,
+    smartConfig: @Composable (com.campuseats.storage.Merchant, WatchSource, () -> Unit) -> Unit,
+    sourceCheckups: Map<String, List<SourceCheckupFinding>> = emptyMap(),
 ) {
     var sourceName by remember { mutableStateOf("") }
     var merchantId by remember { mutableStateOf<String?>(null) }
@@ -596,6 +616,18 @@ private fun WatchSourceCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         Text(source.triggerParseSummary(), style = MaterialTheme.typography.labelSmall)
+                        sourceCheckups[source.id].orEmpty()
+                            .filter { it.issue != SourceCheckupIssue.EMPTY_CONDITION && it.issue != SourceCheckupIssue.AI_PAUSED }
+                            .forEach { finding ->
+                                Text(
+                                    finding.title,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.testTag(
+                                        "watch_checkup_${source.id.hashCode()}_${finding.issue.name.lowercase()}",
+                                    ),
+                                )
+                            }
                         Text(if (editing) "收起规则" else "修改规则", color = MaterialTheme.colorScheme.primary,
                             style = MaterialTheme.typography.labelMedium)
                     }
@@ -626,7 +658,7 @@ private fun WatchSourceCard(
                         TextButton(onClick = { showSmartConfig = !showSmartConfig }) {
                             Text(if (showSmartConfig) "收起 AI 帮配" else "AI 帮配")
                         }
-                        if (showSmartConfig) smartConfig(ownerMerchant, source)
+                        if (showSmartConfig) smartConfig(ownerMerchant, source) { editingTriggerFor = source }
                     }
                     val inheritedCount = source.keywordList.followsGlobal.orEmpty().size
                     Text(

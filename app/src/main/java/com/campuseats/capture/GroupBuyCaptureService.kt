@@ -673,7 +673,10 @@ class GroupBuyCaptureService(
             }
         }
         // 群友提问语气（即使夹带开团词）只作弱信号：不建活动、不提醒、不落线索。
-        if (evidence.question && result.action != CaptureAction.STOP_CLOSED) {
+        // 带 @所有人 的群发公告同时命中开团词时按公告处理，不因口语里的提问词被吞。
+        if (evidence.question && result.action != CaptureAction.STOP_CLOSED &&
+            !(evidence.atAll && evidence.openKeywordHit != null)
+        ) {
             return GroupBuyCaptureOutcome.Ignored
         }
 
