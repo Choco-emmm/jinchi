@@ -247,7 +247,8 @@ fun RulePackExportScreen(
                             onClick = {
                                 val merchants = catalog.selectedMerchants(selected, points, edits, contacts)
                                 onSaveDraft(CampusListDraft(draft?.id ?: UUID.randomUUID().toString(),
-                                    name, author, note, merchants))
+                                    name, author, note, merchants, draft?.school.orEmpty(), draft?.campus.orEmpty(),
+                                    draft?.workId, draft?.owner))
                             },
                             enabled = !busy && selected.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
@@ -605,7 +606,7 @@ internal fun PackContactReview(contact: RulePackContact) {
 }
 
 @Composable
-private fun PublicMerchantCard(shop: RulePackMerchant) {
+internal fun PublicMerchantCard(shop: RulePackMerchant) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(shop.name, style = MaterialTheme.typography.titleMedium)
