@@ -2,6 +2,7 @@
 import publication
 import catalog
 import import_counts
+import reports
 import os
 from publication import ApiError
 import hashlib
@@ -35,6 +36,7 @@ class Request:
     def __init__(self, server, db, token):
         self.server = server
         self.db = db
+        self.has_token = bool(token)
         self.token = token_hash(token)
         self.now = int(server.clock())
 
@@ -105,12 +107,22 @@ class Request:
                 return publication.review(self.db, data, self.now)
             if route == "admin/contact-usages":
                 return publication.contact_usages(self.db, data)
+            if route == "admin/reports":
+                return reports.list_admin(self.db, data)
+            if route == "admin/reports/review":
+                return reports.review(self.db, data, self.now)
         if route == "catalog":
             return catalog.catalog(self.db, data)
         if route == "catalog/select":
             return catalog.select(self.db, data)
-        if route == "catalog/import":
+if route == "catalog/import":
             return import_counts.record(self.db, data, self.now)
+        if route == "reports/submit":
+            return reports.submit(self.db, data, self.now)
+        if route == "reports/status":
+            return reports.status(self.db, data, self.has_token, self.token)
+        if route == "reports/supplement":
+            return reports.supplement(self.db, data, self.has_token, self.token, self.now)
         if route == "works/mine":
             return {"works": publication.mine(self.db, self.author()["id"])}
         if route == "works/version":
@@ -139,7 +151,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers["Content-Length"] or 0)
-            limit = 1024 * 1024 if self.path in ("/v1/works/submit", "/v1/catalog/select", "/v1/admin/review") else 4096
+            limit = (
+                1024 * 1024
+                if self.path in (
+                    "/v1/works/submit",
+                    "/v1/catalog/select",
+                    "/v1/admin/review",
+                    "/v1/reports/submit",
+                    "/v1/reports/supplement",
+                    "/v1/admin/reports/review",
+                )
+                else 4096
+            )
             if not self.path.startswith("/v1/") or not 0 < size <= limit:
                 raise ApiError(400, "invalid_request")
             data = json.loads(self.rfile.read(size))
@@ -170,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(database, send_code, clock=time.time, port=8787):
     with closing(sqlite3.connect(database)) as db:
-        db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA)
+db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA)
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database
     server.admin_token = ""

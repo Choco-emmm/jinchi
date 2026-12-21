@@ -91,6 +91,13 @@ internal fun NavGraphBuilder.settingsDestinations(
         )
     }
 
+    composable(AppRoutes.CONTACT_REPORT) {
+        ContactReportScreen(
+            service = container.campusListService,
+            onBack = { navController.popBackStack() },
+        )
+    }
+
     composable(AppRoutes.TASTE_PROFILE) {
         TasteProfileScreen(
             repository = container.tasteProfileRepository,
