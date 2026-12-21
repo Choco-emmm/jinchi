@@ -656,6 +656,7 @@ private fun CampusEatsContent(
                     onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                     onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                     onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
+                    onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
                     onOpenCreator = { navController.navigate(AppRoutes.campusLists(creator = true)) },
                     onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
