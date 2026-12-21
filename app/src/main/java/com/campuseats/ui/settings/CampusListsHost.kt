@@ -21,6 +21,7 @@ import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -113,7 +114,10 @@ internal fun CampusListsHost(
                     Section.DISCOVER -> Text("暂无在线清单。你可以在创作中心制作清单，或打开同学发来的规则包。")
                     Section.IMPORTED -> Text("导入的商家可以在商家页查看。")
                     Section.CREATOR -> {
-                        AuthorAccountSection(container)
+                        var login by remember { mutableStateOf(false) }
+                        val author by container.authorAccount.author.collectAsState()
+                        val mine = drafts.filter { it.owner == null || it.owner == author?.id }
+                        AuthorAccountSection(container, login) { login = false }
                         LaunchedEffect(store) {
                             runCatching { store.list() }
                                 .onSuccess { drafts = it }
@@ -124,11 +128,12 @@ internal fun CampusListsHost(
                         }
                         Text("本机草稿", style = MaterialTheme.typography.titleMedium)
                         Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
-                        drafts.forEach { draft ->
+                        mine.forEach { draft ->
                             OutlinedButton(onClick = { edit(draft) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                                 Text(draft.name.ifBlank { draft.merchants.values.first().name + "等 ${draft.merchants.size} 家" })
                             }
                         }
+                        PublicationSection(container.authorAccount, mine, onEdit = { edit(it) }, onLogin = { login = true })
                     }
                 }
             }

@@ -8,7 +8,7 @@ from pathlib import Path
 from server import make_server
 
 
-class ServiceTest(unittest.TestCase):
+class ServiceFixture(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
@@ -40,6 +40,8 @@ class ServiceTest(unittest.TestCase):
         self.assertEqual({}, self.post("auth/code", email=email))
         return self.post("auth/login", email=email, code=self.inbox[email])
 
+
+class ServiceTest(ServiceFixture):
     def test_verified_email_recovers_author_without_becoming_signature(self):
         session = self.login("alice@example.org")
         self.assertNotIn("alice", str(session))
@@ -94,3 +96,4 @@ class ServiceTest(unittest.TestCase):
         for email in ("malformed", "one@example.org\nBcc: two@example.org", "a..b@example.org"):
             self.post("auth/code", email=email, status=400)
         self.assertEqual({}, self.inbox)
+
