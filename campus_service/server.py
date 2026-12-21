@@ -1,4 +1,5 @@
 """Campus list API. Run behind an HTTPS reverse proxy on the same host."""
+import publication
 import hashlib
 import hmac
 import json
@@ -93,6 +94,10 @@ class Request:
                             (token_hash(token), author["id"], self.now + 30 * 86400))
             return dict(author, token=token)
 
+        if route == "works/mine":
+            return {"works": publication.mine(self.db, self.author()["id"])}
+        if route == "works/submit":
+            return publication.submit(self.db, self.author()["id"], data, self.now)
         if route == "auth/me":
             return self.author()
         if route == "auth/logout":
@@ -145,7 +150,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(database, send_code, clock=time.time, port=8787):
     with closing(sqlite3.connect(database)) as db:
-        db.executescript(SCHEMA)
+        db.executescript(SCHEMA + publication.SCHEMA)
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database
     server.clock = clock
@@ -185,3 +190,4 @@ if __name__ == "__main__":
     args = parser.parse_args()
     with make_server(args.database, send_code, port=args.port) as api:
         api.serve_forever()
+
