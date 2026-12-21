@@ -388,6 +388,11 @@ internal fun NavGraphBuilder.merchantDestinations(
                 val outcome = container.channelLauncher.launchNoteUrl(url)
                 showMessage(outcome.message)
             },
+            contacts = {
+                MerchantContactsSection(
+                    merchantId, container.merchantContactRepository, container.externalLaunchPort, showMessage,
+                )
+            },
             takeoutEntry = { detail ->
                 MerchantTakeoutEntry(
                     profile = detail,

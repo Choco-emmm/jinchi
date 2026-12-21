@@ -73,6 +73,7 @@ internal fun NavGraphBuilder.settingsDestinations(
             onMessage = { showMessage(it) },
             openedRulePackUri = openedRulePackUri,
             onRulePackUriConsumed = onRulePackUriConsumed,
+            onUpdate = { navController.navigate(AppRoutes.UPDATE) },
         )
     }
 

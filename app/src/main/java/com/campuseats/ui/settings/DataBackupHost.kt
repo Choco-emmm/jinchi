@@ -3,6 +3,9 @@ package com.campuseats.ui.settings
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -19,7 +22,10 @@ import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.RulePackFileError
+import com.campuseats.storage.backup.RulePackUpgradeRequired
 import com.campuseats.storage.backup.TemplateImportPreview
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -39,6 +45,7 @@ fun DataBackupHost(
     onMessage: (String) -> Unit,
     openedRulePackUri: String? = null,
     onRulePackUriConsumed: () -> Unit = {},
+    onUpdate: () -> Unit = {},
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
@@ -50,24 +57,34 @@ fun DataBackupHost(
     var templatePreview by remember { mutableStateOf<TemplateImportPreview?>(null) }
     var selectedTemplateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmingTemplate by remember { mutableStateOf(false) }
+    var upgradeRequired by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
 
     LaunchedEffect(Unit) {
         snapshots = container.backupService.listSnapshots(container.backupFileStore)
     }
 
-    LaunchedEffect(openedRulePackUri) {
-        val uri = openedRulePackUri ?: return@LaunchedEffect
-        runCatching {
+    suspend fun previewTemplate(uri: String) {
+        templatePreview = null
+        selectedTemplateIds = emptySet()
+        upgradeRequired = null
+        try {
             val store = container.backupDocumentStore ?: error("文档存储未初始化")
-            container.backupService.previewTemplate(store.readBytes(uri))
-        }.onSuccess { preview ->
+            val preview = container.backupService.previewTemplate(store.readBytes(uri))
             templatePreview = preview
             selectedTemplateIds = preview.selectableIds
-        }.onFailure {
-            templatePreview = null
-            selectedTemplateIds = emptySet()
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: RulePackUpgradeRequired) {
+            upgradeRequired = error
+        } catch (error: RulePackFileError) {
+            onMessage(error.message.orEmpty())
+        } catch (_: Exception) {
             onMessage("无法读取规则包，请重新选择文件或请对方重新分享")
         }
+    }
+
+    LaunchedEffect(openedRulePackUri) {
+        previewTemplate(openedRulePackUri ?: return@LaunchedEffect)
         onRulePackUriConsumed()
     }
 
@@ -113,28 +130,31 @@ fun DataBackupHost(
         pendingImport = null
         if (uri == null || pending == null) return@rememberLauncherForActivityResult
         scope.launch {
+            if (pending !is PendingImport.Full) {
+                previewTemplate(uri.toString())
+                return@launch
+            }
             runCatching {
                 val store = container.backupDocumentStore ?: error("文档存储未初始化")
                 val bytes = store.readBytes(uri.toString())
-                when (pending) {
-                    PendingImport.Template -> {
-                        templatePreview = container.backupService.previewTemplate(bytes)
-                        selectedTemplateIds = templatePreview!!.selectableIds
-                        null
-                    }
-                    is PendingImport.Full -> container.backupService.importFullArchive(
-                        bytes = bytes,
-                        mode = pending.mode,
-                        store = container.backupFileStore,
-                    )
-                }
+                container.backupService.importFullArchive(bytes, pending.mode, container.backupFileStore)
             }.onSuccess { summary ->
-                if (summary == null) return@onSuccess
                 lastImportSummary = summary
                 snapshots = container.backupService.listSnapshots(container.backupFileStore)
                 onMessage(importResultMessage(pending, summary))
             }.onFailure { onMessage(it.message ?: "导入失败") }
         }
+    }
+
+    upgradeRequired?.let { error ->
+        RulePackUpgradeDialog(
+            error,
+            onUpdate = {
+                upgradeRequired = null
+                onUpdate()
+            },
+            onDismiss = { upgradeRequired = null },
+        )
     }
 
     catalog?.let {
@@ -229,6 +249,21 @@ fun DataBackupHost(
                 }.onFailure { onMessage(it.message ?: "清空数据失败") }
             }
         },
+    )
+}
+
+@Composable
+internal fun RulePackUpgradeDialog(
+    error: RulePackUpgradeRequired,
+    onUpdate: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("导入同校清单需要升级") },
+        text = { Text(error.message.orEmpty()) },
+        confirmButton = { TextButton(onClick = onUpdate) { Text("前往更新") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("暂不更新") } },
     )
 }
 

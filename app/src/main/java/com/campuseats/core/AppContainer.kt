@@ -95,6 +95,7 @@ import com.campuseats.storage.GroupBuyOrderRepository
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantLearningSampleRepository
 import com.campuseats.storage.MerchantSuspectedRuleRepository
 import com.campuseats.storage.PantryRepository
@@ -155,6 +156,7 @@ open class AppContainer(
     val campusListService: com.campuseats.campus.CampusListService =
         com.campuseats.campus.HttpCampusListService(com.campuseats.BuildConfig.CAMPUS_LIST_SERVICE_URL),
     authorTokenStore: SecretStore = MemoryOnlySecretStore(),
+    private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
 ) {
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     private val injectedNotificationGateway: NotificationGateway = notificationGateway
@@ -220,6 +222,10 @@ open class AppContainer(
 
     val merchantRepository: MerchantRepository by lazy {
         MerchantRepository(database, clock)
+    }
+
+    val merchantContactRepository: MerchantContactRepository by lazy {
+        MerchantContactRepository(database)
     }
 
     val mealRecordRepository: MealRecordRepository by lazy {
@@ -614,6 +620,7 @@ open class AppContainer(
             keywords = preferencesRepository,
             preferences = preferencesRepository,
             photoPort = backupPhotoPort,
+            currentVersion = currentVersion,
         )
     }
 
@@ -771,10 +778,7 @@ open class AppContainer(
             transport = injectedAppUpdateTransport
                 ?: com.campuseats.update.HttpUrlConnectionAppUpdateTransport(),
             manifestUrl = com.campuseats.BuildConfig.UPDATE_MANIFEST_URL,
-            currentVersion = com.campuseats.update.AppVersion(
-                code = com.campuseats.BuildConfig.VERSION_CODE,
-                name = com.campuseats.BuildConfig.VERSION_NAME,
-            ),
+            currentVersion = currentVersion,
             deviceSdk = android.os.Build.VERSION.SDK_INT,
             updatesDir = updatesDir,
         )

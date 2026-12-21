@@ -17,6 +17,7 @@ import com.campuseats.storage.db.MerchantPickupPointEntity
 import com.campuseats.storage.db.MerchantWithRelations
 import com.campuseats.storage.db.PickupPointEntity
 import com.campuseats.storage.db.PublicGroupTemplateEntity
+import com.campuseats.update.AppVersion
 import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
@@ -52,22 +53,44 @@ class TemplateImportPreview internal constructor(
 
 internal const val PERSONAL_BACKUP_MESSAGE = "这是个人备份，请从导入全量备份打开"
 private const val BAD_FILE = "规则包内容损坏，请重新获取完整的 JSON 文件"
-private const val BAD_VERSION = "暂不支持此规则包版本，请更新今吃后重试"
+private const val BAD_VERSION = "暂不支持此规则包格式，请更新今吃后重试"
 
-internal class RulePackFileError(message: String) : IllegalArgumentException(message)
+internal open class RulePackFileError(message: String) : IllegalArgumentException(message)
+
+internal class RulePackUpgradeRequired(
+    val sender: AppVersion,
+    val receiver: AppVersion,
+) : RulePackFileError("分享者使用今吃 v${sender.name}，本机为 v${receiver.name}。请先升级今吃再导入。")
+
+internal fun RulePack.checkCompatibility(receiver: AppVersion) {
+    if (schemaVersion == LEGACY_RULE_PACK_VERSION) {
+        if (senderAppVersion != null || contentVersion != null) throw RulePackFileError(BAD_FILE)
+        return
+    }
+    if (schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
+    val sender = senderAppVersion ?: throw RulePackFileError(BAD_FILE)
+    if (sender.code <= 0 || sender.name.isBlank() || sender.name.any(Char::isISOControl) ||
+        contentVersion == null || contentVersion <= 0
+    ) throw RulePackFileError(BAD_FILE)
+    if (sender.code > receiver.code) throw RulePackUpgradeRequired(sender, receiver)
+}
 
 internal fun decodePublicFile(bytes: ByteArray): RulePack {
     if (BackupArchiveCodec.isZip(bytes)) throw RulePackFileError(PERSONAL_BACKUP_MESSAGE)
     try {
         val root = backupJson.parseToJsonElement(bytes.decodeToString(throwOnInvalidSequence = true)).jsonObject
-        val version = root["schemaVersion"]?.jsonPrimitive?.intOrNull
         if (root["mode"]?.jsonPrimitive?.content == "FULL") throw RulePackFileError(PERSONAL_BACKUP_MESSAGE)
+        val version = root.getValue("schemaVersion").jsonPrimitive.takeUnless { it.isString }?.intOrNull
+            ?: throw RulePackFileError(BAD_FILE)
         return if ("type" in root) {
+            if ("exportedAtEpochMillis" in root) throw RulePackFileError(PERSONAL_BACKUP_MESSAGE)
             require(root["type"]?.jsonPrimitive?.content == RULE_PACK_TYPE && "mode" !in root)
-            if (version != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
+            if (version != RULE_PACK_VERSION && version != LEGACY_RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
             backupJson.decodeFromJsonElement<RulePack>(root)
         } else {
-            if (version != null && version !in BACKUP_SCHEMA_MIN_SUPPORTED..BACKUP_SCHEMA_VERSION) {
+            require(root["mode"]?.jsonPrimitive?.content == "TEMPLATE")
+            require("senderAppVersion" !in root && "contentVersion" !in root && "updatedAtEpochMillis" !in root)
+            if (version !in BACKUP_SCHEMA_MIN_SUPPORTED..BACKUP_SCHEMA_VERSION) {
                 throw RulePackFileError(BAD_VERSION)
             }
             backupJson.decodeFromJsonElement<BackupFile>(root).publicPack()
@@ -88,7 +111,7 @@ internal fun BackupFile.publicPack(): RulePack {
     require(groupNames.size == groups.size && groups.none { it.id.isBlank() })
     require(merchants.distinctBy { it.id }.size == merchants.size && merchants.none { it.id.isBlank() })
     val entries = channels.groupBy { it.merchantId }
-    return RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, exportedAtEpochMillis, merchants.map { dto ->
+    return RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, exportedAtEpochMillis, merchants.map { dto ->
         RulePackMerchant(
             name = dto.name, aliases = dto.aliases, supplyMode = dto.supplyMode,
             groups = dto.groupIds.mapNotNull(groupNames::get),

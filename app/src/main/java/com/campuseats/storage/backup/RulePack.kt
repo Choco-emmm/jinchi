@@ -10,11 +10,13 @@ import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.WatchSourceEntity
+import com.campuseats.update.AppVersion
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
 const val RULE_PACK_TYPE = "CAMPUS_RULE_PACK"
-const val RULE_PACK_VERSION = 1
+internal const val LEGACY_RULE_PACK_VERSION = 1
+const val RULE_PACK_VERSION = 2
 
 /** 公共文件单独建模，不能表达个人备份的 mode、身份、偏好和绑定。 */
 @Serializable
@@ -26,6 +28,9 @@ data class RulePack(
     val name: String? = null,
     val author: String? = null,
     val note: String? = null,
+    /** 仅兼容旧规则包、旧模板时可缺省。转发时保留制作时的版本。 */
+    val senderAppVersion: AppVersion? = null,
+    val contentVersion: Int? = null,
 ) {
     fun encode(): String = backupJson.encodeToString(this)
 }
@@ -78,6 +83,7 @@ data class RulePackFilter(
 data class RulePackCatalog(
     val choices: List<RulePackChoice>,
     private val updatedAtEpochMillis: Long,
+    private val currentVersion: AppVersion = AppVersion.current,
 ) {
     fun filterChoices(filter: RulePackFilter): List<RulePackChoice> {
         val query = filter.query.trim()
@@ -123,11 +129,13 @@ data class RulePackCatalog(
             name = name.trim().ifBlank { null },
             author = author.trim().ifBlank { null },
             note = note.trim().ifBlank { null },
+            senderAppVersion = currentVersion,
+            contentVersion = 1,
         )
     }
 }
 
-internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePackCatalog = withTransaction {
+internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVersion: AppVersion): RulePackCatalog = withTransaction {
     val channels = merchantDao().getAllChannels()
         .filter { it.platform in TEMPLATE_CHANNEL_PLATFORMS }
         .groupBy { it.merchantId }
@@ -179,7 +187,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
             ),
         )
     }
-    RulePackCatalog(choices, now)
+    RulePackCatalog(choices, now, currentVersion)
 }
 
 private fun normalizeTemplateName(value: String) = value.trim().lowercase().filter(Char::isLetterOrDigit)

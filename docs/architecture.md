@@ -45,6 +45,12 @@ All external side effects are injected through `AppContainer` constructor parame
 - `TodayActionHomeBody` fixes the 今日 action-home first-screen order: 单行异常 / 紧急状态条（仅在出现时占位）→ 此刻能跟的团（无团折叠为单行）→ 今日待办（待取餐 + 临期囤货合区，无事项整区隐藏）→ 下一顿吃什么（`ui/eat/WhatToEatSection` 宿主，预留规则按钮槽位）。Secondary sections stay on `surfaceContainer` without elevation; only the flip card uses `surface` + outline + elevation.
 - Theme tokens live in `ui/theme/`: warm light scheme plus a warm roasted-coffee dark scheme following `isSystemInDarkTheme()` (`CampusEatsTheme(darkTheme = …)` pins it for tests). Prices, countdowns and counters use `TextStyle.tabularNumerals()`.
 
+## Merchant contacts
+
+商家详情通过 `AppContainer.merchantContactRepository` 独立读写 `merchant_contacts`。Room 43 → 44 为旧商家新增空联系人表，保留现有规则和绑定。商家联系方式不进入 `MerchantProfile`、商家备注或推荐上下文。复制号码和打开微信通过 `ExternalLaunchPort` 完成，不修改渠道、通知权限或发团来源。
+
+选择联系人二维码时仅保存最长边 1024 像素、最大 256 KiB 的 JPEG，以 Base64 编码随联系人保存。个人备份的 JSON、ZIP 与回滚快照均保留这些资料，增量合并保留同一联系人在本机的修改。旧版同校模板不携带联系人。
+
 ## Room schema rule for parallel branches
 
 Parallel feature branches must not pre-allocate competing final `CampusEatsDatabase` version numbers. When merging branches that both alter Room tables, the integrator assigns `version = max + 1` once on the integration branch and exports a single consolidated schema JSON under `app/schemas/com.campuseats.storage.db.CampusEatsDatabase/`.

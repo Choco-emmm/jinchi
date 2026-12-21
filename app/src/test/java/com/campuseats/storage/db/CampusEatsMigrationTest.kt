@@ -1625,6 +1625,44 @@ class CampusEatsMigrationTest {
         db.close()
     }
 
+    @Test
+    fun migration43To44_keepsMerchantRulesAndBoundSourceWithoutInferringContacts() {
+        val name = "migration-43-44-test"
+        helper.createDatabase(name, 43).apply {
+            execSQL(
+                """INSERT INTO merchants (id,name,aliases,supplyMode,stance,notes,ruleNote,schedule,
+                    isArchived,createdAtEpochMillis,updatedAtEpochMillis)
+                    VALUES ('m','南园团餐','[]','CAMPUS_GROUP_MEAL','FAVORITE','少辣','午餐截单','PERMANENT',0,1,1)""",
+            )
+            execSQL(
+                """INSERT INTO watch_sources (id,merchantId,sourceName,sourceType,enabled,ignoredKeywords,
+                    keywordList,signalCreatesActivity,triggerMode,triggerAtAll,triggerSenders,triggerAttachments,
+                    triggerKeywords,parseMode,createdAtEpochMillis)
+                    VALUES ('s','m','南园八群','GROUP_CHAT',1,'[]','{}',0,'FILTERED',1,'[]','[]',
+                    '["开订"]','LOCAL_ONLY',1)""",
+            )
+            execSQL(
+                """INSERT INTO public_group_templates VALUES ('r','m','一群','一群',1,'[]','["开订"]','{}')""",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 44, true, CampusEatsDatabase.MIGRATION_43_44)
+        db.query(
+            """SELECT m.name,m.notes,m.ruleNote,s.sourceName,r.triggerKeywords,c.id FROM merchants m
+                JOIN watch_sources s ON s.merchantId=m.id JOIN public_group_templates r ON r.merchantId=m.id
+                LEFT JOIN merchant_contacts c ON c.merchantId=m.id""",
+        ).use {
+            assertThat(it.moveToFirst()).isTrue()
+            assertThat(it.getString(0)).isEqualTo("南园团餐")
+            assertThat(it.getString(1)).isEqualTo("少辣")
+            assertThat(it.getString(2)).isEqualTo("午餐截单")
+            assertThat(it.getString(3)).isEqualTo("南园八群")
+            assertThat(it.getString(4)).isEqualTo("""["开订"]""")
+            assertThat(it.isNull(5)).isTrue()
+        }
+        db.close()
+    }
+
     private companion object {
         const val DB_NAME = "migration-7-8-test"
         const val DB_NAME_8_9 = "migration-8-9-test"

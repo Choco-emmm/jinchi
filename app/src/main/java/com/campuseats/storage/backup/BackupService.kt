@@ -29,6 +29,8 @@ import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.MerchantContact
+import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
@@ -56,6 +58,7 @@ import com.campuseats.storage.db.TrackedItemEntity
 import com.campuseats.storage.db.WatchSourceEntity
 import com.campuseats.storage.db.dayMaskToDays
 import com.campuseats.storage.db.daysToDayMask
+import com.campuseats.update.AppVersion
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.decodeFromString
 import java.time.DayOfWeek
@@ -187,8 +190,10 @@ class BackupService(
     private val preferences: PersonalPreferencesBackupStore? = null,
     /** 本地回看图字节读写端口；为 null 时仅做结构化 JSON 往返，不读写图片文件。 */
     private val photoPort: BackupPhotoPort? = null,
+    private val currentVersion: AppVersion = AppVersion.current,
 ) {
     private val merchantDao get() = database.merchantDao()
+    private val contacts = MerchantContactRepository(database)
     private val groupDao get() = database.customGroupDao()
     private val channelDao get() = database.merchantDao()
     private val mealDao get() = database.mealRecordDao()
@@ -208,7 +213,7 @@ class BackupService(
     // 导出
     // ---------------------------------------------------------------------
 
-    suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis())
+    suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis(), currentVersion)
 
     /** 同校清单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
     suspend fun exportTemplate(): BackupFile {
@@ -322,6 +327,9 @@ class BackupService(
             foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
+            merchantContacts = contacts.listAll().filter { it.merchantId in merchantIds }.map {
+                MerchantContactDto(it.id, it.merchantId, it.wechatId, it.phone, it.qrBase64, it.joinInstructions)
+            },
         )
     }
 
@@ -465,11 +473,15 @@ class BackupService(
     suspend fun previewTemplate(bytes: ByteArray): TemplateImportPreview =
         previewPublicPack(decodePublicFile(bytes))
 
-    private suspend fun previewPublicPack(pack: RulePack) =
-        database.withTransaction { database.previewPublicPack(pack) }
+    private suspend fun previewPublicPack(pack: RulePack): TemplateImportPreview {
+        pack.checkCompatibility(currentVersion)
+        return database.withTransaction { database.previewPublicPack(pack) }
+    }
 
-    suspend fun confirmTemplate(preview: TemplateImportPreview, selectedIds: Set<String>): ImportSummary =
-        database.commitPublicPack(preview, selectedIds.toSet(), clock.nowEpochMillis())
+    suspend fun confirmTemplate(preview: TemplateImportPreview, selectedIds: Set<String>): ImportSummary {
+        preview.pack.checkCompatibility(currentVersion)
+        return database.commitPublicPack(preview, selectedIds.toSet(), clock.nowEpochMillis())
+    }
 
     /** 全量备份导入（纯结构化）：增量合并或清空恢复；两种模式执行前都强制在本地留存可读回的回滚快照。 */
     suspend fun importFull(
@@ -643,6 +655,12 @@ class BackupService(
             attachGroups(dto, entity.id, groupIdMap)
         }
 
+        for (contact in file.merchantContacts) {
+            val target = merchantIdMap[contact.merchantId] ?: continue
+            if (database.merchantContactDao().owner(contact.id) == null) {
+                contacts.save(contact.toContact(target))
+            }
+        }
         mergeMeals(file, merchantIdMap, archiveImages, summary)
         mergePlans(file, merchantIdMap, summary)
         // 父表先于子表：先合并取餐点，再补商家默认取餐点、推测规律与发团来源，最后合并活动 / 订单。
@@ -1213,6 +1231,9 @@ class BackupService(
                 )
             }
         }
+        file.merchantContacts.forEach { dto ->
+            if (dto.merchantId in restoredMerchantIds) contacts.save(dto.toContact(dto.merchantId))
+        }
         file.merchantSuspectedRules.forEach { dto ->
             if (dto.merchantId in restoredMerchantIds) {
                 merchantSuspectedRuleDao.upsert(dto.toEntity(dto.merchantId))
@@ -1384,6 +1405,9 @@ class BackupService(
 
     private fun parseDays(raw: List<String>): Set<DayOfWeek> =
         raw.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }.toSet()
+
+    private fun MerchantContactDto.toContact(target: String) =
+        MerchantContact(target, id, wechatId, phone, qrBase64, joinInstructions)
 
     private fun ChannelEntryEntity.toDto(): ChannelDto = ChannelDto(
         id = id,
