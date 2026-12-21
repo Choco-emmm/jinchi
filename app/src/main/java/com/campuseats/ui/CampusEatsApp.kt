@@ -53,7 +53,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.ui.capture.CaptureRedirectBanner
-import com.campuseats.ui.capture.CapturePurposeSheet
 import com.campuseats.ui.capture.MealL2AssistUi
 import com.campuseats.ui.capture.SmartCaptureDialogs
 import com.campuseats.ui.capture.rememberImportPickers
@@ -172,11 +171,24 @@ fun CampusEatsApp(
     openPurchaseAdvice: Boolean = false,
     openedRulePackUri: String? = null,
     onRulePackUriConsumed: () -> Unit = {},
+    onSharedTextConsumed: () -> Unit = {},
+    onSharedImagesConsumed: () -> Unit = {},
 ) {
     CompositionLocalProvider(LocalCalendarPermission provides container.calendarPermissionPort) {
         ProvideFoodArt(container.preferencesRepository) {
-            CampusEatsContent(container, homeSlots, merchantRecordsSlot, sharedText, sharedImageUris,
-                openGroupActivityId, openPurchaseAdvice, openedRulePackUri, onRulePackUriConsumed)
+            CampusEatsContent(
+                container,
+                homeSlots,
+                merchantRecordsSlot,
+                sharedText,
+                sharedImageUris,
+                openGroupActivityId,
+                openPurchaseAdvice,
+                openedRulePackUri,
+                onRulePackUriConsumed,
+                onSharedTextConsumed,
+                onSharedImagesConsumed,
+            )
         }
     }
 }
@@ -192,6 +204,8 @@ private fun CampusEatsContent(
     openPurchaseAdvice: Boolean,
     openedRulePackUri: String?,
     onRulePackUriConsumed: () -> Unit,
+    onSharedTextConsumed: () -> Unit,
+    onSharedImagesConsumed: () -> Unit,
 ) {
     CampusEatsTheme {
         val navController = rememberNavController()
@@ -251,6 +265,7 @@ private fun CampusEatsContent(
             container = container,
             scope = scope,
             openPantry = { navigateCapture(AppRoutes.pantryImport(it)) },
+            openGroupList = { navigateCapture(AppRoutes.groupListImport(it)) },
             onNavigate = { kind, input ->
                 when (kind) {
                     CaptureKind.GROUP_BUY ->
@@ -497,19 +512,21 @@ private fun CampusEatsContent(
             groupBuyActivities.flatMap { it.tags }.distinct()
         }
 
-        // 系统分享文本：无先验，直接交智能捕获路由判别意图。
+        // 系统分享文本：先展示内容预览与适用用途，由用户指定或主动触发智能判断。
         LaunchedEffect(sharedText) {
             if (!sharedText.isNullOrBlank()) {
-                captureHost.runCaptureText(sharedText, ContextHint.NONE)
+                captureHost.receiveSharedText(sharedText)
+                onSharedTextConsumed()
             }
         }
         val incomingSharedUris = remember(sharedImageUris) {
             sharedImageUris.filter { it.isNotBlank() }.distinct()
         }
-        // 系统分享图片：无先验，直接交智能捕获路由判别意图；不再弹 4 选 1 前置弹窗。
+        // 系统分享图片：先展示内容预览与适用用途，由用户指定或主动触发智能判断。
         LaunchedEffect(incomingSharedUris) {
             if (incomingSharedUris.isNotEmpty()) {
-                captureHost.runCaptureImages(incomingSharedUris, ContextHint.NONE)
+                captureHost.receiveSharedImages(incomingSharedUris)
+                onSharedImagesConsumed()
             }
         }
 
@@ -593,7 +610,6 @@ private fun CampusEatsContent(
         val currentHomeSlots by rememberUpdatedState(homeSlots ?: defaultSlots)
 
         val scenes = preferences.mealPlanning.enabledScenes
-        val pantryEnabled = com.campuseats.storage.MealPlanningScene.PANTRY in scenes
         SmartCaptureDialogs(
             scenes = scenes,
             captureHost = captureHost,
@@ -601,6 +617,7 @@ private fun CampusEatsContent(
             onHintChange = { quickImportHint = it },
             onCreateManually = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
             onPickImage = pickers.pickForPurpose,
+            onNavigateCapture = ::navigateCapture,
         )
         ProvincePickerDialogHost(provincePicker)
 
@@ -690,7 +707,7 @@ private fun CampusEatsContent(
                         provincePicker.open(preferences.defaultProvince)
                     },
                     onOpenMealLedger = { navController.navigate(AppRoutes.MEAL_LEDGER) },
-                    onOpenSmartCapture = captureHost::openSheet,
+                    onOpenSmartCapture = { captureHost.openSheet(scenes) },
                     onOpenPoolRules = { showPoolRules = true },
                     pantryUrgent = pantryTracked.urgent,
                     pantryStock = pantryTracked.stock,
@@ -931,7 +948,7 @@ private fun CampusEatsContent(
                     com.campuseats.ui.capture.CaptureProgress(captureHost.task) {
                         navController.navigate(AppRoutes.newUnboundMealRecord())
                     }
-                    if (captureHost.task.status == null && inCapture && !captureHost.captureKindPickerOpen && captureHost.pendingCaptureInput?.isImage == true) {
+                    if (captureHost.task.status == null && inCapture && !captureHost.captureKindPickerOpen && captureHost.pendingCaptureInput != null) {
                         androidx.compose.foundation.layout.Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -950,30 +967,6 @@ private fun CampusEatsContent(
                             redirect = redirect,
                             onSwitchBack = { redirect.originalHint.asKind()?.let { captureHost.recaptureAs(it) } },
                             onDismiss = captureHost::dismissRedirect,
-                        )
-                    }
-                    captureHost.selection?.let { selection ->
-                        val pantry = pantryEnabled && captureHost.selectingImage
-                        CapturePurposeSheet(
-                            reason = selection.reason,
-                            canRecognize = selection.canRecognize,
-                            scenes = scenes,
-                            onPick = { captureHost.recaptureAs(it) },
-                            onPantry = if (pantry) captureHost::importPendingPantry else null,
-                            onCancel = captureHost::dismissPicker,
-                            onManual = { kind ->
-                                captureHost.chooseManual()
-                                navigateCapture(when (kind) {
-                                    CaptureKind.MEAL -> AppRoutes.newUnboundMealRecord()
-                                    CaptureKind.ORDER -> AppRoutes.SHARE_ORDER
-                                    CaptureKind.GROUP_BUY -> AppRoutes.newGroupActivity()
-                                    CaptureKind.FAVORITES -> AppRoutes.newMerchant()
-                                })
-                            },
-                            onManualPantry = if (pantry) ({
-                                captureHost.chooseManual()
-                                navigateCapture(AppRoutes.pantryImport(""))
-                            }) else null,
                         )
                     }
                     NavHost(
