@@ -138,7 +138,7 @@ class DiscoveryTest {
         assertThat(selections).isEqualTo(1)
     }
 
-    @Test fun recordCatalogImportSendsOnlyWorkIdAndAnonymousInstallToken() = runBlocking {
+    @Test fun recordCatalogImportSendsOnlyWorkIdAndAnonymousInstallToken(): Unit = runBlocking {
         var calls = 0
         val tokens = mutableSetOf<String>()
         val service = CampusListService { path, body, token ->
