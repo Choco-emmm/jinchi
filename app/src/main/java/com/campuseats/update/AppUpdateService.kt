@@ -1,5 +1,6 @@
 package com.campuseats.update
 
+import com.campuseats.BuildConfig
 import com.campuseats.core.Clock
 import com.campuseats.storage.UserPreferencesRepository
 import kotlinx.coroutines.CancellationException
@@ -13,13 +14,19 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
 import java.io.File
 
 /** 端内版本信息，来自单一版本配置。 */
+@Serializable
 data class AppVersion(
     val code: Int,
     val name: String,
-)
+) {
+    companion object {
+        val current = AppVersion(BuildConfig.VERSION_CODE, BuildConfig.VERSION_NAME)
+    }
+}
 
 enum class UpdateDownloadPhase {
     IDLE,

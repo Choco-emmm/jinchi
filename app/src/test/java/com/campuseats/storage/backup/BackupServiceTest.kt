@@ -4,6 +4,7 @@ import com.campuseats.foodart.FoodArtSource
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.BuildConfig
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.foodart.FoodArtChoices
 import com.campuseats.foodart.FoodArtInput
@@ -68,6 +69,7 @@ import com.campuseats.storage.UserLockedProfile
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.TestFixtures
+import com.campuseats.update.AppVersion
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +78,9 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
 import org.junit.After
 import org.junit.Assert.assertThrows
 import org.junit.Before
@@ -264,6 +269,77 @@ class BackupServiceTest {
     }
 
     @Test
+    fun newlyMadeRulePackNamesItsAppAndFirstRevisionInAFormatRejectedByV1Readers() = runTest {
+        seedSampleData()
+        val json = service.rulePackCatalog().preview(setOf("merchant-shared-1")).encode()
+        val file = backupJson.parseToJsonElement(json).jsonObject
+        assertThat(file.getValue("schemaVersion").jsonPrimitive.content).isEqualTo("2")
+        assertThat(file.getValue("contentVersion").jsonPrimitive.content).isEqualTo("1")
+        val sender = file.getValue("senderAppVersion").jsonObject
+        assertThat(sender.getValue("name").jsonPrimitive.content).isEqualTo(BuildConfig.VERSION_NAME)
+        assertThat(sender.getValue("code").jsonPrimitive.content).isEqualTo(BuildConfig.VERSION_CODE.toString())
+    }
+
+    @Test
+    fun receivingAndForwardingTheSamePackComparesCodesOnlyBeforePreviewAndCommit() = runTest {
+        seedSampleData()
+        val sender = BackupService(database, clock, merchants, currentVersion = AppVersion(42, "2.1"))
+        val pack = sender.rulePackCatalog().preview(setOf("merchant-shared-1")).copy(contentVersion = 84)
+        val bytes = pack.encode().toByteArray()
+        val db = newInMemoryDb()
+        try {
+            fun receiver(code: Int, name: String) =
+                BackupService(db, clock, MerchantRepository(db, clock), currentVersion = AppVersion(code, name))
+            val old = receiver(41, "3.0")
+            val before = old.exportFull()
+            val error = runCatching { old.previewTemplate(bytes) }.exceptionOrNull()
+            assertThat(error).hasMessageThat().contains("2.1")
+            assertThat(error).hasMessageThat().contains("3.0")
+            val same = receiver(42, "2.1.1")
+            val preview = same.previewTemplate(bytes)
+            assertThat(preview.selectableIds).hasSize(1)
+            assertThat(runCatching { old.confirmTemplate(preview, preview.selectableIds) }.isFailure).isTrue()
+            assertThat(old.exportFull()).isEqualTo(before)
+            val higher = receiver(43, "1.0")
+            val forwarded = higher.previewTemplate(bytes).pack.encode()
+            assertThat(same.previewTemplate(forwarded.toByteArray()).pack.senderAppVersion).isEqualTo(AppVersion(42, "2.1"))
+            assertThat(preview.pack.contentVersion).isEqualTo(84)
+            assertThat(same.confirmTemplate(preview, preview.selectableIds).merchantsAdded).isEqualTo(1)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
+    fun malformedVersionsAndDisguisedBackupsNeverUseLegacyCompatibility() = runTest {
+        seedSampleData()
+        val before = service.exportFull()
+        val pack = service.rulePackCatalog().preview(setOf("merchant-shared-1"))
+        val sender = requireNotNull(pack.senderAppVersion)
+        val broken = listOf(
+            pack.copy(senderAppVersion = null),
+            pack.copy(senderAppVersion = sender.copy(name = " ")),
+            pack.copy(senderAppVersion = sender.copy(code = 0)),
+            pack.copy(contentVersion = null),
+            pack.copy(contentVersion = 0),
+            pack.copy(schemaVersion = 1),
+        )
+        for (input in broken) {
+            val error = runCatching { service.previewTemplate(input.encode().toByteArray()) }.exceptionOrNull()
+            assertThat(error).hasMessageThat().contains("损坏")
+        }
+        val future = pack.copy(schemaVersion = 99)
+        val unsupported = runCatching { service.previewTemplate(future.encode().toByteArray()) }.exceptionOrNull()
+        assertThat(unsupported).hasMessageThat().contains("格式")
+        val header = backupJson.parseToJsonElement(pack.encode()).jsonObject - "merchants"
+        val backup = backupJson.parseToJsonElement(service.encode(before)).jsonObject
+        val disguised = JsonObject(backup - "mode" + header).toString()
+        val personal = runCatching { service.previewTemplate(disguised.toByteArray()) }.exceptionOrNull()
+        assertThat(personal).hasMessageThat().contains("个人备份")
+        assertThat(service.exportFull()).isEqualTo(before)
+    }
+
+    @Test
     fun rulePackOmitsInheritedGlobalWordsButKeepsGroupOverrides() = runTest {
         seedSampleData()
         val global = StoredKeywordList(open = listOf("全局开团"), stop = listOf("全局停接"), block = listOf("全局屏蔽"))
@@ -421,7 +497,7 @@ class BackupServiceTest {
     fun templatePreview_requiresConfirmationAndDeselectingLeavesDatabaseUntouched() = runTest {
         val pack = RulePack(
             type = RULE_PACK_TYPE,
-            schemaVersion = RULE_PACK_VERSION,
+            schemaVersion = LEGACY_RULE_PACK_VERSION,
             updatedAtEpochMillis = clock.nowEpochMillis(),
             merchants = listOf(RulePackMerchant("新商家", SupplyMode.DELIVERY.code)),
         )
@@ -438,7 +514,7 @@ class BackupServiceTest {
     @Test
     fun templatePreviewMatchesAliasesAndMarksCollisionsForReview() = runTest {
         seedSampleData()
-        val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, clock.nowEpochMillis(), listOf(
+        val pack = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, clock.nowEpochMillis(), listOf(
             RulePackMerchant("新显示名", SupplyMode.DELIVERY.code, aliases = listOf("甜品店A")),
         ))
         val preview = service.previewTemplate(pack.encode().toByteArray())
@@ -452,7 +528,7 @@ class BackupServiceTest {
     fun templatePreviewRejectsLocalChangesEvenWhenMatchAndStatusStayTheSame() = runTest {
         val draft = MerchantDraft(id = "local", name = "米饭", supplyMode = SupplyMode.DELIVERY, channels = emptyList())
         merchants.createMerchant(draft)
-        val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+        val pack = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, 1, listOf(
             RulePackMerchant("米 饭", SupplyMode.DELIVERY.code, groups = listOf("午餐")),
         ))
         val preview = service.previewTemplate(pack.encode().toByteArray())
@@ -473,7 +549,7 @@ class BackupServiceTest {
             rule.copy(repeat = BookingRepeat.WEEKLY, weekDays = listOf(8)),
             rule.copy(repeat = BookingRepeat.MONTHLY, monthDays = listOf(0)),
         )) {
-            val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+            val pack = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, 1, listOf(
                 RulePackMerchant("早茶", SupplyMode.CAMPUS_GROUP_MEAL.code, bookingWindowRules = listOf(invalid)),
             ))
             val failure = runCatching { service.previewTemplate(pack.encode().toByteArray()) }.exceptionOrNull()
@@ -524,7 +600,7 @@ class BackupServiceTest {
         val full = service.exportFull()
         val legacy = service.exportTemplate()
         val bytes = service.encode(legacy).toByteArray()
-        val public = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(RulePackMerchant("米饭", "DELIVERY")))
+        val public = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, 1, listOf(RulePackMerchant("米饭", "DELIVERY")))
         val failures = listOf(
             service.encode(full).toByteArray() to "个人备份",
             BackupArchiveCodec.encodeArchive(service.encode(full), emptyMap()) to "个人备份",
@@ -549,7 +625,7 @@ class BackupServiceTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         fun open() = Room.databaseBuilder(context, CampusEatsDatabase::class.java, "rule-pack-reopen.db")
             .allowMainThreadQueries().build()
-        val pack = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+        val pack = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, 1, listOf(
             RulePackMerchant("早餐", "DELIVERY", groups = listOf("早点"), pickupPoints = listOf("东门")),
             RulePackMerchant("午餐", "DELIVERY", channels = listOf(
                 RulePackChannel(ChannelPlatform.MEITUAN, "", "https://example.com/lunch"),
@@ -609,7 +685,7 @@ class BackupServiceTest {
         assertThat(added.groupIds.single()).isNotEqualTo(group.id)
         assertThat(after.channels.map { it.merchantId }).containsExactly(added.id, original.id)
 
-        val fill = RulePack(RULE_PACK_TYPE, RULE_PACK_VERSION, 1, listOf(
+        val fill = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, 1, listOf(
             RulePackMerchant("甜 品店a", "DELIVERY", groups = listOf("早饭")),
             RulePackMerchant("又一家", "DELIVERY", aliases = listOf("五群")),
             RulePackMerchant("同名", "DELIVERY"),

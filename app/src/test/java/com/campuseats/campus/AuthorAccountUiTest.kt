@@ -33,7 +33,7 @@ import org.robolectric.annotation.Config
 import java.io.IOException
 
 @RunWith(RobolectricTestRunner::class)
-@Config(sdk = [35], qualifiers = "w411dp-h915dp")
+@Config(sdk = [35])
 class AuthorAccountUiTest {
     private val compose = createComposeRule()
     private val resources = UiResourceLifecycleRule()
