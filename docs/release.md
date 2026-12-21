@@ -169,7 +169,7 @@ HTTPS 证书（腾讯云免费证书或 certbot）签发后把 80 跳转到 443 
 - 线上共用宿主机的 Nginx 容器 `moodcopilot-icp-shell`（`nginx:alpine`），站点目录为 `/root/MoodCopilot/nginx/conf.d/choconote-sites/site`，配置文件为 `/root/MoodCopilot/nginx/conf.d/z-choconote.conf`（容器内挂载为 `/etc/nginx/conf.d`）。容器经 Docker 网关 `172.18.0.1` 访问宿主机，因此 `jinchi-campus.service` 以 `python3 -B /opt/jinchi/campus_service/server.py --host 172.18.0.1 --port 8787 --database /var/lib/jinchi/campus.sqlite3` 运行；代码在 `/opt/jinchi/campus_service`，数据目录 `/var/lib/jinchi`，环境文件 `/etc/jinchi/campus-service.env`（`root:root 600`，含 `CAMPUS_ADMIN_TOKEN` 与 SMTP 变量，SMTP 使用隐式 TLS 465）。
 - Nginx 在 http 级配置按 IP 限流：普通 `/v1/` 为 30r/s、burst 60；`/v1/auth/(code|login)` 为 60r/m、burst 15；写接口为 120r/m、burst 30；`/v1/admin/` 为 30r/m、burst 10；单 IP 并发连接上限 100，超限统一返回 429。日志沿用镜像默认格式，只记录来源、时间、请求行、状态码、来源页与 User-Agent，不记录请求体或 `Authorization` 头；后端 `Handler.log_message` 保持空实现。
 - 管理员本机令牌仅保存在 `%USERPROFILE%\.jinchi\campus_admin_token.txt`（目录与文件 ACL 仅当前用户和 SYSTEM），线上同一令牌只存在 `/etc/jinchi/campus-service.env`；不要把令牌写入仓库、静态目录或 Nginx 配置。
-- 仓库未配置 `DEPLOY_HOST` Actions Secret，tag 推送后由 CI 构建并生成 GitHub Release；随后从本机执行 `.\scripts\sync-site.ps1 -FromRelease vX.Y.Z` 同步 APK、静态页与 `latest.json`。
+- 仓库未配置 `DEPLOY_HOST` Actions Secret，且 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 均已改为仅手动 `workflow_dispatch`，不在 GitHub 自动跑 CI 或部署；正式版统一在本机签名构建（携带 `-PcampusListServiceUrl=https://jinchi.choconote.cn/v1`）后直接执行 `.\scripts\sync-site.ps1 -ApkPath .\app\build\outputs\apk\release\app-release.apk` 同步 APK、静态页与 `latest.json`。
 
 ### 管理员审核台与令牌
 

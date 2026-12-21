@@ -1,9 +1,9 @@
 name: release
 
 on:
-  push:
-    tags:
-      - "v*"
+  # 正式打包、签名与云主机发布均在本机完成（scripts/sync-site.ps1），
+  # 仅保留手动 workflow_dispatch，推送 tag 不再自动在 GitHub 跑 CI/部署。
+  workflow_dispatch:
 
 permissions:
   contents: write
