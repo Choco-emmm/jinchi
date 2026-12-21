@@ -70,4 +70,3 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
         }
         put("content", wire.encodeToJsonElement(content))
     }))
-
