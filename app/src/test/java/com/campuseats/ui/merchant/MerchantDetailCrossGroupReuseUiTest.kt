@@ -216,7 +216,7 @@ class MerchantDetailCrossGroupReuseUiTest {
     fun manualBindFromMerchantDetail_previewsAllFields_requiresExpansionConfirm_andBindsGroupEight() {
         composeRule.setThemedContent {
             val scope = rememberCoroutineScope()
-            val coordinator = rememberWatchSourceBindingCoordinator(container.watchSourceRepository, scope) {}
+            val coordinator = rememberWatchSourceBindingCoordinator(container.watchSourceRepository, scope, onMessage = {})
             val profile by container.merchantRepository.observeMerchant(merchantAId).collectAsState(initial = null)
             val sources by container.watchSourceRepository.observeAll().collectAsState(initial = emptyList())
             val templates by container.watchSourceRepository.observePublicGroupTemplates(merchantAId)
@@ -315,7 +315,7 @@ class MerchantDetailCrossGroupReuseUiTest {
 
         composeRule.setThemedContent {
             val scope = rememberCoroutineScope()
-            val coordinator = rememberWatchSourceBindingCoordinator(container.watchSourceRepository, scope) {}
+            val coordinator = rememberWatchSourceBindingCoordinator(container.watchSourceRepository, scope, onMessage = {})
             val profile by container.merchantRepository.observeMerchant(merchantAId).collectAsState(initial = null)
             val sources by container.watchSourceRepository.observeAll().collectAsState(initial = emptyList())
             val templates by container.watchSourceRepository.observePublicGroupTemplates(merchantAId)

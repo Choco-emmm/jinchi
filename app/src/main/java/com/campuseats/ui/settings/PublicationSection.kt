@@ -20,6 +20,9 @@ internal fun PublicationSection(
     drafts: List<CampusListDraft>,
     onEdit: (CampusListDraft) -> Unit,
     onLogin: () -> Unit,
+    refreshSignal: Int = 0,
+    onWorksLoaded: suspend (String, List<AuthorWork>) -> Unit = { _, _ -> },
+    onWorkSubmitted: suspend (String, CampusListDraft, AuthorWork) -> Unit = { _, _, _ -> },
 ) {
     val author by account.author.collectAsState()
     val active = author
@@ -43,10 +46,11 @@ internal fun PublicationSection(
     val owner = active.id
     var works by remember(owner) { mutableStateOf(emptyList<AuthorWork>()) }
     var message by remember(owner) { mutableStateOf("") }
-    LaunchedEffect(owner, refresh) {
+    LaunchedEffect(owner, refresh, refreshSignal) {
         message = "正在读取投稿…"
         try {
             works = account.works(owner)
+            onWorksLoaded(owner, works)
             message = if (works.isEmpty()) "暂无投稿" else ""
         } catch (e: CancellationException) {
             throw e
@@ -97,7 +101,8 @@ internal fun PublicationSection(
                     baseVersion = draft.baseVersion,
                     onDismiss = { chosen = null },
                 ) {
-                    account.submit(owner, draft, it)
+                    val submitted = account.submit(owner, draft, it)
+                    onWorkSubmitted(owner, draft, submitted)
                     chosen = null
                     refresh++
                 }

@@ -21,7 +21,17 @@ class WatchSourceBindingCoordinator internal constructor(
     private val repository: WatchSourceRepository,
     private val scope: CoroutineScope,
     private val onMessage: (String) -> Unit,
+    private val onShareableSaved: ((String?) -> Unit)? = null,
 ) {
+    private fun notifySaved(message: String?) {
+        val handler = onShareableSaved
+        if (handler != null) {
+            handler(message)
+        } else if (!message.isNullOrBlank()) {
+            onMessage(message)
+        }
+    }
+
     fun addSource(
         merchantId: String,
         name: String,
@@ -54,7 +64,7 @@ class WatchSourceBindingCoordinator internal constructor(
                     publicTemplateId = publicTemplateId,
                     confirmTriggerExpansion = confirmTriggerExpansion,
                 )
-            }.onSuccess { onMessage("已绑定发团来源：$name") }
+            }.onSuccess { notifySaved("已绑定发团来源：$name") }
                 .onFailure { onMessage(it.message ?: "绑定发团来源失败") }
         }
     }
@@ -91,7 +101,8 @@ class WatchSourceBindingCoordinator internal constructor(
                             sourceName = target,
                             sourceType = WatchSourceType.GROUP_CHAT,
                         )
-                    }.onFailure { onMessage(it.message ?: "绑定发团来源失败") }
+                    }.onSuccess { notifySaved(null) }
+                        .onFailure { onMessage(it.message ?: "绑定发团来源失败") }
                 }
             }
     }
@@ -100,7 +111,7 @@ class WatchSourceBindingCoordinator internal constructor(
             runCatching {
                 repository.replaceSupportedPointIds(sourceId, pointIds)
             }.onSuccess {
-                onMessage(
+                notifySaved(
                     if (pointIds.isEmpty()) "已恢复继承商家默认取餐点" else "已更新来源取餐点",
                 )
             }.onFailure { onMessage(it.message ?: "更新来源取餐点失败") }
@@ -111,7 +122,7 @@ class WatchSourceBindingCoordinator internal constructor(
         scope.launch {
             runCatching {
                 repository.replaceSupportedPointIds(sourceId, emptyList())
-            }.onSuccess { onMessage("已恢复继承商家默认取餐点") }
+            }.onSuccess { notifySaved("已恢复继承商家默认取餐点") }
                 .onFailure { onMessage(it.message ?: "恢复继承商家默认失败") }
         }
     }
@@ -122,9 +133,19 @@ fun rememberWatchSourceBindingCoordinator(
     repository: WatchSourceRepository,
     scope: CoroutineScope,
     onMessage: (String) -> Unit,
+    onShareableSaved: ((String?) -> Unit)? = null,
 ): WatchSourceBindingCoordinator {
     val latestMessage = rememberUpdatedState(onMessage)
+    val latestSaved = rememberUpdatedState(onShareableSaved)
     return remember(repository, scope) {
-        WatchSourceBindingCoordinator(repository, scope) { latestMessage.value(it) }
+        WatchSourceBindingCoordinator(
+            repository = repository,
+            scope = scope,
+            onMessage = { latestMessage.value(it) },
+            onShareableSaved = { msg ->
+                val handler = latestSaved.value
+                if (handler != null) handler(msg) else if (!msg.isNullOrBlank()) latestMessage.value(msg)
+            },
+        )
     }
 }
