@@ -31,6 +31,11 @@ def catalog(db, data):
                        for m in merchants) / len(merchants)
         rank = (row["published"], bool(content["note"].strip()), coverage, row["work_id"])
         entries = [dict(id=key, name=m["name"]) for key, m in zip(json.loads(row["entries"]), merchants)]
+        for entry, merchant in zip(entries, json.loads(row["content"])["merchants"]):
+            if merchant.get("contacts"):
+                entry["hasContacts"] = True
+        if count := sum("hasContacts" in entry for entry in entries):
+            content["contactMerchantCount"] = count
         ranked.append((rank, dict(content, id=row["work_id"], contentVersion=row["version"],
                                   updated=row["published"], merchants=entries)))
     return {"works": [work for _, work in sorted(ranked, reverse=True)]}

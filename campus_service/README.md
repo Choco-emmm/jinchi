@@ -27,16 +27,17 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 ## 首次投稿与人工审核
 
-- 作者 POST `/v1/works/submit` 传 `{"content": ...}`，退回后改正再投时另传原作品 `id`。仅允许作者本人重投退回稿。投稿上限 1 MiB。内容见 `test_publication.sample()`，商家沿用规则包格式，去掉渠道和联系方式，预订规则 id 按店从 r0 起编号。
+- 作者 POST `/v1/works/submit` 传 `{"content": ...}`，退回后改正再投时另传原作品 `id`。仅允许作者本人重投退回稿。投稿上限 1 MiB。内容见 `test_publication.sample()`，商家沿用规则包格式，去掉渠道，预订规则 id 按店从 r0 起编号。商家可选带 `contacts` 数组（`wechatId`、`phone`、`joinInstructions`、`qrBase64`），审核前由作者逐项勾选。
 - 作者 POST `/v1/works/mine` 传空对象，返回 `works` 数组。作品有 id、status（pending、returned、published、removed）、reason、updated（Unix 秒）、contentVersion、content 和与 merchants 同序的 entryIds。首发前版次为 0。
-- 管理员使用独立随机长令牌 `CAMPUS_ADMIN_TOKEN`，未配置时禁用。仅允许可信管理网络访问 admin 路由。以此令牌作为 Bearer，POST `/v1/admin/works` 传空对象取得全部作品。逐项核对学校、校区、署名、简介、商家、规则及取餐点，检查所有自由文本有无夹带联系方式、私人群名等隐私。自动校验无法识别全部变体。
-- POST `/v1/admin/review` 传所核对作品的 id、entryIds 以及 action（approve 通过、return 退回、remove 下架），后两种必填 reason。稿件已变时返回 409，请重新读取核对。
+- 管理员使用独立随机长令牌 `CAMPUS_ADMIN_TOKEN`，未配置时禁用。仅允许可信管理网络访问 admin 路由。以此令牌作为 Bearer，POST `/v1/admin/works` 传空对象取得全部作品（附带逐项联系方式引用摘要 `contactReview`）。逐项核对学校、校区、署名、简介、商家、规则、取餐点及每条联系方式，检查所有自由文本有无夹带联系方式、私人群名等隐私。自动校验无法识别全部变体。
+- POST `/v1/admin/review` 传所核对作品的 id、entryIds 以及 action（approve 通过、return 退回、remove 下架），后两种必填 reason；含联系方式的作品通过时必须传与本次 `contactReview` 一致的 `reviewedContacts`。稿件已变时返回 409，请重新读取核对。
+- POST `/v1/admin/contact-usages` 传 `field`、`ref`，返回该联系方式在各已发布作品、修订版次与条目的引用关系。
 - 目录仅查询 SQLite 视图 `published(work_id, version, published, content, entries)`，时间为 Unix 秒，后两列是 JSON。下架后视图立即排除该作品，历史表 releases 不可直接作为公开数据源。
 
 ## 修订与历史版本
 
 - 已发布作品沿用作者的 `/v1/works/submit`，传 id、content、baseVersion（最新已发布版次）、entryIds（与新 merchants 同序，沿用原条目标识，新增位置传 null，删除则省略对应项）。版本冲突或仍待审时拒绝覆盖。重复提交相同版本内容不会增加版次。
-- 单次对比最新公开版，新增、移除和修改合计达到 10 家即视为异常批量。学校、校区、标题、署名或简介变化也送审。其余普通规则明确提交后直接发布。联系方式仍禁止提交。
+- 单次对比最新公开版，新增或修改联系方式、新增移除修改合计达到 10 家，或学校、校区、标题、署名、简介变化均须送审。其余普通规则明确提交后直接发布。
 - 管理员审核已发布作品的修订时需另传本次 `admin/works` 中的 reviewToken，避免同一批条目退回再投后误审。待审和退回期间 published 仍保留上次公开版。
 - 作者 POST `/v1/works/version` 传 id、version，返回该版作品，updated 为当时发布时间。可用稳定的 entryIds 比对两版内容。内容版次与 schemaVersion、senderAppVersion 独立。
 
@@ -44,6 +45,6 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 官网的 `catalog/index.html` 通过同源 POST `/v1/catalog` 访问目录。部署时需要把该路径代理到同一个清单服务，保持静态 `latest.json` 与 APK 路径不变，不要公开管理接口。两个目录接口都无需登录。
 
-- `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name）。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
-- `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料，格式同作者作品，省略 status 和 reason，商家顺序与请求一致。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
+- `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name，附有联系方式时标记 `hasContacts: true`）；有附联系方式商家时提供 `contactMerchantCount`。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
+- `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料（不含任何联系方式），格式同作者作品，省略 status 和 reason，商家顺序与请求一致。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
 - 用 `python -B design/site-433/catalog/check.py` 运行窄屏联调测试。需要 Playwright，可设置环境变量 BROWSER_CHANNEL 为 chrome。测试仅访问临时回环服务。
