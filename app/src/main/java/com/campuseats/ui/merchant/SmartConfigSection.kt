@@ -37,6 +37,7 @@ internal fun SmartConfigSection(
     showMessage: (String) -> Unit,
     sourceDetail: Boolean = false,
     focusGuide: Boolean = false,
+    onApplied: ((Int) -> Unit)? = null,
 ) {
     if (sources.isEmpty()) return
     val scope = rememberCoroutineScope()
@@ -173,7 +174,11 @@ internal fun SmartConfigSection(
                     scope.launch {
                         try {
                             container.sourceSmartConfigApplier.apply(plan, selected, aiConsent = consent)
-                            showMessage("已应用 ${selected.size} 项智能配置")
+                            if (onApplied != null) {
+                                onApplied(selected.size)
+                            } else {
+                                showMessage("已应用 ${selected.size} 项智能配置")
+                            }
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {

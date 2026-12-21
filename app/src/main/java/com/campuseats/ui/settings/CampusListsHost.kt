@@ -24,18 +24,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.CampusListDraft
-import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.RulePackCatalog
 import kotlinx.coroutines.launch
 
@@ -49,11 +48,13 @@ internal fun CampusListsHost(
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
-    val context = LocalContext.current
-    val store = remember { CampusListDraftStore(context.noBackupFilesDir.resolve("campus-list-drafts")) }
+    val store = container.campusListDraftStore
     val scope = rememberCoroutineScope()
     var section by rememberSaveable { mutableStateOf(if (startInCreator) Section.CREATOR else Section.DISCOVER) }
     var drafts by remember { mutableStateOf(emptyList<CampusListDraft>()) }
+    var draftRefresh by remember { mutableIntStateOf(0) }
+    var syncRefresh by remember { mutableIntStateOf(0) }
+    var publicationRefresh by remember { mutableIntStateOf(0) }
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -79,7 +80,11 @@ internal fun CampusListsHost(
                 busy = true
                 scope.launch {
                     runCatching { store.save(draft) }
-                        .onSuccess { catalog = null }
+                        .onSuccess {
+                            catalog = null
+                            draftRefresh++
+                            syncRefresh++
+                        }
                         .onFailure { onMessage("无法保存草稿，请检查存储空间后重试") }
                     busy = false
                 }
@@ -118,11 +123,19 @@ internal fun CampusListsHost(
                         val author by container.authorAccount.author.collectAsState()
                         val mine = drafts.filter { it.owner == null || it.owner == author?.id }
                         AuthorAccountSection(container, login) { login = false }
-                        LaunchedEffect(store) {
+                        LaunchedEffect(store, draftRefresh) {
                             runCatching { store.list() }
                                 .onSuccess { drafts = it }
                                 .onFailure { onMessage("无法读取本机草稿，请重试") }
                         }
+                        PendingRuleSyncSection(
+                            account = container.authorAccount,
+                            syncService = container.campusRuleSyncService,
+                            refreshSignal = syncRefresh,
+                            onDraftsChanged = { draftRefresh++ },
+                            onWorksChanged = { publicationRefresh++ },
+                            onMessage = onMessage,
+                        )
                         Button(onClick = { edit(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Text("制作清单")
                         }
@@ -133,7 +146,21 @@ internal fun CampusListsHost(
                                 Text(draft.name.ifBlank { draft.merchants.values.first().name + "等 ${draft.merchants.size} 家" })
                             }
                         }
-                        PublicationSection(container.authorAccount, mine, onEdit = { edit(it) }, onLogin = { login = true })
+                        PublicationSection(
+                            account = container.authorAccount,
+                            drafts = mine,
+                            onEdit = { edit(it) },
+                            onLogin = { login = true },
+                            refreshSignal = publicationRefresh,
+                            onWorksLoaded = { owner, loaded ->
+                                runCatching { container.campusRuleSyncService.syncWorks(owner, loaded) }
+                                syncRefresh++
+                            },
+                            onWorkSubmitted = { owner, draft, submitted ->
+                                runCatching { container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted) }
+                                syncRefresh++
+                            },
+                        )
                     }
                 }
             }

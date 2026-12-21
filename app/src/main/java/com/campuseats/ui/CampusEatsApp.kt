@@ -95,6 +95,7 @@ import com.campuseats.ui.purchase.rememberPurchaseAdviceHost
 import com.campuseats.ui.settings.ProvincePickerDialogHost
 import com.campuseats.ui.settings.notificationSettingsDestination
 import com.campuseats.ui.settings.rememberProvincePickerController
+import com.campuseats.ui.settings.rememberRuleSyncFeedback
 import com.campuseats.ui.settings.scheduleAndPreferenceDestinations
 import com.campuseats.ui.settings.settingsDestinations
 import com.campuseats.ui.theme.CampusEatsTheme
@@ -421,10 +422,19 @@ private fun CampusEatsContent(
             if (openPurchaseAdvice) purchaseHost.open()
         }
 
+        val ruleSyncFeedback = rememberRuleSyncFeedback(
+            service = container.campusRuleSyncService,
+            snackbarHostState = snackbarHostState,
+            scope = scope,
+            showMessage = ::showMessage,
+            onOpenCreatorCenter = { navController.navigate(AppRoutes.campusLists(creator = true)) },
+        )
+
         val watchSourceBinding = rememberWatchSourceBindingCoordinator(
             repository = container.watchSourceRepository,
             scope = scope,
             onMessage = { showMessage(it) },
+            onShareableSaved = ruleSyncFeedback::onLocalSaved,
         )
 
         val provincePicker = rememberProvincePickerController(
@@ -755,6 +765,7 @@ private fun CampusEatsContent(
                 onPickFavorites = pickers.pickFavorites,
                 onPickGroupList = pickers.pickGroupList,
                 currentFavoritesImportUris = pickers.currentFavoritesImportUris,
+                onShareableSaved = ruleSyncFeedback::onLocalSaved,
             )
 
             mealDestinations(
@@ -858,6 +869,7 @@ private fun CampusEatsContent(
                 refreshBatteryState = refreshBatteryState,
                 onOpenSourceWizard = wizardHost::open,
                 onOpenScreenshotImport = pickers.pickGroupList,
+                onShareableSaved = ruleSyncFeedback::onLocalSaved,
             )
 
             scheduleAndPreferenceDestinations(
@@ -873,6 +885,7 @@ private fun CampusEatsContent(
                 currentPriceCheckPlans = { priceCheckPlans },
                 showNewSeedHint = { showNewSeedHint },
                 acknowledgeSeedHint = ::acknowledgeSeedHint,
+                onShareableSaved = ruleSyncFeedback::onLocalSaved,
             )
 
             groupActivityDestinations(

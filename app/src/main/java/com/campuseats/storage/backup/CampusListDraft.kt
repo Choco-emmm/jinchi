@@ -58,4 +58,10 @@ class CampusListDraftStore(private val directory: File) {
         }
         Unit
     }
+
+    suspend fun delete(draftId: String) = withContext(Dispatchers.IO) {
+        val id = runCatching { UUID.fromString(draftId) }.getOrNull() ?: return@withContext
+        File(directory, "$id.json").delete()
+        Unit
+    }
 }

@@ -80,6 +80,7 @@ internal fun NavGraphBuilder.merchantDestinations(
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
     currentFavoritesImportUris: () -> List<String>,
+    onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMessage(msg) },
 ) {
     composable(AppRoutes.MERCHANTS) {
         val preferences = currentPreferences()
@@ -101,6 +102,7 @@ internal fun NavGraphBuilder.merchantDestinations(
             onDeleteGroup = { groupId ->
                 scope.launch {
                     container.merchantRepository.deleteGroup(groupId)
+                    onShareableSaved(null)
                 }
             },
             onRestoreMerchant = restoreArchivedMerchant,
@@ -345,20 +347,21 @@ internal fun NavGraphBuilder.merchantDestinations(
                 scope.launch {
                     container.merchantRepository.updateBookingWindowRules(merchantId, rules)
                     dailyHost.markDirty()
-                    showMessage("已更新常用预订窗口（${rules.size} 条规则）")
+                    onShareableSaved("已更新常用预订窗口（${rules.size} 条规则）")
                 }
             },
             onUpdateRuleNote = { ruleNote ->
                 scope.launch {
                     container.merchantRepository.updateRuleNote(merchantId, ruleNote)
-                    showMessage(if (ruleNote.isNullOrBlank()) "已清空发团规律说明" else "已保存发团规律说明")
+                    onShareableSaved(if (ruleNote.isNullOrBlank()) "已清空发团规律说明" else "已保存发团规律说明")
                 }
             },
             onUpdateDefaultPickupPoints = { pointIds ->
                 scope.launch {
                     runCatching {
                         container.merchantRepository.replaceDefaultPickupPointIds(merchantId, pointIds)
-                    }.onFailure { showMessage(it.message ?: "更新默认取餐点失败") }
+                    }.onSuccess { onShareableSaved(null) }
+                        .onFailure { showMessage(it.message ?: "更新默认取餐点失败") }
                 }
             },
             onSoftDelete = {
@@ -391,6 +394,7 @@ internal fun NavGraphBuilder.merchantDestinations(
             contacts = {
                 MerchantContactsSection(
                     merchantId, container.merchantContactRepository, container.externalLaunchPort, showMessage,
+                    onContactsChanged = { onShareableSaved(null) },
                 )
             },
             takeoutEntry = { detail ->
@@ -415,6 +419,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                         }
                     },
                     showMessage = showMessage,
+                    onApplied = { count -> onShareableSaved("已应用 $count 项智能配置") },
                 )
             },
             pickupPoints = pickupPoints,
@@ -424,7 +429,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                     runCatching {
                         container.merchantOperatingProfileService.promoteRule(merchantId, ruleId)
                     }.onFailure { showMessage(it.message ?: "锁定规则失败") }
-                        .onSuccess { showMessage("已锁定为规则") }
+                        .onSuccess { onShareableSaved("已锁定为规则") }
                 }
             },
             onEditAndPromoteSuspectedRule = { ruleId, editedText, pickupPointId ->
@@ -437,7 +442,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                             pickupPointId = pickupPointId,
                         )
                     }.onFailure { showMessage(it.message ?: "保存锁定规则失败") }
-                        .onSuccess { showMessage("已修改并锁定为规则") }
+                        .onSuccess { onShareableSaved("已修改并锁定为规则") }
                 }
             },
             onIgnoreSuspectedRule = { ruleId ->
@@ -462,7 +467,8 @@ internal fun NavGraphBuilder.merchantDestinations(
                 scope.launch {
                     runCatching {
                         container.watchSourceRepository.updateSource(id, name, keywordList, pointIds)
-                    }.onFailure { showMessage(it.message ?: "更新发团来源失败") }
+                    }.onSuccess { onShareableSaved(null) }
+                        .onFailure { showMessage(it.message ?: "更新发团来源失败") }
                 }
             },
             onToggleWatchSource = { id, enabled ->
@@ -488,12 +494,14 @@ internal fun NavGraphBuilder.merchantDestinations(
                         container.watchSourceRepository.updateTriggerConfig(
                             id, mode, parse, atAll, senders, attachments, keywords,
                         )
-                    }.onFailure { showMessage(it.message ?: "更新触发条件失败") }
+                    }.onSuccess { onShareableSaved(null) }
+                        .onFailure { showMessage(it.message ?: "更新触发条件失败") }
                 }
             },
             onDeleteWatchSource = { id ->
                 scope.launch {
                     runCatching { container.watchSourceRepository.delete(id) }
+                        .onSuccess { onShareableSaved(null) }
                         .onFailure { showMessage(it.message ?: "解绑发团来源失败") }
                 }
             },
@@ -590,7 +598,7 @@ internal fun NavGraphBuilder.merchantDestinations(
                                 withContext(Dispatchers.Main.immediate) {
                                     navController.popBackStack()
                                 }
-                                showMessage("已更新商家“${it.merchant.name}”")
+                                onShareableSaved("已更新商家“${it.merchant.name}”")
                             }
                             .onFailure { showMessage(it.message ?: "更新失败") }
                     }

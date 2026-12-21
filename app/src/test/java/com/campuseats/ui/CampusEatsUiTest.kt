@@ -158,7 +158,7 @@ class CampusEatsUiTest {
         }
         var showing by mutableStateOf(true)
         composeRule.setScrollableThemedContent {
-            if (showing) MerchantContactsSection(merchant.merchant.id, container.merchantContactRepository, launchPort) {}
+            if (showing) MerchantContactsSection(merchant.merchant.id, container.merchantContactRepository, launchPort, showMessage = {})
         }
         fun click(text: String) = composeRule.waitForText(text).performScrollTo().assertIsDisplayed().performClick()
         fun field(tag: String, value: String) =
@@ -206,7 +206,7 @@ class CampusEatsUiTest {
             id
         }
         composeRule.setScrollableThemedContent {
-            MerchantContactsSection(id, container.merchantContactRepository, launchPort) {}
+            MerchantContactsSection(id, container.merchantContactRepository, launchPort, showMessage = {})
         }
         fun click(label: String) = composeRule.waitForText(label).performScrollTo().assertIsDisplayed().performClick()
         click("查看联系人（1）")
