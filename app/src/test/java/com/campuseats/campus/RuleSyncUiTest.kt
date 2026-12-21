@@ -304,6 +304,7 @@ class RuleSyncUiTest {
         compose.onNode(hasText("微信号 breakfast_wx") and isToggleable()).performScrollTo().performClick()
         compose.onNodeWithTag("batch_confirm_submit").performClick()
 
+        compose.waitUntil(10_000) { fakeService.latestWork(w1.id).status == "pending" }
         compose.waitForIdle()
         // Online release remains v1 while revision waits in pending review with confirmed contact.
         assertThat(fakeService.currentVersion(w1.id)).isEqualTo(1)

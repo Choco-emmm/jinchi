@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.ExternalLaunchPort
 import com.campuseats.core.LaunchAttemptResult
@@ -188,6 +189,9 @@ private fun ContactEditor(original: MerchantContact, onDismiss: () -> Unit, onSa
     }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
+        // Give the dialog an explicit bounded width so OutlinedTextField does not oscillate in dialog measurement.
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         title = { Text(if (original.isEmpty()) "新增联系人" else "修改联系人") },
         text = {
             Column(
