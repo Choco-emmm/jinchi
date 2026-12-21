@@ -115,7 +115,7 @@ class Request:
             return catalog.catalog(self.db, data)
         if route == "catalog/select":
             return catalog.select(self.db, data)
-if route == "catalog/import":
+        if route == "catalog/import":
             return import_counts.record(self.db, data, self.now)
         if route == "reports/submit":
             return reports.submit(self.db, data, self.now)
