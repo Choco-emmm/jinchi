@@ -97,10 +97,13 @@ class PublicationTest(test_auth.ServiceFixture):
         del merchant["contacts"]
         pending = self.post("works/submit", self.alice, **request)
         self.assertEqual(("pending", 1), (pending["status"], pending["contentVersion"]))
+        query = dict(id=self.key, contentVersion=1, entryIds=self.entries)
+        self.assertNotIn("ruleNote", self.post("catalog/select", **query)["content"]["merchants"][0])
         review = dict(id=self.key, entryIds=self.entries, reviewToken=pending["reviewToken"])
         self.post("admin/review", self.admin, action="return", reason="核实", **review)
         self.now += 61
         other = self.login("a@example.org")["token"]
+        self.assertEqual(1, self.post("catalog")["works"][0]["contentVersion"])
         returned = self.post("works/mine", other)["works"][0]
         self.assertEqual(("returned", "核实"), (returned["status"], returned["reason"]))
         merchant["ruleNote"] = "周四开团"
@@ -111,6 +114,7 @@ class PublicationTest(test_auth.ServiceFixture):
         self.assertNotIn("ruleNote", old["content"]["merchants"][0])
         review["reviewToken"] = fixed["reviewToken"]
         live = self.post("admin/review", self.admin, action="approve", **review)
+        self.assertEqual(2, self.post("catalog")["works"][0]["contentVersion"])
         self.assertEqual((2, self.content), (live["contentVersion"], live["content"]))
 
     def test_replace_entry_preserves_unchanged_identity(self):
