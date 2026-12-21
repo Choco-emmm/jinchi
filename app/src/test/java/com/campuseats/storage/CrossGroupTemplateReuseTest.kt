@@ -417,7 +417,7 @@ class CrossGroupTemplateReuseTest {
                 sourceType = WatchSourceType.GROUP_CHAT,
                 keywordList = StoredKeywordList(
                     open = listOf("接龙", "秘制出锅"),
-                    stop = listOf("今日售罄"),
+                    stop = listOf("售罄"),
                     block = listOf("集赞抽奖"),
                     followsGlobal = emptySet(),
                 ),
@@ -530,7 +530,7 @@ class CrossGroupTemplateReuseTest {
 
             // Notification in 八群 with template stop word closes the active activity.
             clock.advanceByMillis(60_000)
-            orchestrator.handle(snap(title = "老张轻食八群", text = "今日售罄", id = 6))
+            orchestrator.handle(snap(title = "老张轻食八群", text = "明天午餐 售罄", id = 6))
             consumer.processDue()
             val closed = groupBuys.listActivitiesForMerchant(receiverMerchant.merchant.id).single()
             assertThat(closed.bookingState).isEqualTo(BookingState.CLOSED)
