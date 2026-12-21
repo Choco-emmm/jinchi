@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -138,8 +139,8 @@ class RuleSyncUiTest {
                     showMessage = { msg -> uiScope.launch { snackbarHostState.showSnackbar(msg) } },
                     onOpenCreatorCenter = { openedCreator = true },
                 )
-                Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { _ ->
-                    Box(Modifier.fillMaxSize()) {
+                Scaffold(snackbarHost = { SnackbarHost(snackbarHostState) }) { innerPadding ->
+                    Box(Modifier.fillMaxSize().padding(innerPadding)) {
                         if (openedCreator) {
                             Text("已进入创作中心")
                         } else {
