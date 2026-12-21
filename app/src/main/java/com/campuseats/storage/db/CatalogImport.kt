@@ -26,6 +26,12 @@ interface CatalogImportDao {
     @Query("SELECT * FROM catalog_imports ORDER BY contentVersion DESC")
     fun observe(): Flow<List<CatalogImport>>
 
+    @Query("SELECT * FROM catalog_imports WHERE workId = :workId")
+    suspend fun forWork(workId: String): List<CatalogImport>
+
     @Upsert
     suspend fun save(rows: List<CatalogImport>)
+
+    @Query("DELETE FROM catalog_imports WHERE workId = :workId AND entryId = :entryId")
+    suspend fun delete(workId: String, entryId: String)
 }

@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.campuseats.campus.*
@@ -41,6 +42,7 @@ internal fun DiscoverLists(
     var active by remember { mutableStateOf<Entry?>(null) }
     var upgrade by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
     var review by remember { mutableStateOf<Pair<CatalogDelivery, TemplateImportPreview>?>(null) }
+    var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -77,7 +79,13 @@ internal fun DiscoverLists(
 
     fun refresh() = runAction {
         reloadPending()
+        follows = container.campusFollowStore.list()
         works = container.campusListService.catalog()
+        follows = follows.mapNotNull { followed ->
+            works.firstOrNull { it.id == followed.workId }?.let { work ->
+                runCatching { container.campusFollowStore.refreshMetadata(work) }.getOrNull()
+            } ?: followed
+        }
     }
     LaunchedEffect(container) { refresh() }
 
@@ -160,6 +168,27 @@ internal fun DiscoverLists(
     current?.let { work ->
         TextButton(enabled = !busy, onClick = { current = null; error = null }) { Text("返回目录") }
         WorkSummary(work, container.clock.zoneId())
+        val followed = follows.firstOrNull { it.workId == work.id }
+        if (followed == null) {
+            OutlinedButton(enabled = !busy, onClick = {
+                runAction {
+                    val delivery = container.campusListService.select(work, work.merchants.map { it.id })
+                    container.campusFollowStore.follow(work, delivery, container.clock.nowEpochMillis())
+                    follows = container.campusFollowStore.list()
+                    onMessage("已关注《${work.name}》")
+                }
+            }) { Text("关注清单") }
+            Text("关注后可在已导入列表查看后续版本变化；不会自动改动本机商家。")
+        } else {
+            Text("已关注 · 已采用第${followed.adoptedVersion}版，原版次已保留。")
+            OutlinedButton(enabled = !busy, onClick = {
+                runAction {
+                    container.campusFollowStore.unfollow(work.id)
+                    follows = container.campusFollowStore.list()
+                    onMessage("已取消关注《${work.name}》")
+                }
+            }) { Text("取消关注") }
+        }
         Text("勾选后预览规则差异，确认前不保存商家。")
         work.merchants.forEach { merchant ->
             val checked = merchant.id in selected
@@ -200,6 +229,12 @@ internal fun DiscoverLists(
         }
         else -> matches.forEach { work ->
             WorkSummary(work, container.clock.zoneId())
+            follows.firstOrNull { it.workId == work.id }?.let { followed ->
+                Text(
+                    if (work.contentVersion > followed.adoptedVersion) "已关注 · 发现第${work.contentVersion}版更新"
+                    else "已关注 · 已采用第${followed.adoptedVersion}版",
+                )
+            }
             OutlinedButton(onClick = { selected = emptySet(); current = work }) { Text("选择商家 · ${work.name}") }
         }
     }
@@ -214,10 +249,154 @@ private fun WorkSummary(work: CatalogWork, zoneId: ZoneId) {
 }
 
 @Composable
-internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit) {
+internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit, onMessage: (String) -> Unit = {}) {
     val imports by remember { container.database.catalogImportDao().observe() }.collectAsState(emptyList())
     val names by remember { container.merchantRepository.observeMerchantNameIndex() }.collectAsState(emptyMap())
-    if (imports.isEmpty()) Text("尚未从目录导入清单。")
+    var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
+    var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
+    var preview by remember { mutableStateOf<CatalogUpdatePreview?>(null) }
+    var selection by remember { mutableStateOf(CatalogUpdateSelection()) }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun load() {
+        follows = container.campusFollowStore.list()
+        works = runCatching { container.campusListService.catalog() }.getOrElse { works }
+        follows = follows.mapNotNull { followed ->
+            works.firstOrNull { it.id == followed.workId }?.let { work ->
+                runCatching { container.campusFollowStore.refreshMetadata(work) }.getOrNull() ?: followed
+            } ?: followed
+        }
+    }
+
+    LaunchedEffect(container) {
+        try {
+            load()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error = "无法完成操作，请检查网络或存储空间后重试。"
+        }
+    }
+
+    fun runAction(action: suspend () -> Unit) {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                action()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                error = when {
+                    e is CampusServiceError && e.status == 404 -> STALE
+                    e is RulePackFileError -> e.message
+                    else -> "无法完成操作，请检查网络或存储空间后重试。"
+                }
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    preview?.let { p ->
+        Dialog(onDismissRequest = { if (!busy) preview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+            Surface(Modifier.fillMaxWidth().padding(12.dp)) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("发现《${p.work.name}》第${p.baselineVersion}版 → 第${p.latest.contentVersion}版", style = MaterialTheme.typography.titleMedium)
+                    Text("原版次与本机记录逐一比对；只采纳勾选的条目或字段，未勾选的不改动本机，作者移除的商家不会删除本机资料。")
+                    p.added.forEach { (id, merchant) ->
+                        val checked = id in selection.addedEntryIds
+                        Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                            selection = selection.copy(addedEntryIds = if (it) selection.addedEntryIds + id else selection.addedEntryIds - id)
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked, null)
+                            Text("新增 · ${merchant.name}")
+                        }
+                    }
+                    p.updated.forEach { entry ->
+                        Text("修改 · ${entry.name}")
+                        entry.changes.forEach { change ->
+                            val fields = selection.updatedFields[entry.entryId].orEmpty()
+                            val checked = change.field in fields
+                            Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                                val next = if (it) fields + change.field else fields - change.field
+                                selection = selection.copy(updatedFields = selection.updatedFields + (entry.entryId to next))
+                            }, verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(checked, null)
+                                Text("${change.field.label} · 本机已修改时保留本机")
+                            }
+                        }
+                    }
+                    p.removed.forEach { entry ->
+                        val checked = entry.entryId in selection.removedEntryIds
+                        Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                            selection = selection.copy(removedEntryIds = if (it) selection.removedEntryIds + entry.entryId else selection.removedEntryIds - entry.entryId)
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked, null)
+                            Text("原清单已移除 · ${entry.name}（本机商家与群绑定始终保留）")
+                        }
+                    }
+                    if (!p.hasChanges) Text("这一版与原版次内容一致。")
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(enabled = !busy && !selection.isEmpty, onClick = {
+                            runAction {
+                                val current = preview ?: return@runAction
+                                val outcome = container.campusCatalogUpdateService.apply(current.work, current.latest, selection)
+                                if (outcome.result.alreadyApplied) {
+                                    onMessage("已采纳《${current.work.name}》第${current.latest.contentVersion}版，无需重复应用")
+                                } else {
+                                    val r = outcome.result
+                                    val skip = if (r.skippedConflicts.isNotEmpty()) "；保留本机 ${r.skippedConflicts.size} 项" else ""
+                                    onMessage("已采纳《${current.work.name}》第${outcome.followed.adoptedVersion}版更新：新增 ${r.added.size} 家，修改 ${r.updated.size} 家$skip")
+                                }
+                                preview = null
+                                selection = CatalogUpdateSelection()
+                                load()
+                            }
+                        }) { Text("采纳所选更新") }
+                        TextButton(enabled = !busy, onClick = { preview = null; selection = CatalogUpdateSelection() }) { Text("取消") }
+                    }
+                }
+            }
+        }
+    }
+
+    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
+    error?.let { if (preview == null) Text(it, color = MaterialTheme.colorScheme.error) }
+    if (follows.isNotEmpty()) {
+        Text("已关注清单", style = MaterialTheme.typography.titleMedium)
+        follows.forEach { followed ->
+            val latest = works.firstOrNull { it.id == followed.workId }
+            Text("${followed.name} · ${followed.author}", style = MaterialTheme.typography.titleMedium)
+            Text("${followed.school} ${followed.campus} · 已关注 · 已采用第${followed.adoptedVersion}版")
+            followed.history.lastOrNull()?.let { last ->
+                val applied = (last.added + last.updated.map { "修改 $it" }).takeIf { it.isNotEmpty() }?.joinToString("、").orEmpty()
+                Text("上次采纳：第${last.fromVersion}版 → 第${last.toVersion}版${if (applied.isNotBlank()) "，$applied" else ""}")
+            }
+            if (latest != null && latest.contentVersion > followed.adoptedVersion) {
+                Text("发现更新 · 第${latest.contentVersion}版（新增 ${latest.merchants.count { m -> followed.baseline.entryIds.none { it == m.id } }} 家）")
+                Button(enabled = !busy, onClick = {
+                    runAction {
+                        val delivery = container.campusListService.select(latest, latest.merchants.map { it.id })
+                        preview = container.campusCatalogUpdateService.preview(followed, latest, delivery)
+                        selection = CatalogUpdateSelection()
+                    }
+                }) { Text("查看更新") }
+            }
+            TextButton(enabled = !busy, onClick = {
+                runAction {
+                    container.campusFollowStore.unfollow(followed.workId)
+                    follows = container.campusFollowStore.list()
+                    onMessage("已取消关注《${followed.name}》")
+                }
+            }) { Text("取消关注") }
+        }
+    }
+    if (imports.isEmpty() && follows.isEmpty()) Text("尚未从目录导入清单。")
     imports.groupBy { it.workId }.values.forEach { entries ->
         val work = entries.first()
         Text("${work.name} · ${work.author}", style = MaterialTheme.typography.titleMedium)

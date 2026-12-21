@@ -39,4 +39,7 @@ interface MerchantContactDao {
 
     @Query("DELETE FROM merchant_contacts WHERE merchantId = :merchantId AND id = :contactId")
     suspend fun remove(merchantId: String, contactId: String)
+
+    @Query("DELETE FROM merchant_contacts WHERE merchantId = :merchantId")
+    suspend fun deleteForMerchant(merchantId: String)
 }

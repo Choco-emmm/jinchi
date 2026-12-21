@@ -119,7 +119,7 @@ internal fun CampusListsHost(
             ) {
                 when (section) {
                     Section.DISCOVER -> DiscoverLists(container, onUpdate, onMessage) { section = Section.IMPORTED }
-                    Section.IMPORTED -> ImportedLists(container, onMerchant)
+                    Section.IMPORTED -> ImportedLists(container, onMerchant, onMessage)
                     Section.CREATOR -> {
                         var login by remember { mutableStateOf(false) }
                         val author by container.authorAccount.author.collectAsState()

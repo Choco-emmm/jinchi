@@ -159,12 +159,17 @@ open class AppContainer(
     pendingImportsDir: java.io.File = java.io.File(updatesDir.parentFile, "pending-" + java.util.UUID.randomUUID()),
     campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
     campusSyncDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-sync-" + java.util.UUID.randomUUID()),
+    campusFollowsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-follows-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
     val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
+    val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
+    val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
+        com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)
+    }
     private val campusRuleSyncStore = com.campuseats.campus.CampusRuleSyncStore(campusSyncDir)
     val campusRuleSyncService: com.campuseats.campus.CampusRuleSyncService by lazy {
         com.campuseats.campus.CampusRuleSyncService(
