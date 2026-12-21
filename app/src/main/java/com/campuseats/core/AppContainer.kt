@@ -95,6 +95,7 @@ import com.campuseats.storage.GroupBuyOrderRepository
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantLearningSampleRepository
 import com.campuseats.storage.MerchantSuspectedRuleRepository
 import com.campuseats.storage.PantryRepository
@@ -220,6 +221,10 @@ open class AppContainer(
 
     val merchantRepository: MerchantRepository by lazy {
         MerchantRepository(database, clock)
+    }
+
+    val merchantContactRepository: MerchantContactRepository by lazy {
+        MerchantContactRepository(database)
     }
 
     val mealRecordRepository: MealRecordRepository by lazy {
