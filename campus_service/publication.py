@@ -134,7 +134,9 @@ def revise(db, owner, row, data, now):
     content, entries = data["content"], data["entryIds"]
     check(isinstance(entries, list) and len(entries) == len(content["merchants"]))
     current = json.loads(row["entries"])
-    if row["status"] in ("published", "pending") and content == json.loads(row["content"]) and all(
+    saved_content = json.loads(row["content"])
+    saved_content["senderAppVersion"] = content["senderAppVersion"]
+    if row["status"] in ("published", "pending") and content == saved_content and all(
         key is None or key == saved for key, saved in zip(entries, current)
     ):
         return work(row)
@@ -187,7 +189,8 @@ def review(db, data, now):
     status = {"approve": "published", "return": "returned", "remove": "removed"}[action]
     if row["version"] and action != "remove" and data.get("reviewToken") != review_token(row):
         raise ApiError(409, "stale")
-    if not (row["version"] and row["status"] != "removed" if action == "remove" else row["status"] == "pending"):
+    can_remove = row["version"] and row["status"] != "removed"
+    if not (can_remove if action == "remove" else row["status"] == "pending"):
         raise ApiError(409, "stale")
     version = row["version"]
     reason = ""

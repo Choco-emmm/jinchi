@@ -123,3 +123,10 @@ class PublicationTest(test_auth.ServiceFixture):
         self.assertEqual(self.entries[0], next_work["entryIds"][0])
         self.assertNotIn(next_work["entryIds"][1], self.entries)
         self.assertEqual(next_work, self.post("works/submit", self.alice, **request))
+
+    def test_sender_version_alone_does_not_make_a_release(self):
+        request = self.published()
+        self.content["senderAppVersion"] = dict(name="2.0", code=40)
+        unchanged = self.post("works/submit", self.alice, **request)
+        self.assertEqual(1, unchanged["contentVersion"])
+        self.assertEqual(20, unchanged["content"]["senderAppVersion"]["code"])

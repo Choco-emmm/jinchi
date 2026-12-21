@@ -30,7 +30,11 @@ internal fun PublicationSection(
             chosen = draft
             if (active == null) onLogin()
         }) {
-            val action = if (draft.workId == null) "投稿" else "重新投稿"
+            val action = when {
+                draft.baseVersion > 0 -> "提交修订"
+                draft.workId == null -> "投稿"
+                else -> "重新投稿"
+            }
             Text("$action · ${draft.name.ifBlank { draft.merchants.values.first().name }}")
         }
     }
@@ -52,7 +56,7 @@ internal fun PublicationSection(
     TextButton(onClick = { refresh++ }) { Text("刷新审核进度") }
     if (message.isNotBlank()) Text(message)
     works.forEach { work ->
-        key(work.id) {
+        key(owner, work.id, work.contentVersion, work.status) {
             var expanded by remember { mutableStateOf(false) }
             val label = when (work.status) {
                 "pending" -> "待审核"
@@ -69,6 +73,14 @@ internal fun PublicationSection(
                     Text(note)
                     merchants.forEach { PublicMerchantCard(it) }
                 }
+                if (work.contentVersion > 0) {
+                    if (work.status == "published") {
+                        Button(onClick = { onEdit(work.correction(owner)) }) { Text("修订清单") }
+                    } else if (work.status != "removed") {
+                        Text("当前仍公开第 ${work.contentVersion} 版")
+                    }
+                    WorkHistory(account, owner, work)
+                }
                 if (work.status == "returned") {
                     Button(onClick = { onEdit(work.correction(owner)) }) { Text("修改退回稿") }
                 }
@@ -78,8 +90,8 @@ internal fun PublicationSection(
     chosen?.let { draft ->
         if (draft.owner == null || draft.owner == owner) {
             key(owner, draft.id) {
-                SubmissionDialog(draft.forReview(active.nickname), onDismiss = { chosen = null }) {
-                    account.submit(owner, draft.workId, it)
+                SubmissionDialog(draft.forReview(active.nickname), draft.baseVersion, onDismiss = { chosen = null }) {
+                    account.submit(owner, draft, it)
                     chosen = null
                     refresh++
                 }
@@ -89,7 +101,7 @@ internal fun PublicationSection(
 }
 
 @Composable
-private fun SubmissionDialog(initial: Submission, onDismiss: () -> Unit, submit: suspend (Submission) -> Unit) {
+private fun SubmissionDialog(initial: Submission, baseVersion: Int, onDismiss: () -> Unit, submit: suspend (Submission) -> Unit) {
     var content by remember { mutableStateOf(initial) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
@@ -99,7 +111,12 @@ private fun SubmissionDialog(initial: Submission, onDismiss: () -> Unit, submit:
         title = { Text("核对公开内容") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("审核通过后公开。已去除联系方式、渠道和实际群名，请检查文字中没有联系方式或私人资料。")
+                if (baseVersion > 0) {
+                    Text("基于第 $baseVersion 版。确认后普通规则立即发布，涉及 10 家及以上或修改清单基本信息需审核。")
+                } else {
+                    Text("审核通过后公开。")
+                }
+                Text("已去除联系方式、渠道和实际群名，请检查文字中没有联系方式或私人资料。")
                 Text("制作版本 ${content.senderAppVersion.name}")
                 OutlinedTextField(content.school, { content = content.copy(school = it) },
                     Modifier.testTag("school"), label = { Text("学校全称") }, singleLine = true)
@@ -136,9 +153,41 @@ private fun SubmissionDialog(initial: Submission, onDismiss: () -> Unit, submit:
                             }
                         }
                     },
-                ) { Text(if (busy) "提交中…" else "确认投稿") }
+                ) { Text(if (busy) "提交中…" else if (baseVersion > 0) "确认提交修订" else "确认投稿") }
             }
         },
     )
 }
 
+
+@Composable
+private fun WorkHistory(account: AuthorAccount, owner: String, work: AuthorWork) {
+    var selected by remember { mutableIntStateOf(0) }
+    TextButton(onClick = { selected = if (selected == 0) work.contentVersion else 0 }) {
+        Text(if (selected == 0) "历史版本" else "收起历史版本")
+    }
+    if (selected == 0) return
+    Row {
+        TextButton(enabled = selected > 1, onClick = { selected-- }) { Text("上一版") }
+        TextButton(enabled = selected < work.contentVersion, onClick = { selected++ }) { Text("下一版") }
+    }
+    var snapshot by remember(selected) { mutableStateOf<AuthorWork?>(null) }
+    var error by remember(selected) { mutableStateOf(false) }
+    LaunchedEffect(selected) {
+        try {
+            snapshot = account.version(owner, work.id, selected)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            error = true
+        }
+    }
+    Text("第 $selected 版")
+    if (error) Text("读取失败，请收起历史版本后重试。")
+    snapshot?.content?.let {
+        Text("${it.school} · ${it.campus} · ${it.name} · ${it.author}")
+        Text("今吃 ${it.senderAppVersion.name} · 格式 ${it.schemaVersion}")
+        Text(it.note)
+        it.merchants.forEach { merchant -> PublicMerchantCard(merchant) }
+    }
+}
