@@ -126,6 +126,7 @@ object AppRoutes {
     const val BACKUP = "settings/backup"
     const val CAMPUS_LISTS = "campus-lists/{section}"
     const val CONTACT_REPORT = "settings/contact-report"
+    const val CONTACT_EXTRACTION = "settings/contact-extraction"
     const val BYOK_SETTINGS = "settings/l2"
     const val SETTINGS_NOTIFY = "settings/notify"
     const val SETTINGS_SCHEDULE = "settings/schedule"
@@ -691,6 +692,7 @@ private fun CampusEatsContent(
                     onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
                     onOpenCreator = { navController.navigate(AppRoutes.campusLists(creator = true)) },
                     onOpenContactReport = { navController.navigate(AppRoutes.CONTACT_REPORT) },
+                    onOpenContactExtraction = { navController.navigate(AppRoutes.CONTACT_EXTRACTION) },
                     onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
                     onOpenPickupPoints = { navController.navigate(AppRoutes.SETTINGS_PICKUP_POINTS) },

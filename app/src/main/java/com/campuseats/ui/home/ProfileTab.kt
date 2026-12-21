@@ -41,6 +41,7 @@ fun ProfileTabBody(
     onOpenBackup: () -> Unit,
     onOpenCreator: () -> Unit = {},
     onOpenContactReport: () -> Unit = {},
+    onOpenContactExtraction: () -> Unit = {},
     onOpenNotifySettings: () -> Unit,
     onOpenByokSettings: () -> Unit,
     onOpenPickupPoints: () -> Unit = {},
@@ -84,6 +85,12 @@ fun ProfileTabBody(
             "数据与档案",
             style = MaterialTheme.typography.labelLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        ProfileEntryCard(
+            title = "从图文补充联系人",
+            description = "核对老板发来的微信、电话或入群说明",
+            tag = "profile_contact_extraction",
+            onClick = onOpenContactExtraction,
         )
         ProfileEntryCard(
             title = "商家停止分享请求",

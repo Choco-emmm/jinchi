@@ -91,6 +91,13 @@ internal fun NavGraphBuilder.settingsDestinations(
         )
     }
 
+    composable(AppRoutes.CONTACT_EXTRACTION) {
+        ContactExtractionScreen(
+            container = container,
+            onBack = { navController.popBackStack() },
+        )
+    }
+
     composable(AppRoutes.CONTACT_REPORT) {
         ContactReportScreen(
             service = container.campusListService,
