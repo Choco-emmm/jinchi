@@ -67,6 +67,7 @@ fun DataBackupScreen(
     snapshots: List<String> = emptyList(),
     lastImportSummary: ImportSummary? = null,
     onRollback: (String) -> Unit = {},
+    pendingLists: @Composable () -> Unit = {},
     onClearAllData: (clearAiConfig: Boolean) -> Unit = {},
 ) {
     var pendingRollback by remember { mutableStateOf<String?>(null) }
@@ -103,6 +104,7 @@ fun DataBackupScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            pendingLists()
             BackupCard(
                 icon = Icons.Default.Share,
                 title = "同校规则包",

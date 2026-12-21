@@ -39,3 +39,11 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 - 单次对比最新公开版，新增、移除和修改合计达到 10 家即视为异常批量。学校、校区、标题、署名或简介变化也送审。其余普通规则明确提交后直接发布。联系方式仍禁止提交。
 - 管理员审核已发布作品的修订时需另传本次 `admin/works` 中的 reviewToken，避免同一批条目退回再投后误审。待审和退回期间 published 仍保留上次公开版。
 - 作者 POST `/v1/works/version` 传 id、version，返回该版作品，updated 为当时发布时间。可用稳定的 entryIds 比对两版内容。内容版次与 schemaVersion、senderAppVersion 独立。
+
+## 公开目录
+
+官网的 `catalog/index.html` 通过同源 POST `/v1/catalog` 访问目录。部署时需要把该路径代理到同一个清单服务，保持静态 `latest.json` 与 APK 路径不变，不要公开管理接口。两个目录接口都无需登录。
+
+- `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name）。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
+- `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料，格式同作者作品，省略 status 和 reason，商家顺序与请求一致。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
+- 用 `python -B design/site-433/catalog/check.py` 运行窄屏联调测试。需要 Playwright，可设置环境变量 BROWSER_CHANNEL 为 chrome。测试仅访问临时回环服务。

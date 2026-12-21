@@ -70,6 +70,7 @@ class RulePackImportUiTest {
     @get:Rule val rules = uiTestRuleChain(resources, compose, temp)
 
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    private val transport = com.campuseats.testutil.FakeAppUpdateTransport(failure = java.io.IOException())
     private fun newContainer(currentVersion: AppVersion = AppVersion.current): AppContainer {
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -81,6 +82,8 @@ class RulePackImportUiTest {
             externalLaunchPort = FakeExternalLaunchPort(),
             backupDocumentStoreOverride = AndroidBackupDocumentStore(context),
             currentVersion = currentVersion,
+            appUpdateTransportOverride = transport,
+            pendingImportsDir = temp.root.resolve("pending"),
         )
     }
 
@@ -100,15 +103,38 @@ class RulePackImportUiTest {
         ).preview(setOf("shop"))
         shadowOf(context.contentResolver).registerInputStream(uri, pack.encode().byteInputStream())
         val pending = mutableStateOf<String?>(uri.toString())
+        val active = mutableStateOf(container)
         compose.setThemedContent {
-            CampusEatsApp(container, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+            androidx.compose.runtime.key(active.value) {
+                CampusEatsApp(active.value, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+            }
         }
         chooseImport("newer.json")
         compose.waitForText("分享者使用今吃 v2.2，本机为 v2.1。请先升级今吃再导入。").assertIsDisplayed()
         compose.onNodeWithText("确认导入").assertDoesNotExist()
         compose.onNodeWithText("前往更新").performClick()
         compose.waitForText("版本与更新").assertIsDisplayed()
+        compose.onNodeWithText("检查更新").performClick()
+        compose.waitForText("检查更新失败，请检查网络后重试")
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitForText("继续导入 newer.json").performClick()
+        compose.waitForText("暂不更新").performClick()
+        shadowOf(context.contentResolver).registerInputStream(uri, "gone".byteInputStream())
+        val upgraded = AppContainer(
+            clock = FakeClock(1_760_000_000_000L), database = checkNotNull(resources.database),
+            preferencesRepository = container.preferencesRepository,
+            externalLaunchPort = FakeExternalLaunchPort(),
+            appUpdateTransportOverride = transport,
+            pendingImportsDir = temp.root.resolve("pending"),
+            currentVersion = AppVersion(42, "2.2"),
+        )
+        compose.runOnIdle { active.value = upgraded }
+        compose.waitForText("午餐档").assertIsOn()
         assertThat(runBlocking { container.backupService.exportFull() }.merchants).isEmpty()
+        compose.onNodeWithText("确认导入").performClick()
+        compose.waitForText("导入同校清单")
+        compose.onNodeWithText("继续导入 newer.json").assertDoesNotExist()
+        assertThat(runBlocking { upgraded.backupService.exportFull() }.merchants).hasSize(1)
     }
 
     @Test

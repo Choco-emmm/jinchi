@@ -1,5 +1,6 @@
 """Campus list API. Run behind an HTTPS reverse proxy on the same host."""
 import publication
+import catalog
 import os
 from publication import ApiError
 import hashlib
@@ -101,6 +102,10 @@ class Request:
                 return {"works": [publication.work(row) for row in rows]}
             if route == "admin/review":
                 return publication.review(self.db, data, self.now)
+        if route == "catalog":
+            return catalog.catalog(self.db, data)
+        if route == "catalog/select":
+            return catalog.select(self.db, data)
         if route == "works/mine":
             return {"works": publication.mine(self.db, self.author()["id"])}
         if route == "works/version":
@@ -129,7 +134,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers["Content-Length"] or 0)
-            limit = 1024 * 1024 if self.path == "/v1/works/submit" else 4096
+            limit = 1024 * 1024 if self.path in ("/v1/works/submit", "/v1/catalog/select") else 4096
             if not self.path.startswith("/v1/") or not 0 < size <= limit:
                 raise ApiError(400, "invalid_request")
             data = json.loads(self.rfile.read(size))

@@ -49,8 +49,11 @@ def check(valid):
 
 def text(value):
     check(isinstance(value, str) and len(value) <= 2000)
-    compact = re.sub(r"[\s()._+-]", "", unicodedata.normalize("NFKC", value))
-    check(not re.search(r"\d{6}|微信|加群|入群|二维码|电话|手机|https?:|@|wx[:：号]|vx[:：号]", compact, re.I))
+    compact = re.sub(r"[^\w@]|_", "", unicodedata.normalize("NFKC", value))
+    check(not re.search(
+        r"[\d零〇幺一二三四五六七八九]{6}|微信|微讯|加微|加v|v信|v号|wx|vx|weixin|wechat|"
+        r"加群|进群|入群|群号|群聊|二维码|扫码|电话|手机|联系我|qq|https?|@",
+        compact, re.I))
 
 
 def fields(obj, allowed, required=""):
