@@ -75,6 +75,7 @@ jobs:
           CAMPUS_EATS_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           CAMPUS_EATS_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           CAMPUS_EATS_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ORG_GRADLE_PROJECT_campusListServiceUrl: https://jinchi.choconote.cn/v1
         run: ./gradlew assembleRelease --console=plain
 
       - name: Verify APK and retain build evidence
