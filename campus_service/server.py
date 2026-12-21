@@ -193,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(database, send_code, clock=time.time, port=8787):
     with closing(sqlite3.connect(database)) as db:
-db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA)
+        db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA)
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database
     server.admin_token = ""
