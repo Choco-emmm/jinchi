@@ -262,6 +262,16 @@ fun DataBackupHost(
             onToggle = { id -> selectedTemplateIds = if (id in selectedTemplateIds) selectedTemplateIds - id else selectedTemplateIds + id },
             onCancel = { templatePreview = null },
             confirming = confirmingTemplate,
+            onDecide = { id, choice ->
+                confirmingTemplate = true
+                scope.launch {
+                    runCatching {
+                        container.backupService.reviewTemplate(preview, selectedTemplateIds, preview.decisions + (id to choice))
+                    }.onSuccess { if (templatePreview === preview) templatePreview = it }
+                        .onFailure { onMessage(it.message ?: "核对失败，请重试") }
+                    confirmingTemplate = false
+                }
+            },
             onConfirm = {
                 if (!confirmingTemplate) {
                     confirmingTemplate = true
@@ -269,7 +279,16 @@ fun DataBackupHost(
                     val retainedFile = resuming
                     scope.launch {
                         try {
-                            runCatching { container.backupService.confirmTemplate(preview, selection) }
+                            runCatching {
+                                val reviewed = if (preview.reviewedIds != null) preview else {
+                                    container.backupService.reviewTemplate(preview, selection)
+                                }
+                                if (reviewed.needsDecision || reviewed.merchants != preview.merchants) {
+                                    if (templatePreview === preview) templatePreview = reviewed
+                                    return@launch
+                                }
+                                container.backupService.confirmTemplate(reviewed, selection)
+                            }
                                 .onSuccess { summary ->
                                     retainedFile?.let { discard(it) }
                                     lastImportSummary = summary
