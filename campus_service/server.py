@@ -1,5 +1,7 @@
 """Campus list API. Run behind an HTTPS reverse proxy on the same host."""
 import publication
+import os
+from publication import ApiError
 import hashlib
 import hmac
 import json
@@ -21,11 +23,6 @@ CREATE TABLE IF NOT EXISTS codes (
     email TEXT PRIMARY KEY, digest BLOB NOT NULL, sent INTEGER NOT NULL, attempts INTEGER NOT NULL
 );
 """
-
-
-class ApiError(Exception):
-    def __init__(self, status, reason):
-        self.status, self.reason = status, reason
 
 
 def token_hash(token):
@@ -94,6 +91,16 @@ class Request:
                             (token_hash(token), author["id"], self.now + 30 * 86400))
             return dict(author, token=token)
 
+        if route.startswith("admin/"):
+            if not self.server.admin_token or not hmac.compare_digest(
+                self.token, token_hash(self.server.admin_token)
+            ):
+                raise ApiError(403, "admin_required")
+            if route == "admin/works":
+                rows = self.db.execute("SELECT * FROM works ORDER BY updated DESC")
+                return {"works": [publication.work(row) for row in rows]}
+            if route == "admin/review":
+                return publication.review(self.db, data, self.now)
         if route == "works/mine":
             return {"works": publication.mine(self.db, self.author()["id"])}
         if route == "works/submit":
@@ -120,7 +127,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             size = int(self.headers["Content-Length"] or 0)
-            if not self.path.startswith("/v1/") or not 0 < size <= 4096:
+            limit = 1024 * 1024 if self.path == "/v1/works/submit" else 4096
+            if not self.path.startswith("/v1/") or not 0 < size <= limit:
                 raise ApiError(400, "invalid_request")
             data = json.loads(self.rfile.read(size))
             if not isinstance(data, dict):
@@ -153,6 +161,7 @@ def make_server(database, send_code, clock=time.time, port=8787):
         db.executescript(SCHEMA + publication.SCHEMA)
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database
+    server.admin_token = ""
     server.clock = clock
     server.send_code = send_code
     server.code_key = secrets.token_bytes(32)
@@ -189,5 +198,5 @@ if __name__ == "__main__":
     parser.add_argument("--port", type=int, default=8787)
     args = parser.parse_args()
     with make_server(args.database, send_code, port=args.port) as api:
+        api.admin_token = os.environ.get("CAMPUS_ADMIN_TOKEN", "")
         api.serve_forever()
-
