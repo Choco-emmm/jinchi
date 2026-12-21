@@ -36,8 +36,10 @@ def catalog(db, data):
                        for m in merchants) / len(merchants)
         rank = (row["published"], bool(content["note"].strip()), coverage, row["work_id"])
         entries = [dict(id=key, name=m["name"]) for key, m in zip(json.loads(row["entries"]), merchants)]
+        disabled = publication.disabled_refs(db)
         for entry, merchant in zip(entries, json.loads(row["content"])["merchants"]):
-            if merchant.get("contacts"):
+            available = publication.filter_disabled_contacts(merchant, disabled)
+            if available.get("contacts"):
                 entry["hasContacts"] = True
         if count := sum("hasContacts" in entry for entry in entries):
             content["contactMerchantCount"] = count

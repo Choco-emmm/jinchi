@@ -6,6 +6,7 @@ import json
 import secrets
 
 import publication
+import restrictions
 from publication import ApiError, check
 
 SCHEMA = """
@@ -47,7 +48,7 @@ CREATE INDEX IF NOT EXISTS report_supplements_report ON report_supplements(repor
 CONTACT_FIELDS = ("wechatId", "phone", "joinInstructions", "qrBase64")
 CORRECTION_KINDS = ("correction", "data_correction", "feedback")
 SOURCES = ("web", "app")
-STATUSES = ("submitted", "needs_supplement", "verified_ready", "rejected")
+STATUSES = ("submitted", "needs_supplement", "verified_ready", "disabled", "restored", "rejected")
 
 
 def validate_images(images):
@@ -300,7 +301,7 @@ def supplement(db, data, has_token, token_digest, now):
     return reporter_view(updated, load_supplements(db, report_id))
 
 
-def review(db, data, now):
+def review(db, data, now, outbox=None):
     allowed = {"id", "reviewToken", "action", "reason", "nextStep", "verifiedContacts"}
     check(isinstance(data, dict) and data.keys() <= allowed)
     report_id = clean_text(data.get("id"), 128)
@@ -350,7 +351,9 @@ def review(db, data, now):
             ).fetchone()
             check(exists is not None)
             verified_contacts.append(dict(entryId=row["entry_id"], index=idx, field=field, ref=ref))
-        next_status = "verified_ready"
+        restrictions.disable(db, verified_contacts, row["id"], reason, next_step, now)
+        restrictions.queue_disable_emails(db, verified_contacts, reason, next_step, outbox)
+        next_status = "disabled"
 
     db.execute(
         "UPDATE reports SET status=?, reason=?, next_step=?, verified_contacts=?, updated=? WHERE id=?",

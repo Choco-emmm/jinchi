@@ -56,12 +56,20 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 - 访客 POST `/v1/reports/submit` 传 `workId`、`entryId`、`kind`（仅接受 `stop_sharing`；传 `correction` 等普通纠错返回 400）、`source`（`web` 或 `app`）、可选 `targetField`、`reporterName`、`reporterContact`、`claim`、`evidence` 及可选 `evidenceImages`（最多 2 张 PNG/JPEG Base64，单张不超过 256 KiB）。返回 `id`、仅本次返回一次的 `receiptToken` 以及当前状态 `submitted`。
 - 举报人以 `Authorization: Bearer <receiptToken>` 调用 POST `/v1/reports/status`（传 `id`）查看结果、简要理由 `reason` 和后续建议 `nextStep`；调用 POST `/v1/reports/supplement`（传 `id`、`note` 和/或 `evidenceImages`）在待核实或待补件状态补充材料。未带令牌返回 401，其他角色或他人令牌返回 403。
-- 管理员以 `CAMPUS_ADMIN_TOKEN` 调用 POST `/v1/admin/reports`（可按 `reportStatus`、`workId` 筛选）查看举报材料及严格限定在对应 `(workId, entryId)` 内的 `merchantContacts`；调用 POST `/v1/admin/reports/review` 传 `id`、`reviewToken`、`action`（`request_supplement`、`reject`、`verify_disable`）、`reason`、`nextStep`（`verify_disable` 另传归属于该 `(workId, entryId)` 的 `verifiedContacts`）。状态变为 `verified_ready` 后可供下一步单项停用处理。作者接口与公开接口均不暴露举报人身份、联系方式和举证材料。
+- 管理员以 `CAMPUS_ADMIN_TOKEN` 调用 POST `/v1/admin/reports`（可按 `reportStatus`、`workId` 筛选）查看举报材料及严格限定在对应 `(workId, entryId)` 内的 `merchantContacts`；调用 POST `/v1/admin/reports/review` 传 `id`、`reviewToken`、`action`（`request_supplement`、`reject`、`verify_disable`）、`reason`、`nextStep`（`verify_disable` 另传归属于该 `(workId, entryId)` 的 `verifiedContacts`）。`verify_disable` 确认后立即停用所选单项联系方式字段并返回 `disabled` 状态；举报人查询结果只返回简要 `disabled` / `restored` 状态、理由和后续建议，不含涉事项引用或联系方式原文。作者接口与公开接口均不暴露举报人身份、联系方式和举证材料。
+
+## 单项联系方式停用与复核
+
+- 停用按联系方式 `(field, ref)` 全局记录，适用于原清单、历史版本和引用同一项的复制清单；只过滤被停用的单项字段，保留第二位联系人、同一商家其他字段、其他商家和规则。停用项会在公开目录概览的 `hasContacts` 以及后续联系方式交付中复核过滤；作者修订换用新联系方式后仍需审核，重发旧版或改写同一号码不会恢复分发。
+- 作者 POST `/v1/works/contact-restrictions`（受限，空对象）返回 `restrictions`（仅自己作品，包含 `workId`、`workName`、`merchantName`、`entryId`、`field`、`ref`、脱敏 `maskedValue`、`reason`、`nextStep`、受影响 `versions`、最近 `appeal` 状态）与 `emailNotifications`。不会包含举报人、联系方式原文或举证材料。
+- 作者 POST `/v1/works/contact-appeals`（受限）传 `workId`、`entryId`、`field`、`ref`、`message`（1–500 字），仅允许对归属自己且确有引用该停用项的作品申请复核，同一项已有待处理申请时返回 409；复核期间持续停用。
+- 作者 POST `/v1/works/notifications`（受限）传 `{"enabled": true|false}` 保存邮件通知偏好，传空对象读取；默认开启。停用、复核通过/驳回时在数据库提交后向受影响且开启偏好的作者发送邮件（失败静默不回滚审核/停用结果）。邮件不含举报人信息。
+- 管理员 POST `/v1/admin/contact-restrictions`（受限，可按 `appealStatus` 筛选）查看当前停用项与作者复核申请（含脱敏值、作者昵称、作品/商家和申请说明）；POST `/v1/admin/contact-appeals/review` 传 `id`、`action`（`approve` 恢复 / `reject` 维持停用）和必填 `resolution`（≤500 字）。批准恢复会解除该项停用并把关联举报标记为 `restored`；驳回或批准都记录处理说明并通知作者。
 
 ## 管理员审核界面
 
 - 受保护的静态审核台位于 `design/site-433/admin/`，同源访问路径为 `/admin/`。页面源码和静态资源不包含令牌；令牌只保存在管理员本机浏览器，以及云服务器运行本服务时的环境变量 `CAMPUS_ADMIN_TOKEN` 中，请求仅通过 `Authorization: Bearer` 发往同源 `/v1/admin/*`。
 - 浏览器默认把令牌存入 `sessionStorage`（关闭标签页即清除）；勾选「在本机浏览器记住令牌」才写入 `localStorage`；「清除本机令牌并退出」同时清空两种存储和页面数据。不要在网址、Cookie、日志或静态目录里保存令牌。
-- 审核台支持两类操作：清单投稿（状态筛选、联系方式与 `contactReview` 逐项核对确认、通过、退回、下架）和商家停止分享举报（状态筛选、仅管理员可见的举报人信息与举证材料、要求补件、驳回、记录 `verifiedContacts` 并进入待停用处理）。所有接口错误给出中文提示，403/409 会清理或刷新后重审。
+- 审核台支持三类操作：清单投稿（状态筛选、联系方式与 `contactReview` 逐项核对确认、通过、退回、下架）、商家停止分享举报（状态筛选、仅管理员可见的举报人信息与举证材料、要求补件、驳回、核实并立即停用所选联系方式并填写理由与后续建议）以及「停用与复核」（查看停用项与脱敏值、批准恢复在线分发、驳回并填写复核说明）。所有接口错误给出中文提示，403/409 会清理或刷新后重审。
 - 本地联调：设置 Playwright 与 `BROWSER_CHANNEL=chrome` 后运行 `python -B design/site-433/admin/check.py`。测试只访问临时回环服务，覆盖令牌门禁、本地/会话存储、作品与举报审核动作、退出清理和窄屏布局。
 - 部署时需由 Nginx 对 `/admin/` 禁止缓存并加 `X-Robots-Tag: noindex, nofollow, noarchive`，把 `/v1/` 代理到仅监听回环的本服务，并在服务进程环境中配置高熵 `CAMPUS_ADMIN_TOKEN`（不写入仓库或静态目录）。完整配置见 `docs/release.md`。

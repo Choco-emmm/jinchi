@@ -80,6 +80,38 @@ data class AuthorWork(
     }
 }
 
+@Serializable
+data class ContactAppealView(
+    val id: String = "",
+    val status: String = "",
+    val message: String = "",
+    val resolution: String = "",
+    val created: Long = 0,
+    val updated: Long = 0,
+)
+
+@Serializable
+data class ContactRestriction(
+    val workId: String,
+    val workName: String = "",
+    val merchantName: String = "",
+    val entryId: String,
+    val field: String,
+    val ref: String,
+    val maskedValue: String = "",
+    val reason: String = "",
+    val nextStep: String = "",
+    val versions: List<Int> = emptyList(),
+    val updated: Long = 0,
+    val appeal: ContactAppealView? = null,
+)
+
+@Serializable
+data class ContactRestrictionsInfo(
+    val restrictions: List<ContactRestriction> = emptyList(),
+    val emailNotifications: Boolean = true,
+)
+
 private val wire = Json { ignoreUnknownKeys = true }
 
 suspend fun AuthorAccount.works(owner: String): List<AuthorWork> =
@@ -100,3 +132,23 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
         }
         put("content", wire.encodeToJsonElement(content))
     }))
+
+suspend fun AuthorAccount.contactRestrictions(owner: String): ContactRestrictionsInfo =
+    wire.decodeFromJsonElement(post(owner, "works/contact-restrictions", buildJsonObject {}))
+
+suspend fun AuthorAccount.submitContactAppeal(
+    owner: String,
+    restriction: ContactRestriction,
+    message: String,
+): ContactAppealView =
+    wire.decodeFromJsonElement(post(owner, "works/contact-appeals", buildJsonObject {
+        put("workId", restriction.workId)
+        put("entryId", restriction.entryId)
+        put("field", restriction.field)
+        put("ref", restriction.ref)
+        put("message", message.trim())
+    }))
+
+suspend fun AuthorAccount.setEmailNotifications(owner: String, enabled: Boolean): Boolean =
+    post(owner, "works/notifications", buildJsonObject { put("enabled", enabled) })
+        .getValue("enabled").jsonPrimitive.boolean

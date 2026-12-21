@@ -2,6 +2,7 @@ import base64
 import hashlib
 import json
 import re
+import sqlite3
 import unicodedata
 import secrets
 
@@ -73,6 +74,41 @@ def contact_usages(db, data):
         dict(workId=row["work_id"], contentVersion=row["version"], entryId=row["entry_id"], index=row["contact_index"])
         for row in rows
     ]}
+
+
+def disabled_refs(db):
+    if db is None:
+        return set()
+    try:
+        return {(row["field"], row["ref"]) for row in db.execute("SELECT field, ref FROM disabled_contacts")}
+    except sqlite3.OperationalError:
+        return set()
+
+
+def filter_disabled_contacts(merchant, disabled):
+    """Remove only the disabled contact fields; keep other contacts and other fields."""
+    if not disabled or not isinstance(merchant, dict) or "contacts" not in merchant:
+        return merchant
+    kept = []
+    for contact in merchant.get("contacts", []):
+        refs = contact_refs(contact)
+        clean = dict(contact)
+        for field, ref in refs.items():
+            if (field, ref) in disabled:
+                clean.pop(field, None)
+        if any(isinstance(value, str) and value.strip() for value in clean.values()):
+            kept.append(clean)
+    result = dict(merchant)
+    result["contacts"] = kept
+    return result
+
+
+def filter_disabled_content(content, disabled):
+    if not disabled:
+        return content
+    result = dict(content)
+    result["merchants"] = [filter_disabled_contacts(merchant, disabled) for merchant in content["merchants"]]
+    return result
 
 
 def import_count(db, work_id):
