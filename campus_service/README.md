@@ -33,6 +33,13 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 - POST `/v1/admin/review` 传所核对作品的 id、entryIds 以及 action（approve 通过、return 退回、remove 下架），后两种必填 reason。稿件已变时返回 409，请重新读取核对。
 - 目录仅查询 SQLite 视图 `published(work_id, version, published, content, entries)`，时间为 Unix 秒，后两列是 JSON。下架后视图立即排除该作品，历史表 releases 不可直接作为公开数据源。
 
+## 修订与历史版本
+
+- 已发布作品沿用作者的 `/v1/works/submit`，传 id、content、baseVersion（最新已发布版次）、entryIds（与新 merchants 同序，沿用原条目标识，新增位置传 null，删除则省略对应项）。版本冲突或仍待审时拒绝覆盖。重复提交相同版本内容不会增加版次。
+- 单次对比最新公开版，新增、移除和修改合计达到 10 家即视为异常批量。学校、校区、标题、署名或简介变化也送审。其余普通规则明确提交后直接发布。联系方式仍禁止提交。
+- 管理员审核已发布作品的修订时需另传本次 `admin/works` 中的 reviewToken，避免同一批条目退回再投后误审。待审和退回期间 published 仍保留上次公开版。
+- 作者 POST `/v1/works/version` 传 id、version，返回该版作品，updated 为当时发布时间。可用稳定的 entryIds 比对两版内容。内容版次与 schemaVersion、senderAppVersion 独立。
+
 ## 公开目录
 
 官网的 `catalog/index.html` 通过同源 POST `/v1/catalog` 访问目录。部署时需要把该路径代理到同一个清单服务，保持静态 `latest.json` 与 APK 路径不变，不要公开管理接口。两个目录接口都无需登录。

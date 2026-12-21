@@ -74,4 +74,55 @@ class PublicationUiTest {
         listOf("内部群", "private-id", "秘密", "channels", "contacts", "13800000000").forEach { assertThat(sent).doesNotContain(it) }
         listOf("开饭", "学校甲", "北门", "senderAppVersion").forEach { assertThat(sent).contains(it) }
     }
+
+    @Test
+    fun restoredWorkHasReadableHistoryAndRequiresExplicitRevisionSubmission() {
+        val shop = RulePackMerchant("饭团", "CAMPUS_GROUP_MEAL")
+        val original = CampusListDraft("draft", "午餐", "作者", "简介", mapOf("entry" to shop), "学校", "校区")
+        val live = AuthorWork("work", "published", "", 2, original.forReview("作者"), listOf("entry"))
+        var sent: JsonObject? = null
+        val account = AuthorAccount(CampusListService { path, body, _ ->
+            when (path) {
+                "auth/login" -> buildJsonObject {
+                    put("id", "1")
+                    put("nickname", "作者")
+                    put("token", "token")
+                }
+                "works/mine" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(live))) }
+                "works/version" -> {
+                    val number = body.getValue("version").jsonPrimitive.int
+                    Json.encodeToJsonElement(live.copy(contentVersion = number,
+                        content = live.content.copy(note = "旧版说明$number"))).jsonObject
+                }
+                "works/submit" -> {
+                    sent = body
+                    Json.encodeToJsonElement(live).jsonObject
+                }
+                else -> error(path)
+            }
+        }, FakeSecretStore())
+        runBlocking { account.login("a@example.org", "123456") }
+        val drafts = androidx.compose.runtime.mutableStateListOf<CampusListDraft>()
+        compose.setScrollableThemedContent {
+            PublicationSection(account, drafts, onEdit = {
+                drafts.add(it.copy(merchants = it.merchants.mapValues { pair -> pair.value.copy(ruleNote = "下午") }))
+            }, onLogin = {})
+        }
+        fun click(label: String) {
+            compose.waitForNode(hasText(label))
+            compose.onNodeWithText(label).performScrollTo().performClick()
+        }
+        click("午餐 · 已发布 · 第 2 版")
+        click("历史版本")
+        click("上一版")
+        compose.waitForNode(hasText("旧版说明1"))
+        click("修订清单")
+        click("提交修订 · 午餐")
+        assertThat(sent).isNull()
+        compose.onNodeWithText("确认提交修订").performClick()
+        compose.waitForIdle()
+        assertThat(sent!!.getValue("entryIds")).isEqualTo(JsonArray(listOf(JsonPrimitive("entry"))))
+        assertThat(sent!!.getValue("baseVersion")).isEqualTo(JsonPrimitive(2))
+        assertThat(sent.toString()).contains("下午")
+    }
 }

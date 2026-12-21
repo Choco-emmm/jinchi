@@ -21,6 +21,8 @@ data class CampusListDraft(
     val campus: String = "",
     val workId: String? = null,
     val owner: String? = null,
+    val baseVersion: Int = 0,
+    val entryIds: Map<String, String> = emptyMap(),
 ) {
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }

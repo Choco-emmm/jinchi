@@ -1,3 +1,4 @@
+import hashlib
 import json
 import re
 import unicodedata
@@ -20,8 +21,13 @@ CREATE VIEW IF NOT EXISTS published AS
 """
 
 
+def review_token(row):
+    snapshot = json.dumps([row["id"], row["version"], row["entries"], row["content"]])
+    return hashlib.sha256(snapshot.encode()).hexdigest()
+
+
 def work(row):
-    return dict(id=row["id"], status=row["status"], reason=row["reason"], updated=row["updated"],
+    return dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
                 contentVersion=row["version"], content=json.loads(row["content"]),
                 entryIds=json.loads(row["entries"]))
 
@@ -103,6 +109,56 @@ def validate(content):
                 check(type(value) is int and 0 <= value < 1440)
 
 
+def version(db, owner, data):
+    check(type(data["version"]) is int and 0 < data["version"] < 2**31)
+    row = db.execute("""SELECT releases.* FROM releases JOIN works ON works.id=releases.work_id
+                        WHERE work_id=? AND releases.version=? AND author_id=?""",
+                     (data["id"], data["version"], owner)).fetchone()
+    if not row:
+        raise ApiError(404, "not_found")
+    return dict(id=row["work_id"], status="published", reason="", updated=row["published"],
+                contentVersion=row["version"], content=json.loads(row["content"]),
+                entryIds=json.loads(row["entries"]))
+
+
+BULK_REVIEW_COUNT = 10
+
+
+def requires_review(previous, content, entries):
+    before = dict(zip(previous["entryIds"], previous["content"]["merchants"]))
+    after = dict(zip(entries, content["merchants"]))
+    changed = sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
+    return changed >= BULK_REVIEW_COUNT or any(
+        previous["content"][key] != content[key] for key in ("school", "campus", "name", "author", "note")
+    )
+
+
+def revise(db, owner, row, data, now):
+    content, entries = data["content"], data["entryIds"]
+    check(isinstance(entries, list) and len(entries) == len(content["merchants"]))
+    current = json.loads(row["entries"])
+    saved_content = json.loads(row["content"])
+    saved_content["senderAppVersion"] = content["senderAppVersion"]
+    if row["status"] in ("published", "pending") and content == saved_content and all(
+        key is None or key == saved for key, saved in zip(entries, current)
+    ):
+        return work(row)
+    if row["status"] not in ("published", "returned") or data.get("baseVersion") != row["version"]:
+        raise ApiError(409, "stale")
+    previous = version(db, owner, dict(id=row["id"], version=row["version"]))
+    known = set(previous["entryIds"]) | set(current)
+    check(all(key is None or key in known for key in entries))
+    entries = [key if key is not None else secrets.token_hex(16) for key in entries]
+    check(len(set(entries)) == len(entries))
+    db.execute("UPDATE works SET status='pending',reason='',updated=?,content=?,entries=? WHERE id=?",
+               (now, json.dumps(content), json.dumps(entries), row["id"]))
+    candidate = db.execute("SELECT * FROM works WHERE id=?", (row["id"],)).fetchone()
+    if requires_review(previous, content, entries):
+        return work(candidate)
+    return review(db, dict(id=row["id"], entryIds=entries, action="approve",
+                           reviewToken=review_token(candidate)), now)
+
+
 def submit(db, owner, data, now):
     content = data["content"]
     validate(content)
@@ -112,6 +168,8 @@ def submit(db, owner, data, now):
         row = db.execute("SELECT * FROM works WHERE id=? AND author_id=?", (key, owner)).fetchone()
         if not row:
             raise ApiError(404, "not_found")
+        if row["version"]:
+            return revise(db, owner, row, data, now)
         if row["status"] != "returned":
             raise ApiError(409, "stale")
         db.execute("UPDATE works SET status='pending',reason='',updated=?,content=?,entries=? WHERE id=?",
@@ -132,7 +190,10 @@ def review(db, data, now):
         raise ApiError(409, "stale")
     action = data["action"]
     status = {"approve": "published", "return": "returned", "remove": "removed"}[action]
-    if row["status"] != ("published" if action == "remove" else "pending"):
+    if row["version"] and action != "remove" and data.get("reviewToken") != review_token(row):
+        raise ApiError(409, "stale")
+    can_remove = row["version"] and row["status"] != "removed"
+    if not (can_remove if action == "remove" else row["status"] == "pending"):
         raise ApiError(409, "stale")
     version = row["version"]
     reason = ""
