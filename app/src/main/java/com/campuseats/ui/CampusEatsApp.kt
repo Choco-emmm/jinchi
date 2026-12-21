@@ -199,6 +199,15 @@ private fun CampusEatsContent(
         val snackbarHostState = remember { SnackbarHostState() }
         val scope = rememberCoroutineScope()
 
+        LaunchedEffect(Unit) {
+            if (openedRulePackUri == null && container.pendingListImports.readyFile() != null) {
+                navController.currentBackStackEntryFlow.first()
+                if (navController.currentDestination?.route != AppRoutes.BACKUP) {
+                    navController.navigate(AppRoutes.BACKUP)
+                }
+            }
+        }
+
         LaunchedEffect(openedRulePackUri) {
             if (openedRulePackUri != null) {
                 navController.currentBackStackEntryFlow.first()

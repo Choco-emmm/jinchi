@@ -156,8 +156,10 @@ open class AppContainer(
     val campusListService: com.campuseats.campus.CampusListService =
         com.campuseats.campus.HttpCampusListService(com.campuseats.BuildConfig.CAMPUS_LIST_SERVICE_URL),
     authorTokenStore: SecretStore = MemoryOnlySecretStore(),
+    pendingImportsDir: java.io.File = java.io.File(updatesDir.parentFile, "pending-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
 ) {
+    internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     private val injectedNotificationGateway: NotificationGateway = notificationGateway
     private val injectedWakeLockPort: WakeLockPort = wakeLockPort
@@ -824,6 +826,7 @@ open class AppContainer(
                 keepAlivePort = AndroidKeepAlivePort(appContext),
                 activeNotificationSource = AndroidActiveNotificationSource(),
                 apkInstallerPort = com.campuseats.update.AndroidApkInstallerPort(appContext),
+                pendingImportsDir = appContext.noBackupFilesDir.resolve("pending-list-imports"),
                 updatesDir = java.io.File(appContext.cacheDir, "updates"),
                 backupPhotoPort = DirectoryBackupPhotoStore(java.io.File(appContext.filesDir, "meal_photos")),
             )
