@@ -37,6 +37,7 @@ suspend fun CampusListService.catalog(): List<CatalogWork> =
     catalogJson.decodeFromJsonElement(post("catalog", buildJsonObject {}, null).getValue("works"))
 
 suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): CatalogDelivery {
+    if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
     val names = work.merchants.associate { it.id to it.name }
     require(ids.isNotEmpty() && ids.distinct() == ids && names.keys.containsAll(ids))
     val response = post("catalog/select", buildJsonObject {
@@ -55,6 +56,17 @@ suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): Cata
     return result
 }
 
+internal suspend fun CampusListService.resumeCatalog(
+    imports: PendingListImports, entry: PendingListImports.Entry,
+): CatalogDelivery {
+    imports.read(entry)
+    val revision = checkNotNull(entry.info?.catalog)
+    val work = catalog().singleOrNull {
+        it.id == revision.listId && it.contentVersion == revision.contentVersion
+    } ?: throw CampusServiceError(404, "not_found")
+    return select(work, revision.entryIds)
+}
+
 internal suspend fun AppContainer.previewCatalog(delivery: CatalogDelivery): TemplateImportPreview {
     val campuses = database.catalogImportDao().all()
         .groupBy({ it.merchantId }, { MatchCampus(it.school, it.campus) }).mapValues { it.value.toSet() }
@@ -65,9 +77,11 @@ internal suspend fun AppContainer.previewCatalog(delivery: CatalogDelivery): Tem
     return backupService.reviewTemplate(preview, preview.merchants.map { it.sourceId }.toSet())
 }
 
+internal data class CatalogCommitResult(val summary: ImportSummary, val rows: List<CatalogImport>)
+
 internal suspend fun AppContainer.commitCatalog(
     delivery: CatalogDelivery, preview: TemplateImportPreview,
-): List<CatalogImport> = database.withTransaction {
+): CatalogCommitResult = database.withTransaction {
     require(preview.pack == delivery.pack().validated())
     val summary = backupService.confirmTemplate(preview, checkNotNull(preview.reviewedIds))
     val rows = preview.merchants.mapIndexedNotNull { index, diff ->
@@ -78,5 +92,5 @@ internal suspend fun AppContainer.commitCatalog(
         }
     }
     database.catalogImportDao().save(rows)
-    rows
+    CatalogCommitResult(summary, rows)
 }

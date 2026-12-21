@@ -27,6 +27,7 @@ class DiscoveryTest {
 
     @Test fun selectionOnlySendsPublicIdsAndRefusesSubstitutedRevision() = runBlocking {
         var revision = 2
+        var leakedContact = false
         val service = CampusListService { path, body, token ->
             check(token == null)
             if (path == "catalog") {
@@ -36,13 +37,37 @@ class DiscoveryTest {
                 check(path == "catalog/select")
                 assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
                 assertThat(body["entryIds"]).isEqualTo(Json.encodeToJsonElement(chosen))
-                Json.encodeToJsonElement(delivery(revision)).jsonObject
+                val base = delivery(revision)
+                val out = if (!leakedContact) base else base.copy(
+                    content = base.content.copy(
+                        merchants = base.content.merchants.mapIndexed { idx, m ->
+                            if (idx == 0) m.copy(contacts = listOf(RulePackContact(phone = "13800000000"))) else m
+                        },
+                    ),
+                )
+                Json.encodeToJsonElement(out).jsonObject
             }
         }
         val item = service.catalog().single()
         assertThat(service.select(item, chosen).content.merchants).hasSize(3)
+        leakedContact = true
+        assertThat(runCatching { service.select(item, chosen) }.isFailure).isTrue()
+        leakedContact = false
         revision++
         assertThat(runCatching { service.select(item, chosen) }.isFailure).isTrue()
+    }
+
+    @Test fun unsupportedSchemaVersionIsRejectedBeforeSelectCall() = runBlocking {
+        var selectCalls = 0
+        val service = CampusListService { path, _, _ ->
+            if (path == "catalog/select") selectCalls++
+            error("unexpected call $path")
+        }
+        val futureWork = work.copy(schemaVersion = RULE_PACK_VERSION + 1)
+        val error = runCatching { service.select(futureWork, chosen) }.exceptionOrNull()
+        assertThat(error).isInstanceOf(RulePackFileError::class.java)
+        assertThat(error!!.message).contains("暂不支持此规则包格式")
+        assertThat(selectCalls).isEqualTo(0)
     }
 
     @Test fun interruptedReceiptRollsBackAndRetryRecordsRealMerchants() = runBlocking {
@@ -64,9 +89,12 @@ class DiscoveryTest {
             assertThat(db.catalogImportDao().all()).isEmpty()
             sql.execSQL("DROP TRIGGER interrupt")
             app.commitCatalog(incoming, preview)
+            val local = db.catalogImportDao().all().single { it.entryId == "e9" }.merchantId
+            app.merchantRepository.updateRuleNote(local, "本机规则")
             app.commitCatalog(incoming, app.previewCatalog(incoming))
             val saved = app.backupService.exportFull().merchants.associateBy { it.id }
             assertThat(saved).hasSize(3)
+            assertThat(saved.getValue(local).ruleNote).isEqualTo("本机规则")
             val rows = db.catalogImportDao().all()
             assertThat(rows.map { it.entryId }).containsExactlyElementsIn(chosen)
             rows.forEach {
@@ -81,6 +109,32 @@ class DiscoveryTest {
 
     private fun delivery(version: Int) = CatalogDelivery(work.id, version, work.updated, chosen,
         Submission(work.school, work.campus, work.name, work.author, work.note,
-            entries.filter { it.id in chosen }.map { RulePackMerchant(it.name, "DELIVERY") },
+            entries.filter { it.id in chosen }.map { RulePackMerchant(it.name, "DELIVERY", ruleNote = "公开规则") },
             work.schemaVersion, work.senderAppVersion))
+
+    @Test fun afterUpgradeOnlyResumePinnedEntriesFromTheSameRevision() = runBlocking {
+        val old = PendingListImports(temp.root, AppVersion(1, "1"))
+        val sender = AppVersion(2, "2")
+        val pinned = CatalogRevision(work.id, 2, chosen)
+        old.retain(PendingListImport(work.name, sender, pinned))
+        val upgraded = PendingListImports(temp.root, sender)
+        val saved = upgraded.entries().single()
+        var published = work.copy(senderAppVersion = sender)
+        var selections = 0
+        val service = CampusListService { path, body, _ ->
+            if (path == "catalog") {
+                buildJsonObject { put("works", Json.encodeToJsonElement(listOf(published))) }
+            } else {
+                selections++
+                assertThat(body["entryIds"]).isEqualTo(Json.encodeToJsonElement(chosen))
+                val data = delivery(2)
+                Json.encodeToJsonElement(data.copy(content = data.content.copy(senderAppVersion = sender))).jsonObject
+            }
+        }
+        assertThat(service.resumeCatalog(upgraded, saved).contentVersion).isEqualTo(2)
+        published = published.copy(contentVersion = 3)
+        assertThat(runCatching { service.resumeCatalog(upgraded, saved) }.exceptionOrNull())
+            .isInstanceOf(CampusServiceError::class.java)
+        assertThat(selections).isEqualTo(1)
+    }
 }

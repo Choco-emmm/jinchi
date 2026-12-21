@@ -32,7 +32,7 @@ internal fun DiscoverLists(
     val context = LocalContext.current
     val prefs = remember { context.getSharedPreferences("catalog", Context.MODE_PRIVATE) }
     var school by remember { mutableStateOf(prefs.getString("school", null)) }
-    var campus by remember { mutableStateOf(prefs.getString("campus", null)) }
+    var campus by remember { mutableStateOf(if (school != null) prefs.getString("campus", null) else null) }
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -65,7 +65,10 @@ internal fun DiscoverLists(
                     e is RulePackFileError -> e.message
                     else -> "无法完成操作，请检查网络或存储空间后重试。可先返回，稍后从商家页继续。"
                 }
-                if (review != null) review = null
+                if (review != null) {
+                    review = null
+                    active = null
+                }
             } finally {
                 busy = false
             }
@@ -78,14 +81,14 @@ internal fun DiscoverLists(
     }
     LaunchedEffect(container) { refresh() }
 
-    suspend fun preview(work: CatalogWork, ids: List<String>, entry: Entry? = null) {
-        val delivery = container.campusListService.select(work, ids)
+    suspend fun preview(delivery: CatalogDelivery, entry: Entry? = null) {
         try {
             review = delivery to container.previewCatalog(delivery)
             active = entry
         } catch (e: RulePackUpgradeRequired) {
             if (entry == null) {
-                imports.retain(PendingListImport(work.name, e.sender, CatalogRevision(work.id, work.contentVersion, ids)))
+                val revision = CatalogRevision(delivery.id, delivery.contentVersion, delivery.entryIds)
+                imports.retain(PendingListImport(delivery.content.name, e.sender, revision))
                 reloadPending()
             }
             upgrade = e
@@ -96,17 +99,17 @@ internal fun DiscoverLists(
         AlertDialog(
             onDismissRequest = { upgrade = null },
             title = { Text("导入同校清单需要升级") },
-            text = { Text("${it.message}已在本机保留所选版次和商家，升级后可从「发现」继续。") },
+            text = { Text("${it.message}已在本机保留所选版次和商家，升级后可从发现页继续。") },
             confirmButton = { TextButton(onClick = { upgrade = null; onUpdate() }) { Text("前往更新") } },
             dismissButton = { TextButton(onClick = { upgrade = null }) { Text("暂不更新") } },
         )
     }
     review?.let { (delivery, diff) ->
         val ids = checkNotNull(diff.reviewedIds)
-        Dialog(onDismissRequest = { if (!busy) review = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Dialog(onDismissRequest = { if (!busy) { review = null; active = null } }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             RulePackImportPreviewScreen(
                 preview = diff, selectedIds = ids, onToggle = {}, confirming = busy,
-                onCancel = { review = null },
+                onCancel = { review = null; active = null },
                 onDecide = { id, decision ->
                     runAction {
                         review = delivery to container.backupService.reviewTemplate(diff, ids, diff.decisions + (id to decision))
@@ -114,10 +117,17 @@ internal fun DiscoverLists(
                 },
                 onConfirm = {
                     runAction {
-                        val rows = container.commitCatalog(delivery, diff)
+                        val result = container.commitCatalog(delivery, diff)
                         active?.let { imports.discard(it) }
+                        active = null
+                        reloadPending()
                         review = null
-                        if (rows.isEmpty()) onMessage("已跳过全部商家") else onImported()
+                        if (result.rows.isEmpty()) {
+                            onMessage("已跳过全部商家")
+                        } else {
+                            onMessage(result.summary.listImportResult())
+                            onImported()
+                        }
                     }
                 },
             )
@@ -131,11 +141,7 @@ internal fun DiscoverLists(
         Row {
             TextButton(enabled = !busy, onClick = {
                 runAction {
-                    imports.read(entry)
-                    val work = container.campusListService.catalog().singleOrNull {
-                        it.id == revision.listId && it.contentVersion == revision.contentVersion
-                    }
-                    if (work == null) error = STALE else preview(work, revision.entryIds, entry)
+                    preview(container.campusListService.resumeCatalog(imports, entry), entry)
                 }
             }) { Text("继续导入 ${entry.name} · 第${revision.contentVersion}版") }
             TextButton(enabled = !busy, onClick = { runAction { imports.discard(entry); reloadPending() } }) { Text("放弃") }
@@ -144,7 +150,7 @@ internal fun DiscoverLists(
 
     current?.let { work ->
         TextButton(enabled = !busy, onClick = { current = null; error = null }) { Text("返回目录") }
-        WorkSummary(work)
+        WorkSummary(work, container.clock.zoneId())
         Text("勾选后预览规则差异，确认前不保存商家。")
         work.merchants.forEach { merchant ->
             val checked = merchant.id in selected
@@ -156,7 +162,7 @@ internal fun DiscoverLists(
             }
         }
         Button(enabled = selected.isNotEmpty() && !busy, onClick = {
-            runAction { preview(work, selected.toList()) }
+            runAction { preview(container.campusListService.select(work, selected.toList())) }
         }) { Text("预览差异（${selected.size} 家）") }
         return
     }
@@ -184,15 +190,15 @@ internal fun DiscoverLists(
             }) { Text(name.ifBlank { "全校" }) }
         }
         else -> matches.forEach { work ->
-            WorkSummary(work)
+            WorkSummary(work, container.clock.zoneId())
             OutlinedButton(onClick = { selected = emptySet(); current = work }) { Text("选择商家 · ${work.name}") }
         }
     }
 }
 
 @Composable
-private fun WorkSummary(work: CatalogWork) {
-    val date = Instant.ofEpochSecond(work.updated).atZone(ZoneId.systemDefault()).toLocalDate()
+private fun WorkSummary(work: CatalogWork, zoneId: ZoneId) {
+    val date = Instant.ofEpochSecond(work.updated).atZone(zoneId).toLocalDate()
     Text("${work.name} · 第${work.contentVersion}版", style = MaterialTheme.typography.titleMedium)
     Text("${work.author} · ${work.school} ${work.campus} · ${work.merchants.size} 家 · $date 更新")
     if (work.note.isNotBlank()) Text(work.note)
