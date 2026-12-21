@@ -325,6 +325,38 @@ class NotifyOpenOrderCaptureTest {
         val after = merchants.observeMerchant(target.merchant.id).first()
         assertThat(after?.merchant?.aliases).contains("栗子泥面包团")
     }
+
+    @Test
+    fun atAllAnnouncementAddressingEveryone_isNotDroppedAsQuestion() = runTest {
+        val target = merchant("甜品商家A")
+        bindGroup(target.merchant.id, "甜品福利群")
+
+        val outcome = service.ingestNotification(
+            groupKey = "甜品福利群",
+            messageId = "m1",
+            text = "@所有人 甜品商家A：这是今天的菜单和配送时间，欢迎大家明天 11:30 下单",
+            epochMillis = now,
+        )
+
+        assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        assertThat(groupBuys.observeActivities().first()).isNotEmpty()
+    }
+
+    @Test
+    fun atAllAnnouncementWithQuestionWord_stillParsesAsAnnouncement() = runTest {
+        val target = merchant("甜品商家A")
+        bindGroup(target.merchant.id, "甜品福利群")
+
+        val outcome = service.ingestNotification(
+            groupKey = "甜品福利群",
+            messageId = "m1",
+            text = "@所有人 甜品商家A：明天 11:30 开团下单，有没有想吃的宝子快来接龙",
+            epochMillis = now,
+        )
+
+        assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.AutoPromoted::class.java)
+        assertThat(groupBuys.observeActivities().first()).hasSize(1)
+    }
 }
 
 class TestCaptureAlertPort : CaptureAlertPort {

@@ -105,6 +105,35 @@ class SourceSmartConfigService(
         }.toMap()
     }.distinctUntilChanged()
 
+    /** 配置体检：纯本地评估每个已绑定来源，不调用模型。 */
+    internal fun checkups(merchantId: String, bound: List<WatchSource>) = kotlinx.coroutines.flow.combine(
+        inbox.observeRecentEntries(merchantId), preferences.observeGlobalKeywords(), preferences.observePreferences(),
+    ) { entries, global, prefs ->
+        val now = clock.nowEpochMillis()
+        bound.associate { source ->
+            source.id to SourceConfigCheckupEvaluator.fromInbox(
+                source = source,
+                inboxEntries = entries,
+                globalKeywords = global,
+                ignoredSources = prefs.ignoredSources,
+                nowMillis = now,
+            )
+        }
+    }.distinctUntilChanged()
+
+    /** 单来源体检快照：供智能配置返回空建议时补充本地原因。 */
+    suspend fun checkup(merchantId: String, sourceId: String): List<SourceCheckupFinding> {
+        val source = sources.listForMerchant(merchantId).singleOrNull { it.id == sourceId } ?: return emptyList()
+        if (!source.enabled) return emptyList()
+        return SourceConfigCheckupEvaluator.fromInbox(
+            source = source,
+            inboxEntries = inbox.listRecentForMerchant(merchantId),
+            globalKeywords = preferences.observeGlobalKeywords().first(),
+            ignoredSources = preferences.observePreferences().first().ignoredSources,
+            nowMillis = clock.nowEpochMillis(),
+        )
+    }
+
     suspend fun analyze(merchantId: String, sourceId: String): SourceSmartConfigResult {
         if (!isConfigured()) return SourceSmartConfigResult.NotConfigured
         val source = allowedSource(merchantId, sourceId)

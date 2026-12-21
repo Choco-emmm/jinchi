@@ -174,13 +174,14 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
         }
         NotifyCaptureSettingsScreen(
             sourcePreferences = preferences,
-            smartConfig = { merchant, source ->
+            smartConfig = { merchant, source, onOpenTriggerEditor ->
                 androidx.compose.runtime.key(source.id) {
                     com.campuseats.ui.merchant.SmartConfigSection(
                         container, merchant, listOf(source),
                         configured = preferences.l2BaseUrl.isNotBlank() && preferences.l2ModelName.isNotBlank() &&
                             !container.l2SecretStore.read().isNullOrBlank(),
                         onIgnore = {}, showMessage = showMessage, sourceDetail = true,
+                        onOpenTriggerEditor = onOpenTriggerEditor,
                     )
                 }
             },
@@ -270,6 +271,7 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
                 scope.launch { container.durableInboxConsumerService.resubmit(id) }
             },
             zoneId = container.clock.zoneId(),
+            nowMillis = container.clock.nowEpochMillis(),
             onBack = {
                 refreshBatteryState()
                 navController.popBackStack()

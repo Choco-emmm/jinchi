@@ -15,6 +15,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.ui.components.InfoHintIcon
+import com.campuseats.capture.SourceCheckupFinding
+import com.campuseats.capture.SourceCheckupIssue
 import com.campuseats.capture.SourceSmartConfigPlan
 import com.campuseats.capture.SourceSmartConfigResult
 import com.campuseats.core.AppContainer
@@ -37,6 +39,7 @@ internal fun SmartConfigSection(
     showMessage: (String) -> Unit,
     sourceDetail: Boolean = false,
     focusGuide: Boolean = false,
+    onOpenTriggerEditor: (() -> Unit)? = null,
 ) {
     if (sources.isEmpty()) return
     val scope = rememberCoroutineScope()
@@ -47,7 +50,13 @@ internal fun SmartConfigSection(
     val counts by remember(merchant.id, sources) {
         container.sourceSmartConfigService.sampleCounts(merchant.id, sources)
     }.collectAsState(initial = null)
+    val checkups by remember(merchant.id, sources) {
+        container.sourceSmartConfigService.checkups(merchant.id, sources)
+    }.collectAsState(initial = emptyMap())
     val samples = counts ?: return
+    val checkupBySource: List<Pair<WatchSource, List<SourceCheckupFinding>>> = sources.mapNotNull { source ->
+        checkups[source.id]?.takeIf { it.isNotEmpty() }?.let { source to it }
+    }
     fun count(source: WatchSource) = samples[BoundSourceMatcher.normalizeName(source.sourceName)] ?: 0
     val total = if (sourceDetail) sources.sumOf(::count) else samples.values.sum()
     // 引导只看「该商家近 7 天累计样本」：绑定新群时会复制含内置屏蔽词的全局词表，
@@ -83,7 +92,11 @@ internal fun SmartConfigSection(
                     is SourceSmartConfigResult.Success -> {
                         if (result.plan.items.isEmpty()) {
                             prefs.dismissSmartConfig(merchant.id)
-                            showMessage("当前配置已经合适，无需调整")
+                            val findings = container.sourceSmartConfigService.checkup(merchant.id, source.id)
+                            showMessage(
+                                if (findings.isEmpty()) "当前配置已经合适，无需调整"
+                                else "暂无可改项；${findings.first().title}",
+                            )
                         } else {
                             preview = result.plan
                         }
@@ -120,6 +133,45 @@ internal fun SmartConfigSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+            if (checkupBySource.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth().testTag(SmartConfigTags.CHECKUP),
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("配置体检", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                        checkupBySource.forEach { (source, findings) ->
+                            findings.forEach { finding ->
+                                val prefix = if (sources.size > 1) "${source.sourceName} · " else ""
+                                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(
+                                        prefix + finding.title,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.testTag(SmartConfigTags.checkup(finding.issue)),
+                                    )
+                                    finding.detail?.let { detail ->
+                                        Text(
+                                            detail,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    if (sources.size == 1 && onOpenTriggerEditor != null &&
+                                        finding.issue in setOf(SourceCheckupIssue.EMPTY_CONDITION, SourceCheckupIssue.AI_PAUSED)
+                                    ) {
+                                        TextButton(
+                                            onClick = onOpenTriggerEditor,
+                                            modifier = Modifier.testTag(SmartConfigTags.CHECKUP_ACTION),
+                                        ) { Text("去改触发条件") }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             if (guide) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (configured && suggested != null) {
@@ -139,7 +191,11 @@ internal fun SmartConfigSection(
             }
             if (total == 0) {
                 Text(
-                    "近期没有可用通知样本，可先手动设置开团词，保留微信免打扰即可。",
+                    if (checkupBySource.isNotEmpty()) {
+                        "近期没有可用通知样本，可先手动设置开团词；上方「配置体检」给了原因和下一步建议。"
+                    } else {
+                        "近期没有可用通知样本，可先手动设置开团词。"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -199,6 +255,9 @@ internal object SmartConfigTags {
     const val ANALYZE = "smart_config"
     const val GUIDE_ANALYZE = "smart_guide_analyze"
     const val IGNORE = "smart_ignore"
+    const val CHECKUP = "smart_checkup"
+    const val CHECKUP_ACTION = "smart_checkup_edit_trigger"
+    fun checkup(issue: SourceCheckupIssue): String = "smart_checkup_${issue.name.lowercase()}"
 }
 
 /** 冷启动引导所需的最少累计样本数。 */
