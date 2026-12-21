@@ -19,6 +19,7 @@ data class CatalogWork(
     val author: String, val note: String, val contentVersion: Int, val updated: Long,
     val schemaVersion: Int, val senderAppVersion: AppVersion, val merchants: List<CatalogMerchant>,
     val importCount: Int = 0,
+    val derivedFrom: DerivedOrigin? = null,
 )
 
 @Serializable

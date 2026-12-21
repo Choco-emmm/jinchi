@@ -10,6 +10,14 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.*
 
 @Serializable
+data class DerivedOrigin(
+    val workId: String,
+    val version: Int,
+    val author: String,
+    val name: String,
+)
+
+@Serializable
 data class Submission(
     val school: String,
     val campus: String,
@@ -19,6 +27,8 @@ data class Submission(
     val merchants: List<RulePackMerchant>,
     val schemaVersion: Int,
     val senderAppVersion: AppVersion,
+    val derivedFrom: DerivedOrigin? = null,
+    val entrySources: List<String> = emptyList(),
 )
 
 fun CampusListDraft.forReview(
@@ -38,6 +48,9 @@ fun CampusListDraft.forReview(
         )
     },
     RULE_PACK_VERSION, AppVersion.current,
+    derivedFrom = sourceWorkId?.let { DerivedOrigin(it, sourceVersion, sourceAuthor.orEmpty(), sourceName.orEmpty()) },
+    entrySources = if (sourceEntryIds.isEmpty()) emptyList()
+    else merchants.keys.map { sourceEntryIds[it].orEmpty() },
 )
 
 @Serializable
@@ -49,11 +62,21 @@ data class AuthorWork(
     val content: Submission,
     val entryIds: List<String>,
 ) {
-    fun correction(owner: String) = CampusListDraft(
-        UUID.randomUUID().toString(), content.name, content.author, content.note,
-        entryIds.zip(content.merchants).toMap(), content.school, content.campus, id, owner,
-        contentVersion, entryIds.associateWith { it },
-    )
+    fun correction(owner: String): CampusListDraft {
+        val sources = entryIds.zip(content.merchants).mapIndexedNotNull { index, (entryId, _) ->
+            content.entrySources.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { entryId to it }
+        }.toMap()
+        return CampusListDraft(
+            UUID.randomUUID().toString(), content.name, content.author, content.note,
+            entryIds.zip(content.merchants).toMap(), content.school, content.campus, id, owner,
+            contentVersion, entryIds.associateWith { it },
+            sourceWorkId = content.derivedFrom?.workId,
+            sourceAuthor = content.derivedFrom?.author,
+            sourceName = content.derivedFrom?.name,
+            sourceVersion = content.derivedFrom?.version ?: 0,
+            sourceEntryIds = sources,
+        )
+    }
 }
 
 private val wire = Json { ignoreUnknownKeys = true }

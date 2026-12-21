@@ -868,6 +868,11 @@ class CampusRuleSyncService(
             merchants = merchants,
             schemaVersion = RULE_PACK_VERSION,
             senderAppVersion = AppVersion.current,
+            derivedFrom = draft.sourceWorkId?.let {
+                DerivedOrigin(it, draft.sourceVersion, draft.sourceAuthor.orEmpty(), draft.sourceName.orEmpty())
+            },
+            entrySources = if (draft.sourceEntryIds.isEmpty()) emptyList()
+            else draft.merchants.keys.map { draft.sourceEntryIds[it].orEmpty() },
         )
     }
 
@@ -875,11 +880,13 @@ class CampusRuleSyncService(
         val work = record.work
         val merchants = linkedMapOf<String, RulePackMerchant>()
         val entryIds = linkedMapOf<String, String>()
-        work.entryIds.zip(work.content.merchants).forEach { (entryId, merchant) ->
+        val sourceEntryIds = linkedMapOf<String, String>()
+        work.entryIds.zip(work.content.merchants).forEachIndexed { index, (entryId, merchant) ->
             val key = record.entryToMerchant[entryId] ?: entryId
             val uniqueKey = if (key in merchants) entryId else key
             merchants[uniqueKey] = merchant
             entryIds[uniqueKey] = entryId
+            work.content.entrySources.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { sourceEntryIds[uniqueKey] = it }
         }
         return CampusListDraft(
             id = UUID.randomUUID().toString(),
@@ -893,6 +900,11 @@ class CampusRuleSyncService(
             owner = owner,
             baseVersion = work.contentVersion,
             entryIds = entryIds,
+            sourceWorkId = work.content.derivedFrom?.workId,
+            sourceAuthor = work.content.derivedFrom?.author,
+            sourceName = work.content.derivedFrom?.name,
+            sourceVersion = work.content.derivedFrom?.version ?: 0,
+            sourceEntryIds = sourceEntryIds,
         )
     }
 

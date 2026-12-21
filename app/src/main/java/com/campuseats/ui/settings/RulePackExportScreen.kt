@@ -165,6 +165,9 @@ fun RulePackExportScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("只勾选想分享的商家。公开取餐点需单独勾选，只分享地点名。")
+                    if (draft?.sourceWorkId != null) {
+                        Text("派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版。保留条目来源关系，由你独立署名和发布。")
+                    }
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("pack_name"),
                         label = { Text("包名（选填）") })
                     OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth().testTag("pack_author"),
@@ -246,9 +249,19 @@ fun RulePackExportScreen(
                         OutlinedButton(
                             onClick = {
                                 val merchants = catalog.selectedMerchants(selected, points, edits, contacts)
-                                onSaveDraft(CampusListDraft(draft?.id ?: UUID.randomUUID().toString(),
-                                    name, author, note, merchants, draft?.school.orEmpty(), draft?.campus.orEmpty(),
-                                    draft?.workId, draft?.owner, draft?.baseVersion ?: 0, draft?.entryIds.orEmpty()))
+                                val existing = draft
+                                onSaveDraft(
+                                    if (existing != null) {
+                                        existing.copy(
+                                            name = name, author = author, note = note, merchants = merchants,
+                                            school = existing.school, campus = existing.campus,
+                                        )
+                                    } else {
+                                        CampusListDraft(
+                                            UUID.randomUUID().toString(), name, author, note, merchants,
+                                        )
+                                    },
+                                )
                             },
                             enabled = !busy && selected.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),

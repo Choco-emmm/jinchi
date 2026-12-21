@@ -74,6 +74,7 @@ internal fun PublicationSection(
             if (work.reason.isNotBlank()) Text(work.reason)
             if (expanded) {
                 with(work.content) {
+                    derivedFrom?.let { Text("派生自《${it.name}》· ${it.author} · 第${it.version}版") }
                     Text("$school · $campus · $author")
                     Text(note)
                     merchants.forEach { PublicMerchantCard(it) }
@@ -136,6 +137,9 @@ private fun SubmissionDialog(
                 }
                 Text("已去除渠道和实际群名。联系方式默认不勾选，仅上传本次勾选的联系方式供复审；请检查文字中没有夹带联系方式或私人资料。")
                 Text("制作版本 ${content.senderAppVersion.name}")
+                content.derivedFrom?.let {
+                    Text("派生自《${it.name}》· ${it.author} · 第${it.version}版。保留出处后由你独立署名和发布。")
+                }
                 OutlinedTextField(content.school, { content = content.copy(school = it) },
                     Modifier.testTag("school"), label = { Text("学校全称") }, singleLine = true)
                 OutlinedTextField(content.campus, { content = content.copy(campus = it) },

@@ -28,6 +28,7 @@ internal fun DiscoverLists(
     container: AppContainer,
     onUpdate: () -> Unit,
     onMessage: (String) -> Unit,
+    onOpenDraft: (CampusListDraft) -> Unit = {},
     onImported: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -190,6 +191,16 @@ internal fun DiscoverLists(
             }) { Text("取消关注") }
         }
         Text("勾选后预览规则差异，确认前不保存商家。")
+        OutlinedButton(enabled = !busy, onClick = {
+            runAction {
+                val delivery = container.campusListService.select(work, work.merchants.map { it.id })
+                val draft = buildCopiedDraft(delivery)
+                container.campusListDraftStore.save(draft)
+                onMessage("已复制为你的草稿，保留了原作者和出处")
+                onOpenDraft(draft)
+            }
+        }) { Text("复制为我的清单") }
+        Text("复制后由你独立署名、编辑和发布；不会自动关注、导入或发布，也不会改变原清单。")
         work.merchants.forEach { merchant ->
             val checked = merchant.id in selected
             Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
@@ -246,6 +257,9 @@ private fun WorkSummary(work: CatalogWork, zoneId: ZoneId) {
     Text("${work.name} · 第${work.contentVersion}版", style = MaterialTheme.typography.titleMedium)
     Text("${work.author} · ${work.school} ${work.campus} · ${work.merchants.size} 家 · ${work.importCount} 次导入 · $date 更新")
     if (work.note.isNotBlank()) Text(work.note)
+    work.derivedFrom?.let {
+        Text("派生自《${it.name}》· ${it.author} · 第${it.version}版")
+    }
 }
 
 @Composable
