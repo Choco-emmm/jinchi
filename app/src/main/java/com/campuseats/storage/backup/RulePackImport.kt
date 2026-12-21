@@ -93,7 +93,7 @@ class TemplateImportPreview internal constructor(
 
 internal const val PERSONAL_BACKUP_MESSAGE = "这是个人备份，请从导入全量备份打开"
 private const val BAD_FILE = "规则包内容损坏，请重新获取完整的 JSON 文件"
-private const val BAD_VERSION = "暂不支持此规则包格式，请更新今吃后重试"
+internal const val BAD_VERSION = "暂不支持此规则包格式，请更新今吃后重试"
 
 internal open class RulePackFileError(message: String) : IllegalArgumentException(message)
 

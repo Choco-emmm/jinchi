@@ -10,7 +10,7 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 @Serializable
-internal data class CatalogRevision(val listId: String, val contentVersion: Int)
+internal data class CatalogRevision(val listId: String, val contentVersion: Int, val entryIds: List<String> = emptyList())
 
 @Serializable
 internal data class PendingListImport(
