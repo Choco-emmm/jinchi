@@ -262,6 +262,11 @@ class CampusCatalogUpdateService(
             val newSnap = ShareableMerchantSnapshot.fromWorkMerchant(entry.new)
             val changedFields = entry.changes.map { it.field }.toSet()
             for (field in fields.intersect(changedFields)) {
+                if (field == ShareableField.MESSAGE_ACCESS) {
+                    // 作者建议只保存在清单导入快照中，供商家详情参考展示，不改本机商家、来源或通知设置。
+                    safe += field
+                    continue
+                }
                 if (localSnap.canonicalFieldValue(field) != oldSnap.canonicalFieldValue(field)) {
                     conflicts += "${entry.name} · ${field.label}：已有人工修改，保留本机"
                 } else if (field !in SUPPORTED_UPDATE_FIELDS) {
@@ -390,6 +395,7 @@ class CampusCatalogUpdateService(
                     ))
                 }
             }
+            ShareableField.MESSAGE_ACCESS -> Unit
             else -> return@withTransaction false
         }
         true
@@ -427,7 +433,7 @@ class CampusCatalogUpdateService(
     companion object {
         val SUPPORTED_UPDATE_FIELDS = setOf(
             ShareableField.BASIC_INFO, ShareableField.BOOKING_WINDOWS, ShareableField.PICKUP_POINTS,
-            ShareableField.RULE_NOTE, ShareableField.CONTACTS,
+            ShareableField.RULE_NOTE, ShareableField.CONTACTS, ShareableField.MESSAGE_ACCESS,
         )
     }
 }

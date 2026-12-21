@@ -18,6 +18,7 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.capture.FavoritesImportAnalysis
 import com.campuseats.capture.SharedChannelCandidate
+import com.campuseats.campus.messageAdviceSources
 import com.campuseats.core.AppContainer
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
@@ -289,6 +290,9 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val merchantTemplates by remember(merchantId) {
             container.watchSourceRepository.observePublicGroupTemplates(merchantId)
         }.collectAsState(initial = emptyList())
+        val importedCatalogForMerchant by remember(merchantId) {
+            container.database.catalogImportDao().observeForMerchant(merchantId)
+        }.collectAsState(initial = emptyList())
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
         }.collectAsState(initial = null)
@@ -397,6 +401,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     onContactsChanged = { onShareableSaved(null) },
                 )
             },
+            messageAdviceSources = importedCatalogForMerchant.messageAdviceSources(),
             takeoutEntry = { detail ->
                 MerchantTakeoutEntry(
                     profile = detail,

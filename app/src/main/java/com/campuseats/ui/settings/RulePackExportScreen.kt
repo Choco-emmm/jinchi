@@ -53,6 +53,8 @@ import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.MessageAccessAdvice
+import com.campuseats.storage.backup.MessageAccessAdviceOptions
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackContact
@@ -588,6 +590,30 @@ private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, chan
         ChooseFields(source.groupTemplates, value.groupTemplates, { "参考规则 · ${it.referenceName}" }) {
             change(value.copy(groupTemplates = it))
         }
+        val advice = value.messageAccess ?: MessageAccessAdvice()
+        Text("消息获取建议（选填）", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "分享你让这个商家的群消息送达今吃的经验，随清单给接收者作参考；不会包含你的实际群名、群 ID、发团来源或微信设置，也不会自动改对方设置。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        fun updateAdvice(options: List<String>, note: String) {
+            val canonical = MessageAccessAdviceOptions.all.map { it.code }.filter { it in options }
+            change(value.copy(messageAccess = if (canonical.isEmpty() && note.isEmpty()) null else MessageAccessAdvice(canonical, note)))
+        }
+        MessageAccessAdviceOptions.all.forEach { option ->
+            PackCheckbox(option.label, option.code in advice.options) { checked ->
+                updateAdvice(
+                    if (checked) advice.options + option.code else advice.options - option.code,
+                    advice.note,
+                )
+            }
+        }
+        OutlinedTextField(
+            value = advice.note,
+            onValueChange = { updateAdvice(advice.options, it.take(MessageAccessAdviceOptions.MAX_NOTE_LENGTH)) },
+            label = { Text("补充说明（选填，最多 ${MessageAccessAdviceOptions.MAX_NOTE_LENGTH} 字）") },
+            modifier = Modifier.fillMaxWidth().testTag("pack_message_access_note"),
+        )
     }
 }
 
@@ -648,6 +674,15 @@ internal fun PublicMerchantCard(shop: RulePackMerchant) {
                 Text("${it.repeatLabel()} · ${it.describeRule()}")
             }
             PublicList("公开取餐点", shop.pickupPoints)
+            shop.messageAccess?.normalized()?.let { advice ->
+                Text("消息获取建议（作者经验，仅供参考）", style = MaterialTheme.typography.titleSmall)
+                advice.options.forEach { code -> Text("· ${MessageAccessAdviceOptions.label(code)}") }
+                if (advice.note.isNotBlank()) Text("补充：${advice.note}")
+                Text(
+                    "仅作参考：今吃不会自动修改你的微信或系统通知设置、发团来源绑定或 AI 托管状态。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
             shop.contacts.forEach { PackContactReview(it) }
             shop.groupTemplates.forEach { template ->
                 Text("参考群名 ${template.referenceName}", style = MaterialTheme.typography.titleSmall)

@@ -41,6 +41,7 @@ fun CampusListDraft.forReview(
         merchant.copy(
             contacts = merchant.contacts.distinct().filter { it in chosen },
             channels = emptyList(),
+            messageAccess = merchant.messageAccess?.normalized(),
             bookingWindowRules = merchant.bookingWindowRules.mapIndexed { i, rule -> rule.copy(id = "r$i") },
             groupTemplates = merchant.groupTemplates.mapIndexed { i, template ->
                 template.copy(referenceName = "参考规则 ${i + 1}")

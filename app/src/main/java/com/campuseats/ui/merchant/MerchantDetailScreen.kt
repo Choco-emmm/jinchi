@@ -66,6 +66,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.campus.MerchantMessageAdviceSource
 import com.campuseats.core.PlatformSchemes
 import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.settings.triggerParseSummary
@@ -127,6 +128,7 @@ fun MerchantDetailScreen(
     onLaunchNoteUrl: (String) -> Unit,
     takeoutEntry: @Composable (MerchantProfile) -> Unit = {},
     contacts: @Composable () -> Unit = {},
+    messageAdviceSources: List<MerchantMessageAdviceSource> = emptyList(),
     watchSources: List<WatchSource> = emptyList(),
     publicTemplates: List<PublicGroupTemplateEntity> = emptyList(),
     sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
@@ -400,6 +402,7 @@ fun MerchantDetailScreen(
             }
 
             contacts()
+            MerchantMessageAdviceSection(messageAdviceSources)
             smartConfig(profile, watchSources)
 
             // 商家运行画像双区：上方锁定规则（只读、最高权威），下方 AI 推测规律。
