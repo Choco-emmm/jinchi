@@ -32,3 +32,11 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 - 管理员使用独立随机长令牌 `CAMPUS_ADMIN_TOKEN`，未配置时禁用。仅允许可信管理网络访问 admin 路由。以此令牌作为 Bearer，POST `/v1/admin/works` 传空对象取得全部作品。逐项核对学校、校区、署名、简介、商家、规则及取餐点，检查所有自由文本有无夹带联系方式、私人群名等隐私。自动校验无法识别全部变体。
 - POST `/v1/admin/review` 传所核对作品的 id、entryIds 以及 action（approve 通过、return 退回、remove 下架），后两种必填 reason。稿件已变时返回 409，请重新读取核对。
 - 目录仅查询 SQLite 视图 `published(work_id, version, published, content, entries)`，时间为 Unix 秒，后两列是 JSON。下架后视图立即排除该作品，历史表 releases 不可直接作为公开数据源。
+
+## 公开目录
+
+官网的 `catalog/index.html` 通过同源 POST `/v1/catalog` 访问目录。部署时需要把该路径代理到同一个清单服务，保持静态 `latest.json` 与 APK 路径不变，不要公开管理接口。两个目录接口都无需登录。
+
+- `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name）。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
+- `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料，格式同作者作品，省略 status 和 reason，商家顺序与请求一致。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
+- 用 `python -B design/site-433/catalog/check.py` 运行窄屏联调测试。需要 Playwright，可设置环境变量 BROWSER_CHANNEL 为 chrome。测试仅访问临时回环服务。

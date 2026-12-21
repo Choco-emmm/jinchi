@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>同校清单 · 今吃</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body>
+  <header>
+    <a href="../index.html">← 今吃 Jinchi</a>
+    <a class="cta" href="../index.html#download">下载今吃</a>
+  </header>
+  <main>
+    <h1>同校清单</h1>
+    <p>看看同学整理的商家。选好后，在今吃打开「商家 → 同校清单 → 发现」，选择同一校区和清单，勾选想导入的商家。</p>
+    <div class="filters" hidden>
+      <label>学校<select id="school"></select></label>
+      <label>校区<select id="campus"></select></label>
+    </div>
+    <p role="status">正在加载同校清单…</p>
+    <button hidden>重试</button>
+    <div id="works"></div>
+    <aside>官网只展示审核通过的概览，不提供商家联系方式。私发文件可能含联系方式，转发前请先征得同意。</aside>
+  </main>
+</body>
+</html>
