@@ -23,12 +23,11 @@ data class CampusListDraft(
         val saved = merchants.map { (id, merchant) ->
             val choice = local[id] ?: RulePackChoice(id, merchant, emptyList())
             choice.copy(
-                merchant = merchant,
                 availablePoints = (choice.availablePoints + merchant.pickupPoints).distinct(),
                 isArchived = false,
             )
         }
-        return RulePackCatalog(saved + catalog.choices.filterNot { it.id in merchants }, catalog.updatedAtEpochMillis)
+        return catalog.copy(choices = saved + catalog.choices.filterNot { it.id in merchants })
     }
 }
 

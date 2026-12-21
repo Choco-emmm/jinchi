@@ -75,9 +75,9 @@ data class RulePackFilter(
     val includeArchived: Boolean = false,
 )
 
-class RulePackCatalog(
+data class RulePackCatalog(
     val choices: List<RulePackChoice>,
-    internal val updatedAtEpochMillis: Long,
+    private val updatedAtEpochMillis: Long,
 ) {
     fun filterChoices(filter: RulePackFilter): List<RulePackChoice> {
         val query = filter.query.trim()
@@ -97,17 +97,25 @@ class RulePackCatalog(
         }
     }
 
+    internal fun selectedMerchants(
+        merchantIds: Set<String>,
+        pickupPoints: Map<String, Set<String>>,
+        edits: Map<String, RulePackMerchant>,
+    ) = choices.filter { it.id in merchantIds }.associate { choice ->
+        val selected = pickupPoints[choice.id].orEmpty()
+        val merchant = edits[choice.id] ?: choice.merchant
+        choice.id to merchant.copy(pickupPoints = choice.availablePoints.filter { it in selected })
+    }
+
     fun preview(
         merchantIds: Set<String>,
         pickupPoints: Map<String, Set<String>> = emptyMap(),
         name: String = "",
         author: String = "",
         note: String = "",
+        edits: Map<String, RulePackMerchant> = emptyMap(),
     ): RulePack {
-        val merchants = choices.filter { it.id in merchantIds }.map { choice ->
-            val selected = pickupPoints[choice.id].orEmpty()
-            choice.merchant.copy(pickupPoints = choice.availablePoints.filter { it in selected })
-        }
+        val merchants = selectedMerchants(merchantIds, pickupPoints, edits).values.toList()
         require(merchants.isNotEmpty()) { "请先选择商家" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,

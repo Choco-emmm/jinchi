@@ -113,6 +113,7 @@ internal fun CampusListsHost(
                     Section.DISCOVER -> Text("暂无在线清单。你可以在创作中心制作清单，或打开同学发来的规则包。")
                     Section.IMPORTED -> Text("导入的商家可以在商家页查看。")
                     Section.CREATOR -> {
+                        AuthorAccountSection(container)
                         LaunchedEffect(store) {
                             runCatching { store.list() }
                                 .onSuccess { drafts = it }

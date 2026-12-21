@@ -18,6 +18,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
@@ -105,7 +106,7 @@ class CampusEatsUiTest {
 
     @Test
     fun guestCanStartCampusListFromMerchantsAndResumeLocalDraftFromProfile() {
-        runBlocking {
+        val local = runBlocking {
             container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "柳园早茶", aliases = emptyList(), supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
@@ -125,6 +126,8 @@ class CampusEatsUiTest {
         click("制作清单")
         composeRule.waitForTag("pack_name").performScrollTo().performTextInput("早餐合集")
         click("柳园早茶")
+        click("编辑对外资料")
+        composeRule.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("周三截单")
         click("保存草稿")
         composeRule.waitForText("本机草稿")
         composeRule.waitForText("早餐合集").assertIsDisplayed()
@@ -133,7 +136,9 @@ class CampusEatsUiTest {
         composeRule.waitForTag("profile_creator").performScrollTo().performClick()
         click("早餐合集")
         click("预览规则包")
-        composeRule.waitForText("发团规律说明 本机规则").performScrollTo().assertIsDisplayed()
+        composeRule.waitForText("发团规律说明 周三截单").performScrollTo().assertIsDisplayed()
+        assertThat(runBlocking { container.merchantRepository.getMerchant(local.merchant.id) }?.merchant?.ruleNote)
+            .isEqualTo("本机规则")
     }
 
     @Test

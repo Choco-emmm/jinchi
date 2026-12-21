@@ -77,6 +77,8 @@ fun RulePackExportScreen(
     var author by remember { mutableStateOf(draft?.author.orEmpty()) }
     var note by remember { mutableStateOf(draft?.note.orEmpty()) }
     var selected by remember { mutableStateOf(draft?.merchants?.keys.orEmpty()) }
+    var edits by remember { mutableStateOf(draft?.merchants.orEmpty()) }
+    var editing by remember { mutableStateOf<String?>(null) }
     var points by remember {
         mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.pickupPoints.toSet() })
     }
@@ -99,6 +101,14 @@ fun RulePackExportScreen(
         catalog.choices.flatMap { it.merchant.groups }.distinct()
     }
     val visibleChoices = remember(catalog.choices, filter) { catalog.filterChoices(filter) }
+    val visibleIds = remember(visibleChoices) { visibleChoices.map { it.id }.toSet() }
+    fun select(ids: Set<String>, checked: Boolean) {
+        selected = if (checked) selected + ids else selected - ids
+        if (!checked) {
+            points = points - ids
+            if (editing?.let(ids::contains) == true) editing = null
+        }
+    }
     val activeFilterCount = listOf(
         supplyMode != null,
         stance != null,
@@ -181,12 +191,26 @@ fun RulePackExportScreen(
                                 ) { Text("清除搜索和筛选") }
                             }
                         } else {
+                            val allChecked = selected.containsAll(visibleIds)
+                            TextButton(onClick = { select(visibleIds, !allChecked) }) {
+                                Text(if (allChecked) "取消选择当前 ${visibleIds.size} 家" else "全选当前 ${visibleIds.size} 家")
+                            }
                             visibleChoices.forEach { choice ->
                                 val id = choice.id
                                 val checked = id in selected
                                 PackCheckbox(choice.merchant.name, checked) {
-                                    selected = if (it) selected + id else selected - id
-                                    if (!it) points = points - id
+                                    select(setOf(id), it)
+                                }
+                                if (checked) {
+                                    TextButton(
+                                        onClick = { editing = if (editing == id) null else id },
+                                        modifier = Modifier.padding(start = 24.dp).testTag("pack_edit_$id"),
+                                    ) { Text(if (editing == id) "收起对外资料" else "编辑对外资料") }
+                                    if (editing == id) {
+                                        PublicFields(choice.merchant, edits[id] ?: choice.merchant) {
+                                            edits = edits + (id to it)
+                                        }
+                                    }
                                 }
                                 if (checked && choice.availablePoints.isNotEmpty()) {
                                     Column(Modifier.padding(start = 24.dp)) {
@@ -203,16 +227,14 @@ fun RulePackExportScreen(
                         }
                     }
                     Button(
-                        onClick = { preview = catalog.preview(selected, points, name, author, note) },
-                        enabled = selected.isNotEmpty(),
+                        onClick = { preview = catalog.preview(selected, points, name, author, note, edits) },
+                        enabled = !busy && selected.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("预览规则包") }
                     if (onSaveDraft != null) {
                         OutlinedButton(
                             onClick = {
-                                val merchants = catalog.choices.filter { it.id in selected }.associate { choice ->
-                                    choice.id to choice.merchant.copy(pickupPoints = points[choice.id].orEmpty().toList())
-                                }
+                                val merchants = catalog.selectedMerchants(selected, points, edits)
                                 onSaveDraft(CampusListDraft(draft?.id ?: UUID.randomUUID().toString(),
                                     name, author, note, merchants))
                             },
@@ -502,6 +524,37 @@ private fun PackCheckbox(label: String, checked: Boolean, change: (Boolean) -> U
     ) {
         Checkbox(checked, onCheckedChange = null)
         Text(label)
+    }
+}
+
+@Composable
+private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, change: (RulePackMerchant) -> Unit) {
+    Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("这里只修改清单中的资料，不影响本机商家。", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value.ruleNote.orEmpty(),
+            onValueChange = { change(value.copy(ruleNote = it.ifBlank { null })) },
+            label = { Text("对外发团规律说明（清空则不分享）") },
+            modifier = Modifier.fillMaxWidth().testTag("pack_rule_note"),
+        )
+        ChooseFields(source.aliases, value.aliases, { "别名 · $it" }) { change(value.copy(aliases = it)) }
+        ChooseFields(source.groups, value.groups, { "分组 · $it" }) { change(value.copy(groups = it)) }
+        ChooseFields(source.channels, value.channels, { "渠道入口 · ${it.label} ${it.rawTarget}" }) {
+            change(value.copy(channels = it))
+        }
+        ChooseFields(source.bookingWindowRules, value.bookingWindowRules, { "${it.repeatLabel()} · ${it.describeRule()}" }) {
+            change(value.copy(bookingWindowRules = it))
+        }
+        ChooseFields(source.groupTemplates, value.groupTemplates, { "参考规则 · ${it.referenceName}" }) {
+            change(value.copy(groupTemplates = it))
+        }
+    }
+}
+
+@Composable
+private fun <T> ChooseFields(source: List<T>, selected: List<T>, label: (T) -> String, change: (List<T>) -> Unit) {
+    (source + selected).distinct().forEach { item ->
+        PackCheckbox(label(item), item in selected) { change(if (it) selected + item else selected - item) }
     }
 }
 
