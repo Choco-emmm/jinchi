@@ -103,6 +103,8 @@ class Request:
                 return publication.review(self.db, data, self.now)
         if route == "works/mine":
             return {"works": publication.mine(self.db, self.author()["id"])}
+        if route == "works/version":
+            return publication.version(self.db, self.author()["id"], data)
         if route == "works/submit":
             return publication.submit(self.db, self.author()["id"], data, self.now)
         if route == "auth/me":
