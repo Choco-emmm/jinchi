@@ -117,7 +117,7 @@ object AppRoutes {
     const val SHARE_ORDER = "share/order"
     const val FAVORITES_IMPORT = "favorites/import"
     const val PANTRY_IMPORT = "pantry/import?uri={uri}"
-    const val GROUP_LIST_IMPORT = "group-list/import?uri={uri}"
+    const val GROUP_LIST_IMPORT = "group-list/import?uri={uri}&merchantId={merchantId}"
     const val PRICE_CHECK_NEW = "pricecheck/new"
     const val PRICE_CHECK_EDIT = "pricecheck/{planId}/edit"
     const val MEAL_CAPTURE = "capture/meal?uri={uri}"
@@ -154,7 +154,8 @@ object AppRoutes {
 
     fun pantryImport(uri: String): String = "pantry/import?uri=${Uri.encode(uri)}"
 
-    fun groupListImport(uri: String): String = "group-list/import?uri=${Uri.encode(uri)}"
+    fun groupListImport(uri: String = "", merchantId: String = ""): String =
+        "group-list/import?uri=${Uri.encode(uri)}&merchantId=${Uri.encode(merchantId)}"
 }
 
 // Tests observe the completed DSL before NavGraph indexes destinations by ID.
@@ -545,6 +546,9 @@ private fun CampusEatsContent(
             onQuickCreateMerchant = quickCreateMerchant,
             onOpenScreenshotImport = pickers.pickGroupList,
             onShowMessage = ::showMessage,
+            onOpenScopedScreenshotImport = { merchantId ->
+                navController.navigate(AppRoutes.groupListImport(merchantId = merchantId))
+            },
         )
 
         // L2 手动辅助解析状态：未触发时零外网请求；草稿只回填确认表单，不静默写库。
@@ -673,6 +677,7 @@ private fun CampusEatsContent(
                     onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                     onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                     onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
+                    onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
                     onOpenCreator = { navController.navigate(AppRoutes.campusLists(creator = true)) },
                     onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
@@ -772,6 +777,10 @@ private fun CampusEatsContent(
                 onPickFavorites = pickers.pickFavorites,
                 onPickGroupList = pickers.pickGroupList,
                 currentFavoritesImportUris = pickers.currentFavoritesImportUris,
+                onOpenSourceWizardForMerchant = wizardHost::openForMerchant,
+                onOpenScopedGroupListImport = { merchantId ->
+                    navController.navigate(AppRoutes.groupListImport(merchantId = merchantId))
+                },
             )
 
             mealDestinations(
@@ -842,6 +851,7 @@ private fun CampusEatsContent(
                 currentPreferences = { preferences },
                 currentVisionDecision = { visionDecision },
                 quickCreateMerchant = quickCreateMerchant,
+                currentWatchSources = { watchSources },
             )
 
             settingsDestinations(

@@ -9,8 +9,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -27,10 +25,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.notify.ActiveNotificationSourceItem
+import com.campuseats.parser.StoredKeywordList
 import com.campuseats.storage.GroupListSourceDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.PublicGroupTemplateEntity
+import com.campuseats.storage.previewPublicTemplate
 import com.campuseats.ui.components.MerchantSelectorField
 import java.time.Instant
 import java.time.ZoneId
@@ -41,6 +41,7 @@ private data class WizardRowState(
     val candidate: ActiveNotificationSourceItem,
     val merchantId: String? = null,
     val publicTemplateId: String? = null,
+    val confirmTriggerExpansion: Boolean = false,
 )
 
 /**
@@ -59,10 +60,19 @@ fun NotificationSourceWizardDialog(
     onConfirm: (List<GroupListSourceDraft>) -> Unit,
     onDismiss: () -> Unit,
     onOpenScreenshotImport: () -> Unit,
+    scopedMerchantId: String? = null,
+    globalKeywords: StoredKeywordList = StoredKeywordList(),
+    defaultTriggerAtAll: Boolean = false,
 ) {
-    var choices by remember { mutableStateOf(emptyMap<String, WizardRowState>()) }
+    val availableMerchants = remember(merchants, scopedMerchantId) {
+        if (scopedMerchantId == null) merchants else merchants.filter { it.merchant.id == scopedMerchantId }
+    }
+    var choices by remember(scopedMerchantId) { mutableStateOf(emptyMap<String, WizardRowState>()) }
     val rows = candidates.map { item ->
-        choices[item.groupName.trim()]?.copy(candidate = item) ?: WizardRowState(candidate = item)
+        choices[item.groupName.trim()]?.copy(candidate = item) ?: WizardRowState(
+            candidate = item,
+            merchantId = scopedMerchantId,
+        )
     }
     var error by remember { mutableStateOf<String?>(null) }
 
@@ -76,15 +86,24 @@ fun NotificationSourceWizardDialog(
     fun submit() {
         val selected = rows.filter { it.selected }
         val incomplete = selected.filter { it.merchantId.isNullOrBlank() }
+        val unconfirmedExpansion = selected.any { row ->
+            val templateId = row.publicTemplateId ?: return@any false
+            val template = publicTemplates[row.merchantId].orEmpty().firstOrNull { it.id == templateId }
+                ?: return@any false
+            val preview = previewPublicTemplate(null, template, globalKeywords, defaultTriggerAtAll)
+            preview.expandsTriggerScope && !row.confirmTriggerExpansion
+        }
         when {
             selected.isEmpty() -> error = "请至少勾选一个会话"
             incomplete.isNotEmpty() -> error = "请为勾选的会话选择归属商家（或快建新商家）"
+            unconfirmedExpansion -> error = "请先确认扩大触发范围后再绑定"
             else -> onConfirm(
                 selected.map { row ->
                     GroupListSourceDraft(
                         merchantId = row.merchantId!!,
                         sourceName = row.candidate.groupName.trim(),
                         publicTemplateId = row.publicTemplateId,
+                        confirmTriggerExpansion = row.confirmTriggerExpansion,
                     )
                 },
             )
@@ -149,23 +168,43 @@ fun NotificationSourceWizardDialog(
                                 )
                             }
                         }
-                        if (row.selected) MerchantSelectorField(
-                            merchants = merchants,
+                        if (row.selected && scopedMerchantId == null) MerchantSelectorField(
+                            merchants = availableMerchants,
                             selectedMerchantId = row.merchantId,
                             label = "归属商家",
                             onSelect = { merchantId ->
-                                updateRow(index) { it.copy(merchantId = merchantId) }
+                                updateRow(index) {
+                                    it.copy(
+                                        merchantId = merchantId,
+                                        publicTemplateId = null,
+                                        confirmTriggerExpansion = false,
+                                    )
+                                }
                             },
                             quickCreate = onQuickCreateMerchant,
                             tagPrefix = "wizard_merchant_$index",
                         )
                         if (row.selected) {
                             val templates = publicTemplates[row.merchantId].orEmpty()
+                                .filter { it.merchantId == row.merchantId }
                             if (templates.isNotEmpty()) PublicTemplatePicker(
                                 templates = templates,
                                 selectedId = row.publicTemplateId,
-                                onSelect = { id -> updateRow(index) { it.copy(publicTemplateId = id) } },
+                                onSelect = { id ->
+                                    updateRow(index) {
+                                        it.copy(
+                                            publicTemplateId = id,
+                                            confirmTriggerExpansion = false,
+                                        )
+                                    }
+                                },
                                 tagPrefix = "wizard_template_$index",
+                                globalKeywords = globalKeywords,
+                                defaultTriggerAtAll = defaultTriggerAtAll,
+                                confirmTriggerExpansion = row.confirmTriggerExpansion,
+                                onConfirmTriggerExpansionChange = { confirmed ->
+                                    updateRow(index) { it.copy(confirmTriggerExpansion = confirmed) }
+                                },
                             )
                         }
                     }
@@ -194,46 +233,6 @@ fun NotificationSourceWizardDialog(
             TextButton(onClick = onDismiss) { Text("取消") }
         },
     )
-}
-
-@Composable
-internal fun PublicTemplatePicker(
-    templates: List<PublicGroupTemplateEntity>,
-    selectedId: String?,
-    onSelect: (String?) -> Unit,
-    tagPrefix: String,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    val selected = templates.firstOrNull { it.id == selectedId }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        TextButton(onClick = { expanded = true }, modifier = Modifier.testTag("${tagPrefix}_select")) {
-            Text(selected?.let { "套用参考规则：${it.referenceName}" } ?: "参考规则（可选）")
-        }
-        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            DropdownMenuItem(text = { Text("不套用参考规则") }, onClick = { onSelect(null); expanded = false })
-            templates.forEach { template ->
-                DropdownMenuItem(
-                    text = { Text(template.referenceName) },
-                    onClick = { onSelect(template.id); expanded = false },
-                )
-            }
-        }
-        selected?.let { template ->
-            val words = listOf(
-                template.keywordList.open.takeIf { it.isNotEmpty() }?.let { "开团词：${it.joinToString("、")}" },
-                template.keywordList.stop.takeIf { it.isNotEmpty() }?.let { "停接词：${it.joinToString("、")}" },
-                template.keywordList.block.takeIf { it.isNotEmpty() }?.let { "屏蔽词：${it.joinToString("、")}" },
-                template.triggerKeywords.takeIf { it.isNotEmpty() }?.let { "触发词：${it.joinToString("、")}" },
-                template.triggerAttachments.takeIf { it.isNotEmpty() }?.let { "附件：${it.joinToString("、")}" },
-            ).filterNotNull()
-            Text(
-                words.ifEmpty { listOf("此模板没有额外规则") }.joinToString("；"),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text("仅添加以上规则，保持本地识别", style = MaterialTheme.typography.bodySmall)
-        }
-    }
 }
 
 private fun formatActiveTime(millis: Long, zone: ZoneId): String {

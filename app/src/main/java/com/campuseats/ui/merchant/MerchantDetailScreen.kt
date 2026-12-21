@@ -93,6 +93,8 @@ import com.campuseats.storage.SuspectedRuleCategory
 import com.campuseats.storage.SuspectedRuleStatus
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSource
+import com.campuseats.storage.db.PublicGroupTemplateEntity
+import com.campuseats.storage.previewPublicTemplate
 import com.campuseats.capture.IrregularSourceUpgradeHint
 import com.campuseats.capture.LockedRuleEntry
 import com.campuseats.storage.displayTitle
@@ -126,11 +128,16 @@ fun MerchantDetailScreen(
     takeoutEntry: @Composable (MerchantProfile) -> Unit = {},
     contacts: @Composable () -> Unit = {},
     watchSources: List<WatchSource> = emptyList(),
+    publicTemplates: List<PublicGroupTemplateEntity> = emptyList(),
     sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
     pickupPoints: List<PickupPoint> = emptyList(),
     globalKeywords: StoredKeywordList = StoredKeywordList(),
     onAddWatchSource: (merchantId: String, name: String, type: WatchSourceType, keywordList: StoredKeywordList, pickupPointIds: List<String>) -> Unit = { _, _, _, _, _ -> },
+    onAddWatchSourceWithTemplate: ((merchantId: String, name: String, type: WatchSourceType, keywordList: StoredKeywordList, pickupPointIds: List<String>, publicTemplateId: String?, confirmTriggerExpansion: Boolean) -> Unit)? = null,
+    onApplyPublicTemplate: (sourceId: String, templateId: String, confirmTriggerExpansion: Boolean) -> Unit = { _, _, _ -> },
+    onOpenNotificationWizard: (() -> Unit)? = null,
+    onOpenGroupListImport: (() -> Unit)? = null,
     onUpdateWatchSource: (id: String, name: String, keywordList: StoredKeywordList, pickupPointIds: List<String>) -> Unit = { _, _, _, _ -> },
     onToggleWatchSource: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
     onToggleSignalCreatesActivity: (id: String, enabled: Boolean) -> Unit = { _, _ -> },
@@ -173,12 +180,19 @@ fun MerchantDetailScreen(
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showAddSource by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WatchSource?>(null) }
+    var applyingTemplateForSourceId by remember { mutableStateOf<String?>(null) }
+    var showApplyTemplateDialog by remember { mutableStateOf(false) }
     var showRuleDialog by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<BookingWindowRule?>(null) }
     var showRuleNoteDialog by remember { mutableStateOf(false) }
     var editingSuspectedRule by remember { mutableStateOf<SuspectedRule?>(null) }
     // 空来源区块默认收起；已有来源时默认展开。数量变化（新增 / 解绑）时按当前是否有内容重置默认态。
     var sourceExpanded by remember(watchSources.size) { mutableStateOf(watchSources.isNotEmpty()) }
+
+    val merchantTemplates = remember(profile?.merchant?.id, publicTemplates) {
+        val mid = profile?.merchant?.id ?: return@remember emptyList()
+        publicTemplates.filter { it.merchantId == mid }
+    }
 
     val plainGroupChannels = profile?.channels.orEmpty().filter {
         it.platform == ChannelPlatform.WECHAT_GROUP && PlatformSchemes.isPlainWechatGroupTarget(it.rawTarget)
@@ -536,6 +550,19 @@ fun MerchantDetailScreen(
                 }
             }
 
+            MerchantReferenceRulesCard(
+                merchantId = profile.merchant.id,
+                templates = merchantTemplates,
+                watchSources = watchSources,
+                onOpenNotificationWizard = onOpenNotificationWizard,
+                onOpenGroupListImport = onOpenGroupListImport,
+                onOpenManualBind = { showAddSource = true },
+                onOpenApplyToExisting = { source ->
+                    applyingTemplateForSourceId = source?.id
+                    showApplyTemplateDialog = true
+                },
+            )
+
             // 0..N 发团来源区块
             CollapsibleSectionHeader(
                 title = "发团来源（${watchSources.size}）",
@@ -621,6 +648,17 @@ fun MerchantDetailScreen(
                                         color = MaterialTheme.colorScheme.error,
                                         modifier = Modifier.testTag("detail_empty_condition_$index"),
                                     )
+                                }
+                                if (merchantTemplates.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            applyingTemplateForSourceId = source.id
+                                            showApplyTemplateDialog = true
+                                        },
+                                        modifier = Modifier.testTag("detail_source_apply_template_$index"),
+                                    ) {
+                                        Text("套用参考规则")
+                                    }
                                 }
                             }
                             Checkbox(
@@ -747,11 +785,57 @@ fun MerchantDetailScreen(
             points = pickupPoints,
             merchantDefaultPointIds = profile?.merchant?.defaultPickupPointIds.orEmpty(),
             globalKeywords = globalKeywords,
+            defaultTriggerAtAll = sourcePreferences.newSourceAtAll,
+            publicTemplates = merchantTemplates,
+            onOpenNotificationWizard = onOpenNotificationWizard?.let { open ->
+                {
+                    showAddSource = false
+                    open()
+                }
+            },
+            onOpenGroupListImport = onOpenGroupListImport?.let { open ->
+                {
+                    showAddSource = false
+                    open()
+                }
+            },
             onDismiss = { showAddSource = false },
             onAddPickupPoint = onAddPickupPoint,
-            onConfirm = { name, type, keywordList, pointIds ->
-                profile?.let { onAddWatchSource(it.merchant.id, name, type, keywordList, pointIds) }
+            onConfirm = { name, type, keywordList, pointIds, templateId, confirmExpansion ->
+                profile?.let {
+                    if (onAddWatchSourceWithTemplate != null) {
+                        onAddWatchSourceWithTemplate(
+                            it.merchant.id,
+                            name,
+                            type,
+                            keywordList,
+                            pointIds,
+                            templateId,
+                            confirmExpansion,
+                        )
+                    } else {
+                        onAddWatchSource(it.merchant.id, name, type, keywordList, pointIds)
+                    }
+                }
                 showAddSource = false
+            },
+        )
+    }
+
+    if (showApplyTemplateDialog && merchantTemplates.isNotEmpty() && watchSources.isNotEmpty()) {
+        ApplyPublicTemplateDialog(
+            watchSources = watchSources,
+            initialSourceId = applyingTemplateForSourceId,
+            templates = merchantTemplates,
+            globalKeywords = globalKeywords,
+            onDismiss = {
+                showApplyTemplateDialog = false
+                applyingTemplateForSourceId = null
+            },
+            onConfirm = { sourceId, templateId, confirmExpansion ->
+                onApplyPublicTemplate(sourceId, templateId, confirmExpansion)
+                showApplyTemplateDialog = false
+                applyingTemplateForSourceId = null
             },
         )
     }
@@ -1403,13 +1487,31 @@ private fun WatchSourceAddDialog(
     points: List<PickupPoint>,
     merchantDefaultPointIds: List<String>,
     globalKeywords: StoredKeywordList,
+    defaultTriggerAtAll: Boolean,
+    publicTemplates: List<PublicGroupTemplateEntity>,
+    onOpenNotificationWizard: (() -> Unit)?,
+    onOpenGroupListImport: (() -> Unit)?,
     onDismiss: () -> Unit,
     onAddPickupPoint: suspend (String) -> PickupPoint?,
-    onConfirm: (name: String, type: WatchSourceType, keywordList: StoredKeywordList, pointIds: List<String>) -> Unit,
+    onConfirm: (
+        name: String,
+        type: WatchSourceType,
+        keywordList: StoredKeywordList,
+        pointIds: List<String>,
+        publicTemplateId: String?,
+        confirmTriggerExpansion: Boolean,
+    ) -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     var type by remember { mutableStateOf(WatchSourceType.GROUP_CHAT) }
     var selectedPointIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var selectedTemplateId by remember { mutableStateOf<String?>(null) }
+    var confirmTriggerExpansion by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val selectedTemplate = publicTemplates.firstOrNull { it.id == selectedTemplateId }
+    val templatePreview = remember(selectedTemplate, globalKeywords, defaultTriggerAtAll) {
+        selectedTemplate?.let { previewPublicTemplate(null, it, globalKeywords, defaultTriggerAtAll) }
+    }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("绑定发团来源") },
@@ -1433,7 +1535,10 @@ private fun WatchSourceAddDialog(
                 }
                 OutlinedTextField(
                     value = name,
-                    onValueChange = { name = it },
+                    onValueChange = {
+                        name = it
+                        error = null
+                    },
                     label = { Text("通知里的群名 / 好友名") },
                     singleLine = true,
                     modifier = Modifier
@@ -1448,11 +1553,49 @@ private fun WatchSourceAddDialog(
                         Text("从微信群渠道入口带入")
                     }
                 }
+                if (onOpenNotificationWizard != null || onOpenGroupListImport != null) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        onOpenNotificationWizard?.let { open ->
+                            OutlinedButton(
+                                onClick = open,
+                                modifier = Modifier.testTag("detail_source_add_from_notifications"),
+                            ) { Text("从最近通知选群") }
+                        }
+                        onOpenGroupListImport?.let { open ->
+                            OutlinedButton(
+                                onClick = open,
+                                modifier = Modifier.testTag("detail_source_add_from_screenshot"),
+                            ) { Text("从群列表截图导入") }
+                        }
+                    }
+                }
                 Text(
-                    "默认跟随全局词表（${globalKeywords.totalCount()} 个词），可为本群单独设置。",
+                    "默认跟随全局词表（${globalKeywords.totalCount()} 个词），新群从纯本地识别开始。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (publicTemplates.isNotEmpty()) {
+                    PublicTemplatePicker(
+                        templates = publicTemplates,
+                        selectedId = selectedTemplateId,
+                        onSelect = { id ->
+                            selectedTemplateId = id
+                            confirmTriggerExpansion = false
+                            error = null
+                        },
+                        tagPrefix = "detail_source_add_template",
+                        globalKeywords = globalKeywords,
+                        defaultTriggerAtAll = defaultTriggerAtAll,
+                        confirmTriggerExpansion = confirmTriggerExpansion,
+                        onConfirmTriggerExpansionChange = {
+                            confirmTriggerExpansion = it
+                            error = null
+                        },
+                    )
+                }
                 SourcePickupPointPicker(
                     points = points,
                     selectedIds = selectedPointIds,
@@ -1464,14 +1607,32 @@ private fun WatchSourceAddDialog(
                     merchantDefaultPointIds = merchantDefaultPointIds,
                     onRestoreMerchantDefault = { selectedPointIds = emptySet() },
                 )
+                error?.let {
+                    Text(
+                        text = it,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.testTag("detail_source_add_error"),
+                    )
+                }
             }
         },
         confirmButton = {
             TextButton(
                 onClick = {
                     val cleaned = name.trim()
-                    if (cleaned.isNotEmpty()) {
-                        onConfirm(cleaned, type, globalKeywords, selectedPointIds.toList())
+                    when {
+                        cleaned.isEmpty() -> error = "请填写通知里的群名或好友名"
+                        templatePreview?.expandsTriggerScope == true && !confirmTriggerExpansion ->
+                            error = "请先确认扩大触发范围后再绑定"
+                        else -> onConfirm(
+                            cleaned,
+                            type,
+                            globalKeywords,
+                            selectedPointIds.toList(),
+                            selectedTemplateId,
+                            confirmTriggerExpansion,
+                        )
                     }
                 },
                 modifier = Modifier.testTag("detail_source_add_confirm"),

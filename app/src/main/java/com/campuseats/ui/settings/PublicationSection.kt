@@ -10,6 +10,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campuseats.campus.*
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.RulePackContact
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -90,7 +91,12 @@ internal fun PublicationSection(
     chosen?.let { draft ->
         if (draft.owner == null || draft.owner == owner) {
             key(owner, draft.id) {
-                SubmissionDialog(draft.forReview(active.nickname), draft.baseVersion, onDismiss = { chosen = null }) {
+                SubmissionDialog(
+                    initial = draft.forReview(active.nickname),
+                    availableContacts = draft.merchants.values.map { it.contacts.distinct() },
+                    baseVersion = draft.baseVersion,
+                    onDismiss = { chosen = null },
+                ) {
                     account.submit(owner, draft, it)
                     chosen = null
                     refresh++
@@ -101,8 +107,15 @@ internal fun PublicationSection(
 }
 
 @Composable
-private fun SubmissionDialog(initial: Submission, baseVersion: Int, onDismiss: () -> Unit, submit: suspend (Submission) -> Unit) {
+private fun SubmissionDialog(
+    initial: Submission,
+    availableContacts: List<List<RulePackContact>>,
+    baseVersion: Int,
+    onDismiss: () -> Unit,
+    submit: suspend (Submission) -> Unit,
+) {
     var content by remember { mutableStateOf(initial) }
+    var selectedContacts by remember { mutableStateOf<Map<Int, Set<RulePackContact>>>(emptyMap()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -112,11 +125,11 @@ private fun SubmissionDialog(initial: Submission, baseVersion: Int, onDismiss: (
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (baseVersion > 0) {
-                    Text("基于第 $baseVersion 版。确认后普通规则立即发布，涉及 10 家及以上或修改清单基本信息需审核。")
+                    Text("基于第 $baseVersion 版。确认后普通规则立即发布，新增或修改联系方式、涉及 10 家及以上或修改清单基本信息需审核。")
                 } else {
                     Text("审核通过后公开。")
                 }
-                Text("已去除联系方式、渠道和实际群名，请检查文字中没有联系方式或私人资料。")
+                Text("已去除渠道和实际群名。联系方式默认不勾选，仅上传本次勾选的联系方式供复审；请检查文字中没有夹带联系方式或私人资料。")
                 Text("制作版本 ${content.senderAppVersion.name}")
                 OutlinedTextField(content.school, { content = content.copy(school = it) },
                     Modifier.testTag("school"), label = { Text("学校全称") }, singleLine = true)
@@ -125,7 +138,15 @@ private fun SubmissionDialog(initial: Submission, baseVersion: Int, onDismiss: (
                 OutlinedTextField(content.name, { content = content.copy(name = it) }, label = { Text("标题") })
                 OutlinedTextField(content.author, { content = content.copy(author = it) }, label = { Text("署名") })
                 OutlinedTextField(content.note, { content = content.copy(note = it) }, label = { Text("简介") })
-                content.merchants.forEach { PublicMerchantCard(it) }
+                content.merchants.forEachIndexed { index, merchant ->
+                    PublicMerchantCard(merchant)
+                    PackContactPicker(
+                        available = availableContacts.getOrElse(index) { emptyList() },
+                        selected = selectedContacts[index].orEmpty(),
+                    ) { next ->
+                        selectedContacts = selectedContacts + (index to next)
+                    }
+                }
             }
         },
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } },
@@ -135,7 +156,16 @@ private fun SubmissionDialog(initial: Submission, baseVersion: Int, onDismiss: (
                 Button(
                     enabled = !busy && listOf(content.school, content.campus, content.name, content.author).all { it.isNotBlank() },
                     onClick = {
-                        val snapshot = content.copy(school = content.school.trim(), campus = content.campus.trim())
+                        val snapshot = content.copy(
+                            school = content.school.trim(),
+                            campus = content.campus.trim(),
+                            merchants = content.merchants.mapIndexed { index, merchant ->
+                                val chosen = selectedContacts[index].orEmpty()
+                                merchant.copy(
+                                    contacts = availableContacts.getOrElse(index) { emptyList() }.filter { it in chosen },
+                                )
+                            },
+                        )
                         busy = true
                         scope.launch {
                             try {

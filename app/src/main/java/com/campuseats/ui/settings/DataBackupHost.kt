@@ -260,8 +260,27 @@ fun DataBackupHost(
             preview = preview,
             selectedIds = selectedTemplateIds,
             onToggle = { id -> selectedTemplateIds = if (id in selectedTemplateIds) selectedTemplateIds - id else selectedTemplateIds + id },
-            onCancel = { templatePreview = null },
+            onCancel = {
+                templatePreview = null
+                selectedTemplateIds = emptySet()
+                resuming = null
+            },
             confirming = confirmingTemplate,
+            onDecide = { id, choice ->
+                if (!confirmingTemplate) {
+                    confirmingTemplate = true
+                    scope.launch {
+                        try {
+                            runCatching {
+                                container.backupService.reviewTemplate(preview, selectedTemplateIds, preview.decisions + (id to choice))
+                            }.onSuccess { if (templatePreview === preview) templatePreview = it }
+                                .onFailure { onMessage(it.message ?: "核对失败，请重试") }
+                        } finally {
+                            confirmingTemplate = false
+                        }
+                    }
+                }
+            },
             onConfirm = {
                 if (!confirmingTemplate) {
                     confirmingTemplate = true
@@ -269,7 +288,16 @@ fun DataBackupHost(
                     val retainedFile = resuming
                     scope.launch {
                         try {
-                            runCatching { container.backupService.confirmTemplate(preview, selection) }
+                            runCatching {
+                                val reviewed = if (preview.reviewedIds != null) preview else {
+                                    container.backupService.reviewTemplate(preview, selection)
+                                }
+                                if (reviewed.needsDecision || reviewed.merchants != preview.merchants) {
+                                    if (templatePreview === preview) templatePreview = reviewed
+                                    return@launch
+                                }
+                                container.backupService.confirmTemplate(reviewed, selection)
+                            }
                                 .onSuccess { summary ->
                                     retainedFile?.let { discard(it) }
                                     lastImportSummary = summary
