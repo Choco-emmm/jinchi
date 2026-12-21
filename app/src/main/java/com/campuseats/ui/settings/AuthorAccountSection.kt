@@ -31,7 +31,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-fun AuthorAccountSection(container: AppContainer) {
+fun AuthorAccountSection(
+    container: AppContainer,
+    requestLogin: Boolean = false,
+    onLoginClosed: () -> Unit = {},
+) {
     val account = container.authorAccount
     val author by account.author.collectAsState()
     val scope = rememberCoroutineScope()
@@ -79,9 +83,10 @@ fun AuthorAccountSection(container: AppContainer) {
         tag = "author_account",
         onClick = { open = true },
     )
-    if (!open) return
+    if (!open && !requestLogin) return
     val active = author
     fun close() {
+        onLoginClosed()
         open = false
         if (!restoreFailed) message = ""
     }
@@ -134,6 +139,7 @@ fun AuthorAccountSection(container: AppContainer) {
                                 runAction("") {
                                     restoreFailed = false
                                     account.login(email, code)
+                                    if (requestLogin) close()
                                 }
                             }
                         },
