@@ -23,6 +23,20 @@ import java.time.ZoneId
 
 private const val STALE = "原版次已失效或下架，请刷新目录后重新选择。"
 
+private data class CatalogReviewState(
+    val previewDelivery: CatalogDelivery,
+    val preview: TemplateImportPreview,
+    val contactsDelivery: CatalogDelivery? = null,
+)
+
+private fun noticeFieldLabel(field: String): String = when (field) {
+    "wechatId" -> "微信号"
+    "phone" -> "电话"
+    "joinInstructions" -> "入群说明"
+    "qrBase64" -> "二维码"
+    else -> field
+}
+
 @Composable
 internal fun DiscoverLists(
     container: AppContainer,
@@ -42,7 +56,7 @@ internal fun DiscoverLists(
     var pending by remember { mutableStateOf(emptyList<Entry>()) }
     var active by remember { mutableStateOf<Entry?>(null) }
     var upgrade by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
-    var review by remember { mutableStateOf<Pair<CatalogDelivery, TemplateImportPreview>?>(null) }
+    var review by remember { mutableStateOf<CatalogReviewState?>(null) }
     var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -65,6 +79,8 @@ internal fun DiscoverLists(
             } catch (e: Exception) {
                 error = when {
                     e is CampusServiceError && e.status == 404 -> STALE
+                    e is CampusServiceError && e.reason.startsWith("confirmation_") ->
+                        "导入确认已失效，请重新预览后再确认导入。"
                     e is RulePackFileError -> e.message
                     else -> "无法完成操作，请检查网络或存储空间后重试。可先返回，稍后从商家页继续。"
                 }
@@ -92,7 +108,7 @@ internal fun DiscoverLists(
 
     suspend fun preview(delivery: CatalogDelivery, entry: Entry? = null) {
         try {
-            review = delivery to container.previewCatalog(delivery)
+            review = CatalogReviewState(previewDelivery = delivery, preview = container.previewCatalog(delivery))
             active = entry
         } catch (e: RulePackUpgradeRequired) {
             if (entry == null) {
@@ -113,23 +129,42 @@ internal fun DiscoverLists(
             dismissButton = { TextButton(onClick = { upgrade = null }) { Text("暂不更新") } },
         )
     }
-    review?.let { (delivery, diff) ->
+    review?.let { current ->
+        val diff = current.preview
         val ids = checkNotNull(diff.reviewedIds)
         Dialog(onDismissRequest = { if (!busy) { review = null; active = null } }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             RulePackImportPreviewScreen(
                 preview = diff, selectedIds = ids, onToggle = {}, confirming = busy,
+                contactsChecked = current.contactsDelivery != null,
                 onCancel = { review = null; active = null },
                 onDecide = { id, decision ->
                     runAction {
-                        review = delivery to container.backupService.reviewTemplate(diff, ids, diff.decisions + (id to decision))
+                        val latest = review ?: return@runAction
+                        val updated = container.backupService.reviewTemplate(
+                            diff, ids, diff.decisions + (id to decision),
+                        )
+                        review = latest.copy(preview = updated)
                     }
                 },
                 onConfirm = {
                     runAction {
-                        val result = container.commitCatalog(delivery, diff)
+                        val latest = review ?: return@runAction
+                        var delivered = latest.contactsDelivery
+                        var checked = latest.preview
+                        if (delivered == null) {
+                            // 联系方式只在用户确认导入后按已预览的作品版次与商家范围单独获取。
+                            delivered = container.campusListService.deliverContacts(latest.previewDelivery)
+                            checked = container.recheckCatalogDelivery(checked, delivered)
+                            review = latest.copy(preview = checked, contactsDelivery = delivered)
+                            if (checked.needsDecision) {
+                                // 联系方式命中多个本机候选商家：等待用户于本对话框选择合并或保留独立商家。
+                                return@runAction
+                            }
+                        }
+                        val result = container.commitCatalog(delivered, checked)
                         if (result.rows.isNotEmpty()) {
                             try {
-                                container.campusListService.recordCatalogImport(delivery.id, container.catalogDeviceId)
+                                container.campusListService.recordCatalogImport(delivered.id, container.catalogDeviceId)
                             } catch (cancelled: CancellationException) {
                                 throw cancelled
                             } catch (_: Exception) {
@@ -270,9 +305,19 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var preview by remember { mutableStateOf<CatalogUpdatePreview?>(null) }
     var selection by remember { mutableStateOf(CatalogUpdateSelection()) }
+    var notices by remember { mutableStateOf(emptyList<CatalogContactNotice>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    suspend fun loadNotice() {
+        val items = imports.map { it.workId to it.entryId }.distinct()
+        if (items.isEmpty()) {
+            notices = emptyList()
+            return
+        }
+        notices = runCatching { container.campusListService.contactNotices(items) }.getOrElse { notices }
+    }
 
     suspend fun load() {
         follows = container.campusFollowStore.list()
@@ -282,6 +327,7 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
                 runCatching { container.campusFollowStore.refreshMetadata(work) }.getOrNull() ?: followed
             } ?: followed
         }
+        loadNotice()
     }
 
     LaunchedEffect(container) {
@@ -291,6 +337,16 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             throw e
         } catch (_: Exception) {
             error = "无法完成操作，请检查网络或存储空间后重试。"
+        }
+    }
+
+    LaunchedEffect(container, imports.map { it.workId to it.entryId }) {
+        try {
+            loadNotice()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // 网络失败时保留上次联网检查得到的提醒，不影响本机已导入资料查看。
         }
     }
 
@@ -381,6 +437,25 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
 
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { if (preview == null) Text(it, color = MaterialTheme.colorScheme.error) }
+    if (imports.isNotEmpty() || follows.isNotEmpty()) {
+        TextButton(enabled = !busy, onClick = { runAction { load() } }) { Text("刷新已导入与停用提醒") }
+    }
+    if (notices.isNotEmpty()) {
+        Text("联系方式停用提醒", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+        Text("以下提醒来自联网核对；今吃不会自动修改或删除本机已保存的联系方式、来源配置或实际群绑定，请自行查看处理。")
+        notices.forEach { notice ->
+            val row = imports.firstOrNull { it.workId == notice.workId && it.entryId == notice.entryId }
+            val workName = imports.firstOrNull { it.workId == notice.workId }?.name ?: "原清单"
+            val merchantName = row?.let { names[it.merchantId] } ?: "已导入商家"
+            Text(
+                "《$workName》· $merchantName · ${noticeFieldLabel(notice.field)}已停止在线分发，请自行核对本机资料；独立保存的联系方式和群绑定不会被自动修改。",
+                style = MaterialTheme.typography.bodySmall,
+            )
+            if (row != null && names[row.merchantId] != null) {
+                TextButton(onClick = { onMerchant(row.merchantId) }) { Text("查看本机商家") }
+            }
+        }
+    }
     if (follows.isNotEmpty()) {
         Text("已关注清单", style = MaterialTheme.typography.titleMedium)
         follows.forEach { followed ->

@@ -146,7 +146,7 @@ class Mobile(CatalogTest):
             page.locator("#supplement-submit").click()
             expect(page.locator("#lookup-result")).to_contain_text("已受理，待核实")
 
-            # Admin verifies for next-step disablement.
+            # Admin verifies: the selected contact field is disabled immediately.
             refreshed = self.post("admin/reports", "admin", workId=w1["id"])["reports"][0]
             ref = refreshed["merchantContacts"][0]["refs"]["wechatId"]
             self.post(
@@ -156,12 +156,13 @@ class Mobile(CatalogTest):
                 reviewToken=refreshed["reviewToken"],
                 action="verify_disable",
                 reason="已核实请求人与涉事微信号关系",
-                nextStep="已进入待停用处理队列，等待执行单项停用",
+                nextStep="涉事微信号已立即停止在线分发，其他资料保留",
                 verifiedContacts=[dict(index=0, field="wechatId", ref=ref)],
             )
             page.locator("#lookup-submit").click()
-            expect(page.locator("#lookup-result")).to_contain_text("已核实，待停用处理")
+            expect(page.locator("#lookup-result")).to_contain_text("已核实并立即停用")
             expect(page.locator("#lookup-result")).to_contain_text("已核实请求人与涉事微信号关系")
+            expect(page.locator("#lookup-result")).to_contain_text("涉事微信号已立即停止在线分发，其他资料保留")
             expect(page.locator("#supplement-form")).to_be_hidden()
 
             # Wrong receipt token cannot view the report.

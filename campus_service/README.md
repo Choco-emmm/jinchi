@@ -47,7 +47,9 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 - `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name，附有联系方式时标记 `hasContacts: true`）；有附联系方式商家时提供 `contactMerchantCount`。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
 - `/v1/catalog/import` 接收 `workId` 与 App 本机生成的匿名 `deviceToken`（不登录、不上传个人商家库）。服务端仅保存令牌摘要，同一设备对同一作品跨版本最多计 1 次，重复请求幂等。成功导入后返回 `importCount`；预览（`catalog/select`）、取消、失败和私下文件导入不计入。目录 `catalog`、选择 `catalog/select`、作者 `works/mine`/`works/version` 与管理员 `admin/works` 都返回同一 `importCount`。
-- `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料（不含任何联系方式），格式同作者作品，省略 status 和 reason，商家顺序与请求一致。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
+- `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料（不含任何联系方式），格式同作者作品，省略 status 和 reason，商家顺序与请求一致，并附带绑定作品、版次和精确商家顺序的短期 `confirmToken`（有效期 30 分钟）。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
+- `/v1/catalog/deliver` 只在用户确认导入后调用，请求体严格为 `id`、`contentVersion`、`entryIds`、`confirmToken`（不接收本机商家库或已有联系方式）。令牌不存在、作用域不匹配或过期返回 403，版次已失效或下架返回 404，缺少字段或多余字段返回 400。成功后返回当前 `importCount`、`updated` 和仅包含所选商家的内容，其中联系方式在交付时按全局停用记录逐字段过滤；若某商家没有剩余联系方式则省略 contacts，不返回确认令牌。交付本身不增加导入次数。确认令牌按精确范围在有效期内可重复使用，任一组合作品或版次变化都需重新预览。
+- `/v1/catalog/notices` 接收 `items`（最多 100 项，每项严格为 `workId` 与 `entryId`）。返回已导入商家当前被停用的联系方式字段级提醒 `notices`（`workId`、`entryId`、`field`、`updated`），不含联系方式原值、停用理由或举报信息，供客户端提示用户自行核对，不自动修改本机数据。
 - 用 `python -B design/site-433/catalog/check.py` 运行窄屏联调测试。需要 Playwright，可设置环境变量 BROWSER_CHANNEL 为 chrome。测试仅访问临时回环服务。
 
 ## 商家停止分享举报与核实
