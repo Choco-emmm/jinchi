@@ -170,3 +170,76 @@ class PublicationTest(test_auth.ServiceFixture):
         self.assertEqual("pending", self.post("works/submit", self.alice, **request)["status"])
         old = self.post("works/version", self.alice, id=self.key, version=2)
         self.assertEqual("请报学校", old["content"]["merchants"][0]["contacts"][0]["joinInstructions"])
+
+    def test_qr_and_copied_contact_references(self):
+        token = self.login("a@example.org")["token"]
+        bob = self.login("b@example.org")["token"]
+        self.server.admin_token = "admin"
+        qr = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        jpeg_qr = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=="
+        import base64
+        oversized = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * (256 * 1024)).decode()
+        content = sample()
+        merchant = content["merchants"][0]
+        for invalid in ("secret", "c2VjcmV0", None, oversized):
+            merchant["contacts"] = [dict(qrBase64=invalid)]
+            self.post("works/submit", token, 400, content=content)
+        merchant["contacts"] = [dict(wechatId="\u200b")]
+        self.post("works/submit", token, 400, content=content)
+        merchant["contacts"] = [dict(qrBase64=qr), dict(wechatId="   ", phone="+86 138-0000-0000")]
+        self.post("works/submit", token, content=dict(content, name="原清单"))
+        merchant["contacts"] = [dict(qrBase64=qr), dict(phone="0086 13800000000")]
+        self.post("works/submit", bob, content=dict(content, name="副本"))
+        by_name = {item["content"]["name"]: item for item in self.post("admin/works", "admin")["works"]}
+        first, second = by_name["原清单"], by_name["副本"]
+        self.assertEqual(first["contactReview"][0]["refs"], second["contactReview"][0]["refs"])
+        self.assertEqual(first["contactReview"][1]["refs"], second["contactReview"][1]["refs"])
+        self.assertEqual(["phone"], list(first["contactReview"][1]["refs"]))
+        for item in (first, second):
+            self.post("admin/review", "admin", id=item["id"], entryIds=item["entryIds"],
+                      action="approve", reviewedContacts=item["contactReview"], reviewToken=item["reviewToken"])
+        # Ordinary rule revision on first work preserves contact linkage in release v2.
+        v2 = dict(first["content"])
+        v2["merchants"] = [dict(first["content"]["merchants"][0], ruleNote="周五开团")]
+        live_v2 = self.post("works/submit", token, id=first["id"], baseVersion=1,
+                            entryIds=first["entryIds"], content=v2)
+        self.assertEqual(("published", 2), (live_v2["status"], live_v2["contentVersion"]))
+        qr_ref = first["contactReview"][0]["refs"]["qrBase64"]
+        self.post("admin/contact-usages", token, 403, field="qrBase64", ref=qr_ref)
+        usages = self.post("admin/contact-usages", "admin", field="qrBase64", ref=qr_ref)["usages"]
+        self.assertEqual(
+            sorted([
+                dict(workId=first["id"], contentVersion=1, entryId=first["entryIds"][0], index=0),
+                dict(workId=first["id"], contentVersion=2, entryId=first["entryIds"][0], index=0),
+                dict(workId=second["id"], contentVersion=1, entryId=second["entryIds"][0], index=0),
+            ], key=lambda item: (item["workId"], item["contentVersion"])),
+            usages,
+        )
+        # JPEG QR is also accepted for review and never exposed publicly.
+        v3 = dict(v2)
+        v3["merchants"] = [dict(v2["merchants"][0], contacts=[dict(qrBase64=jpeg_qr)])]
+        pending_v3 = self.post("works/submit", token, id=first["id"], baseVersion=2,
+                               entryIds=first["entryIds"], content=v3)
+        self.assertEqual("pending", pending_v3["status"])
+        self.assertNotIn(qr, str(self.post("catalog")))
+        self.assertNotIn(qr, str(self.post("catalog/select", id=first["id"], contentVersion=2,
+                                          entryIds=first["entryIds"])))
+
+    def test_disguised_text_rejected_with_valid_contacts_and_contact_removal_requires_review(self):
+        request = self.published(2)
+        shop = self.content["merchants"][0]
+        shop["contacts"] = [dict(wechatId="owner_valid", joinInstructions="请报学校")]
+        for field, value in (("ruleNote", "加v owner_valid"), ("pickupPoints", ["电话 138-0000-0000"])):
+            bad = dict(shop, **{field: value})
+            bad_content = dict(self.content, merchants=[bad, self.content["merchants"][1]])
+            self.post("works/submit", self.alice, 400, **dict(request, content=bad_content))
+        pending = self.post("works/submit", self.alice, **request)
+        self.assertEqual("pending", pending["status"])
+        review = self.post("admin/works", self.admin)["works"][0]["contactReview"]
+        self.post("admin/review", self.admin, id=self.key, entryIds=self.entries,
+                  action="approve", reviewedContacts=review, reviewToken=pending["reviewToken"])
+        # Removing the contact from a published merchant still requires review.
+        request["baseVersion"] = 2
+        shop["contacts"] = []
+        removed = self.post("works/submit", self.alice, **request)
+        self.assertEqual("pending", removed["status"])

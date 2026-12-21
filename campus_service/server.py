@@ -102,6 +102,8 @@ class Request:
                 return {"works": [publication.work(row, admin=True) for row in rows]}
             if route == "admin/review":
                 return publication.review(self.db, data, self.now)
+            if route == "admin/contact-usages":
+                return publication.contact_usages(self.db, data)
         if route == "catalog":
             return catalog.catalog(self.db, data)
         if route == "catalog/select":
