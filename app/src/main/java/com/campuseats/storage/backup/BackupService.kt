@@ -29,6 +29,8 @@ import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.MerchantContact
+import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
@@ -193,6 +195,7 @@ class BackupService(
     private val currentVersion: AppVersion = AppVersion.current,
 ) {
     private val merchantDao get() = database.merchantDao()
+    private val contacts = MerchantContactRepository(database)
     private val groupDao get() = database.customGroupDao()
     private val channelDao get() = database.merchantDao()
     private val mealDao get() = database.mealRecordDao()
@@ -326,6 +329,9 @@ class BackupService(
             foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
+            merchantContacts = contacts.listAll().filter { it.merchantId in merchantIds }.map {
+                MerchantContactDto(it.id, it.merchantId, it.wechatId, it.phone, it.qrBase64, it.joinInstructions)
+            },
         )
     }
 
@@ -651,6 +657,12 @@ class BackupService(
             attachGroups(dto, entity.id, groupIdMap)
         }
 
+        for (contact in file.merchantContacts) {
+            val target = merchantIdMap[contact.merchantId] ?: continue
+            if (database.merchantContactDao().owner(contact.id) == null) {
+                contacts.save(contact.toContact(target))
+            }
+        }
         mergeMeals(file, merchantIdMap, archiveImages, summary)
         mergePlans(file, merchantIdMap, summary)
         // 父表先于子表：先合并取餐点，再补商家默认取餐点、推测规律与发团来源，最后合并活动 / 订单。
@@ -1221,6 +1233,9 @@ class BackupService(
                 )
             }
         }
+        file.merchantContacts.forEach { dto ->
+            if (dto.merchantId in restoredMerchantIds) contacts.save(dto.toContact(dto.merchantId))
+        }
         file.merchantSuspectedRules.forEach { dto ->
             if (dto.merchantId in restoredMerchantIds) {
                 merchantSuspectedRuleDao.upsert(dto.toEntity(dto.merchantId))
@@ -1392,6 +1407,9 @@ class BackupService(
 
     private fun parseDays(raw: List<String>): Set<DayOfWeek> =
         raw.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }.toSet()
+
+    private fun MerchantContactDto.toContact(target: String) =
+        MerchantContact(target, id, wechatId, phone, qrBase64, joinInstructions)
 
     private fun ChannelEntryEntity.toDto(): ChannelDto = ChannelDto(
         id = id,

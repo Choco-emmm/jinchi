@@ -107,6 +107,7 @@ internal fun NavGraphBuilder.merchantDestinations(
             onBatchDeleteMerchants = batchDeleteMerchants,
             onImportFavorites = onPickFavorites,
             onImportGroupList = onPickGroupList,
+            onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
             onBack = { navController.popBackStack() },
         )
     }
@@ -386,6 +387,11 @@ internal fun NavGraphBuilder.merchantDestinations(
             onLaunchNoteUrl = { url ->
                 val outcome = container.channelLauncher.launchNoteUrl(url)
                 showMessage(outcome.message)
+            },
+            contacts = {
+                MerchantContactsSection(
+                    merchantId, container.merchantContactRepository, container.externalLaunchPort, showMessage,
+                )
             },
             takeoutEntry = { detail ->
                 MerchantTakeoutEntry(

@@ -44,6 +44,33 @@ class MerchantRepositoryTest {
     }
 
     @Test
+    fun contactsReopenIndependentlyOfMerchantNotesAndChannels() = runTest {
+        val merchant = repository.createMerchant(
+            MerchantDraft(
+                name = "南园团餐",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                notes = "少辣",
+                channels = emptyList(),
+            ),
+        )
+        val id = merchant.merchant.id
+        val contacts = MerchantContactRepository(database)
+        assertThat(contacts.listForMerchant(id)).isEmpty()
+        val first = MerchantContact(merchantId = id, wechatId = "south_lunch", joinInstructions = "备注校区")
+        val second = MerchantContact(merchantId = id, phone = "123456")
+        contacts.save(first)
+        contacts.save(second)
+        val changed = first.copy(wechatId = "new_lunch", joinInstructions = "")
+        contacts.save(changed)
+
+        val reopened = MerchantContactRepository(database)
+        assertThat(reopened.observeForMerchant(id).first()).containsExactly(changed, second).inOrder()
+        reopened.remove(id, first.id)
+        assertThat(contacts.listForMerchant(id)).containsExactly(second)
+        assertThat(repository.observeMerchant(id).first()).isEqualTo(merchant)
+    }
+
+    @Test
     fun createMerchant_persistsProfileWithUuidAliasesAndMultipleChannels() = runTest {
         val created = repository.createMerchant(
             MerchantDraft(
