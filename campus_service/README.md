@@ -46,5 +46,6 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 官网的 `catalog/index.html` 通过同源 POST `/v1/catalog` 访问目录。部署时需要把该路径代理到同一个清单服务，保持静态 `latest.json` 与 APK 路径不变，不要公开管理接口。两个目录接口都无需登录。
 
 - `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name，附有联系方式时标记 `hasContacts: true`）；有附联系方式商家时提供 `contactMerchantCount`。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
+- `/v1/catalog/import` 接收 `workId` 与 App 本机生成的匿名 `deviceToken`（不登录、不上传个人商家库）。服务端仅保存令牌摘要，同一设备对同一作品跨版本最多计 1 次，重复请求幂等。成功导入后返回 `importCount`；预览（`catalog/select`）、取消、失败和私下文件导入不计入。目录 `catalog`、选择 `catalog/select`、作者 `works/mine`/`works/version` 与管理员 `admin/works` 都返回同一 `importCount`。
 - `/v1/catalog/select` 接收 id、contentVersion 和非空、不重复的 entryIds 数组。仅返回本次所选的非联系资料（不含任何联系方式），格式同作者作品，省略 status 和 reason，商家顺序与请求一致。所选条目不匹配返回 400，版次已失效或下架返回 404。该接口不计导入次数。
 - 用 `python -B design/site-433/catalog/check.py` 运行窄屏联调测试。需要 Playwright，可设置环境变量 BROWSER_CHANNEL 为 chrome。测试仅访问临时回环服务。

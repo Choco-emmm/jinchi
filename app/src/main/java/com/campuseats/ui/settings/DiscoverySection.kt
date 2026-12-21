@@ -118,6 +118,15 @@ internal fun DiscoverLists(
                 onConfirm = {
                     runAction {
                         val result = container.commitCatalog(delivery, diff)
+                        if (result.rows.isNotEmpty()) {
+                            try {
+                                container.campusListService.recordCatalogImport(delivery.id, container.catalogDeviceId)
+                            } catch (cancelled: CancellationException) {
+                                throw cancelled
+                            } catch (_: Exception) {
+                                // 统计失败不影响本机已完成的导入；只影响官网与作者看到的导入次数。
+                            }
+                        }
                         active?.let { imports.discard(it) }
                         active = null
                         reloadPending()
@@ -200,7 +209,7 @@ internal fun DiscoverLists(
 private fun WorkSummary(work: CatalogWork, zoneId: ZoneId) {
     val date = Instant.ofEpochSecond(work.updated).atZone(zoneId).toLocalDate()
     Text("${work.name} · 第${work.contentVersion}版", style = MaterialTheme.typography.titleMedium)
-    Text("${work.author} · ${work.school} ${work.campus} · ${work.merchants.size} 家 · $date 更新")
+    Text("${work.author} · ${work.school} ${work.campus} · ${work.merchants.size} 家 · ${work.importCount} 次导入 · $date 更新")
     if (work.note.isNotBlank()) Text(work.note)
 }
 

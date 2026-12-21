@@ -75,17 +75,27 @@ def contact_usages(db, data):
     ]}
 
 
-def work(row, admin=False):
+def import_count(db, work_id):
+    row = db.execute(
+        "SELECT COUNT(*) AS total FROM catalog_import_counts WHERE work_id=?",
+        (work_id,),
+    ).fetchone()
+    return row["total"] if row else 0
+
+
+def work(row, admin=False, db=None):
     result = dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
                 contentVersion=row["version"], content=json.loads(row["content"]),
                 entryIds=json.loads(row["entries"]))
+    if db is not None:
+        result["importCount"] = import_count(db, row["id"])
     if admin and (review := contact_review(result["entryIds"], result["content"])):
         result["contactReview"] = review
     return result
 
 
 def mine(db, owner):
-    return [work(row) for row in db.execute(
+    return [work(row, db=db) for row in db.execute(
         "SELECT * FROM works WHERE author_id=? ORDER BY updated DESC", (owner,))]
 
 
@@ -210,7 +220,7 @@ def revise(db, owner, row, data, now):
     if row["status"] in ("published", "pending") and content == saved_content and all(
         key is None or key == saved for key, saved in zip(entries, current)
     ):
-        return work(row)
+        return work(row, db=db)
     if row["status"] not in ("published", "returned") or data.get("baseVersion") != row["version"]:
         raise ApiError(409, "stale")
     previous = version(db, owner, dict(id=row["id"], version=row["version"]))
@@ -222,7 +232,7 @@ def revise(db, owner, row, data, now):
                (now, json.dumps(content), json.dumps(entries), row["id"]))
     candidate = db.execute("SELECT * FROM works WHERE id=?", (row["id"],)).fetchone()
     if requires_review(previous, content, entries):
-        return work(candidate)
+        return work(candidate, db=db)
     return review(db, dict(id=row["id"], entryIds=entries, action="approve",
                            reviewedContacts=contact_review(entries, content), reviewToken=review_token(candidate)), now)
 
@@ -246,7 +256,7 @@ def submit(db, owner, data, now):
         key = secrets.token_hex(16)
         db.execute("INSERT INTO works VALUES (?,?,'pending','',?,0,?,?)",
                    (key, owner, now, json.dumps(content), json.dumps(entries)))
-    return work(db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone())
+    return work(db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone(), db=db)
 
 
 def review(db, data, now):
@@ -283,4 +293,4 @@ def review(db, data, now):
         check(reason and len(reason) <= 500)
     db.execute("UPDATE works SET status=?,reason=?,updated=?,version=? WHERE id=?",
                (status, reason, now, version, key))
-    return work(db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone())
+    return work(db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone(), db=db)

@@ -2,6 +2,7 @@
 import json
 
 import publication
+from import_counts import counts_by_work
 from publication import ApiError, check
 
 
@@ -19,6 +20,7 @@ def snapshot(row):
 
 def catalog(db, data):
     ranked = []
+    import_totals = counts_by_work(db)
     for row in db.execute("SELECT * FROM published"):
         try:
             content = snapshot(row)
@@ -37,7 +39,8 @@ def catalog(db, data):
         if count := sum("hasContacts" in entry for entry in entries):
             content["contactMerchantCount"] = count
         ranked.append((rank, dict(content, id=row["work_id"], contentVersion=row["version"],
-                                  updated=row["published"], merchants=entries)))
+                                  updated=row["published"], importCount=import_totals.get(row["work_id"], 0),
+                                  merchants=entries)))
     return {"works": [work for _, work in sorted(ranked, reverse=True)]}
 
 
@@ -53,4 +56,5 @@ def select(db, data):
     check(isinstance(ids, list) and ids and all(isinstance(i, str) and i in available for i in ids))
     check(len(set(ids)) == len(ids))
     content["merchants"] = [available[i] for i in ids]
-    return dict(id=row["work_id"], contentVersion=version, updated=row["published"], entryIds=ids, content=content)
+    return dict(id=row["work_id"], contentVersion=version, updated=row["published"],
+                importCount=publication.import_count(db, row["work_id"]), entryIds=ids, content=content)
