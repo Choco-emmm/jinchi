@@ -118,7 +118,13 @@ internal fun CampusListsHost(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (section) {
-                    Section.DISCOVER -> DiscoverLists(container, onUpdate, onMessage) { section = Section.IMPORTED }
+                    Section.DISCOVER -> DiscoverLists(
+                        container, onUpdate, onMessage,
+                        onOpenDraft = { draft ->
+                            section = Section.CREATOR
+                            edit(draft)
+                        },
+                    ) { section = Section.IMPORTED }
                     Section.IMPORTED -> ImportedLists(container, onMerchant, onMessage)
                     Section.CREATOR -> {
                         var login by remember { mutableStateOf(false) }

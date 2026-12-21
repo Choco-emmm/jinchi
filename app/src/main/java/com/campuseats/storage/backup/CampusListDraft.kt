@@ -1,5 +1,6 @@
 package com.campuseats.storage.backup
 
+import com.campuseats.campus.CatalogDelivery
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
@@ -23,6 +24,13 @@ data class CampusListDraft(
     val owner: String? = null,
     val baseVersion: Int = 0,
     val entryIds: Map<String, String> = emptyMap(),
+    /** 派生清单还保留原清单出处、开始时版次、逐条来源与差异基线；复制不等于关注或导入。 */
+    val sourceWorkId: String? = null,
+    val sourceAuthor: String? = null,
+    val sourceName: String? = null,
+    val sourceVersion: Int = 0,
+    val sourceEntryIds: Map<String, String> = emptyMap(),
+    val sourceBaseline: CatalogDelivery? = null,
 ) {
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }

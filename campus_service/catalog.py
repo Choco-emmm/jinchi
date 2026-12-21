@@ -11,6 +11,9 @@ def snapshot(row):
     # Project before validation so later author-only fields never reach readers.
     public = {key: content[key] for key in
               ("school", "campus", "name", "author", "note", "schemaVersion", "senderAppVersion")}
+    if "derivedFrom" in content:
+        origin = content["derivedFrom"]
+        public["derivedFrom"] = {key: origin[key] for key in ("workId", "version", "author", "name")}
     keys = ("name", "supplyMode", "aliases", "groups", "ruleNote",
             "bookingWindowRules", "groupTemplates", "pickupPoints")
     public["merchants"] = [{key: m[key] for key in keys if key in m} for m in content["merchants"]]

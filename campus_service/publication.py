@@ -132,7 +132,7 @@ def items(obj, key):
 
 
 def validate(content):
-    fields(content, "school campus name author note schemaVersion senderAppVersion merchants",
+    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources",
            "school campus name author")
     text(content["note"])
     check(content["schemaVersion"] == 2 and type(content["schemaVersion"]) is int)
@@ -141,6 +141,19 @@ def validate(content):
     check(type(app["code"]) is int and 0 < app["code"] < 2**31)
     merchants = items(content, "merchants")
     check(merchants)
+    if "derivedFrom" in content:
+        origin = content["derivedFrom"]
+        check(isinstance(origin, dict))
+        check(origin.keys() == set("workId version author name".split()))
+        check(isinstance(origin["workId"], str) and 0 < len(origin["workId"]) <= 128)
+        check(type(origin["version"]) is int and 0 < origin["version"] < 2**31)
+        for key in ("author", "name"):
+            value = origin[key]
+            check(isinstance(value, str) and 0 < len(value.strip()) <= 2000 and not any(ord(c) < 32 for c in value))
+    if "entrySources" in content:
+        sources = content["entrySources"]
+        check(isinstance(sources, list) and len(sources) == len(merchants))
+        check(all(isinstance(value, str) and len(value) <= 128 for value in sources))
     for merchant in merchants:
         fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts", "name")
         for contact in items(merchant, "contacts"):
