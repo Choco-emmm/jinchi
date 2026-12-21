@@ -33,6 +33,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.campuseats.campus.CatalogWork
+import com.campuseats.campus.DraftMergeSelection
+import com.campuseats.campus.DraftUpdatePreview
+import com.campuseats.campus.applyDraftMerge
+import com.campuseats.campus.buildDraftUpdatePreview
+import com.campuseats.campus.catalog
+import com.campuseats.campus.select
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackCatalog
@@ -60,6 +67,9 @@ internal fun CampusListsHost(
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
     var busy by remember { mutableStateOf(false) }
+    var catalogWorks by remember { mutableStateOf(emptyList<CatalogWork>()) }
+    var catalogCheckFailed by remember { mutableStateOf(false) }
+    var mergePreview by remember { mutableStateOf<DraftUpdatePreview?>(null) }
 
     fun edit(draft: CampusListDraft?) {
         busy = true
@@ -70,6 +80,63 @@ internal fun CampusListsHost(
                     catalog = draft?.resume(it) ?: it
                 }
                 .onFailure { onMessage("无法读取商家，请重试") }
+            busy = false
+        }
+    }
+
+    fun openMerge(draft: CampusListDraft, work: CatalogWork) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            runCatching {
+                val delivery = container.campusListService.select(work, work.merchants.map { it.id })
+                buildDraftUpdatePreview(draft, delivery)
+            }.onSuccess { mergePreview = it }
+                .onFailure { onMessage("无法读取原清单最新版本，请检查网络后重试") }
+            busy = false
+        }
+    }
+
+    fun saveMerged(selection: DraftMergeSelection, skipped: Boolean = false) {
+        val preview = mergePreview ?: return
+        val current = drafts.firstOrNull { it.id == preview.draftId }
+        if (current == null) {
+            mergePreview = null
+            onMessage("草稿已不存在，请重新打开")
+            return
+        }
+        busy = true
+        scope.launch {
+            runCatching {
+                val result = applyDraftMerge(current, preview, selection)
+                if (!result.alreadyApplied) {
+                    container.campusListDraftStore.save(result.draft)
+                    drafts = container.campusListDraftStore.list()
+                }
+                result
+            }.onSuccess { result ->
+                mergePreview = null
+                draftRefresh++
+                syncRefresh++
+                onMessage(when {
+                    result.alreadyApplied -> "原清单这一版已处理过，草稿未重复改动"
+                    skipped -> "已跳过原清单第${preview.latestVersion}版更新，草稿内容未改变"
+                    result.added.isEmpty() && result.updated.isEmpty() && result.removed.isEmpty() ->
+                        "未合并条目，已记录查看原清单第${preview.latestVersion}版" +
+                            if (result.preservedConflicts.isNotEmpty()) "；冲突字段保留你的修改" else ""
+                    else -> buildString {
+                        append("已合并到本机草稿：")
+                        val parts = buildList {
+                            if (result.added.isNotEmpty()) add("新增 ${result.added.joinToString("、")}")
+                            if (result.updated.isNotEmpty()) add("更新 ${result.updated.joinToString("、")}")
+                            if (result.removed.isNotEmpty()) add("移除 ${result.removed.joinToString("、")}")
+                        }
+                        append(parts.joinToString("；"))
+                        if (result.preservedConflicts.isNotEmpty()) append("；冲突字段保留你的修改")
+                        append("。未发布，投稿或修订后仍需审核")
+                    }
+                })
+            }.onFailure { onMessage("无法保存合并后的草稿，请重试") }
             busy = false
         }
     }
@@ -93,6 +160,15 @@ internal fun CampusListsHost(
             },
         )
         return
+    }
+
+    mergePreview?.let { preview ->
+        DraftMergeDialog(
+            preview = preview, busy = busy,
+            onCancel = { if (!busy) mergePreview = null },
+            onSkip = { saveMerged(DraftMergeSelection(), skipped = true) },
+            onConfirm = { selection -> saveMerged(selection) },
+        )
     }
 
     Scaffold(
@@ -149,9 +225,36 @@ internal fun CampusListsHost(
                         }
                         Text("本机草稿", style = MaterialTheme.typography.titleMedium)
                         Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
+                        if (section == Section.CREATOR) {
+                            LaunchedEffect(store, section, draftRefresh) {
+                                runCatching { container.campusListService.catalog() }
+                                    .onSuccess { catalogWorks = it; catalogCheckFailed = false }
+                                    .onFailure { catalogCheckFailed = true }
+                            }
+                        }
+                        if (catalogCheckFailed) Text("无法检查原清单更新，请检查网络后重试。", style = MaterialTheme.typography.bodySmall)
                         mine.forEach { draft ->
                             OutlinedButton(onClick = { edit(draft) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                                 Text(draft.name.ifBlank { draft.merchants.values.first().name + "等 ${draft.merchants.size} 家" })
+                            }
+                            if (draft.sourceWorkId != null) {
+                                val sourceWork = catalogWorks.firstOrNull { it.id == draft.sourceWorkId }
+                                if (sourceWork != null && sourceWork.contentVersion > draft.sourceVersion) {
+                                    if (draft.sourceBaseline != null) {
+                                        Text("原清单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版")
+                                        OutlinedButton(
+                                            onClick = { openMerge(draft, sourceWork) }, enabled = !busy,
+                                            modifier = Modifier.testTag("draft_view_update_${draft.id}"),
+                                        ) { Text("查看变化") }
+                                    } else {
+                                        Text("原清单《${sourceWork.name}》有更新，但草稿缺少原版基线；请重新复制原清单后再合并。")
+                                    }
+                                } else if (draft.sourceVersion > 0) {
+                                    Text(
+                                        "派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版，已核对原清单。",
+                                        style = MaterialTheme.typography.bodySmall,
+                                    )
+                                }
                             }
                         }
                         PublicationSection(
