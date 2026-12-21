@@ -3,6 +3,7 @@ package com.campuseats.ui.settings
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -26,8 +27,11 @@ import com.campuseats.storage.backup.RulePackFileError
 import com.campuseats.storage.backup.RulePackUpgradeRequired
 import com.campuseats.storage.backup.TemplateImportPreview
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
+
+private class ReceivedDocument(val name: String, val bytes: ByteArray)
 
 private sealed interface PendingImport {
     data object Template : PendingImport
@@ -58,18 +62,35 @@ fun DataBackupHost(
     var selectedTemplateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var confirmingTemplate by remember { mutableStateOf(false) }
     var upgradeRequired by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
+    var document by remember { mutableStateOf<ReceivedDocument?>(null) }
+    var documentJob by remember { mutableStateOf<Job?>(null) }
 
     LaunchedEffect(Unit) {
         snapshots = container.backupService.listSnapshots(container.backupFileStore)
     }
 
-    suspend fun previewTemplate(uri: String) {
+    fun receiveDocument(uri: String) {
+        documentJob?.cancel()
+        document = null
+        catalog = null
         templatePreview = null
         selectedTemplateIds = emptySet()
         upgradeRequired = null
+        documentJob = scope.launch {
+            try {
+                val store = checkNotNull(container.backupDocumentStore)
+                document = ReceivedDocument(store.documentName(uri), store.readBytes(uri))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                onMessage("无法读取规则包，请重新选择文件或请对方重新分享")
+            }
+        }
+    }
+
+    suspend fun previewTemplate(file: ReceivedDocument) {
         try {
-            val store = container.backupDocumentStore ?: error("文档存储未初始化")
-            val preview = container.backupService.previewTemplate(store.readBytes(uri))
+            val preview = container.backupService.previewTemplate(file.bytes)
             templatePreview = preview
             selectedTemplateIds = preview.selectableIds
         } catch (cancelled: CancellationException) {
@@ -84,7 +105,7 @@ fun DataBackupHost(
     }
 
     LaunchedEffect(openedRulePackUri) {
-        previewTemplate(openedRulePackUri ?: return@LaunchedEffect)
+        receiveDocument(openedRulePackUri ?: return@LaunchedEffect)
         onRulePackUriConsumed()
     }
 
@@ -129,11 +150,11 @@ fun DataBackupHost(
         val pending = pendingImport
         pendingImport = null
         if (uri == null || pending == null) return@rememberLauncherForActivityResult
+        if (pending !is PendingImport.Full) {
+            receiveDocument(uri.toString())
+            return@rememberLauncherForActivityResult
+        }
         scope.launch {
-            if (pending !is PendingImport.Full) {
-                previewTemplate(uri.toString())
-                return@launch
-            }
             runCatching {
                 val store = container.backupDocumentStore ?: error("文档存储未初始化")
                 val bytes = store.readBytes(uri.toString())
@@ -144,6 +165,27 @@ fun DataBackupHost(
                 onMessage(importResultMessage(pending, summary))
             }.onFailure { onMessage(it.message ?: "导入失败") }
         }
+    }
+
+    document?.let { file ->
+        AlertDialog(
+            onDismissRequest = { document = null },
+            title = { Text("选择文件用途") },
+            text = {
+                Column {
+                    Text(file.name, maxLines = 2)
+                    Text("${file.bytes.size} 字节")
+                    Text("先预览商家变化，确认后仅新增商家或补缺。个人备份请从备份入口恢复。")
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    document = null
+                    documentJob = scope.launch { previewTemplate(file) }
+                }) { Text("同校清单增量导入") }
+            },
+            dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
+        )
     }
 
     upgradeRequired?.let { error ->
@@ -172,13 +214,14 @@ fun DataBackupHost(
             onConfirm = {
                 if (!confirmingTemplate) {
                     confirmingTemplate = true
+                    val selection = selectedTemplateIds
                     scope.launch {
                         try {
-                            runCatching { container.backupService.confirmTemplate(preview, selectedTemplateIds) }
+                            runCatching { container.backupService.confirmTemplate(preview, selection) }
                                 .onSuccess { summary ->
                                     lastImportSummary = summary
-                                    templatePreview = null
-                                    onMessage("规则包已导入：新增商家 ${summary.merchantsAdded}、入口 ${summary.channelsAdded}、分组 ${summary.groupsAdded}")
+                                    if (templatePreview === preview) templatePreview = null
+                                    onMessage(summary.listImportResult())
                                 }
                                 .onFailure { onMessage(it.message ?: "导入失败，请重试") }
                         } finally {
@@ -251,6 +294,9 @@ fun DataBackupHost(
         },
     )
 }
+
+internal fun ImportSummary.listImportResult() =
+    "同校清单已导入，新增商家 $merchantsAdded、补充 $merchantsFilled、跳过 $skipped"
 
 @Composable
 internal fun RulePackUpgradeDialog(

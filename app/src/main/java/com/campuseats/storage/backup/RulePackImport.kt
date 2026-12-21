@@ -255,7 +255,10 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
     val fresh = previewPublicPack(preview.pack).merchants.filter { it.sourceId in selectedIds }
     require(fresh == selected) { "商家资料在预览后有变化，请重新预览并确认" }
 
-    val summary = ImportSummary(skipped = preview.merchants.size - selected.size)
+    val summary = ImportSummary(
+        skipped = preview.merchants.size - selected.size,
+        merchantsFilled = fresh.count { it.status == TemplateDiffStatus.FILL },
+    )
     val groups = customGroupDao().getAllGroups().associateBy { normalizeName(it.name) }.toMutableMap()
     val points = pickupPointDao().getAll().associateBy { normalizeName(it.name) }.toMutableMap()
     var groupOrder = customGroupDao().maxSortOrder()
