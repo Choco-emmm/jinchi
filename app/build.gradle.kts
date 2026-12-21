@@ -150,6 +150,7 @@ ksp {
 // Robolectric Compose tests share one worker on CI. Keep non-UI failures visible on the first run.
 tasks.withType<Test>().configureEach {
     maxParallelForks = 1
+    maxHeapSize = "2g"
     retry {
         filter {
             includeClasses.addAll(
