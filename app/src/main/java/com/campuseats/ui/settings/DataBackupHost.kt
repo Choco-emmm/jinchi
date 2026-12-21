@@ -9,6 +9,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -21,6 +22,8 @@ import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
+import com.campuseats.storage.backup.PendingListImport
+import com.campuseats.storage.backup.PendingListImports.Entry
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackFileError
@@ -64,6 +67,18 @@ fun DataBackupHost(
     var upgradeRequired by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
     var document by remember { mutableStateOf<ReceivedDocument?>(null) }
     var documentJob by remember { mutableStateOf<Job?>(null) }
+    val imports = container.pendingListImports
+    var retained by remember { mutableStateOf<List<Entry>>(emptyList()) }
+    var resuming by remember { mutableStateOf<Entry?>(null) }
+
+    suspend fun refresh() {
+        retained = imports.entries().filter { it.info?.catalog == null }
+    }
+
+    suspend fun discard(entry: Entry) {
+        if (!imports.discard(entry)) onMessage("未能删除待导入文件，请重试")
+        refresh()
+    }
 
     LaunchedEffect(Unit) {
         snapshots = container.backupService.listSnapshots(container.backupFileStore)
@@ -71,6 +86,7 @@ fun DataBackupHost(
 
     fun receiveDocument(uri: String) {
         documentJob?.cancel()
+        resuming = null
         document = null
         catalog = null
         templatePreview = null
@@ -96,11 +112,46 @@ fun DataBackupHost(
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (error: RulePackUpgradeRequired) {
-            upgradeRequired = error
+            try {
+                if (resuming == null) {
+                    imports.retain(PendingListImport(file.name.take(256), error.sender), file.bytes)
+                }
+                refresh()
+                upgradeRequired = error
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                document = file
+                onMessage("未能保留原清单，请检查存储空间后重试")
+            }
         } catch (error: RulePackFileError) {
             onMessage(error.message.orEmpty())
         } catch (_: Exception) {
             onMessage("无法读取规则包，请重新选择文件或请对方重新分享")
+        }
+    }
+
+    fun resume(entry: Entry) {
+        documentJob?.cancel()
+        documentJob = scope.launch {
+            try {
+                val bytes = imports.read(entry)
+                resuming = entry
+                previewTemplate(ReceivedDocument(entry.name, bytes))
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                onMessage("保留的清单已失效，请重试或放弃后重新选择原文件")
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val auto = openedRulePackUri == null
+        refresh()
+        if (auto) {
+            val ready = imports.readyFile()
+            if (ready != null && documentJob == null) resume(ready)
         }
     }
 
@@ -215,10 +266,12 @@ fun DataBackupHost(
                 if (!confirmingTemplate) {
                     confirmingTemplate = true
                     val selection = selectedTemplateIds
+                    val retainedFile = resuming
                     scope.launch {
                         try {
                             runCatching { container.backupService.confirmTemplate(preview, selection) }
                                 .onSuccess { summary ->
+                                    retainedFile?.let { discard(it) }
                                     lastImportSummary = summary
                                     if (templatePreview === preview) templatePreview = null
                                     onMessage(summary.listImportResult())
@@ -236,6 +289,25 @@ fun DataBackupHost(
 
     DataBackupScreen(
         onBack = onBack,
+        pendingLists = {
+            if (retained.isNotEmpty()) {
+                val update by container.appUpdateService.state.collectAsState()
+                retained.forEach { entry ->
+                    val sender = entry.info?.sender
+                    if (sender != null) {
+                        Text("待导入清单 · 需要今吃 v${sender.name} 或以上版本")
+                        if (update.latest != null && update.latest!!.versionCode < sender.code) {
+                            Text("当前更新源还没有兼容版本，请稍后重试。")
+                        }
+                    }
+                    TextButton(onClick = { resume(entry) }) { Text("继续导入 ${entry.name}") }
+                    TextButton(onClick = {
+                        documentJob?.cancel()
+                        scope.launch { discard(entry) }
+                    }) { Text("放弃导入") }
+                }
+            }
+        },
         onExportTemplate = {
             if (!loadingCatalog) {
                 loadingCatalog = true
@@ -279,6 +351,8 @@ fun DataBackupHost(
             scope.launch {
                 runCatching {
                     val snapshotName = container.backupService.clearAllData(container.backupFileStore)
+                    imports.entries().forEach { check(imports.discard(it)) }
+                    refresh()
                     container.preferencesRepository.clearUserData(clearAiConfig = clearAiConfig)
                     if (clearAiConfig) {
                         container.l2SecretStore.clear()
@@ -307,7 +381,12 @@ internal fun RulePackUpgradeDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("导入同校清单需要升级") },
-        text = { Text(error.message.orEmpty()) },
+        text = {
+            Column {
+                Text(error.message.orEmpty())
+                Text("原清单已保存在本机。升级后会重新预览，未完成升级也可在「数据备份与清单」中重试或放弃。")
+            }
+        },
         confirmButton = { TextButton(onClick = onUpdate) { Text("前往更新") } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("暂不更新") } },
     )
