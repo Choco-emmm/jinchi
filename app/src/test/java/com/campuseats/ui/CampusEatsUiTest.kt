@@ -6,6 +6,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -18,6 +19,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
@@ -28,6 +30,7 @@ import com.campuseats.core.PlatformPackages
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PriceCheckPlanDraft
 import com.campuseats.storage.SupplyMode
@@ -38,8 +41,11 @@ import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.setScrollableThemedContent
+import com.campuseats.ui.merchant.MerchantContactsSection
 import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
+import com.campuseats.testutil.waitForNode
 import com.campuseats.testutil.waitForText
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -101,6 +107,82 @@ class CampusEatsUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+    }
+
+    @Test
+    fun merchantContactCanBeSkippedThenUsedInWechatWithoutBindingAnySource() {
+        val merchant = runBlocking {
+            container.merchantRepository.createMerchant(
+                MerchantDraft(
+                    name = "春园饭团", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                    notes = "少盐", channels = emptyList(),
+                ),
+            )
+        }
+        var showing by mutableStateOf(true)
+        composeRule.setScrollableThemedContent {
+            if (showing) MerchantContactsSection(merchant.merchant.id, container.merchantContactRepository, launchPort) {}
+        }
+        fun click(text: String) = composeRule.waitForText(text).performScrollTo().assertIsDisplayed().performClick()
+        fun field(tag: String, value: String) =
+            composeRule.waitForTag(tag).performScrollTo().performTextReplacement(value)
+        composeRule.waitForText("暂无联系人").assertExists()
+        click("添加联系人")
+        field("contact_wechat", "test_spring")
+        field("contact_phone", "5550001")
+        field("contact_join", "请注明东校区")
+        composeRule.onNodeWithText("保存联系人").performClick()
+        composeRule.waitForText("请注明东校区")
+        click("先跳过")
+        composeRule.runOnIdle { showing = false }
+        composeRule.runOnIdle { showing = true }
+        click("查看联系人（1）")
+        click("复制微信号")
+        click("复制电话")
+        click("打开微信")
+        assertThat(launchPort.clipboardCopies.map { it.text }).containsExactly("test_spring", "5550001").inOrder()
+        assertThat(launchPort.launchedPackages).containsExactly(PlatformPackages.WECHAT)
+        assertThat(runBlocking { container.watchSourceRepository.observeAll().first() }).isEmpty()
+        assertThat(runBlocking { container.merchantRepository.observeMerchant(merchant.merchant.id).first() })
+            .isEqualTo(merchant)
+        click("编辑联系人")
+        field("contact_phone", "5550002")
+        composeRule.onNodeWithText("保存联系人").performClick()
+        composeRule.waitForText("电话  5550002")
+        click("移除联系人")
+        composeRule.onNodeWithText("确认移除").performClick()
+        composeRule.waitForText("暂无联系人")
+    }
+
+    @Test
+    fun merchantContactQrIsViewableAndRemovableWithoutDroppingThePhone() {
+        val id = runBlocking {
+            val id = container.merchantRepository.createMerchant(
+                MerchantDraft(name = "团餐", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+            ).merchant.id
+            val bytes = java.io.ByteArrayOutputStream()
+            val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes)
+            container.merchantContactRepository.save(
+                MerchantContact(id, phone = "5551234", qrBase64 = java.util.Base64.getEncoder().encodeToString(bytes.toByteArray())),
+            )
+            id
+        }
+        composeRule.setScrollableThemedContent {
+            MerchantContactsSection(id, container.merchantContactRepository, launchPort) {}
+        }
+        fun click(label: String) = composeRule.waitForText(label).performScrollTo().assertIsDisplayed().performClick()
+        click("查看联系人（1）")
+        click("查看二维码")
+        composeRule.waitForNode(hasContentDescription("联系人二维码"))
+        composeRule.onNodeWithText("关闭").performClick()
+        click("编辑联系人")
+        click("移除二维码")
+        composeRule.onNodeWithText("保存联系人").performClick()
+        composeRule.waitForCondition("移除后仅保留电话") {
+            val saved = runBlocking { container.merchantContactRepository.listForMerchant(id).single() }
+            saved.qrBase64.isEmpty() && saved.phone == "5551234"
+        }
     }
 
     @Test

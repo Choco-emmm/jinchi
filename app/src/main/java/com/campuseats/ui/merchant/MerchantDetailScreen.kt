@@ -124,6 +124,7 @@ fun MerchantDetailScreen(
     onLaunchChannel: (ChannelEntry) -> Unit,
     onLaunchNoteUrl: (String) -> Unit,
     takeoutEntry: @Composable (MerchantProfile) -> Unit = {},
+    contacts: @Composable () -> Unit = {},
     watchSources: List<WatchSource> = emptyList(),
     sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
@@ -384,6 +385,7 @@ fun MerchantDetailScreen(
                 }
             }
 
+            contacts()
             smartConfig(profile, watchSources)
 
             // 商家运行画像双区：上方锁定规则（只读、最高权威），下方 AI 推测规律。

@@ -35,6 +35,8 @@ import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantContact
+import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantSchedule
@@ -140,6 +142,40 @@ class BackupServiceTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun personalBackupPreservesContactsAndBoundSourceWithoutSharingThemInLegacyTemplate() = runTest {
+        val id = merchants.createMerchant(
+            MerchantDraft(
+                name = "东苑餐盒", ruleNote = "12 点截单",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+            ),
+        ).merchant.id
+        watchSources.save(id, "自用群", WatchSourceType.GROUP_CHAT, parseMode = ParseMode.LOCAL_ONLY)
+        val contacts = MerchantContactRepository(database)
+        val first = MerchantContact(merchantId = id, wechatId = "wx_synthetic", joinInstructions = "备注宿舍区")
+        val second = MerchantContact(merchantId = id, phone = "5551234", qrBase64 = "c3ludGhldGlj")
+        contacts.save(first)
+        contacts.save(second)
+        val template = service.encode(service.exportTemplate())
+        assertThat(template).doesNotContain("wx_synthetic")
+        assertThat(template).doesNotContain("c3ludGhldGlj")
+        val archive = service.exportFullArchive()
+        val personalJson = service.encode(service.exportFull())
+
+        val local = first.copy(wechatId = "wx_changed")
+        contacts.save(local)
+        contacts.remove(id, second.id)
+        service.importFull(service.decode(personalJson), FullImportMode.MERGE, store)
+        assertThat(contacts.listForMerchant(id)).containsExactly(local, second)
+
+        service.clearAllData(store)
+        assertThat(contacts.listAll()).isEmpty()
+        service.importFullArchive(archive.bytes, FullImportMode.RESTORE, store)
+        assertThat(contacts.listForMerchant(id)).containsExactly(first, second)
+        assertThat(watchSources.observeAll().first().single().sourceName).isEqualTo("自用群")
+        assertThat(merchants.observeMerchant(id).first()?.merchant?.ruleNote).isEqualTo("12 点截单")
     }
 
     private fun newInMemoryDb(): CampusEatsDatabase {
