@@ -34,6 +34,7 @@ import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackChannel
 import com.campuseats.storage.backup.RulePackChoice
+import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.waitForTag
@@ -94,7 +95,9 @@ class RulePackExportUiTest {
         )
         val catalog = RulePackCatalog(
             listOf(
-                RulePackChoice("a", shop, listOf("食堂东门", "私人地点")),
+                RulePackChoice("a", shop, listOf("食堂东门", "私人地点"), availableContacts = listOf(
+                    RulePackContact(wechatId = "wx_tea"), RulePackContact(phone = "5550000"),
+                )),
                 RulePackChoice("b", RulePackMerchant("另一家", "DELIVERY"), emptyList()),
             ),
             1_760_000_000_000L,
@@ -120,7 +123,11 @@ class RulePackExportUiTest {
         click("另一家")
         compose.onNodeWithText("食堂东门").assertIsOff()
         click("食堂东门")
+        compose.onNodeWithText("微信号 wx_tea").assertIsOff()
+        click("微信号 wx_tea")
         click("预览规则包")
+        compose.onNodeWithText("微信号 wx_tea").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("直接读取和转发", substring = true).performScrollTo().assertIsDisplayed()
         listOf("共 1 家商家", "更新时间", "测试署名", "食堂东门", "早茶五群", "开炉", "只在上课日发团",
             "早点", "https://example.com/tea").forEach {
             compose.onNodeWithText(it, substring = true).performScrollTo().assertIsDisplayed()
@@ -151,6 +158,8 @@ class RulePackExportUiTest {
         val destination = File(context.cacheDir, "offline.json")
         runBlocking { store.writeRulePack(Uri.fromFile(destination).toString(), saved!!) }
         assertThat(json).isEqualTo(saved!!.encode())
+        assertThat(json).contains("wx_tea")
+        assertThat(json).doesNotContain("5550000")
         assertThat(destination.readText()).isEqualTo(json)
     }
 
