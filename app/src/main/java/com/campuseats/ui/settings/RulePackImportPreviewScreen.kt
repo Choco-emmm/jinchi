@@ -35,16 +35,16 @@ fun RulePackImportPreviewScreen(
     confirming: Boolean = false,
     onConfirm: () -> Unit,
 ) {
-    Scaffold(topBar = { TopAppBar(title = { Text("导入同校规则包") }) }) { insets ->
+    Scaffold(topBar = { TopAppBar(title = { Text("同校清单增量导入") }) }) { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("文件内的商家公开规则将在确认后补入。", style = MaterialTheme.typography.bodyMedium)
-            preview.merchants.forEach { diff ->
+            Text("仅补充缺少的资料，保留本机设置。匹配不确定的商家将跳过。", style = MaterialTheme.typography.bodyMedium)
+            preview.merchants.sortedBy { it.status }.forEach { diff ->
                 val selected = diff.sourceId in selectedIds
                 Row(
-                    Modifier.fillMaxWidth().toggleable(selected, enabled = diff.selectable, role = Role.Checkbox) {
+                    Modifier.fillMaxWidth().toggleable(selected, enabled = diff.selectable && !confirming, role = Role.Checkbox) {
                         onToggle(diff.sourceId)
                     },
                     verticalAlignment = Alignment.CenterVertically,
@@ -55,8 +55,8 @@ fun RulePackImportPreviewScreen(
                         Text(when(diff.status) {
                             TemplateDiffStatus.ADD -> "新增"
                             TemplateDiffStatus.FILL -> "补缺"
-                            TemplateDiffStatus.SKIP -> "跳过"
-                            TemplateDiffStatus.AMBIGUOUS -> "需人工确认"
+                            TemplateDiffStatus.SKIP -> "无需变更"
+                            TemplateDiffStatus.AMBIGUOUS -> "匹配不确定"
                         }, style = MaterialTheme.typography.bodySmall)
                         diff.channels.forEach { channel ->
                             Text("${channel.platform.displayName} · ${channel.label} · ${channel.rawTarget}", style = MaterialTheme.typography.bodySmall)
@@ -93,7 +93,7 @@ fun RulePackImportPreviewScreen(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming) { Text(if (confirming) "正在导入" else "确认导入") }
-                OutlinedButton(onClick = onCancel) { Text("取消") }
+                OutlinedButton(onClick = onCancel, enabled = !confirming) { Text("取消") }
             }
         }
     }

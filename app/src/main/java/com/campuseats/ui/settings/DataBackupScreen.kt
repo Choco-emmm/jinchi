@@ -319,6 +319,10 @@ private fun ImportSummaryCard(summary: ImportSummary) {
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (summary.merchantsFilled != null) {
+                Text(summary.listImportResult(), style = MaterialTheme.typography.bodySmall)
+                return@Column
+            }
             Text(
                 "新增：商家 ${summary.merchantsAdded}、入口 ${summary.channelsAdded}、分组 ${summary.groupsAdded}、" +
                     "记录 ${summary.mealsAdded}、计划 ${summary.plansAdded}、活动 ${summary.activitiesAdded}、" +

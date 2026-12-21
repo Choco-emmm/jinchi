@@ -90,6 +90,8 @@ data class ImportSummary(
     var conflicts: Int = 0,
     /** 导入前写入的回滚快照名；MERGE 与 RESTORE 两种模式都会留存。 */
     var snapshotName: String? = null,
+    /** 仅同校清单按商家统计补缺，个人备份保留原有条目统计。 */
+    val merchantsFilled: Int? = null,
 )
 
 /**
