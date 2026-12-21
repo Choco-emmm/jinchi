@@ -5,6 +5,9 @@ import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.ContactQrImage
+import com.campuseats.storage.MerchantContact
+import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
@@ -36,6 +39,7 @@ data class TemplateMerchantDiff internal constructor(
     val missingGroupTemplates: List<GroupRuleTemplate>,
     internal val target: MerchantWithRelations?,
     private val defaults: List<String>,
+    val missingContacts: List<RulePackContact> = emptyList(),
 ) {
     private val configuredSlots = target?.merchant?.toDomain()?.bookingWindowRules.orEmpty()
         .filter { it.isConfigured }.map { it.slot }.toSet()
@@ -154,6 +158,12 @@ internal fun RulePack.validated(): RulePack {
                 .map { it.checkedWindow() }.distinctBy { it.copy(id = "") },
             groups = cleanNames(row.groups),
             pickupPoints = cleanNames(row.pickupPoints),
+            contacts = if (schemaVersion == LEGACY_RULE_PACK_VERSION) emptyList() else row.contacts.distinct().onEach {
+                MerchantContactRepository.checkContactSize(it.wechatId, it.phone, it.qrBase64, it.joinInstructions)
+                require(it.qrBase64.isNotEmpty() || it.wechatId.isNotBlank() ||
+                    it.phone.isNotBlank() || it.joinInstructions.isNotBlank())
+                if (it.qrBase64.isNotEmpty()) requireNotNull(ContactQrImage.decode(it.qrBase64)).recycle()
+            },
             groupTemplates = row.groupTemplates.map { template ->
                 require(template.referenceName.isNotBlank())
                 template.copy(
@@ -214,8 +224,12 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
         val points = if (localPoints.isEmpty()) row.pickupPoints else emptyList()
         val knownTemplateNames = publicTemplates[i].orEmpty().map { it.referenceKey }.toSet()
         val missingTemplates = row.groupTemplates.filterNot { normalizeName(it.referenceName) in knownTemplateNames }
+        val knownContacts = if (target == null || row.contacts.isEmpty()) emptySet() else {
+            merchantContactDao().listForMerchant(target.merchant.id).map { it.forSharing() }.toSet()
+        }
         val diff = TemplateMerchantDiff(
             i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, missingGroups, points, missingTemplates, target, localPoints,
+            missingContacts = row.contacts.filterNot { it in knownContacts },
         )
         val status = when {
             keys[i].isEmpty() || keys[i].any { nameUses.getValue(it) > 1 } ||
@@ -223,7 +237,7 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(pack: RulePack): Templ
             target == null -> TemplateDiffStatus.ADD
             missingChannels.isNotEmpty() || missingGroups.isNotEmpty() || points.isNotEmpty() ||
                 diff.missingWindows.isNotEmpty() || diff.missingRuleNote != null -> TemplateDiffStatus.FILL
-            missingTemplates.isNotEmpty() -> TemplateDiffStatus.FILL
+            missingTemplates.isNotEmpty() || diff.missingContacts.isNotEmpty() -> TemplateDiffStatus.FILL
             else -> TemplateDiffStatus.SKIP
         }
         diff.copy(status = status)
@@ -270,6 +284,12 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
             merchantDao().updateMerchant(local.copy(
                 ruleNote = diff.missingRuleNote ?: local.ruleNote,
                 lunchBookingWindow = windows, updatedAtEpochMillis = now,
+            ))
+        }
+        diff.missingContacts.forEach { contact ->
+            merchantContactDao().insert(MerchantContact(
+                merchantId = id, wechatId = contact.wechatId, phone = contact.phone,
+                qrBase64 = contact.qrBase64, joinInstructions = contact.joinInstructions,
             ))
         }
         merchantDao().insertChannels(diff.channels.map {

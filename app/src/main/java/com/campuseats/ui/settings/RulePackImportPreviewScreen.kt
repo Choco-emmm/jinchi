@@ -63,6 +63,9 @@ fun RulePackImportPreviewScreen(
                         }
                         diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
                         diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
+                        if (diff.incoming.contacts.isNotEmpty()) {
+                            Text("附 ${diff.incoming.contacts.size} 位联系人，导入后可在商家详情查看", style = MaterialTheme.typography.bodySmall)
+                        }
                         diff.missingGroupTemplates.forEach { template ->
                             val ruleCount = template.open.size + template.stop.size + template.block.size +
                                 template.triggerAttachments.size + if (template.triggerAtAll) 1 else 0

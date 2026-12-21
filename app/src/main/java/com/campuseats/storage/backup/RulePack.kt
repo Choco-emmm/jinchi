@@ -6,6 +6,7 @@ import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -46,7 +47,19 @@ data class RulePackMerchant(
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
     val pickupPoints: List<String> = emptyList(),
+    val contacts: List<RulePackContact> = emptyList(),
 )
+
+/** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
+@Serializable
+data class RulePackContact(
+    val wechatId: String = "",
+    val phone: String = "",
+    val qrBase64: String = "",
+    val joinInstructions: String = "",
+)
+
+internal fun MerchantContact.forSharing() = RulePackContact(wechatId, phone, qrBase64, joinInstructions)
 
 @Serializable
 data class RulePackChannel(val platform: ChannelPlatform, val label: String, val rawTarget: String)
@@ -69,6 +82,7 @@ data class RulePackChoice(
     val availablePoints: List<String>,
     val stance: MerchantStance = MerchantStance.TO_EXPLORE,
     val isArchived: Boolean = false,
+    val availableContacts: List<RulePackContact> = emptyList(),
 )
 
 /** 与商家库同口径的筛选条件：搜索商家名 / 别名、供给形态、商家印象、分组与是否含已归档。 */
@@ -107,10 +121,14 @@ data class RulePackCatalog(
         merchantIds: Set<String>,
         pickupPoints: Map<String, Set<String>>,
         edits: Map<String, RulePackMerchant>,
+        contacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ) = choices.filter { it.id in merchantIds }.associate { choice ->
         val selected = pickupPoints[choice.id].orEmpty()
         val merchant = edits[choice.id] ?: choice.merchant
-        choice.id to merchant.copy(pickupPoints = choice.availablePoints.filter { it in selected })
+        choice.id to merchant.copy(
+            pickupPoints = choice.availablePoints.filter { it in selected },
+            contacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() },
+        )
     }
 
     fun preview(
@@ -120,8 +138,9 @@ data class RulePackCatalog(
         author: String = "",
         note: String = "",
         edits: Map<String, RulePackMerchant> = emptyMap(),
+        contacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ): RulePack {
-        val merchants = selectedMerchants(merchantIds, pickupPoints, edits).values.toList()
+        val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts).values.toList()
         require(merchants.isNotEmpty()) { "请先选择商家" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
@@ -145,6 +164,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
         .groupBy { it.merchantId }
     val points = pickupPointDao().getAll().associate { it.id to it.name }
     val defaults = merchantPickupPointDao().listAll().groupBy { it.merchantId }
+    val contacts = merchantContactDao().listAll().groupBy { it.merchantId }
     val publicTemplates = merchantDao().getAllMerchants().associate { merchant ->
         merchant.id to publicGroupTemplateDao().listForMerchant(merchant.id)
     }
@@ -157,6 +177,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
         RulePackChoice(
             id = id,
             availablePoints = pointIds.mapNotNull(points::get).distinct(),
+            availableContacts = contacts[id].orEmpty().map { it.forSharing() }.distinct(),
             stance = merchant.stance,
             isArchived = merchant.isArchived,
             merchant = RulePackMerchant(

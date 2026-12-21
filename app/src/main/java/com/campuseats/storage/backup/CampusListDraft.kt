@@ -17,6 +17,10 @@ data class CampusListDraft(
     val author: String,
     val note: String,
     val merchants: Map<String, RulePackMerchant>,
+    val school: String = "",
+    val campus: String = "",
+    val workId: String? = null,
+    val owner: String? = null,
 ) {
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }
@@ -24,6 +28,7 @@ data class CampusListDraft(
             val choice = local[id] ?: RulePackChoice(id, merchant, emptyList())
             choice.copy(
                 availablePoints = (choice.availablePoints + merchant.pickupPoints).distinct(),
+                availableContacts = (choice.availableContacts + merchant.contacts).distinct(),
                 isArchived = false,
             )
         }

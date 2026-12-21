@@ -24,3 +24,11 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 | `/v1/auth/logout` | 会话，空对象 | 撤销该会话，返回空对象 |
 
 验证码 10 分钟有效，每个邮箱每分钟最多重发一次，错 5 次或服务重启后需重新申请。会话 30 天有效，退出时本机清除令牌，离线退出无法撤销服务器上的会话。登录邮箱不作署名。作者资料只返回公开昵称与不含邮箱的标识。
+
+## 首次投稿与人工审核
+
+- 作者 POST `/v1/works/submit` 传 `{"content": ...}`，退回后改正再投时另传原作品 `id`。仅允许作者本人重投退回稿。投稿上限 1 MiB。内容见 `test_publication.sample()`，商家沿用规则包格式，去掉渠道和联系方式，预订规则 id 按店从 r0 起编号。
+- 作者 POST `/v1/works/mine` 传空对象，返回 `works` 数组。作品有 id、status（pending、returned、published、removed）、reason、updated（Unix 秒）、contentVersion、content 和与 merchants 同序的 entryIds。首发前版次为 0。
+- 管理员使用独立随机长令牌 `CAMPUS_ADMIN_TOKEN`，未配置时禁用。仅允许可信管理网络访问 admin 路由。以此令牌作为 Bearer，POST `/v1/admin/works` 传空对象取得全部作品。逐项核对学校、校区、署名、简介、商家、规则及取餐点，检查所有自由文本有无夹带联系方式、私人群名等隐私。自动校验无法识别全部变体。
+- POST `/v1/admin/review` 传所核对作品的 id、entryIds 以及 action（approve 通过、return 退回、remove 下架），后两种必填 reason。稿件已变时返回 409，请重新读取核对。
+- 目录仅查询 SQLite 视图 `published(work_id, version, published, content, entries)`，时间为 Unix 秒，后两列是 JSON。下架后视图立即排除该作品，历史表 releases 不可直接作为公开数据源。

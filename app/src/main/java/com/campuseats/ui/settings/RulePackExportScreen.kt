@@ -55,6 +55,8 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.RulePackContact
+import com.campuseats.ui.merchant.ContactQrPreview
 import com.campuseats.storage.backup.RulePackFilter
 import com.campuseats.storage.backup.RulePackMerchant
 import java.time.Instant
@@ -78,6 +80,9 @@ fun RulePackExportScreen(
     var note by remember { mutableStateOf(draft?.note.orEmpty()) }
     var selected by remember { mutableStateOf(draft?.merchants?.keys.orEmpty()) }
     var edits by remember { mutableStateOf(draft?.merchants.orEmpty()) }
+    var contacts by remember {
+        mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.contacts.toSet() })
+    }
     var editing by remember { mutableStateOf<String?>(null) }
     var points by remember {
         mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.pickupPoints.toSet() })
@@ -106,6 +111,7 @@ fun RulePackExportScreen(
         selected = if (checked) selected + ids else selected - ids
         if (!checked) {
             points = points - ids
+            contacts = contacts - ids
             if (editing?.let(ids::contains) == true) editing = null
         }
     }
@@ -212,6 +218,11 @@ fun RulePackExportScreen(
                                         }
                                     }
                                 }
+                                if (checked) {
+                                    PackContactPicker(choice.availableContacts, contacts[id].orEmpty()) {
+                                        contacts = contacts + (id to it)
+                                    }
+                                }
                                 if (checked && choice.availablePoints.isNotEmpty()) {
                                     Column(Modifier.padding(start = 24.dp)) {
                                         Text("公开取餐点（选填）", style = MaterialTheme.typography.labelLarge)
@@ -227,16 +238,17 @@ fun RulePackExportScreen(
                         }
                     }
                     Button(
-                        onClick = { preview = catalog.preview(selected, points, name, author, note, edits) },
+                        onClick = { preview = catalog.preview(selected, points, name, author, note, edits, contacts) },
                         enabled = !busy && selected.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("预览规则包") }
                     if (onSaveDraft != null) {
                         OutlinedButton(
                             onClick = {
-                                val merchants = catalog.selectedMerchants(selected, points, edits)
+                                val merchants = catalog.selectedMerchants(selected, points, edits, contacts)
                                 onSaveDraft(CampusListDraft(draft?.id ?: UUID.randomUUID().toString(),
-                                    name, author, note, merchants))
+                                    name, author, note, merchants, draft?.school.orEmpty(), draft?.campus.orEmpty(),
+                                    draft?.workId, draft?.owner))
                             },
                             enabled = !busy && selected.isNotEmpty(),
                             modifier = Modifier.fillMaxWidth(),
@@ -259,6 +271,7 @@ fun RulePackExportScreen(
                 pack.note?.let { Text("备注 $it") }
                 Text("请核对群名、说明、词表和外链，确保没有私人信息。参考群名不会绑定发团来源。")
                 pack.merchants.forEach { PublicMerchantCard(it) }
+                Text("请核对本次分享的联系方式。拿到文件的人可以在今吃之外直接读取和转发全部内容。")
                 Button(onClick = { onShare(pack) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("分享规则包")
                 }
@@ -559,7 +572,41 @@ private fun <T> ChooseFields(source: List<T>, selected: List<T>, label: (T) -> S
 }
 
 @Composable
-private fun PublicMerchantCard(shop: RulePackMerchant) {
+internal fun PackContactPicker(
+    available: List<RulePackContact>,
+    selected: Set<RulePackContact>,
+    onChange: (Set<RulePackContact>) -> Unit,
+) {
+    if (available.isEmpty()) return
+    Column(Modifier.padding(start = 24.dp)) {
+        Text("随清单分享的联系方式（选填）", style = MaterialTheme.typography.labelLarge)
+        available.forEach { contact ->
+            val checked = contact in selected
+            Row(
+                Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                    onChange(if (it) selected + contact else selected - contact)
+                }.padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked, onCheckedChange = null)
+                PackContactReview(contact)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PackContactReview(contact: RulePackContact) {
+    Column {
+        if (contact.wechatId.isNotBlank()) Text("微信号 ${contact.wechatId}")
+        if (contact.phone.isNotBlank()) Text("电话 ${contact.phone}")
+        if (contact.joinInstructions.isNotBlank()) Text("入群说明 ${contact.joinInstructions}")
+        if (contact.qrBase64.isNotEmpty()) ContactQrPreview(contact.qrBase64)
+    }
+}
+
+@Composable
+internal fun PublicMerchantCard(shop: RulePackMerchant) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(shop.name, style = MaterialTheme.typography.titleMedium)
@@ -574,6 +621,7 @@ private fun PublicMerchantCard(shop: RulePackMerchant) {
                 Text("${it.repeatLabel()} · ${it.describeRule()}")
             }
             PublicList("公开取餐点", shop.pickupPoints)
+            shop.contacts.forEach { PackContactReview(it) }
             shop.groupTemplates.forEach { template ->
                 Text("参考群名 ${template.referenceName}", style = MaterialTheme.typography.titleSmall)
                 if (template.triggerAtAll) Text("触发条件 @所有人")
