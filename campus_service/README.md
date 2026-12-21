@@ -9,7 +9,7 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 默认监听 `127.0.0.1:8787`。发信使用隐式 TLS，在进程环境中提供 `SMTP_HOST`、`SMTP_PORT`（默认 465）、`SMTP_SENDER`、`SMTP_USER` 和 `SMTP_PASSWORD`。未配置时发码返回 503。不要提交邮箱凭据、运行数据库或日志。
 
-应用构建通过 Gradle 属性 `-PcampusListServiceUrl=https://example.org/v1` 配置同校清单 API 根地址，默认留空。应用更新和个人备份不经过此服务。服务只适合本地开发，未部署。对外提供服务前需使用 HTTPS 反向代理、请求大小和速率限制、访问控制与数据备份策略。不要把请求体或授权头写入日志。
+应用构建通过 Gradle 属性 `-PcampusListServiceUrl=https://example.org/v1` 配置同校清单 API 根地址，默认留空。应用更新和个人备份不经过此服务。服务只适合本地开发；对外提供服务前需使用 HTTPS 反向代理、请求大小和速率限制、访问控制与数据备份策略，并只在服务器进程环境变量中配置 `CAMPUS_ADMIN_TOKEN`。不要把请求体或授权头写入日志。
 
 ## 协议
 
@@ -57,3 +57,11 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 - 访客 POST `/v1/reports/submit` 传 `workId`、`entryId`、`kind`（仅接受 `stop_sharing`；传 `correction` 等普通纠错返回 400）、`source`（`web` 或 `app`）、可选 `targetField`、`reporterName`、`reporterContact`、`claim`、`evidence` 及可选 `evidenceImages`（最多 2 张 PNG/JPEG Base64，单张不超过 256 KiB）。返回 `id`、仅本次返回一次的 `receiptToken` 以及当前状态 `submitted`。
 - 举报人以 `Authorization: Bearer <receiptToken>` 调用 POST `/v1/reports/status`（传 `id`）查看结果、简要理由 `reason` 和后续建议 `nextStep`；调用 POST `/v1/reports/supplement`（传 `id`、`note` 和/或 `evidenceImages`）在待核实或待补件状态补充材料。未带令牌返回 401，其他角色或他人令牌返回 403。
 - 管理员以 `CAMPUS_ADMIN_TOKEN` 调用 POST `/v1/admin/reports`（可按 `reportStatus`、`workId` 筛选）查看举报材料及严格限定在对应 `(workId, entryId)` 内的 `merchantContacts`；调用 POST `/v1/admin/reports/review` 传 `id`、`reviewToken`、`action`（`request_supplement`、`reject`、`verify_disable`）、`reason`、`nextStep`（`verify_disable` 另传归属于该 `(workId, entryId)` 的 `verifiedContacts`）。状态变为 `verified_ready` 后可供下一步单项停用处理。作者接口与公开接口均不暴露举报人身份、联系方式和举证材料。
+
+## 管理员审核界面
+
+- 受保护的静态审核台位于 `design/site-433/admin/`，同源访问路径为 `/admin/`。页面源码和静态资源不包含令牌；令牌只保存在管理员本机浏览器，以及云服务器运行本服务时的环境变量 `CAMPUS_ADMIN_TOKEN` 中，请求仅通过 `Authorization: Bearer` 发往同源 `/v1/admin/*`。
+- 浏览器默认把令牌存入 `sessionStorage`（关闭标签页即清除）；勾选「在本机浏览器记住令牌」才写入 `localStorage`；「清除本机令牌并退出」同时清空两种存储和页面数据。不要在网址、Cookie、日志或静态目录里保存令牌。
+- 审核台支持两类操作：清单投稿（状态筛选、联系方式与 `contactReview` 逐项核对确认、通过、退回、下架）和商家停止分享举报（状态筛选、仅管理员可见的举报人信息与举证材料、要求补件、驳回、记录 `verifiedContacts` 并进入待停用处理）。所有接口错误给出中文提示，403/409 会清理或刷新后重审。
+- 本地联调：设置 Playwright 与 `BROWSER_CHANNEL=chrome` 后运行 `python -B design/site-433/admin/check.py`。测试只访问临时回环服务，覆盖令牌门禁、本地/会话存储、作品与举报审核动作、退出清理和窄屏布局。
+- 部署时需由 Nginx 对 `/admin/` 禁止缓存并加 `X-Robots-Tag: noindex, nofollow, noarchive`，把 `/v1/` 代理到仅监听回环的本服务，并在服务进程环境中配置高熵 `CAMPUS_ADMIN_TOKEN`（不写入仓库或静态目录）。完整配置见 `docs/release.md`。

@@ -1,0 +1,214 @@
+"""Run with python -B design/site-433/admin/check.py and Playwright."""
+import os
+import sys
+import unittest
+from pathlib import Path
+
+from playwright.sync_api import expect, sync_playwright
+
+root = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(root.parents[1] / "campus_service"))
+from test_catalog import CatalogTest
+from test_publication import sample
+
+
+class AdminUi(CatalogTest):
+    def publish_contacts(self, token=None, **changes):
+        content = dict(sample(), **changes)
+        work = self.post("works/submit", token or self.author, content=content)
+        admin_work = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
+        return self.post(
+            "admin/review",
+            "admin",
+            id=work["id"],
+            entryIds=work["entryIds"],
+            reviewToken=admin_work["reviewToken"],
+            action="approve",
+            reviewedContacts=admin_work.get("contactReview", []),
+        )
+
+    def open_admin(self, page, origin):
+        for path in ("index.html", "main.js", "style.css"):
+            page.route(
+                origin + "admin/" + path,
+                lambda route: route.fulfill(path=root / "admin" / route.request.url.split("/")[-1]),
+            )
+        page.goto(origin + "admin/index.html")
+
+    def test_token_gate_local_storage_and_protected_review_flow(self):
+        # Pending work with a contact to exercise contact confirmation.
+        pending_with_contacts = self.post("works/submit", self.author, content=dict(
+            sample(),
+            name="待审联系方式清单",
+            merchants=[dict(
+                name="老张轻食",
+                supplyMode="CAMPUS_GROUP_MEAL",
+                contacts=[dict(wechatId="wx_admin_secret", joinInstructions="备注东区")],
+            )],
+        ))
+        pending_without_contacts = self.post("works/submit", self.author, content=dict(
+            sample(), name="待退回空白说明清单",
+        ))
+        published = self.publish_contacts(
+            name="已公开举报对象",
+            merchants=[dict(
+                name="举报商家",
+                supplyMode="CAMPUS_GROUP_MEAL",
+                contacts=[dict(wechatId="wx_report_target", phone="13800001111")],
+            )],
+        )
+        report = self.post(
+            "reports/submit", source="web", kind="stop_sharing", targetField="wechatId",
+            workId=published["id"], entryId=published["entryIds"][0],
+            reporterName="张老板", reporterContact="13900001234",
+            claim="本人是商家老板，请停止分享微信号", evidence="营业执照与微信归属说明",
+        )
+
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            page = browser.new_page(viewport={"width": 320, "height": 720})
+            page.set_default_timeout(4000)
+            origin = "http://127.0.0.1:%d/" % self.server.server_port
+            admin_requests = []
+            page.on("request", lambda req: admin_requests.append(req) if "/v1/admin/" in req.url else None)
+            self.open_admin(page, origin)
+
+            # Gate is shown and no data is loaded without a token.
+            expect(page.locator("#gate")).to_be_visible()
+            expect(page.locator("#console")).to_be_hidden()
+            expect(page.locator("body")).not_to_contain_text("待审联系方式清单")
+            assert page.evaluate("localStorage.getItem('jinchi.admin.token') === null")
+            assert page.evaluate("sessionStorage.getItem('jinchi.admin.token') === null")
+
+            # Wrong token gets a clear 403 message and is not stored.
+            page.locator("#admin-token").fill("wrong-admin-token")
+            page.locator("#gate-submit").click()
+            expect(page.locator("#gate-error")).to_contain_text("令牌无效")
+            expect(page.locator("#console")).to_be_hidden()
+            assert page.evaluate("localStorage.getItem('jinchi.admin.token') === null")
+            assert page.evaluate("sessionStorage.getItem('jinchi.admin.token') === null")
+
+            admin_requests.clear()
+            # Valid token with remember stores only locally and clears token input/DOM text.
+            page.locator("#admin-token").fill("admin")
+            page.locator("#remember-token").check()
+            page.locator("#gate-submit").click()
+            expect(page.locator("#console")).to_be_visible()
+            expect(page.locator("#works-list")).to_contain_text("待审联系方式清单")
+            expect(page.locator("#gate")).to_be_hidden()
+            assert page.locator("#admin-token").input_value() == ""
+            assert "admin" not in page.evaluate("location.search + location.hash")
+            assert page.evaluate("localStorage.getItem('jinchi.admin.token') === 'admin'")
+            assert "Bearer admin" not in page.locator("body").inner_text()
+            assert page.evaluate("document.body.scrollWidth <= innerWidth")
+
+            # Review pending contacts work: approve requires explicit contact confirmation.
+            card = page.locator("article", has_text="待审联系方式清单")
+            expect(card).to_contain_text("wx_admin_secret")
+            approve = card.get_by_role("button", name="通过并发布")
+            expect(approve).to_be_disabled()
+            card.locator("input[data-role=work-contact-confirm]").check()
+            expect(approve).to_be_enabled()
+            approve.click()
+            expect(page.locator("#global-message")).to_contain_text("已通过《待审联系方式清单》")
+            card = page.locator("article", has_text="待审联系方式清单")
+            expect(card).to_contain_text("已发布")
+            expect(card.get_by_role("button", name="通过并发布")).to_have_count(0)
+            assert any(w["id"] == pending_with_contacts["id"] and w["status"] == "published"
+                       for w in self.post("admin/works", "admin")["works"])
+
+            # Return requires a reason; after filling it succeeds.
+            card = page.locator("article", has_text="待退回空白说明清单")
+            card.get_by_role("button", name="退回修改").click()
+            expect(card.locator(".error")).to_contain_text("必须填写处理原因")
+            card.locator("textarea[data-role=work-reason]").fill("简介缺少有效说明")
+            card.get_by_role("button", name="退回修改").click()
+            expect(page.locator("#global-message")).to_contain_text("已退回《待退回空白说明清单》")
+            returned = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == pending_without_contacts["id"])
+            self.assertEqual(("returned", "简介缺少有效说明"), (returned["status"], returned["reason"]))
+
+            # Report review: require reason/nextStep; request supplement then verify with selected ref.
+            page.locator("#tab-reports").click()
+            rcard = page.locator("article[data-report-id]", has_text="举报商家")
+            expect(rcard).to_contain_text("张老板")
+            expect(rcard).to_contain_text("13900001234")
+            rcard.get_by_role("button", name="要求举报人补件").click()
+            expect(rcard.locator(".error")).to_contain_text("请填写处理理由")
+            rcard.locator("textarea[data-role=report-reason]").fill("请证明微信归属")
+            rcard.locator("textarea[data-role=report-next]").fill("请补充门店招牌与微信归属说明")
+            rcard.get_by_role("button", name="要求举报人补件").click()
+            expect(page.locator("#global-message")).to_contain_text("要求举报人补充材料")
+            expect(page.locator("#reports-list")).to_contain_text("待补充材料")
+
+            rcard = page.locator("article[data-report-id]", has_text="举报商家")
+            # targetField=wechatId matches one ref; explicit selection is still validated.
+            check = rcard.locator("input[data-role=report-contact-item][data-field=wechatId]")
+            check.uncheck()
+            rcard.locator("textarea[data-role=report-reason]").fill("已核实微信归属")
+            rcard.locator("textarea[data-role=report-next]").fill("等待下一步单项停用处理")
+            rcard.get_by_role("button", name="核实并进入待停用处理").click()
+            expect(rcard.locator(".error")).to_contain_text("至少勾选一项")
+            check.check()
+            rcard.get_by_role("button", name="核实并进入待停用处理").click()
+            expect(page.locator("#global-message")).to_contain_text("已核实举报")
+            saved_report = self.post("admin/reports", "admin", workId=published["id"])["reports"][0]
+            self.assertEqual("verified_ready", saved_report["status"])
+            self.assertEqual(1, len(saved_report["verifiedContacts"]))
+            self.assertEqual("wechatId", saved_report["verifiedContacts"][0]["field"])
+
+            # Every admin request carried Bearer token; token never appears in URL or response page DOM.
+            self.assertTrue(admin_requests)
+            for request in admin_requests:
+                self.assertNotIn("Bearer", request.url)
+                self.assertNotIn("?token", request.url)
+                self.assertEqual("Bearer admin", request.headers.get("authorization"))
+            page.locator("#tab-works").click()
+            assert "Bearer admin" not in page.locator("body").inner_text()
+            assert "Bearer admin" not in page.content()
+
+            # Reload restores remembered local token and directly shows console.
+            page.reload()
+            expect(page.locator("#console")).to_be_visible()
+            expect(page.locator("#works-list")).to_contain_text("已公开举报对象")
+            expect(page.locator("#gate")).to_be_hidden()
+
+            # Forget token clears both storages and returns to gate.
+            page.locator("#forget-btn").click()
+            expect(page.locator("#gate")).to_be_visible()
+            expect(page.locator("#console")).to_be_hidden()
+            assert page.evaluate("localStorage.getItem('jinchi.admin.token') === null")
+            assert page.evaluate("sessionStorage.getItem('jinchi.admin.token') === null")
+            expect(page.locator("body")).not_to_contain_text("已公开举报对象")
+            assert page.evaluate("document.body.scrollWidth <= innerWidth")
+            browser.close()
+
+    def test_work_remove_and_session_only_token(self):
+        work = self.publish_contacts(name="待下架作品")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            page = browser.new_page(viewport={"width": 1280, "height": 900})
+            page.set_default_timeout(4000)
+            origin = "http://127.0.0.1:%d/" % self.server.server_port
+            self.open_admin(page, origin)
+            page.locator("#admin-token").fill("admin")
+            page.locator("#gate-submit").click()
+            expect(page.locator("#console")).to_be_visible()
+            # Session-only token is in sessionStorage, not localStorage.
+            assert page.evaluate("sessionStorage.getItem('jinchi.admin.token') === 'admin'")
+            assert page.evaluate("localStorage.getItem('jinchi.admin.token') === null")
+            card = page.locator("article", has_text="待下架作品")
+            card.get_by_role("button", name="确认下架并停止公开").click()
+            expect(card.locator(".error")).to_contain_text("必须填写处理原因")
+            card.locator("textarea[data-role=work-reason]").fill("商家申请下架")
+            card.get_by_role("button", name="确认下架并停止公开").click()
+            expect(page.locator("#global-message")).to_contain_text("已下架《待下架作品》")
+            row = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
+            self.assertEqual(("removed", "商家申请下架"), (row["status"], row["reason"]))
+            # Page source/scripts never contain the admin token.
+            for name in ("index.html", "main.js", "style.css"):
+                self.assertNotIn("CAMPUS_ADMIN_TOKEN=", (root / "admin" / name).read_text(encoding="utf-8"))
+            browser.close()
+
+
+if __name__ == "__main__":
+    unittest.main()

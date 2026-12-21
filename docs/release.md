@@ -116,6 +116,30 @@ server {
         try_files $uri =404;
     }
 
+    # 管理审核台静态页不含令牌，但需禁止缓存和搜索引擎收录。
+    location = /admin {
+        return 302 /admin/;
+    }
+
+    location /admin/ {
+        add_header Cache-Control "no-store" always;
+        add_header X-Robots-Tag "noindex, nofollow, noarchive" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        try_files $uri $uri/ =404;
+    }
+
+    # 官网目录、举报和管理审核台都通过同源 /v1/ 访问清单服务。
+    # 清单服务只监听回环地址，不直接暴露；Nginx 不记录请求体或 Authorization 头。
+    location /v1/ {
+        client_max_body_size 2m;
+        proxy_pass http://127.0.0.1:8787;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 30s;
+    }
+
     # 带版本号的 APK 内容永不变化，可长缓存。
     location /apk/ {
         add_header Cache-Control "public, max-age=31536000, immutable";
@@ -139,6 +163,17 @@ services:
 ```
 
 HTTPS 证书（腾讯云免费证书或 certbot）签发后把 80 跳转到 443 即可；`UPDATE_MANIFEST_URL` 应指向 HTTPS 地址。
+
+### 管理员审核台与令牌
+
+管理员审核台位于 `design/site-433/admin/`，同步后同源访问 `https://jinchi.choconote.cn/admin/`；`scripts/sync-site.ps1 -SiteOnly` 会同步该目录并跳过本地测试脚本 `check.py`。审核台静态文件本身不含任何令牌，所有读写都通过同源 `/v1/admin/*` 并携带 `Authorization: Bearer <令牌>`，由清单服务校验 `CAMPUS_ADMIN_TOKEN`。
+
+令牌只允许存在于两个地方：
+
+1. **云服务器进程环境变量 `CAMPUS_ADMIN_TOKEN`**：用 `python -c "import secrets; print(secrets.token_urlsafe(32))"` 在本地生成高熵随机值。不要把令牌写进仓库、Docker 镜像、`/srv/jinchi/site` 静态目录或 Nginx 配置；`sync-site.ps1` 每次同步都会清理静态目录根下除 `apk/` 与 `latest.json` 外的内容。建议放在仅 root 可读的独立 env 文件，例如 `/etc/jinchi/campus-service.env`（`chmod 600`），由运行 `campus_service/server.py` 的 systemd 服务通过 `EnvironmentFile=` 加载，或在清单服务的 Docker Compose 中从同权限 `.env` 注入。修改后重启清单服务生效。
+2. **管理员本机浏览器**：打开 HTTPS 的 `/admin/` 后输入同一个令牌。默认只存 `sessionStorage`（关闭标签页自动清除）；仅在可信设备勾选「在本机浏览器记住令牌」才存 `localStorage`；点击「清除本机令牌并退出」会同时清空两种存储和页面数据。令牌只在请求头中发送，不进入网址、Cookie、页面源码或静态资源。
+
+上线前确认 `/v1/admin/*` 只能经 HTTPS 访问、清单服务不直接暴露公网，清单服务与 Nginx 不记录请求体或授权头。审核台页面响应需带 `Cache-Control: no-store` 与 `X-Robots-Tag: noindex, nofollow, noarchive`（见上方 Nginx 配置）。
 
 ## 校验方式
 
