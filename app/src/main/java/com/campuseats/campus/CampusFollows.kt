@@ -1,0 +1,439 @@
+package com.campuseats.campus
+
+import androidx.room.withTransaction
+import com.campuseats.core.Clock
+import com.campuseats.storage.BookingWindowRulesEnvelope
+import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.backup.BackupService
+import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.TemplateDiffStatus
+import com.campuseats.storage.backup.TemplateImportPreview
+import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.storage.db.CatalogImport
+import com.campuseats.storage.db.CustomGroupEntity
+import com.campuseats.storage.MerchantContact as MerchantContactEntity
+import com.campuseats.storage.db.MerchantGroupCrossRef
+import com.campuseats.storage.db.MerchantPickupPointEntity
+import com.campuseats.storage.db.PickupPointEntity
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.security.MessageDigest
+import java.util.UUID
+
+@Serializable
+data class FollowHistoryEntry(
+    val fromVersion: Int,
+    val toVersion: Int,
+    val adoptedAtEpochMillis: Long,
+    val added: List<String> = emptyList(),
+    val updated: List<String> = emptyList(),
+    val removed: List<String> = emptyList(),
+    val skipped: List<String> = emptyList(),
+)
+
+/** 一个访客本地关注的清单。关注按作品 ID 绑定，不会随复制或导入转移。 */
+@Serializable
+data class FollowedList(
+    val workId: String,
+    val name: String,
+    val school: String,
+    val campus: String,
+    val author: String,
+    val adoptedVersion: Int,
+    val followedAtEpochMillis: Long,
+    val baseline: CatalogDelivery,
+    val history: List<FollowHistoryEntry> = emptyList(),
+)
+
+class CampusFollowStore(private val directory: File) {
+    private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
+
+    private fun fileFor(workId: String): File {
+        val digest = MessageDigest.getInstance("SHA-256").digest(workId.toByteArray())
+            .joinToString("") { "%02x".format(it) }
+        return File(directory, "$digest.json")
+    }
+
+    suspend fun list(): List<FollowedList> = withContext(Dispatchers.IO) {
+        directory.listFiles().orEmpty().filter { it.extension == "json" }.mapNotNull { file ->
+            runCatching { json.decodeFromString<FollowedList>(file.readText()) }.getOrNull()
+        }.sortedByDescending { it.followedAtEpochMillis }
+    }
+
+    suspend fun get(workId: String): FollowedList? = withContext(Dispatchers.IO) {
+        val file = fileFor(workId)
+        if (!file.exists()) null else runCatching { json.decodeFromString<FollowedList>(file.readText()) }.getOrNull()
+    }
+
+    suspend fun save(followed: FollowedList) = withContext(Dispatchers.IO) {
+        directory.mkdirs()
+        val temp = File.createTempFile("follow", ".tmp", directory)
+        try {
+            temp.writeText(json.encodeToString(followed))
+            Files.move(
+                temp.toPath(), fileFor(followed.workId).toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING,
+            )
+        } finally {
+            temp.delete()
+        }
+        Unit
+    }
+
+    suspend fun follow(work: CatalogWork, baseline: CatalogDelivery, now: Long): FollowedList {
+        require(baseline.id == work.id && baseline.contentVersion == work.contentVersion)
+        val existing = get(work.id)
+        val value = FollowedList(
+            workId = work.id, name = work.name, school = work.school, campus = work.campus,
+            author = work.author, adoptedVersion = work.contentVersion,
+            followedAtEpochMillis = existing?.followedAtEpochMillis ?: now,
+            baseline = baseline, history = existing?.history.orEmpty(),
+        )
+        save(value)
+        return value
+    }
+
+    suspend fun refreshMetadata(work: CatalogWork): FollowedList? {
+        val current = get(work.id) ?: return null
+        return if (
+            current.name == work.name && current.school == work.school &&
+            current.campus == work.campus && current.author == work.author
+        ) current else current.copy(
+            name = work.name, school = work.school, campus = work.campus, author = work.author,
+        ).also { save(it) }
+    }
+
+    suspend fun unfollow(workId: String) = withContext(Dispatchers.IO) {
+        fileFor(workId).delete()
+        Unit
+    }
+}
+
+data class CatalogFieldChange(
+    val field: ShareableField,
+    val oldValue: String,
+    val newValue: String,
+)
+
+data class CatalogUpdatedEntry(
+    val entryId: String,
+    val name: String,
+    val old: RulePackMerchant,
+    val new: RulePackMerchant,
+    val changes: List<CatalogFieldChange>,
+)
+
+data class CatalogRemovedEntry(val entryId: String, val name: String, val old: RulePackMerchant)
+
+data class CatalogUpdatePreview(
+    val work: CatalogWork,
+    val baselineVersion: Int,
+    val latest: CatalogDelivery,
+    val added: List<Pair<String, RulePackMerchant>>,
+    val updated: List<CatalogUpdatedEntry>,
+    val removed: List<CatalogRemovedEntry>,
+) {
+    val hasChanges get() = added.isNotEmpty() || updated.isNotEmpty() || removed.isNotEmpty()
+}
+
+data class CatalogUpdateSelection(
+    val addedEntryIds: Set<String> = emptySet(),
+    val updatedFields: Map<String, Set<ShareableField>> = emptyMap(),
+    val removedEntryIds: Set<String> = emptySet(),
+) {
+    val isEmpty get() = addedEntryIds.isEmpty() && updatedFields.values.all { it.isEmpty() } && removedEntryIds.isEmpty()
+}
+
+data class CatalogUpdateApplyResult(
+    val added: List<String> = emptyList(),
+    val updated: List<String> = emptyList(),
+    val removed: List<String> = emptyList(),
+    val skippedConflicts: List<String> = emptyList(),
+    val skippedUnsupported: List<String> = emptyList(),
+    val alreadyApplied: Boolean = false,
+)
+
+data class CampusUpdateOutcome(
+    val followed: FollowedList,
+    val result: CatalogUpdateApplyResult,
+    val selectedFields: Map<String, Set<ShareableField>> = emptyMap(),
+)
+
+internal fun buildCatalogUpdatePreview(
+    work: CatalogWork, baseline: CatalogDelivery, latest: CatalogDelivery,
+): CatalogUpdatePreview {
+    require(baseline.id == work.id && latest.id == work.id)
+    val oldEntries = baseline.entryIds.zip(baseline.content.merchants).toMap()
+    val newEntries = latest.entryIds.zip(latest.content.merchants).toMap()
+    val added = latest.entryIds.filterNot { it in oldEntries }.map { it to newEntries.getValue(it) }
+    val removed = baseline.entryIds.filterNot { it in newEntries }.map {
+        CatalogRemovedEntry(it, oldEntries.getValue(it).name, oldEntries.getValue(it))
+    }
+    val updated = latest.entryIds.mapNotNull { id ->
+        val old = oldEntries[id] ?: return@mapNotNull null
+        val new = newEntries.getValue(id)
+        val oldSnap = ShareableMerchantSnapshot.fromWorkMerchant(old)
+        val newSnap = ShareableMerchantSnapshot.fromWorkMerchant(new)
+        val changes = ShareableField.entries.mapNotNull { field ->
+            val oldValue = oldSnap.canonicalFieldValue(field)
+            val newValue = newSnap.canonicalFieldValue(field)
+            if (oldValue == newValue) null else CatalogFieldChange(field, oldValue, newValue)
+        }
+        if (changes.isEmpty()) null else CatalogUpdatedEntry(id, new.name, old, new, changes)
+    }
+    return CatalogUpdatePreview(work, baseline.contentVersion, latest, added, updated, removed)
+}
+
+/**
+ * Applies explicit, partial selections from a newer published list to the local merchant library.
+ * Manual local edits are never overwritten: a field is only written when its local value still
+ * matches the previously adopted public baseline.
+ */
+class CampusCatalogUpdateService(
+    private val database: CampusEatsDatabase,
+    private val backupService: BackupService,
+    private val followStore: CampusFollowStore,
+    private val clock: Clock,
+) {
+    private val lock = Mutex()
+
+    suspend fun preview(followed: FollowedList, work: CatalogWork, latest: CatalogDelivery): CatalogUpdatePreview =
+        buildCatalogUpdatePreview(work, followed.baseline, latest)
+
+    suspend fun apply(
+        work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
+    ): CampusUpdateOutcome = lock.withLock {
+        check(!selection.isEmpty) { "请至少选择一项要采纳的更新" }
+        val followed = followStore.get(work.id) ?: error("尚未关注这份清单")
+        if (followed.adoptedVersion >= latest.contentVersion) {
+            return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
+        }
+        val preview = buildCatalogUpdatePreview(work, followed.baseline, latest)
+        val mapping = database.catalogImportDao().forWork(work.id).associate { it.entryId to it.merchantId }
+        val resultAdded = mutableListOf<String>()
+        val resultUpdated = mutableListOf<String>()
+        val resultRemoved = mutableListOf<String>()
+        val conflicts = mutableListOf<String>()
+        val unsupported = mutableListOf<String>()
+        val appliedFields = mutableMapOf<String, Set<ShareableField>>()
+
+        // Added entries use the existing public template import so duplicate detection and defaults stay intact.
+        val selectedAdded = preview.added.filter { it.first in selection.addedEntryIds }
+        if (selectedAdded.isNotEmpty()) {
+            val ids = selectedAdded.map { it.first }
+            val merchants = selectedAdded.map { it.second }
+            val subset = latest.copy(
+                entryIds = ids,
+                content = latest.content.copy(merchants = merchants),
+            )
+            val imp = previewCatalog(subset)
+            commitCatalog(subset, imp)
+            resultAdded += selectedAdded.map { it.second.name }
+            conflicts += imp.merchants.filter { d ->
+                d.sourceId in ids && (d.status == TemplateDiffStatus.SKIP || d.status == TemplateDiffStatus.AMBIGUOUS)
+            }.map { d -> "新增 ${d.sourceId}：与本机商家重名或需确认，未自动覆盖" }
+        }
+
+        val now = clock.nowEpochMillis()
+        for (entry in preview.updated) {
+            val fields = selection.updatedFields[entry.entryId].orEmpty()
+            if (fields.isEmpty()) continue
+            val localId = mapping[entry.entryId]
+            if (localId == null) {
+                conflicts += "${entry.name}：尚未导入本机，未修改"
+                continue
+            }
+            val safe = mutableSetOf<ShareableField>()
+            val localChoice = backupService.rulePackCatalog().choices.firstOrNull { it.id == localId }
+            if (localChoice == null) {
+                conflicts += "${entry.name}：本机商家已不存在，未修改"
+                continue
+            }
+            val localSnap = ShareableMerchantSnapshot.fromLocal(localChoice)
+            val oldSnap = ShareableMerchantSnapshot.fromWorkMerchant(entry.old)
+            val newSnap = ShareableMerchantSnapshot.fromWorkMerchant(entry.new)
+            val changedFields = entry.changes.map { it.field }.toSet()
+            for (field in fields.intersect(changedFields)) {
+                if (field == ShareableField.MESSAGE_ACCESS) {
+                    // 作者建议只保存在清单导入快照中，供商家详情参考展示，不改本机商家、来源或通知设置。
+                    safe += field
+                    continue
+                }
+                if (localSnap.canonicalFieldValue(field) != oldSnap.canonicalFieldValue(field)) {
+                    conflicts += "${entry.name} · ${field.label}：已有人工修改，保留本机"
+                } else if (field !in SUPPORTED_UPDATE_FIELDS) {
+                    unsupported += "${entry.name} · ${field.label}：本机来源规则需手动核对"
+                } else {
+                    val applied = applyLocalField(localId, field, oldSnap, newSnap, entry.new, localSnap, now)
+                    if (applied) safe += field else conflicts += "${entry.name} · ${field.label}：本机资料不满足安全更新条件，保留本机"
+                }
+            }
+            if (safe.isNotEmpty()) {
+                appliedFields[entry.entryId] = safe
+                resultUpdated += entry.name
+                val changedEntry = database.catalogImportDao().all()
+                    .firstOrNull { it.workId == work.id && it.entryId == entry.entryId }
+                if (changedEntry != null) {
+                    database.catalogImportDao().save(listOf(changedEntry.copy(
+                        contentVersion = latest.contentVersion,
+                        snapshot = Json.encodeToString(entry.new),
+                    )))
+                }
+            }
+        }
+
+        // Removals are informational by default. Explicitly selected removals only delete the draft/import
+        // mapping? Local merchants and their group/source bindings are intentionally never deleted.
+        selection.removedEntryIds.forEach { id ->
+            val entry = preview.removed.firstOrNull { it.entryId == id }
+            if (entry != null) {
+                resultRemoved += entry.name
+                database.catalogImportDao().delete(work.id, id)
+            }
+        }
+
+        val skipped = preview.added.filter { it.first !in selection.addedEntryIds }.map { "新增 ${it.second.name}" } +
+            preview.updated.filter { entry ->
+                val selected = selection.updatedFields[entry.entryId].orEmpty()
+                selected.isEmpty() || selected != entry.changes.map { it.field }.toSet()
+            }.map { "修改 ${it.name}" } +
+            preview.removed.filter { it.entryId !in selection.removedEntryIds }.map { "移除 ${it.name}（本机商家与绑定保留）" }
+
+        val history = FollowHistoryEntry(
+            fromVersion = followed.adoptedVersion, toVersion = latest.contentVersion,
+            adoptedAtEpochMillis = now,
+            added = preview.added.filter { it.first in selection.addedEntryIds }.map { it.second.name },
+            updated = resultUpdated.distinct(),
+            removed = resultRemoved.distinct(),
+            skipped = skipped.distinct(),
+        )
+        val updatedFollow = followed.copy(
+            name = work.name, school = work.school, campus = work.campus, author = work.author,
+            adoptedVersion = latest.contentVersion, baseline = latest,
+            history = followed.history + history,
+        )
+        followStore.save(updatedFollow)
+        CampusUpdateOutcome(
+            updatedFollow,
+            CatalogUpdateApplyResult(
+                added = resultAdded, updated = resultUpdated.distinct(), removed = resultRemoved.distinct(),
+                skippedConflicts = conflicts, skippedUnsupported = unsupported,
+            ),
+            appliedFields,
+        )
+    }
+
+    private suspend fun applyLocalField(
+        merchantId: String, field: ShareableField,
+        oldSnap: ShareableMerchantSnapshot, newSnap: ShareableMerchantSnapshot,
+        newMerchant: RulePackMerchant, localSnap: ShareableMerchantSnapshot, now: Long,
+    ): Boolean = database.withTransaction {
+        val merchantDao = database.merchantDao()
+        val entity = merchantDao.getMerchantWithRelations(merchantId)?.merchant ?: return@withTransaction false
+        when (field) {
+            ShareableField.RULE_NOTE -> merchantDao.updateMerchant(
+                entity.copy(ruleNote = newSnap.ruleNote.trim().takeIf { it.isNotEmpty() }, updatedAtEpochMillis = now),
+            )
+            ShareableField.BOOKING_WINDOWS -> merchantDao.updateMerchant(
+                entity.copy(
+                    lunchBookingWindow = BookingWindowRulesEnvelope(
+                        newSnap.bookingWindowRules.map { it.copy(id = UUID.randomUUID().toString()) },
+                    ),
+                    dinnerBookingWindow = null, updatedAtEpochMillis = now,
+                ),
+            )
+            ShareableField.BASIC_INFO -> {
+                val supplyMode = runCatching { SupplyMode.fromCode(newSnap.supplyMode) }.getOrNull()
+                    ?: return@withTransaction false
+                merchantDao.updateMerchant(entity.copy(
+                    name = newSnap.name, supplyMode = supplyMode, aliases = newSnap.aliases, updatedAtEpochMillis = now,
+                ))
+                val groups = newSnap.groups.map { name ->
+                    database.customGroupDao().getByName(name) ?: run {
+                        val max = database.customGroupDao().maxSortOrder()
+                        CustomGroupEntity(UUID.randomUUID().toString(), name, max + 1, now).also {
+                            database.customGroupDao().insertGroup(it)
+                        }
+                    }
+                }
+                merchantDao.deleteGroupCrossRefsForMerchant(merchantId)
+                if (groups.isNotEmpty()) {
+                    merchantDao.insertGroupCrossRefs(groups.map { MerchantGroupCrossRef(merchantId, it.id) })
+                }
+            }
+            ShareableField.PICKUP_POINTS -> {
+                val existingPoints = database.pickupPointDao().getAll()
+                val points = newSnap.pickupPoints.map { name ->
+                    existingPoints.firstOrNull { it.name == name } ?: run {
+                        PickupPointEntity(
+                            id = UUID.randomUUID().toString(), name = name, aliases = emptyList(),
+                            sortOrder = existingPoints.size, createdAtEpochMillis = now, updatedAtEpochMillis = now,
+                        ).also { database.pickupPointDao().insert(it) }
+                    }
+                }
+                database.merchantPickupPointDao().deleteForMerchant(merchantId)
+                if (points.isNotEmpty()) {
+                    database.merchantPickupPointDao().insertAll(points.mapIndexed { index, point ->
+                        MerchantPickupPointEntity(merchantId, point.id, index)
+                    })
+                }
+            }
+            ShareableField.CONTACTS -> {
+                database.merchantContactDao().deleteForMerchant(merchantId)
+                newSnap.contacts.forEach { contact ->
+                    database.merchantContactDao().insert(MerchantContactEntity(
+                        merchantId = merchantId, wechatId = contact.wechatId, phone = contact.phone,
+                        qrBase64 = contact.qrBase64, joinInstructions = contact.joinInstructions,
+                    ))
+                }
+            }
+            ShareableField.MESSAGE_ACCESS -> Unit
+            else -> return@withTransaction false
+        }
+        true
+    }
+
+    private suspend fun previewCatalog(delivery: CatalogDelivery): TemplateImportPreview {
+        val campuses = database.catalogImportDao().all()
+            .groupBy({ it.merchantId }, { com.campuseats.storage.backup.MatchCampus(it.school, it.campus) })
+            .mapValues { it.value.toSet() }
+        val preview = backupService.previewTemplate(
+            delivery.pack().encode().encodeToByteArray(),
+            com.campuseats.storage.backup.MatchCampus(delivery.content.school, delivery.content.campus),
+            campuses,
+        )
+        return backupService.reviewTemplate(preview, preview.merchants.map { it.sourceId }.toSet())
+    }
+
+    private suspend fun commitCatalog(delivery: CatalogDelivery, preview: TemplateImportPreview): TemplateImportPreview =
+        database.withTransaction {
+        require(preview.pack == delivery.pack())
+        val summary = backupService.confirmTemplate(preview, checkNotNull(preview.reviewedIds))
+        val rows = preview.merchants.mapIndexedNotNull { index, diff ->
+            val localId = summary.localMerchantIds[diff.sourceId] ?: return@mapIndexedNotNull null
+            with(delivery.content) {
+                CatalogImport(
+                    delivery.id, delivery.entryIds[index], localId, delivery.contentVersion,
+                    school, campus, name, author, Json.encodeToString(diff.incoming),
+                )
+            }
+        }
+        database.catalogImportDao().save(rows)
+        preview
+    }
+
+    companion object {
+        val SUPPORTED_UPDATE_FIELDS = setOf(
+            ShareableField.BASIC_INFO, ShareableField.BOOKING_WINDOWS, ShareableField.PICKUP_POINTS,
+            ShareableField.RULE_NOTE, ShareableField.CONTACTS, ShareableField.MESSAGE_ACCESS,
+        )
+    }
+}

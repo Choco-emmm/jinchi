@@ -22,6 +22,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -34,6 +35,7 @@ import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackChannel
 import com.campuseats.storage.backup.RulePackChoice
+import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.waitForTag
@@ -94,7 +96,9 @@ class RulePackExportUiTest {
         )
         val catalog = RulePackCatalog(
             listOf(
-                RulePackChoice("a", shop, listOf("食堂东门", "私人地点")),
+                RulePackChoice("a", shop, listOf("食堂东门", "私人地点"), availableContacts = listOf(
+                    RulePackContact(wechatId = "wx_tea"), RulePackContact(phone = "5550000"),
+                )),
                 RulePackChoice("b", RulePackMerchant("另一家", "DELIVERY"), emptyList()),
             ),
             1_760_000_000_000L,
@@ -120,7 +124,11 @@ class RulePackExportUiTest {
         click("另一家")
         compose.onNodeWithText("食堂东门").assertIsOff()
         click("食堂东门")
+        compose.onNodeWithText("微信号 wx_tea").assertIsOff()
+        click("微信号 wx_tea")
         click("预览规则包")
+        compose.onNodeWithText("微信号 wx_tea").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("直接读取和转发", substring = true).performScrollTo().assertIsDisplayed()
         listOf("共 1 家商家", "更新时间", "测试署名", "食堂东门", "早茶五群", "开炉", "只在上课日发团",
             "早点", "https://example.com/tea").forEach {
             compose.onNodeWithText(it, substring = true).performScrollTo().assertIsDisplayed()
@@ -151,7 +159,49 @@ class RulePackExportUiTest {
         val destination = File(context.cacheDir, "offline.json")
         runBlocking { store.writeRulePack(Uri.fromFile(destination).toString(), saved!!) }
         assertThat(json).isEqualTo(saved!!.encode())
+        assertThat(json).contains("wx_tea")
+        assertThat(json).doesNotContain("5550000")
         assertThat(destination.readText()).isEqualTo(json)
+    }
+
+    @Test
+    fun filteredBatchSharesOnlySelectedPublicValuesWithoutChangingLocalRules() {
+        val shop = RulePackMerchant(
+            "柳园早茶", "CAMPUS_GROUP_MEAL", groups = listOf("早餐", "私人分组"), ruleNote = "本机规则",
+        )
+        val catalog = RulePackCatalog(
+            listOf(
+                RulePackChoice("local-tea", shop, listOf("南门", "宿舍"), MerchantStance.FAVORITE),
+                RulePackChoice("local-bun", shop.copy(name = "柳园包点", groups = listOf("早餐"), ruleNote = null),
+                    emptyList(), MerchantStance.FAVORITE),
+                RulePackChoice("local-other", shop.copy(name = "未选早餐"), emptyList()),
+            ), 1_760_000_000_000L,
+        )
+        var shared: RulePack? = null
+        compose.setThemedContent {
+            RulePackExportScreen(catalog, onCancel = {}, onSave = {}, onShare = { shared = it })
+        }
+        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        compose.onNodeWithTag("pack_filter_sheet_button").performClick()
+        click("pack_sheet_supply_CAMPUS_GROUP_MEAL")
+        click("pack_sheet_group_0")
+        click("pack_sheet_stance_FAVORITE")
+        click("pack_filter_sheet_done")
+        compose.onNodeWithText("全选当前 2 家").performScrollTo().performClick()
+        compose.onNodeWithText("南门").performScrollTo().performClick()
+        click("pack_edit_local-tea")
+        compose.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("每周一开团")
+        compose.onNodeWithText("分组 · 私人分组").performScrollTo().performClick()
+        compose.onNodeWithText("预览规则包").performScrollTo().performClick()
+        compose.onNodeWithText("分享规则包").performScrollTo().performClick()
+        assertThat(shared!!.merchants.map { it.name }).containsExactly("柳园早茶", "柳园包点")
+        val json = shared!!.encode()
+        assertThat(json).contains("每周一开团")
+        assertThat(json).contains("南门")
+        listOf("私人分组", "本机规则", "宿舍", "未选早餐", "local-", "FAVORITE", "stance").forEach {
+            assertThat(json).doesNotContain(it)
+        }
+        assertThat(catalog.preview(setOf("local-tea")).merchants.single().ruleNote).isEqualTo("本机规则")
     }
 
     @Test

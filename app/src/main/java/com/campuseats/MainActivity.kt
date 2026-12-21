@@ -32,6 +32,40 @@ internal fun extractRulePackUri(intent: Intent?): String? {
     return uri.takeIf { it.scheme.equals("content", ignoreCase = true) }?.toString()
 }
 
+internal fun extractSharedText(intent: Intent?): String? {
+    if (intent?.action != Intent.ACTION_SEND) return null
+    if (intent.type?.startsWith("text/") != true) return null
+    return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+/** 系统分享图片：支持单图 ACTION_SEND 与多图 ACTION_SEND_MULTIPLE，并兼容 ClipData 回退，按顺序去重。 */
+internal fun extractSharedImages(intent: Intent?): List<String> {
+    if (intent == null || intent.type?.startsWith("image/") != true) return emptyList()
+    val fromExtra = when (intent.action) {
+        Intent.ACTION_SEND -> listOfNotNull(
+            IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.toString(),
+        )
+        Intent.ACTION_SEND_MULTIPLE -> IntentCompat
+            .getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+            .orEmpty()
+            .mapNotNull { it?.toString() }
+        else -> emptyList()
+    }
+    val raw = if (fromExtra.isNotEmpty()) {
+        fromExtra
+    } else if (intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE) {
+        val clip = intent.clipData
+        if (clip != null) {
+            (0 until clip.itemCount).mapNotNull { clip.getItemAt(it)?.uri?.toString() }
+        } else {
+            emptyList()
+        }
+    } else {
+        emptyList()
+    }
+    return raw.filter { it.isNotBlank() }.distinct()
+}
+
 class MainActivity : ComponentActivity() {
 
     private var sharedText by mutableStateOf<String?>(null)
@@ -74,6 +108,8 @@ class MainActivity : ComponentActivity() {
                     openPurchaseAdvice = openPurchaseAdvice,
                     openedRulePackUri = openedRulePackUri,
                     onRulePackUriConsumed = { openedRulePackUri = null },
+                    onSharedTextConsumed = { sharedText = null },
+                    onSharedImagesConsumed = { sharedImageUris = emptyList() },
                 )
             }
         }
@@ -109,26 +145,4 @@ class MainActivity : ComponentActivity() {
 
     private fun extractOpenPurchaseAdvice(intent: Intent?): Boolean =
         intent?.getBooleanExtra(AndroidNotificationGateway.EXTRA_OPEN_PURCHASE_ADVICE, false) == true
-
-    private fun extractSharedText(intent: Intent?): String? {
-        if (intent?.action != Intent.ACTION_SEND) return null
-        if (intent.type?.startsWith("text/") != true) return null
-        return intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()?.takeIf { it.isNotEmpty() }
-    }
-
-    /** 系统分享图片：支持单图 ACTION_SEND 与多图 ACTION_SEND_MULTIPLE，按选择顺序去重。 */
-    private fun extractSharedImages(intent: Intent?): List<String> {
-        if (intent == null || intent.type?.startsWith("image/") != true) return emptyList()
-        return when (intent.action) {
-            Intent.ACTION_SEND -> listOfNotNull(
-                IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)?.toString()
-            )
-            Intent.ACTION_SEND_MULTIPLE -> IntentCompat
-                .getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
-                .orEmpty()
-                .mapNotNull { it?.toString() }
-                .distinct()
-            else -> emptyList()
-        }
-    }
 }

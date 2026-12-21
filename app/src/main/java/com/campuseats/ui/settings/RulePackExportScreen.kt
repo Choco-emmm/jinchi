@@ -52,13 +52,19 @@ import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.MessageAccessAdvice
+import com.campuseats.storage.backup.MessageAccessAdviceOptions
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.RulePackContact
+import com.campuseats.ui.merchant.ContactQrPreview
 import com.campuseats.storage.backup.RulePackFilter
 import com.campuseats.storage.backup.RulePackMerchant
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -68,12 +74,21 @@ fun RulePackExportScreen(
     onSave: (RulePack) -> Unit,
     onShare: (RulePack) -> Unit,
     busy: Boolean = false,
+    draft: CampusListDraft? = null,
+    onSaveDraft: ((CampusListDraft) -> Unit)? = null,
 ) {
-    var name by remember { mutableStateOf("") }
-    var author by remember { mutableStateOf("") }
-    var note by remember { mutableStateOf("") }
-    var selected by remember { mutableStateOf(emptySet<String>()) }
-    var points by remember { mutableStateOf(emptyMap<String, Set<String>>()) }
+    var name by remember { mutableStateOf(draft?.name.orEmpty()) }
+    var author by remember { mutableStateOf(draft?.author.orEmpty()) }
+    var note by remember { mutableStateOf(draft?.note.orEmpty()) }
+    var selected by remember { mutableStateOf(draft?.merchants?.keys.orEmpty()) }
+    var edits by remember { mutableStateOf(draft?.merchants.orEmpty()) }
+    var contacts by remember {
+        mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.contacts.toSet() })
+    }
+    var editing by remember { mutableStateOf<String?>(null) }
+    var points by remember {
+        mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.pickupPoints.toSet() })
+    }
     var preview by remember { mutableStateOf<RulePack?>(null) }
 
     var query by remember { mutableStateOf("") }
@@ -93,6 +108,15 @@ fun RulePackExportScreen(
         catalog.choices.flatMap { it.merchant.groups }.distinct()
     }
     val visibleChoices = remember(catalog.choices, filter) { catalog.filterChoices(filter) }
+    val visibleIds = remember(visibleChoices) { visibleChoices.map { it.id }.toSet() }
+    fun select(ids: Set<String>, checked: Boolean) {
+        selected = if (checked) selected + ids else selected - ids
+        if (!checked) {
+            points = points - ids
+            contacts = contacts - ids
+            if (editing?.let(ids::contains) == true) editing = null
+        }
+    }
     val activeFilterCount = listOf(
         supplyMode != null,
         stance != null,
@@ -143,7 +167,11 @@ fun RulePackExportScreen(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Text("只勾选想分享的商家。公开取餐点需单独勾选，只分享地点名。")
-                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(), label = { Text("包名（选填）") })
+                    if (draft?.sourceWorkId != null) {
+                        Text("派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版。保留条目来源关系，由你独立署名和发布。")
+                    }
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth().testTag("pack_name"),
+                        label = { Text("包名（选填）") })
                     OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth().testTag("pack_author"),
                         label = { Text("署名（选填）") })
                     OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("备注（选填）") })
@@ -174,12 +202,31 @@ fun RulePackExportScreen(
                                 ) { Text("清除搜索和筛选") }
                             }
                         } else {
+                            val allChecked = selected.containsAll(visibleIds)
+                            TextButton(onClick = { select(visibleIds, !allChecked) }) {
+                                Text(if (allChecked) "取消选择当前 ${visibleIds.size} 家" else "全选当前 ${visibleIds.size} 家")
+                            }
                             visibleChoices.forEach { choice ->
                                 val id = choice.id
                                 val checked = id in selected
                                 PackCheckbox(choice.merchant.name, checked) {
-                                    selected = if (it) selected + id else selected - id
-                                    if (!it) points = points - id
+                                    select(setOf(id), it)
+                                }
+                                if (checked) {
+                                    TextButton(
+                                        onClick = { editing = if (editing == id) null else id },
+                                        modifier = Modifier.padding(start = 24.dp).testTag("pack_edit_$id"),
+                                    ) { Text(if (editing == id) "收起对外资料" else "编辑对外资料") }
+                                    if (editing == id) {
+                                        PublicFields(choice.merchant, edits[id] ?: choice.merchant) {
+                                            edits = edits + (id to it)
+                                        }
+                                    }
+                                }
+                                if (checked) {
+                                    PackContactPicker(choice.availableContacts, contacts[id].orEmpty()) {
+                                        contacts = contacts + (id to it)
+                                    }
                                 }
                                 if (checked && choice.availablePoints.isNotEmpty()) {
                                     Column(Modifier.padding(start = 24.dp)) {
@@ -196,11 +243,33 @@ fun RulePackExportScreen(
                         }
                     }
                     Button(
-                        onClick = { preview = catalog.preview(selected, points, name, author, note) },
-                        enabled = selected.isNotEmpty(),
+                        onClick = { preview = catalog.preview(selected, points, name, author, note, edits, contacts) },
+                        enabled = !busy && selected.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("预览规则包") }
-                    TextButton(onClick = onCancel, modifier = Modifier.fillMaxWidth()) { Text("取消") }
+                    if (onSaveDraft != null) {
+                        OutlinedButton(
+                            onClick = {
+                                val merchants = catalog.selectedMerchants(selected, points, edits, contacts)
+                                val existing = draft
+                                onSaveDraft(
+                                    if (existing != null) {
+                                        existing.copy(
+                                            name = name, author = author, note = note, merchants = merchants,
+                                            school = existing.school, campus = existing.campus,
+                                        )
+                                    } else {
+                                        CampusListDraft(
+                                            UUID.randomUUID().toString(), name, author, note, merchants,
+                                        )
+                                    },
+                                )
+                            },
+                            enabled = !busy && selected.isNotEmpty(),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) { Text("保存草稿") }
+                    }
+                    TextButton(onClick = back, enabled = !busy, modifier = Modifier.fillMaxWidth()) { Text("取消") }
                 }
             }
         } else {
@@ -217,6 +286,7 @@ fun RulePackExportScreen(
                 pack.note?.let { Text("备注 $it") }
                 Text("请核对群名、说明、词表和外链，确保没有私人信息。参考群名不会绑定发团来源。")
                 pack.merchants.forEach { PublicMerchantCard(it) }
+                Text("请核对本次分享的联系方式。拿到文件的人可以在今吃之外直接读取和转发全部内容。")
                 Button(onClick = { onShare(pack) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("分享规则包")
                 }
@@ -486,7 +556,110 @@ private fun PackCheckbox(label: String, checked: Boolean, change: (Boolean) -> U
 }
 
 @Composable
-private fun PublicMerchantCard(shop: RulePackMerchant) {
+private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, change: (RulePackMerchant) -> Unit) {
+    Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("这里只修改清单中的资料，不影响本机商家。", style = MaterialTheme.typography.bodySmall)
+        OutlinedTextField(
+            value.ruleNote.orEmpty(),
+            onValueChange = { change(value.copy(ruleNote = it.ifBlank { null })) },
+            label = { Text("对外发团规律说明（清空则不分享）") },
+            modifier = Modifier.fillMaxWidth().testTag("pack_rule_note"),
+        )
+        ChooseFields(source.aliases, value.aliases, { "别名 · $it" }) { change(value.copy(aliases = it)) }
+        ChooseFields(source.groups, value.groups, { "分组 · $it" }) { change(value.copy(groups = it)) }
+        ChooseFields(source.channels, value.channels, { "渠道入口 · ${it.label} ${it.rawTarget}" }) {
+            change(value.copy(channels = it))
+        }
+        var editingWindow by remember { mutableStateOf<Int?>(null) }
+        val windows = value.bookingWindowRules
+        ChooseFields(source.bookingWindowRules, windows, { "${it.repeatLabel()} · ${it.describeRule()}" }) {
+            change(value.copy(bookingWindowRules = it))
+        }
+        windows.forEachIndexed { index, rule ->
+            TextButton(onClick = { editingWindow = index }) { Text("修改预订时间 · ${rule.describeRule()}") }
+        }
+        TextButton(onClick = { editingWindow = windows.size }) { Text("添加预订时间") }
+        editingWindow?.let { index ->
+            com.campuseats.ui.merchant.BookingRuleDialog(windows.getOrNull(index), { editingWindow = null }) { rule ->
+                val next = windows.toMutableList()
+                if (index == next.size) next.add(rule) else next[index] = rule
+                change(value.copy(bookingWindowRules = next))
+                editingWindow = null
+            }
+        }
+        ChooseFields(source.groupTemplates, value.groupTemplates, { "参考规则 · ${it.referenceName}" }) {
+            change(value.copy(groupTemplates = it))
+        }
+        val advice = value.messageAccess ?: MessageAccessAdvice()
+        Text("消息获取建议（选填）", style = MaterialTheme.typography.labelLarge)
+        Text(
+            "分享你让这个商家的群消息送达今吃的经验，随清单给接收者作参考；不会包含你的实际群名、群 ID、发团来源或微信设置，也不会自动改对方设置。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        fun updateAdvice(options: List<String>, note: String) {
+            val canonical = MessageAccessAdviceOptions.all.map { it.code }.filter { it in options }
+            change(value.copy(messageAccess = if (canonical.isEmpty() && note.isEmpty()) null else MessageAccessAdvice(canonical, note)))
+        }
+        MessageAccessAdviceOptions.all.forEach { option ->
+            PackCheckbox(option.label, option.code in advice.options) { checked ->
+                updateAdvice(
+                    if (checked) advice.options + option.code else advice.options - option.code,
+                    advice.note,
+                )
+            }
+        }
+        OutlinedTextField(
+            value = advice.note,
+            onValueChange = { updateAdvice(advice.options, it.take(MessageAccessAdviceOptions.MAX_NOTE_LENGTH)) },
+            label = { Text("补充说明（选填，最多 ${MessageAccessAdviceOptions.MAX_NOTE_LENGTH} 字）") },
+            modifier = Modifier.fillMaxWidth().testTag("pack_message_access_note"),
+        )
+    }
+}
+
+@Composable
+private fun <T> ChooseFields(source: List<T>, selected: List<T>, label: (T) -> String, change: (List<T>) -> Unit) {
+    (source + selected).distinct().forEach { item ->
+        PackCheckbox(label(item), item in selected) { change(if (it) selected + item else selected - item) }
+    }
+}
+
+@Composable
+internal fun PackContactPicker(
+    available: List<RulePackContact>,
+    selected: Set<RulePackContact>,
+    onChange: (Set<RulePackContact>) -> Unit,
+) {
+    if (available.isEmpty()) return
+    Column(Modifier.padding(start = 24.dp)) {
+        Text("随清单分享的联系方式（选填）", style = MaterialTheme.typography.labelLarge)
+        available.forEach { contact ->
+            val checked = contact in selected
+            Row(
+                Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                    onChange(if (it) selected + contact else selected - contact)
+                }.padding(vertical = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Checkbox(checked, onCheckedChange = null)
+                PackContactReview(contact)
+            }
+        }
+    }
+}
+
+@Composable
+internal fun PackContactReview(contact: RulePackContact) {
+    Column {
+        if (contact.wechatId.isNotBlank()) Text("微信号 ${contact.wechatId}")
+        if (contact.phone.isNotBlank()) Text("电话 ${contact.phone}")
+        if (contact.joinInstructions.isNotBlank()) Text("入群说明 ${contact.joinInstructions}")
+        if (contact.qrBase64.isNotEmpty()) ContactQrPreview(contact.qrBase64)
+    }
+}
+
+@Composable
+internal fun PublicMerchantCard(shop: RulePackMerchant) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(shop.name, style = MaterialTheme.typography.titleMedium)
@@ -501,6 +674,16 @@ private fun PublicMerchantCard(shop: RulePackMerchant) {
                 Text("${it.repeatLabel()} · ${it.describeRule()}")
             }
             PublicList("公开取餐点", shop.pickupPoints)
+            shop.messageAccess?.normalized()?.let { advice ->
+                Text("消息获取建议（作者经验，仅供参考）", style = MaterialTheme.typography.titleSmall)
+                advice.options.forEach { code -> Text("· ${MessageAccessAdviceOptions.label(code)}") }
+                if (advice.note.isNotBlank()) Text("补充：${advice.note}")
+                Text(
+                    "仅作参考：今吃不会自动修改你的微信或系统通知设置、发团来源绑定或 AI 托管状态。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            shop.contacts.forEach { PackContactReview(it) }
             shop.groupTemplates.forEach { template ->
                 Text("参考群名 ${template.referenceName}", style = MaterialTheme.typography.titleSmall)
                 if (template.triggerAtAll) Text("触发条件 @所有人")

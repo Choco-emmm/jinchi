@@ -4,6 +4,7 @@ import android.content.ClipData
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -43,6 +44,15 @@ class AndroidBackupDocumentStore(
             file.delete()
             throw error
         }
+    }
+
+    suspend fun documentName(uri: String): String = withContext(Dispatchers.IO) {
+        val document = Uri.parse(uri)
+        val name = runCatching {
+            appContext.contentResolver.query(document, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()
+        name?.takeIf { it.isNotBlank() } ?: document.lastPathSegment?.substringAfter('/') ?: "收到的文件"
     }
 
     suspend fun readBytes(uri: String): ByteArray = withContext(Dispatchers.IO) {

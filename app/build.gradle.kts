@@ -23,6 +23,10 @@ val versionConfig = versionConfigFile.readLines()
 val appVersionCode = versionConfig.getValue("VERSION_CODE").toInt()
 val appVersionName = versionConfig.getValue("VERSION_NAME")
 val appMinSdk = versionConfig.getValue("MIN_SDK").toInt()
+val campusListServiceUrl = providers.gradleProperty("campusListServiceUrl").orNull.orEmpty().trimEnd('/')
+require(campusListServiceUrl.isEmpty() || campusListServiceUrl.matches(Regex("https://[A-Za-z0-9._:/-]+"))) {
+    "campusListServiceUrl must be an HTTPS API root"
+}
 
 // 更新源默认指向个人子域名静态清单；Gradle 属性或环境变量可覆盖，显式置空即关闭端内网络检查。
 val defaultUpdateManifestUrl = "https://jinchi.choconote.cn/latest.json"
@@ -71,6 +75,7 @@ android {
         versionName = appVersionName
 
         buildConfigField("String", "UPDATE_MANIFEST_URL", "\"$updateManifestUrl\"")
+        buildConfigField("String", "CAMPUS_LIST_SERVICE_URL", "\"$campusListServiceUrl\"")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -145,6 +150,7 @@ ksp {
 // Robolectric Compose tests share one worker on CI. Keep non-UI failures visible on the first run.
 tasks.withType<Test>().configureEach {
     maxParallelForks = 1
+    maxHeapSize = "2g"
     retry {
         filter {
             includeClasses.addAll(

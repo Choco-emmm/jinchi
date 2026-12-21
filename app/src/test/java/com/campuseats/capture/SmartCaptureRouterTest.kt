@@ -423,4 +423,40 @@ class SmartCaptureRouterTest {
         assertThat(mealRouted.kind).isEqualTo(CaptureKind.MEAL)
         assertThat(mealRouted.payload?.meal?.fromAi).isFalse()
     }
+
+    @Test
+    fun personalBackupJsonTextIsRejectedBeforeAnyModelCall() = runTest {
+        env = aiEnv()
+        respondClassifier("FAVORITES", confidence = 0.99)
+        val fullBackup = """{"schemaVersion":2,"mode":"FULL","exportedAtEpochMillis":1760000000000,"merchants":[]}"""
+        val legacyPrivate = """{"schemaVersion":2,"exportedAtEpochMillis":1760000000000,"meals":[]}"""
+
+        for (payload in listOf(fullBackup, legacyPrivate)) {
+            val auto = router.routeText(payload, ContextHint.NONE, explicit = false)
+            assertThat(auto).isInstanceOf(SmartCaptureResult.Rejected::class.java)
+            assertThat((auto as SmartCaptureResult.Rejected).message).contains("个人备份")
+
+            val explicit = router.routeText(payload, ContextHint.FAVORITES, explicit = true)
+            assertThat(explicit).isInstanceOf(SmartCaptureResult.Rejected::class.java)
+        }
+        assertThat(classifyL2.calls).isEmpty()
+        assertThat(isPersonalBackupText("今天中午吃半糖烘焙 实付 22 元")).isFalse()
+    }
+
+    @Test
+    fun explicitTextPurposeIsNotOverriddenByClassifierAndGroupBuysSceneAllowsMerchantUpdate() = runTest {
+        env = aiEnv()
+        respondClassifier("ORDER", confidence = 0.99)
+
+        val result = router.routeText(
+            text = "吐司 x2 ¥13.80 实付 ¥27.60 商家：半糖烘焙",
+            hint = ContextHint.MEAL,
+            explicit = true,
+        ) as SmartCaptureResult.Routed
+
+        assertThat(result.kind).isEqualTo(CaptureKind.MEAL)
+        assertThat(result.redirected).isFalse()
+        assertThat(CaptureKind.FAVORITES.visibleFor(setOf(com.campuseats.storage.MealPlanningScene.GROUP_BUYS))).isTrue()
+        assertThat(CaptureKind.FAVORITES.visibleFor(setOf(com.campuseats.storage.MealPlanningScene.PANTRY))).isFalse()
+    }
 }

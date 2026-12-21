@@ -1,0 +1,293 @@
+import test_auth
+
+
+def sample():
+    return dict(school="示例大学", campus="北区", name="午餐", author="小林", note="周一",
+                senderAppVersion=dict(code=20, name="1.2"), schemaVersion=2,
+                merchants=[dict(name="饭团", supplyMode="CAMPUS_GROUP_MEAL", pickupPoints=["北门"])])
+
+
+class PublicationTest(test_auth.ServiceFixture):
+    def test_private_submission_restores_on_other_device(self):
+        alice = self.login("alice@example.org")["token"]
+        bob = self.login("bob@example.org")["token"]
+        self.post("works/submit", status=401, content=sample())
+        first = self.post("works/submit", alice, content=sample())
+        self.assertEqual("pending", first["status"])
+        self.assertEqual(sample(), first["content"])
+        self.assertEqual([], self.post("works/mine", bob)["works"])
+        self.now += 61
+        second = self.login("alice@example.org")["token"]
+        self.assertEqual([first], self.post("works/mine", second)["works"])
+
+    def test_moderation(self):
+        alice = self.login("a@example.org")["token"]
+        bob = self.login("b@example.org")["token"]
+        first = self.post("works/submit", alice, content=sample())
+        key = first["id"]
+        entries = first["entryIds"]
+        admin = "admin-only"
+        self.post("admin/works", admin, 403)
+        self.server.admin_token = admin
+        self.post("admin/works", alice, 403)
+        self.assertEqual([first], self.post("admin/works", admin)["works"])
+        self.post("admin/review", bob, 403, id=key, entryIds=entries, action="approve")
+        self.post("admin/review", admin, 400, id=key, entryIds=entries, action="return")
+        self.post("admin/review", admin, id=key, entryIds=entries, action="return", reason="请改名")
+        self.assertEqual("请改名", self.post("works/mine", alice)["works"][0]["reason"])
+        self.post("works/submit", bob, 404, id=key, content=sample())
+        fixed = dict(sample(), name="新午餐")
+        second = self.post("works/submit", alice, id=key, content=fixed)
+        self.post("admin/review", admin, 409, id=key, entryIds=entries, action="approve")
+        entries = second["entryIds"]
+        self.post("works/submit", alice, 409, id=key, content=fixed)
+        live = self.post("admin/review", admin, id=key, entryIds=entries, action="approve")
+        self.assertEqual(("published", 1, fixed), (live["status"], live["contentVersion"], live["content"]))
+        self.assertEqual(1, len(live["entryIds"]))
+        removed = self.post("admin/review", admin, id=key, entryIds=entries, action="remove", reason="不再供应")
+        self.assertEqual("removed", removed["status"])
+        self.post("admin/review", admin, 409, id=key, entryIds=entries, action="approve")
+
+    def test_no_contacts_or_private_fields(self):
+        token = self.login("a@example.org")["token"]
+        for extra in [dict(channels=[]), dict(contacts=["微信"]), dict(privateNote="secret"),
+                      dict(groupTemplates=[dict(referenceName="店", binding="secret")]),
+                      dict(name="电话 138-0000-0000"), dict(pickupPoints=["wx: ai123"]) ]:
+            content = sample()
+            content["merchants"][0].update(extra)
+            self.post("works/submit", token, 400, content=content)
+        self.assertEqual([], self.post("works/mine", token)["works"])
+
+    def published(self, count=1):
+        self.alice = self.login("a@example.org")["token"]
+        self.server.admin_token = self.admin = "admin-only"
+        self.content = sample()
+        self.content["merchants"] = [dict(self.content["merchants"][0], name=f"店{i}",
+            bookingWindowRules=[dict(id="r0", slot="LUNCH", cutoffMinuteOfDay=660)]) for i in range(count)]
+        first = self.post("works/submit", self.alice, content=self.content)
+        self.key = first["id"]
+        self.entries = first["entryIds"]
+        self.post("admin/review", self.admin, id=self.key, entryIds=self.entries, action="approve")
+        return dict(id=self.key, baseVersion=1, entryIds=self.entries, content=self.content)
+
+    def test_revision_history(self):
+        request = self.published()
+        bob = self.login("b@example.org")["token"]
+        self.content["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"] = 630
+        self.post("works/submit", bob, 404, **request)
+        for _ in range(2):
+            live = self.post("works/submit", self.alice, **request)
+            self.assertEqual(("published", 2, self.entries), (live["status"], live["contentVersion"], live["entryIds"]))
+        self.post("works/version", bob, 404, id=self.key, version=1)
+        self.now += 61
+        other = self.login("a@example.org")["token"]
+        self.assertEqual([live], self.post("works/mine", other)["works"])
+        previous = self.post("works/version", other, id=self.key, version=1)
+        self.assertEqual(660, previous["content"]["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"])
+        self.assertEqual(self.entries, previous["entryIds"])
+        self.content["merchants"][0]["ruleNote"] = "上午"
+        self.post("works/submit", self.alice, 409, **request)
+
+    def test_pending_revision_isolated_until_approval(self):
+        request = self.published(10)
+        for merchant in self.content["merchants"]:
+            merchant["ruleNote"] = "周二开团"
+        merchant["contacts"] = ["微信"]
+        self.post("works/submit", self.alice, 400, **request)
+        del merchant["contacts"]
+        pending = self.post("works/submit", self.alice, **request)
+        self.assertEqual(("pending", 1), (pending["status"], pending["contentVersion"]))
+        query = dict(id=self.key, contentVersion=1, entryIds=self.entries)
+        self.assertNotIn("ruleNote", self.post("catalog/select", **query)["content"]["merchants"][0])
+        review = dict(id=self.key, entryIds=self.entries, reviewToken=pending["reviewToken"])
+        self.post("admin/review", self.admin, action="return", reason="核实", **review)
+        self.now += 61
+        other = self.login("a@example.org")["token"]
+        self.assertEqual(1, self.post("catalog")["works"][0]["contentVersion"])
+        returned = self.post("works/mine", other)["works"][0]
+        self.assertEqual(("returned", "核实"), (returned["status"], returned["reason"]))
+        merchant["ruleNote"] = "周四开团"
+        fixed = self.post("works/submit", other, **request)
+        self.post("admin/review", self.admin, 409, action="approve", **review)
+        self.post("works/version", other, 404, id=self.key, version=2)
+        old = self.post("works/version", other, id=self.key, version=1)
+        self.assertNotIn("ruleNote", old["content"]["merchants"][0])
+        review["reviewToken"] = fixed["reviewToken"]
+        live = self.post("admin/review", self.admin, action="approve", **review)
+        self.assertEqual(2, self.post("catalog")["works"][0]["contentVersion"])
+        self.assertEqual((2, self.content), (live["contentVersion"], live["content"]))
+
+    def test_replace_entry_preserves_unchanged_identity(self):
+        request = self.published(2)
+        request["entryIds"] = [self.entries[0], self.entries[0]]
+        self.post("works/submit", self.alice, 400, **request)
+        request["entryIds"][1] = None
+        self.content["merchants"][1]["name"] = "新店"
+        next_work = self.post("works/submit", self.alice, **request)
+        self.assertEqual(self.entries[0], next_work["entryIds"][0])
+        self.assertNotIn(next_work["entryIds"][1], self.entries)
+        self.assertEqual(next_work, self.post("works/submit", self.alice, **request))
+
+    def test_sender_version_alone_does_not_make_a_release(self):
+        request = self.published()
+        self.content["senderAppVersion"] = dict(name="2.0", code=40)
+        unchanged = self.post("works/submit", self.alice, **request)
+        self.assertEqual(1, unchanged["contentVersion"])
+        self.assertEqual(20, unchanged["content"]["senderAppVersion"]["code"])
+
+    def test_mixed_revision_needs_each_contact_review_and_stays_private(self):
+        request = self.published(2)
+        shop = self.content["merchants"][0]
+        shop["ruleNote"] = "周三"
+        shop["contacts"] = [dict(wechatId="owner_1", joinInstructions="请报学校"), dict(phone="13800000000")]
+        pending = self.post("works/submit", self.alice, **request)
+        self.assertEqual("pending", pending["status"])
+        self.assertNotIn("contactReview", pending)
+        self.assertEqual(1, self.post("catalog")["works"][0]["contentVersion"])
+        review = self.post("admin/works", self.admin)["works"][0]["contactReview"]
+        self.assertEqual([0, 1], [item["index"] for item in review])
+        args = dict(id=self.key, entryIds=self.entries, reviewToken=pending["reviewToken"])
+        self.post("admin/review", self.admin, 400, action="approve", reviewedContacts=review[:1], **args)
+        self.post("admin/review", self.admin, action="return", reason="核对电话", **args)
+        self.assertEqual("核对电话", self.post("works/mine", self.alice)["works"][0]["reason"])
+        shop["contacts"][1]["phone"] = "138-0000-0000"
+        fixed = self.post("works/submit", self.alice, **request)
+        self.assertEqual(review, self.post("admin/works", self.admin)["works"][0]["contactReview"])
+        args["reviewToken"] = fixed["reviewToken"]
+        self.post("admin/review", self.admin, action="approve", reviewedContacts=review, **args)
+        overview = self.post("catalog")["works"][0]
+        self.assertEqual(1, overview["contactMerchantCount"])
+        self.assertTrue(overview["merchants"][0]["hasContacts"])
+        self.assertFalse(overview["merchants"][1].get("hasContacts"))
+        selected = self.post("catalog/select", id=self.key, contentVersion=2, entryIds=self.entries)
+        for private in ("owner_1", "请报学校", "138-0000", "contacts", "refs"):
+            self.assertNotIn(private, str([overview, selected]))
+        request["baseVersion"] = 2
+        shop["ruleNote"] = "周五"
+        self.assertEqual("published", self.post("works/submit", self.alice, **request)["status"])
+        request["baseVersion"] = 3
+        shop["contacts"][0]["joinInstructions"] = "请报校区"
+        self.assertEqual("pending", self.post("works/submit", self.alice, **request)["status"])
+        old = self.post("works/version", self.alice, id=self.key, version=2)
+        self.assertEqual("请报学校", old["content"]["merchants"][0]["contacts"][0]["joinInstructions"])
+
+    def test_qr_and_copied_contact_references(self):
+        token = self.login("a@example.org")["token"]
+        bob = self.login("b@example.org")["token"]
+        self.server.admin_token = "admin"
+        qr = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        jpeg_qr = "/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/wAALCAABAAEBAREA/8QAFAABAAAAAAAAAAAAAAAAAAAACf/EABQQAQAAAAAAAAAAAAAAAAAAAAD/2gAIAQEAAD8AKp//2Q=="
+        import base64
+        oversized = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * (256 * 1024)).decode()
+        content = sample()
+        merchant = content["merchants"][0]
+        for invalid in ("secret", "c2VjcmV0", None, oversized):
+            merchant["contacts"] = [dict(qrBase64=invalid)]
+            self.post("works/submit", token, 400, content=content)
+        merchant["contacts"] = [dict(wechatId="\u200b")]
+        self.post("works/submit", token, 400, content=content)
+        merchant["contacts"] = [dict(qrBase64=qr), dict(wechatId="   ", phone="+86 138-0000-0000")]
+        self.post("works/submit", token, content=dict(content, name="原清单"))
+        merchant["contacts"] = [dict(qrBase64=qr), dict(phone="0086 13800000000")]
+        self.post("works/submit", bob, content=dict(content, name="副本"))
+        by_name = {item["content"]["name"]: item for item in self.post("admin/works", "admin")["works"]}
+        first, second = by_name["原清单"], by_name["副本"]
+        self.assertEqual(first["contactReview"][0]["refs"], second["contactReview"][0]["refs"])
+        self.assertEqual(first["contactReview"][1]["refs"], second["contactReview"][1]["refs"])
+        self.assertEqual(["phone"], list(first["contactReview"][1]["refs"]))
+        for item in (first, second):
+            self.post("admin/review", "admin", id=item["id"], entryIds=item["entryIds"],
+                      action="approve", reviewedContacts=item["contactReview"], reviewToken=item["reviewToken"])
+        # Ordinary rule revision on first work preserves contact linkage in release v2.
+        v2 = dict(first["content"])
+        v2["merchants"] = [dict(first["content"]["merchants"][0], ruleNote="周五开团")]
+        live_v2 = self.post("works/submit", token, id=first["id"], baseVersion=1,
+                            entryIds=first["entryIds"], content=v2)
+        self.assertEqual(("published", 2), (live_v2["status"], live_v2["contentVersion"]))
+        qr_ref = first["contactReview"][0]["refs"]["qrBase64"]
+        self.post("admin/contact-usages", token, 403, field="qrBase64", ref=qr_ref)
+        usages = self.post("admin/contact-usages", "admin", field="qrBase64", ref=qr_ref)["usages"]
+        self.assertEqual(
+            sorted([
+                dict(workId=first["id"], contentVersion=1, entryId=first["entryIds"][0], index=0),
+                dict(workId=first["id"], contentVersion=2, entryId=first["entryIds"][0], index=0),
+                dict(workId=second["id"], contentVersion=1, entryId=second["entryIds"][0], index=0),
+            ], key=lambda item: (item["workId"], item["contentVersion"])),
+            usages,
+        )
+        # JPEG QR is also accepted for review and never exposed publicly.
+        v3 = dict(v2)
+        v3["merchants"] = [dict(v2["merchants"][0], contacts=[dict(qrBase64=jpeg_qr)])]
+        pending_v3 = self.post("works/submit", token, id=first["id"], baseVersion=2,
+                               entryIds=first["entryIds"], content=v3)
+        self.assertEqual("pending", pending_v3["status"])
+        self.assertNotIn(qr, str(self.post("catalog")))
+        self.assertNotIn(qr, str(self.post("catalog/select", id=first["id"], contentVersion=2,
+                                          entryIds=first["entryIds"])))
+
+    def test_disguised_text_rejected_with_valid_contacts_and_contact_removal_requires_review(self):
+        request = self.published(2)
+        shop = self.content["merchants"][0]
+        shop["contacts"] = [dict(wechatId="owner_valid", joinInstructions="请报学校")]
+        for field, value in (("ruleNote", "加v owner_valid"), ("pickupPoints", ["电话 138-0000-0000"])):
+            bad = dict(shop, **{field: value})
+            bad_content = dict(self.content, merchants=[bad, self.content["merchants"][1]])
+            self.post("works/submit", self.alice, 400, **dict(request, content=bad_content))
+        pending = self.post("works/submit", self.alice, **request)
+        self.assertEqual("pending", pending["status"])
+        review = self.post("admin/works", self.admin)["works"][0]["contactReview"]
+        self.post("admin/review", self.admin, id=self.key, entryIds=self.entries,
+                  action="approve", reviewedContacts=review, reviewToken=pending["reviewToken"])
+        # Removing the contact from a published merchant still requires review.
+        request["baseVersion"] = 2
+        shop["contacts"] = []
+        removed = self.post("works/submit", self.alice, **request)
+        self.assertEqual("pending", removed["status"])
+
+    def test_selective_multi_work_rule_sync_preserves_unselected_work_and_keywords(self):
+        alice = self.login("sync-author@example.org")["token"]
+        self.server.admin_token = "admin"
+        works = []
+        for idx, title in enumerate(("东区清单", "午餐合集", "全校清单")):
+            content = dict(
+                sample(),
+                name=title,
+                merchants=[
+                    dict(
+                        name="老张轻食",
+                        supplyMode="CAMPUS_GROUP_MEAL",
+                        pickupPoints=["北门"],
+                        bookingWindowRules=[dict(id="r0", slot="LUNCH", openMinuteOfDay=540, cutoffMinuteOfDay=660)],
+                        groupTemplates=[dict(referenceName="参考规则 1", open=["开团"], block=[])],
+                    ),
+                ],
+            )
+            first = self.post("works/submit", alice, content=content)
+            live = self.post("admin/review", "admin", id=first["id"], entryIds=first["entryIds"], action="approve")
+            works.append(live)
+
+        # Sync ONLY cutoff time (660 -> 630) to work 0 and work 1; leave block keywords empty and work 2 untouched.
+        for target in works[:2]:
+            updated = dict(target["content"])
+            shop = dict(target["content"]["merchants"][0])
+            shop["bookingWindowRules"] = [dict(id="r0", slot="LUNCH", openMinuteOfDay=540, cutoffMinuteOfDay=630)]
+            updated["merchants"] = [shop]
+            live = self.post(
+                "works/submit",
+                alice,
+                id=target["id"],
+                baseVersion=1,
+                entryIds=target["entryIds"],
+                content=updated,
+            )
+            self.assertEqual(("published", 2), (live["status"], live["contentVersion"]))
+            self.assertEqual(630, live["content"]["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"])
+            self.assertEqual([], live["content"]["merchants"][0]["groupTemplates"][0]["block"])
+
+        # Third work remains untouched at v1 with original 660 cutoff.
+        by_id = {item["id"]: item for item in self.post("works/mine", alice)["works"]}
+        third = by_id[works[2]["id"]]
+        self.assertEqual(("published", 1), (third["status"], third["contentVersion"]))
+        self.assertEqual(660, third["content"]["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"])
+        self.assertEqual([], third["content"]["merchants"][0]["groupTemplates"][0]["block"])
+

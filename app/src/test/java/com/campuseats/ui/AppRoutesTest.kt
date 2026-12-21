@@ -50,7 +50,12 @@ class AppRoutesTest {
         for ((path, route) in routes) {
             val parsed = Uri.parse(route)
             assertThat(parsed.path).isEqualTo(path)
-            assertThat(parsed.queryParameterNames).containsExactly("uri")
+            if (path == "group-list/import") {
+                assertThat(parsed.queryParameterNames).containsExactly("uri", "merchantId")
+                assertThat(parsed.getQueryParameter("merchantId")).isEmpty()
+            } else {
+                assertThat(parsed.queryParameterNames).containsExactly("uri")
+            }
             assertThat(parsed.getQueryParameters("uri")).containsExactly(imageUri)
             assertThat(parsed.fragment).isNull()
             assertThat(parsed.getQueryParameter("uri")).isEqualTo(imageUri)

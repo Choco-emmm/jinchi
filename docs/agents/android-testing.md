@@ -55,7 +55,7 @@ The wrapper reports independent results per module. Each class and full test nam
 
 Run `pwsh -File scripts/test-build-tools.ps1` and `pwsh -File scripts/test-clean-build.ps1` on Windows for offline tooling checks. Pass `-ProfileScratch` with an existing directory on another drive to the cleanup test to exercise cross-drive retirement.
 
-The app uses one Gradle test worker (`maxParallelForks = 1`, also the Gradle default) to keep Robolectric classes serial even on CI. The existing Gradle and Kotlin heap settings cover build processes. Keep test heap defaults unless there is evidence of test-worker memory pressure.
+The app uses one Gradle test worker (`maxParallelForks = 1`, also the Gradle default) to keep Robolectric classes serial even on CI. The Robolectric Compose suite exceeds the default 512 MiB test-worker heap, so `app/build.gradle.kts` sets `maxHeapSize = "2g"`; keep the single fork and revisit heap only with fresh OOM evidence.
 
 `org.gradle.test-retry` allows one retry for Robolectric Compose classes only. Reserve the `UiTest` suffix for these classes. Existing exceptions are listed by full class name in `app/build.gradle.kts`. Keep other tests out of that filter. Five or more failures in a round stop retries for the task, and a successful retry stays green. Do not stack a JUnit retry rule on top. Inspect first-attempt failures and wait for observable UI outcomes before changing timeouts.
 

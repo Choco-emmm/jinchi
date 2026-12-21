@@ -39,6 +39,9 @@ fun ProfileTabBody(
     defaultProvince: String? = null,
     onOpenProvince: () -> Unit = {},
     onOpenBackup: () -> Unit,
+    onOpenCreator: () -> Unit = {},
+    onOpenContactReport: () -> Unit = {},
+    onOpenContactExtraction: () -> Unit = {},
     onOpenNotifySettings: () -> Unit,
     onOpenByokSettings: () -> Unit,
     onOpenPickupPoints: () -> Unit = {},
@@ -51,6 +54,7 @@ fun ProfileTabBody(
     copyGuideDirectJump: Boolean = false,
     onToggleCopyGuideDirectJump: (Boolean) -> Unit = {},
     onResetCopyGuideDirectJump: () -> Unit = {},
+    authorAccountEntry: @Composable () -> Unit = {},
 ) {
     var privacyDisclosureOpen by remember { mutableStateOf(false) }
     if (privacyDisclosureOpen) {
@@ -83,6 +87,18 @@ fun ProfileTabBody(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         ProfileEntryCard(
+            title = "从图文补充联系人",
+            description = "核对老板发来的微信、电话或入群说明",
+            tag = "profile_contact_extraction",
+            onClick = onOpenContactExtraction,
+        )
+        ProfileEntryCard(
+            title = "商家停止分享请求",
+            description = "按清单和商家提交，管理员核实",
+            tag = "profile_contact_report",
+            onClick = onOpenContactReport,
+        )
+        ProfileEntryCard(
             title = "隐私与权限说明",
             tag = "profile_privacy",
             onClick = { privacyDisclosureOpen = true },
@@ -93,11 +109,18 @@ fun ProfileTabBody(
             onClick = onOpenMealLedger,
         )
         ProfileEntryCard(
-            title = "备份与同校分享",
+            title = "创作中心",
+            description = "制作同校清单 / 本机草稿",
+            tag = "profile_creator",
+            onClick = onOpenCreator,
+        )
+        ProfileEntryCard(
+            title = "个人备份与恢复",
             description = "备份 / 规则包 / 清空数据",
             tag = "profile_backup",
             onClick = onOpenBackup,
         )
+        authorAccountEntry()
         if (groupsEnabled) ProfileEntryCard(
             title = "默认收货省份",
             description = defaultProvince?.let { "当前：$it" } ?: "未设置",

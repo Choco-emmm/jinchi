@@ -112,6 +112,7 @@ data class HomeScreenSlots(
     val groupTopBarAction: (@Composable () -> Unit)? = null,
     val merchantManagementBody: @Composable () -> Unit = {},
     val tasteProfileEntry: @Composable () -> Unit = {},
+    val authorAccountEntry: @Composable () -> Unit = {},
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -125,6 +126,10 @@ fun HomeScreen(
     onLaunchPreferred: (MerchantProfile) -> Unit,
     onEditMerchant: (String) -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenCampusLists: () -> Unit = {},
+    onOpenCreator: () -> Unit = {},
+    onOpenContactReport: () -> Unit = {},
+    onOpenContactExtraction: () -> Unit = {},
     onOpenByokSettings: () -> Unit,
     onOpenNotifySettings: () -> Unit,
     listenerNeedsRepair: Boolean = false,
@@ -363,6 +368,7 @@ fun HomeScreen(
                 onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
                 onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
                 onRestore = onOpenBackup,
+                onDiscover = onOpenCampusLists,
                 onNotify = onOpenNotifySettings,
                 onOpenModel = onOpenByokSettings,
                 mealTargetEpochDay = mealTargetEpochDay,
@@ -469,6 +475,9 @@ fun HomeScreen(
                     defaultProvince = defaultProvince,
                     onOpenProvince = onOpenProvince,
                     onOpenBackup = onOpenBackup,
+                    onOpenCreator = onOpenCreator,
+                    onOpenContactReport = onOpenContactReport,
+                    onOpenContactExtraction = onOpenContactExtraction,
                     onOpenNotifySettings = onOpenNotifySettings,
                     onOpenByokSettings = onOpenByokSettings,
                     onOpenPickupPoints = onOpenPickupPoints,
@@ -478,6 +487,7 @@ fun HomeScreen(
                     onOpenPoolRules = onOpenPoolRules,
                     updateEntry = slots.profileUpdateEntry,
                     tasteProfileEntry = { slots.tasteProfileEntry() },
+                    authorAccountEntry = slots.authorAccountEntry,
                     copyGuideDirectJump = copyGuideDirectJump,
                     onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
                     onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,
@@ -521,6 +531,7 @@ private fun TodayActionHomeBody(
     onOpenMealPlanningPreferences: () -> Unit,
     onSkipMealPlanningOnboarding: () -> Unit,
     onRestore: () -> Unit,
+    onDiscover: () -> Unit,
     onNotify: () -> Unit,
     onOpenModel: () -> Unit,
     mealTargetEpochDay: Long,
@@ -556,6 +567,7 @@ private fun TodayActionHomeBody(
                     onAddMerchant = onCreateMerchant,
                     onSkip = onSkipMealPlanningOnboarding,
                     onRestore = onRestore,
+                    onDiscover = onDiscover,
                     onNotify = onNotify,
                     onOpenModel = onOpenModel,
                 )
@@ -715,6 +727,7 @@ private fun MealPlanningOnboardingCard(
     onOpenPreferences: () -> Unit,
     onAddMerchant: () -> Unit,
     onRestore: () -> Unit,
+    onDiscover: () -> Unit,
     onNotify: () -> Unit,
     onOpenModel: () -> Unit,
     onSkip: () -> Unit,
@@ -747,6 +760,9 @@ private fun MealPlanningOnboardingCard(
                 OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
                     Text("先逛逛")
                 }
+            }
+            TextButton(onClick = onDiscover, modifier = Modifier.testTag("onboarding_campus_lists")) {
+                Text("在线选校，导入同校清单")
             }
             TextButton(onClick = onRestore, modifier = Modifier.testTag("onboarding_restore")) {
                 Text("已有个人备份？去恢复")

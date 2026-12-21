@@ -419,6 +419,18 @@ data class BackupFile(
     val watchSources: List<WatchSourceDto> = emptyList(),
     /** 商家 AI 推测规律（含已屏蔽墓碑）：仅全量备份携带；模板导出固定为空。 */
     val merchantSuspectedRules: List<MerchantSuspectedRuleDto> = emptyList(),
+    /** 个人备份内嵌联系人二维码，旧版备份及模板缺省为空。 */
+    val merchantContacts: List<MerchantContactDto> = emptyList(),
+)
+
+@Serializable
+data class MerchantContactDto(
+    val id: String,
+    val merchantId: String,
+    val wechatId: String = "",
+    val phone: String = "",
+    val qrBase64: String = "",
+    val joinInstructions: String = "",
 )
 
 /**

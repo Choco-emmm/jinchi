@@ -6,15 +6,18 @@ import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.WatchSourceEntity
+import com.campuseats.update.AppVersion
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.encodeToString
 
 const val RULE_PACK_TYPE = "CAMPUS_RULE_PACK"
-const val RULE_PACK_VERSION = 1
+internal const val LEGACY_RULE_PACK_VERSION = 1
+const val RULE_PACK_VERSION = 2
 
 /** 公共文件单独建模，不能表达个人备份的 mode、身份、偏好和绑定。 */
 @Serializable
@@ -26,8 +29,41 @@ data class RulePack(
     val name: String? = null,
     val author: String? = null,
     val note: String? = null,
+    /** 仅兼容旧规则包、旧模板时可缺省。转发时保留制作时的版本。 */
+    val senderAppVersion: AppVersion? = null,
+    val contentVersion: Int? = null,
 ) {
     fun encode(): String = backupJson.encodeToString(this)
+}
+
+/** 作者摸索出的“如何让群消息送达今吃”的建议，仅作参考，不包含实际群设置或来源绑定。 */
+@Serializable
+data class MessageAccessAdvice(
+    val options: List<String> = emptyList(),
+    val note: String = "",
+) {
+    val isPresent get() = options.isNotEmpty() || note.isNotBlank()
+
+    fun normalized(): MessageAccessAdvice? {
+        val chosen = MessageAccessAdviceOptions.all.map { it.code }.filter { it in options }
+        val cleaned = note.trim().take(MessageAccessAdviceOptions.MAX_NOTE_LENGTH)
+        return if (chosen.isEmpty() && cleaned.isEmpty()) null else MessageAccessAdvice(chosen, cleaned)
+    }
+}
+
+object MessageAccessAdviceOptions {
+    data class Option(val code: String, val label: String)
+    const val MAX_NOTE_LENGTH = 500
+
+    val all = listOf(
+        Option("NO_MUTE_ALL", "关闭群免打扰，全部接收"),
+        Option("MUTE_ALLOW_ALL", "开免打扰，但允许 @所有人 通知"),
+        Option("MUTE_ALLOW_ME", "开免打扰，但允许 @我 通知"),
+        Option("GROUP_ANNOUNCEMENT", "允许群公告通知"),
+        Option("FOLLOW_MEMBERS", "关注特定成员（如团长/老板）"),
+    )
+
+    fun label(code: String): String = all.firstOrNull { it.code == code }?.label ?: code
 }
 
 @Serializable
@@ -41,7 +77,21 @@ data class RulePackMerchant(
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
     val pickupPoints: List<String> = emptyList(),
+    val contacts: List<RulePackContact> = emptyList(),
+    /** 可选；旧清单缺少该字段时为 null，正常导入且不展示。 */
+    val messageAccess: MessageAccessAdvice? = null,
 )
+
+/** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
+@Serializable
+data class RulePackContact(
+    val wechatId: String = "",
+    val phone: String = "",
+    val qrBase64: String = "",
+    val joinInstructions: String = "",
+)
+
+internal fun MerchantContact.forSharing() = RulePackContact(wechatId, phone, qrBase64, joinInstructions)
 
 @Serializable
 data class RulePackChannel(val platform: ChannelPlatform, val label: String, val rawTarget: String)
@@ -64,6 +114,7 @@ data class RulePackChoice(
     val availablePoints: List<String>,
     val stance: MerchantStance = MerchantStance.TO_EXPLORE,
     val isArchived: Boolean = false,
+    val availableContacts: List<RulePackContact> = emptyList(),
 )
 
 /** 与商家库同口径的筛选条件：搜索商家名 / 别名、供给形态、商家印象、分组与是否含已归档。 */
@@ -75,9 +126,10 @@ data class RulePackFilter(
     val includeArchived: Boolean = false,
 )
 
-class RulePackCatalog(
+data class RulePackCatalog(
     val choices: List<RulePackChoice>,
     private val updatedAtEpochMillis: Long,
+    private val currentVersion: AppVersion = AppVersion.current,
 ) {
     fun filterChoices(filter: RulePackFilter): List<RulePackChoice> {
         val query = filter.query.trim()
@@ -97,17 +149,31 @@ class RulePackCatalog(
         }
     }
 
+    internal fun selectedMerchants(
+        merchantIds: Set<String>,
+        pickupPoints: Map<String, Set<String>>,
+        edits: Map<String, RulePackMerchant>,
+        contacts: Map<String, Set<RulePackContact>> = emptyMap(),
+    ) = choices.filter { it.id in merchantIds }.associate { choice ->
+        val selected = pickupPoints[choice.id].orEmpty()
+        val merchant = edits[choice.id] ?: choice.merchant
+        choice.id to merchant.copy(
+            pickupPoints = choice.availablePoints.filter { it in selected },
+            contacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() },
+            messageAccess = merchant.messageAccess?.normalized(),
+        )
+    }
+
     fun preview(
         merchantIds: Set<String>,
         pickupPoints: Map<String, Set<String>> = emptyMap(),
         name: String = "",
         author: String = "",
         note: String = "",
+        edits: Map<String, RulePackMerchant> = emptyMap(),
+        contacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ): RulePack {
-        val merchants = choices.filter { it.id in merchantIds }.map { choice ->
-            val selected = pickupPoints[choice.id].orEmpty()
-            choice.merchant.copy(pickupPoints = choice.availablePoints.filter { it in selected })
-        }
+        val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts).values.toList()
         require(merchants.isNotEmpty()) { "请先选择商家" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
@@ -115,11 +181,13 @@ class RulePackCatalog(
             name = name.trim().ifBlank { null },
             author = author.trim().ifBlank { null },
             note = note.trim().ifBlank { null },
+            senderAppVersion = currentVersion,
+            contentVersion = 1,
         )
     }
 }
 
-internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePackCatalog = withTransaction {
+internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVersion: AppVersion): RulePackCatalog = withTransaction {
     val channels = merchantDao().getAllChannels()
         .filter { it.platform in TEMPLATE_CHANNEL_PLATFORMS }
         .groupBy { it.merchantId }
@@ -129,6 +197,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
         .groupBy { it.merchantId }
     val points = pickupPointDao().getAll().associate { it.id to it.name }
     val defaults = merchantPickupPointDao().listAll().groupBy { it.merchantId }
+    val contacts = merchantContactDao().listAll().groupBy { it.merchantId }
     val publicTemplates = merchantDao().getAllMerchants().associate { merchant ->
         merchant.id to publicGroupTemplateDao().listForMerchant(merchant.id)
     }
@@ -141,6 +210,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
         RulePackChoice(
             id = id,
             availablePoints = pointIds.mapNotNull(points::get).distinct(),
+            availableContacts = contacts[id].orEmpty().map { it.forSharing() }.distinct(),
             stance = merchant.stance,
             isArchived = merchant.isArchived,
             merchant = RulePackMerchant(
@@ -171,7 +241,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long): RulePack
             ),
         )
     }
-    RulePackCatalog(choices, now)
+    RulePackCatalog(choices, now, currentVersion)
 }
 
 private fun normalizeTemplateName(value: String) = value.trim().lowercase().filter(Char::isLetterOrDigit)

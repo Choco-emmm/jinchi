@@ -67,6 +67,7 @@ fun DataBackupScreen(
     snapshots: List<String> = emptyList(),
     lastImportSummary: ImportSummary? = null,
     onRollback: (String) -> Unit = {},
+    pendingLists: @Composable () -> Unit = {},
     onClearAllData: (clearAiConfig: Boolean) -> Unit = {},
 ) {
     var pendingRollback by remember { mutableStateOf<String?>(null) }
@@ -103,6 +104,7 @@ fun DataBackupScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            pendingLists()
             BackupCard(
                 icon = Icons.Default.Share,
                 title = "同校规则包",
@@ -118,7 +120,7 @@ fun DataBackupScreen(
             BackupCard(
                 icon = Icons.Default.Backup,
                 title = "个人全量备份",
-                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。不含 AI 密钥。",
+                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。两种备份均含商家联系方式和编码后的联系人二维码，不含 AI 密钥。",
                 exportLabel = "导出全量备份",
                 importLabel = null,
                 onExport = onExportFull,
@@ -319,6 +321,10 @@ private fun ImportSummaryCard(summary: ImportSummary) {
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
+            if (summary.merchantsFilled != null) {
+                Text(summary.listImportResult(), style = MaterialTheme.typography.bodySmall)
+                return@Column
+            }
             Text(
                 "新增：商家 ${summary.merchantsAdded}、入口 ${summary.channelsAdded}、分组 ${summary.groupsAdded}、" +
                     "记录 ${summary.mealsAdded}、计划 ${summary.plansAdded}、活动 ${summary.activitiesAdded}、" +

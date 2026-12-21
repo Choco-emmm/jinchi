@@ -37,7 +37,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), partial(Preview, directory=str(root))
     expect(summary.get_by_role("link", name="查看完整隐私政策")).to_be_visible()
     summary.get_by_role("link").click()
     expect(page.get_by_role("heading", level=1)).to_have_text("隐私政策", timeout=800)
-    for phrase in ("通知使用权", "日历", "位置", "安装未知应用", "24 小时", "AI 托管", "群名", "API Key"):
+    for phrase in ("通知使用权", "日历", "位置", "安装未知应用", "24 小时", "AI 托管", "群名", "API Key", "确认导入", "停用提醒", "清单反馈", "提交者看不到作者邮箱"):
         expect(page.locator("main")).to_contain_text(phrase)
     expect(page.get_by_role("link", name="GitHub Issues")).to_have_attribute(
         "href", "https://github.com/Choco-emmm/jinchi/issues")

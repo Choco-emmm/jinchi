@@ -1,8 +1,10 @@
 package com.campuseats.ui.capture
 
 import androidx.compose.runtime.Composable
+import com.campuseats.capture.CaptureKind
 import com.campuseats.capture.ContextHint
 import com.campuseats.storage.MealPlanningScene
+import com.campuseats.ui.AppRoutes
 
 @Composable
 internal fun SmartCaptureDialogs(
@@ -12,6 +14,7 @@ internal fun SmartCaptureDialogs(
     onHintChange: (ContextHint?) -> Unit,
     onCreateManually: () -> Unit,
     onPickImage: () -> Unit,
+    onNavigateCapture: (String) -> Unit,
 ) {
     if (quickImportHint != null) {
         QuickImportDialog(
@@ -33,8 +36,7 @@ internal fun SmartCaptureDialogs(
     if (captureHost.smartCaptureSheetOpen) {
         SmartCaptureSheet(
             scenes = scenes,
-            selected = captureHost.purpose,
-            pantry = captureHost.forPantry,
+            selected = captureHost.choice,
             onPurpose = captureHost::choosePurpose,
             onPickImage = {
                 captureHost.closeSheet()
@@ -49,6 +51,42 @@ internal fun SmartCaptureDialogs(
                 onHintChange(ContextHint.NONE)
             },
             onDismiss = captureHost::closeSheet,
+        )
+    }
+
+    captureHost.selection?.let { selection ->
+        val isImage = captureHost.selectingImage
+        val pantry = MealPlanningScene.PANTRY in scenes && isImage
+        val groupList = MealPlanningScene.GROUP_BUYS in scenes && isImage
+        CapturePurposeSheet(
+            input = captureHost.selectionInput,
+            reason = selection.reason,
+            canRecognize = selection.canRecognize,
+            scenes = scenes,
+            onPick = { captureHost.recaptureAs(it) },
+            onAutoClassify = captureHost::autoClassifyPending,
+            onGroupList = if (groupList) captureHost::importPendingGroupList else null,
+            onPantry = if (pantry) captureHost::importPendingPantry else null,
+            onCancel = captureHost::dismissPicker,
+            onManual = { kind ->
+                captureHost.chooseManual()
+                onNavigateCapture(
+                    when (kind) {
+                        CaptureKind.MEAL -> AppRoutes.newUnboundMealRecord()
+                        CaptureKind.ORDER -> AppRoutes.SHARE_ORDER
+                        CaptureKind.GROUP_BUY -> AppRoutes.newGroupActivity()
+                        CaptureKind.FAVORITES -> AppRoutes.newMerchant()
+                    },
+                )
+            },
+            onManualGroupList = if (groupList) ({
+                captureHost.chooseManual()
+                onNavigateCapture(AppRoutes.groupListImport(""))
+            }) else null,
+            onManualPantry = if (pantry) ({
+                captureHost.chooseManual()
+                onNavigateCapture(AppRoutes.pantryImport(""))
+            }) else null,
         )
     }
 }

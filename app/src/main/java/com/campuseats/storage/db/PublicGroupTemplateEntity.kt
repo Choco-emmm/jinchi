@@ -8,6 +8,7 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Upsert
 import com.campuseats.parser.StoredKeywordList
+import kotlinx.coroutines.flow.Flow
 
 /** Public rules shared for reference. A row never represents an observed or bound chat. */
 @Entity(
@@ -42,6 +43,9 @@ data class PublicGroupTemplateEntity(
 interface PublicGroupTemplateDao {
     @Query("SELECT * FROM public_group_templates WHERE merchantId = :merchantId ORDER BY referenceName COLLATE NOCASE")
     suspend fun listForMerchant(merchantId: String): List<PublicGroupTemplateEntity>
+
+    @Query("SELECT * FROM public_group_templates WHERE merchantId = :merchantId ORDER BY referenceName COLLATE NOCASE")
+    fun observeForMerchant(merchantId: String): Flow<List<PublicGroupTemplateEntity>>
 
     @Query("SELECT * FROM public_group_templates WHERE id = :id")
     suspend fun get(id: String): PublicGroupTemplateEntity?

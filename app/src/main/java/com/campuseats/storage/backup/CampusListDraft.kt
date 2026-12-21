@@ -1,0 +1,75 @@
+package com.campuseats.storage.backup
+
+import com.campuseats.campus.CatalogDelivery
+import java.io.File
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import java.util.UUID
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
+
+/** 本机商家 ID 只用来继续编辑，分享时重新从勾选的对外值生成规则包。 */
+@Serializable
+data class CampusListDraft(
+    val id: String,
+    val name: String,
+    val author: String,
+    val note: String,
+    val merchants: Map<String, RulePackMerchant>,
+    val school: String = "",
+    val campus: String = "",
+    val workId: String? = null,
+    val owner: String? = null,
+    val baseVersion: Int = 0,
+    val entryIds: Map<String, String> = emptyMap(),
+    /** 派生清单还保留原清单出处、开始时版次、逐条来源与差异基线；复制不等于关注或导入。 */
+    val sourceWorkId: String? = null,
+    val sourceAuthor: String? = null,
+    val sourceName: String? = null,
+    val sourceVersion: Int = 0,
+    val sourceEntryIds: Map<String, String> = emptyMap(),
+    val sourceBaseline: CatalogDelivery? = null,
+) {
+    fun resume(catalog: RulePackCatalog): RulePackCatalog {
+        val local = catalog.choices.associateBy { it.id }
+        val saved = merchants.map { (id, merchant) ->
+            val choice = local[id] ?: RulePackChoice(id, merchant, emptyList())
+            choice.copy(
+                availablePoints = (choice.availablePoints + merchant.pickupPoints).distinct(),
+                availableContacts = (choice.availableContacts + merchant.contacts).distinct(),
+                isArchived = false,
+            )
+        }
+        return catalog.copy(choices = saved + catalog.choices.filterNot { it.id in merchants })
+    }
+}
+
+class CampusListDraftStore(private val directory: File) {
+    suspend fun list(): List<CampusListDraft> = withContext(Dispatchers.IO) {
+        directory.listFiles().orEmpty().filter { it.extension == "json" }
+            .sortedByDescending { it.lastModified() }
+            .map { backupJson.decodeFromString<CampusListDraft>(it.readText()) }
+    }
+
+    suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
+        val id = UUID.fromString(draft.id)
+        directory.mkdirs()
+        val temp = File.createTempFile("draft", ".tmp", directory)
+        try {
+            temp.writeText(backupJson.encodeToString(draft))
+            Files.move(temp.toPath(), File(directory, "$id.json").toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
+        } finally {
+            temp.delete()
+        }
+        Unit
+    }
+
+    suspend fun delete(draftId: String) = withContext(Dispatchers.IO) {
+        val id = runCatching { UUID.fromString(draftId) }.getOrNull() ?: return@withContext
+        File(directory, "$id.json").delete()
+        Unit
+    }
+}

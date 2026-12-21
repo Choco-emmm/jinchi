@@ -1,0 +1,357 @@
+import base64
+import hashlib
+import json
+import re
+import sqlite3
+import unicodedata
+import secrets
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS works (
+    id TEXT PRIMARY KEY, author_id TEXT NOT NULL REFERENCES authors,
+    status TEXT NOT NULL, reason TEXT NOT NULL, updated INTEGER NOT NULL,
+    version INTEGER NOT NULL, content TEXT NOT NULL, entries TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS releases (
+    work_id TEXT NOT NULL REFERENCES works, version INTEGER NOT NULL,
+    published INTEGER NOT NULL, content TEXT NOT NULL, entries TEXT NOT NULL,
+    PRIMARY KEY(work_id,version)
+);
+CREATE TABLE IF NOT EXISTS release_contacts (
+    work_id TEXT NOT NULL, version INTEGER NOT NULL, entry_id TEXT NOT NULL,
+    contact_index INTEGER NOT NULL, field TEXT NOT NULL, ref TEXT NOT NULL,
+    PRIMARY KEY(work_id,version,entry_id,contact_index,field),
+    FOREIGN KEY(work_id,version) REFERENCES releases(work_id,version)
+);
+CREATE INDEX IF NOT EXISTS release_contacts_ref ON release_contacts(field,ref);
+CREATE VIEW IF NOT EXISTS published AS
+    SELECT releases.* FROM releases JOIN works ON works.id=releases.work_id
+    WHERE works.version=releases.version AND works.status!='removed';
+"""
+
+
+def review_token(row):
+    snapshot = json.dumps([row["id"], row["version"], row["entries"], row["content"]])
+    return hashlib.sha256(snapshot.encode()).hexdigest()
+
+
+def contact_refs(contact):
+    """Internal channel identities across releases and copies. Never send to readers."""
+    refs = {}
+    for field, value in contact.items():
+        if not value:
+            continue
+        if field != "qrBase64":
+            value = unicodedata.normalize("NFKC", value).casefold()
+            if field == "phone":
+                value = re.sub(r"\D", "", value)
+                if len(value) == 15 and value.startswith("00861"):
+                    value = value[4:]
+                elif len(value) == 13 and value.startswith("861"):
+                    value = value[2:]
+            else:
+                value = re.sub(r"[\s\u200b\ufeff]", "", value)
+        if value:
+            refs[field] = hashlib.sha256(f"{field}:{value}".encode()).hexdigest()
+    return refs
+
+
+def contact_review(entries, content):
+    return [dict(entryId=key, index=i, refs=contact_refs(contact))
+            for key, merchant in zip(entries, content["merchants"])
+            for i, contact in enumerate(merchant.get("contacts", []))]
+
+
+def contact_usages(db, data):
+    field, ref = data["field"], data["ref"]
+    check(field in ("wechatId", "phone", "joinInstructions", "qrBase64") and isinstance(ref, str) and bool(ref))
+    rows = db.execute(
+        "SELECT work_id, version, entry_id, contact_index FROM release_contacts "
+        "WHERE field=? AND ref=? ORDER BY work_id, version, entry_id, contact_index",
+        (field, ref),
+    )
+    return {"usages": [
+        dict(workId=row["work_id"], contentVersion=row["version"], entryId=row["entry_id"], index=row["contact_index"])
+        for row in rows
+    ]}
+
+
+def disabled_refs(db):
+    if db is None:
+        return set()
+    try:
+        return {(row["field"], row["ref"]) for row in db.execute("SELECT field, ref FROM disabled_contacts")}
+    except sqlite3.OperationalError:
+        return set()
+
+
+def filter_disabled_contacts(merchant, disabled):
+    """Remove only the disabled contact fields; keep other contacts and other fields."""
+    if not disabled or not isinstance(merchant, dict) or "contacts" not in merchant:
+        return merchant
+    kept = []
+    for contact in merchant.get("contacts", []):
+        refs = contact_refs(contact)
+        clean = dict(contact)
+        for field, ref in refs.items():
+            if (field, ref) in disabled:
+                clean.pop(field, None)
+        if any(isinstance(value, str) and value.strip() for value in clean.values()):
+            kept.append(clean)
+    result = dict(merchant)
+    result["contacts"] = kept
+    return result
+
+
+def filter_disabled_content(content, disabled):
+    if not disabled:
+        return content
+    result = dict(content)
+    result["merchants"] = [filter_disabled_contacts(merchant, disabled) for merchant in content["merchants"]]
+    return result
+
+
+def import_count(db, work_id):
+    row = db.execute(
+        "SELECT COUNT(*) AS total FROM catalog_import_counts WHERE work_id=?",
+        (work_id,),
+    ).fetchone()
+    return row["total"] if row else 0
+
+
+def work(row, admin=False, db=None):
+    result = dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
+                contentVersion=row["version"], content=json.loads(row["content"]),
+                entryIds=json.loads(row["entries"]))
+    if db is not None:
+        result["importCount"] = import_count(db, row["id"])
+    if admin and (review := contact_review(result["entryIds"], result["content"])):
+        result["contactReview"] = review
+    return result
+
+
+def mine(db, owner):
+    return [work(row, db=db) for row in db.execute(
+        "SELECT * FROM works WHERE author_id=? ORDER BY updated DESC", (owner,))]
+
+
+class ApiError(Exception):
+    def __init__(self, status, reason):
+        self.status, self.reason = status, reason
+
+
+def check(valid):
+    if not valid:
+        raise ApiError(400, "invalid_content")
+
+
+def text(value):
+    check(isinstance(value, str) and len(value) <= 2000)
+    compact = re.sub(r"[^\w@]|_", "", unicodedata.normalize("NFKC", value))
+    check(not re.search(
+        r"[\d零〇幺一二三四五六七八九]{6}|微信|微讯|加微|加v|v信|v号|wx|vx|weixin|wechat|"
+        r"加群|进群|入群|群号|群聊|二维码|扫码|电话|手机|联系我|qq|https?|@",
+        compact, re.I))
+
+
+def fields(obj, allowed, required=""):
+    check(isinstance(obj, dict) and obj.keys() <= set(allowed.split()))
+    for field in required.split():
+        text(obj[field])
+        check(obj[field].strip())
+
+
+def items(obj, key):
+    values = obj.get(key, [])
+    check(isinstance(values, list))
+    return values
+
+
+ADVICE_OPTIONS = {"NO_MUTE_ALL", "MUTE_ALLOW_ALL", "MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS"}
+
+
+def validate(content):
+    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources",
+           "school campus name author")
+    text(content["note"])
+    check(content["schemaVersion"] == 2 and type(content["schemaVersion"]) is int)
+    app = content["senderAppVersion"]
+    fields(app, "name code", "name")
+    check(type(app["code"]) is int and 0 < app["code"] < 2**31)
+    merchants = items(content, "merchants")
+    check(merchants)
+    if "derivedFrom" in content:
+        origin = content["derivedFrom"]
+        check(isinstance(origin, dict))
+        check(origin.keys() == set("workId version author name".split()))
+        check(isinstance(origin["workId"], str) and 0 < len(origin["workId"]) <= 128)
+        check(type(origin["version"]) is int and 0 < origin["version"] < 2**31)
+        for key in ("author", "name"):
+            value = origin[key]
+            check(isinstance(value, str) and 0 < len(value.strip()) <= 2000 and not any(ord(c) < 32 for c in value))
+    if "entrySources" in content:
+        sources = content["entrySources"]
+        check(isinstance(sources, list) and len(sources) == len(merchants))
+        check(all(isinstance(value, str) and len(value) <= 128 for value in sources))
+    for merchant in merchants:
+        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess", "name")
+        if "messageAccess" in merchant:
+            advice = merchant["messageAccess"]
+            check(isinstance(advice, dict) and advice.keys() <= {"options", "note"})
+            options = advice.get("options", [])
+            check(isinstance(options, list) and len(set(options)) == len(options))
+            check(all(isinstance(code, str) and code in ADVICE_OPTIONS for code in options))
+            note = advice.get("note", "")
+            check(isinstance(note, str) and len(note) <= 500 and
+                  not any(ord(c) < 32 and c not in "\n\t" for c in note))
+        for contact in items(merchant, "contacts"):
+            fields(contact, "wechatId phone joinInstructions qrBase64")
+            qr = contact.get("qrBase64", "")
+            check(isinstance(qr, str))
+            if qr:
+                image = base64.b64decode(qr, validate=True)
+                check(len(image) <= 256 * 1024 and base64.b64encode(image).decode() == qr)
+                check(image.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")))
+            for key, limit in (("wechatId", 128), ("phone", 64), ("joinInstructions", 4096)):
+                value = contact.get(key, "")
+                check(isinstance(value, str) and len(value) <= limit)
+            check(any(value.strip() for value in contact.values()) and bool(contact_refs(contact)))
+            if contact.get("phone"):
+                check(re.search(r"\d", contact["phone"]))
+        check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND"))
+        text(merchant.get("ruleNote", ""))
+        for key in ("aliases", "groups", "pickupPoints"):
+            for value in items(merchant, key):
+                text(value)
+        for template in items(merchant, "groupTemplates"):
+            fields(template, "referenceName triggerAtAll triggerAttachments triggerKeywords open stop block",
+                   "referenceName")
+            check(type(template.get("triggerAtAll", False)) is bool)
+            for kind in items(template, "triggerAttachments"):
+                check(kind in ("IMAGE", "LINK", "MINI_PROGRAM"))
+            for key in ("triggerKeywords", "open", "stop", "block"):
+                for value in items(template, key):
+                    text(value)
+        for i, rule in enumerate(items(merchant, "bookingWindowRules")):
+            fields(rule, "id slot repeat weekDays monthDays openMinuteOfDay cutoffMinuteOfDay "
+                   "pickupMinuteOfDay openDayOffset cutoffDayOffset")
+            check(rule["id"] == f"r{i}")
+            check(rule["slot"] in ("BREAKFAST", "LUNCH", "DINNER"))
+            check(rule.get("repeat", "DAILY") in ("DAILY", "WEEKLY", "MONTHLY"))
+            for key, limit in (("weekDays", 7), ("monthDays", 31)):
+                for day in items(rule, key):
+                    check(type(day) is int and 1 <= day <= limit)
+            for key in ("openMinuteOfDay", "cutoffMinuteOfDay", "pickupMinuteOfDay", "openDayOffset", "cutoffDayOffset"):
+                value = rule.get(key, 0)
+                check(type(value) is int and 0 <= value < 1440)
+
+
+def version(db, owner, data):
+    check(type(data["version"]) is int and 0 < data["version"] < 2**31)
+    row = db.execute("""SELECT releases.* FROM releases JOIN works ON works.id=releases.work_id
+                        WHERE work_id=? AND releases.version=? AND author_id=?""",
+                     (data["id"], data["version"], owner)).fetchone()
+    if not row:
+        raise ApiError(404, "not_found")
+    return dict(id=row["work_id"], status="published", reason="", updated=row["published"],
+                contentVersion=row["version"], content=json.loads(row["content"]),
+                entryIds=json.loads(row["entries"]))
+
+
+BULK_REVIEW_COUNT = 10
+
+
+def requires_review(previous, content, entries):
+    before = dict(zip(previous["entryIds"], previous["content"]["merchants"]))
+    after = dict(zip(entries, content["merchants"]))
+    if any(m.get("contacts", []) != before.get(key, {}).get("contacts", []) for key, m in after.items()):
+        return True
+    changed = sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
+    return changed >= BULK_REVIEW_COUNT or any(
+        previous["content"][key] != content[key] for key in ("school", "campus", "name", "author", "note")
+    )
+
+
+def revise(db, owner, row, data, now):
+    content, entries = data["content"], data["entryIds"]
+    check(isinstance(entries, list) and len(entries) == len(content["merchants"]))
+    current = json.loads(row["entries"])
+    saved_content = json.loads(row["content"])
+    saved_content["senderAppVersion"] = content["senderAppVersion"]
+    if row["status"] in ("published", "pending") and content == saved_content and all(
+        key is None or key == saved for key, saved in zip(entries, current)
+    ):
+        return work(row, db=db)
+    if row["status"] not in ("published", "returned") or data.get("baseVersion") != row["version"]:
+        raise ApiError(409, "stale")
+    previous = version(db, owner, dict(id=row["id"], version=row["version"]))
+    known = set(previous["entryIds"]) | set(current)
+    check(all(key is None or key in known for key in entries))
+    entries = [key if key is not None else secrets.token_hex(16) for key in entries]
+    check(len(set(entries)) == len(entries))
+    db.execute("UPDATE works SET status='pending',reason='',updated=?,content=?,entries=? WHERE id=?",
+               (now, json.dumps(content), json.dumps(entries), row["id"]))
+    candidate = db.execute("SELECT * FROM works WHERE id=?", (row["id"],)).fetchone()
+    if requires_review(previous, content, entries):
+        return work(candidate, db=db)
+    return review(db, dict(id=row["id"], entryIds=entries, action="approve",
+                           reviewedContacts=contact_review(entries, content), reviewToken=review_token(candidate)), now)
+
+
+def submit(db, owner, data, now):
+    content = data["content"]
+    validate(content)
+    entries = [secrets.token_hex(16) for _ in content["merchants"]]
+    if "id" in data:
+        key = data["id"]
+        row = db.execute("SELECT * FROM works WHERE id=? AND author_id=?", (key, owner)).fetchone()
+        if not row:
+            raise ApiError(404, "not_found")
+        if row["version"]:
+            return revise(db, owner, row, data, now)
+        if row["status"] != "returned":
+            raise ApiError(409, "stale")
+        db.execute("UPDATE works SET status='pending',reason='',updated=?,content=?,entries=? WHERE id=?",
+                   (now, json.dumps(content), json.dumps(entries), key))
+    else:
+        key = secrets.token_hex(16)
+        db.execute("INSERT INTO works VALUES (?,?,'pending','',?,0,?,?)",
+                   (key, owner, now, json.dumps(content), json.dumps(entries)))
+    return work(db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone(), db=db)
+
+
+def review(db, data, now):
+    key = data["id"]
+    row = db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone()
+    if not row:
+        raise ApiError(404, "not_found")
+    if data["entryIds"] != json.loads(row["entries"]):
+        raise ApiError(409, "stale")
+    action = data["action"]
+    status = {"approve": "published", "return": "returned", "remove": "removed"}[action]
+    if row["version"] and action != "remove" and data.get("reviewToken") != review_token(row):
+        raise ApiError(409, "stale")
+    can_remove = row["version"] and row["status"] != "removed"
+    if not (can_remove if action == "remove" else row["status"] == "pending"):
+        raise ApiError(409, "stale")
+    version = row["version"]
+    reason = ""
+    if action == "approve":
+        content = json.loads(row["content"])
+        validate(content)
+        reviewed = contact_review(data["entryIds"], content)
+        check(data.get("reviewedContacts", []) == reviewed)
+        version += 1
+        db.execute("INSERT INTO releases VALUES (?,?,?,?,?)",
+                   (key, version, now, row["content"], row["entries"]))
+        db.executemany(
+            "INSERT INTO release_contacts VALUES (?,?,?,?,?,?)",
+            [(key, version, item["entryId"], item["index"], field, ref)
+             for item in reviewed for field, ref in item["refs"].items()],
+        )
+    else:
+        reason = data["reason"].strip()
+        check(reason and len(reason) <= 500)
+    db.execute("UPDATE works SET status=?,reason=?,updated=?,version=? WHERE id=?",
+               (status, reason, now, version, key))
+    return work(db.execute("SELECT * FROM works WHERE id=?", (key,)).fetchone(), db=db)

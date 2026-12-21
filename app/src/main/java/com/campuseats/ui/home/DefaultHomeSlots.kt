@@ -209,6 +209,7 @@ internal fun rememberDefaultHomeSlots(
                 onClick = { navController.navigate(AppRoutes.TASTE_PROFILE) },
             )
         },
+        authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
         eatQuickCapture = {
             EatQuickCaptureBar(
                 onPickImage = onPickImage,
@@ -512,7 +513,8 @@ internal fun rememberDefaultHomeSlots(
                 onBatchDeleteMerchants = batchDeleteMerchants,
                 onImportFavorites = onPickFavorites,
                 onImportGroupList = onPickGroupList,
-                onMessage = showMessage,
+onMessage = showMessage,
+                onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
             )
         },
     )

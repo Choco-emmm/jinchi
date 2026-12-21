@@ -201,46 +201,89 @@ class WatchSourceRepository(
         triggerAttachments: List<TriggerAttachmentKind> = emptyList(),
         triggerKeywords: List<String> = emptyList(),
         parseMode: ParseMode = ParseMode.LOCAL_ONLY,
-    ): WatchSource = database.withTransaction {
-        val normalized = sourceName.trim()
-        val existing = existingBinding(merchantId, normalized)
-        val global = globalKeywords.first()
-        val cleanedTriggerKw = triggerKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-        val defaults = global ?: StoredKeywordList.seed()
-        val normalizedKeywords = keywordList?.normalized() ?: defaults.copy(
-            open = cleanedTriggerKw.ifEmpty { defaults.open },
-        )
-        val unifiedOpen = if (normalizedKeywords.followsGlobal == null) {
-            normalizedKeywords.open.ifEmpty { cleanedTriggerKw }
-        } else normalizedKeywords.open
-        val resolvedKeywordList = if (normalizedKeywords.open.isEmpty() && unifiedOpen.isNotEmpty()) {
-            normalizedKeywords.copy(open = unifiedOpen)
-        } else {
-            normalizedKeywords
+        publicTemplateId: String? = null,
+        confirmTriggerExpansion: Boolean = false,
+    ): WatchSource = writeLock.withLock {
+        database.withTransaction {
+            val normalized = sourceName.trim()
+            val existing = existingBinding(merchantId, normalized)
+            val global = globalKeywords.first()
+            val defaults = global ?: StoredKeywordList.seed()
+            val template = publicTemplateId?.let { templateId ->
+                checkNotNull(database.publicGroupTemplateDao().get(templateId)) { "共享群模板已不存在，请重新选择" }
+                    .also { check(it.merchantId == merchantId) { "共享群模板不属于所选商家" } }
+            }
+            if (template != null) {
+                val defaultAtAll = triggerAtAll ?: newSourceAtAll.first()
+                val existingDomain = existing?.toDomain(linkDao.listPointIdsForSource(existing.id), global)
+                val preview = previewPublicTemplate(existingDomain, template, defaults, defaultAtAll)
+                if (preview.expandsTriggerScope) {
+                    require(confirmTriggerExpansion) { "套用此参考规则会扩大本群触发范围，请先确认" }
+                }
+                val baseKeywords = existingDomain?.keywordList
+                    ?: (keywordList?.normalized()?.let {
+                        if (it.followsGlobal == null) it.withGlobalOverrides(defaults) else it
+                    } ?: defaults.normalized().copy(followsGlobal = LocalKeywordCategory.entries.toSet()))
+                val mergedKeywords = mergePublicTemplateKeywords(baseKeywords, preview).forStorage(global)
+                val entity = WatchSourceEntity(
+                    id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
+                    merchantId = merchantId,
+                    sourceName = normalized,
+                    sourceType = sourceType,
+                    enabled = existing?.enabled ?: true,
+                    ignoredKeywords = existing?.ignoredKeywords ?: emptyList(),
+                    keywordList = mergedKeywords,
+                    signalCreatesActivity = false,
+                    triggerMode = existing?.triggerMode ?: TriggerMode.CONDITIONAL,
+                    triggerAtAll = (existing?.triggerAtAll ?: defaultAtAll) || template.triggerAtAll,
+                    triggerSenders = existing?.triggerSenders ?: triggerSenders.map { it.trim() }.filter { it.isNotEmpty() },
+                    triggerAttachments = ((existing?.triggerAttachments ?: triggerAttachments.map { it.name }) +
+                        template.triggerAttachments).distinct(),
+                    triggerKeywords = mergedKeywords.open,
+                    parseMode = existing?.parseMode ?: ParseMode.LOCAL_ONLY,
+                    lastPickupPointId = existing?.lastPickupPointId,
+                    createdAtEpochMillis = existing?.createdAtEpochMillis ?: clock.nowEpochMillis(),
+                )
+                dao.upsert(entity)
+                if (existing == null) replaceSupportedPointIds(entity.id, pickupPointIds)
+                return@withTransaction entity.toDomain(linkDao.listPointIdsForSource(entity.id), global)
+            }
+            val cleanedTriggerKw = triggerKeywords.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+            val normalizedKeywords = keywordList?.normalized() ?: defaults.copy(
+                open = cleanedTriggerKw.ifEmpty { defaults.open },
+            )
+            val unifiedOpen = if (normalizedKeywords.followsGlobal == null) {
+                normalizedKeywords.open.ifEmpty { cleanedTriggerKw }
+            } else normalizedKeywords.open
+            val resolvedKeywordList = if (normalizedKeywords.open.isEmpty() && unifiedOpen.isNotEmpty()) {
+                normalizedKeywords.copy(open = unifiedOpen)
+            } else {
+                normalizedKeywords
+            }
+            val resolvedTriggerMode = if (signalCreatesActivity) TriggerMode.ANY_NOTIFICATION else triggerMode
+            val entity = WatchSourceEntity(
+                id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
+                merchantId = merchantId,
+                sourceName = normalized,
+                sourceType = sourceType,
+                enabled = existing?.enabled ?: true,
+                ignoredKeywords = existing?.ignoredKeywords ?: emptyList(),
+                keywordList = existing?.keywordList ?: resolvedKeywordList.forStorage(global),
+                signalCreatesActivity = false,
+                triggerMode = existing?.triggerMode ?: resolvedTriggerMode,
+                triggerAtAll = existing?.triggerAtAll ?: triggerAtAll ?: newSourceAtAll.first(),
+                triggerSenders = existing?.triggerSenders ?: triggerSenders.map { it.trim() }.filter { it.isNotEmpty() },
+                triggerAttachments = existing?.triggerAttachments
+                    ?: triggerAttachments.map { it.name }.distinct(),
+                triggerKeywords = existing?.triggerKeywords ?: unifiedOpen,
+                parseMode = existing?.parseMode ?: parseMode,
+                lastPickupPointId = existing?.lastPickupPointId,
+                createdAtEpochMillis = existing?.createdAtEpochMillis ?: clock.nowEpochMillis(),
+            )
+            dao.upsert(entity)
+            if (existing == null) replaceSupportedPointIds(entity.id, pickupPointIds)
+            entity.toDomain(linkDao.listPointIdsForSource(entity.id), global)
         }
-        val resolvedTriggerMode = if (signalCreatesActivity) TriggerMode.ANY_NOTIFICATION else triggerMode
-        val entity = WatchSourceEntity(
-            id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
-            merchantId = merchantId,
-            sourceName = normalized,
-            sourceType = sourceType,
-            enabled = existing?.enabled ?: true,
-            ignoredKeywords = existing?.ignoredKeywords ?: emptyList(),
-            keywordList = existing?.keywordList ?: resolvedKeywordList.forStorage(global),
-            signalCreatesActivity = false,
-            triggerMode = existing?.triggerMode ?: resolvedTriggerMode,
-            triggerAtAll = existing?.triggerAtAll ?: triggerAtAll ?: newSourceAtAll.first(),
-            triggerSenders = existing?.triggerSenders ?: triggerSenders.map { it.trim() }.filter { it.isNotEmpty() },
-            triggerAttachments = existing?.triggerAttachments
-                ?: triggerAttachments.map { it.name }.distinct(),
-            triggerKeywords = existing?.triggerKeywords ?: unifiedOpen,
-            parseMode = existing?.parseMode ?: parseMode,
-            lastPickupPointId = existing?.lastPickupPointId,
-            createdAtEpochMillis = existing?.createdAtEpochMillis ?: clock.nowEpochMillis(),
-        )
-        dao.upsert(entity)
-        if (existing == null) replaceSupportedPointIds(entity.id, pickupPointIds)
-        entity.toDomain(linkDao.listPointIdsForSource(entity.id), global)
     }
 
     /**
@@ -251,10 +294,10 @@ class WatchSourceRepository(
     suspend fun bindGroupListSources(
         drafts: List<GroupListSourceDraft>,
         globalKeywords: StoredKeywordList,
-    ): List<WatchSource> {
+    ): List<WatchSource> = writeLock.withLock {
         val atAll = newSourceAtAll.first()
         require(drafts.isNotEmpty()) { "请至少保留一个绑定的发团来源" }
-        return database.withTransaction {
+        database.withTransaction {
             drafts.distinctBy { it.merchantId to BoundSourceMatcher.normalizeName(it.sourceName) }.map { draft ->
                 val normalized = draft.sourceName.trim()
                 require(normalized.isNotEmpty()) { "会话名不能为空" }
@@ -264,17 +307,18 @@ class WatchSourceRepository(
                     checkNotNull(database.publicGroupTemplateDao().get(templateId)) { "共享群模板已不存在，请重新选择" }
                         .also { check(it.merchantId == draft.merchantId) { "共享群模板不属于所选商家" } }
                 }
-                val baseKeywords = existing?.resolvedWords(globalKeywords)
+                val existingDomain = existing?.toDomain(linkDao.listPointIdsForSource(existing.id), globalKeywords)
+                val baseKeywords = existingDomain?.keywordList
                     ?: globalKeywords.normalized().copy(followsGlobal = LocalKeywordCategory.entries.toSet())
-                val templateKeywords = template?.keywordList ?: StoredKeywordList()
-                fun allowedAdditions(category: LocalKeywordCategory): List<String> =
-                    templateKeywords.words(category).filterNot { it in baseKeywords.globalExclusions.words(category) }
-                var mergedKeywords = baseKeywords
-                LocalKeywordCategory.entries.forEach { category ->
-                    allowedAdditions(category).forEach { word -> mergedKeywords = mergedKeywords.addWord(category, word) }
+                val mergedKeywords = if (template == null) {
+                    existing?.keywordList ?: baseKeywords.forStorage(globalKeywords)
+                } else {
+                    val preview = previewPublicTemplate(existingDomain, template, globalKeywords, atAll)
+                    if (preview.expandsTriggerScope) {
+                        require(draft.confirmTriggerExpansion) { "套用此参考规则会扩大本群触发范围，请先确认" }
+                    }
+                    mergePublicTemplateKeywords(baseKeywords, preview).forStorage(globalKeywords)
                 }
-                mergedKeywords = if (existing != null && template == null) existing.keywordList
-                else mergedKeywords.forStorage(globalKeywords)
                 val entity = WatchSourceEntity(
                     id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
                     merchantId = draft.merchantId,
@@ -302,6 +346,50 @@ class WatchSourceRepository(
 
     suspend fun publicGroupTemplates(merchantId: String): List<PublicGroupTemplateEntity> =
         database.publicGroupTemplateDao().listForMerchant(merchantId)
+
+    fun observePublicGroupTemplates(merchantId: String): Flow<List<PublicGroupTemplateEntity>> =
+        database.publicGroupTemplateDao().observeForMerchant(merchantId)
+
+    suspend fun previewPublicTemplateForSource(
+        sourceId: String,
+        templateId: String,
+        globalKeywords: StoredKeywordList? = null,
+    ): PublicTemplateMergePreview {
+        val existing = checkNotNull(dao.get(sourceId)) { "发团来源已不存在" }
+        val template = checkNotNull(database.publicGroupTemplateDao().get(templateId)) { "参考规则已不存在，请重新选择" }
+        check(template.merchantId == existing.merchantId) { "参考规则不属于当前商家" }
+        val global = globalKeywords ?: this.globalKeywords.first() ?: StoredKeywordList.seed()
+        val domain = existing.toDomain(linkDao.listPointIdsForSource(existing.id), global)
+        return previewPublicTemplate(domain, template, global, domain.triggerAtAll)
+    }
+
+    suspend fun applyPublicTemplate(
+        sourceId: String,
+        templateId: String,
+        globalKeywords: StoredKeywordList? = null,
+        confirmTriggerExpansion: Boolean = false,
+    ): WatchSource = writeLock.withLock {
+        database.withTransaction {
+            val existing = checkNotNull(dao.get(sourceId)) { "发团来源已不存在" }
+            val template = checkNotNull(database.publicGroupTemplateDao().get(templateId)) { "参考规则已不存在，请重新选择" }
+            check(template.merchantId == existing.merchantId) { "参考规则不属于当前商家" }
+            val global = globalKeywords ?: this.globalKeywords.first() ?: StoredKeywordList.seed()
+            val domain = existing.toDomain(linkDao.listPointIdsForSource(existing.id), global)
+            val preview = previewPublicTemplate(domain, template, global, domain.triggerAtAll)
+            if (preview.expandsTriggerScope) {
+                require(confirmTriggerExpansion) { "套用此参考规则会扩大本群触发范围，请先确认" }
+            }
+            val mergedKeywords = mergePublicTemplateKeywords(domain.keywordList, preview).forStorage(global)
+            val updated = existing.copy(
+                keywordList = mergedKeywords,
+                triggerAtAll = existing.triggerAtAll || template.triggerAtAll,
+                triggerAttachments = (existing.triggerAttachments + template.triggerAttachments).distinct(),
+                triggerKeywords = mergedKeywords.open,
+            )
+            dao.upsert(updated)
+            updated.toDomain(linkDao.listPointIdsForSource(updated.id), global)
+        }
+    }
 
     suspend fun updateSource(
         id: String,

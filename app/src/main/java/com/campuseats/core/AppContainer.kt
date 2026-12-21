@@ -95,6 +95,7 @@ import com.campuseats.storage.GroupBuyOrderRepository
 import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantLearningSampleRepository
 import com.campuseats.storage.MerchantSuspectedRuleRepository
 import com.campuseats.storage.PantryRepository
@@ -152,7 +153,32 @@ open class AppContainer(
     private val updatesDir: java.io.File =
         java.io.File(System.getProperty("java.io.tmpdir"), "campus-eats-updates"),
     private val backupPhotoPort: BackupPhotoPort? = null,
+    val campusListService: com.campuseats.campus.CampusListService =
+        com.campuseats.campus.HttpCampusListService(com.campuseats.BuildConfig.CAMPUS_LIST_SERVICE_URL),
+    authorTokenStore: SecretStore = MemoryOnlySecretStore(),
+    pendingImportsDir: java.io.File = java.io.File(updatesDir.parentFile, "pending-" + java.util.UUID.randomUUID()),
+    campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
+    campusSyncDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-sync-" + java.util.UUID.randomUUID()),
+    campusFollowsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-follows-" + java.util.UUID.randomUUID()),
+    private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
+    val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
 ) {
+    internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
+    val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
+    val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
+    val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
+    val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
+        com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)
+    }
+    private val campusRuleSyncStore = com.campuseats.campus.CampusRuleSyncStore(campusSyncDir)
+    val campusRuleSyncService: com.campuseats.campus.CampusRuleSyncService by lazy {
+        com.campuseats.campus.CampusRuleSyncService(
+            backupService = backupService,
+            authorAccount = authorAccount,
+            draftStore = campusListDraftStore,
+            syncStore = campusRuleSyncStore,
+        )
+    }
     private val injectedNotificationGateway: NotificationGateway = notificationGateway
     private val injectedWakeLockPort: WakeLockPort = wakeLockPort
     private val injectedReconnectPort: NotificationReconnectPort = reconnectPort
@@ -216,6 +242,10 @@ open class AppContainer(
 
     val merchantRepository: MerchantRepository by lazy {
         MerchantRepository(database, clock)
+    }
+
+    val merchantContactRepository: MerchantContactRepository by lazy {
+        MerchantContactRepository(database)
     }
 
     val mealRecordRepository: MealRecordRepository by lazy {
@@ -610,6 +640,7 @@ open class AppContainer(
             keywords = preferencesRepository,
             preferences = preferencesRepository,
             photoPort = backupPhotoPort,
+            currentVersion = currentVersion,
         )
     }
 
@@ -767,10 +798,7 @@ open class AppContainer(
             transport = injectedAppUpdateTransport
                 ?: com.campuseats.update.HttpUrlConnectionAppUpdateTransport(),
             manifestUrl = com.campuseats.BuildConfig.UPDATE_MANIFEST_URL,
-            currentVersion = com.campuseats.update.AppVersion(
-                code = com.campuseats.BuildConfig.VERSION_CODE,
-                name = com.campuseats.BuildConfig.VERSION_NAME,
-            ),
+            currentVersion = currentVersion,
             deviceSdk = android.os.Build.VERSION.SDK_INT,
             updatesDir = updatesDir,
         )
@@ -804,14 +832,29 @@ open class AppContainer(
                 backupFileStore = DirectoryBackupFileStore(java.io.File(appContext.filesDir, "backups")),
                 backupDocumentStoreOverride = AndroidBackupDocumentStore(appContext),
                 secretStoreOverride = AndroidSecretStore(appContext),
+                authorTokenStore = AndroidSecretStore(
+                    appContext,
+                    prefsName = "campus_author_" + java.util.Base64.getUrlEncoder()
+                        .encodeToString(com.campuseats.BuildConfig.CAMPUS_LIST_SERVICE_URL.toByteArray()),
+                    keyAlias = "campus-eats-author-key",
+                ),
                 notificationGateway = AndroidNotificationGateway(appContext),
                 wakeLockPort = AndroidWakeLockPort(appContext),
                 reconnectPort = AndroidNotificationReconnectPort(),
                 keepAlivePort = AndroidKeepAlivePort(appContext),
                 activeNotificationSource = AndroidActiveNotificationSource(),
                 apkInstallerPort = com.campuseats.update.AndroidApkInstallerPort(appContext),
+                pendingImportsDir = appContext.noBackupFilesDir.resolve("pending-list-imports"),
+                campusDraftsDir = appContext.noBackupFilesDir.resolve("campus-list-drafts"),
+                campusSyncDir = appContext.noBackupFilesDir.resolve("campus-list-sync"),
                 updatesDir = java.io.File(appContext.cacheDir, "updates"),
                 backupPhotoPort = DirectoryBackupPhotoStore(java.io.File(appContext.filesDir, "meal_photos")),
+                catalogDeviceId = run {
+                    val prefs = appContext.getSharedPreferences("campus_catalog_device", Context.MODE_PRIVATE)
+                    prefs.getString("id", null) ?: java.util.UUID.randomUUID().toString().also {
+                        prefs.edit().putString("id", it).apply()
+                    }
+                },
             )
         }
     }

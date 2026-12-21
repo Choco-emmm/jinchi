@@ -12,6 +12,8 @@ import com.campuseats.storage.ChannelPlatform
 @Database(
     entities = [
         MerchantEntity::class,
+        CatalogImport::class,
+        com.campuseats.storage.MerchantContact::class,
         ChannelEntryEntity::class,
         CustomGroupEntity::class,
         MerchantGroupCrossRef::class,
@@ -58,12 +60,14 @@ import com.campuseats.storage.ChannelPlatform
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
     // 现货余量校正新增可追溯消耗累计，升到 41。
-    version = 43,
+    version = 45,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
 abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun merchantDao(): MerchantDao
+    abstract fun merchantContactDao(): MerchantContactDao
+    abstract fun catalogImportDao(): CatalogImportDao
     abstract fun customGroupDao(): CustomGroupDao
     abstract fun mealRecordDao(): MealRecordDao
     abstract fun groupBuyActivityDao(): GroupBuyActivityDao
@@ -1031,6 +1035,35 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_44_45 = object : Migration(44, 45) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE catalog_imports (
+                        workId TEXT NOT NULL, entryId TEXT NOT NULL, merchantId TEXT NOT NULL,
+                        contentVersion INTEGER NOT NULL, school TEXT NOT NULL, campus TEXT NOT NULL,
+                        name TEXT NOT NULL, author TEXT NOT NULL, snapshot TEXT NOT NULL,
+                        PRIMARY KEY(workId, entryId),
+                        FOREIGN KEY(merchantId) REFERENCES merchants(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )""",
+                )
+                db.execSQL("CREATE INDEX index_catalog_imports_merchantId ON catalog_imports(merchantId)")
+            }
+        }
+
+        internal val MIGRATION_43_44 = object : Migration(43, 44) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE merchant_contacts (
+                        merchantId TEXT NOT NULL, id TEXT NOT NULL PRIMARY KEY,
+                        wechatId TEXT NOT NULL, phone TEXT NOT NULL,
+                        qrBase64 TEXT NOT NULL, joinInstructions TEXT NOT NULL,
+                        FOREIGN KEY(merchantId) REFERENCES merchants(id) ON DELETE CASCADE
+                    )""",
+                )
+                db.execSQL("CREATE INDEX index_merchant_contacts_merchantId ON merchant_contacts (merchantId)")
+            }
+        }
+
         internal val MIGRATION_42_43 = object : Migration(42, 43) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE pantry_items ADD COLUMN recognizedSpec TEXT")
@@ -1184,6 +1217,8 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_40_41,
                     MIGRATION_41_42,
                     MIGRATION_42_43,
+                    MIGRATION_43_44,
+                    MIGRATION_44_45,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

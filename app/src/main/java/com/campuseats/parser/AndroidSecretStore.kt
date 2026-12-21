@@ -17,9 +17,13 @@ import javax.crypto.spec.GCMParameterSpec
  *
  * 本类直接绑定 Android Keystore，不在 JVM 单测里实例化；纯策略与读写约定由 [FakeSecretStore] 覆盖。
  */
-class AndroidSecretStore(context: Context) : SecretStore {
+class AndroidSecretStore(
+    context: Context,
+    prefsName: String = PREFS_NAME,
+    private val keyAlias: String = KEY_ALIAS,
+) : SecretStore {
 
-    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    private val prefs = context.applicationContext.getSharedPreferences(prefsName, Context.MODE_PRIVATE)
 
     override fun read(): String? {
         val cipherText = prefs.getString(KEY_CIPHERTEXT, null) ?: return null
@@ -58,10 +62,10 @@ class AndroidSecretStore(context: Context) : SecretStore {
 
     private fun secretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
-        (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
+        (keyStore.getKey(keyAlias, null) as? SecretKey)?.let { return it }
         val generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, ANDROID_KEYSTORE)
         val spec = KeyGenParameterSpec.Builder(
-            KEY_ALIAS,
+            keyAlias,
             KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT,
         )
             .setBlockModes(KeyProperties.BLOCK_MODE_GCM)

@@ -209,7 +209,7 @@ class SourcePickupPointConfigUiTest {
             )
 
             val done = CompletableDeferred<String>()
-            val coordinator = WatchSourceBindingCoordinator(sources, this) { done.complete(it) }
+            val coordinator = WatchSourceBindingCoordinator(sources, this, onMessage = { done.complete(it) })
             coordinator.restoreMerchantDefaultPoints(src.id)
             val message = done.await()
 

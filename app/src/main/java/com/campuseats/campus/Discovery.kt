@@ -1,0 +1,173 @@
+package com.campuseats.campus
+
+import androidx.room.withTransaction
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.db.CatalogImport
+import kotlinx.serialization.encodeToString
+
+import com.campuseats.storage.backup.*
+import com.campuseats.update.AppVersion
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.*
+
+@Serializable
+data class CatalogMerchant(val id: String, val name: String)
+
+@Serializable
+data class CatalogWork(
+    val id: String, val school: String, val campus: String, val name: String,
+    val author: String, val note: String, val contentVersion: Int, val updated: Long,
+    val schemaVersion: Int, val senderAppVersion: AppVersion, val merchants: List<CatalogMerchant>,
+    val importCount: Int = 0,
+    val derivedFrom: DerivedOrigin? = null,
+)
+
+@Serializable
+data class CatalogDelivery(
+    val id: String, val contentVersion: Int, val updated: Long,
+    val entryIds: List<String>, val content: Submission,
+    val importCount: Int = 0,
+    /** 仅预览响应携带；确认导入后凭它按同一作品版次与商家范围换取联系方式。 */
+    val confirmToken: String = "",
+) {
+    fun pack() = with(content) {
+        RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
+            senderAppVersion, contentVersion)
+    }
+}
+
+@Serializable
+data class CatalogContactNotice(
+    val workId: String,
+    val entryId: String,
+    val field: String,
+    val updated: Long = 0,
+)
+
+private val catalogJson = Json { ignoreUnknownKeys = true }
+
+suspend fun CampusListService.recordCatalogImport(workId: String, deviceToken: String): Int {
+    val response = post("catalog/import", buildJsonObject {
+        put("workId", workId)
+        put("deviceToken", deviceToken)
+    }, null)
+    return response["importCount"]?.jsonPrimitive?.int ?: 0
+}
+
+suspend fun CampusListService.catalog(): List<CatalogWork> =
+    catalogJson.decodeFromJsonElement(post("catalog", buildJsonObject {}, null).getValue("works"))
+
+suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): CatalogDelivery {
+    if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
+    val names = work.merchants.associate { it.id to it.name }
+    require(ids.isNotEmpty() && ids.distinct() == ids && names.keys.containsAll(ids))
+    val response = post("catalog/select", buildJsonObject {
+        put("id", work.id)
+        put("contentVersion", work.contentVersion)
+        put("entryIds", Json.encodeToJsonElement(ids))
+    }, null)
+    val result = catalogJson.decodeFromJsonElement<CatalogDelivery>(response)
+    require(result.id == work.id && result.contentVersion == work.contentVersion && result.entryIds == ids)
+    with(result.content) {
+        require(school == work.school && campus == work.campus && name == work.name && author == work.author)
+        require(schemaVersion == work.schemaVersion && senderAppVersion == work.senderAppVersion)
+        require(merchants.map { it.name } == ids.map(names::getValue))
+        require(merchants.all { it.contacts.isEmpty() })
+    }
+    return result
+}
+
+internal suspend fun CampusListService.deliverContacts(preview: CatalogDelivery): CatalogDelivery {
+    if (preview.content.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
+    if (preview.confirmToken.isBlank()) throw CampusServiceError(403, "confirmation_required")
+    val ids = preview.entryIds
+    val names = preview.content.merchants.map { it.name }
+    val response = post("catalog/deliver", buildJsonObject {
+        put("id", preview.id)
+        put("contentVersion", preview.contentVersion)
+        put("entryIds", Json.encodeToJsonElement(ids))
+        put("confirmToken", preview.confirmToken)
+    }, null)
+    val result = catalogJson.decodeFromJsonElement<CatalogDelivery>(response)
+    require(result.id == preview.id && result.contentVersion == preview.contentVersion && result.entryIds == ids)
+    with(result.content) {
+        require(school == preview.content.school && campus == preview.content.campus &&
+            name == preview.content.name && author == preview.content.author)
+        require(schemaVersion == preview.content.schemaVersion &&
+            senderAppVersion == preview.content.senderAppVersion)
+        require(merchants.map { it.name } == names)
+        require(merchants.all { merchant -> merchant.contacts.all {
+            it.wechatId.length <= 128 && it.phone.length <= 64 && it.joinInstructions.length <= 4096
+        } })
+    }
+    return result
+}
+
+suspend fun CampusListService.contactNotices(
+    items: List<Pair<String, String>>,
+): List<CatalogContactNotice> {
+    if (items.isEmpty()) return emptyList()
+    val notices = mutableListOf<CatalogContactNotice>()
+    items.distinct().chunked(100).forEach { chunk ->
+        val response = post("catalog/notices", buildJsonObject {
+            put("items", Json.encodeToJsonElement(chunk.map { (workId, entryId) ->
+                buildJsonObject {
+                    put("workId", workId)
+                    put("entryId", entryId)
+                }
+            }))
+        }, null)
+        notices += catalogJson.decodeFromJsonElement<List<CatalogContactNotice>>(response.getValue("notices"))
+    }
+    return notices
+}
+
+internal suspend fun CampusListService.resumeCatalog(
+    imports: PendingListImports, entry: PendingListImports.Entry,
+): CatalogDelivery {
+    imports.read(entry)
+    val revision = checkNotNull(entry.info?.catalog)
+    val work = catalog().singleOrNull {
+        it.id == revision.listId && it.contentVersion == revision.contentVersion
+    } ?: throw CampusServiceError(404, "not_found")
+    return select(work, revision.entryIds)
+}
+
+internal suspend fun AppContainer.previewCatalog(delivery: CatalogDelivery): TemplateImportPreview {
+    val campuses = database.catalogImportDao().all()
+        .groupBy({ it.merchantId }, { MatchCampus(it.school, it.campus) }).mapValues { it.value.toSet() }
+    val preview = backupService.previewTemplate(
+        delivery.pack().encode().encodeToByteArray(),
+        MatchCampus(delivery.content.school, delivery.content.campus), campuses,
+    )
+    return backupService.reviewTemplate(preview, preview.merchants.map { it.sourceId }.toSet())
+}
+
+internal suspend fun AppContainer.recheckCatalogDelivery(
+    preview: TemplateImportPreview, delivery: CatalogDelivery,
+): TemplateImportPreview {
+    val ids = checkNotNull(preview.reviewedIds)
+    require(ids == preview.merchants.map { it.sourceId }.toSet() && ids.size == delivery.entryIds.size)
+    val deliveredContacts = delivery.entryIds.indices.associate { index ->
+        index.toString() to delivery.content.merchants[index].contacts
+    }
+    return backupService.reviewTemplate(preview, ids, preview.decisions, deliveredContacts)
+}
+
+internal data class CatalogCommitResult(val summary: ImportSummary, val rows: List<CatalogImport>)
+
+internal suspend fun AppContainer.commitCatalog(
+    delivery: CatalogDelivery, preview: TemplateImportPreview,
+): CatalogCommitResult = database.withTransaction {
+    require(preview.pack == delivery.pack().validated())
+    val summary = backupService.confirmTemplate(preview, checkNotNull(preview.reviewedIds))
+    val rows = preview.merchants.mapIndexedNotNull { index, diff ->
+        val localId = summary.localMerchantIds[diff.sourceId] ?: return@mapIndexedNotNull null
+        with(delivery.content) {
+            CatalogImport(delivery.id, delivery.entryIds[index], localId, delivery.contentVersion,
+                school, campus, name, author, Json.encodeToString(diff.incoming))
+        }
+    }
+    database.catalogImportDao().save(rows)
+    CatalogCommitResult(summary, rows)
+}

@@ -22,6 +22,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.campuseats.storage.backup.MatchDecision
 import com.campuseats.storage.backup.TemplateDiffStatus
 import com.campuseats.storage.backup.TemplateImportPreview
 
@@ -33,36 +34,81 @@ fun RulePackImportPreviewScreen(
     onToggle: (String) -> Unit,
     onCancel: () -> Unit,
     confirming: Boolean = false,
+    contactsChecked: Boolean = false,
+    onDecide: ((String, MatchDecision) -> Unit)? = null,
     onConfirm: () -> Unit,
 ) {
-    Scaffold(topBar = { TopAppBar(title = { Text("导入同校规则包") }) }) { insets ->
+    Scaffold(topBar = { TopAppBar(title = { Text("同校清单增量导入") }) }) { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text("文件内的商家公开规则将在确认后补入。", style = MaterialTheme.typography.bodyMedium)
-            preview.merchants.forEach { diff ->
+            Text(when {
+                preview.reviewedIds == null -> "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
+                preview.needsDecision || preview.decisions.isNotEmpty() -> "共享联系人可能对应不同配送范围，请核对后确认。"
+                contactsChecked -> "已在本机完成联系方式核对，确认后写入所选变化。"
+                else -> "已按清单规则核对本机资料；点击确认导入后才会获取所选商家的联系方式，并在本机再次核对重复。确认前不会写入。"
+            })
+
+            preview.merchants.sortedBy { it.status }.forEach { diff ->
                 val selected = diff.sourceId in selectedIds
+                val enabled = preview.reviewedIds == null && !confirming &&
+                    (diff.selectable || (onDecide != null && diff.status == TemplateDiffStatus.AMBIGUOUS))
+                if (preview.reviewedIds != null && !selected) return@forEach
                 Row(
-                    Modifier.fillMaxWidth().toggleable(selected, enabled = diff.selectable, role = Role.Checkbox) {
+                    Modifier.fillMaxWidth().toggleable(selected, enabled = enabled, role = Role.Checkbox) {
                         onToggle(diff.sourceId)
                     },
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Checkbox(checked = selected, onCheckedChange = null, enabled = diff.selectable)
+                    Checkbox(checked = selected, onCheckedChange = null, enabled = enabled)
                     Column(Modifier.weight(1f)) {
                         Text(diff.incoming.name, style = MaterialTheme.typography.titleMedium)
                         Text(when(diff.status) {
                             TemplateDiffStatus.ADD -> "新增"
                             TemplateDiffStatus.FILL -> "补缺"
-                            TemplateDiffStatus.SKIP -> "跳过"
-                            TemplateDiffStatus.AMBIGUOUS -> "需人工确认"
+                            TemplateDiffStatus.SKIP -> "无需变更"
+                            TemplateDiffStatus.AMBIGUOUS -> "匹配不确定"
                         }, style = MaterialTheme.typography.bodySmall)
+                        if (preview.decisions[diff.sourceId] == MatchDecision.Skip) Text("已跳过")
+                        if (preview.reviewedIds != null && onDecide != null &&
+                            (diff.status == TemplateDiffStatus.AMBIGUOUS || diff.sourceId in preview.decisions)
+                        ) {
+                            diff.candidates.forEachIndexed { index, candidate ->
+                                val choice = MatchDecision.Merge(candidate.id)
+                                val detail = (candidate.campuses.map { it.displayLabel() } + candidate.pickupPoints)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                val label = listOf("合并到 ${index + 1}. ${candidate.name}", detail)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                if (candidate.sharesContact) Text("联系方式相同")
+                                OutlinedButton(
+                                    enabled = !confirming && preview.decisions[diff.sourceId] != choice,
+                                    onClick = { onDecide(diff.sourceId, choice) },
+                                ) { Text(label) }
+                            }
+                            OutlinedButton(
+                                enabled = !confirming && preview.decisions[diff.sourceId] != MatchDecision.Separate,
+                                onClick = { onDecide(diff.sourceId, MatchDecision.Separate) },
+                            ) { Text("保留独立商家") }
+                            OutlinedButton(
+                                enabled = !confirming && preview.decisions[diff.sourceId] != MatchDecision.Skip,
+                                onClick = { onDecide(diff.sourceId, MatchDecision.Skip) },
+                            ) { Text("跳过") }
+                        }
                         diff.channels.forEach { channel ->
                             Text("${channel.platform.displayName} · ${channel.label} · ${channel.rawTarget}", style = MaterialTheme.typography.bodySmall)
                         }
                         diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
                         diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
+                        if (preview.reviewedIds == null && diff.incoming.contacts.isNotEmpty()) {
+                            Text("附 ${diff.incoming.contacts.size} 位联系人，导入后可在商家详情查看", style = MaterialTheme.typography.bodySmall)
+                        } else if (preview.reviewedIds != null && diff.missingContacts.isNotEmpty()) {
+                            Text("将补充 ${diff.missingContacts.size} 位联系人，导入后可在商家详情查看", style = MaterialTheme.typography.bodySmall)
+                        } else if (preview.reviewedIds != null && diff.incoming.contacts.isNotEmpty()) {
+                            Text("本机已有相同联系方式", style = MaterialTheme.typography.bodySmall)
+                        }
                         diff.missingGroupTemplates.forEach { template ->
                             val ruleCount = template.open.size + template.stop.size + template.block.size +
                                 template.triggerAttachments.size + if (template.triggerAtAll) 1 else 0
@@ -92,8 +138,8 @@ fun RulePackImportPreviewScreen(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming) { Text(if (confirming) "正在导入" else "确认导入") }
-                OutlinedButton(onClick = onCancel) { Text("取消") }
+                Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming && !preview.needsDecision) { Text(if (confirming) "正在导入" else "确认导入") }
+                OutlinedButton(onClick = onCancel, enabled = !confirming) { Text("取消") }
             }
         }
     }
