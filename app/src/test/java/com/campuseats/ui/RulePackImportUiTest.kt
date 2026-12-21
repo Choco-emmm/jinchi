@@ -34,7 +34,9 @@ import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.AndroidBackupDocumentStore
 import com.campuseats.storage.backup.RulePack
+import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackChannel
+import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
@@ -45,6 +47,7 @@ import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForText
 import com.campuseats.ui.settings.DataBackupHost
+import com.campuseats.update.AppVersion
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -67,7 +70,7 @@ class RulePackImportUiTest {
     @get:Rule val rules = uiTestRuleChain(resources, compose, temp)
 
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
-    private fun newContainer(): AppContainer {
+    private fun newContainer(currentVersion: AppVersion = AppVersion.current): AppContainer {
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         resources.database = db
@@ -77,7 +80,28 @@ class RulePackImportUiTest {
             preferencesRepository = UserPreferencesRepository(TestFixtures.newTestDataStore(temp.root, scope)),
             externalLaunchPort = FakeExternalLaunchPort(),
             backupDocumentStoreOverride = AndroidBackupDocumentStore(context),
+            currentVersion = currentVersion,
         )
+    }
+
+    @Test
+    fun olderReceiverSeesBothVersionNamesAndCanOpenOfficialUpdatesWithoutImporting() {
+        val uri = Uri.parse("content://example.test/files/newer.json")
+        val container = newContainer(AppVersion(41, "2.1"))
+        val pack = RulePackCatalog(
+            listOf(RulePackChoice("shop", RulePackMerchant("午餐档", "DELIVERY"), emptyList())),
+            updatedAtEpochMillis = 1, currentVersion = AppVersion(42, "2.2"),
+        ).preview(setOf("shop"))
+        shadowOf(context.contentResolver).registerInputStream(uri, pack.encode().byteInputStream())
+        val pending = mutableStateOf<String?>(uri.toString())
+        compose.setThemedContent {
+            CampusEatsApp(container, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+        }
+        compose.waitForText("分享者使用今吃 v2.2，本机为 v2.1。请先升级今吃再导入。").assertIsDisplayed()
+        compose.onNodeWithText("确认导入").assertDoesNotExist()
+        compose.onNodeWithText("前往更新").performClick()
+        compose.waitForText("版本与更新").assertIsDisplayed()
+        assertThat(runBlocking { container.backupService.exportFull() }.merchants).isEmpty()
     }
 
     @Test

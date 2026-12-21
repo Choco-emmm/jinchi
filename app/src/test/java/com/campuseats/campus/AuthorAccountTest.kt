@@ -2,9 +2,12 @@ package com.campuseats.campus
 
 import com.campuseats.testutil.FakeSecretStore
 import com.google.common.truth.Truth.assertThat
-import com.sun.net.httpserver.HttpServer
 import java.io.IOException
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -47,26 +50,12 @@ class AuthorAccountTest {
 
     @Test
     fun loginSendsOnlyEmailAndCodeAndReopenVerifiesPersistedSession() = runBlocking {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/v1/") { request ->
-            val body = Json.parseToJsonElement(request.requestBody.reader().readText()).jsonObject
-            val reply = when (request.requestURI.path) {
-                "/v1/auth/code" -> if (body.keys == setOf("email")) "{}" else null
-                "/v1/auth/login" -> if (body.keys == setOf("email", "code")) {
-                    """{"token":"first","id":"1","nickname":"食堂同学"}"""
-                } else null
-                "/v1/auth/me" -> if (request.requestHeaders.getFirst("Authorization") == "Bearer first") {
-                    """{"id":"1","nickname":"二食堂同学"}"""
-                } else null
-                else -> null
+        ServerSocket(0, 3, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 10_000
+            val requests = launch(Dispatchers.IO) {
+                repeat(3) { server.accept().use { respondToAuthRequest(it) } }
             }
-            val bytes = (reply ?: "{}").toByteArray()
-            request.sendResponseHeaders(if (reply == null) 400 else 200, bytes.size.toLong())
-            request.responseBody.use { it.write(bytes) }
-        }
-        server.start()
-        try {
-            val service = HttpCampusListService("http://127.0.0.1:${server.address.port}/v1")
+            val service = HttpCampusListService("http://127.0.0.1:${server.localPort}/v1")
             val store = FakeSecretStore()
             val first = AuthorAccount(service, store)
             first.sendCode("student@example.org")
@@ -75,8 +64,36 @@ class AuthorAccountTest {
             val reopened = AuthorAccount(service, store)
             reopened.restore()
             assertThat(reopened.author.value).isEqualTo(CampusAuthor("1", "二食堂同学"))
-        } finally {
-            server.stop(0)
+            requests.join()
         }
+    }
+
+    private fun respondToAuthRequest(socket: Socket) {
+        socket.soTimeout = 10_000
+        // Read one character per byte so Content-Length also works for UTF-8 requests.
+        val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+        val request = input.readLine().split(' ')
+        assertThat(request.first()).isEqualTo("POST")
+        val headers = generateSequence { input.readLine() }.takeWhile { it.isNotEmpty() }
+            .associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        val bytes = ByteArray(headers.getValue("content-length").toInt()) { input.read().toByte() }
+        val body = Json.parseToJsonElement(bytes.decodeToString()).jsonObject
+        val reply = when (request[1]) {
+            "/v1/auth/code" -> {
+                assertThat(body.keys).containsExactly("email")
+                "{}"
+            }
+            "/v1/auth/login" -> {
+                assertThat(body.keys).containsExactly("email", "code")
+                """{"token":"first","id":"1","nickname":"食堂同学"}"""
+            }
+            "/v1/auth/me" -> {
+                assertThat(headers["authorization"]).isEqualTo("Bearer first")
+                """{"id":"1","nickname":"二食堂同学"}"""
+            }
+            else -> error("Unexpected request")
+        }.toByteArray()
+        val head = "HTTP/1.1 200 OK\r\nContent-Length: ${reply.size}\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().write(head.toByteArray() + reply)
     }
 }
