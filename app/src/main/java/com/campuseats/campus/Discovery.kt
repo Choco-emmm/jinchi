@@ -18,12 +18,14 @@ data class CatalogWork(
     val id: String, val school: String, val campus: String, val name: String,
     val author: String, val note: String, val contentVersion: Int, val updated: Long,
     val schemaVersion: Int, val senderAppVersion: AppVersion, val merchants: List<CatalogMerchant>,
+    val importCount: Int = 0,
 )
 
 @Serializable
 data class CatalogDelivery(
     val id: String, val contentVersion: Int, val updated: Long,
     val entryIds: List<String>, val content: Submission,
+    val importCount: Int = 0,
 ) {
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
@@ -32,6 +34,14 @@ data class CatalogDelivery(
 }
 
 private val catalogJson = Json { ignoreUnknownKeys = true }
+
+suspend fun CampusListService.recordCatalogImport(workId: String, deviceToken: String): Int {
+    val response = post("catalog/import", buildJsonObject {
+        put("workId", workId)
+        put("deviceToken", deviceToken)
+    }, null)
+    return response["importCount"]?.jsonPrimitive?.int ?: 0
+}
 
 suspend fun CampusListService.catalog(): List<CatalogWork> =
     catalogJson.decodeFromJsonElement(post("catalog", buildJsonObject {}, null).getValue("works"))

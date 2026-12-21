@@ -114,7 +114,7 @@ function render() {
       line('h2', work.name),
       line('small', work.author + ' · 第 ' + work.contentVersion + ' 版 · ' + date + ' 更新'),
       line('p', work.note || '暂无简介'),
-      line('p', work.merchants.length + ' 家商家' + (work.contactMerchantCount ? '（' + work.contactMerchantCount + ' 家附联系方式）' : '') + ' · ' + work.merchants.map(m => m.name).join('、')),
+line('p', work.merchants.length + ' 家商家' + (work.contactMerchantCount ? '（' + work.contactMerchantCount + ' 家附联系方式）' : '') + ' · ' + (work.importCount || 0) + ' 次导入 · ' + work.merchants.map(m => m.name).join('、')),
       action,
     );
     works.append(card);

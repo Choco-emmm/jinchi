@@ -160,6 +160,7 @@ open class AppContainer(
     campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
     campusSyncDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-sync-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
+    val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
@@ -843,6 +844,12 @@ open class AppContainer(
                 campusSyncDir = appContext.noBackupFilesDir.resolve("campus-list-sync"),
                 updatesDir = java.io.File(appContext.cacheDir, "updates"),
                 backupPhotoPort = DirectoryBackupPhotoStore(java.io.File(appContext.filesDir, "meal_photos")),
+                catalogDeviceId = run {
+                    val prefs = appContext.getSharedPreferences("campus_catalog_device", Context.MODE_PRIVATE)
+                    prefs.getString("id", null) ?: java.util.UUID.randomUUID().toString().also {
+                        prefs.edit().putString("id", it).apply()
+                    }
+                },
             )
         }
     }

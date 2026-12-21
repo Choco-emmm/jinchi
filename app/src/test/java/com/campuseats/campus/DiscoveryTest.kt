@@ -137,4 +137,26 @@ class DiscoveryTest {
             .isInstanceOf(CampusServiceError::class.java)
         assertThat(selections).isEqualTo(1)
     }
+
+    @Test fun recordCatalogImportSendsOnlyWorkIdAndAnonymousInstallToken(): Unit = runBlocking {
+        var calls = 0
+        val tokens = mutableSetOf<String>()
+        val service = CampusListService { path, body, token ->
+            check(path == "catalog/import")
+            assertThat(token).isNull()
+            assertThat(body.keys).containsExactly("workId", "deviceToken")
+            assertThat(body.getValue("workId").jsonPrimitive.content).isEqualTo("work")
+            val deviceToken = body.getValue("deviceToken").jsonPrimitive.content
+            tokens += deviceToken
+            calls++
+            buildJsonObject { put("importCount", 1) }
+        }
+        val deviceA = java.util.UUID.randomUUID().toString()
+        val deviceB = java.util.UUID.randomUUID().toString()
+        assertThat(service.recordCatalogImport("work", deviceA)).isEqualTo(1)
+        assertThat(service.recordCatalogImport("work", deviceA)).isEqualTo(1)
+        assertThat(service.recordCatalogImport("work", deviceB)).isEqualTo(1)
+        assertThat(calls).isEqualTo(3)
+        assertThat(tokens).containsExactly(deviceA, deviceB)
+    }
 }

@@ -1,6 +1,7 @@
 """Campus list API. Run behind an HTTPS reverse proxy on the same host."""
 import publication
 import catalog
+import import_counts
 import reports
 import os
 from publication import ApiError
@@ -101,7 +102,7 @@ class Request:
                 raise ApiError(403, "admin_required")
             if route == "admin/works":
                 rows = self.db.execute("SELECT * FROM works ORDER BY updated DESC")
-                return {"works": [publication.work(row, admin=True) for row in rows]}
+                return {"works": [publication.work(row, admin=True, db=self.db) for row in rows]}
             if route == "admin/review":
                 return publication.review(self.db, data, self.now)
             if route == "admin/contact-usages":
@@ -114,6 +115,8 @@ class Request:
             return catalog.catalog(self.db, data)
         if route == "catalog/select":
             return catalog.select(self.db, data)
+        if route == "catalog/import":
+            return import_counts.record(self.db, data, self.now)
         if route == "reports/submit":
             return reports.submit(self.db, data, self.now)
         if route == "reports/status":
@@ -190,7 +193,7 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(database, send_code, clock=time.time, port=8787):
     with closing(sqlite3.connect(database)) as db:
-        db.executescript(SCHEMA + publication.SCHEMA + reports.SCHEMA)
+        db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA)
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database
     server.admin_token = ""

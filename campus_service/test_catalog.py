@@ -23,6 +23,7 @@ class CatalogTest(ServiceFixture):
         rows = self.post("catalog", school="示例大学", campus="北区")["works"]
         self.assertEqual(["新版", "简版", "旧版"], [r["name"] for r in rows])
         self.assertEqual(dict(sample(), id=work["id"], contentVersion=1, updated=self.now,
+                              importCount=0,
                               name="新版", author="小陈", merchants=[dict(id=work["entryIds"][0], name="饭团")]),
                          rows[0])
         self.assertEqual(5, len(self.post("catalog")["works"]))
@@ -42,6 +43,46 @@ class CatalogTest(ServiceFixture):
         self.post("admin/review", "admin", id=work["id"], entryIds=ids, action="remove", reason="已过期")
         self.post("catalog/select", status=404, **query)
         self.assertEqual([], self.post("catalog")["works"])
+
+    def test_import_counts_are_per_install_version_independent_and_consistent(self):
+        work = self.publish(name="计数清单")
+        query = dict(id=work["id"], contentVersion=1, entryIds=work["entryIds"])
+        # Preview/select and private files do not send a count; only catalog/import counts.
+        self.post("catalog/select", **query)
+        self.assertEqual(0, self.post("catalog")["works"][0]["importCount"])
+        self.assertEqual(0, self.post("works/mine", self.author)["works"][0]["importCount"])
+
+        first = self.post("catalog/import", workId=work["id"], deviceToken="device-alpha-0001")
+        self.assertEqual(1, first["importCount"])
+        # Retry / duplicate request on the same install never double counts.
+        self.assertEqual(1, self.post("catalog/import", workId=work["id"], deviceToken="device-alpha-0001")["importCount"])
+        # Second simulated device contributes one more.
+        self.assertEqual(2, self.post("catalog/import", workId=work["id"], deviceToken="device-beta-0002")["importCount"])
+
+        # New content version published: same installs remain counted once, not per version.
+        updated = dict(work["content"], name="计数清单", note="第二版说明")
+        pending = self.post("works/submit", self.author, id=work["id"], baseVersion=1,
+                            entryIds=work["entryIds"], content=dict(updated, merchants=work["content"]["merchants"]))
+        live = self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
+                         action="approve", reviewToken=pending["reviewToken"],
+                         reviewedContacts=self.post("admin/works", "admin")["works"][0].get("contactReview", []))
+        self.assertEqual(2, live["contentVersion"])
+        self.assertEqual(2, live["importCount"])
+        self.assertEqual(2, self.post("catalog/import", workId=work["id"], deviceToken="device-alpha-0001")["importCount"])
+        self.assertEqual(2, self.post("catalog/import", workId=work["id"], deviceToken="device-beta-0002")["importCount"])
+
+        catalog_work = self.post("catalog")["works"][0]
+        self.assertEqual(2, catalog_work["importCount"])
+        self.assertEqual(2, self.post("catalog/select", id=work["id"], contentVersion=2,
+                                      entryIds=work["entryIds"])["importCount"])
+        self.assertEqual(2, self.post("works/mine", self.author)["works"][0]["importCount"])
+        self.assertEqual(2, self.post("admin/works", "admin")["works"][0]["importCount"])
+
+        # Unknown works and malformed tokens are rejected without changing counts.
+        self.post("catalog/import", status=404, workId="missing-work", deviceToken="device-alpha-0001")
+        self.post("catalog/import", status=400, workId=work["id"], deviceToken="")
+        self.post("catalog/import", status=400, workId=work["id"], deviceToken="short")
+        self.assertEqual(2, self.post("catalog")["works"][0]["importCount"])
 
     def test_disguised_contacts(self):
         for text in ("加Ｖ abc", "微 信", "1/38/0000/1234", "扫​码进群", "一三八零零零零一二三四", "VX abc"):
