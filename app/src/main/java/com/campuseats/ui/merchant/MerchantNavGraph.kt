@@ -117,7 +117,10 @@ internal fun NavGraphBuilder.merchantDestinations(
     composable(AppRoutes.FAVORITES_IMPORT) {
         val favoritesImportUris = currentFavoritesImportUris()
         var retryToken by remember { mutableStateOf(0) }
-        val imageUris = favoritesImportUris
+        val pendingInput = captureHost.pendingCaptureInput
+        val imageUris = favoritesImportUris.ifEmpty {
+            pendingInput?.imageUris?.ifEmpty { listOfNotNull(pendingInput.imageUri) }.orEmpty()
+        }
         val prefilled = captureHost.prefilledFavorites
         val baseState by produceState<FavoritesImportUiState>(
             initialValue = FavoritesImportUiState.Loading,
