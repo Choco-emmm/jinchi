@@ -260,16 +260,25 @@ fun DataBackupHost(
             preview = preview,
             selectedIds = selectedTemplateIds,
             onToggle = { id -> selectedTemplateIds = if (id in selectedTemplateIds) selectedTemplateIds - id else selectedTemplateIds + id },
-            onCancel = { templatePreview = null },
+            onCancel = {
+                templatePreview = null
+                selectedTemplateIds = emptySet()
+                resuming = null
+            },
             confirming = confirmingTemplate,
             onDecide = { id, choice ->
-                confirmingTemplate = true
-                scope.launch {
-                    runCatching {
-                        container.backupService.reviewTemplate(preview, selectedTemplateIds, preview.decisions + (id to choice))
-                    }.onSuccess { if (templatePreview === preview) templatePreview = it }
-                        .onFailure { onMessage(it.message ?: "核对失败，请重试") }
-                    confirmingTemplate = false
+                if (!confirmingTemplate) {
+                    confirmingTemplate = true
+                    scope.launch {
+                        try {
+                            runCatching {
+                                container.backupService.reviewTemplate(preview, selectedTemplateIds, preview.decisions + (id to choice))
+                            }.onSuccess { if (templatePreview === preview) templatePreview = it }
+                                .onFailure { onMessage(it.message ?: "核对失败，请重试") }
+                        } finally {
+                            confirmingTemplate = false
+                        }
+                    }
                 }
             },
             onConfirm = {

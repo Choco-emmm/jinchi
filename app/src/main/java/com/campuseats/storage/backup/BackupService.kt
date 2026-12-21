@@ -93,7 +93,7 @@ data class ImportSummary(
     /** 导入前写入的回滚快照名；MERGE 与 RESTORE 两种模式都会留存。 */
     var snapshotName: String? = null,
     /** 仅同校清单按商家统计补缺，个人备份保留原有条目统计。 */
-    val merchantsFilled: Int? = null,
+    var merchantsFilled: Int? = null,
     val localMerchantIds: MutableMap<String, String> = mutableMapOf(),
 )
 
@@ -479,6 +479,12 @@ class BackupService(
         localCampuses: Map<String, Set<MatchCampus>> = emptyMap(),
     ): TemplateImportPreview = previewPublicPack(decodePublicFile(bytes), MatchContext(campus, localCampuses))
 
+    suspend fun previewTemplate(
+        pack: RulePack,
+        campus: MatchCampus? = null,
+        localCampuses: Map<String, Set<MatchCampus>> = emptyMap(),
+    ): TemplateImportPreview = previewPublicPack(pack.validated(), MatchContext(campus, localCampuses))
+
     private suspend fun previewPublicPack(pack: RulePack, context: MatchContext = MatchContext()): TemplateImportPreview {
         pack.checkCompatibility(currentVersion)
         return database.withTransaction { database.previewPublicPack(pack, context) }
@@ -488,11 +494,15 @@ class BackupService(
         preview: TemplateImportPreview,
         selectedIds: Set<String>,
         decisions: Map<String, MatchDecision> = emptyMap(),
+        deliveredContacts: Map<String, List<RulePackContact>>? = null,
     ): TemplateImportPreview {
         require(preview.merchants.map { it.sourceId }.toSet().containsAll(selectedIds))
         require(selectedIds.containsAll(decisions.keys))
         require(preview.reviewedIds == null || preview.reviewedIds == selectedIds)
-        return previewPublicPack(preview.pack, preview.context.copy(selected = selectedIds.toSet(), decisions = decisions.toMap()))
+        val pack = if (deliveredContacts == null) preview.pack else {
+            preview.pack.withDeliveredContacts(selectedIds, deliveredContacts)
+        }
+        return previewPublicPack(pack, preview.context.copy(selected = selectedIds.toSet(), decisions = decisions.toMap()))
     }
 
     suspend fun confirmTemplate(preview: TemplateImportPreview, selectedIds: Set<String>): ImportSummary {
