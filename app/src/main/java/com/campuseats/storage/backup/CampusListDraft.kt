@@ -24,6 +24,7 @@ data class CampusListDraft(
             val choice = local[id] ?: RulePackChoice(id, merchant, emptyList())
             choice.copy(
                 availablePoints = (choice.availablePoints + merchant.pickupPoints).distinct(),
+                availableContacts = (choice.availableContacts + merchant.contacts).distinct(),
                 isArchived = false,
             )
         }

@@ -36,6 +36,7 @@ import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantContact
+import com.campuseats.storage.ContactQrImage
 import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantRepository
@@ -142,6 +143,51 @@ class BackupServiceTest {
     @After
     fun tearDown() {
         database.close()
+    }
+
+    @Test
+    fun privateListFileImportsOnlySelectedContactsAfterConfirmation() = runTest {
+        suspend fun shop(name: String) = merchants.createMerchant(
+            MerchantDraft(name = name, supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        val a = shop("东苑餐盒")
+        val b = shop("西苑甜品")
+        val qr = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+        val local = MerchantContactRepository(database)
+        val owner = MerchantContact(a, wechatId = "wx_owner", phone = "5551234", qrBase64 = qr, joinInstructions = "请拉我进群")
+        local.save(owner)
+        local.save(MerchantContact(a, phone = "5559999"))
+        local.save(MerchantContact(b, wechatId = "wx_dessert"))
+        val catalog = service.rulePackCatalog()
+        assertThat(catalog.preview(setOf(a, b)).encode()).doesNotContain("wx_owner")
+        val pack = catalog.preview(setOf(a, b), contacts = mapOf(
+            a to setOf(RulePackContact("wx_owner", "5551234", qr, "请拉我进群")),
+            b to setOf(RulePackContact(wechatId = "wx_dessert")),
+        ))
+        val file = tempFolder.newFile("private.json")
+        AndroidBackupDocumentStore(ApplicationProvider.getApplicationContext<Context>())
+            .writeRulePack(android.net.Uri.fromFile(file).toString(), pack)
+        assertThat(file.readText()).doesNotContain(owner.id)
+        assertThat(file.readText()).doesNotContain("5559999")
+        assertThat(file.readText()).contains("wx_dessert")
+        val target = newInMemoryDb()
+        try {
+            val receiver = BackupService(target, clock, MerchantRepository(target, clock))
+            val imported = MerchantContactRepository(target)
+            val preview = receiver.previewTemplate(file.readBytes())
+            assertThat(imported.listAll()).isEmpty()
+            val selected = preview.merchants.single { it.incoming.name == "东苑餐盒" }.sourceId
+            receiver.confirmTemplate(preview, setOf(selected))
+            val saved = imported.listAll().single()
+            assertThat(saved.id).isNotEqualTo(owner.id)
+            assertThat(saved).isEqualTo(owner.copy(merchantId = saved.merchantId, id = saved.id))
+            assertThat(ContactQrImage.decode(saved.qrBase64)).isNotNull()
+            val repeat = receiver.previewTemplate(file.readBytes())
+            assertThat(repeat.selectableIds).doesNotContain(selected)
+            assertThat(imported.listAll()).containsExactly(saved)
+        } finally {
+            target.close()
+        }
     }
 
     @Test
