@@ -1,3 +1,4 @@
+import base64
 import hashlib
 import json
 import re
@@ -15,6 +16,13 @@ CREATE TABLE IF NOT EXISTS releases (
     published INTEGER NOT NULL, content TEXT NOT NULL, entries TEXT NOT NULL,
     PRIMARY KEY(work_id,version)
 );
+CREATE TABLE IF NOT EXISTS release_contacts (
+    work_id TEXT NOT NULL, version INTEGER NOT NULL, entry_id TEXT NOT NULL,
+    contact_index INTEGER NOT NULL, field TEXT NOT NULL, ref TEXT NOT NULL,
+    PRIMARY KEY(work_id,version,entry_id,contact_index,field),
+    FOREIGN KEY(work_id,version) REFERENCES releases(work_id,version)
+);
+CREATE INDEX IF NOT EXISTS release_contacts_ref ON release_contacts(field,ref);
 CREATE VIEW IF NOT EXISTS published AS
     SELECT releases.* FROM releases JOIN works ON works.id=releases.work_id
     WHERE works.version=releases.version AND works.status!='removed';
@@ -26,10 +34,54 @@ def review_token(row):
     return hashlib.sha256(snapshot.encode()).hexdigest()
 
 
-def work(row):
-    return dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
+def contact_refs(contact):
+    """Internal channel identities across releases and copies. Never send to readers."""
+    refs = {}
+    for field, value in contact.items():
+        if not value:
+            continue
+        if field != "qrBase64":
+            value = unicodedata.normalize("NFKC", value).casefold()
+            if field == "phone":
+                value = re.sub(r"\D", "", value)
+                if len(value) == 15 and value.startswith("00861"):
+                    value = value[4:]
+                elif len(value) == 13 and value.startswith("861"):
+                    value = value[2:]
+            else:
+                value = re.sub(r"[\s\u200b\ufeff]", "", value)
+        if value:
+            refs[field] = hashlib.sha256(f"{field}:{value}".encode()).hexdigest()
+    return refs
+
+
+def contact_review(entries, content):
+    return [dict(entryId=key, index=i, refs=contact_refs(contact))
+            for key, merchant in zip(entries, content["merchants"])
+            for i, contact in enumerate(merchant.get("contacts", []))]
+
+
+def contact_usages(db, data):
+    field, ref = data["field"], data["ref"]
+    check(field in ("wechatId", "phone", "joinInstructions", "qrBase64") and isinstance(ref, str) and bool(ref))
+    rows = db.execute(
+        "SELECT work_id, version, entry_id, contact_index FROM release_contacts "
+        "WHERE field=? AND ref=? ORDER BY work_id, version, entry_id, contact_index",
+        (field, ref),
+    )
+    return {"usages": [
+        dict(workId=row["work_id"], contentVersion=row["version"], entryId=row["entry_id"], index=row["contact_index"])
+        for row in rows
+    ]}
+
+
+def work(row, admin=False):
+    result = dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
                 contentVersion=row["version"], content=json.loads(row["content"]),
                 entryIds=json.loads(row["entries"]))
+    if admin and (review := contact_review(result["entryIds"], result["content"])):
+        result["contactReview"] = review
+    return result
 
 
 def mine(db, owner):
@@ -80,7 +132,21 @@ def validate(content):
     merchants = items(content, "merchants")
     check(merchants)
     for merchant in merchants:
-        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints", "name")
+        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts", "name")
+        for contact in items(merchant, "contacts"):
+            fields(contact, "wechatId phone joinInstructions qrBase64")
+            qr = contact.get("qrBase64", "")
+            check(isinstance(qr, str))
+            if qr:
+                image = base64.b64decode(qr, validate=True)
+                check(len(image) <= 256 * 1024 and base64.b64encode(image).decode() == qr)
+                check(image.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")))
+            for key, limit in (("wechatId", 128), ("phone", 64), ("joinInstructions", 4096)):
+                value = contact.get(key, "")
+                check(isinstance(value, str) and len(value) <= limit)
+            check(any(value.strip() for value in contact.values()) and bool(contact_refs(contact)))
+            if contact.get("phone"):
+                check(re.search(r"\d", contact["phone"]))
         check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND"))
         text(merchant.get("ruleNote", ""))
         for key in ("aliases", "groups", "pickupPoints"):
@@ -127,6 +193,8 @@ BULK_REVIEW_COUNT = 10
 def requires_review(previous, content, entries):
     before = dict(zip(previous["entryIds"], previous["content"]["merchants"]))
     after = dict(zip(entries, content["merchants"]))
+    if any(m.get("contacts", []) != before.get(key, {}).get("contacts", []) for key, m in after.items()):
+        return True
     changed = sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
     return changed >= BULK_REVIEW_COUNT or any(
         previous["content"][key] != content[key] for key in ("school", "campus", "name", "author", "note")
@@ -156,7 +224,7 @@ def revise(db, owner, row, data, now):
     if requires_review(previous, content, entries):
         return work(candidate)
     return review(db, dict(id=row["id"], entryIds=entries, action="approve",
-                           reviewToken=review_token(candidate)), now)
+                           reviewedContacts=contact_review(entries, content), reviewToken=review_token(candidate)), now)
 
 
 def submit(db, owner, data, now):
@@ -198,10 +266,18 @@ def review(db, data, now):
     version = row["version"]
     reason = ""
     if action == "approve":
-        validate(json.loads(row["content"]))
+        content = json.loads(row["content"])
+        validate(content)
+        reviewed = contact_review(data["entryIds"], content)
+        check(data.get("reviewedContacts", []) == reviewed)
         version += 1
         db.execute("INSERT INTO releases VALUES (?,?,?,?,?)",
                    (key, version, now, row["content"], row["entries"]))
+        db.executemany(
+            "INSERT INTO release_contacts VALUES (?,?,?,?,?,?)",
+            [(key, version, item["entryId"], item["index"], field, ref)
+             for item in reviewed for field, ref in item["refs"].items()],
+        )
     else:
         reason = data["reason"].strip()
         check(reason and len(reason) <= 500)
