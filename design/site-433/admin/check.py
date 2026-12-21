@@ -145,16 +145,44 @@ class AdminUi(CatalogTest):
             check = rcard.locator("input[data-role=report-contact-item][data-field=wechatId]")
             check.uncheck()
             rcard.locator("textarea[data-role=report-reason]").fill("已核实微信归属")
-            rcard.locator("textarea[data-role=report-next]").fill("等待下一步单项停用处理")
-            rcard.get_by_role("button", name="核实并进入待停用处理").click()
+            rcard.locator("textarea[data-role=report-next]").fill("请作者更正为商家号或申请复核")
+            rcard.get_by_role("button", name="核实并立即停用").click()
             expect(rcard.locator(".error")).to_contain_text("至少勾选一项")
             check.check()
-            rcard.get_by_role("button", name="核实并进入待停用处理").click()
-            expect(page.locator("#global-message")).to_contain_text("已核实举报")
+            rcard.get_by_role("button", name="核实并立即停用").click()
+            expect(page.locator("#global-message")).to_contain_text("已立即停用")
             saved_report = self.post("admin/reports", "admin", workId=published["id"])["reports"][0]
-            self.assertEqual("verified_ready", saved_report["status"])
+            self.assertEqual("disabled", saved_report["status"])
             self.assertEqual(1, len(saved_report["verifiedContacts"]))
             self.assertEqual("wechatId", saved_report["verifiedContacts"][0]["field"])
+            ref = saved_report["verifiedContacts"][0]["ref"]
+
+            # Author submits an appeal; admin sees masked active restriction and resolves it in the new tab.
+            appeal = self.post(
+                "works/contact-appeals", self.author,
+                workId=published["id"], entryId=published["entryIds"][0],
+                field="wechatId", ref=ref, message="已获商家授权，请恢复在线分发",
+            )
+            page.locator("#refresh-btn").click()
+            page.locator("#tab-restrictions").click()
+            expect(page.locator("#restrictions-list")).to_contain_text("微信号 · wx***et")
+            expect(page.locator("#restrictions-list")).to_contain_text("已停用")
+            acard = page.locator("article[data-appeal-id]", has_text="举报商家")
+            expect(acard).to_contain_text("已获商家授权")
+            expect(acard).to_contain_text("wx***et")
+            expect(acard).not_to_contain_text("商家老板")
+            acard.get_by_role("button", name="批准恢复在线分发").click()
+            expect(acard.locator(".error")).to_contain_text("请填写复核处理说明")
+            acard.locator("textarea[data-role=appeal-resolution]").fill("已核实商家授权")
+            acard.get_by_role("button", name="批准恢复在线分发").click()
+            expect(page.locator("#global-message")).to_contain_text("已批准复核")
+            expect(page.locator("#restrictions-list")).to_contain_text("当前没有停用中的联系方式")
+            self.assertEqual([], self.post("admin/contact-restrictions", "admin")["restrictions"])
+            restored_report = self.post("admin/reports", "admin", workId=published["id"])["reports"][0]
+            self.assertEqual("restored", restored_report["status"])
+            self.assertEqual(appeal["id"], self.post("admin/contact-restrictions", "admin")["appeals"][0]["id"])
+            page.locator("#tab-reports").click()
+            expect(page.locator("#reports-list")).to_contain_text("复核后已恢复")
 
             # Every admin request carried Bearer token; token never appears in URL or response page DOM.
             self.assertTrue(admin_requests)

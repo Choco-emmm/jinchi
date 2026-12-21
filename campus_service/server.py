@@ -3,8 +3,9 @@ import publication
 import catalog
 import import_counts
 import reports
+import restrictions
 import os
-from publication import ApiError
+from publication import ApiError, check
 import hashlib
 import hmac
 import json
@@ -39,6 +40,7 @@ class Request:
         self.has_token = bool(token)
         self.token = token_hash(token)
         self.now = int(server.clock())
+        self.outbox = []
 
     def author(self):
         row = self.db.execute(
@@ -107,10 +109,14 @@ class Request:
                 return publication.review(self.db, data, self.now)
             if route == "admin/contact-usages":
                 return publication.contact_usages(self.db, data)
+            if route == "admin/contact-restrictions":
+                return restrictions.admin_list(self.db, data)
+            if route == "admin/contact-appeals/review":
+                return restrictions.review_appeal(self.db, data, self.now, self.outbox)
             if route == "admin/reports":
                 return reports.list_admin(self.db, data)
             if route == "admin/reports/review":
-                return reports.review(self.db, data, self.now)
+                return reports.review(self.db, data, self.now, self.outbox)
         if route == "catalog":
             return catalog.catalog(self.db, data)
         if route == "catalog/select":
@@ -129,6 +135,16 @@ class Request:
             return publication.version(self.db, self.author()["id"], data)
         if route == "works/submit":
             return publication.submit(self.db, self.author()["id"], data, self.now)
+        if route == "works/contact-restrictions":
+            return restrictions.author_list(self.db, self.author()["id"])
+        if route == "works/contact-appeals":
+            return restrictions.submit_appeal(self.db, self.author()["id"], data, self.now)
+        if route == "works/notifications":
+            author = self.author()
+            if "enabled" in data:
+                return restrictions.set_notifications(self.db, author["id"], data)
+            check(data == {})
+            return restrictions.get_notifications(self.db, author["id"])
         if route == "auth/me":
             return self.author()
         if route == "auth/logout":
@@ -174,7 +190,13 @@ class Handler(BaseHTTPRequestHandler):
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA foreign_keys=ON")
                 db.execute("BEGIN IMMEDIATE")
-                body = Request(self.server, db, token).dispatch(self.path[4:], data)
+                request = Request(self.server, db, token)
+                body = request.dispatch(self.path[4:], data)
+            for to, subject, content in request.outbox:
+                try:
+                    self.server.send_mail(to, subject, content)
+                except OSError:
+                    pass  # 通知失败不回滚已保存的审核/停用结果。
             status = 200
         except ApiError as exc:
             status, body = exc.status, {"error": exc.reason}
@@ -193,17 +215,18 @@ class Handler(BaseHTTPRequestHandler):
 
 def make_server(database, send_code, clock=time.time, port=8787):
     with closing(sqlite3.connect(database)) as db:
-        db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA)
+        db.executescript(SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA + restrictions.SCHEMA)
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database
     server.admin_token = ""
     server.clock = clock
     server.send_code = send_code
+    server.send_mail = send_mail
     server.code_key = secrets.token_bytes(32)
     return server
 
 
-def send_code(email, code):
+def _send_email(to, subject, body):
     import os
     import smtplib
     import ssl
@@ -212,16 +235,24 @@ def send_code(email, code):
     env = os.environ
     if not all(env.get(name) for name in ("SMTP_HOST", "SMTP_SENDER", "SMTP_USER", "SMTP_PASSWORD")):
         raise OSError("SMTP disabled")
-
     message = EmailMessage()
-    message["Subject"] = "今吃 · 清单作者登录验证码"
+    message["Subject"] = subject
     message["From"] = env["SMTP_SENDER"]
-    message["To"] = email
-    message.set_content(f"你的验证码是 {code}，10 分钟内有效。请勿转发。如非本人操作，请忽略。")
+    message["To"] = to
+    message.set_content(body)
     with smtplib.SMTP_SSL(env["SMTP_HOST"], int(env.get("SMTP_PORT", "465")),
                           timeout=8, context=ssl.create_default_context()) as smtp:
         smtp.login(env["SMTP_USER"], env["SMTP_PASSWORD"])
         smtp.send_message(message)
+
+
+def send_mail(to, subject, body):
+    _send_email(to, subject, body)
+
+
+def send_code(email, code):
+    _send_email(email, "今吃 · 清单作者登录验证码",
+                f"你的验证码是 {code}，10 分钟内有效。请勿转发。如非本人操作，请忽略。")
 
 
 if __name__ == "__main__":

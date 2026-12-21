@@ -206,7 +206,7 @@ fun ContactReportSection(service: CampusListService) {
     )
 
     Text(
-        "若您是商家经营者，可在这里选择在线清单与对应商家，要求停止公开分享您的联系方式。提交后由管理员核实，不会自动下架作品或停用商家联系方式。",
+        "若您是商家经营者，可在这里选择在线清单与对应商家，要求停止公开分享您的联系方式。提交后由管理员核实；核实确认后会立即停止所选单项联系方式的在线分发，但不会自动下架整份作品。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

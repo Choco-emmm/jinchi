@@ -185,19 +185,19 @@ class ReportTest(ServiceFixture):
             nextStep="已加入待停用处理队列，等待执行单项停用",
             verifiedContacts=[dict(index=0, field="wechatId", ref=target_ref)],
         )
-        self.assertEqual("verified_ready", verified["status"])
+        self.assertEqual("disabled", verified["status"])
         self.assertEqual(
             [dict(entryId=work["entryIds"][0], index=0, field="wechatId", ref=target_ref)],
             verified["verifiedContacts"],
         )
 
         # Queryable as pending next-step queue for disablement.
-        queue = self.post("admin/reports", self.admin, reportStatus="verified_ready")["reports"]
+        queue = self.post("admin/reports", self.admin, reportStatus="disabled")["reports"]
         self.assertEqual([first["id"]], [item["id"] for item in queue])
 
         # Reporter sees verified_ready result & brief reason, cannot supplement after decision.
         reporter_done = self.post("reports/status", first["receiptToken"], id=first["id"])
-        self.assertEqual("verified_ready", reporter_done["status"])
+        self.assertEqual("disabled", reporter_done["status"])
         self.assertEqual("已核实请求人为商家经营者", reporter_done["reason"])
         self.assertEqual("已加入待停用处理队列，等待执行单项停用", reporter_done["nextStep"])
         self.assertNotIn(target_ref, str(reporter_done))

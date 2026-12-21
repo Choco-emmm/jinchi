@@ -9,9 +9,14 @@
     removed: '已下架',
     submitted: '待核实',
     needs_supplement: '待补充材料',
-    verified_ready: '已核实，待停用处理',
+    verified_ready: '旧状态：已核实待停用',
+    disabled: '已停用',
+    restored: '复核后已恢复',
     rejected: '已驳回',
+    pending: '待处理',
+    approved: '已批准恢复',
   };
+  const APPEAL_STATUS_LABELS = { pending: '待处理', approved: '已批准恢复', rejected: '已驳回' };
   const SUPPLY_LABELS = {
     CAMPUS_GROUP_MEAL: '校园团餐',
     ONLINE_BAKERY: '线上烘焙',
@@ -28,6 +33,8 @@
     remember: false,
     works: [],
     reports: [],
+    restrictions: [],
+    appeals: [],
     workFilter: 'all',
     reportFilter: '',
     tab: 'works',
@@ -192,15 +199,19 @@
     state.loading = true;
     $('refresh-btn').disabled = true;
     try {
-      const [works, reports] = await Promise.all([
+      const [works, reports, restrictionsData] = await Promise.all([
         adminPost('admin/works', {}, state.token),
         adminPost('admin/reports', {}, state.token),
+        adminPost('admin/contact-restrictions', {}, state.token),
       ]);
       state.works = Array.isArray(works.works) ? works.works : [];
       state.reports = Array.isArray(reports.reports) ? reports.reports : [];
+      state.restrictions = Array.isArray(restrictionsData.restrictions) ? restrictionsData.restrictions : [];
+      state.appeals = Array.isArray(restrictionsData.appeals) ? restrictionsData.appeals : [];
       renderCounts();
       renderWorks();
       renderReports();
+      renderRestrictions();
       if (successMessage) showGlobalMessage(successMessage);
     } catch (error) {
       if (error.status === 403) {
@@ -208,6 +219,8 @@
         state.token = '';
         state.works = [];
         state.reports = [];
+        state.restrictions = [];
+        state.appeals = [];
         setConsoleVisible(false);
         showGateError(describeError(error));
       } else {
@@ -230,15 +243,18 @@
     submit.textContent = '正在验证令牌…';
     showGateError('');
     try {
-      const [works, reports] = await Promise.all([
+      const [works, reports, restrictionsData] = await Promise.all([
         adminPost('admin/works', {}, trimmed),
         adminPost('admin/reports', {}, trimmed),
+        adminPost('admin/contact-restrictions', {}, trimmed),
       ]);
       state.token = trimmed;
       state.remember = Boolean(remember);
       storeToken(trimmed, state.remember);
       state.works = Array.isArray(works.works) ? works.works : [];
       state.reports = Array.isArray(reports.reports) ? reports.reports : [];
+      state.restrictions = Array.isArray(restrictionsData.restrictions) ? restrictionsData.restrictions : [];
+      state.appeals = Array.isArray(restrictionsData.appeals) ? restrictionsData.appeals : [];
       $('admin-token').value = '';
       $('remember-token').checked = state.remember;
       showGlobalMessage('');
@@ -247,7 +263,8 @@
       renderCounts();
       renderWorks();
       renderReports();
-      if (state.tab === 'reports') switchTab('reports');
+      renderRestrictions();
+      if (state.tab === 'reports' || state.tab === 'restrictions') switchTab(state.tab);
     } catch (error) {
       if (fromStored) clearStoredToken();
       showGateError(describeError(error));
@@ -260,15 +277,17 @@
   function renderCounts() {
     $('works-count').textContent = '(' + state.works.length + ')';
     $('reports-count').textContent = '(' + state.reports.length + ')';
+    $('restrictions-count').textContent = '(' + state.restrictions.length + ')';
   }
 
   function switchTab(tab) {
     state.tab = tab;
-    const works = tab === 'works';
-    $('tab-works').setAttribute('aria-selected', works ? 'true' : 'false');
-    $('tab-reports').setAttribute('aria-selected', works ? 'false' : 'true');
-    $('works-panel').hidden = !works;
-    $('reports-panel').hidden = works;
+    $('tab-works').setAttribute('aria-selected', tab === 'works' ? 'true' : 'false');
+    $('tab-reports').setAttribute('aria-selected', tab === 'reports' ? 'true' : 'false');
+    $('tab-restrictions').setAttribute('aria-selected', tab === 'restrictions' ? 'true' : 'false');
+    $('works-panel').hidden = tab !== 'works';
+    $('reports-panel').hidden = tab !== 'reports';
+    $('restrictions-panel').hidden = tab !== 'restrictions';
   }
 
   function setCardBusy(card, busy) {
@@ -784,7 +803,7 @@
         submitReview('reject', {}, '已驳回该举报并通知举报人查看理由。');
       }));
       if (contactItems.length) {
-        const verifyBtn = button('核实并进入待停用处理', '', () => {
+        const verifyBtn = button('核实并立即停用', '', () => {
           const verifiedContacts = selectedChecks
             .filter(({ input }) => input.checked)
             .map(({ item }) => ({ index: item.index, field: item.field, ref: item.ref }));
@@ -792,7 +811,7 @@
             showError('核实通过前请至少勾选一项具体联系方式引用。');
             return;
           }
-          submitReview('verify_disable', { verifiedContacts }, '已核实举报，记录 ' + verifiedContacts.length + ' 项涉事联系方式引用，进入待停用处理队列。');
+          submitReview('verify_disable', { verifiedContacts }, '已立即停用所选联系方式，并通知受影响作者查看处理理由与后续建议。');
         });
         actions.appendChild(verifyBtn);
       }
@@ -801,6 +820,109 @@
       card.appendChild(actionBox);
     }
     return card;
+  }
+
+  function renderRestrictions() {
+    const list = $('restrictions-list');
+    list.replaceChildren();
+    const restrictions = state.restrictions.slice()
+      .sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+    if (!restrictions.length) {
+      list.appendChild(make('p', 'empty', '当前没有停用中的联系方式。'));
+    } else {
+      restrictions.forEach((item) => {
+        const card = make('article', 'card');
+        card.dataset.restrictionField = item.field || '';
+        const head = make('div', 'card-head');
+        head.appendChild(make('h2', '', (FIELD_LABELS[item.field] || item.field) + ' · ' + (item.maskedValue || '已脱敏')));
+        head.appendChild(make('span', 'status disabled', '已停用'));
+        card.appendChild(head);
+        card.appendChild(make('p', 'meta', [
+          '引用 ' + shortRef(item.ref),
+          '来源举报 ' + (item.reportId || '—'),
+          '更新 ' + formatTime(item.updated),
+        ].join(' · ')));
+        card.appendChild(row('停用处理理由（仅管理员可见）', item.reason || '无'));
+        card.appendChild(row('给作者的后续建议', item.nextStep || '无'));
+        list.appendChild(card);
+      });
+    }
+
+    const appealsBox = $('appeals-list');
+    appealsBox.replaceChildren();
+    const appeals = state.appeals.slice()
+      .sort((a, b) => (Number(b.updated) || 0) - (Number(a.updated) || 0));
+    if (!appeals.length) {
+      appealsBox.appendChild(make('p', 'empty', '当前没有作者复核申请。'));
+      return;
+    }
+    appeals.forEach((appeal) => {
+      const card = make('article', 'card');
+      card.dataset.appealId = appeal.id || '';
+      const head = make('div', 'card-head');
+      head.appendChild(make('h2', '',
+        (appeal.merchantName || '未知商家') + ' · ' + (appeal.workName || '未知清单')));
+      head.appendChild(make('span', 'status ' + appeal.status,
+        APPEAL_STATUS_LABELS[appeal.status] || STATUS_LABELS[appeal.status] || appeal.status));
+      card.appendChild(head);
+      card.appendChild(make('p', 'meta', [
+        '作者 ' + (appeal.authorNickname || '—'),
+        '条目 ' + (appeal.entryId || '—'),
+        '联系方式 ' + (FIELD_LABELS[appeal.field] || appeal.field) + ' ' + (appeal.maskedValue || '已脱敏'),
+        '申请 ' + formatTime(appeal.created),
+        '更新 ' + formatTime(appeal.updated),
+      ].join(' · ')));
+      card.appendChild(row('作者申请说明', appeal.message || '无'));
+      if (appeal.resolution) card.appendChild(row('管理员处理说明', appeal.resolution));
+
+      if (appeal.status === 'pending') {
+        const actionBox = make('div', 'action-box');
+        const errorNode = make('p', 'error');
+        errorNode.hidden = true;
+        const showError = (message) => { errorNode.textContent = message; errorNode.hidden = !message; };
+        const label = make('label', '', '复核处理说明（必填，最多 500 字，将告知作者）');
+        const input = make('textarea');
+        input.dataset.role = 'appeal-resolution';
+        input.maxLength = 500;
+        label.appendChild(input);
+        actionBox.appendChild(label);
+        const actions = make('div', 'actions');
+        async function submitAppeal(action, successMessage) {
+          if (state.busy) return;
+          const resolution = input.value.trim();
+          if (!resolution) {
+            showError('请填写复核处理说明。');
+            input.focus();
+            return;
+          }
+          showError('');
+          setCardBusy(card, true);
+          try {
+            await adminPost('admin/contact-appeals/review', {
+              id: appeal.id,
+              action,
+              resolution,
+            }, state.token);
+            await loadAll(successMessage);
+          } catch (error) {
+            showError(describeError(error));
+            if (error.status === 409) await loadAll('复核申请状态已变化，已刷新列表，请重新核对。');
+          } finally {
+            setCardBusy(card, false);
+          }
+        }
+        actions.appendChild(button('批准恢复在线分发', '', () => {
+          submitAppeal('approve', '已批准复核，该联系方式已恢复在线分发。');
+        }));
+        actions.appendChild(button('驳回，维持停用', 'danger', () => {
+          submitAppeal('reject', '已驳回复核申请，该联系方式继续保持停用。');
+        }));
+        actionBox.appendChild(actions);
+        actionBox.appendChild(errorNode);
+        card.appendChild(actionBox);
+      }
+      appealsBox.appendChild(card);
+    });
   }
 
   function bindEvents() {
@@ -815,9 +937,13 @@
       state.remember = false;
       state.works = [];
       state.reports = [];
+      state.restrictions = [];
+      state.appeals = [];
       state.busy = false;
       $('works-list').replaceChildren();
       $('reports-list').replaceChildren();
+      $('restrictions-list').replaceChildren();
+      $('appeals-list').replaceChildren();
       $('admin-token').value = '';
       $('remember-token').checked = false;
       showGlobalMessage('');
@@ -827,6 +953,7 @@
     });
     $('tab-works').addEventListener('click', () => switchTab('works'));
     $('tab-reports').addEventListener('click', () => switchTab('reports'));
+    $('tab-restrictions').addEventListener('click', () => switchTab('restrictions'));
     $('work-filter').addEventListener('change', (event) => {
       state.workFilter = event.target.value;
       renderWorks();

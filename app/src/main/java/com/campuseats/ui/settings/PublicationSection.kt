@@ -5,6 +5,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -26,6 +27,7 @@ internal fun PublicationSection(
 ) {
     val author by account.author.collectAsState()
     val active = author
+    val scope = rememberCoroutineScope()
     var chosen by remember { mutableStateOf<CampusListDraft?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     Text("投稿与审核", style = MaterialTheme.typography.titleMedium)
@@ -46,6 +48,11 @@ internal fun PublicationSection(
     val owner = active.id
     var works by remember(owner) { mutableStateOf(emptyList<AuthorWork>()) }
     var message by remember(owner) { mutableStateOf("") }
+    var restrictions by remember(owner) { mutableStateOf(emptyList<ContactRestriction>()) }
+    var emailNotifications by remember(owner) { mutableStateOf(true) }
+    var notificationsBusy by remember(owner) { mutableStateOf(false) }
+    var restrictionsMessage by remember(owner) { mutableStateOf("") }
+    var appealTarget by remember(owner) { mutableStateOf<ContactRestriction?>(null) }
     LaunchedEffect(owner, refresh, refreshSignal) {
         message = "正在读取投稿…"
         try {
@@ -58,8 +65,87 @@ internal fun PublicationSection(
             message = "无法读取投稿，请重试。"
         }
     }
+    LaunchedEffect(owner, refresh, refreshSignal) {
+        try {
+            val info = account.contactRestrictions(owner)
+            restrictions = info.restrictions
+            emailNotifications = info.emailNotifications
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            restrictions = emptyList()
+        }
+    }
     TextButton(onClick = { refresh++ }) { Text("刷新审核进度") }
     if (message.isNotBlank()) Text(message)
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Switch(
+            checked = emailNotifications,
+            enabled = !notificationsBusy,
+            onCheckedChange = { next ->
+                if (!notificationsBusy) {
+                    notificationsBusy = true
+                    restrictionsMessage = ""
+                    scope.launch {
+                        try {
+                            emailNotifications = account.setEmailNotifications(owner, next)
+                            restrictionsMessage = if (emailNotifications) "已开启邮件通知。" else "已关闭邮件通知；停用与复核结果仍会保留在本页。"
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (_: Exception) {
+                            restrictionsMessage = "保存邮件通知偏好失败，请稍后重试。"
+                        } finally {
+                            notificationsBusy = false
+                        }
+                    }
+                }
+            },
+            modifier = Modifier.testTag("author_email_notifications"),
+        )
+        Text("接收审核、停用与复核结果邮件通知")
+    }
+    if (restrictionsMessage.isNotBlank()) Text(restrictionsMessage)
+    if (restrictions.isNotEmpty()) {
+        Text("已停用的联系方式与复核", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "仅停止列出的单项联系方式字段在线分发，同一商家的其他联系方式和规则继续保留。管理员不会向作者透露举报人信息。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        restrictions.forEach { restriction ->
+            key(owner, restriction.workId, restriction.entryId, restriction.field, restriction.ref) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().testTag("author_contact_restrictions"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "《${restriction.workName}》· ${restriction.merchantName} · " +
+                            "${contactFieldLabel(restriction.field)} ${restriction.maskedValue}",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    val versions = if (restriction.versions.isEmpty()) "历史版本"
+                    else "第 ${restriction.versions.joinToString("、")} 版"
+                    Text("影响版本：$versions", style = MaterialTheme.typography.bodySmall)
+                    Text("停用理由：${restriction.reason}", style = MaterialTheme.typography.bodySmall)
+                    Text("后续建议：${restriction.nextStep}", style = MaterialTheme.typography.bodySmall)
+                    val appeal = restriction.appeal
+                    if (appeal != null) {
+                        Text(
+                            "最近复核：${appealStatusLabel(appeal.status)}" +
+                                if (appeal.resolution.isNotBlank()) " · ${appeal.resolution}" else "",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                    if (appeal?.status != "pending" && appeal?.status != "approved") {
+                        OutlinedButton(onClick = { appealTarget = restriction }) { Text("申请复核") }
+                    }
+                    val work = works.firstOrNull { it.id == restriction.workId }
+                    if (work != null && (work.status == "published" || work.status == "returned")) {
+                        OutlinedButton(onClick = { onEdit(work.correction(owner)) }) { Text("修订清单联系方式") }
+                    }
+                }
+            }
+        }
+    }
     works.forEach { work ->
         key(owner, work.id, work.contentVersion, work.status) {
             var expanded by remember { mutableStateOf(false) }
@@ -110,6 +196,93 @@ internal fun PublicationSection(
             }
         }
     }
+    appealTarget?.let { target ->
+        key(owner, target.workId, target.entryId, target.field, target.ref) {
+            ContactAppealDialog(
+                restriction = target,
+                onDismiss = { appealTarget = null },
+            ) { note ->
+                account.submitContactAppeal(owner, target, note)
+                appealTarget = null
+                restrictionsMessage = "已提交复核申请，等待管理员处理。"
+                refresh++
+            }
+        }
+    }
+}
+
+private fun contactFieldLabel(field: String): String = when (field) {
+    "wechatId" -> "微信号"
+    "phone" -> "电话"
+    "joinInstructions" -> "入群说明"
+    "qrBase64" -> "二维码"
+    else -> field
+}
+
+private fun appealStatusLabel(status: String): String = when (status) {
+    "pending" -> "待管理员处理"
+    "approved" -> "已批准恢复"
+    "rejected" -> "已驳回"
+    else -> status
+}
+
+@Composable
+private fun ContactAppealDialog(
+    restriction: ContactRestriction,
+    onDismiss: () -> Unit,
+    submit: suspend (String) -> Unit,
+) {
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf("") }
+    val scope = rememberCoroutineScope()
+    AlertDialog(
+        onDismissRequest = { if (!busy) onDismiss() },
+        title = { Text("申请复核联系方式") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("《${restriction.workName}》· ${restriction.merchantName}")
+                Text("${contactFieldLabel(restriction.field)} ${restriction.maskedValue}")
+                Text("停用理由：${restriction.reason}")
+                Text("请说明复核理由或补充授权依据。管理员复核期间该联系方式继续保持停用；处理结果会通知你。")
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("复核说明（必填）") },
+                    enabled = !busy,
+                    minLines = 2,
+                    modifier = Modifier.fillMaxWidth().testTag("appeal_message"),
+                )
+                if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("取消") } },
+        confirmButton = {
+            Button(
+                enabled = !busy && note.isNotBlank(),
+                onClick = {
+                    if (busy) return@Button
+                    busy = true
+                    error = ""
+                    scope.launch {
+                        try {
+                            submit(note.trim())
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            error = when ((e as? CampusServiceError)?.status) {
+                                409 -> "已有待处理的复核申请，请刷新审核进度。"
+                                400 -> "请填写 1–500 字的复核说明。"
+                                else -> "提交复核申请失败，请稍后重试。"
+                            }
+                        } finally {
+                            busy = false
+                        }
+                    }
+                },
+            ) { Text(if (busy) "提交中…" else "提交复核申请") }
+        },
+    )
 }
 
 @Composable

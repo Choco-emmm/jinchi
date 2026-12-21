@@ -193,13 +193,22 @@ class ContactReportUiTest {
         compose.waitForNode(hasText("已补充材料 1 次", substring = true))
         assertThat(lastSupplementNote).isEqualTo("已核对门店招牌与微信归属")
 
-        // Admin verifies for next-step disablement -> reporter sees verified_ready & brief reason.
-        reportStatus = ContactReportStatus.VERIFIED_READY
+        // Admin verifies and immediately disables the selected contact field -> reporter sees disabled & brief reason.
+        reportStatus = ContactReportStatus.DISABLED
         reportReason = "已核实请求人与涉事联系方式关系"
-        reportNextStep = "已进入待停用处理队列"
+        reportNextStep = "该单项联系方式已停止在线分发，作者可修订或申请复核"
         compose.onNodeWithTag("report_lookup_submit").performScrollTo().performClick()
-        compose.waitForNode(hasText("已核实，待停用处理", substring = true))
+        compose.waitForNode(hasText("已停用", substring = true))
         compose.onNodeWithText("已核实请求人与涉事联系方式关系", substring = true).assertExists()
+        compose.onNodeWithText("该单项联系方式已停止在线分发，作者可修订或申请复核", substring = true).assertExists()
+        compose.onNodeWithTag("report_supplement_submit").assertDoesNotExist()
+
+        // Author appeal approved -> brief restored result, still no contact or reporter internals.
+        reportStatus = ContactReportStatus.RESTORED
+        reportReason = "经复核恢复在线分发"
+        reportNextStep = "联系方式已恢复公开"
+        compose.onNodeWithTag("report_lookup_submit").performScrollTo().performClick()
+        compose.waitForNode(hasText("复核后已恢复", substring = true))
         compose.onNodeWithTag("report_supplement_submit").assertDoesNotExist()
     }
 
