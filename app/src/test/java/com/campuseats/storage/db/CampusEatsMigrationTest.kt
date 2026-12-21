@@ -1626,6 +1626,26 @@ class CampusEatsMigrationTest {
     }
 
     @Test
+    fun migration44To45_keepsLocalMerchantsWithoutInventingCatalogOrigins() {
+        val name = "migration-44-45-test"
+        helper.createDatabase(name, 44).apply {
+            execSQL(
+                """INSERT INTO merchants (id,name,aliases,supplyMode,stance,notes,ruleNote,schedule,
+                    isArchived,createdAtEpochMillis,updatedAtEpochMillis)
+                    VALUES ('m','南园团餐','[]','CAMPUS_GROUP_MEAL','FAVORITE','少辣','午餐截单','PERMANENT',0,1,1)""",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 45, true, CampusEatsDatabase.MIGRATION_44_45)
+        db.query("SELECT ruleNote, workId FROM merchants LEFT JOIN catalog_imports ON merchants.id=merchantId").use {
+            assertThat(it.moveToFirst()).isTrue()
+            assertThat(it.getString(0)).isEqualTo("午餐截单")
+            assertThat(it.isNull(1)).isTrue()
+        }
+        db.close()
+    }
+
+    @Test
     fun migration43To44_keepsMerchantRulesAndBoundSourceWithoutInferringContacts() {
         val name = "migration-43-44-test"
         helper.createDatabase(name, 43).apply {

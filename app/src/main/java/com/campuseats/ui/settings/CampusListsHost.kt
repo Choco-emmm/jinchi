@@ -46,6 +46,8 @@ private enum class Section(val label: String) { DISCOVER("发现"), IMPORTED("�
 internal fun CampusListsHost(
     container: AppContainer,
     startInCreator: Boolean,
+    onMerchant: (String) -> Unit,
+    onUpdate: () -> Unit,
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
@@ -111,8 +113,8 @@ internal fun CampusListsHost(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 when (section) {
-                    Section.DISCOVER -> Text("暂无在线清单。你可以在创作中心制作清单，或打开同学发来的规则包。")
-                    Section.IMPORTED -> Text("导入的商家可以在商家页查看。")
+                    Section.DISCOVER -> DiscoverLists(container, onUpdate, onMessage) { section = Section.IMPORTED }
+                    Section.IMPORTED -> ImportedLists(container, onMerchant)
                     Section.CREATOR -> {
                         var login by remember { mutableStateOf(false) }
                         val author by container.authorAccount.author.collectAsState()
