@@ -29,6 +29,9 @@ interface CatalogImportDao {
     @Query("SELECT * FROM catalog_imports WHERE workId = :workId")
     suspend fun forWork(workId: String): List<CatalogImport>
 
+    @Query("SELECT * FROM catalog_imports WHERE merchantId = :merchantId ORDER BY contentVersion DESC")
+    fun observeForMerchant(merchantId: String): Flow<List<CatalogImport>>
+
     @Upsert
     suspend fun save(rows: List<CatalogImport>)
 

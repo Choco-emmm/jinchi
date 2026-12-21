@@ -217,6 +217,7 @@ internal fun RulePack.validated(): RulePack {
                     rawTarget = templateChannelTarget(it.platform, it.rawTarget),
                 )
             }.distinctBy { it.platform to normalizeName(it.label) },
+            messageAccess = row.messageAccess?.normalized(),
         )
     })
 }

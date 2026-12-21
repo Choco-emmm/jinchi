@@ -12,7 +12,9 @@ fun buildCopiedDraft(delivery: CatalogDelivery): CampusListDraft {
     val keys = delivery.entryIds.map { "source:$it" }
     require(keys.distinct().size == keys.size)
     val merchants = delivery.entryIds.zip(delivery.content.merchants).associate { (entryId, merchant) ->
-        "source:$entryId" to merchant.copy(contacts = emptyList(), channels = emptyList())
+        "source:$entryId" to merchant.copy(
+            contacts = emptyList(), channels = emptyList(), messageAccess = merchant.messageAccess?.normalized(),
+        )
     }
     return CampusListDraft(
         id = UUID.randomUUID().toString(),

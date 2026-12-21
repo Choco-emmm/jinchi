@@ -36,6 +36,36 @@ data class RulePack(
     fun encode(): String = backupJson.encodeToString(this)
 }
 
+/** 作者摸索出的“如何让群消息送达今吃”的建议，仅作参考，不包含实际群设置或来源绑定。 */
+@Serializable
+data class MessageAccessAdvice(
+    val options: List<String> = emptyList(),
+    val note: String = "",
+) {
+    val isPresent get() = options.isNotEmpty() || note.isNotBlank()
+
+    fun normalized(): MessageAccessAdvice? {
+        val chosen = MessageAccessAdviceOptions.all.map { it.code }.filter { it in options }
+        val cleaned = note.trim().take(MessageAccessAdviceOptions.MAX_NOTE_LENGTH)
+        return if (chosen.isEmpty() && cleaned.isEmpty()) null else MessageAccessAdvice(chosen, cleaned)
+    }
+}
+
+object MessageAccessAdviceOptions {
+    data class Option(val code: String, val label: String)
+    const val MAX_NOTE_LENGTH = 500
+
+    val all = listOf(
+        Option("NO_MUTE_ALL", "关闭群免打扰，全部接收"),
+        Option("MUTE_ALLOW_ALL", "开免打扰，但允许 @所有人 通知"),
+        Option("MUTE_ALLOW_ME", "开免打扰，但允许 @我 通知"),
+        Option("GROUP_ANNOUNCEMENT", "允许群公告通知"),
+        Option("FOLLOW_MEMBERS", "关注特定成员（如团长/老板）"),
+    )
+
+    fun label(code: String): String = all.firstOrNull { it.code == code }?.label ?: code
+}
+
 @Serializable
 data class RulePackMerchant(
     val name: String,
@@ -48,6 +78,8 @@ data class RulePackMerchant(
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
     val pickupPoints: List<String> = emptyList(),
     val contacts: List<RulePackContact> = emptyList(),
+    /** 可选；旧清单缺少该字段时为 null，正常导入且不展示。 */
+    val messageAccess: MessageAccessAdvice? = null,
 )
 
 /** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
@@ -128,6 +160,7 @@ data class RulePackCatalog(
         choice.id to merchant.copy(
             pickupPoints = choice.availablePoints.filter { it in selected },
             contacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() },
+            messageAccess = merchant.messageAccess?.normalized(),
         )
     }
 

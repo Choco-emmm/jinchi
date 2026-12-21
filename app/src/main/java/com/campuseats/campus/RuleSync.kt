@@ -8,6 +8,8 @@ import com.campuseats.storage.backup.BackupService
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.GroupRuleTemplate
+import com.campuseats.storage.backup.MessageAccessAdvice
+import com.campuseats.storage.backup.MessageAccessAdviceOptions
 import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackChoice
@@ -38,6 +40,7 @@ enum class ShareableField(val label: String) {
     BLOCK_KEYWORDS("屏蔽词"),
     TRIGGER_CONDITIONS("触发条件"),
     CONTACTS("联系方式"),
+    MESSAGE_ACCESS("消息获取建议"),
 }
 
 @Serializable
@@ -55,6 +58,7 @@ data class ShareableMerchantSnapshot(
     val triggerAtAll: Boolean = false,
     val triggerAttachments: List<TriggerAttachmentKind> = emptyList(),
     val contacts: List<RulePackContact> = emptyList(),
+    val messageAccess: MessageAccessAdvice? = null,
 ) {
     fun canonicalFieldValue(field: ShareableField): String = when (field) {
         ShareableField.BASIC_INFO -> syncJson.encodeToString(
@@ -70,6 +74,7 @@ data class ShareableMerchantSnapshot(
             TriggerPayload(triggerAtAll, triggerAttachments),
         )
         ShareableField.CONTACTS -> syncJson.encodeToString(contacts)
+        ShareableField.MESSAGE_ACCESS -> syncJson.encodeToString(messageAccess?.normalized())
     }
 
     fun formatField(field: ShareableField): String = when (field) {
@@ -107,6 +112,12 @@ data class ShareableMerchantSnapshot(
                 }.joinToString(" / ")
             }
         }
+        ShareableField.MESSAGE_ACCESS -> messageAccess?.normalized()?.let { advice ->
+            buildList {
+                advice.options.forEach { add(MessageAccessAdviceOptions.label(it)) }
+                if (advice.note.isNotBlank()) add("补充：${advice.note}")
+            }.joinToString("；").ifEmpty { "无" }
+        } ?: "无"
     }
 
     fun withFieldsFrom(other: ShareableMerchantSnapshot, fields: Set<ShareableField>): ShareableMerchantSnapshot {
@@ -130,6 +141,7 @@ data class ShareableMerchantSnapshot(
                     triggerAttachments = other.triggerAttachments,
                 )
                 ShareableField.CONTACTS -> result.copy(contacts = other.contacts)
+                ShareableField.MESSAGE_ACCESS -> result.copy(messageAccess = other.messageAccess)
             }
         }
         return result
@@ -184,6 +196,7 @@ data class ShareableMerchantSnapshot(
             pickupPoints = if (ShareableField.PICKUP_POINTS in fields) merged.pickupPoints else target.pickupPoints,
             groupTemplates = nextTemplates,
             contacts = if (ShareableField.CONTACTS in fields) merged.contacts else target.contacts,
+            messageAccess = if (ShareableField.MESSAGE_ACCESS in fields) merged.messageAccess?.normalized() else target.messageAccess,
         )
     }
 
@@ -263,6 +276,7 @@ data class ShareableMerchantSnapshot(
                 triggerAtAll = triggerAtAll,
                 triggerAttachments = triggerAttachments,
                 contacts = canonicalContacts,
+                messageAccess = merchant.messageAccess?.normalized(),
             )
         }
     }
@@ -853,6 +867,7 @@ class CampusRuleSyncService(
             merchant.copy(
                 contacts = finalContacts,
                 channels = emptyList(),
+                messageAccess = merchant.messageAccess?.normalized(),
                 bookingWindowRules = merchant.bookingWindowRules.mapIndexed { i, rule -> rule.copy(id = "r$i") },
                 groupTemplates = merchant.groupTemplates.mapIndexed { i, template ->
                     template.copy(referenceName = "参考规则 ${i + 1}")

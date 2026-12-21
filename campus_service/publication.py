@@ -131,6 +131,9 @@ def items(obj, key):
     return values
 
 
+ADVICE_OPTIONS = {"NO_MUTE_ALL", "MUTE_ALLOW_ALL", "MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS"}
+
+
 def validate(content):
     fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources",
            "school campus name author")
@@ -155,7 +158,16 @@ def validate(content):
         check(isinstance(sources, list) and len(sources) == len(merchants))
         check(all(isinstance(value, str) and len(value) <= 128 for value in sources))
     for merchant in merchants:
-        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts", "name")
+        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess", "name")
+        if "messageAccess" in merchant:
+            advice = merchant["messageAccess"]
+            check(isinstance(advice, dict) and advice.keys() <= {"options", "note"})
+            options = advice.get("options", [])
+            check(isinstance(options, list) and len(set(options)) == len(options))
+            check(all(isinstance(code, str) and code in ADVICE_OPTIONS for code in options))
+            note = advice.get("note", "")
+            check(isinstance(note, str) and len(note) <= 500 and
+                  not any(ord(c) < 32 and c not in "\n\t" for c in note))
         for contact in items(merchant, "contacts"):
             fields(contact, "wechatId phone joinInstructions qrBase64")
             qr = contact.get("qrBase64", "")
