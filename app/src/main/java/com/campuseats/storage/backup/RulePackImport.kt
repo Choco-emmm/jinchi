@@ -49,7 +49,15 @@ data class TemplateMerchantDiff internal constructor(
     val selectable get() = status == TemplateDiffStatus.ADD || status == TemplateDiffStatus.FILL
 }
 
-data class MatchCampus(val schoolId: String, val campusId: String? = null)
+data class MatchCampus(
+    val schoolId: String,
+    val campusId: String? = null,
+    val label: String? = null,
+) {
+    fun displayLabel(): String = label?.trim()?.takeIf { it.isNotEmpty() }
+        ?: listOfNotNull(schoolId.trim().takeIf { it.isNotEmpty() }, campusId?.trim()?.takeIf { it.isNotEmpty() })
+            .joinToString(" · ")
+}
 
 data class MatchCandidate(
     val id: String,
@@ -213,7 +221,7 @@ internal fun RulePack.validated(): RulePack {
     })
 }
 
-private val groupNumber = Regex("""(?:第)?[0-9一二三四五六七八九十]+(?:号?群)?""")
+private val groupNumber = Regex("""(?:第)?[0-9一二三四五六七八九十]+(?:号?群)?|群[0-9一二三四五六七八九十]+""")
 
 private fun matchKeys(name: String, aliases: List<String>): Set<String> =
     (aliases + name).map(::normalizeName).filter { it.isNotEmpty() && !groupNumber.matches(it) }.toSet()
@@ -223,6 +231,25 @@ private fun RulePackContact.keys() = listOfNotNull(
     phone.filter(Char::isDigit).takeIf { it.isNotEmpty() }?.let { "tel:$it" },
     qrBase64.takeIf { it.isNotBlank() }?.let { "qr:$it" },
 )
+
+private fun RulePackContact.isCoveredBy(existing: RulePackContact): Boolean =
+    (normalizeName(wechatId).isEmpty() || normalizeName(wechatId) == normalizeName(existing.wechatId)) &&
+        (phone.filter(Char::isDigit).isEmpty() || phone.filter(Char::isDigit) == existing.phone.filter(Char::isDigit)) &&
+        (qrBase64.isBlank() || qrBase64.trim() == existing.qrBase64.trim()) &&
+        (joinInstructions.isBlank() || joinInstructions.trim() == existing.joinInstructions.trim())
+
+internal fun RulePack.withDeliveredContacts(
+    selectedIds: Set<String>,
+    deliveredContacts: Map<String, List<RulePackContact>>,
+): RulePack {
+    require(selectedIds.containsAll(deliveredContacts.keys))
+    return copy(
+        merchants = merchants.mapIndexed { index, row ->
+            val delivered = deliveredContacts[index.toString()] ?: return@mapIndexed row
+            row.copy(contacts = delivered)
+        },
+    ).validated()
+}
 
 internal suspend fun CampusEatsDatabase.previewPublicPack(
     pack: RulePack,
@@ -272,7 +299,7 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(
         } == true
         val ambiguous = campusConflict || keys[i].isEmpty() || keys[i].any { nameUses.getValue(it) > 1 } ||
             matches.size > 1 || candidates[i].any { targetUses.getValue(it) > 1 } ||
-            contacts.isNotEmpty() || selectedKeys[i].any { contactUses.getValue(it) > 1 }
+            (contacts - candidates[i]).isNotEmpty() || selectedKeys[i].any { contactUses.getValue(it) > 1 }
         val targetId = when (decision) {
             is MatchDecision.Merge -> decision.localId.also { require(it in matches) { "本机商家已变化，请重新核对" } }
             MatchDecision.Separate, MatchDecision.Skip -> null
@@ -293,14 +320,17 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(
             row.pickupPoints.filterNot { normalizeName(it) in knownPoints }
         } else emptyList()
         val knownTemplates = targetId?.let { publicGroupTemplateDao().listForMerchant(it) }.orEmpty()
-        val missingTemplates = row.missingTemplates(knownTemplates, decision is MatchDecision.Merge)
-        val knownContacts = if (sourceId !in context.selected.orEmpty() || target == null || row.contacts.isEmpty()) emptySet() else {
-            merchantContactDao().listForMerchant(target.merchant.id).map { it.forSharing() }.toSet()
+        val qualifier = context.campus?.displayLabel()?.takeIf {
+            target != null && normalizeName(row.name) == normalizeName(target.merchant.name)
+        }
+        val missingTemplates = row.missingTemplates(knownTemplates, decision is MatchDecision.Merge, qualifier)
+        val knownContacts = if (sourceId !in context.selected.orEmpty() || target == null || row.contacts.isEmpty()) emptyList() else {
+            merchantContactDao().listForMerchant(target.merchant.id).map { it.forSharing() }
         }
         val diff = TemplateMerchantDiff(
             i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, missingGroups, points, missingTemplates, target, localPoints,
             candidates = options,
-            missingContacts = row.contacts.filterNot { it in knownContacts },
+            missingContacts = row.contacts.filterNot { incoming -> knownContacts.any { incoming.isCoveredBy(it) } },
         )
         val status = when {
             decision == MatchDecision.Skip -> TemplateDiffStatus.SKIP
@@ -319,20 +349,20 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(
 private fun RulePackMerchant.missingTemplates(
     known: List<PublicGroupTemplateEntity>,
     explicitMerge: Boolean,
+    qualifier: String? = null,
 ): List<GroupRuleTemplate> {
     val used = known.map { it.referenceKey }.toMutableSet()
     return groupTemplates.mapNotNull { template ->
         if (used.add(normalizeName(template.referenceName))) return@mapNotNull template
         if (!explicitMerge) return@mapNotNull null
-        val base = "${template.referenceName} · $name"
+        val base = "${template.referenceName} · ${qualifier?.takeIf { it.isNotBlank() } ?: name}"
         var label = template.referenceName
         var suffix = 1
         while (!used.add(normalizeName(label))) {
             val saved = known.find { it.referenceKey == normalizeName(label) }
             if (saved != null && saved.triggerAtAll == template.triggerAtAll &&
                 saved.triggerAttachments == template.triggerAttachments.map { it.name } &&
-                saved.triggerKeywords == template.triggerKeywords &&
-                saved.keywordList.open == template.open.ifEmpty { template.triggerKeywords } &&
+                saved.keywordList.open.ifEmpty { saved.triggerKeywords } == template.open.ifEmpty { template.triggerKeywords } &&
                 saved.keywordList.stop == template.stop && saved.keywordList.block == template.block
             ) return@mapNotNull null
             label = if (suffix == 1) base else "$base $suffix"
@@ -357,8 +387,8 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
     require(fresh == selected) { "商家资料在预览后有变化，请重新预览并确认" }
 
     val summary = ImportSummary(
-        skipped = preview.merchants.size - selected.count { it.selectable },
-        merchantsFilled = fresh.count { it.status == TemplateDiffStatus.FILL },
+        skipped = preview.merchants.size - selected.size,
+        merchantsFilled = 0,
     )
     val groups = customGroupDao().getAllGroups().associateBy { normalizeName(it.name) }.toMutableMap()
     val points = pickupPointDao().getAll().associateBy { normalizeName(it.name) }.toMutableMap()
@@ -372,9 +402,16 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         val row = diff.incoming
         val local = diff.target?.merchant
         val id = local?.id ?: UUID.randomUUID().toString()
-        if (preview.decisions[diff.sourceId] == MatchDecision.Skip) continue
+        if (preview.decisions[diff.sourceId] == MatchDecision.Skip) {
+            summary.skipped++
+            continue
+        }
         summary.localMerchantIds[diff.sourceId] = id
-        if (!diff.selectable) continue
+        if (!diff.selectable) {
+            summary.skipped++
+            continue
+        }
+        if (local != null) summary.merchantsFilled = (summary.merchantsFilled ?: 0) + 1
         written.add(id)
         // Never persist external ids. A missing slot may have several distinct repeat schedules.
         val additions = diff.missingWindows.map { it.copy(id = UUID.randomUUID().toString()) }

@@ -42,8 +42,11 @@ fun RulePackImportPreviewScreen(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(if (preview.reviewedIds == null) "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
-                else "共享联系人可能对应不同配送范围，请核对后确认。")
+            Text(when {
+                preview.reviewedIds == null -> "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
+                preview.needsDecision || preview.decisions.isNotEmpty() -> "共享联系人可能对应不同配送范围，请核对后确认。"
+                else -> "已在本机完成联系方式核对，确认后写入所选变化。"
+            })
 
             preview.merchants.sortedBy { it.status }.forEach { diff ->
                 val selected = diff.sourceId in selectedIds
@@ -71,13 +74,17 @@ fun RulePackImportPreviewScreen(
                         ) {
                             diff.candidates.forEachIndexed { index, candidate ->
                                 val choice = MatchDecision.Merge(candidate.id)
-                                val detail = (candidate.campuses.map { it.campusId ?: it.schoolId } + candidate.pickupPoints)
+                                val detail = (candidate.campuses.map { it.displayLabel() } + candidate.pickupPoints)
+                                    .filter { it.isNotBlank() }
+                                    .joinToString(" · ")
+                                val label = listOf("合并到 ${index + 1}. ${candidate.name}", detail)
+                                    .filter { it.isNotBlank() }
                                     .joinToString(" · ")
                                 if (candidate.sharesContact) Text("联系方式相同")
                                 OutlinedButton(
                                     enabled = !confirming && preview.decisions[diff.sourceId] != choice,
                                     onClick = { onDecide(diff.sourceId, choice) },
-                                ) { Text("合并到 ${index + 1}. ${candidate.name} $detail") }
+                                ) { Text(label) }
                             }
                             OutlinedButton(
                                 enabled = !confirming && preview.decisions[diff.sourceId] != MatchDecision.Separate,
@@ -93,8 +100,12 @@ fun RulePackImportPreviewScreen(
                         }
                         diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
                         diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
-                        if (diff.incoming.contacts.isNotEmpty()) {
+                        if (preview.reviewedIds == null && diff.incoming.contacts.isNotEmpty()) {
                             Text("附 ${diff.incoming.contacts.size} 位联系人，导入后可在商家详情查看", style = MaterialTheme.typography.bodySmall)
+                        } else if (preview.reviewedIds != null && diff.missingContacts.isNotEmpty()) {
+                            Text("将补充 ${diff.missingContacts.size} 位联系人，导入后可在商家详情查看", style = MaterialTheme.typography.bodySmall)
+                        } else if (preview.reviewedIds != null && diff.incoming.contacts.isNotEmpty()) {
+                            Text("本机已有相同联系方式", style = MaterialTheme.typography.bodySmall)
                         }
                         diff.missingGroupTemplates.forEach { template ->
                             val ruleCount = template.open.size + template.stop.size + template.block.size +
