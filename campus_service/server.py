@@ -4,6 +4,7 @@ import catalog
 import import_counts
 import reports
 import restrictions
+import feedback
 import os
 from publication import ApiError, check
 import hashlib
@@ -129,6 +130,8 @@ class Request:
             return import_counts.record(self.db, data, self.now)
         if route == "reports/submit":
             return reports.submit(self.db, data, self.now)
+        if route == "feedback/submit":
+            return feedback.submit(self.db, data, self.now, self.outbox)
         if route == "reports/status":
             return reports.status(self.db, data, self.has_token, self.token)
         if route == "reports/supplement":
@@ -149,6 +152,13 @@ class Request:
                 return restrictions.set_notifications(self.db, author["id"], data)
             check(data == {})
             return restrictions.get_notifications(self.db, author["id"])
+        if route == "works/feedback":
+            owner = self.author()["id"]
+            check(data == {})
+            return {"feedback": feedback.author_list(self.db, owner)}
+        if route == "works/feedback/handle":
+            owner = self.author()["id"]
+            return feedback.handle(self.db, owner, data, self.now)
         if route == "auth/me":
             return self.author()
         if route == "auth/logout":
@@ -222,7 +232,8 @@ class Handler(BaseHTTPRequestHandler):
 def make_server(database, send_code, clock=time.time, port=8787):
     with closing(sqlite3.connect(database)) as db:
         db.executescript(
-            SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA + restrictions.SCHEMA + catalog.SCHEMA
+            SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA
+            + restrictions.SCHEMA + catalog.SCHEMA + feedback.SCHEMA
         )
     server = ThreadingHTTPServer(("127.0.0.1", port), Handler)
     server.database = database

@@ -34,6 +34,7 @@ class PublicationUiTest {
                         put("token", "token")
                     }
                     "works/mine" -> put("works", JsonArray(listOfNotNull(request)))
+                    "works/feedback" -> put("feedback", JsonArray(emptyList()))
                     "works/submit" -> {
                         check(token == "token")
                         request = buildJsonObject {
@@ -91,6 +92,7 @@ class PublicationUiTest {
                     put("token", "token")
                 }
                 "works/mine" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(live))) }
+                "works/feedback" -> buildJsonObject { put("feedback", JsonArray(emptyList())) }
                 "works/version" -> {
                     val number = body.getValue("version").jsonPrimitive.int
                     Json.encodeToJsonElement(live.copy(contentVersion = number,

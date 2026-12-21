@@ -34,6 +34,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campuseats.campus.CatalogWork
+import com.campuseats.campus.adoptFeedback
 import com.campuseats.campus.DraftMergeSelection
 import com.campuseats.campus.DraftUpdatePreview
 import com.campuseats.campus.applyDraftMerge
@@ -269,6 +270,14 @@ internal fun CampusListsHost(
                             },
                             onWorkSubmitted = { owner, draft, submitted ->
                                 runCatching { container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted) }
+                                syncRefresh++
+                            },
+                            onAdoptFeedback = { ownerId, work, item ->
+                                val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
+                                    ?: work.correction(ownerId)
+                                val updated = base.adoptFeedback(item)
+                                if (updated != base) store.save(updated)
+                                draftRefresh++
                                 syncRefresh++
                             },
                         )

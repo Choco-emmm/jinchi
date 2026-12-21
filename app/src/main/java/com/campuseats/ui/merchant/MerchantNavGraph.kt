@@ -401,6 +401,9 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     onContactsChanged = { onShareableSaved(null) },
                 )
             },
+            feedback = {
+                MerchantFeedbackSection(importedCatalogForMerchant, container.campusListService, showMessage)
+            },
             messageAdviceSources = importedCatalogForMerchant.messageAdviceSources(),
             takeoutEntry = { detail ->
                 MerchantTakeoutEntry(

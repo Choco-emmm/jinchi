@@ -128,6 +128,7 @@ fun MerchantDetailScreen(
     onLaunchNoteUrl: (String) -> Unit,
     takeoutEntry: @Composable (MerchantProfile) -> Unit = {},
     contacts: @Composable () -> Unit = {},
+    feedback: @Composable () -> Unit = {},
     messageAdviceSources: List<MerchantMessageAdviceSource> = emptyList(),
     watchSources: List<WatchSource> = emptyList(),
     publicTemplates: List<PublicGroupTemplateEntity> = emptyList(),
@@ -402,6 +403,7 @@ fun MerchantDetailScreen(
             }
 
             contacts()
+            feedback()
             MerchantMessageAdviceSection(messageAdviceSources)
             smartConfig(profile, watchSources)
 

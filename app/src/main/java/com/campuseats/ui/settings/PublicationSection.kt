@@ -24,6 +24,7 @@ internal fun PublicationSection(
     refreshSignal: Int = 0,
     onWorksLoaded: suspend (String, List<AuthorWork>) -> Unit = { _, _ -> },
     onWorkSubmitted: suspend (String, CampusListDraft, AuthorWork) -> Unit = { _, _, _ -> },
+    onAdoptFeedback: suspend (String, AuthorWork, FeedbackItem) -> Unit = { _, _, _ -> },
 ) {
     val author by account.author.collectAsState()
     val active = author
@@ -53,6 +54,9 @@ internal fun PublicationSection(
     var notificationsBusy by remember(owner) { mutableStateOf(false) }
     var restrictionsMessage by remember(owner) { mutableStateOf("") }
     var appealTarget by remember(owner) { mutableStateOf<ContactRestriction?>(null) }
+    var feedbackItems by remember(owner) { mutableStateOf(emptyList<FeedbackItem>()) }
+    var feedbackMessage by remember(owner) { mutableStateOf("") }
+    var handlingFeedbackId by remember(owner) { mutableStateOf<String?>(null) }
     LaunchedEffect(owner, refresh, refreshSignal) {
         message = "正在读取投稿…"
         try {
@@ -76,6 +80,16 @@ internal fun PublicationSection(
             restrictions = emptyList()
         }
     }
+    LaunchedEffect(owner, refresh, refreshSignal) {
+        try {
+            feedbackItems = account.feedback(owner)
+            if (feedbackMessage.startsWith("无法读取")) feedbackMessage = ""
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            feedbackMessage = "无法读取清单反馈，请重试。"
+        }
+    }
     TextButton(onClick = { refresh++ }) { Text("刷新审核进度") }
     if (message.isNotBlank()) Text(message)
     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -89,7 +103,7 @@ internal fun PublicationSection(
                     scope.launch {
                         try {
                             emailNotifications = account.setEmailNotifications(owner, next)
-                            restrictionsMessage = if (emailNotifications) "已开启邮件通知。" else "已关闭邮件通知；停用与复核结果仍会保留在本页。"
+                            restrictionsMessage = if (emailNotifications) "已开启邮件通知；清单反馈会发到你的登录邮箱。" else "已关闭邮件通知；停用与复核结果、清单反馈仍会保留在本页。"
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -102,7 +116,7 @@ internal fun PublicationSection(
             },
             modifier = Modifier.testTag("author_email_notifications"),
         )
-        Text("接收审核、停用与复核结果邮件通知")
+        Text("接收审核、停用、复核与清单反馈邮件通知")
     }
     if (restrictionsMessage.isNotBlank()) Text(restrictionsMessage)
     if (restrictions.isNotEmpty()) {
@@ -146,6 +160,63 @@ internal fun PublicationSection(
             }
         }
     }
+    AuthorFeedbackSection(
+        items = feedbackItems,
+        handlingId = handlingFeedbackId,
+        message = feedbackMessage,
+        onAdopt = { item ->
+            if (handlingFeedbackId == null) {
+                handlingFeedbackId = item.id
+                feedbackMessage = ""
+                scope.launch {
+                    try {
+                        val work = works.firstOrNull { it.id == item.workId }
+                        if (work == null) {
+                            feedbackMessage = "找不到对应清单，无法采纳到草稿。"
+                        } else {
+                            onAdoptFeedback(owner, work, item)
+                            val updated = account.handleFeedback(owner, item.id, "adopt")
+                            feedbackItems = feedbackItems.map { if (it.id == item.id) updated else it }
+                            feedbackMessage = "已采纳到草稿；请在草稿中核对后按审核规则提交。"
+                        }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        feedbackMessage = when ((e as? CampusServiceError)?.status) {
+                            409 -> "这条反馈已处理，请刷新审核进度。"
+                            404 -> "找不到该反馈或清单，请刷新后重试。"
+                            else -> "采纳反馈失败，请重试。"
+                        }
+                    } finally {
+                        handlingFeedbackId = null
+                    }
+                }
+            }
+        },
+        onIgnore = { item ->
+            if (handlingFeedbackId == null) {
+                handlingFeedbackId = item.id
+                feedbackMessage = ""
+                scope.launch {
+                    try {
+                        val updated = account.handleFeedback(owner, item.id, "ignore")
+                        feedbackItems = feedbackItems.map { if (it.id == item.id) updated else it }
+                        feedbackMessage = "已忽略这条反馈。"
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        feedbackMessage = when ((e as? CampusServiceError)?.status) {
+                            409 -> "这条反馈已处理，请刷新审核进度。"
+                            404 -> "找不到该反馈，请刷新后重试。"
+                            else -> "忽略反馈失败，请重试。"
+                        }
+                    } finally {
+                        handlingFeedbackId = null
+                    }
+                }
+            }
+        },
+    )
     works.forEach { work ->
         key(owner, work.id, work.contentVersion, work.status) {
             var expanded by remember { mutableStateOf(false) }
