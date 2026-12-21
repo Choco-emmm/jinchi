@@ -44,6 +44,8 @@ class WatchSourceBindingCoordinator internal constructor(
         triggerSenders: List<String> = emptyList(),
         triggerAttachments: List<TriggerAttachmentKind> = emptyList(),
         triggerKeywords: List<String> = emptyList(),
+        publicTemplateId: String? = null,
+        confirmTriggerExpansion: Boolean = false,
     ) {
         scope.launch {
             runCatching {
@@ -59,9 +61,30 @@ class WatchSourceBindingCoordinator internal constructor(
                     triggerSenders = triggerSenders,
                     triggerAttachments = triggerAttachments,
                     triggerKeywords = triggerKeywords,
+                    publicTemplateId = publicTemplateId,
+                    confirmTriggerExpansion = confirmTriggerExpansion,
                 )
             }.onSuccess { notifySaved("已绑定发团来源：$name") }
                 .onFailure { onMessage(it.message ?: "绑定发团来源失败") }
+        }
+    }
+
+    fun applyPublicTemplate(
+        sourceId: String,
+        templateId: String,
+        globalKeywords: StoredKeywordList,
+        confirmTriggerExpansion: Boolean,
+    ) {
+        scope.launch {
+            runCatching {
+                repository.applyPublicTemplate(
+                    sourceId = sourceId,
+                    templateId = templateId,
+                    globalKeywords = globalKeywords,
+                    confirmTriggerExpansion = confirmTriggerExpansion,
+                )
+            }.onSuccess { source -> onMessage("已将参考规则套用到 ${source.sourceName}") }
+                .onFailure { onMessage(it.message ?: "套用参考规则失败") }
         }
     }
 

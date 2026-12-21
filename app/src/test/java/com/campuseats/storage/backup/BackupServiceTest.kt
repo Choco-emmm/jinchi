@@ -140,6 +140,166 @@ class BackupServiceTest {
         store = DirectoryBackupFileStore(File(tempFolder.root, "snapshots"))
     }
 
+    @Test
+    fun contactsOnlySuggestLocalTargetsForConfirmedRowsAndNeverChooseForUser() = runTest {
+        val id = merchants.createMerchant(
+            MerchantDraft(name = "东苑", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        MerchantContactRepository(database).save(MerchantContact(id, wechatId = "wx_owner"))
+        val row = RulePackMerchant("西苑", "DELIVERY", contacts = listOf(RulePackContact("WX_OWNER")), groups = listOf("晚餐"))
+        val pack = service.rulePackCatalog().preview(setOf(id)).copy(merchants = listOf(row, row.copy(name = "南苑")))
+        val first = service.previewTemplate(pack.encode().toByteArray())
+        assertThat(first.merchants.all { it.candidates.isEmpty() }).isTrue()
+        val ids = setOf("0")
+        val review = service.reviewTemplate(first, ids)
+        assertThat(review.merchants.first().candidates.single().id).isEqualTo(id)
+        assertThat(review.merchants.last().candidates).isEmpty()
+        assertThat(runCatching { service.confirmTemplate(review, ids) }.isFailure).isTrue()
+        assertThat(service.exportFull().groups).isEmpty()
+        val merge = service.reviewTemplate(review, ids, mapOf("0" to MatchDecision.Merge(id)))
+        assertThat(service.confirmTemplate(merge, ids).localMerchantIds).containsEntry("0", id)
+        assertThat(service.exportFull().merchants.single().name).isEqualTo("东苑")
+        // Same WeChat ID differing only in case does not insert a duplicate contact on merge.
+        assertThat(MerchantContactRepository(database).listForMerchant(id)).hasSize(1)
+    }
+
+    @Test
+    fun roundOneMatchesNameAliasAndCampusOnlyNeverMergingByGroupNumberExternalIdOrPinyin() = runTest {
+        val local = merchants.createMerchant(
+            MerchantDraft(
+                name = "轻食", aliases = listOf("群8", "五群"),
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+            ),
+        ).merchant.id
+        val pack = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, 1, listOf(
+            RulePackMerchant("qingshi", "DELIVERY"),
+            RulePackMerchant("青石", "DELIVERY"),
+            RulePackMerchant("别家轻食", "DELIVERY", aliases = listOf("群8", "第八群")),
+        ))
+        val preview = service.previewTemplate(pack.encode().toByteArray(), MatchCampus("甲校", "东区"), mapOf(local to setOf(MatchCampus("甲校", "东区"))))
+        assertThat(preview.merchants.map { it.status }).containsExactly(
+            TemplateDiffStatus.ADD, TemplateDiffStatus.ADD, TemplateDiffStatus.ADD,
+        ).inOrder()
+        assertThat(preview.merchants.all { it.candidates.isEmpty() }).isTrue()
+    }
+
+    @Test
+    fun catalogReuseDeliversContactsOnlyForSelectedRowsAndHandlesMultiMatch() = runTest {
+        val east = merchants.createMerchant(
+            MerchantDraft(name = "老张轻食", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(), ruleNote = "我的备注"),
+        ).merchant.id
+        val west = merchants.createMerchant(
+            MerchantDraft(name = "西苑沙拉", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        MerchantContactRepository(database).save(MerchantContact(east, wechatId = "wx_zhang", phone = "13800001234"))
+        MerchantContactRepository(database).save(MerchantContact(west, wechatId = "wx_zhang"))
+        val overview = RulePack(
+            type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION, updatedAtEpochMillis = 1,
+            merchants = listOf(
+                RulePackMerchant("老张轻食（东区）", "DELIVERY", groups = listOf("健康餐"), pickupPoints = listOf("东门")),
+                RulePackMerchant("老张轻食", "DELIVERY", ruleNote = "作者备注", pickupPoints = listOf("南门")),
+                RulePackMerchant("未选商家", "DELIVERY", groups = listOf("未选分组")),
+            ),
+            senderAppVersion = AppVersion.current, contentVersion = 1,
+        )
+        val campus = MatchCampus("sch-1", "cmp-east", "示例大学 · 东校区")
+        val localCampuses = mapOf(
+            east to setOf(MatchCampus("sch-1", "cmp-east", "示例大学 · 东校区")),
+            west to setOf(MatchCampus("sch-1", "cmp-west", "示例大学 · 西校区")),
+        )
+        val first = service.previewTemplate(overview, campus, localCampuses)
+        assertThat(first.merchants[0].status).isEqualTo(TemplateDiffStatus.ADD)
+        assertThat(first.merchants[1].status).isEqualTo(TemplateDiffStatus.FILL)
+        assertThat(first.merchants[2].status).isEqualTo(TemplateDiffStatus.ADD)
+
+        val selected = setOf("0", "1")
+        // Delivered contacts for unselected rows must be rejected.
+        assertThat(runCatching {
+            service.reviewTemplate(first, selected, deliveredContacts = mapOf("2" to listOf(RulePackContact("wx_zhang"))))
+        }.isFailure).isTrue()
+
+        val delivered = mapOf(
+            "0" to listOf(RulePackContact("WX_ZHANG", phone = "138-0000-1234")),
+            "1" to listOf(RulePackContact("wx_zhang")),
+        )
+        val reviewed = service.reviewTemplate(first, selected, deliveredContacts = delivered)
+        // Both selected rows hit two local merchants sharing wx_zhang -> both require explicit decision.
+        assertThat(reviewed.needsDecision).isTrue()
+        assertThat(reviewed.merchants[0].status).isEqualTo(TemplateDiffStatus.AMBIGUOUS)
+        assertThat(reviewed.merchants[0].candidates.map { it.id }).containsExactly(east, west)
+        assertThat(reviewed.merchants[1].status).isEqualTo(TemplateDiffStatus.AMBIGUOUS)
+        assertThat(reviewed.merchants[1].candidates.map { it.id }).containsExactly(east, west)
+        assertThat(reviewed.merchants[2].candidates).isEmpty()
+
+        val decided = service.reviewTemplate(
+            reviewed, selected,
+            decisions = mapOf("0" to MatchDecision.Separate, "1" to MatchDecision.Merge(east)),
+        )
+        assertThat(decided.needsDecision).isFalse()
+        val summary = service.confirmTemplate(decided, selected)
+        assertThat(summary.merchantsAdded).isEqualTo(1)
+        assertThat(summary.merchantsFilled).isEqualTo(1)
+        assertThat(summary.skipped).isEqualTo(1)
+        val saved = service.exportFull()
+        assertThat(saved.merchants.map { it.name }).containsExactly("老张轻食", "西苑沙拉", "老张轻食（东区）")
+        assertThat(saved.merchants.single { it.id == east }.ruleNote).isEqualTo("我的备注")
+        assertThat(saved.groups.map { it.name }).containsExactly("健康餐")
+        assertThat(MerchantContactRepository(database).listForMerchant(east)).hasSize(1)
+    }
+
+    @Test
+    fun mergeTwoIncomingRowsIntoSameLocalMerchantRecomputesDuplicateGapsAccurately() = runTest {
+        val localId = merchants.createMerchant(
+            MerchantDraft(name = "东苑", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        MerchantContactRepository(database).save(MerchantContact(localId, wechatId = "wx_shared"))
+        val pack = RulePack(
+            type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION, updatedAtEpochMillis = 1,
+            merchants = listOf(
+                RulePackMerchant("东苑A", "DELIVERY", groups = listOf("午餐"), contacts = listOf(RulePackContact("wx_shared"))),
+                RulePackMerchant("东苑B", "DELIVERY", groups = listOf("午餐"), contacts = listOf(RulePackContact("wx_shared"))),
+            ),
+            senderAppVersion = AppVersion.current, contentVersion = 1,
+        )
+        val ids = setOf("0", "1")
+        val reviewed = service.reviewTemplate(service.previewTemplate(pack), ids)
+        assertThat(reviewed.needsDecision).isTrue()
+        val decided = service.reviewTemplate(
+            reviewed, ids, mapOf("0" to MatchDecision.Merge(localId), "1" to MatchDecision.Merge(localId)),
+        )
+        val summary = service.confirmTemplate(decided, ids)
+        assertThat(summary.merchantsAdded).isEqualTo(0)
+        assertThat(summary.merchantsFilled).isEqualTo(1)
+        assertThat(summary.skipped).isEqualTo(1)
+        assertThat(service.exportFull().groups.map { it.name }).containsExactly("午餐")
+    }
+
+    @Test
+    fun campusConflictRequiresChoiceAndMergePreservesDifferentRulesAndPickupPointsOnRepeat() = runTest {
+        val east = RulePackMerchant("轻食", "DELIVERY", ruleNote = "自定", pickupPoints = listOf("东门"),
+            groupTemplates = listOf(GroupRuleTemplate("午餐", open = listOf("东区"))))
+        val pack = RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, 1, listOf(east))
+        val ids = setOf("0")
+        val id = service.confirmTemplate(service.previewTemplate(pack.encode().toByteArray()), ids).localMerchantIds.getValue("0")
+        val west = east.copy(ruleNote = "外部", pickupPoints = listOf("西门"),
+            groupTemplates = listOf(GroupRuleTemplate("午餐", open = listOf("西区"))))
+        suspend fun preview() = service.previewTemplate(
+            pack.copy(merchants = listOf(west)).encode().toByteArray(), MatchCampus("乙"), mapOf(id to setOf(MatchCampus("甲"))),
+        )
+        assertThat(preview().merchants.single().status).isEqualTo(TemplateDiffStatus.AMBIGUOUS)
+        suspend fun choose(choice: MatchDecision) = service.reviewTemplate(preview(), ids, mapOf("0" to choice))
+        service.confirmTemplate(choose(MatchDecision.Skip), ids)
+        assertThat(service.exportFull().pickupPoints).hasSize(1)
+        service.confirmTemplate(choose(MatchDecision.Merge(id)), ids)
+        assertThat(choose(MatchDecision.Merge(id)).merchants.single().status).isEqualTo(TemplateDiffStatus.SKIP)
+        val stored = service.exportFull()
+        assertThat(stored.merchants.single().ruleNote).isEqualTo("自定")
+        assertThat(stored.merchants.single().defaultPickupPointIds).hasSize(2)
+        assertThat(service.rulePackCatalog().preview(setOf(id)).merchants.single().groupTemplates).hasSize(2)
+        service.confirmTemplate(choose(MatchDecision.Separate), ids)
+        assertThat(service.exportFull().merchants).hasSize(2)
+    }
+
     @After
     fun tearDown() {
         database.close()
@@ -177,13 +337,18 @@ class BackupServiceTest {
             val preview = receiver.previewTemplate(file.readBytes())
             assertThat(imported.listAll()).isEmpty()
             val selected = preview.merchants.single { it.incoming.name == "东苑餐盒" }.sourceId
-            receiver.confirmTemplate(preview, setOf(selected))
+            receiver.confirmTemplate(receiver.reviewTemplate(preview, setOf(selected)), setOf(selected))
             val saved = imported.listAll().single()
             assertThat(saved.id).isNotEqualTo(owner.id)
             assertThat(saved).isEqualTo(owner.copy(merchantId = saved.merchantId, id = saved.id))
             assertThat(ContactQrImage.decode(saved.qrBase64)).isNotNull()
             val repeat = receiver.previewTemplate(file.readBytes())
-            assertThat(repeat.selectableIds).doesNotContain(selected)
+            val repeatReviewed = receiver.reviewTemplate(repeat, setOf(selected))
+            assertThat(repeatReviewed.needsDecision).isFalse()
+            assertThat(repeatReviewed.merchants.single { it.sourceId == selected }.status).isEqualTo(TemplateDiffStatus.SKIP)
+            val repeatSummary = receiver.confirmTemplate(repeatReviewed, setOf(selected))
+            assertThat(repeatSummary.merchantsAdded).isEqualTo(0)
+            assertThat(repeatSummary.merchantsFilled).isEqualTo(0)
             assertThat(imported.listAll()).containsExactly(saved)
         } finally {
             target.close()

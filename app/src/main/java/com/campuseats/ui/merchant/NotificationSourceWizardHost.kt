@@ -33,6 +33,7 @@ class NotificationSourceWizardHostState(
     val onQuickCreateMerchant: suspend (String, SupplyMode) -> String?,
     val onOpenScreenshotImport: () -> Unit,
     private val onShowMessage: (String) -> Unit,
+    val onOpenScopedScreenshotImport: (String) -> Unit = { onOpenScreenshotImport() },
 ) {
     /** 最新商家清单快照，由装配侧在每次重组时回填。 */
     var activeMerchants: List<MerchantProfile> = emptyList()
@@ -40,7 +41,12 @@ class NotificationSourceWizardHostState(
     /** 最新全局关键词快照，由装配侧在每次重组时回填。 */
     var globalKeywords: StoredKeywordList = StoredKeywordList()
 
+    /** 新来源默认 @所有人 偏好，由装配侧回填。 */
+    var newSourceAtAll: Boolean = false
+
     var open by mutableStateOf(false)
+        private set
+    var scopedMerchantId by mutableStateOf<String?>(null)
         private set
     var candidates by mutableStateOf<List<ActiveNotificationSourceItem>>(emptyList())
         private set
@@ -49,8 +55,20 @@ class NotificationSourceWizardHostState(
 
     val zoneId: ZoneId get() = container.clock.zoneId()
 
-    fun open() { open = true }
-    fun dismiss() { open = false }
+    fun open() {
+        scopedMerchantId = null
+        open = true
+    }
+
+    fun openForMerchant(merchantId: String) {
+        scopedMerchantId = merchantId
+        open = true
+    }
+
+    fun dismiss() {
+        open = false
+        scopedMerchantId = null
+    }
 
     suspend fun refresh(
         auditLogs: List<CaptureAuditLog>,
@@ -103,6 +121,7 @@ fun rememberNotificationSourceWizardHost(
     onQuickCreateMerchant: suspend (String, SupplyMode) -> String?,
     onOpenScreenshotImport: () -> Unit,
     onShowMessage: (String) -> Unit,
+    onOpenScopedScreenshotImport: (String) -> Unit = { onOpenScreenshotImport() },
 ): NotificationSourceWizardHostState {
     val state = remember(container, scope) {
         NotificationSourceWizardHostState(
@@ -111,10 +130,12 @@ fun rememberNotificationSourceWizardHost(
             onQuickCreateMerchant = onQuickCreateMerchant,
             onOpenScreenshotImport = onOpenScreenshotImport,
             onShowMessage = onShowMessage,
+            onOpenScopedScreenshotImport = onOpenScopedScreenshotImport,
         )
     }
     state.activeMerchants = activeMerchants
     state.globalKeywords = preferences.globalKeywords
+    state.newSourceAtAll = preferences.newSourceAtAll
     LaunchedEffect(state.open, auditLogs, watchSources, preferences.ignoredSources, activeMerchants) {
         if (state.open) {
             state.refresh(auditLogs, watchSources, preferences.ignoredSources.toSet())
@@ -137,8 +158,16 @@ fun NotificationSourceWizardHost(state: NotificationSourceWizardHostState) {
         onConfirm = state::confirm,
         onDismiss = state::dismiss,
         onOpenScreenshotImport = {
+            val targetMerchantId = state.scopedMerchantId
             state.dismiss()
-            state.onOpenScreenshotImport()
+            if (targetMerchantId != null) {
+                state.onOpenScopedScreenshotImport(targetMerchantId)
+            } else {
+                state.onOpenScreenshotImport()
+            }
         },
+        scopedMerchantId = state.scopedMerchantId,
+        globalKeywords = state.globalKeywords,
+        defaultTriggerAtAll = state.newSourceAtAll,
     )
 }

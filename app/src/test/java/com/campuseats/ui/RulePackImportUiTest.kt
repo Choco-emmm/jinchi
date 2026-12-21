@@ -268,7 +268,12 @@ class RulePackImportUiTest {
         compose.waitForText("新增").assertIsOn()
         compose.onNodeWithText("补缺").assertIsOn()
         compose.onNodeWithText("无需变更").assertIsNotEnabled()
-        compose.onNodeWithText("匹配不确定").assertIsNotEnabled()
+        compose.onNodeWithText("匹配不确定").performScrollTo().performClick()
+        compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForText("保留独立商家").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("确认导入").assertIsNotEnabled()
+        compose.onNodeWithText("跳过").performScrollTo().performClick()
+        compose.waitForText("已跳过")
         compose.onNodeWithText("确认导入").performScrollTo().assertIsDisplayed().performClick()
         compose.waitForCondition("导入完成") { messages.isNotEmpty() }
         assertThat(messages.single()).contains("新增商家 1、补充 1、跳过 2")
@@ -341,5 +346,85 @@ class RulePackImportUiTest {
         compose.waitUntil(5_000L) { messages.isNotEmpty() }
         assertThat(messages).hasSize(1)
         assertThat(messages.single()).contains("新增商家 1")
+    }
+
+    @Test
+    fun sharedContactReviewChecksOnlySelectedRowsCancelLeavesNothingAndSupportsMergeOrSeparate() {
+        val container = newContainer()
+        val localId = runBlocking {
+            val created = container.merchantRepository.createMerchant(MerchantDraft(
+                name = "老张轻食", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+                ruleNote = "手动备注",
+            )).merchant.id
+            com.campuseats.storage.MerchantContactRepository(container.database)
+                .save(com.campuseats.storage.MerchantContact(created, wechatId = "wx_owner"))
+            created
+        }
+        val uri = Uri.parse("content://example.test/files/shared-contact.json")
+        val pack = RulePack(
+            type = com.campuseats.storage.backup.RULE_PACK_TYPE,
+            schemaVersion = com.campuseats.storage.backup.RULE_PACK_VERSION,
+            updatedAtEpochMillis = 1,
+            merchants = listOf(
+                RulePackMerchant(
+                    "老张轻食（东区）", "DELIVERY", groups = listOf("未提交分组"),
+                    ruleNote = "外部备注", pickupPoints = listOf("东门"),
+                    contacts = listOf(com.campuseats.storage.backup.RulePackContact("WX_OWNER")),
+                ),
+                RulePackMerchant(
+                    "未选门店", "DELIVERY", groups = listOf("未选分组"),
+                    contacts = listOf(com.campuseats.storage.backup.RulePackContact("wx_owner")),
+                ),
+            ),
+            senderAppVersion = AppVersion.current,
+            contentVersion = 1,
+        )
+        fun register() = shadowOf(context.contentResolver).registerInputStream(uri, pack.encode().byteInputStream())
+        register()
+        val pending = mutableStateOf<String?>(uri.toString())
+        val messages = mutableListOf<String>()
+        compose.setThemedContent {
+            DataBackupHost(
+                container, onBack = {}, onMessage = { messages.add(it) },
+                openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null },
+            )
+        }
+        chooseImport("shared-contact.json")
+        // Round 1: contacts are not checked yet, both show as 新增, raw WeChat ID is never displayed.
+        compose.waitForText("老张轻食（东区）").assertIsOn()
+        compose.onNodeWithText("未选门店").assertIsOn()
+        compose.onNodeWithText("WX_OWNER", substring = true).assertDoesNotExist()
+        // Deselect 未选门店, confirm -> Round 2 checks only 老张轻食（东区） against local contacts.
+        compose.onNodeWithText("未选门店").performScrollTo().performClick()
+        compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForText("联系方式相同").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("未选门店").assertDoesNotExist()
+        compose.onNodeWithText("确认导入").assertIsNotEnabled()
+        // Cancel before confirmation leaves zero added merchants, groups, pickup points, or duplicate contacts.
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+        compose.waitForText("导入同校清单")
+        val afterCancel = runBlocking { container.backupService.exportFull() }
+        assertThat(afterCancel.merchants.map { it.name }).containsExactly("老张轻食")
+        assertThat(afterCancel.groups).isEmpty()
+        assertThat(afterCancel.pickupPoints).isEmpty()
+        assertThat(afterCancel.merchantContacts).hasSize(1)
+
+        // Re-open, select only 老张轻食（东区）, and choose Merge into 老张轻食.
+        register()
+        compose.runOnIdle { pending.value = uri.toString() }
+        chooseImport("shared-contact.json")
+        compose.waitForText("未选门店").performScrollTo().performClick()
+        compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForText("合并到 1. 老张轻食").performScrollTo().performClick()
+        compose.waitForText("发团规律已填写，保留本机说明").assertExists()
+        compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForCondition("合并导入完成") { messages.isNotEmpty() }
+        assertThat(messages.single()).contains("新增商家 0、补充 1、跳过 1")
+        val afterMerge = runBlocking { container.backupService.exportFull() }
+        assertThat(afterMerge.merchants.map { it.id }).containsExactly(localId)
+        assertThat(afterMerge.merchants.single().ruleNote).isEqualTo("手动备注")
+        assertThat(afterMerge.pickupPoints.map { it.name }).containsExactly("东门")
+        assertThat(afterMerge.groups.map { it.name }).containsExactly("未提交分组")
+        assertThat(afterMerge.merchantContacts).hasSize(1)
     }
 }

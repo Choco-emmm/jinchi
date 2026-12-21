@@ -80,7 +80,9 @@ internal fun NavGraphBuilder.merchantDestinations(
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
     currentFavoritesImportUris: () -> List<String>,
-    onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMessage(msg) },
+onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMessage(msg) },
+    onOpenSourceWizardForMerchant: (String) -> Unit = {},
+    onOpenScopedGroupListImport: (String) -> Unit = { onPickGroupList() },
 ) {
     composable(AppRoutes.MERCHANTS) {
         val preferences = currentPreferences()
@@ -117,7 +119,10 @@ internal fun NavGraphBuilder.merchantDestinations(
     composable(AppRoutes.FAVORITES_IMPORT) {
         val favoritesImportUris = currentFavoritesImportUris()
         var retryToken by remember { mutableStateOf(0) }
-        val imageUris = favoritesImportUris
+        val pendingInput = captureHost.pendingCaptureInput
+        val imageUris = favoritesImportUris.ifEmpty {
+            pendingInput?.imageUris?.ifEmpty { listOfNotNull(pendingInput.imageUri) }.orEmpty()
+        }
         val prefilled = captureHost.prefilledFavorites
         val baseState by produceState<FavoritesImportUiState>(
             initialValue = FavoritesImportUiState.Loading,
@@ -280,15 +285,10 @@ internal fun NavGraphBuilder.merchantDestinations(
         val groupBuyActivities = currentGroupBuyActivities()
         val preferences = currentPreferences()
         val activeMerchants = currentActiveMerchants()
-        var publicTemplates by remember {
-            mutableStateOf<Map<String, List<com.campuseats.storage.db.PublicGroupTemplateEntity>>>(emptyMap())
-        }
-        LaunchedEffect(activeMerchants) {
-            publicTemplates = activeMerchants.associate { profile ->
-                profile.merchant.id to container.watchSourceRepository.publicGroupTemplates(profile.merchant.id)
-            }
-        }
         val merchantId = backStackEntry.arguments?.getString("merchantId").orEmpty()
+        val merchantTemplates by remember(merchantId) {
+            container.watchSourceRepository.observePublicGroupTemplates(merchantId)
+        }.collectAsState(initial = emptyList())
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
         }.collectAsState(initial = null)
@@ -408,6 +408,9 @@ internal fun NavGraphBuilder.merchantDestinations(
                 )
             },
             watchSources = watchSources.filter { it.merchantId == merchantId },
+            publicTemplates = merchantTemplates,
+            onOpenNotificationWizard = { onOpenSourceWizardForMerchant(merchantId) },
+            onOpenGroupListImport = { onOpenScopedGroupListImport(merchantId) },
             smartConfig = { detail, sources ->
                 SmartConfigSection(
                     container, detail.merchant, sources, aiCredentialsConfigured,
@@ -462,6 +465,25 @@ internal fun NavGraphBuilder.merchantDestinations(
             globalKeywords = preferences.globalKeywords,
             onAddWatchSource = { mid, name, type, keywordList, pointIds ->
                 watchSourceBinding.addSource(mid, name, type, keywordList, pointIds)
+            },
+            onAddWatchSourceWithTemplate = { mid, name, type, keywordList, pointIds, templateId, confirmExpansion ->
+                watchSourceBinding.addSource(
+                    merchantId = mid,
+                    name = name,
+                    type = type,
+                    keywordList = keywordList,
+                    pickupPointIds = pointIds,
+                    publicTemplateId = templateId,
+                    confirmTriggerExpansion = confirmExpansion,
+                )
+            },
+            onApplyPublicTemplate = { sourceId, templateId, confirmExpansion ->
+                watchSourceBinding.applyPublicTemplate(
+                    sourceId = sourceId,
+                    templateId = templateId,
+                    globalKeywords = preferences.globalKeywords,
+                    confirmTriggerExpansion = confirmExpansion,
+                )
             },
             onUpdateWatchSource = { id, name, keywordList, pointIds ->
                 scope.launch {
@@ -665,24 +687,33 @@ internal fun NavGraphBuilder.groupListImportDestination(
     currentPreferences: () -> UserPreferences,
     currentVisionDecision: () -> VisionDecision?,
     quickCreateMerchant: suspend (String, SupplyMode) -> String?,
+    currentWatchSources: () -> List<WatchSource> = { emptyList() },
 ) {
     composable(
         route = AppRoutes.GROUP_LIST_IMPORT,
-        arguments = listOf(navArgument("uri") {
-            type = NavType.StringType
-            defaultValue = ""
-        }),
+        arguments = listOf(
+            navArgument("uri") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+            navArgument("merchantId") {
+                type = NavType.StringType
+                defaultValue = ""
+            },
+        ),
     ) { backStackEntry ->
         var publicTemplates by remember { mutableStateOf<Map<String, List<com.campuseats.storage.db.PublicGroupTemplateEntity>>>(emptyMap()) }
         val visionDecision = currentVisionDecision()
         val preferences = currentPreferences()
         val activeMerchants = currentActiveMerchants()
+        val watchSources = currentWatchSources()
         LaunchedEffect(activeMerchants) {
             publicTemplates = activeMerchants.associate { profile ->
                 profile.merchant.id to container.watchSourceRepository.publicGroupTemplates(profile.merchant.id)
             }
         }
         val imageUri = backStackEntry.arguments?.getString("uri").orEmpty()
+        val scopedMerchantId = backStackEntry.arguments?.getString("merchantId").orEmpty().ifBlank { null }
         GroupListImportDialog(
             merchants = activeMerchants,
             publicTemplates = publicTemplates,
@@ -707,6 +738,10 @@ internal fun NavGraphBuilder.groupListImportDestination(
             },
             onQuickCreateMerchant = quickCreateMerchant,
             initialImageUri = imageUri,
+            scopedMerchantId = scopedMerchantId,
+            globalKeywords = preferences.globalKeywords,
+            defaultTriggerAtAll = preferences.newSourceAtAll,
+            existingWatchSources = watchSources,
         )
     }
 }

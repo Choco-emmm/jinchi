@@ -84,6 +84,8 @@ internal fun NavGraphBuilder.settingsDestinations(
         CampusListsHost(
             container = container,
             startInCreator = entry.arguments?.getString("section") == "create",
+            onMerchant = { navController.navigate(AppRoutes.merchantDetail(it)) },
+            onUpdate = { navController.navigate(AppRoutes.UPDATE) },
             onBack = { navController.popBackStack() },
             onMessage = showMessage,
         )

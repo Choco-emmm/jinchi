@@ -218,6 +218,8 @@ class RuleSyncUiTest {
                 CampusListsHost(
                     container = container,
                     startInCreator = true,
+                    onMerchant = {},
+                    onUpdate = {},
                     onBack = {},
                     onMessage = {},
                 )
@@ -284,6 +286,8 @@ class RuleSyncUiTest {
                 CampusListsHost(
                     container = container,
                     startInCreator = true,
+                    onMerchant = {},
+                    onUpdate = {},
                     onBack = {},
                     onMessage = {},
                 )
