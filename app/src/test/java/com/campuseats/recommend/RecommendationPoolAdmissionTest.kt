@@ -100,6 +100,17 @@ class RecommendationPoolAdmissionTest {
     }
 
     @Test
+    fun onSite_admittedWhenOnSiteSwitchOn_andExcludedWhenOff() {
+        assertThat(admits(SupplyMode.ON_SITE)).isTrue()
+        assertThat(
+            admits(
+                SupplyMode.ON_SITE,
+                policy = RecommendationPoolPolicy.DEFAULT.copy(includeOnSiteDining = false),
+            ),
+        ).isFalse()
+    }
+
+    @Test
     fun todayOnlyWindow_admitsTodayMealAndExcludesTomorrow() {
         val policy = RecommendationPoolPolicy.DEFAULT.copy(
             campusPickupWindow = CampusPickupWindow.TODAY_ONLY,

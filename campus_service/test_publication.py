@@ -1,4 +1,6 @@
 import test_auth
+import publication
+from publication import ApiError
 
 
 def sample():
@@ -290,4 +292,14 @@ class PublicationTest(test_auth.ServiceFixture):
         self.assertEqual(("published", 1), (third["status"], third["contentVersion"]))
         self.assertEqual(660, third["content"]["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"])
         self.assertEqual([], third["content"]["merchants"][0]["groupTemplates"][0]["block"])
+
+    def test_on_site_supply_mode_accepted_and_unknown_rejected(self):
+        content = sample()
+        content["merchants"] = [dict(name="三饭", supplyMode="ON_SITE")]
+        publication.validate(content)
+
+        rejected = sample()
+        rejected["merchants"] = [dict(name="三饭", supplyMode="NO_SUCH_MODE")]
+        with self.assertRaises(ApiError):
+            publication.validate(rejected)
 

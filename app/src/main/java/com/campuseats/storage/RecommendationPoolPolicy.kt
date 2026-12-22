@@ -26,6 +26,7 @@ enum class CampusPickupWindow(val code: String, val displayName: String) {
  * - [includeActiveCampusGroupMeal]：此刻有可订中活动、且命中取餐窗口的校园团餐（默认开）；
  * - [includePermanentCampusGroupMealWithoutActivity]：无活动但常驻的校园团餐（默认关）；
  * - [includePantryStock]：家里囤货现货作为可选候选（默认关）。
+ * - [includeOnSiteDining]：实体店 / 食堂等到店就餐商家进入每日推荐（默认开）。
  *
  * 取餐窗口：[campusPickupWindow] 决定校园团餐按哪天取餐准入；[tomorrowBreakfast] / [tomorrowLunch] / [tomorrowDinner]
  * 仅在 [CampusPickupWindow.TODAY_AND_TOMORROW] 下生效，用于分别勾选明天早 / 午 / 晚场。
@@ -37,6 +38,7 @@ data class RecommendationPoolPolicy(
     val includeActiveCampusGroupMeal: Boolean = true,
     val includePermanentCampusGroupMealWithoutActivity: Boolean = false,
     val includePantryStock: Boolean = false,
+    val includeOnSiteDining: Boolean = true,
     val campusPickupWindow: CampusPickupWindow = CampusPickupWindow.TODAY_AND_TOMORROW,
     val tomorrowBreakfast: Boolean = true,
     val tomorrowLunch: Boolean = true,
