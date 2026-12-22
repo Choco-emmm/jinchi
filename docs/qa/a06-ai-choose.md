@@ -44,6 +44,10 @@
   - 离线翻牌回退 / 比较只走当前会话，不调 L2；
   - 从翻牌卡打开面板不产生额外 L2 请求（宿主层校验）。
 - `AiChooseSheetVisualProofTest`（2 用例）：浅色/深色、窄屏/大字面板原生绘制。
+- `EatDecisionSectionUiTest`（13 用例）：决策卡三按钮（换一个、AI 帮我选、就吃这个）同行布局与点击顺序；点 AI 帮我选不触发翻牌、下单或会话。
+- `HomeHierarchyUiTest`（14 用例）：首页槽位装配回归，确认旧锚点移除后区块仍可挂载。
+- `EatAndMealRecordUiTest`（12 用例）、`DeckVisualProofTest`（4 用例）：决策卡记录链路与翻牌视觉回归。
+- `HomeBookableMealsUiTest`（21 用例）：速览 / 团购区块回归，不引用 AI 推荐区块。
 
 ### 5.2 视觉证据
 
