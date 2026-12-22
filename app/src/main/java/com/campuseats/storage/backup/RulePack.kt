@@ -73,6 +73,12 @@ data class RulePackMerchant(
     val aliases: List<String> = emptyList(),
     val groups: List<String> = emptyList(),
     val channels: List<RulePackChannel> = emptyList(),
+    /** 食堂/园所（如 三饭）；可选，旧清单缺字段为 null。 */
+    val canteen: String? = null,
+    /** 楼层（如 二楼）；可选，旧清单缺字段为 null。 */
+    val floor: String? = null,
+    /** 具名档口（如 泰岛蛋）；可选，旧清单缺字段为 null。 */
+    val stall: String? = null,
     val ruleNote: String? = null,
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
@@ -216,6 +222,9 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
             merchant = RulePackMerchant(
                 name = merchant.name, supplyMode = merchant.supplyMode.code, aliases = merchant.aliases,
                 groups = memberships[id].orEmpty().mapNotNull { link -> groups[link.groupId] },
+                canteen = merchant.canteen,
+                floor = merchant.floor,
+                stall = merchant.stall,
                 channels = channels[id].orEmpty().map { channel ->
                     RulePackChannel(
                         channel.platform, channel.label, templateChannelTarget(channel.platform, channel.rawTarget),

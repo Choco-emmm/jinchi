@@ -117,6 +117,16 @@ data class MerchantDto(
     val menuText: String? = null,
     /** 仅全量备份携带；发团规律说明（锁定规则）。 */
     val ruleNote: String? = null,
+    /** 学校；旧备份缺字段按 null 处理。 */
+    val school: String? = null,
+    /** 校区；旧备份缺字段按 null 处理。 */
+    val campus: String? = null,
+    /** 食堂/园所；旧备份缺字段按 null 处理。 */
+    val canteen: String? = null,
+    /** 楼层；旧备份缺字段按 null 处理。 */
+    val floor: String? = null,
+    /** 具名档口；旧备份缺字段按 null 处理。 */
+    val stall: String? = null,
     /** 仅全量备份携带；午餐预订窗口的 JSON 编码串，未配置为 null。 */
     val lunchBookingWindow: String? = null,
     /** 仅全量备份携带；晚餐预订窗口的 JSON 编码串，未配置为 null。 */
@@ -183,6 +193,8 @@ data class MealDto(
     val excludeFromTasteProfile: Boolean = false,
     /** 未归属餐的商家名纯文本快照；旧备份或缺字段按 null 处理。 */
     val merchantNameSnapshot: String? = null,
+    /** 本餐所在具名档口；旧备份或缺字段按 null 处理。 */
+    val stall: String? = null,
     /** `.zip` 备份归档内的相对图片路径（如 `photos/meals/<id>_0.jpg`）；纯 JSON 导出固定为空。 */
     val photoEntries: List<String> = emptyList(),
     /** 仅本机回滚快照使用的私有路径引用；纯 JSON 与 `.zip` 导出恒为 null，外部导入忽略。 */

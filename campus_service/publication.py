@@ -194,7 +194,7 @@ def validate(content):
         check(isinstance(sources, list) and len(sources) == len(merchants))
         check(all(isinstance(value, str) and len(value) <= 128 for value in sources))
     for merchant in merchants:
-        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess", "name")
+        fields(merchant, "name supplyMode aliases groups canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess", "name")
         if "messageAccess" in merchant:
             advice = merchant["messageAccess"]
             check(isinstance(advice, dict) and advice.keys() <= {"options", "note"})
@@ -220,6 +220,8 @@ def validate(content):
                 check(re.search(r"\d", contact["phone"]))
         check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND", "ON_SITE"))
         text(merchant.get("ruleNote", ""))
+        for key in ("canteen", "floor", "stall"):
+            text(merchant.get(key, ""))
         for key in ("aliases", "groups", "pickupPoints"):
             for value in items(merchant, key):
                 text(value)

@@ -303,3 +303,22 @@ class PublicationTest(test_auth.ServiceFixture):
         with self.assertRaises(ApiError):
             publication.validate(rejected)
 
+    def test_canteenFloorStallAccepted_andMissingFieldsStillValid(self):
+        content = sample()
+        content["merchants"] = [dict(
+            name="三饭", supplyMode="ON_SITE",
+            canteen="三饭", floor="二楼", stall="泰岛蛋",
+        )]
+        publication.validate(content)
+
+        # 旧清单缺少位置字段：按缺省读取，仍可通过校验。
+        legacy = sample()
+        legacy["merchants"] = [dict(name="三饭", supplyMode="ON_SITE")]
+        publication.validate(legacy)
+
+        # 位置字段不允许夹带联系人 / 外链等私有内容。
+        bad = sample()
+        bad["merchants"] = [dict(name="三饭", supplyMode="ON_SITE", stall="电话 138-0000-0000")]
+        with self.assertRaises(ApiError):
+            publication.validate(bad)
+

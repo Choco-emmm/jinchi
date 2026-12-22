@@ -423,14 +423,24 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
             merchantDao().insertMerchant(MerchantEntity(
                 id = id, name = row.name, aliases = row.aliases, supplyMode = SupplyMode.fromCode(row.supplyMode),
                 stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, menuText = null, ruleNote = diff.missingRuleNote,
+                canteen = row.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                floor = row.floor?.trim()?.takeIf { it.isNotEmpty() },
+                stall = row.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = windows, dinnerBookingWindow = null, schedule = MerchantSchedule.PERMANENT,
                 openOnEpochDay = null, isArchived = false, deletedAtEpochMillis = null,
                 createdAtEpochMillis = now, updatedAtEpochMillis = now,
             ))
             summary.merchantsAdded++
-        } else if (additions.isNotEmpty() || diff.missingRuleNote != null) {
+        } else if (additions.isNotEmpty() || diff.missingRuleNote != null ||
+            local.canteen == null && row.canteen?.trim().orEmpty().isNotEmpty() ||
+            local.floor == null && row.floor?.trim().orEmpty().isNotEmpty() ||
+            local.stall == null && row.stall?.trim().orEmpty().isNotEmpty()
+        ) {
             merchantDao().updateMerchant(local.copy(
                 ruleNote = diff.missingRuleNote ?: local.ruleNote,
+                canteen = local.canteen ?: row.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                floor = local.floor ?: row.floor?.trim()?.takeIf { it.isNotEmpty() },
+                stall = local.stall ?: row.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = windows, updatedAtEpochMillis = now,
             ))
         }
