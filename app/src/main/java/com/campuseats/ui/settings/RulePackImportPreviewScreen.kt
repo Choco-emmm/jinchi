@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -15,12 +16,14 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.backup.MatchDecision
 import com.campuseats.storage.backup.TemplateDiffStatus
@@ -43,6 +46,8 @@ fun RulePackImportPreviewScreen(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            SourceHeader(preview)
+
             Text(when {
                 preview.reviewedIds == null -> "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
                 preview.needsDecision || preview.decisions.isNotEmpty() -> "共享联系人可能对应不同配送范围，请核对后确认。"
@@ -102,13 +107,6 @@ fun RulePackImportPreviewScreen(
                         }
                         diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
                         diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
-                        if (preview.reviewedIds == null && diff.incoming.contacts.isNotEmpty()) {
-                            Text("附 ${diff.incoming.contacts.size} 位联系人，导入后可在商家详情查看", style = MaterialTheme.typography.bodySmall)
-                        } else if (preview.reviewedIds != null && diff.missingContacts.isNotEmpty()) {
-                            Text("将补充 ${diff.missingContacts.size} 位联系人，导入后可在商家详情查看", style = MaterialTheme.typography.bodySmall)
-                        } else if (preview.reviewedIds != null && diff.incoming.contacts.isNotEmpty()) {
-                            Text("本机已有相同联系方式", style = MaterialTheme.typography.bodySmall)
-                        }
                         diff.missingGroupTemplates.forEach { template ->
                             val ruleCount = template.open.size + template.stop.size + template.block.size +
                                 template.triggerAttachments.size + if (template.triggerAtAll) 1 else 0
@@ -140,6 +138,31 @@ fun RulePackImportPreviewScreen(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming && !preview.needsDecision) { Text(if (confirming) "正在导入" else "确认导入") }
                 OutlinedButton(onClick = onCancel, enabled = !confirming) { Text("取消") }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SourceHeader(preview: TemplateImportPreview) {
+    val pack = preview.pack
+    val title = pack.name?.trim().takeIf { !it.isNullOrBlank() } ?: "同校清单"
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            val meta = buildList {
+                pack.author?.trim()?.takeIf { it.isNotBlank() }?.let { add(it) }
+                pack.contentVersion?.let { add("第 $it 版") }
+            }.joinToString(" · ")
+            if (meta.isNotBlank()) {
+                Text(meta, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSecondaryContainer)
+            }
+            pack.note?.trim()?.takeIf { it.isNotBlank() }?.let {
+                Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSecondaryContainer)
             }
         }
     }
