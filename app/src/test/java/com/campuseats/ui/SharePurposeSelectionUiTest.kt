@@ -303,6 +303,7 @@ class SharePurposeSelectionUiTest {
     fun inAppPlusFallbackSupportsPastingTextAndPickingImageWhenWechatHasNoDirectEntry() {
         val ocr = FakeOcrEngine(text = "东区老张轻食群")
         val container = buildContainer(ocr = ocr, online = false, photoPort = passthroughPhotoPort())
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         val pickedUri = Uri.parse("content://demo/picked-group-list.png")
         val owner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -380,6 +381,7 @@ class SharePurposeSelectionUiTest {
     fun pastedPersonalBackupJsonIsBlockedFromSmartCapture() {
         val model = FakeL2ParserClient(Result.success("""{"intent":"FAVORITES","confidence":0.99}"""))
         val container = buildContainer(l2Client = model, online = true)
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         // 粘贴入口只校验备份 JSON 的识别标记，避免把整份备份逐字灌进输入框拖慢 Compose 文本测量。
         val personalBackupJson = """{"schemaVersion":1,"exportedAtEpochMillis":1,"mode":"FULL"}"""
 

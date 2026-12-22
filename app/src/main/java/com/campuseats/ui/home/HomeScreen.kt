@@ -3,8 +3,6 @@ package com.campuseats.ui.home
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -81,7 +79,6 @@ import com.campuseats.storage.displayTitle
 import com.campuseats.storage.isEligibleForDailyPool
 import com.campuseats.storage.orderHomeSections
 import com.campuseats.ui.components.AddChannelEntryButton
-import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.JinchiTitle
 import com.campuseats.ui.components.StancePill
 import com.campuseats.ui.components.SupplyModePill
@@ -150,6 +147,7 @@ fun HomeScreen(
     onStartupGroup: () -> Unit = {},
     onStartupBind: () -> Unit = {},
     mealPlanningOnboardingPending: Boolean = false,
+    onFinishMealPlanningOnboarding: (MealPlanningPreferences) -> Unit = {},
     onSkipMealPlanningOnboarding: () -> Unit = {},
     keepAlivePending: Boolean = false,
     defaultProvince: String? = null,
@@ -175,6 +173,19 @@ fun HomeScreen(
     pickupPointName: (String?) -> String? = { null },
     onHomeSectionUse: (MealHomeSection) -> Unit = {},
 ) {
+    if (mealPlanningOnboardingPending) {
+        MealGuide(
+            initial = mealPlanningPreferences,
+            onFinish = onFinishMealPlanningOnboarding,
+            onDiscover = onOpenCampusLists,
+            onAddMerchant = onCreateMerchant,
+            onNotify = onOpenNotifySettings,
+            onModel = onOpenByokSettings,
+            onRestore = onOpenBackup,
+            onSkip = onSkipMealPlanningOnboarding,
+        )
+        return
+    }
     val tabState = rememberSaveableStateHolder()
     var tabName by rememberSaveable { mutableStateOf(HomeTab.TODAY.name) }
     var campusMeal by rememberSaveable { mutableStateOf<HomeMeal?>(null) }
@@ -351,13 +362,6 @@ fun HomeScreen(
                             dismiss = onStartupDismiss,
                         )
                     }),
-                    mealPlanningOnboardingPending = mealPlanningOnboardingPending,
-                    onOpenMealPlanningPreferences = onOpenMealPlanningPreferences,
-                    onSkipMealPlanningOnboarding = onSkipMealPlanningOnboarding,
-                    onRestore = onOpenBackup,
-                    onDiscover = onOpenCampusLists,
-                    onNotify = onOpenNotifySettings,
-                    onOpenModel = onOpenByokSettings,
                     mealTargetEpochDay = mealTargetEpochDay,
                     mealTargetSlot = mealTargetSlot,
                     campusMeal = campusMeal?.takeIf { it.day >= todayEpochDay },
@@ -481,13 +485,6 @@ private fun TodayActionHomeBody(
     orderedHomeSections: List<MealHomeSection>,
     onHomeSectionUse: (MealHomeSection) -> Unit,
     startupCard: (@Composable (() -> Unit) -> Unit)?,
-    mealPlanningOnboardingPending: Boolean,
-    onOpenMealPlanningPreferences: () -> Unit,
-    onSkipMealPlanningOnboarding: () -> Unit,
-    onRestore: () -> Unit,
-    onDiscover: () -> Unit,
-    onNotify: () -> Unit,
-    onOpenModel: () -> Unit,
     mealTargetEpochDay: Long,
     mealTargetSlot: MealSlot,
     campusMeal: HomeMeal?,
@@ -514,19 +511,7 @@ private fun TodayActionHomeBody(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (mealPlanningOnboardingPending) {
-            item {
-                MealPlanningOnboardingCard(
-                    onOpenPreferences = onOpenMealPlanningPreferences,
-                    onAddMerchant = onCreateMerchant,
-                    onSkip = onSkipMealPlanningOnboarding,
-                    onRestore = onRestore,
-                    onDiscover = onDiscover,
-                    onNotify = onNotify,
-                    onOpenModel = onOpenModel,
-                )
-            }
-        } else if (startupCard != null) {
+        if (startupCard != null) {
             item(key = "startup") { startupCard(onOpenPantry) }
         }
         // ① 单行异常 / 紧急状态条
@@ -675,66 +660,6 @@ private fun TodayActionHomeBody(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun MealPlanningOnboardingCard(
-    onOpenPreferences: () -> Unit,
-    onAddMerchant: () -> Unit,
-    onRestore: () -> Unit,
-    onDiscover: () -> Unit,
-    onNotify: () -> Unit,
-    onOpenModel: () -> Unit,
-    onSkip: () -> Unit,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth().testTag("meal_planning_onboarding"),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text("三步开始用今吃", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Text(
-                "① 选常用场景 · ② 加几家常吃店 · ③ 追团再开群通知（离线也可用）",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-            )
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Button(onClick = onOpenPreferences, modifier = Modifier.testTag("meal_planning_onboarding_setup")) {
-                    Text("设置习惯")
-                }
-                OutlinedButton(onClick = onAddMerchant, modifier = Modifier.testTag("onboarding_add_merchant")) {
-                    Text("添加第一家店")
-                }
-                OutlinedButton(onClick = onSkip, modifier = Modifier.testTag("meal_planning_onboarding_skip")) {
-                    Text("先逛逛")
-                }
-            }
-            TextButton(onClick = onDiscover, modifier = Modifier.testTag("onboarding_campus_lists")) {
-                Text("在线选校，导入同校清单")
-            }
-            TextButton(onClick = onRestore, modifier = Modifier.testTag("onboarding_restore")) {
-                Text("已有个人备份？去恢复")
-            }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onNotify, modifier = Modifier.testTag("onboarding_notify")) {
-                    Text("接入群通知，自动追团")
-                }
-                InfoHintIcon(
-                    title = "免打扰也能追团",
-                    text = "不想被微信群刷屏，群可继续开免打扰：在微信群设置里把团长加入“关注的群成员”（或靠团长 @所有人）。系统收到约 5 条通知（通常一两天）后，就能在商家库一键自动配置规则。",
-                    tag = "onboarding_notify_info",
-                )
-            }
-            LocalHelpEntry(onOpenModel, onNotify, onSkip)
-        }
-    }
-}
 /** 「此刻能跟的团」空态卡片：没有可订中 / 临近截团的团时说明该区域的用途。 */
 @Composable
 private fun HomeBookableMealsFoldedEmpty(targetLabel: String) {

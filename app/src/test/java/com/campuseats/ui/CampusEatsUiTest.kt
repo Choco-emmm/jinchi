@@ -258,6 +258,8 @@ class CampusEatsUiTest {
     @Test
     fun freshInstallCanSkipOnboardingAndHomeSettingsStayAvailable() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForText("先逛逛").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_PROFILE").assertDoesNotExist()
         composeRule.waitForTag("meal_planning_onboarding_skip").performClick()
         composeRule.waitForCondition("跳过后不再展示引导") {
             runBlocking { container.preferencesRepository.observePreferences().first().mealPlanning.onboardingCompleted }
@@ -268,6 +270,104 @@ class CampusEatsUiTest {
         composeRule.onNodeWithText("首页设置").assertIsDisplayed()
         composeRule.onNodeWithText("帮我安排", substring = true).assertDoesNotExist()
         composeRule.onNodeWithTag("usual_meal_slot_lunch").assertDoesNotExist()
+    }
+
+    @Test
+    fun chooseDeliveryAndMealsOfflineThenReplayWithoutReactivatingStartup() {
+        composeRule.setContent { CampusEatsApp(container) }
+        fun click(tag: String) = composeRule.waitForTag(tag).performClick()
+        click("meal_planning_onboarding_setup")
+        click("meal_scene_group_buys")
+        click("meal_scene_pantry")
+        click("onboarding_next")
+        click("usual_meal_slot_breakfast")
+        click("onboarding_back")
+        click("onboarding_next")
+        click("onboarding_next")
+        composeRule.waitForTag("onboarding_campus_lists")
+        composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
+        click("onboarding_next")
+        composeRule.waitForText("准备好啦！").assertIsDisplayed()
+        composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
+        click("onboarding_finish")
+        composeRule.waitForTag("startup_dismiss").performClick()
+        val prefs = container.preferencesRepository
+        val saved = runBlocking { prefs.observePreferences().first().mealPlanning }
+        assertThat(saved.enabledScenes).containsExactly(com.campuseats.storage.MealPlanningScene.DELIVERY)
+        assertThat(saved.usualMealSlots).containsExactly(com.campuseats.storage.MealSlot.LUNCH, com.campuseats.storage.MealSlot.DINNER)
+        assertThat(saved.onboardingCompleted).isTrue()
+        composeRule.waitForTag("tab_PROFILE").performClick()
+        composeRule.waitForTag("profile_meal_planning").performScrollTo().performClick()
+        composeRule.waitForTag("replay_onboarding").performScrollTo().performClick()
+        click("meal_planning_onboarding_setup")
+        click("meal_scene_group_buys")
+        click("meal_planning_onboarding_skip")
+        composeRule.waitForText("首页设置").assertIsDisplayed()
+        assertThat(runBlocking { prefs.observePreferences().first().mealPlanning }).isEqualTo(saved)
+        assertThat(runBlocking { prefs.observeStartupPending().first() }).isFalse()
+    }
+
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h720dp-night-xhdpi")
+    fun narrowDarkGuide() = verifyGuide("dark-320", 1.5f)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w390dp-h844dp-notnight-xhdpi")
+    fun lightGuide() = verifyGuide("light-390", 1f)
+
+    private fun verifyGuide(name: String, fontScale: Float) {
+        lateinit var view: View
+        composeRule.setContent {
+            view = LocalView.current
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                CampusEatsApp(container)
+            }
+        }
+        fun capture(page: String) {
+            composeRule.waitForIdle()
+            composeRule.runOnIdle {
+                val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(image))
+                val directory = File("build/reports/guide").apply { mkdirs() }
+                File(directory, "$page-$name.png").outputStream().use {
+                    check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+                }
+                image.recycle()
+            }
+        }
+        val start = composeRule.waitForTag("meal_planning_onboarding_setup").assertIsDisplayed()
+        composeRule.onNodeWithTag("onboarding_restore").assertIsDisplayed()
+        capture("welcome")
+        start.performClick()
+        composeRule.waitForTag("onboarding_next").assertIsDisplayed()
+        capture("scenes")
+        composeRule.onNodeWithTag("onboarding_next").performClick()
+        val next = composeRule.waitForTag("onboarding_next")
+        val top = next.fetchSemanticsNode().boundsInRoot.top
+        composeRule.waitForTag("usual_meal_slot_late_night").performScrollTo().assertIsDisplayed()
+        assertThat(next.assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top).isEqualTo(top)
+        capture("meals")
+    }
+
+    @Test
+    fun backupReturnsToWelcomeAndPantryOnlySkipsShopsAndNotification() {
+        composeRule.setContent { CampusEatsApp(container) }
+        composeRule.waitForTag("onboarding_restore").performClick()
+        composeRule.waitForTag("import_full_restore_button").performScrollTo().assertIsDisplayed()
+        composeRule.waitForNode(hasContentDescription("返回"))
+        composeRule.onNode(hasContentDescription("返回")).performClick()
+        composeRule.waitForTag("meal_planning_onboarding_setup").performClick()
+        composeRule.waitForTag("meal_scene_delivery").performScrollTo().performClick()
+        composeRule.waitForTag("meal_scene_group_buys").performScrollTo().performClick()
+        composeRule.waitForTag("onboarding_next").performClick()
+        composeRule.waitForTag("onboarding_finish").performClick()
+        composeRule.waitForTag("tab_PANTRY").assertIsDisplayed()
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").assertDoesNotExist()
+        assertThat(runBlocking { container.watchSourceRepository.observeAll().first() }).isEmpty()
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
     }
 
     @Test
@@ -311,6 +411,7 @@ class CampusEatsUiTest {
 
     @Test
     fun homeShell_showsFiveTabsAndMealRecordsDualEntry() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent {
             CampusEatsApp(container = container)
         }
@@ -367,6 +468,7 @@ class CampusEatsUiTest {
 
     @Test
     fun merchantTab_showsGroupListImportEntry() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent {
             CampusEatsApp(container = container)
         }
@@ -656,6 +758,7 @@ class CampusEatsUiTest {
     @Test
     @Config(qualifiers = "w360dp-h640dp")
     fun profileRemainsScrolledWhenDisabledTabsDisappearAndStateRestores() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         val restoration = StateRestorationTester(composeRule)
         restoration.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_PROFILE").performClick()
@@ -701,6 +804,7 @@ class CampusEatsUiTest {
 
     @Test
     fun tabSwitchAndRestorationKeepIndependentGroupSegmentAndPantryQuery() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         val restoration = StateRestorationTester(composeRule)
         restoration.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_GROUP_BUYS").performClick()
@@ -718,6 +822,7 @@ class CampusEatsUiTest {
 
     @Test
     fun groupAndPantryPlusOfferExplicitPurposesWithoutSavingOnCancel() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent { CampusEatsApp(container = container) }
         for (tab in listOf("GROUP_BUYS", "PANTRY")) {
             composeRule.waitForTag("tab_$tab").performClick()
@@ -734,6 +839,7 @@ class CampusEatsUiTest {
 
     @Test
     fun topBarSmartCaptureEntry_opensActionSheet() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent {
             CampusEatsApp(container = container)
         }
@@ -808,6 +914,7 @@ class CampusEatsUiTest {
 
     @Test
     fun priceCheckPlan_managedFromProfilePlanList() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         val saved = runBlocking {
             container.priceCheckPlanRepository.upsert(
                 PriceCheckPlanDraft(

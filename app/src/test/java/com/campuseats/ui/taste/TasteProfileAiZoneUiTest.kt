@@ -101,6 +101,7 @@ class TasteProfileAiZoneUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private suspend fun seedRecords(count: Int) {

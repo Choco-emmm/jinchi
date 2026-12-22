@@ -46,6 +46,7 @@ fun MealPlanningPreferencesScreen(
     initial: MealPlanningPreferences,
     onUpdate: (MealPlanningPreferences) -> Unit,
     onBack: () -> Unit,
+    onReplay: () -> Unit = {},
 ) {
     var preferences by remember(initial) { mutableStateOf(initial) }
 
@@ -100,6 +101,9 @@ fun MealPlanningPreferencesScreen(
                         update(preferences.copy(homeSections = preferences.homeSections.toggle(section, checked)))
                     }
                 }
+            }
+            TextButton(onClick = onReplay, modifier = Modifier.testTag("replay_onboarding")) {
+                Text("重看新手引导")
             }
             PreferenceSection(title = "首页排序") {
                 HomeOrderEditor(preferences) { update(it) }

@@ -95,6 +95,7 @@ class NavigationBaselineUiTest {
             externalLaunchPort = FakeExternalLaunchPort(),
             ocrEngine = ocr,
         )
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private fun launch() {

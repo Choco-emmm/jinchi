@@ -344,6 +344,13 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_STARTUP_PENDING] = false }
     }
 
+    // 显式记录未完成，避免从引导进入通知等设置时被旧版偏好兼容逻辑误判为升级。
+    suspend fun startMealPlanningOnboarding() {
+        dataStore.edit { prefs ->
+            if (prefs[KEY_MEAL_ONBOARDING_COMPLETED] == null) prefs[KEY_MEAL_ONBOARDING_COMPLETED] = false
+        }
+    }
+
     suspend fun completeMealPlanningOnboarding() {
         dataStore.edit { it[KEY_MEAL_ONBOARDING_COMPLETED] = true }
     }
