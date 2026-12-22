@@ -400,7 +400,7 @@ class HomeHierarchyUiTest {
         )
         composeRule.onNodeWithText("开团").performClick()
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-        composeRule.waitForTag("quick_add_capture_group").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_capture_group").assertIsDisplayed()
         assertRenderedAbove("quick_add_capture_group", "quick_add_record_group")
         val target = bounds("quick_add_capture_group")
         assertThat((target.bottom - target.top).value).isAtLeast(48f)

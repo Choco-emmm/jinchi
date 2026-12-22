@@ -306,6 +306,7 @@ internal fun QuickAddSheetContent(
                 onClick = onDismiss,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = 48.dp)
                     .testTag("quick_add_cancel"),
             ) { Text("取消") }
     }

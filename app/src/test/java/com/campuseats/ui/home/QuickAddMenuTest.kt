@@ -25,29 +25,32 @@ class QuickAddMenuTest {
     @Test
     fun merchantsPagePrioritizesAddMerchantAndImports() {
         val entries = buildQuickAddEntries(HomeTab.MERCHANTS, allScenes, actionsWithAll())
-        assertThat(entries.map { it.id }).startsWith(
-            QuickAddEntryId.ADD_MERCHANT,
-            QuickAddEntryId.IMPORT_FAVORITES,
-            QuickAddEntryId.IMPORT_GROUP_LIST,
+        assertThat(entries.map { it.id }.take(3)).isEqualTo(
+            listOf(
+                QuickAddEntryId.ADD_MERCHANT,
+                QuickAddEntryId.IMPORT_FAVORITES,
+                QuickAddEntryId.IMPORT_GROUP_LIST,
+            ),
         )
     }
 
     @Test
     fun pantryPagePrioritizesPantryStock() {
         val entries = buildQuickAddEntries(HomeTab.PANTRY, allScenes, actionsWithAll())
-        assertThat(entries.map { it.id }).startsWith(
-            QuickAddEntryId.ADD_PANTRY,
-            QuickAddEntryId.IMPORT_PANTRY,
+        assertThat(entries.map { it.id }.take(2)).isEqualTo(
+            listOf(QuickAddEntryId.ADD_PANTRY, QuickAddEntryId.IMPORT_PANTRY),
         )
     }
 
     @Test
     fun groupPagePrioritizesCaptureAndRecordActivity() {
         val entries = buildQuickAddEntries(HomeTab.GROUP_BUYS, allScenes, actionsWithAll())
-        assertThat(entries.map { it.id }).startsWith(
-            QuickAddEntryId.CAPTURE_GROUP,
-            QuickAddEntryId.RECORD_GROUP,
-            QuickAddEntryId.RECORD_ORDER,
+        assertThat(entries.map { it.id }.take(3)).isEqualTo(
+            listOf(
+                QuickAddEntryId.CAPTURE_GROUP,
+                QuickAddEntryId.RECORD_GROUP,
+                QuickAddEntryId.RECORD_ORDER,
+            ),
         )
     }
 
