@@ -394,6 +394,8 @@ class RulePackExportUiTest {
         fun click(label: String) = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
 
         click("建议店")
+        // 商家默认折叠，先展开摘要行再进入编辑。
+        compose.onNodeWithTag("pack_merchant_summary_a").performScrollTo().performClick()
         compose.waitForTag("pack_edit_a").performScrollTo().performClick()
 
         // 默认：组合三者一起勾选；关闭免打扰、关注特定成员默认未勾。
