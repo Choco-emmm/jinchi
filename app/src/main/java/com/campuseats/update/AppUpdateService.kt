@@ -17,6 +17,18 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import java.io.File
 
+internal fun appDownloadUrl(url: String): String {
+    val hashIndex = url.indexOf('#')
+    val base = if (hashIndex >= 0) url.substring(0, hashIndex) else url
+    val fragment = if (hashIndex >= 0) url.substring(hashIndex) else ""
+    val separator = when {
+        base.endsWith("?") || base.endsWith("&") -> ""
+        base.contains('?') -> "&"
+        else -> "?"
+    }
+    return "$base${separator}src=app$fragment"
+}
+
 /** 端内版本信息，来自单一版本配置。 */
 @Serializable
 data class AppVersion(
@@ -187,7 +199,7 @@ class AppUpdateService(
             )
         }
         try {
-            transport.downloadApk(release.apkUrl, target) { downloaded, total ->
+            transport.downloadApk(appDownloadUrl(release.apkUrl), target) { downloaded, total ->
                 _state.update { current ->
                     current.copy(
                         download = current.download.copy(

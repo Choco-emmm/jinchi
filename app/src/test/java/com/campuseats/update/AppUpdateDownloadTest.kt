@@ -78,6 +78,16 @@ class AppUpdateDownloadTest {
     }
 
     @Test
+    fun `in-app update download marks its source`(): Unit = runBlocking {
+        service.checkManually()
+
+        assertThat(service.downloadUpdate()).isTrue()
+        assertThat(transport.lastDownloadUrl).isEqualTo(
+            "https://jinchi.choconote.cn/apk/jinchi-v0.6.0.apk?src=app",
+        )
+    }
+
+    @Test
     fun `stale apks are removed before a new download starts`(): Unit = runBlocking {
         val stale = File(updatesDir, "jinchi-v0.1.0.apk").apply { writeText("old") }
         service.checkManually()
@@ -140,6 +150,12 @@ class AppUpdateDownloadTest {
 
         assertThat(service.verifiedApkFile()).isNull()
         assertThat(updatesDir.listFiles()!!.toList()).isEmpty()
+    }
+
+    @Test
+    fun `app source marker preserves existing query and fragment`() {
+        assertThat(appDownloadUrl("https://example.test/a.apk?v=1#top"))
+            .isEqualTo("https://example.test/a.apk?v=1&src=app#top")
     }
 
     @Test
