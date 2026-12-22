@@ -175,6 +175,8 @@ fun HomeScreen(
     pendingVerificationActivities: List<GroupBuyActivity> = emptyList(),
     pendingReceipts: (@Composable () -> Unit)? = null,
     pendingPickupEntries: List<PendingPickupEntry> = emptyList(),
+    takeoutOrders: List<com.campuseats.takeout.TakeoutOrder> = emptyList(),
+    onMarkTakeoutPickedUp: (String) -> Unit = {},
     homeMerchantNames: Map<String, String> = emptyMap(),
     onOpenGroupActivity: (GroupBuyActivity) -> Unit = {},
     onCompleteCampusActivity: (String) -> Unit = {},
@@ -383,6 +385,8 @@ fun HomeScreen(
                     pendingVerificationActivities = if (groups) pendingVerificationActivities else emptyList(),
                     pendingReceipts = pendingReceipts,
                     pendingPickupEntries = pendingPickupEntries,
+                    takeoutOrders = takeoutOrders,
+                    onMarkTakeoutPickedUp = onMarkTakeoutPickedUp,
                     homeMerchantNames = homeMerchantNames,
                     onOpenGroupActivity = onOpenGroupActivity,
                     onCompleteCampusActivity = onCompleteCampusActivity,
@@ -502,6 +506,8 @@ private fun TodayActionHomeBody(
     pendingVerificationActivities: List<GroupBuyActivity>,
     pendingReceipts: (@Composable () -> Unit)?,
     pendingPickupEntries: List<PendingPickupEntry>,
+    takeoutOrders: List<com.campuseats.takeout.TakeoutOrder>,
+    onMarkTakeoutPickedUp: (String) -> Unit,
     homeMerchantNames: Map<String, String>,
     onOpenGroupActivity: (GroupBuyActivity) -> Unit,
     onCompleteCampusActivity: (String) -> Unit = {},
@@ -590,6 +596,15 @@ private fun TodayActionHomeBody(
                     pickupPointName = pickupPointName,
                     onOpenActivity = onOpenGroupActivity,
                     onCompleteCampusActivity = onCompleteCampusActivity,
+                )
+            }
+        }
+
+        if (takeoutOrders.isNotEmpty()) item(key = "takeout_orders") {
+            Column(Modifier.testTag("home_today_todos")) {
+                HomeTakeoutSection(
+                    orders = takeoutOrders,
+                    onMarkedPickedUp = onMarkTakeoutPickedUp,
                 )
             }
         }

@@ -43,6 +43,7 @@ import com.campuseats.notify.NoOpNotificationGateway
 import com.campuseats.notify.NoOpNotificationReconnectPort
 import com.campuseats.notify.NoOpWakeLockPort
 import com.campuseats.notify.NotificationCaptureOrchestrator
+import com.campuseats.takeout.TakeoutOrderService
 import com.campuseats.notify.NotificationGateway
 import com.campuseats.notify.NotificationListenerConnectionController
 import com.campuseats.notify.NotificationReconnectPort
@@ -93,6 +94,7 @@ import com.campuseats.storage.AiTokenUsageRepository
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.GroupBuyOrderRepository
 import com.campuseats.storage.GroupBuyRepository
+import com.campuseats.storage.TakeoutOrderRepository
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantContactRepository
@@ -215,6 +217,18 @@ open class AppContainer(
 
     val groupBuyOrderRepository: GroupBuyOrderRepository by lazy {
         GroupBuyOrderRepository(database, clock)
+    }
+
+    val takeoutOrderRepository: TakeoutOrderRepository by lazy {
+        TakeoutOrderRepository(database, clock)
+    }
+
+    val takeoutOrderService: TakeoutOrderService by lazy {
+        TakeoutOrderService(
+            repository = takeoutOrderRepository,
+            preferences = preferencesRepository,
+            l2Client = l2Client,
+        )
     }
 
     val groupBuyOrderFulfillmentService: GroupBuyOrderFulfillmentService by lazy {
@@ -556,6 +570,7 @@ open class AppContainer(
             preferences = preferencesRepository,
             wakeLockPort = injectedWakeLockPort,
             inboxEnqueuer = durableInboxConsumerService,
+            takeoutService = takeoutOrderService,
         )
     }
 

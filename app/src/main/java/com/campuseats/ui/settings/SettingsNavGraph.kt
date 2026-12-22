@@ -22,6 +22,7 @@ import com.campuseats.notify.NotificationHealthStatus
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.CaptureAuditLog
+import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DurableInboxEntry
 import com.campuseats.storage.MerchantProfile
@@ -253,6 +254,16 @@ onOpenTriggerEditor = onOpenTriggerEditor,
             captureAlertsEnabled = preferences.captureAlertsEnabled,
             onToggleCaptureAlerts = { enabled ->
                 scope.launch { container.preferencesRepository.setCaptureAlertsEnabled(enabled) }
+            },
+            takeoutPlatformEnabled = ChannelPlatform.MEITUAN.name in preferences.takeoutEnabledPlatforms,
+            onToggleTakeoutPlatform = { enabled ->
+                scope.launch {
+                    container.preferencesRepository.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, enabled)
+                }
+            },
+            takeoutAiAssistedEnabled = preferences.takeoutAiAssistedEnabled,
+            onToggleTakeoutAiAssisted = { enabled ->
+                scope.launch { container.preferencesRepository.setTakeoutAiAssistedEnabled(enabled) }
             },
             notifyGuideSeen = preferences.notifyGuideSeen,
             onGuideDismissed = {

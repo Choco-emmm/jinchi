@@ -301,6 +301,9 @@ private fun CampusEatsContent(
         val groupBuyOrders by remember {
             container.groupBuyOrderRepository.observeOrders()
         }.collectAsState(initial = emptyList())
+        val takeoutOrders by remember {
+            container.takeoutOrderRepository.observeActive()
+        }.collectAsState(initial = emptyList())
         val ordersByActivity = remember(groupBuyOrders) {
             groupBuyOrders
                 .groupBy { it.activityId }
@@ -752,6 +755,14 @@ private fun CampusEatsContent(
                         container.groupBuyOrderRepository, ::showMessage,
                     ) { navController.navigate(AppRoutes.groupActivityDetail(it)) },
                     pendingPickupEntries = pendingPickupEntries,
+                    takeoutOrders = takeoutOrders,
+                    onMarkTakeoutPickedUp = { orderId ->
+                        scope.launch {
+                            runCatching { container.takeoutOrderRepository.confirmPickedUp(orderId) }
+                                .onSuccess { showMessage("已标记取走") }
+                                .onFailure { showMessage(it.message ?: "操作失败") }
+                        }
+                    },
                     homeMerchantNames = merchantNames,
                     mealRecords = mealRecords,
                     onOpenGroupActivity = { activity ->
