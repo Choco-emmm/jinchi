@@ -2206,7 +2206,7 @@ fun UrgentGroupMealBanner(
     Card(
         onClick = { onClick(first) },
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("urgent_banner"),
@@ -2221,7 +2221,7 @@ fun UrgentGroupMealBanner(
             Icon(
                 imageVector = Icons.Default.NotificationsActive,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(18.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -2229,7 +2229,7 @@ fun UrgentGroupMealBanner(
                     text = "“$name”${if (minutesLeft <= 0) "正在截单" else "${minutesLeft} 分钟后截单"}",
                     style = MaterialTheme.typography.titleSmall.tabularNumerals(),
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
                     text = if (activities.size > 1) {
@@ -2238,7 +2238,7 @@ fun UrgentGroupMealBanner(
                         "点击直达渠道入口，别错过选品"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
         }

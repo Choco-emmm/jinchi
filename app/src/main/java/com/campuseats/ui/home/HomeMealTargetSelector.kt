@@ -36,7 +36,7 @@ internal fun HomeMealTargetSelector(
     onSelectDate: (Long) -> Unit,
     onSelectSlot: (MealSlot) -> Unit,
     onShowAll: (() -> Unit)? = null,
-    otherCount: Int = 0,
+    browsingDay: Long? = selected?.day,
     modifier: Modifier = Modifier,
 ) {
     val prefix = if (onShowAll == null) "meal_target" else "bookable"
@@ -59,7 +59,7 @@ internal fun HomeMealTargetSelector(
             ) {
                 if (onShowAll != null) {
                     FilterChip(
-                        selected = selected == null,
+                        selected = browsingDay == null,
                         onClick = onShowAll,
                         label = { Text("全部可订") },
                         modifier = Modifier.testTag("bookable_all"),
@@ -75,7 +75,7 @@ internal fun HomeMealTargetSelector(
                     }
                     val dateText = if (offset < 2L) label else "$label ${date.format(DATE_FORMAT)}"
                     FilterChip(
-                        selected = selected?.day == epochDay,
+                        selected = browsingDay == epochDay,
                         onClick = { onSelectDate(epochDay) },
                         label = { Text(dateText) },
                         modifier = Modifier.testTag("${prefix}_date_$offset"),
@@ -95,9 +95,6 @@ internal fun HomeMealTargetSelector(
                         modifier = Modifier.testTag("${prefix}_slot_${slot.name.lowercase()}"),
                     )
                 }
-            }
-            if (otherCount > 0) {
-                Text("其他餐次可订 $otherCount 场", style = MaterialTheme.typography.labelMedium)
             }
         }
     }
