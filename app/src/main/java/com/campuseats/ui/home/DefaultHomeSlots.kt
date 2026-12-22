@@ -43,7 +43,7 @@ import com.campuseats.ui.eat.mealAlternativeKeysForTarget
 import com.campuseats.ui.groupbuy.GroupBuyHomeSlots
 import com.campuseats.ui.groupbuy.UrgentGroupMealBanner
 import com.campuseats.ui.merchant.MerchantManagementTab
-import com.campuseats.ui.pantry.PantryConsumeResultDialog
+import com.campuseats.ui.pantry.PantryConsumeResultBar
 import com.campuseats.ui.pantry.PantryEditorDialog
 import com.campuseats.ui.pantry.PantryTabContent
 import com.campuseats.ui.pantry.PantryTrackedHost
@@ -210,27 +210,28 @@ internal fun rememberDefaultHomeSlots(
             },
         )
     }
-    consumedPantryNotice?.let { current ->
-        PantryConsumeResultDialog(
-            item = current,
-            onUndo = {
-                scope.launch {
-                    if (pantryTracked.undoPantryAndAwait(current.id)) {
-                        consumedPantryNotice = null
-                    } else {
-                        showMessage("这次消耗已无法撤回")
-                    }
-                }
-            },
-            onLogMeal = {
-                consumedPantryNotice = null
-                pantryTracked.logPantryMeal(current)
-            },
-            onDismiss = { consumedPantryNotice = null },
-        )
-    }
-
     return HomeScreenSlots(
+        pantryNotice = {
+            consumedPantryNotice?.let { current ->
+                PantryConsumeResultBar(
+                    item = current,
+                    onUndo = {
+                        scope.launch {
+                            if (pantryTracked.undoPantryAndAwait(current.id)) {
+                                consumedPantryNotice = null
+                            } else {
+                                showMessage("这次消耗已无法撤回")
+                            }
+                        }
+                    },
+                    onLogMeal = {
+                        consumedPantryNotice = null
+                        pantryTracked.logPantryMeal(current)
+                    },
+                    onDismiss = { consumedPantryNotice = null },
+                )
+            }
+        },
         keepAliveHint = keepAliveHintSlot,
         updateBanner = {
             HomeUpdateBanner(

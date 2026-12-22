@@ -129,6 +129,10 @@ class PantryEndToEndUiTest {
         database.pantryItemDao().getById(ITEM_ID)!!
     }
 
+    private fun entity(id: String) = runBlocking {
+        database.pantryItemDao().getById(id)!!
+    }
+
     @Test
     fun previewCancelConfirmAndResetAcrossPantryLayouts() {
         composeRule.setContent { CampusEatsApp(container = container) }
@@ -539,6 +543,54 @@ class PantryEndToEndUiTest {
         val restored = currentEntity()
         assertThat(restored.quantity).isEqualTo(1)
         assertThat(restored.depletedAtEpochMillis).isNull()
+    }
+
+    @Test
+    fun consecutiveDecrement_depletesOnlyTargetAndLeavesNextBatchUntouched() {
+        val secondId = "pantry-second"
+        val today = clock.today().toEpochDay().toInt()
+        runBlocking {
+            container.pantryRepository.upsert(
+                PantryItemDraft(
+                    id = secondId,
+                    merchantId = merchantId,
+                    itemName = "冷冻贝果",
+                    quantity = 2,
+                    unit = "袋",
+                    storageType = PantryStorageType.FREEZER,
+                    producedOnEpochDay = today - 2,
+                    expiresOnEpochDay = today + 3,
+                    referencePriceCents = 1200,
+                ),
+            )
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_PANTRY").performClick()
+
+        // 第一次扣减 2 → 1；短时反馈不阻断连续操作。
+        composeRule.waitForTag("pantry_consume_$secondId").performClick()
+        composeRule.waitForCondition("first decrement applied") { entity(secondId).quantity == 1 }
+        composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
+
+        // 第二次扣减 1 → 0：目标批次归零进入历史批次，相邻条目不被误触。
+        composeRule.onNodeWithTag("pantry_consume_$secondId").performClick()
+        composeRule.waitForCondition("second decrement depletes target") { entity(secondId).quantity == 0 }
+        assertThat(entity(secondId).depletedAtEpochMillis).isNotNull()
+        assertThat(entity(ITEM_ID).quantity).isEqualTo(1)
+    }
+
+    @Test
+    fun depletedBatchDropsOutOfTodayHomeCardAfterConsume() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_pantry_card").assertIsDisplayed()
+
+        composeRule.waitForTag("tab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_consume_$ITEM_ID").performClick()
+        composeRule.waitForCondition("batch depleted") { entity(ITEM_ID).quantity == 0 }
+
+        composeRule.onNodeWithTag("tab_TODAY").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("home_pantry_card").assertDoesNotExist()
     }
 
     @Test
