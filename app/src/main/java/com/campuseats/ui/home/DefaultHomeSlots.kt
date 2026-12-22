@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -64,6 +65,7 @@ import com.campuseats.ui.update.HomeUpdateBanner
 import com.campuseats.ui.update.ProfileUpdateAutoPrompt
 import com.campuseats.ui.update.ProfileUpdateEntry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -112,6 +114,15 @@ internal fun rememberDefaultHomeSlots(
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
     var showMealTargetPicker by remember { mutableStateOf(false) }
     var consumedPantryNotice by remember { mutableStateOf<PantryItem?>(null) }
+
+    // 与囤货页一致：扣减结果浮条约 3.5 秒自动收起；新的扣减会重置计时。
+    LaunchedEffect(consumedPantryNotice) {
+        if (consumedPantryNotice != null) {
+            delay(3_500)
+            consumedPantryNotice = null
+        }
+    }
+
     val compareAiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
     val latestTarget by rememberUpdatedState(target)

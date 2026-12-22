@@ -34,6 +34,8 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.capture.CaptureKind
+import com.campuseats.capture.visibleFor
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.ui.theme.ToastOrange
 
@@ -188,8 +190,10 @@ fun buildQuickAddEntries(
                 add(QuickAddEntry(QuickAddEntryId.IMPORT_PANTRY, "截图入库", Icons.Default.AddPhotoAlternate, "选订单截图识别商品后入库", it))
             }
         }
-        actions.onImportFavorites?.let {
-            add(QuickAddEntry(QuickAddEntryId.IMPORT_FAVORITES, "导入收藏商家", Icons.Default.Favorite, "从收藏截图批量识别商家", it))
+        if (CaptureKind.FAVORITES.visibleFor(scenes)) {
+            actions.onImportFavorites?.let {
+                add(QuickAddEntry(QuickAddEntryId.IMPORT_FAVORITES, "导入收藏商家", Icons.Default.Favorite, "从收藏截图批量识别商家", it))
+            }
         }
         actions.onOpenLists?.let {
             add(QuickAddEntry(QuickAddEntryId.OPEN_LISTS, "同校清单", Icons.AutoMirrored.Filled.List, "发现同学推荐的商家清单", it))

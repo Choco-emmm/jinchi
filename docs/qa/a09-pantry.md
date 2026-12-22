@@ -12,7 +12,7 @@
 | 历史批次、搜索、补货、截图入库、常回购 | 全部保留。耗尽批次卡片显示「补货入库」「加入常回购」；搜索按品名、商家、别名或私人来源匹配；截图识别与手动入库表单沿用既有入口 | PantrySearchUiTest、PantryScreenshotImportUiTest、OrderPantryImportUiTest、TrackedPantryStapleUiTest、PantryRestockDialogUiTest |
 | 首页食品柜紧凑行 | 插画 + 品名 + 来源 + 到期行，右侧相邻加减；扣减仍走既有明确确认对话框，加号打开现货编辑，不在行内伪造库存变化 | PantryEndToEndUiTest.homePantryQuantityRequiresConfirmationAndOffersUndoAndEdit、homeCard_clickOpensPantryTabAndShowsBatch |
 | 今日首页食品卡同步 | 归零批次移出现货后不再出现在今日首页食品卡；首页行与囤货页共享同一仓储状态 | PantryEndToEndUiTest.depletedBatchDropsOutOfTodayHomeCardAfterConsume |
-| 关闭囤货模块 | 关闭 PANTRY 场景后，底部囤货 Tab 与智能捕获里的囤货入口一并隐藏；重新开启后恢复 | CampusEatsUiTest.disabledScenesHideOnlyRelatedCaptureChoicesAndCanReopen |
+| 关闭囤货模块 | 关闭 PANTRY 场景后，底部囤货 Tab 与智能捕获里的囤货入口一并隐藏；重新开启后恢复 | CampusEatsUiTest.disabledScenesHideOnlyRelatedQuickAddEntriesAndCanReopen |
 
 ## 视觉与业务边界
 

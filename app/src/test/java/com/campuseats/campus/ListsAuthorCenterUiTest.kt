@@ -172,6 +172,12 @@ class ListsAuthorCenterUiTest {
         mountApp()
         compose.waitForTag("profile_creator").performScrollTo().performClick()
 
+        // 访客有草稿：只保留本机草稿续编、来源标注与差异合并；不挂载投稿、已发布作品与读者反馈区块。
+        compose.waitForText("早餐合集").assertIsDisplayed()
+        compose.onNodeWithText("投稿与审核").assertDoesNotExist()
+        compose.onNodeWithText("清单反馈").assertDoesNotExist()
+        compose.onNodeWithText("投稿 · 早餐合集").assertDoesNotExist()
+
         // 本机草稿免登录可见并可继续编辑。
         compose.waitForText("早餐合集").performScrollTo().performClick()
         compose.waitForTag("pack_name").assertIsDisplayed()

@@ -6,10 +6,10 @@
 | --- | --- | --- |
 | 顶栏「+」旧智能捕获面板（用途芯片 + 选图/拍照/粘贴） | 顶栏「+」快捷添加面板：页内优先条目在上，既有选图、拍照、粘贴文本入口在下。面板内长列表可滚动，每条触控区不小于 48dp。 | CampusEatsUiTest.topBarQuickAddEntryOpensActionSheetWithCaptureRows、HomeHierarchyUiTest.quickAddGroupTabPrioritizesCaptureAndKeepsFortyEightDpTargets |
 | 旧面板用途芯片预选择 | 由各页显式快捷条目替代：今日优先「记一餐 / 识图记餐」；开团优先「识图记开团 / 记录开团 / 记订单」；囤货优先「手动入库 / 截图入库」；商家优先「添加商家 / 导入收藏商家 / 群列表导入」；我的页给出当前场景相关条目。 | QuickAddMenuTest.merchantsPagePrioritizesAddMerchantAndImports、pantryPagePrioritizesPantryStock、groupPagePrioritizesCaptureAndRecordActivity、todayPagePrioritizesMealQuickAdd |
-| 商家页手动建档与来源绑定 | 「添加商家」走既有新建商家路由；「导入收藏商家」走收藏截图多图识别；「群列表导入」走既有发团来源绑定；「同校清单」走既有清单页。 | CampusEatsUiTest.disabledScenesHideOnlyRelatedQuickAddEntriesAndCanReopen |
-| 囤货页入库与补货 | 「手动入库」复用囤货入库确认对话框（空行手填）；「截图入库」复用既有截图识别入库契约，确认后才写库并可撤回。 | QuickAddMenuTest.pantryPagePrioritizesPantryStock、disabledScenesHideRelatedEntries |
+| 商家页手动建档与来源绑定 | 「添加商家」走既有新建商家路由；「导入收藏商家」走收藏截图多图识别，仅日常选餐（外卖）或团购场景启用，仅开囤货时隐藏；「群列表导入」仅团购场景启用，走既有发团来源绑定；「同校清单」走既有清单页。 | CampusEatsUiTest.disabledScenesHideOnlyRelatedQuickAddEntriesAndCanReopen |
+| 囤货页入库与补货 | 「手动入库」复用囤货入库确认对话框（空行手填）；「截图入库」复用既有截图识别入库契约，确认后才写库并可撤回。 | QuickAddMenuTest.pantryPagePrioritizesPantryStock、closedScenesHideRelatedEntries |
 | 开团页识别与记录 | 「识图记开团」选群消息/活动截图先验「开团活动」进入智能捕获路由；「记录开团」走既有新建活动路由；「记订单」走既有订单记录路由。 | HomeHierarchyUiTest.quickAddGroupTabPrioritizesCaptureAndKeepsFortyEightDpTargets |
-| 关闭模块的相关入口 | 仅开启日常场景时，开团、囤货、订单、群列表相关条目不出现；关闭的模块不展示无效入口。 | CampusEatsUiTest.disabledScenesHideOnlyRelatedQuickAddEntriesAndCanReopen、QuickAddMenuTest.closedScenesHideRelatedEntries |
+| 关闭模块的相关入口 | 仅开启日常场景时，开团、囤货、订单、群列表相关条目不出现；收藏截图导入在日常或团购场景保留，仅开囤货时随囤货页入口一并隐藏；关闭的模块不展示无效入口。 | CampusEatsUiTest.disabledScenesHideOnlyRelatedQuickAddEntriesAndCanReopen、QuickAddMenuTest.closedScenesHideRelatedEntries、favoritesImportHiddenWhenOnlyPantrySceneEnabled、favoritesImportShownInDailyOrGroupBuyScene |
 | 取消与重复点击 | 面板「取消」或外部返回只关闭面板，不写库；从各页启动后取消仍回到原上下文；重复打开面板不会重复创建记录。 | CampusEatsUiTest.groupAndPantryQuickAddCancelKeepsContextAndWritesNothing |
 
 ## 识图与分享契约保护

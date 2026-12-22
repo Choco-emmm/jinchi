@@ -81,6 +81,34 @@ class QuickAddMenuTest {
     }
 
     @Test
+    fun favoritesImportHiddenWhenOnlyPantrySceneEnabled() {
+        val entries = buildQuickAddEntries(
+            HomeTab.TODAY,
+            setOf(MealPlanningScene.PANTRY),
+            actionsWithAll(),
+        )
+        assertThat(entries.map { it.id }).containsNoneIn(
+            listOf(QuickAddEntryId.IMPORT_FAVORITES),
+        )
+    }
+
+    @Test
+    fun favoritesImportShownInDailyOrGroupBuyScene() {
+        val daily = buildQuickAddEntries(
+            HomeTab.TODAY,
+            setOf(MealPlanningScene.DELIVERY),
+            actionsWithAll(),
+        )
+        assertThat(daily.map { it.id }).contains(QuickAddEntryId.IMPORT_FAVORITES)
+        val groupBuy = buildQuickAddEntries(
+            HomeTab.TODAY,
+            setOf(MealPlanningScene.GROUP_BUYS),
+            actionsWithAll(),
+        )
+        assertThat(groupBuy.map { it.id }).contains(QuickAddEntryId.IMPORT_FAVORITES)
+    }
+
+    @Test
     fun missingCallbackProducesNoEntry() {
         val entries = buildQuickAddEntries(HomeTab.TODAY, allScenes, QuickAddActions())
         assertThat(entries).isEmpty()

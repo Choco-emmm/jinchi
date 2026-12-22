@@ -5,7 +5,7 @@
 | 原入口 | 现入口与条件 | 应用宿主或页面用例 |
 | --- | --- | --- |
 | 更多菜单里的「同校清单」 | 改为列表顶部可收起入口：收起态是次级筛选排上的「同校清单 ⌄」chip；展开态是 sage 横幅（星标 + 标题 + 副标题 + 右箭头），点横幅进入既有发现流程 `CampusListsHost`，收起按钮回退收起态。展开/收起状态随页面保存 | MerchantListScreen258UiTest.campusBanner_collapsesExpandsAndOpensExistingDiscovery |
-| 供给形态 chips 与印象/分组/归档混排 | 主要分类单排横向滚动：全部形态、常驻外卖、校园团餐、线上团购、零售品牌。次级筛选与排序分层到同一条横向滚动排：排序入口、只看收藏、印象、分组、含已归档 | MerchantListScreen258UiTest.filterChipsSettleOnStoredSelection、MerchantArchiveFilterUiTest、MerchantArchiveListFullShellUiTest |
+| 供给形态 chips 与印象/分组/归档混排 | 主要分类单排横向滚动：全部形态、常驻外卖、校园团餐、线上团购、零售品牌。次级筛选与排序分层到同一条横向滚动排：排序入口、只看收藏、印象、分组、含已归档 | MerchantListScreen258UiTest.filterChips_scrollInsideList_andBottomSheetUpdatesFilterAndBadge、MerchantArchiveFilterUiTest、MerchantArchiveListFullShellUiTest |
 | 无排序入口 | 新增排序弹层：收藏置顶（默认）、正在开团优先、按名称排序。排序只重排现有筛选集合，不改动搜索、印象、分组或归档条件；「正在开团优先」依据团餐活动未关闭且截单/取餐时间未过期计算 | MerchantListScreen258UiTest.sortSheet_picksSortOption_andTogglesFavoriteOnly |
 | 收藏筛选（印象=收藏） | 保留为次级排「只看收藏」chip，与排序入口同排；弹层内另有独立勾选，不与列表 chip 共用节点 | MerchantListScreen258UiTest.sortSheet_picksSortOption_andTogglesFavoriteOnly |
 | 收藏截图导入 / 群列表导入（更多菜单与空态） | 保留两处入口并按场景门控：团购场景关闭时隐藏群列表导入；收藏截图导入随日常外卖或团购场景保留。关闭模块后不出现重复或无效入口 | MerchantListScreen258UiTest.groupBuyImportEntry_hiddenWhenGroupBuySceneDisabled、emptyState_retainsImportEntryPoints、MerchantTakeoutEntryUiTest、GroupListImportUiTest |

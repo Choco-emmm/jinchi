@@ -291,6 +291,16 @@ class PantryEndToEndUiTest {
     }
 
     @Test
+    fun homePantryConsumeResultBar_canBeClosedManually() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_pantry_consume").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_eat_confirm").performClick()
+        composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_notice_close").performClick()
+        composeRule.onNodeWithTag("pantry_consume_notice").assertDoesNotExist()
+    }
+
+    @Test
     fun homeCard_clickOpensPantryTabAndShowsBatch() {
         composeRule.setContent { CampusEatsApp(container = container) }
 

@@ -290,22 +290,10 @@ internal fun CampusListsHost(
                                 onEdit = { edit(it) },
                                 onOpenMerge = { draft, work -> openMerge(draft, work) },
                             )
-                            PublicationSection(
-                                account = container.authorAccount,
-                                drafts = mine,
-                                onEdit = { edit(it) },
-                                onLogin = { login = true },
-                                refreshSignal = publicationRefresh,
-                                onWorksLoaded = { _, _ -> },
-                                onWorkSubmitted = { _, _, _ -> },
-                                onAdoptFeedback = { ownerId, work, item ->
-                                    val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
-                                        ?: work.correction(ownerId)
-                                    val updated = base.adoptFeedback(item)
-                                    if (updated != base) store.save(updated)
-                                    draftRefresh++
-                                    syncRefresh++
-                                },
+                            // 访客仅保留本机草稿续编、来源标注与差异合并；投稿、已发布作品与读者反馈区块需登录后再挂载。
+                            Text(
+                                "登录后可投稿、修订清单并接收读者反馈；本机草稿不会自动发布。",
+                                style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
                             Text(
