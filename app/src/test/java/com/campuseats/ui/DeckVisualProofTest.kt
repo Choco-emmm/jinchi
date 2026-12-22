@@ -59,10 +59,14 @@ import android.graphics.Canvas
 import android.view.View
 import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.ui.platform.LocalView
+import com.campuseats.ui.home.HomeMeal
+import com.campuseats.ui.home.MealTargetPickerContent
 import com.campuseats.ui.theme.CampusEatsTheme
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.time.LocalDate
 
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -137,9 +141,8 @@ class DeckVisualProofTest {
                 bitmap.recycle()
             }
         }
-        capture("light-cover")
-        composeRule.onNodeWithTag("eat_recommendation_card").performTouchInput { click() }
         capture("light-first")
+        composeRule.waitForText("小麦卷饼").assertIsDisplayed()
         composeRule.onNodeWithTag("eat_next_button").performClick()
         composeRule.waitForText("稻香食堂").assertIsDisplayed()
         capture("light-second")
@@ -170,5 +173,87 @@ class DeckVisualProofTest {
             target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             bitmap.recycle()
         }
+    }
+
+    @Test
+    fun flipCard_narrowLargeTextVisualProof() {
+        val stores = listOf(profile("a", "小麦卷饼"), profile("b", "稻香食堂"), profile("c", "山茶小馆"))
+        val cards = stores.map { rec(it, listOf(RecommendationReason.NeverEaten)) }
+        lateinit var view: View
+        var dark by mutableStateOf(false)
+        composeRule.setContent {
+            view = LocalView.current
+            CampusEatsTheme(darkTheme = dark) {
+                val density = LocalDensity.current
+                CompositionLocalProvider(LocalDensity provides Density(density.density, 1.6f)) {
+                    Column(
+                        Modifier
+                            .width(320.dp)
+                            .background(MaterialTheme.colorScheme.background)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        EatDecisionSection(cards, emptyList(), RecommendationFilters(), stores, {}, {}, {}, {}, {})
+                    }
+                }
+            }
+        }
+        fun capture(name: String) {
+            composeRule.waitForIdle()
+            composeRule.runOnIdle {
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+                val target = File("build/reports/deck/$name.png")
+                target.parentFile.mkdirs()
+                target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                bitmap.recycle()
+            }
+        }
+
+        composeRule.waitForText("小麦卷饼").assertIsDisplayed()
+        capture("narrow-large-light")
+        composeRule.runOnIdle { dark = true }
+        capture("narrow-large-dark")
+    }
+
+    @Test
+    fun mealPicker_visualProof() {
+        val today = LocalDate.of(2026, 12, 22).toEpochDay()
+        lateinit var view: View
+        var dark by mutableStateOf(false)
+        composeRule.setContent {
+            view = LocalView.current
+            CampusEatsTheme(darkTheme = dark) {
+                Surface {
+                    MealTargetPickerContent(
+                        title = "想选哪一餐？",
+                        todayEpochDay = today,
+                        selected = HomeMeal(today, MealSlot.LUNCH),
+                        availableSlots = listOf(
+                            MealSlot.BREAKFAST,
+                            MealSlot.LUNCH,
+                            MealSlot.DINNER,
+                            MealSlot.LATE_NIGHT,
+                        ),
+                        tagPrefix = "meal_target",
+                        onSelect = {},
+                    )
+                }
+            }
+        }
+        fun capture(name: String) {
+            composeRule.waitForIdle()
+            composeRule.runOnIdle {
+                val bitmap = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+                view.draw(Canvas(bitmap))
+                val target = File("build/reports/deck/$name.png")
+                target.parentFile.mkdirs()
+                target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+                bitmap.recycle()
+            }
+        }
+
+        capture("picker-light")
+        composeRule.runOnIdle { dark = true }
+        capture("picker-dark")
     }
 }

@@ -1,5 +1,6 @@
 package com.campuseats.ui.home
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -70,6 +71,8 @@ internal fun rememberDefaultHomeSlots(
     todayEpochDay: Int,
     mealTargetEpochDay: Long,
     mealTargetSlot: MealSlot,
+    onMealTargetDateChange: (Long) -> Unit = {},
+    onMealTargetSlotChange: (MealSlot) -> Unit = {},
     pantryTracked: PantryTrackedHost,
     quickCreateMerchant: suspend (String, SupplyMode) -> String?,
     groupSlots: GroupBuyHomeSlots,
@@ -98,6 +101,7 @@ internal fun rememberDefaultHomeSlots(
 
     val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
+    var showMealTargetPicker by remember { mutableStateOf(false) }
     var consumedPantryNotice by remember { mutableStateOf<PantryItem?>(null) }
     val compareAiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
@@ -293,8 +297,34 @@ internal fun rememberDefaultHomeSlots(
                 activity.id to (activity.offeredPickupPointIds.mapNotNull(pickupPointNames::get).joinToString("、")
                     .ifBlank { activity.pickupPointRaw.orEmpty() })
             }.filterValues { it.isNotBlank() }
+            val availableMealSlots = remember(preferences.mealPlanning.usualMealSlots, targetSlot) {
+                (preferences.mealPlanning.usualMealSlots + MealSlot.LATE_NIGHT + targetSlot)
+                    .sortedBy { it.ordinal }
+            }
             WhatToEatSection(
-                targetLabel = "${java.time.LocalDate.ofEpochDay(targetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${targetSlot.displayName}",
+                targetSelector = {
+                    Box(Modifier.testTag("meal_target_selector")) {
+                        MealTargetButton(
+                            label = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
+                            onClick = { showMealTargetPicker = true },
+                        )
+                        if (showMealTargetPicker) {
+                            MealTargetPickerSheet(
+                                title = "想选哪一餐？",
+                                todayEpochDay = todayEpochDay.toLong(),
+                                selected = HomeMeal(targetEpochDay, targetSlot),
+                                availableSlots = availableMealSlots,
+                                tagPrefix = "meal_target",
+                                onSelect = { picked ->
+                                    onMealTargetDateChange(picked.day)
+                                    onMealTargetSlotChange(picked.slot)
+                                    showMealTargetPicker = false
+                                },
+                                onDismiss = { showMealTargetPicker = false },
+                            )
+                        }
+                    }
+                },
                 recommendations = recommendations,
                 groups = groups,
                 filters = eatFilters,
