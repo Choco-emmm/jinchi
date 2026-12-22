@@ -35,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.ui.components.StatusPill
 import com.campuseats.storage.InflightOrderEntry
 import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
@@ -85,7 +86,12 @@ fun SpaceInflightOverviewBar(
                         fontWeight = FontWeight.Bold,
                     )
                     Text(
-                        text = "现货 $totalStock 件 · 在途 ${snapshot.inflightItemCount} 件",
+                        text = buildString {
+                            append("现货 $totalStock 件 · 在途 ${snapshot.inflightItemCount} 件")
+                            if (snapshot.awaitingImportItemCount > 0) {
+                                append(" · 待入库 ${snapshot.awaitingImportItemCount} 件")
+                            }
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -113,11 +119,21 @@ fun SpaceInflightOverviewBar(
 
                 if (snapshot.inflightOrders.isNotEmpty()) {
                     Text(
-                        text = "待收货线上团购（${snapshot.inflightOrders.size}）",
+                        text = "在途（${snapshot.inflightOrders.size}）",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     snapshot.inflightOrders.forEach { entry ->
+                        InflightOrderCard(entry) { onOpenActivity(entry.activityId) }
+                    }
+                }
+                if (snapshot.receivedOrders.isNotEmpty()) {
+                    Text(
+                        text = "待入库（${snapshot.receivedOrders.size}）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    snapshot.receivedOrders.forEach { entry ->
                         InflightOrderCard(entry) { onOpenActivity(entry.activityId) }
                     }
                 }
@@ -294,11 +310,26 @@ private fun InflightOrderCard(entry: InflightOrderEntry, onClick: () -> Unit) {
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
-                Text(
-                    text = "${entry.totalItemCount} 件",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(
+                        text = if (entry.awaitingImport) "待入库" else "在途",
+                        containerColor = if (entry.awaitingImport) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        contentColor = if (entry.awaitingImport) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    Text(
+                        text = "${entry.totalItemCount} 件",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
             }
             PurchaseItemArt(entry.merchantId, entry.itemNames)
             Text(

@@ -44,7 +44,7 @@ fun OrderPantryImportDialog(
         onDismiss = onDismiss,
         onConfirm = { drafts -> onConfirm(drafts.map { it.copy(sourceOrderId = order.id) }) },
         orderMerchantId = merchantId,
-        title = if (alreadyImported) "$merchantName · 已入库" else "$merchantName · 订单入库",
+        title = if (alreadyImported) "$merchantName · 已入库" else "$merchantName · 收货入库",
         initialRows = rows,
         unallocatedPaidCents = order.totalPaidCents?.takeIf { prices.any { price -> price == null } },
     )

@@ -362,6 +362,31 @@ class GroupBuyActivityDetailUiTest {
     }
 
     @Test
+    fun homeReceiptsSplit_pendingReceiptsAndAwaitingImportEntries() {
+        val merchant = createOnlineMerchant()
+        val (transit, received) = runBlocking {
+            val activity = container.groupBuyRepository.upsert(GroupBuyActivityDraft(
+                merchantId = merchant, disposition = GroupBuyDisposition.JOINED, isClosed = true,
+            ))
+            val t = container.groupBuyOrderRepository.upsert(
+                GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("贝果", 1, 1200))),
+            )
+            val r = container.groupBuyOrderRepository.upsert(
+                GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("吐司", 1, 800))),
+            )
+            container.groupBuyOrderRepository.setReceived(r.id, true)
+            t to r
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
+
+        composeRule.onNodeWithTag("receive_${transit.id}").assertExists()
+        composeRule.onNodeWithText("待收货 · 1 单").assertIsDisplayed()
+        composeRule.onNodeWithTag("import_${received.id}").assertExists()
+        composeRule.onNodeWithText("待入库 · 1 单").assertIsDisplayed()
+    }
+
+    @Test
     fun campusArtFollowsTheJoinedSessionFromGroupListToPickupAndCompletion() {
         val merchantId = createCampusMerchant("招牌吐司")
         val point = runBlocking { container.pickupPointRepository.upsert(PickupPointDraft(name = "三饭")).id }

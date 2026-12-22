@@ -76,26 +76,28 @@ class PantrySpaceInflightService(
 
         val activitiesById = activityList.associateBy { it.id }
         val namesByMerchant = profiles.associate { it.merchant.id to it.merchant.name }
-        val inflight = orderList
-            .filter { order ->
-                val activity = activitiesById[order.activityId] ?: return@filter false
-                activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
-                    order.awaitsReceipt(importedOrderIds)
-            }
-            .map { order ->
-                val activity = activitiesById[order.activityId]!!
-                InflightOrderEntry(
-                    activityId = activity.id,
-                    orderId = order.id,
-                    merchantId = activity.merchantId,
-                    merchantName = namesByMerchant[activity.merchantId],
-                    itemNames = order.items.map { it.name },
-                    totalItemCount = order.itemCount,
-                    shipLabel = buildShipLabel(order),
-                )
-            }
+        val pendingOrders = orderList.filter { order ->
+            val activity = activitiesById[order.activityId] ?: return@filter false
+            activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
+                !order.isImported(importedOrderIds)
+        }
+        fun entry(order: GroupBuyOrder, awaitingImport: Boolean): InflightOrderEntry {
+            val activity = activitiesById[order.activityId]!!
+            return InflightOrderEntry(
+                activityId = activity.id,
+                orderId = order.id,
+                merchantId = activity.merchantId,
+                merchantName = namesByMerchant[activity.merchantId],
+                itemNames = order.items.map { it.name },
+                totalItemCount = order.itemCount,
+                shipLabel = buildShipLabel(order),
+                awaitingImport = awaitingImport,
+            )
+        }
+        val inflight = pendingOrders.filter { !it.isReceived }.map { entry(it, awaitingImport = false) }
+        val received = pendingOrders.filter { it.isReceived }.map { entry(it, awaitingImport = true) }
 
-        return PantrySpaceSnapshot(zones = zones, inflightOrders = inflight)
+        return PantrySpaceSnapshot(zones = zones, inflightOrders = inflight, receivedOrders = received)
     }
 
     private fun effectiveStatus(manual: PantrySpaceStatus, cap: Int?, count: Int): PantrySpaceStatus {

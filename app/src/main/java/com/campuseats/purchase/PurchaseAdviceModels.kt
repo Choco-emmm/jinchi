@@ -77,6 +77,7 @@ data class PurchaseInspiration(
 data class LocalAdvicePanel(
     val zones: List<ZoneSpaceSummary>,
     val inflightOrders: List<InflightOrderEntry>,
+    val receivedOrders: List<InflightOrderEntry> = emptyList(),
     val replenishment: List<ReplenishmentEntry>,
 )
 
