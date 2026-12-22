@@ -150,6 +150,7 @@ fun DailyRecommendationSection(
     zoneId: ZoneId = ZoneId.systemDefault(),
     onEatPantry: (PantryItem) -> Unit = {},
     nowEpochMillis: Long = Long.MIN_VALUE,
+    onOpenAiSettings: () -> Unit = {},
 ) {
     var historyExpanded by remember(coordinator) { mutableStateOf(false) }
     var pendingPantryEat by remember(coordinator) { mutableStateOf<PantryItem?>(null) }
@@ -162,20 +163,12 @@ fun DailyRecommendationSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "AI 帮我选",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    "按长期偏好推荐，与翻牌独立",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("eat_ai_scope"),
-                )
-            }
+            Text(
+                "按长期偏好推荐，与翻牌独立",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("eat_ai_scope"),
+            )
             TextButton(
                 onClick = onOpenProfile,
                 modifier = Modifier.testTag("eat_profile_shortcut"),
@@ -274,6 +267,12 @@ fun DailyRecommendationSection(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("换一批（本地）")
+                }
+                TextButton(
+                    onClick = onOpenAiSettings,
+                    modifier = Modifier.testTag("eat_ai_settings_entry"),
+                ) {
+                    Text("配置 AI 助手")
                 }
             }
         }

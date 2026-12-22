@@ -149,7 +149,7 @@ private const val FLIP_TRANSITION_MILLIS = 180
 /**
  * 「今天吃什么」大翻牌抽签卡片：
  * 展示商家名、自定义分组、历史参考价与透明推荐理由，支持按分组/商家印象筛选候选池。
- * 本餐条件只作用于这里的本地翻牌；AI 推荐由独立的「AI 帮我选」区承担。
+ * 本餐条件只作用于这里的本地翻牌；AI 推荐由卡底「AI 帮我选」面板独立承担。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
