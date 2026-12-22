@@ -18,10 +18,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentPaste
-import androidx.compose.material.icons.filled.Image
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
@@ -54,120 +50,6 @@ import com.campuseats.capture.visibleFor
 import com.campuseats.storage.MealPlanningScene
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-
-/**
- * 顶栏全局「+」智能捕获入口面板：微信缺少直达转交入口时，可先选用途再选图、拍照或粘贴文本。
- */
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun SmartCaptureSheet(
-    onPickImage: () -> Unit,
-    onCaptureCamera: () -> Unit,
-    onPasteText: () -> Unit,
-    onDismiss: () -> Unit,
-    scenes: Set<MealPlanningScene>,
-    selected: SmartCaptureChoice = SmartCaptureChoice.AUTO,
-    onPurpose: (SmartCaptureChoice) -> Unit = {},
-) {
-    val anyTextKind = CaptureKind.entries.any { it.visibleFor(scenes) }
-    ModalBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = BottomSheetDefaults.ContainerColor,
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Text(
-                text = "智能捕获",
-                style = MaterialTheme.typography.titleMedium,
-                modifier = Modifier.padding(vertical = 8.dp),
-            )
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (CaptureKind.FAVORITES.visibleFor(scenes)) {
-                    FilterChip(
-                        selected = selected == SmartCaptureChoice.FAVORITES,
-                        onClick = { onPurpose(SmartCaptureChoice.FAVORITES) },
-                        label = { Text(CaptureKind.FAVORITES.purposeLabel()) },
-                        modifier = Modifier.testTag("purpose_favorites"),
-                    )
-                }
-                if (MealPlanningScene.GROUP_BUYS in scenes) {
-                    FilterChip(
-                        selected = selected == SmartCaptureChoice.GROUP_LIST,
-                        onClick = { onPurpose(SmartCaptureChoice.GROUP_LIST) },
-                        label = { Text("绑定发团来源") },
-                        modifier = Modifier.testTag("purpose_group_list"),
-                    )
-                }
-                if (CaptureKind.GROUP_BUY.visibleFor(scenes)) {
-                    FilterChip(
-                        selected = selected == SmartCaptureChoice.GROUP_BUY,
-                        onClick = { onPurpose(SmartCaptureChoice.GROUP_BUY) },
-                        label = { Text(CaptureKind.GROUP_BUY.purposeLabel()) },
-                        modifier = Modifier.testTag("purpose_group_buy"),
-                    )
-                }
-                if (CaptureKind.ORDER.visibleFor(scenes)) {
-                    FilterChip(
-                        selected = selected == SmartCaptureChoice.ORDER,
-                        onClick = { onPurpose(SmartCaptureChoice.ORDER) },
-                        label = { Text(CaptureKind.ORDER.purposeLabel()) },
-                        modifier = Modifier.testTag("purpose_order"),
-                    )
-                }
-                if (MealPlanningScene.PANTRY in scenes) {
-                    FilterChip(
-                        selected = selected == SmartCaptureChoice.PANTRY,
-                        onClick = { onPurpose(SmartCaptureChoice.PANTRY) },
-                        label = { Text("囤货入库") },
-                        modifier = Modifier.testTag("purpose_pantry"),
-                    )
-                }
-                if (CaptureKind.MEAL.visibleFor(scenes)) {
-                    FilterChip(
-                        selected = selected == SmartCaptureChoice.MEAL,
-                        onClick = { onPurpose(SmartCaptureChoice.MEAL) },
-                        label = { Text(CaptureKind.MEAL.purposeLabel()) },
-                        modifier = Modifier.testTag("purpose_meal"),
-                    )
-                }
-                if (anyTextKind) {
-                    FilterChip(
-                        selected = selected == SmartCaptureChoice.AUTO,
-                        onClick = { onPurpose(SmartCaptureChoice.AUTO) },
-                        label = { Text("智能判断") },
-                        modifier = Modifier.testTag("purpose_auto"),
-                    )
-                }
-            }
-            SheetAction(
-                tag = "smart_capture_pick",
-                icon = Icons.Default.Image,
-                label = "从相册选择截图",
-                onClick = onPickImage,
-            )
-            SheetAction(
-                tag = "smart_capture_camera",
-                icon = Icons.Default.PhotoCamera,
-                label = "拍照识别",
-                onClick = onCaptureCamera,
-            )
-            if (!selected.imageOnly && anyTextKind) SheetAction(
-                tag = "smart_capture_paste",
-                icon = Icons.Default.ContentPaste,
-                label = if (MealPlanningScene.GROUP_BUYS in scenes) "粘贴群文本" else "粘贴文本",
-                onClick = onPasteText,
-            )
-            TextButton(onClick = onDismiss, modifier = Modifier.testTag("purpose_cancel")) { Text("取消") }
-        }
-    }
-}
 
 @Composable
 private fun SheetAction(
