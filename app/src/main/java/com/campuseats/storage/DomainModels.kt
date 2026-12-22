@@ -7,7 +7,7 @@ import com.campuseats.storage.ActivityChannelChoice
  * 供给形态（GLOSSARY.md「供给形态」，ADR-0015）：四个形态各自声明能力边界。
  *
  * 池子归属与默认行为只在本模型内定义一次，其余代码读取属性，不再散落等值白名单。
- * 持久化编码沿用固定常量（DELIVERY / CAMPUS_GROUP_MEAL / ONLINE_BAKERY / RETAIL_BRAND），
+ * 持久化编码沿用固定常量（DELIVERY / CAMPUS_GROUP_MEAL / ONLINE_BAKERY / RETAIL_BRAND / ON_SITE），
  * 与历史枚举名一一对应；未知编码经 [fromCode] 直接失败，不回退到任何已知形态。
  */
 sealed interface SupplyMode {
@@ -78,10 +78,25 @@ sealed interface SupplyMode {
         override val defaultFulfillmentLabel = GroupBuyActivityMode.ONLINE_GROUP_BUY.fulfillmentLabel
     }
 
+    /**
+     * 实体店（到店）：覆盖校园食堂、普通餐厅、饮品店等线下就餐场景。
+     * 参与每日翻牌；不开团活动；可兼有外卖，由主形态决定详情页签，其余方式从概览进入。
+     */
+    data object ON_SITE : SupplyMode {
+        override val code = "ON_SITE"
+        override val displayName = "实体店"
+        override val feedsDailyRecommendation = true
+        override val feedsPurchaseAdvice = false
+        override val defaultActivityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY
+        override val supportsMealSlot = true
+        override val supportsGroupBuyActivity = false
+        override val defaultFulfillmentLabel = GroupBuyActivityMode.ONLINE_GROUP_BUY.fulfillmentLabel
+    }
+
     companion object {
         /** 固定顺序的形态列表，供商家编辑 / 列表筛选 / 选择器 / 分享回填统一遍历。 */
         val all: List<SupplyMode> =
-            listOf(DELIVERY, CAMPUS_GROUP_MEAL, ONLINE_BAKERY, RETAIL_BRAND)
+            listOf(DELIVERY, CAMPUS_GROUP_MEAL, ONLINE_BAKERY, RETAIL_BRAND, ON_SITE)
 
         /**
          * 按持久化编码反序列化；编码未知时抛出 [IllegalArgumentException]，
@@ -330,6 +345,19 @@ data class MerchantDraft(
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupIds: Set<String> = emptySet(),
     val channels: List<ChannelEntryDraft>,
+)
+
+/**
+ * 从某个捕获流程（截图 / 入库 / 食堂 / 群通知）带进入新建表单的上下文预填。
+ * 仅用于初始化表单；取消 / 返回由原流程保留自身待填内容，本预填不回写宿主状态。
+ */
+data class MerchantPrefill(
+    val name: String = "",
+    val aliases: List<String> = emptyList(),
+    val menuText: String? = null,
+    val channelTarget: String? = null,
+    /** 来源提示标签，如“来自群通知”“来自入库”；为空不展示。 */
+    val sourceKind: String? = null,
 )
 
 enum class MerchantMatchTier {
