@@ -303,3 +303,13 @@ class PublicationTest(test_auth.ServiceFixture):
         with self.assertRaises(ApiError):
             publication.validate(rejected)
 
+    def test_public_intro_allowed_but_private_review_still_rejected(self):
+        content = sample()
+        content["merchants"][0]["publicIntro"] = "手工现做，适合下午茶"
+        publication.validate(content)
+
+        rejected = sample()
+        rejected["merchants"][0]["personalReview"] = "只记在本机的评价"
+        with self.assertRaises(ApiError):
+            publication.validate(rejected)
+
