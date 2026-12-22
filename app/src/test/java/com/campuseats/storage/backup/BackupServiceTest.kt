@@ -752,6 +752,38 @@ class BackupServiceTest {
     }
 
     @Test
+    fun b08_profileFields_roundtripBackupAndKeepPrivateOutOfSharedPack() = runTest {
+        val id = merchants.createMerchant(
+            MerchantDraft(
+                name = "甜品屋",
+                notes = "微辣就很辣",
+                personalReview = "份量偏小，不值这个价",
+                publicIntro = "手工现做，适合下午茶",
+                supplyMode = SupplyMode.ONLINE_BAKERY,
+                channels = emptyList(),
+            ),
+        ).merchant.id
+        val contacts = MerchantContactRepository(database)
+        contacts.save(MerchantContact(merchantId = id, wechatId = "sweet_home", sourceLabel = "甜品清单"))
+
+        // 全量备份往返：私人备注 / 本人评价 / 可分享介绍 / 出处说明都随备份保留。
+        val personalJson = service.encode(service.exportFull())
+        service.clearAllData(store)
+        assertThat(contacts.listAll()).isEmpty()
+        service.importFull(service.decode(personalJson), FullImportMode.MERGE, store)
+
+        val restored = merchants.observeMerchant(id).first()?.merchant
+        assertThat(restored?.notes).isEqualTo("微辣就很辣")
+        assertThat(restored?.personalReview).isEqualTo("份量偏小，不值这个价")
+        assertThat(restored?.publicIntro).isEqualTo("手工现做，适合下午茶")
+        assertThat(contacts.listForMerchant(id).single().sourceLabel).isEqualTo("甜品清单")
+
+        // 对外清单只带可分享介绍；私人备注与本人评价不进入 RulePack 结构。
+        val exported = service.rulePackCatalog().choices.single().merchant
+        assertThat(exported.publicIntro).isEqualTo("手工现做，适合下午茶")
+    }
+
+    @Test
     fun publicPackRejectsInvalidTimesBeforeWritingAnyMerchants() = runTest {
         val rule = BookingWindowRule("b", CampusMealSlot.BREAKFAST, pickupMinuteOfDay = 450)
         for (invalid in listOf(

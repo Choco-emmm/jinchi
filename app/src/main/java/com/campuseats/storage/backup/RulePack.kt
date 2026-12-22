@@ -80,6 +80,8 @@ data class RulePackMerchant(
     val contacts: List<RulePackContact> = emptyList(),
     /** 可选；旧清单缺少该字段时为 null，正常导入且不展示。 */
     val messageAccess: MessageAccessAdvice? = null,
+    /** 可分享的商家介绍；私人备注 / 本人评价不进入本结构。旧清单缺字段为 null。 */
+    val publicIntro: String? = null,
 )
 
 /** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
@@ -222,6 +224,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
                     )
                 },
                 ruleNote = merchant.ruleNote,
+                publicIntro = merchant.publicIntro,
                 bookingWindowRules = merchant.bookingWindowRules.mapIndexed { index, rule ->
                     rule.copy(id = "window-$index")
                 },

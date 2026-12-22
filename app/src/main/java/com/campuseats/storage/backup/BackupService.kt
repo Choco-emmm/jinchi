@@ -288,6 +288,8 @@ class BackupService(
                     stance = m.stance.name,
                     noteUrl = m.noteUrl,
                     notes = m.notes,
+                    personalReview = m.personalReview,
+                    publicIntro = m.publicIntro,
                     menuText = m.menuText,
                     ruleNote = m.ruleNote,
                     lunchBookingWindow = m.lunchBookingWindow.encodeWindow(),
@@ -331,7 +333,10 @@ class BackupService(
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
             merchantContacts = contacts.listAll().filter { it.merchantId in merchantIds }.map {
-                MerchantContactDto(it.id, it.merchantId, it.wechatId, it.phone, it.qrBase64, it.joinInstructions)
+                MerchantContactDto(
+                    it.id, it.merchantId, it.wechatId, it.phone, it.qrBase64, it.joinInstructions,
+                    sourceLabel = it.sourceLabel,
+                )
             },
         )
     }
@@ -662,6 +667,8 @@ class BackupService(
                 stance = parseStance(dto.stance),
                 noteUrl = dto.noteUrl?.trim()?.takeIf { it.isNotEmpty() },
                 notes = dto.notes?.trim()?.takeIf { it.isNotEmpty() },
+                personalReview = dto.personalReview?.trim()?.takeIf { it.isNotEmpty() },
+                publicIntro = dto.publicIntro?.trim()?.takeIf { it.isNotEmpty() },
                 menuText = dto.menuText?.trim()?.takeIf { it.isNotEmpty() },
                 ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = BookingWindowRulesEnvelope(decodeRules(dto)),
@@ -1207,6 +1214,8 @@ class BackupService(
                     stance = parseStance(dto.stance),
                     noteUrl = dto.noteUrl?.trim()?.takeIf { it.isNotEmpty() },
                     notes = dto.notes?.trim()?.takeIf { it.isNotEmpty() },
+                    personalReview = dto.personalReview?.trim()?.takeIf { it.isNotEmpty() },
+                    publicIntro = dto.publicIntro?.trim()?.takeIf { it.isNotEmpty() },
                     menuText = dto.menuText?.trim()?.takeIf { it.isNotEmpty() },
                     ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
                     lunchBookingWindow = BookingWindowRulesEnvelope(decodeRules(dto)),
@@ -1434,7 +1443,10 @@ class BackupService(
         raw.mapNotNull { runCatching { DayOfWeek.valueOf(it) }.getOrNull() }.toSet()
 
     private fun MerchantContactDto.toContact(target: String) =
-        MerchantContact(target, id, wechatId, phone, qrBase64, joinInstructions)
+        MerchantContact(
+            target, id, wechatId, phone, qrBase64, joinInstructions,
+            sourceLabel = sourceLabel,
+        )
 
     private fun ChannelEntryEntity.toDto(): ChannelDto = ChannelDto(
         id = id,

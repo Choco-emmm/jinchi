@@ -31,6 +31,10 @@ data class MerchantEntity(
     val stance: MerchantStance,
     val noteUrl: String?,
     val notes: String?,
+    /** 本人评价；旧库为空，读取按 null 处理。 */
+    val personalReview: String? = null,
+    /** 可分享的商家介绍；旧库为空，读取按 null 处理。 */
+    val publicIntro: String? = null,
     /** 轻量本期菜单；旧库为空，读取按 null 处理。 */
     val menuText: String? = null,
     /** 发团规律说明（锁定规则）；旧库为空，读取按 null 处理。 */
@@ -54,6 +58,8 @@ data class MerchantEntity(
         stance = stance,
         noteUrl = noteUrl,
         notes = notes,
+        personalReview = personalReview,
+        publicIntro = publicIntro,
         menuText = menuText,
         ruleNote = ruleNote,
         lunchBookingWindow = combinedRules().projection(CampusMealSlot.LUNCH),

@@ -108,8 +108,19 @@ data class MealInsights(
     val lastEatenAtEpochMillis: Long?,
     val totalRecords: Int,
     val latestSentiment: MealSentiment?,
+    /** 录过价格的记录条数；未录价的记录不计入价格样本。 */
+    val pricedRecordCount: Int = 0,
 ) {
     val referencePriceText: String get() = Money.formatYuan(referencePriceCents)
+
+    /**
+     * 价格覆盖说明：只有部分记录录过价格时，提示参考价基于 N 条有价记录（共 M 条）；
+     * 全量有价或全无价时返回 null，避免把未录价记录按 0 元计入。
+     */
+    val coverageNote: String? = when {
+        pricedRecordCount == 0 || pricedRecordCount == totalRecords -> null
+        else -> "基于 $pricedRecordCount 条有价记录（共 $totalRecords 条）"
+    }
 
     companion object {
         const val MAX_PHOTOS = 3
@@ -138,6 +149,7 @@ data class MealInsights(
                 lastEatenAtEpochMillis = records.mapNotNull { it.eatenAtEpochMillis }.maxOrNull(),
                 totalRecords = records.size,
                 latestSentiment = ordered.firstOrNull()?.sentiment,
+                pricedRecordCount = records.count { it.paidPriceCents != null },
             )
         }
     }

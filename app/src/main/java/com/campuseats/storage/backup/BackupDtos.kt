@@ -111,8 +111,12 @@ data class MerchantDto(
     val stance: String? = null,
     /** 仅全量备份携带；模板模式固定为 null，剥离私人备注外链。 */
     val noteUrl: String? = null,
-    /** 仅全量备份携带；纯文本商家备注。 */
+    /** 仅全量备份携带；私人备注（本机私有，不进对外分享）。 */
     val notes: String? = null,
+    /** 仅全量备份携带；本人评价（本机私有，不进对外分享）。 */
+    val personalReview: String? = null,
+    /** 可分享的商家介绍；全量备份与模板均可携带。 */
+    val publicIntro: String? = null,
     /** 仅全量备份携带；轻量本期菜单（每行一道菜，可带参考价）。 */
     val menuText: String? = null,
     /** 仅全量备份携带；发团规律说明（锁定规则）。 */
@@ -431,6 +435,8 @@ data class MerchantContactDto(
     val phone: String = "",
     val qrBase64: String = "",
     val joinInstructions: String = "",
+    /** 出处说明：空表示本机维护；旧备份缺字段按本机维护恢复。 */
+    val sourceLabel: String? = null,
 )
 
 /**

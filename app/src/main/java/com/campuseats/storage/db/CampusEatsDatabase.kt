@@ -60,7 +60,9 @@ import com.campuseats.storage.ChannelPlatform
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
     // 现货余量校正新增可追溯消耗累计，升到 41。
-    version = 45,
+    // B08（#502）：商家表补本人评价 / 可分享介绍两列，联系人表补出处说明列；旧库为空。
+    // 并行分支各自迁移自 v45，集成分支统一收口版本号与 schema。
+    version = 46,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1050,6 +1052,20 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 45 → 46：B08 商家详情边界字段。
+         * - `merchants` 补可空 `personalReview`（本人评价，本机私有）与 `publicIntro`（可分享介绍）；
+         *   旧库为空，读取按 null 处理，不回填历史备注或评价。
+         * - `merchant_contacts` 补可空 `sourceLabel`（出处说明）；旧库为空即「本机维护」。
+         */
+        internal val MIGRATION_45_46 = object : Migration(45, 46) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `personalReview` TEXT")
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `publicIntro` TEXT")
+                db.execSQL("ALTER TABLE `merchant_contacts` ADD COLUMN `sourceLabel` TEXT")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1219,6 +1235,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_42_43,
                     MIGRATION_43_44,
                     MIGRATION_44_45,
+                    MIGRATION_45_46,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

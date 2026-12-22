@@ -163,6 +163,17 @@ class MerchantRepository(
         } else {
             draft.menuText.trim().takeIf { it.isNotEmpty() }
         }
+        // 本人评价 / 可分享介绍：草稿为 null 时沿用既有值（捕获链路只改其他字段时不清空）；空串清空。
+        val cleanedPersonalReview = if (draft.personalReview == null) {
+            existing.merchant.personalReview
+        } else {
+            draft.personalReview.trim().takeIf { it.isNotEmpty() }
+        }
+        val cleanedPublicIntro = if (draft.publicIntro == null) {
+            existing.merchant.publicIntro
+        } else {
+            draft.publicIntro.trim().takeIf { it.isNotEmpty() }
+        }
         // 发团规律说明：草稿为 null 时沿用既有值（捕获链路只改其他字段时不清空）；空串清空。
         val cleanedRuleNote = draft.ruleNote?.trim()?.takeIf { it.isNotEmpty() }
             ?: existing.merchant.ruleNote
@@ -184,6 +195,8 @@ class MerchantRepository(
             schedule = draft.schedule ?: existing.merchant.schedule,
             noteUrl = cleanedNoteUrl,
             notes = cleanedNotes,
+            personalReview = cleanedPersonalReview,
+            publicIntro = cleanedPublicIntro,
             menuText = cleanedMenuText,
             ruleNote = cleanedRuleNote,
             lunchBookingWindow = BookingWindowRulesEnvelope(mergedRules),
@@ -409,6 +422,8 @@ class MerchantRepository(
         val cleanedNotes = draft.notes?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedMenuText = draft.menuText?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedRuleNote = draft.ruleNote?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedPersonalReview = draft.personalReview?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedPublicIntro = draft.publicIntro?.trim()?.takeIf { it.isNotEmpty() }
 
         val merchantEntity = MerchantEntity(
             id = merchantId,
@@ -418,6 +433,8 @@ class MerchantRepository(
             stance = draft.stance,
             noteUrl = cleanedNoteUrl,
             notes = cleanedNotes,
+            personalReview = cleanedPersonalReview,
+            publicIntro = cleanedPublicIntro,
             menuText = cleanedMenuText,
             ruleNote = cleanedRuleNote,
             lunchBookingWindow = BookingWindowRulesEnvelope(draft.draftBookingRules()),
