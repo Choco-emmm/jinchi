@@ -136,28 +136,37 @@ def mine(db, owner):
 
 
 class ApiError(Exception):
-    def __init__(self, status, reason):
-        self.status, self.reason = status, reason
+    def __init__(self, status, reason, field="", detail=""):
+        self.status, self.reason, self.field, self.detail = status, reason, field, detail
 
 
-def check(valid):
+# 无害的群提醒与系统入群/退群提示标记，不属于联系方式或外链，放行前先剔除。
+_BENIGN_TOKENS = ("@所有人", "@全体成员", "加入了群聊", "退出了群聊")
+
+# 公开文本中仍需拦截的站外联系方式、外链或隐私泄露特征。
+_FORBIDDEN_PATTERN = re.compile(
+    r"[\d零〇幺一二三四五六七八九]{6}|微信|微讯|加微|加v|v信|v号|wx|vx|weixin|wechat|"
+    r"加群|进群|入群|群号|群聊|二维码|扫码|电话|手机|联系我|qq|https?|@", re.I)
+
+
+def check(valid, field="", detail=""):
     if not valid:
-        raise ApiError(400, "invalid_content")
+        raise ApiError(400, "invalid_content", field, detail)
 
 
-def text(value):
-    check(isinstance(value, str) and len(value) <= 2000)
-    compact = re.sub(r"[^\w@]|_", "", unicodedata.normalize("NFKC", value))
-    check(not re.search(
-        r"[\d零〇幺一二三四五六七八九]{6}|微信|微讯|加微|加v|v信|v号|wx|vx|weixin|wechat|"
-        r"加群|进群|入群|群号|群聊|二维码|扫码|电话|手机|联系我|qq|https?|@",
-        compact, re.I))
+def text(value, field=""):
+    check(isinstance(value, str) and len(value) <= 2000, field, "invalid_text")
+    compact = unicodedata.normalize("NFKC", value)
+    for token in _BENIGN_TOKENS:
+        compact = compact.replace(token, "")
+    compact = re.sub(r"[^\w@]|_", "", compact)
+    check(not _FORBIDDEN_PATTERN.search(compact), field, "contact_or_link")
 
 
-def fields(obj, allowed, required=""):
+def fields(obj, allowed, required="", prefix=""):
     check(isinstance(obj, dict) and obj.keys() <= set(allowed.split()))
     for field in required.split():
-        text(obj[field])
+        text(obj[field], f"{prefix}.{field}" if prefix else field)
         check(obj[field].strip())
 
 
@@ -173,10 +182,10 @@ ADVICE_OPTIONS = {"NO_MUTE_ALL", "MUTE_ALLOW_ALL", "MUTE_ALLOW_ME", "GROUP_ANNOU
 def validate(content):
     fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources",
            "school campus name author")
-    text(content["note"])
+    text(content["note"], "note")
     check(content["schemaVersion"] == 2 and type(content["schemaVersion"]) is int)
     app = content["senderAppVersion"]
-    fields(app, "name code", "name")
+    fields(app, "name code", "name", "senderAppVersion")
     check(type(app["code"]) is int and 0 < app["code"] < 2**31)
     merchants = items(content, "merchants")
     check(merchants)
@@ -193,8 +202,9 @@ def validate(content):
         sources = content["entrySources"]
         check(isinstance(sources, list) and len(sources) == len(merchants))
         check(all(isinstance(value, str) and len(value) <= 128 for value in sources))
-    for merchant in merchants:
-        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess", "name")
+    for merchant_index, merchant in enumerate(merchants):
+        prefix = f"merchants[{merchant_index}]"
+        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess", "name", prefix)
         if "messageAccess" in merchant:
             advice = merchant["messageAccess"]
             check(isinstance(advice, dict) and advice.keys() <= {"options", "note"})
@@ -219,19 +229,20 @@ def validate(content):
             if contact.get("phone"):
                 check(re.search(r"\d", contact["phone"]))
         check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND"))
-        text(merchant.get("ruleNote", ""))
+        text(merchant.get("ruleNote", ""), f"{prefix}.ruleNote")
         for key in ("aliases", "groups", "pickupPoints"):
-            for value in items(merchant, key):
-                text(value)
-        for template in items(merchant, "groupTemplates"):
+            for value_index, value in enumerate(items(merchant, key)):
+                text(value, f"{prefix}.{key}[{value_index}]")
+        for template_index, template in enumerate(items(merchant, "groupTemplates")):
+            tpl_prefix = f"{prefix}.groupTemplates[{template_index}]"
             fields(template, "referenceName triggerAtAll triggerAttachments triggerKeywords open stop block",
-                   "referenceName")
+                   "referenceName", tpl_prefix)
             check(type(template.get("triggerAtAll", False)) is bool)
             for kind in items(template, "triggerAttachments"):
                 check(kind in ("IMAGE", "LINK", "MINI_PROGRAM"))
             for key in ("triggerKeywords", "open", "stop", "block"):
-                for value in items(template, key):
-                    text(value)
+                for value_index, value in enumerate(items(template, key)):
+                    text(value, f"{tpl_prefix}.{key}[{value_index}]")
         for i, rule in enumerate(items(merchant, "bookingWindowRules")):
             fields(rule, "id slot repeat weekDays monthDays openMinuteOfDay cutoffMinuteOfDay "
                    "pickupMinuteOfDay openDayOffset cutoffDayOffset")

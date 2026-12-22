@@ -15,6 +15,15 @@ import com.campuseats.storage.backup.RulePackContact
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
+private fun validationFailureMessage(error: CampusServiceError?): String {
+    val detail = listOfNotNull(error?.field, error?.detail).joinToString(" / ")
+    return if (detail.isBlank()) {
+        "请检查联系方式、文字长度和规则格式。"
+    } else {
+        "请检查联系方式、文字长度和规则格式（$detail）。"
+    }
+}
+
 @Composable
 internal fun PublicationSection(
     account: AuthorAccount,
@@ -426,8 +435,9 @@ private fun SubmissionDialog(
                             } catch (e: CancellationException) {
                                 throw e
                             } catch (e: Exception) {
-                                error = when ((e as? CampusServiceError)?.status) {
-                                    400 -> "请检查联系方式、文字长度和规则格式。"
+                                val serviceError = e as? CampusServiceError
+                                error = when (serviceError?.status) {
+                                    400 -> validationFailureMessage(serviceError)
                                     409 -> "状态已变化，请刷新审核进度。"
                                     else -> "未确认投稿结果，请先刷新审核进度。"
                                 }

@@ -15,7 +15,12 @@ fun interface CampusListService {
     suspend fun post(path: String, body: JsonObject, token: String?): JsonObject
 }
 
-class CampusServiceError(val status: Int, val reason: String) : IOException(reason)
+class CampusServiceError(
+    val status: Int,
+    val reason: String,
+    val field: String? = null,
+    val detail: String? = null,
+) : IOException(reason)
 
 class HttpCampusListService(private val baseUrl: String) : CampusListService {
     override suspend fun post(path: String, body: JsonObject, token: String?): JsonObject =
@@ -38,11 +43,14 @@ class HttpCampusListService(private val baseUrl: String) : CampusListService {
                 }
                 val status = connection.responseCode
                 if (status !in 200..299) {
-                    val reason = runCatching {
+                    val payload = runCatching {
                         val raw = connection.errorStream.bufferedReader().use { it.readText() }
-                        Json.parseToJsonElement(raw).jsonObject["error"]?.jsonPrimitive?.content
+                        Json.parseToJsonElement(raw).jsonObject
                     }.getOrNull()
-                    throw CampusServiceError(status, reason ?: "unavailable")
+                    val reason = payload?.get("error")?.jsonPrimitive?.content
+                    val field = payload?.get("field")?.jsonPrimitive?.content
+                    val detail = payload?.get("detail")?.jsonPrimitive?.content
+                    throw CampusServiceError(status, reason ?: "unavailable", field, detail)
                 }
                 val response = connection.inputStream.bufferedReader().use { it.readText() }
                 Json.parseToJsonElement(response).jsonObject
