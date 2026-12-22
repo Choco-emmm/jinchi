@@ -8,6 +8,9 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyAncestor
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import com.campuseats.storage.BookingState
@@ -233,7 +236,9 @@ class GroupBuyDetailVisualProofTest {
             merchantName = "线上面包房",
             dark = false,
         )
-        composeRule.onNodeWithText("线上面包房").assertIsDisplayed()
+        composeRule.onNode(
+            hasText("线上面包房") and hasAnyAncestor(hasTestTag("activity_detail_header")),
+        ).assertIsDisplayed()
         capture("detail-online-light-360")
     }
 }
