@@ -287,8 +287,14 @@ fun EatDecisionSection(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (targetSelector != null) targetSelector()
-                Spacer(Modifier.weight(1f))
+                if (targetSelector != null) {
+                    Box(
+                        modifier = Modifier.weight(1f),
+                        contentAlignment = Alignment.CenterStart,
+                    ) { targetSelector() }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
                 TextButton(
                     onClick = { comparing = true; aiCompareResult = null },
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),

@@ -58,7 +58,7 @@ internal fun MealTargetButton(
         onClick = onClick,
         shape = RoundedCornerShape(24.dp),
         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-        modifier = modifier.heightIn(min = 44.dp),
+        modifier = modifier.heightIn(min = 48.dp),
     ) {
         Text(
             text = label,
@@ -281,7 +281,7 @@ private fun MealSlotChoice(
     }
     Box(
         modifier = modifier
-            .heightIn(min = 44.dp)
+            .heightIn(min = 48.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(background)
             .selectable(
