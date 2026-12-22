@@ -2,12 +2,14 @@ package com.campuseats.ui.settings
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.campuseats.campus.*
 import com.campuseats.storage.backup.CampusListDraft
@@ -365,7 +367,11 @@ private fun SubmissionDialog(
     submit: suspend (Submission) -> Unit,
 ) {
     var content by remember { mutableStateOf(initial) }
-    var selectedContacts by remember { mutableStateOf<Map<Int, Set<RulePackContact>>>(emptyMap()) }
+    var selectedContacts by remember {
+        mutableStateOf(availableContacts.mapIndexed { index, contacts -> index to contacts.toSet() }.toMap())
+    }
+    var extraContacts by remember { mutableStateOf<Map<Int, Set<RulePackContact>>>(emptyMap()) }
+    var expandedIndexes by remember { mutableStateOf(emptySet<Int>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
@@ -379,7 +385,7 @@ private fun SubmissionDialog(
                 } else {
                     Text("审核通过后公开。")
                 }
-                Text("已去除渠道和实际群名。联系方式默认不勾选，仅上传本次勾选的联系方式供复审；请检查文字中没有夹带联系方式或私人资料。")
+                Text("已去除渠道和实际群名。联系方式已默认勾选，可逐项取消；仅上传本次勾选的联系方式供复审；请检查文字中没有夹带联系方式或私人资料。")
                 Text("制作版本 ${content.senderAppVersion.name}")
                 content.derivedFrom?.let {
                     Text("派生自《${it.name}》· ${it.author} · 第${it.version}版。保留出处后由你独立署名和发布。")
@@ -392,12 +398,43 @@ private fun SubmissionDialog(
                 OutlinedTextField(content.author, { content = content.copy(author = it) }, label = { Text("署名") })
                 OutlinedTextField(content.note, { content = content.copy(note = it) }, label = { Text("简介") })
                 content.merchants.forEachIndexed { index, merchant ->
-                    PublicMerchantCard(merchant)
-                    PackContactPicker(
-                        available = availableContacts.getOrElse(index) { emptyList() },
-                        selected = selectedContacts[index].orEmpty(),
-                    ) { next ->
-                        selectedContacts = selectedContacts + (index to next)
+                    val expanded = index in expandedIndexes
+                    val selected = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
+                    Row(
+                        Modifier.testTag("pack_dialog_summary_$index")
+                            .toggleable(expanded, role = Role.Button) {
+                                expandedIndexes = if (expanded) expandedIndexes - index else expandedIndexes + index
+                            },
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(merchant.name)
+                        Text("联系方式 ${selected.size} · 取餐点 ${merchant.pickupPoints.size}")
+                        Text(
+                            if (expanded) "收起" else "详情",
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                    if (expanded) {
+                        PublicMerchantCard(merchant)
+                        PackContactPicker(
+                            available = availableContacts.getOrElse(index) { emptyList() } +
+                                extraContacts[index].orEmpty(),
+                            selected = selected,
+                        ) { next ->
+                            val available = availableContacts.getOrElse(index) { emptyList() }
+                            val chosenAvailable = next.filter { it in available }
+                            val extras = next.filter { it !in available }
+                            selectedContacts = selectedContacts + (index to chosenAvailable.toSet())
+                            extraContacts = extraContacts + (index to extras.toSet())
+                        }
+                        QuickContactAdder(tagPrefix = "$index") { contact ->
+                            val existing = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
+                            if (contact !in existing) {
+                                extraContacts = extraContacts +
+                                    (index to extraContacts[index].orEmpty() + contact)
+                            }
+                        }
                     }
                 }
             }
@@ -413,10 +450,10 @@ private fun SubmissionDialog(
                             school = content.school.trim(),
                             campus = content.campus.trim(),
                             merchants = content.merchants.mapIndexed { index, merchant ->
-                                val chosen = selectedContacts[index].orEmpty()
-                                merchant.copy(
-                                    contacts = availableContacts.getOrElse(index) { emptyList() }.filter { it in chosen },
-                                )
+                                val chosen = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
+                                val available = availableContacts.getOrElse(index) { emptyList() } +
+                                    extraContacts[index].orEmpty()
+                                merchant.copy(contacts = available.filter { it in chosen })
                             },
                         )
                         busy = true

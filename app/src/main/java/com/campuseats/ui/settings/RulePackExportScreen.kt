@@ -89,6 +89,8 @@ fun RulePackExportScreen(
     var points by remember {
         mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.pickupPoints.toSet() })
     }
+    var expandedIds by remember { mutableStateOf(emptySet<String>()) }
+    var extraContacts by remember { mutableStateOf(emptyMap<String, Set<RulePackContact>>()) }
     var preview by remember { mutableStateOf<RulePack?>(null) }
 
     var query by remember { mutableStateOf("") }
@@ -111,9 +113,18 @@ fun RulePackExportScreen(
     val visibleIds = remember(visibleChoices) { visibleChoices.map { it.id }.toSet() }
     fun select(ids: Set<String>, checked: Boolean) {
         selected = if (checked) selected + ids else selected - ids
-        if (!checked) {
+        if (checked) {
+            // 新选商家时默认把已有联系方式勾上，仍可逐项取消。
+            ids.forEach { id ->
+                catalog.choices.firstOrNull { it.id == id }?.let { choice ->
+                    contacts = contacts + (id to choice.availableContacts.toSet())
+                }
+            }
+        } else {
             points = points - ids
             contacts = contacts - ids
+            extraContacts = extraContacts - ids
+            expandedIds = expandedIds - ids
             if (editing?.let(ids::contains) == true) editing = null
         }
     }
@@ -209,32 +220,65 @@ fun RulePackExportScreen(
                             visibleChoices.forEach { choice ->
                                 val id = choice.id
                                 val checked = id in selected
+                                val expanded = id in expandedIds
                                 PackCheckbox(choice.merchant.name, checked) {
                                     select(setOf(id), it)
                                 }
                                 if (checked) {
-                                    TextButton(
-                                        onClick = { editing = if (editing == id) null else id },
-                                        modifier = Modifier.padding(start = 24.dp).testTag("pack_edit_$id"),
-                                    ) { Text(if (editing == id) "收起对外资料" else "编辑对外资料") }
-                                    if (editing == id) {
-                                        PublicFields(choice.merchant, edits[id] ?: choice.merchant) {
-                                            edits = edits + (id to it)
+                                    val selectedContactCount = contacts[id].orEmpty().size +
+                                        extraContacts[id].orEmpty().size
+                                    val pointCount = points[id].orEmpty().size
+                                    Row(
+                                        Modifier.padding(start = 24.dp)
+                                            .testTag("pack_merchant_summary_$id")
+                                            .toggleable(expanded, role = Role.Button) {
+                                                expandedIds = if (expanded) expandedIds - id else expandedIds + id
+                                            },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text("联系方式 $selectedContactCount · 取餐点 $pointCount")
+                                        Text(
+                                            if (expanded) "收起" else "详情",
+                                            color = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                    if (expanded) {
+                                        TextButton(
+                                            onClick = { editing = if (editing == id) null else id },
+                                            modifier = Modifier.padding(start = 24.dp).testTag("pack_edit_$id"),
+                                        ) { Text(if (editing == id) "收起对外资料" else "编辑对外资料") }
+                                        if (editing == id) {
+                                            PublicFields(choice.merchant, edits[id] ?: choice.merchant) {
+                                                edits = edits + (id to it)
+                                            }
                                         }
-                                    }
-                                }
-                                if (checked) {
-                                    PackContactPicker(choice.availableContacts, contacts[id].orEmpty()) {
-                                        contacts = contacts + (id to it)
-                                    }
-                                }
-                                if (checked && choice.availablePoints.isNotEmpty()) {
-                                    Column(Modifier.padding(start = 24.dp)) {
-                                        Text("公开取餐点（选填）", style = MaterialTheme.typography.labelLarge)
-                                        val chosen = points[id].orEmpty()
-                                        choice.availablePoints.forEach { point ->
-                                            PackCheckbox(point, point in chosen) {
-                                                points = points + (id to if (it) chosen + point else chosen - point)
+                                        val available = choice.availableContacts + extraContacts[id].orEmpty()
+                                        PackContactPicker(
+                                            available,
+                                            contacts[id].orEmpty() + extraContacts[id].orEmpty(),
+                                        ) { next ->
+                                            val chosenAvailable = next.filter { it in choice.availableContacts }
+                                            val extras = next.filter { it !in choice.availableContacts }
+                                            contacts = contacts + (id to chosenAvailable.toSet())
+                                            extraContacts = extraContacts + (id to extras.toSet())
+                                        }
+                                        if (choice.availablePoints.isNotEmpty()) {
+                                            Column(Modifier.padding(start = 24.dp)) {
+                                                Text("公开取餐点（选填）", style = MaterialTheme.typography.labelLarge)
+                                                val chosen = points[id].orEmpty()
+                                                choice.availablePoints.forEach { point ->
+                                                    PackCheckbox(point, point in chosen) {
+                                                        points = points + (id to if (it) chosen + point else chosen - point)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        QuickContactAdder(tagPrefix = id) { contact ->
+                                            val existing = contacts[id].orEmpty() + extraContacts[id].orEmpty()
+                                            if (contact !in existing) {
+                                                extraContacts = extraContacts +
+                                                    (id to extraContacts[id].orEmpty() + contact)
                                             }
                                         }
                                     }
@@ -243,14 +287,16 @@ fun RulePackExportScreen(
                         }
                     }
                     Button(
-                        onClick = { preview = catalog.preview(selected, points, name, author, note, edits, contacts) },
+                        onClick = {
+                            preview = catalog.preview(selected, points, name, author, note, edits, contacts, extraContacts)
+                        },
                         enabled = !busy && selected.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("预览规则包") }
                     if (onSaveDraft != null) {
                         OutlinedButton(
                             onClick = {
-                                val merchants = catalog.selectedMerchants(selected, points, edits, contacts)
+                                val merchants = catalog.selectedMerchants(selected, points, edits, contacts, extraContacts)
                                 val existing = draft
                                 onSaveDraft(
                                     if (existing != null) {
@@ -633,10 +679,10 @@ internal fun PackContactPicker(
     if (available.isEmpty()) return
     Column(Modifier.padding(start = 24.dp)) {
         Text("随清单分享的联系方式（选填）", style = MaterialTheme.typography.labelLarge)
-        available.forEach { contact ->
+        available.forEachIndexed { index, contact ->
             val checked = contact in selected
             Row(
-                Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox) {
+                Modifier.fillMaxWidth().testTag("pack_contact_$index").toggleable(checked, role = Role.Checkbox) {
                     onChange(if (it) selected + contact else selected - contact)
                 }.padding(vertical = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -706,4 +752,49 @@ internal fun BookingWindowRule.repeatLabel(): String = when (repeat) {
     BookingRepeat.DAILY -> "每天"
     BookingRepeat.WEEKLY -> "每周 ${weekDays.joinToString("、")}"
     BookingRepeat.MONTHLY -> "每月 ${monthDays.joinToString("、")} 日"
+}
+
+/** 商家展开区内直接补充本次清单联系方式的入口；只携带对外字段，不带私人备注。 */
+@Composable
+internal fun QuickContactAdder(
+    tagPrefix: String,
+    onAdd: (RulePackContact) -> Unit,
+) {
+    var wechat by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var join by remember { mutableStateOf("") }
+    val canAdd = wechat.isNotBlank() || phone.isNotBlank() || join.isNotBlank()
+    Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("添加本次清单联系方式", style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(
+            wechat, { wechat = it },
+            Modifier.fillMaxWidth().testTag("quick_contact_wechat"),
+            label = { Text("微信号（选填）") }, singleLine = true,
+        )
+        OutlinedTextField(
+            phone, { phone = it },
+            Modifier.fillMaxWidth().testTag("quick_contact_phone"),
+            label = { Text("电话（选填）") }, singleLine = true,
+        )
+        OutlinedTextField(
+            join, { join = it },
+            Modifier.fillMaxWidth().testTag("quick_contact_join"),
+            label = { Text("入群说明（选填）") }, minLines = 2,
+        )
+        OutlinedButton(
+            onClick = {
+                val contact = RulePackContact(
+                    wechatId = wechat.trim(),
+                    phone = phone.trim(),
+                    joinInstructions = join.trim(),
+                )
+                onAdd(contact)
+                wechat = ""
+                phone = ""
+                join = ""
+            },
+            enabled = canAdd,
+            modifier = Modifier.fillMaxWidth().testTag("quick_contact_add_$tagPrefix"),
+        ) { Text("添加联系方式") }
+    }
 }

@@ -154,12 +154,15 @@ data class RulePackCatalog(
         pickupPoints: Map<String, Set<String>>,
         edits: Map<String, RulePackMerchant>,
         contacts: Map<String, Set<RulePackContact>> = emptyMap(),
+        extraContacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ) = choices.filter { it.id in merchantIds }.associate { choice ->
         val selected = pickupPoints[choice.id].orEmpty()
         val merchant = edits[choice.id] ?: choice.merchant
+        val selectedContacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() }
+        val extras = extraContacts[choice.id].orEmpty().filterNot { it in selectedContacts }
         choice.id to merchant.copy(
             pickupPoints = choice.availablePoints.filter { it in selected },
-            contacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() },
+            contacts = (selectedContacts + extras).distinct(),
             messageAccess = merchant.messageAccess?.normalized(),
         )
     }
@@ -172,8 +175,9 @@ data class RulePackCatalog(
         note: String = "",
         edits: Map<String, RulePackMerchant> = emptyMap(),
         contacts: Map<String, Set<RulePackContact>> = emptyMap(),
+        extraContacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ): RulePack {
-        val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts).values.toList()
+        val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts, extraContacts).values.toList()
         require(merchants.isNotEmpty()) { "请先选择商家" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
