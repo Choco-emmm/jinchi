@@ -3,7 +3,6 @@ package com.campuseats.ui.home
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,21 +11,21 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import com.campuseats.recommend.MealAiDeck
-import com.campuseats.recommend.MealCompareContext
-import com.campuseats.recommend.MealAiTarget
-import com.campuseats.recommend.MealAiOption
-import com.campuseats.recommend.RecommendationSource
 import com.campuseats.core.AppContainer
 import com.campuseats.core.ChannelLaunchStatus
 import com.campuseats.core.VisionDecision
-import com.campuseats.ui.eat.MealDeck
+import com.campuseats.recommend.MealAiDeck
+import com.campuseats.recommend.MealAiOption
+import com.campuseats.recommend.MealAiTarget
+import com.campuseats.recommend.MealCompareContext
+import com.campuseats.recommend.RecommendationSource
 import com.campuseats.reminder.PriceCheckChainLauncher
 import com.campuseats.storage.CustomGroup
-import com.campuseats.storage.MerchantProfile
-import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealPlanningSource
+import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.SupplyMode
@@ -36,17 +35,20 @@ import com.campuseats.ui.capture.EatQuickCaptureBar
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.eat.DailyRecommendationHost
 import com.campuseats.ui.eat.DailyRecommendationSection
+import com.campuseats.ui.eat.MealDeck
+import com.campuseats.ui.eat.PantryEatConfirmDialog
 import com.campuseats.ui.eat.WhatToEatSection
 import com.campuseats.ui.eat.mealAlternativeKeysForTarget
 import com.campuseats.ui.groupbuy.GroupBuyHomeSlots
 import com.campuseats.ui.groupbuy.UrgentGroupMealBanner
 import com.campuseats.ui.merchant.MerchantManagementTab
 import com.campuseats.ui.pantry.PantryConsumeResultDialog
+import com.campuseats.ui.pantry.PantryEditorDialog
 import com.campuseats.ui.pantry.PantryTabContent
 import com.campuseats.ui.pantry.PantryTrackedHost
 import com.campuseats.ui.pricecheck.PriceCheckSection
-import com.campuseats.ui.purchase.PurchaseAdviceTopBarAction
 import com.campuseats.ui.purchase.PurchaseAdviceHostState
+import com.campuseats.ui.purchase.PurchaseAdviceTopBarAction
 import com.campuseats.ui.settings.KeepAliveHintBar
 import com.campuseats.ui.taste.TasteProfileEntryCard
 import com.campuseats.ui.update.HomeUpdateBanner
@@ -174,6 +176,54 @@ internal fun rememberDefaultHomeSlots(
                 },
             )
         }
+    }
+
+    // 食品柜和翻牌共用确认后的结果。即使库存归零或翻牌已隐藏，仍可撤回。
+    var editingStock by remember { mutableStateOf<PantryItem?>(null) }
+    var eatingStock by remember { mutableStateOf<PantryItem?>(null) }
+    editingStock?.let { item ->
+        PantryEditorDialog(
+            existing = item,
+            merchants = activeMerchants,
+            todayEpochDay = todayEpochDay,
+            onDismiss = { editingStock = null },
+            onSave = { draft ->
+                val saved = container.pantryRepository.editStock(item, draft)
+                editingStock = null
+                showMessage("已更新“${saved.itemName}”")
+            },
+        )
+    }
+    eatingStock?.let { item ->
+        PantryEatConfirmDialog(
+            item = item,
+            todayEpochDay = todayEpochDay,
+            sourceName = merchantNames[item.merchantId],
+            onDismiss = { eatingStock = null },
+            onConfirm = {
+                eatingStock = null
+                eatPantryItem(item)
+            },
+        )
+    }
+    consumedPantryNotice?.let { current ->
+        PantryConsumeResultDialog(
+            item = current,
+            onUndo = {
+                scope.launch {
+                    if (pantryTracked.undoPantryAndAwait(current.id)) {
+                        consumedPantryNotice = null
+                    } else {
+                        showMessage("这次消耗已无法撤回")
+                    }
+                }
+            },
+            onLogMeal = {
+                consumedPantryNotice = null
+                pantryTracked.logPantryMeal(current)
+            },
+            onDismiss = { consumedPantryNotice = null },
+        )
     }
 
     return HomeScreenSlots(
@@ -413,28 +463,11 @@ internal fun rememberDefaultHomeSlots(
                     )
                 },
             )
-            consumedPantryNotice?.let { current ->
-                PantryConsumeResultDialog(
-                    item = current,
-                    onUndo = {
-                        scope.launch {
-                            if (pantryTracked.undoPantryAndAwait(current.id)) {
-                                consumedPantryNotice = null
-                            } else {
-                                showMessage("这次消耗已无法撤回")
-                            }
-                        }
-                    },
-                    onLogMeal = {
-                        consumedPantryNotice = null
-                        pantryTracked.logPantryMeal(current)
-                    },
-                    onDismiss = { consumedPantryNotice = null },
-                )
-            }
         },
         groupQuickCapture = groupSlots.groupQuickCapture,
         groupActivityContent = groupSlots.groupActivityContent,
+        onConsumeStock = { eatingStock = it },
+        onEditStock = { editingStock = it },
         pantryBody = { bodyModifier, contentPadding ->
             val grid by remember(container) {
                 container.preferencesRepository.observePantryGrid()

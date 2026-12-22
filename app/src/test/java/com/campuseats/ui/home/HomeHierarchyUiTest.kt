@@ -1,16 +1,24 @@
 package com.campuseats.ui.home
 
-import com.google.common.truth.Truth.assertThat
-import androidx.compose.ui.test.performScrollTo
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.view.View
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.test.assertTextEquals
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
@@ -24,26 +32,28 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderItem
+import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.Merchant
 import com.campuseats.storage.MerchantProfile
-import com.campuseats.storage.MealPlanningScene
-import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.PantryItem
+import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.PendingPickupEntry
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.eat.EatDecisionSection
 import com.campuseats.ui.groupbuy.UrgentGroupMealBanner
+import com.campuseats.ui.theme.CampusEatsTheme
+import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
+import java.io.File
+import java.time.ZoneId
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import java.time.ZoneId
+import org.robolectric.annotation.GraphicsMode
 
-/**
- * 今日行动台首屏垂直顺序（ADR-0017）：紧急状态条（仅在存在时）→ 此刻能跟的团 → 今日待办 → 下一顿吃什么；
- * 无团时可跟团区块折叠为单行，无事项时待办整区隐藏。
- */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h1900dp")
 class HomeHierarchyUiTest {
@@ -156,6 +166,8 @@ class HomeHierarchyUiTest {
         pending: List<PendingPickupEntry> = emptyList(),
         withUrgentCutoff: Boolean = false,
         onboarding: Boolean = false,
+        stock: List<PantryItem> = emptyList(),
+        fontScale: Float = 1f,
         action: (String) -> Unit = {},
         mealPlanningPreferences: MealPlanningPreferences = MealPlanningPreferences(),
         decisionContent: (@Composable (List<MerchantProfile>, Long, com.campuseats.storage.MealSlot) -> Unit)? = { pool, _, _ ->
@@ -173,42 +185,52 @@ class HomeHierarchyUiTest {
         },
     ) {
         composeRule.setContent {
-            HomeScreen(
-                merchants = merchants,
-                todayEpochDay = (now / 86_400_000L).toInt(),
-                mealTargetEpochDay = now / 86_400_000L,
-                mealTargetSlot = com.campuseats.storage.MealSlot.DINNER,
-                mealPlanningPreferences = mealPlanningPreferences,
-                slots = HomeScreenSlots(
-                    urgentBanner = if (withUrgentCutoff) {
-                        {
-                            UrgentGroupMealBanner(
-                                activities = listOf(bookableActivity("urgent-1", "m-a")),
-                                merchantNames = mapOf("m-a" to "一号食堂"),
-                                zoneId = zone,
-                                nowEpochMillis = now,
-                                onClick = {},
-                            )
-                        }
-                    } else {
-                        null
-                    },
-                    eatDecisionContent = decisionContent,
-                ),
-                onOpenMerchants = {},
-                onCreateMerchant = {},
-                onOpenMerchantDetail = {},
-                onLaunchPreferred = {},
-                onEditMerchant = {},
-                mealPlanningOnboardingPending = onboarding,
-                onSkipMealPlanningOnboarding = { action("manual") },
-                onOpenBackup = { action("restore") },
-                onOpenByokSettings = {},
-                onOpenNotifySettings = { action("notify") },
-                bookableActivities = bookable,
-                pendingPickupEntries = pending,
-                homeMerchantNames = mapOf("m-a" to "一号食堂", "m-b" to "二号面包房"),
-            )
+            view = LocalView.current
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, fontScale)) {
+                CampusEatsTheme {
+                    HomeScreen(
+                        merchants = merchants,
+                        todayEpochDay = (now / 86_400_000L).toInt(),
+                        mealTargetEpochDay = now / 86_400_000L,
+                        mealTargetSlot = com.campuseats.storage.MealSlot.DINNER,
+                        mealPlanningPreferences = mealPlanningPreferences,
+                        slots = HomeScreenSlots(
+                            urgentBanner = if (withUrgentCutoff) {
+                                {
+                                    UrgentGroupMealBanner(
+                                        activities = listOf(bookableActivity("urgent-1", "m-a")),
+                                        merchantNames = mapOf("m-a" to "一号食堂"),
+                                        zoneId = zone,
+                                        nowEpochMillis = now,
+                                        onClick = {},
+                                    )
+                                }
+                            } else {
+                                null
+                            },
+                            eatDecisionContent = decisionContent,
+                            onConsumeStock = { action("consume") },
+                            onEditStock = { action("edit") },
+                        ),
+                        onOpenMerchants = {},
+                        onCreateMerchant = {},
+                        onOpenMerchantDetail = {},
+                        onLaunchPreferred = {},
+                        onEditMerchant = {},
+                        mealPlanningOnboardingPending = onboarding,
+                        onSkipMealPlanningOnboarding = { action("manual") },
+                        onOpenBackup = { action("restore") },
+                        onOpenByokSettings = {},
+                        onOpenNotifySettings = { action("notify") },
+                        bookableActivities = bookable,
+                        zoneId = zone,
+                        pantryStock = stock,
+                        pantryMerchantNames = mapOf("m-b" to "二号面包房"),
+                        pendingPickupEntries = pending,
+                        homeMerchantNames = mapOf("m-a" to "一号食堂", "m-b" to "二号面包房"),
+                    )
+                }
+            }
         }
     }
 
@@ -266,7 +288,7 @@ class HomeHierarchyUiTest {
     }
 
     @Test
-    fun actionHome_placesBookableAboveTodoAboveEatDecision() {
+    fun actionHome_placesTodosBeforeDecisionThenOverview() {
         mountHome(
             merchants = listOf(profile("m-a", "一号食堂"), profile("m-b", "二号面包房")),
             bookable = listOf(bookableActivity("act-1", "m-a")),
@@ -276,7 +298,7 @@ class HomeHierarchyUiTest {
         composeRule.onNodeWithTag("home_bookable_meals").assertIsDisplayed()
         composeRule.onNodeWithTag("home_today_todos").assertIsDisplayed()
         composeRule.onNodeWithTag("eat_recommendation_card").assertIsDisplayed()
-        assertRenderedAbove("home_bookable_meals", "home_today_todos")
+        assertRenderedAbove("eat_recommendation_card", "home_bookable_meals")
         assertRenderedAbove("home_today_todos", "eat_recommendation_card")
     }
 
@@ -306,14 +328,14 @@ class HomeHierarchyUiTest {
     }
 
     @Test
-    fun actionHome_foldsBookableSectionIntoSingleLineWhenNoGroup() {
+    fun actionHome_hidesEmptyOverview() {
         mountHome(
             merchants = listOf(profile("m-a", "一号食堂")),
             bookable = emptyList(),
             pending = emptyList(),
         )
 
-        composeRule.onNodeWithTag("home_bookable_meals_empty").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bookable_meals_empty").assertDoesNotExist()
         composeRule.onNodeWithTag("home_bookable_meals").assertDoesNotExist()
     }
 
@@ -363,5 +385,57 @@ class HomeHierarchyUiTest {
         tabs.zipWithNext { a, b -> assertThat(bounds(a).right).isAtMost(bounds(b).left) }
         composeRule.onNodeWithTag("tab_PANTRY").performClick()
         composeRule.onNodeWithTag("home_top_bar_title").assertTextEquals("囤货")
+    }
+
+    private lateinit var view: View
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w320dp-h720dp-night-xhdpi")
+    fun narrowToday() = verifyToday("dark-320", 1.5f)
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "w360dp-h800dp-notnight-xhdpi")
+    fun lightToday() = verifyToday("light-360", 1f)
+
+    private fun verifyToday(name: String, scale: Float) {
+        val bread = PantryItem(
+            id = "bread", merchantId = "m-b", itemName = "黑芝麻贝果", quantity = 3, unit = "个",
+            storageType = PantryStorageType.FREEZER, producedOnEpochDay = null,
+            expiresOnEpochDay = (now / 86_400_000L).toInt() + 10, referencePriceCents = null,
+            sourceOrderId = null, note = null, depletedAtEpochMillis = null,
+            createdAtEpochMillis = now, updatedAtEpochMillis = now,
+        )
+        val meal = bookableActivity("one", "m-a").copy(summary = "鸡腿饭，今天加送例汤", pickupPointRaw = "三饭东门")
+        mountHome(
+            merchants = listOf(profile("m-a", "一号食堂")),
+            bookable = listOf(meal, meal.copy(id = "two", merchantId = "m-b", summary = "")),
+            pending = listOf(PendingPickupEntry.CampusActivityEntry(
+                meal.copy(id = "pickup", disposition = GroupBuyDisposition.JOINED, pickupAtEpochMillis = now),
+                "校园小厨",
+            )),
+            stock = listOf(bread, bread.copy(id = "later", itemName = "另一批")),
+            fontScale = scale,
+        )
+        composeRule.onNodeWithTag("home_pending_complete_pickup").assertIsDisplayed()
+        capture("$name-start")
+        composeRule.onNodeWithTag("home_today_action_list").performScrollToNode(hasTestTag("home_pantry_card"))
+        composeRule.onNodeWithTag("home_pantry_card").performScrollTo()
+        composeRule.onNodeWithText("黑芝麻贝果").assertIsDisplayed()
+        composeRule.onNodeWithText("另一批").assertDoesNotExist()
+        capture("$name-stock")
+    }
+
+    private fun capture(name: String) {
+        composeRule.runOnIdle {
+            val image = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
+            view.draw(Canvas(image))
+            val directory = File("build/reports/today").apply { mkdirs() }
+            File(directory, "$name.png").outputStream().use {
+                check(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+            }
+            image.recycle()
+        }
     }
 }
