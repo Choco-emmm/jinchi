@@ -78,8 +78,11 @@ fun MerchantActiveActivitiesSection(
             visible.forEachIndexed { index, activity ->
                 val stage = ActivityStageRules.derive(activity, nowEpochMillis)
                 val orders = ordersByActivity[activity.id].orEmpty()
-                val inflight = if (activity.activityMode == com.campuseats.storage.GroupBuyActivityMode.ONLINE_GROUP_BUY) {
-                    orders.filter { it.awaitsReceipt(importedOrderIds) }.sumOf { it.itemCount }
+                val inTransit = if (activity.activityMode == com.campuseats.storage.GroupBuyActivityMode.ONLINE_GROUP_BUY) {
+                    orders.filter { it.isInTransit(importedOrderIds) }.sumOf { it.itemCount }
+                } else 0
+                val awaitingImport = if (activity.activityMode == com.campuseats.storage.GroupBuyActivityMode.ONLINE_GROUP_BUY) {
+                    orders.filter { it.awaitingPantryImport(importedOrderIds) }.sumOf { it.itemCount }
                 } else 0
                 Row(
                     modifier = Modifier
@@ -102,7 +105,11 @@ fun MerchantActiveActivitiesSection(
                         )
                     }
                     StatusPill(
-                        text = if (inflight > 0) "在途 $inflight 件" else stage.displayName,
+                        text = when {
+                            inTransit > 0 -> "在途 $inTransit 件"
+                            awaitingImport > 0 -> "待入库 $awaitingImport 件"
+                            else -> stage.displayName
+                        },
                         containerColor = MaterialTheme.colorScheme.secondaryContainer,
                         contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     )

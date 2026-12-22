@@ -43,6 +43,8 @@ data class InflightOrderEntry(
     val totalItemCount: Int,
     /** 预计发货 / 收货与承运等履约信息一句话；无可展示信息时为 null。 */
     val shipLabel: String?,
+    /** true 表示已收货、等待一键入库；false 表示仍在途。 */
+    val awaitingImport: Boolean = false,
 )
 
 /**
@@ -52,7 +54,12 @@ data class InflightOrderEntry(
 data class PantrySpaceSnapshot(
     val zones: List<ZoneSpaceSummary>,
     val inflightOrders: List<InflightOrderEntry>,
+    /** 已收货、等待一键入库的跟团订单；与在途订单分组展示。 */
+    val receivedOrders: List<InflightOrderEntry> = emptyList(),
 ) {
     /** 全部在途跟团订单的件数压力合计。 */
     val inflightItemCount: Int get() = inflightOrders.sumOf { it.totalItemCount }
+
+    /** 已收货待入库订单的件数合计。 */
+    val awaitingImportItemCount: Int get() = receivedOrders.sumOf { it.totalItemCount }
 }

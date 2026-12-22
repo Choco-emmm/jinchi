@@ -975,7 +975,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithText("跟团订单（1）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("生吐司 ×2").assertIsDisplayed()
+        composeRule.onNodeWithText("生吐司 ×2").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("detail_add_order").performScrollTo().performClick()
         composeRule.onNodeWithTag("order_item_name_0").performTextInput("贝果")
