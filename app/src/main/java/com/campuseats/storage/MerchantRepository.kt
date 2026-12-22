@@ -166,6 +166,17 @@ class MerchantRepository(
         // 发团规律说明：草稿为 null 时沿用既有值（捕获链路只改其他字段时不清空）；空串清空。
         val cleanedRuleNote = draft.ruleNote?.trim()?.takeIf { it.isNotEmpty() }
             ?: existing.merchant.ruleNote
+        // 位置字段：草稿为 null 沿用既有值；空串 / 纯空白清空。
+        val cleanedSchool = if (draft.school == null) existing.merchant.school
+            else draft.school.trim().takeIf { it.isNotEmpty() }
+        val cleanedCampus = if (draft.campus == null) existing.merchant.campus
+            else draft.campus.trim().takeIf { it.isNotEmpty() }
+        val cleanedCanteen = if (draft.canteen == null) existing.merchant.canteen
+            else draft.canteen.trim().takeIf { it.isNotEmpty() }
+        val cleanedFloor = if (draft.floor == null) existing.merchant.floor
+            else draft.floor.trim().takeIf { it.isNotEmpty() }
+        val cleanedStall = if (draft.stall == null) existing.merchant.stall
+            else draft.stall.trim().takeIf { it.isNotEmpty() }
 
         val incomingRules = draft.draftBookingRules()
         val existingRules = existing.toDomain().merchant.bookingWindowRules
@@ -186,6 +197,11 @@ class MerchantRepository(
             notes = cleanedNotes,
             menuText = cleanedMenuText,
             ruleNote = cleanedRuleNote,
+            school = cleanedSchool,
+            campus = cleanedCampus,
+            canteen = cleanedCanteen,
+            floor = cleanedFloor,
+            stall = cleanedStall,
             lunchBookingWindow = BookingWindowRulesEnvelope(mergedRules),
             dinnerBookingWindow = null,
             updatedAtEpochMillis = now,
@@ -409,6 +425,11 @@ class MerchantRepository(
         val cleanedNotes = draft.notes?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedMenuText = draft.menuText?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedRuleNote = draft.ruleNote?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedSchool = draft.school?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedCampus = draft.campus?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedCanteen = draft.canteen?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedFloor = draft.floor?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedStall = draft.stall?.trim()?.takeIf { it.isNotEmpty() }
 
         val merchantEntity = MerchantEntity(
             id = merchantId,
@@ -420,6 +441,11 @@ class MerchantRepository(
             notes = cleanedNotes,
             menuText = cleanedMenuText,
             ruleNote = cleanedRuleNote,
+            school = cleanedSchool,
+            campus = cleanedCampus,
+            canteen = cleanedCanteen,
+            floor = cleanedFloor,
+            stall = cleanedStall,
             lunchBookingWindow = BookingWindowRulesEnvelope(draft.draftBookingRules()),
             dinnerBookingWindow = null,
             schedule = draft.schedule ?: MerchantSchedule.PERMANENT,

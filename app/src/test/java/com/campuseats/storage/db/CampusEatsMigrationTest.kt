@@ -1646,6 +1646,43 @@ class CampusEatsMigrationTest {
     }
 
     @Test
+    fun migration45To46_addsNullableLocationColumnsAndKeepsOldRows() {
+        val name = "migration-45-46-test"
+        helper.createDatabase(name, 45).apply {
+            execSQL(
+                """INSERT INTO merchants (id,name,aliases,supplyMode,stance,notes,ruleNote,schedule,
+                    isArchived,createdAtEpochMillis,updatedAtEpochMillis)
+                    VALUES ('m','三饭','[]','ON_SITE','TO_EXPLORE',NULL,NULL,'PERMANENT',0,1,1)""",
+            )
+            execSQL(
+                """INSERT INTO meal_records (id,merchantId,itemNames,paidPriceCents,excludeFromTasteProfile,
+                    merchantNameSnapshot,createdAtEpochMillis,updatedAtEpochMillis)
+                    VALUES ('r','m','["打抛饭"]',1200,0,NULL,1,1)""",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 46, true, CampusEatsDatabase.MIGRATION_45_46)
+        db.query(
+            "SELECT school,campus,canteen,floor,stall FROM merchants WHERE id='m'"
+        ).use {
+            assertThat(it.moveToFirst()).isTrue()
+            assertThat(it.isNull(0)).isTrue()
+            assertThat(it.isNull(1)).isTrue()
+            assertThat(it.isNull(2)).isTrue()
+            assertThat(it.isNull(3)).isTrue()
+            assertThat(it.isNull(4)).isTrue()
+        }
+        db.query(
+            "SELECT stall, paidPriceCents FROM meal_records WHERE id='r'"
+        ).use {
+            assertThat(it.moveToFirst()).isTrue()
+            assertThat(it.isNull(0)).isTrue()
+            assertThat(it.getLong(1)).isEqualTo(1200L)
+        }
+        db.close()
+    }
+
+    @Test
     fun migration43To44_keepsMerchantRulesAndBoundSourceWithoutInferringContacts() {
         val name = "migration-43-44-test"
         helper.createDatabase(name, 43).apply {
