@@ -144,6 +144,7 @@ class MerchantArchiveListFullShellUiTest {
         // 从列表进入详情，归档并二次确认，再返回列表。
         composeRule.onNodeWithTag("merchant_card_$targetId").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detail_more_menu_button").performClick()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
         composeRule.waitUntil(10_000L) {
@@ -189,6 +190,7 @@ class MerchantArchiveListFullShellUiTest {
         // 先在详情里归档目标商家并返回。
         composeRule.onNodeWithTag("merchant_card_$targetId").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detail_more_menu_button").performClick()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
         composeRule.waitUntil(10_000L) {

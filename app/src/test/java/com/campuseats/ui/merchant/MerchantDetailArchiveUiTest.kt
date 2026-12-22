@@ -4,7 +4,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +29,10 @@ class MerchantDetailArchiveUiTest {
     @get:Rule
     val composeRule = createComposeRule()
 
+    private fun openMoreMenu() {
+        composeRule.onNodeWithTag("detail_more_menu_button").performClick()
+    }
+
     @Test
     fun archiveEntry_isVisibleWithoutScrolling() {
         val profile = TestFixtures.merchantProfile(id = "m-1", name = "家常小馆", stance = MerchantStance.TO_EXPLORE)
@@ -48,9 +51,11 @@ class MerchantDetailArchiveUiTest {
         }
         composeRule.waitForIdle()
 
-        // 首屏即可见：不做 performScrollTo，入口在顶栏而不是滚动列底部。
-        composeRule.onNodeWithTag("detail_archive_button").assertIsDisplayed()
+        // 顶栏常驻编辑与更多菜单；归档 / 收进更多菜单，首屏即可展开，不做 performScrollTo。
         composeRule.onNodeWithTag("detail_edit_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_more_menu_button").assertIsDisplayed()
+        openMoreMenu()
+        composeRule.onNodeWithTag("detail_archive_button").assertIsDisplayed()
     }
 
     @Test
@@ -67,7 +72,7 @@ class MerchantDetailArchiveUiTest {
                 onSoftDelete = {},
                 onLaunchChannel = {},
                 onLaunchNoteUrl = {},
-                // 历史区块往往很长：入口不能被它们推走。
+                // 历史区块往往很长：更多菜单入口不能被它们推走。
                 pantrySlot = { mid ->
                     androidx.compose.foundation.layout.Column {
                         repeat(40) { Text("囤货条目 $it：$mid") }
@@ -82,6 +87,7 @@ class MerchantDetailArchiveUiTest {
         }
         composeRule.waitForIdle()
 
+        openMoreMenu()
         composeRule.onNodeWithTag("detail_archive_button").assertIsDisplayed()
     }
 
@@ -103,6 +109,7 @@ class MerchantDetailArchiveUiTest {
             )
         }
 
+        openMoreMenu()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
 
         // 二次确认弹窗出现，此时尚未归档。
@@ -135,6 +142,7 @@ class MerchantDetailArchiveUiTest {
             )
         }
 
+        openMoreMenu()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_cancel_button").performClick()
 
@@ -168,7 +176,8 @@ class MerchantDetailArchiveUiTest {
         }
         composeRule.waitForIdle()
 
-        // 同一 tag 承载两种方向：已归档时顶栏图标是「取消归档」，点击直接恢复。
+        // 同一 tag 承载两种方向：已归档时菜单项是「取消归档」，点击直接恢复。
+        openMoreMenu()
         composeRule.onNodeWithTag("detail_archive_button").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
 
@@ -179,7 +188,7 @@ class MerchantDetailArchiveUiTest {
     }
 
     @Test
-    fun bottomRow_keepsDeleteOnly_soArchiveEntryIsUnique() {
+    fun moreMenu_keepsArchiveAndDeleteEachOnce() {
         val profile = TestFixtures.merchantProfile(id = "m-1", name = "家常小馆", stance = MerchantStance.TO_EXPLORE)
 
         composeRule.setThemedContent {
@@ -197,18 +206,17 @@ class MerchantDetailArchiveUiTest {
         composeRule.waitForIdle()
 
         // 同一 tag 只能有一处：否则 onNodeWithTag 会二义。
+        openMoreMenu()
         assertThat(
             composeRule.onAllNodesWithTag("detail_archive_button").fetchSemanticsNodes()
         ).hasSize(1)
-        composeRule.onNodeWithTag("detail_delete_button").performScrollTo().assertIsDisplayed()
-        // 顶栏那一处是唯一的归档语义节点：底部行只剩删除。
         assertThat(
-            composeRule.onAllNodesWithContentDescription("归档商家").fetchSemanticsNodes()
+            composeRule.onAllNodesWithTag("detail_delete_button").fetchSemanticsNodes()
         ).hasSize(1)
     }
 
     @Test
-    fun archivingFromTopBar_thenBackToList_hidesItUntilIncludeArchivedRestoresIt() {
+    fun archivingFromMoreMenu_thenBackToList_hidesItUntilIncludeArchivedRestoresIt() {
         val target = TestFixtures.merchantProfile(id = "m-1", name = "家常小馆", stance = MerchantStance.TO_EXPLORE)
         val other = TestFixtures.merchantProfile(id = "m-2", name = "在营面馆", stance = MerchantStance.FAVORITE)
         val profiles = mutableStateOf(listOf(target, other))
@@ -263,7 +271,8 @@ class MerchantDetailArchiveUiTest {
         composeRule.waitForTag("merchant_card_${target.merchant.id}").performClick()
         composeRule.waitForIdle()
 
-        // 顶栏入口归档（含二次确认）后返回列表。
+        // 更多菜单归档（含二次确认）后返回列表。
+        openMoreMenu()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
         composeRule.waitForIdle()
