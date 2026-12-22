@@ -333,6 +333,26 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_PANTRY_GRID] = enabled }
     }
 
+    /** 观察未完成引导的本地草稿；无草稿或坏数据时返回 null，由引导层按欢迎页重新开始。 */
+    fun observeOnboardingDraft(): Flow<OnboardingDraft?> = dataStore.data
+        .map { decodeOnboardingDraft(it[KEY_ONBOARDING_DRAFT_JSON]) }
+        .distinctUntilChanged()
+
+    /** 保存 / 清除引导草稿；传 null 表示退出后续接已清空（完成或放弃后调用）。 */
+    suspend fun saveOnboardingDraft(draft: OnboardingDraft?) {
+        dataStore.edit { prefs ->
+            if (draft == null) prefs.remove(KEY_ONBOARDING_DRAFT_JSON)
+            else prefs[KEY_ONBOARDING_DRAFT_JSON] = backupJson.encodeToString(draft)
+        }
+    }
+
+    private fun decodeOnboardingDraft(raw: String?): OnboardingDraft? = runCatching {
+        raw?.let { backupJson.decodeFromString<OnboardingDraft>(it) }
+    }.getOrNull()
+
+    /** 测试接缝：直接写入坏数据，核对草稿解码的失败回退。 */
+    internal fun dataStoreForTest(): DataStore<Preferences> = dataStore
+
     fun observeStartupPending(): Flow<Boolean> = dataStore.data.map { it[KEY_STARTUP_PENDING] == true }
 
     suspend fun beginStartup() {
@@ -1291,6 +1311,7 @@ class UserPreferencesRepository(
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
+        private val KEY_ONBOARDING_DRAFT_JSON = stringPreferencesKey("onboarding_draft_json")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
@@ -1307,6 +1328,7 @@ class UserPreferencesRepository(
             "meal_preferred_sources",
             "meal_onboarding_completed",
             "meal_preferences_initialized",
+            "onboarding_draft_json",
             "startup_pending",
             "pantry_grid",
             "meal_alternatives",
