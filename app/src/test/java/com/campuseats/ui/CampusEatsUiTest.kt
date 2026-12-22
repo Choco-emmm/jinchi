@@ -713,6 +713,7 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
         composeRule.waitForTag("quick_add_add_pantry").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_capture_group").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_import_favorites").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_add_cancel").performClick()
 
         scenes(com.campuseats.storage.MealPlanningScene.GROUP_BUYS)
@@ -723,6 +724,7 @@ class CampusEatsUiTest {
         composeRule.waitForTag("quick_add_capture_group").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_record_order").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_add_pantry").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_import_favorites").assertIsDisplayed()
     }
 
     @Test

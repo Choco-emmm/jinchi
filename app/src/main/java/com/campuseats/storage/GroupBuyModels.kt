@@ -70,7 +70,7 @@ data class GroupBuyOrder(
     /** 是否已一键入库为囤货条目（以囤货条目上的来源订单 ID 为准）。 */
     fun isImported(importedOrderIds: Set<String>): Boolean = id in importedOrderIds
 
-    /** 已显式确认收货；旧版兼容：received 为空但已关联囤货条目视为已收货。 */
+    /** 是否已显式确认收货：仅当 `received == true` 时为已收货，`received` 为 null 的旧版记录按未收货处理。是否已一键入库为囤货条目由 [isImported] 独立判断，与收货状态正交。 */
     val isReceived: Boolean get() = received == true
 
     /** 在途：尚未确认收货，且尚未入库。 */

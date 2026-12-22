@@ -7,7 +7,7 @@
 | 开团·囤货 → 开团 | 开团场景开启后，今日右侧直接进入 | HomeHierarchyUiTest.groupOnlyKeepsOnlineMerchantsEvenWhenHomeSectionsAreHidden |
 | 开团·囤货 → 囤货 | 囤货场景开启后，商家左侧直接进入 | HomeHierarchyUiTest.pantryOnlyShowsStockBetweenTodayAndMerchants |
 | 原合并页两个子页签 | 都开启时按今日、开团、囤货、商家、我的排列，都关闭时保留今日、商家、我的及取餐待办 | CampusEatsUiTest.lightNavigation、HomeHierarchyUiTest.disablingAllScenesKeepsPickupAndHomeSettingsButRemovesFeatureEntrances |
-| 我的 → 首页模块和显示顺序 | 沿用现有场景开关和首页偏好。关闭当前模块回今日，其他页按身份保存 | CampusEatsUiTest.disabledScenesHideOnlyRelatedCaptureChoicesAndCanReopen、profileRemainsScrolledWhenDisabledTabsDisappearAndStateRestores、UserPreferencesRepositoryTest.existingPreferencesSilentlySkipMealPlanningOnboarding |
+| 我的 → 首页模块和显示顺序 | 沿用现有场景开关和首页偏好。关闭当前模块回今日，其他页按身份保存 | CampusEatsUiTest.disabledScenesHideOnlyRelatedQuickAddEntriesAndCanReopen、profileRemainsScrolledWhenDisabledTabsDisappearAndStateRestores、UserPreferencesRepositoryTest.existingPreferencesSilentlySkipMealPlanningOnboarding |
 | 开团分区、囤货搜索、我的滚动 | 普通切换和保存实例状态恢复时保留 | CampusEatsUiTest.tabSwitchAndRestorationKeepIndependentGroupSegmentAndPantryQuery、profileRemainsScrolledWhenDisabledTabsDisappearAndStateRestores |
 | 今日 → 待核实、现货 | 从今日直达目标页，旧筛选不遮挡 | CampusEatsUiTest.todayPendingShortcutOverridesPreviousGroupSelection、PantryEndToEndUiTest.homeCard_clickOpensPantryTabAndShowsBatch |
 | 今日顶栏、我的 → 用餐复盘 | 日常场景启用时保留双入口与详情返回 | CampusEatsUiTest.homeShell_showsFiveTabsAndMealRecordsDualEntry |

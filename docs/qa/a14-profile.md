@@ -5,7 +5,7 @@
 | 原入口 | 现入口与条件 | 应用宿主或页面用例 |
 | --- | --- | --- |
 | 偏好入口整卡（`taste_profile_entry`） | 快捷入口中间瓦片「饮食偏好」，仅日常选餐场景启用。副标题显示「忌口 N 项 · 偏好 N 项」或空状态提示「还没设置长期偏好」；可更新 AI 推测时保留更新提示。完整长期状态仍在偏好页。 | ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats、TasteProfileUiTest.entryCard_emptyState_navigatesToProfileAndPersistsManualPreferences |
-| 用餐复盘卡片（`profile_meal_ledger`） | 快捷入口「用餐复盘」，仅日常选餐场景启用；与今日顶栏复盘图标构成双入口。 | ProfileTabUiTest.ledgerAndBackupOpenFromProfileAndReturnBack、CampusEatsUiTest.homeShellShowsFiveTabsAndMealRecordsDualEntry |
+| 用餐复盘卡片（`profile_meal_ledger`） | 快捷入口「用餐复盘」，仅日常选餐场景启用；与今日顶栏复盘图标构成双入口。 | ProfileTabUiTest.ledgerAndBackupOpenFromProfileAndReturnBack、CampusEatsUiTest.homeShell_showsFiveTabsAndMealRecordsDualEntry |
 | 常用取餐点卡片（`profile_pickup_points`） | 快捷入口「常用取餐点」，仅团购场景启用；不再在「常用管理」列表重复出现。 | ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats |
 | 创作中心（`profile_creator`） | 「我的清单」分区「创作中心」，进入同校清单创作草稿（campus-lists creator）。 | ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats、CampusEatsUiTest.guestCanStartCampusListFromMerchantsAndResumeLocalDraftFromProfile |
 | 作者账号入口（`author_account`） | 「我的清单」分区，沿用 `AuthorAccountSection` 与 `AuthorFeedbackSection`，未改动。 | AuthorAccountUiTest、AuthorFeedbackUiTest |
