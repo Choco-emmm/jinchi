@@ -214,7 +214,7 @@ internal fun MealGuide(
                                 }
                                 InfoHintIcon(
                                     title = "免打扰也能追团",
-                                    text = "群可继续开免打扰，在微信群设置里把团长加入“关注的群成员”，让开团消息出现在系统通知栏。",
+                                    text = "群可继续开免打扰，在微信群开启 @我、@所有人、群公告通知，或把团长加入“关注的群成员”，让开团消息出现在系统通知栏。",
                                     tag = "onboarding_notify_info",
                                 )
                             }

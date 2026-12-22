@@ -17,6 +17,7 @@ import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -31,6 +32,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.backup.AndroidBackupDocumentStore
+import com.campuseats.storage.backup.MessageAccessAdvice
 import com.campuseats.storage.backup.GroupRuleTemplate
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
@@ -373,4 +375,60 @@ class RulePackExportUiTest {
         assertThat(contacts.map { it.phone }).doesNotContain("13800000000")
         assertThat(saved).isNull()
     }
+
+    @Test
+    fun messageAdviceDefaultsComboPresetAndPersistsIndependentAdjustments() {
+        val shop = RulePackMerchant("建议店", "CAMPUS_GROUP_MEAL")
+        val catalog = RulePackCatalog(
+            listOf(RulePackChoice("a", shop, emptyList())),
+            1_760_000_000_000L,
+        )
+        var saved: RulePack? = null
+        compose.setThemedContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                Box(Modifier.width(300.dp)) {
+                    RulePackExportScreen(catalog, onCancel = {}, onSave = { saved = it }, onShare = {})
+                }
+            }
+        }
+        fun click(label: String) = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
+
+        click("建议店")
+        compose.waitForTag("pack_edit_a").performScrollTo().performClick()
+
+        // 默认：组合三者一起勾选；关闭免打扰、关注特定成员默认未勾。
+        compose.waitForTag("pack_advice_combo").assertIsOn()
+        compose.onNodeWithTag("pack_advice_no_mute_all").assertIsOff()
+        compose.onNodeWithTag("pack_advice_follow").assertIsOff()
+
+        // 展开单独调整：取消 @所有人，保留 @我、群公告；关注特定成员独立勾选。
+        compose.onNodeWithTag("pack_advice_combo_expand").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_advice_mute_allow_me").assertIsOn()
+        compose.onNodeWithTag("pack_advice_mute_allow_all").assertIsOn()
+        compose.onNodeWithTag("pack_advice_group_announcement").assertIsOn()
+        compose.onNodeWithTag("pack_advice_mute_allow_all").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_advice_follow").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pack_advice_mute_allow_all").assertIsOff()
+        compose.onNodeWithTag("pack_advice_follow").assertIsOn()
+
+        click("预览规则包")
+        click("保存 JSON 文件")
+        check(saved != null) { "SAVE_NULL" }
+
+        val advice = saved!!.merchants.single().messageAccess!!
+        assertThat(advice.options)
+            .containsExactly("MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS")
+            .inOrder()
+    }
+
+    @Test
+    fun advicePreservedThroughPreviewWithEdits() {
+        val shop = RulePackMerchant("建议店", "CAMPUS_GROUP_MEAL")
+        val catalog = RulePackCatalog(listOf(RulePackChoice("a", shop, emptyList())), 1_760_000_000_000L)
+        val edited = shop.copy(messageAccess = MessageAccessAdvice(listOf("MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS"), ""))
+        val pack = catalog.preview(setOf("a"), edits = mapOf("a" to edited))
+        assertThat(pack.merchants.single().messageAccess?.options)
+            .containsExactly("MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS")
+            }
 }

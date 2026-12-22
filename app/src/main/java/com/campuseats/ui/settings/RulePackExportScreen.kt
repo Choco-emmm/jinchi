@@ -590,9 +590,17 @@ private fun RulePackFilterBottomSheet(
 }
 
 @Composable
-private fun PackCheckbox(label: String, checked: Boolean, change: (Boolean) -> Unit) {
+private fun PackCheckbox(
+    label: String,
+    checked: Boolean,
+    tag: String? = null,
+    change: (Boolean) -> Unit,
+) {
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, role = Role.Checkbox, onValueChange = change).padding(vertical = 12.dp),
+        Modifier.fillMaxWidth()
+            .toggleable(checked, role = Role.Checkbox, onValueChange = change)
+            .then(if (tag != null) Modifier.testTag(tag) else Modifier)
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -636,7 +644,9 @@ private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, chan
         ChooseFields(source.groupTemplates, value.groupTemplates, { "参考规则 · ${it.referenceName}" }) {
             change(value.copy(groupTemplates = it))
         }
-        val advice = value.messageAccess ?: MessageAccessAdvice()
+        val storedAdvice = value.messageAccess?.normalized()
+        val advice = storedAdvice ?: MessageAccessAdvice(MessageAccessAdviceOptions.defaultOptions(), "")
+        var comboExpanded by remember { mutableStateOf(false) }
         Text("消息获取建议（选填）", style = MaterialTheme.typography.labelLarge)
         Text(
             "分享你让这个商家的群消息送达今吃的经验，随清单给接收者作参考；不会包含你的实际群名、群 ID、发团来源或微信设置，也不会自动改对方设置。",
@@ -646,13 +656,76 @@ private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, chan
             val canonical = MessageAccessAdviceOptions.all.map { it.code }.filter { it in options }
             change(value.copy(messageAccess = if (canonical.isEmpty() && note.isEmpty()) null else MessageAccessAdvice(canonical, note)))
         }
-        MessageAccessAdviceOptions.all.forEach { option ->
-            PackCheckbox(option.label, option.code in advice.options) { checked ->
-                updateAdvice(
-                    if (checked) advice.options + option.code else advice.options - option.code,
-                    advice.note,
-                )
+
+        // 独立项：关闭免打扰，全部接收。
+        PackCheckbox(
+            label = MessageAccessAdviceOptions.label(MessageAccessAdviceOptions.NO_MUTE_CODE),
+            checked = MessageAccessAdviceOptions.NO_MUTE_CODE in advice.options,
+            tag = "pack_advice_no_mute_all",
+        ) { checked ->
+            updateAdvice(
+                if (checked) advice.options + MessageAccessAdviceOptions.NO_MUTE_CODE
+                else advice.options - MessageAccessAdviceOptions.NO_MUTE_CODE,
+                advice.note,
+            )
+        }
+
+        // 组合预设：保持免打扰，仅接收 @我 / @所有人 / 群公告；一键全勾全清，可展开单独调整。
+        val comboState = MessageAccessAdviceOptions.comboState(advice.options)
+        Row(
+            Modifier.fillMaxWidth()
+                .padding(vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Checkbox(
+                comboState == MessageAccessAdviceOptions.ComboState.ALL,
+                onCheckedChange = { _ ->
+                    val next = if (comboState == MessageAccessAdviceOptions.ComboState.ALL) {
+                        advice.options - MessageAccessAdviceOptions.comboCodes
+                    } else {
+                        advice.options + MessageAccessAdviceOptions.comboCodes
+                    }
+                    updateAdvice(next, advice.note)
+                },
+                modifier = Modifier.testTag("pack_advice_combo"),
+            )
+            Text("保持免打扰，仅接收 @我 / @所有人 / 群公告")
+        }
+        FilterChip(
+            selected = comboExpanded,
+            onClick = { comboExpanded = !comboExpanded },
+            label = { Text(if (comboExpanded) "收起单独调整" else "展开单独调整") },
+            modifier = Modifier.testTag("pack_advice_combo_expand"),
+        )
+        if (comboExpanded) {
+            Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                MessageAccessAdviceOptions.comboCodes.forEach { code ->
+                    PackCheckbox(
+                        label = MessageAccessAdviceOptions.label(code),
+                        checked = code in advice.options,
+                        tag = "pack_advice_${code.lowercase()}",
+                    ) { checked ->
+                        updateAdvice(
+                            if (checked) advice.options + code else advice.options - code,
+                            advice.note,
+                        )
+                    }
+                }
             }
+        }
+
+        // 独立项：关注特定成员（如团长/老板）。
+        PackCheckbox(
+            label = MessageAccessAdviceOptions.label(MessageAccessAdviceOptions.FOLLOW_MEMBERS_CODE),
+            checked = MessageAccessAdviceOptions.FOLLOW_MEMBERS_CODE in advice.options,
+            tag = "pack_advice_follow",
+        ) { checked ->
+            updateAdvice(
+                if (checked) advice.options + MessageAccessAdviceOptions.FOLLOW_MEMBERS_CODE
+                else advice.options - MessageAccessAdviceOptions.FOLLOW_MEMBERS_CODE,
+                advice.note,
+            )
         }
         OutlinedTextField(
             value = advice.note,
@@ -722,7 +795,7 @@ internal fun PublicMerchantCard(shop: RulePackMerchant) {
             PublicList("公开取餐点", shop.pickupPoints)
             shop.messageAccess?.normalized()?.let { advice ->
                 Text("消息获取建议（作者经验，仅供参考）", style = MaterialTheme.typography.titleSmall)
-                advice.options.forEach { code -> Text("· ${MessageAccessAdviceOptions.label(code)}") }
+                MessageAccessAdviceOptions.displayRows(advice.options).forEach { row -> Text("· ${row.label}") }
                 if (advice.note.isNotBlank()) Text("补充：${advice.note}")
                 Text(
                     "仅作参考：今吃不会自动修改你的微信或系统通知设置、发团来源绑定或 AI 托管状态。",
