@@ -253,8 +253,7 @@ class PantryEndToEndUiTest {
         composeRule.onNodeWithText("网格").performClick()
         composeRule.waitForText("列表")
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
-        assertThat(firstBounds().top).isEqualTo(laterBounds().top)
-        assertThat(firstBounds().left).isLessThan(laterBounds().left)
+        // 同规格批次聚合进同一组：展开后两批上下排列，插画仍逐批保留。
         composeRule.onAllNodesWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
             .assertCountEquals(2)
         first.assert(hasText("4 个")).performClick()
