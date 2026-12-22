@@ -82,6 +82,7 @@ class ProvincePickerUiTest {
             externalLaunchPort = FakeExternalLaunchPort(),
             provinceLocatorPort = locator,
         )
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent {
             CampusEatsApp(container = container)
         }

@@ -323,9 +323,10 @@ private fun CampusEatsContent(
         val priceCheckPlans by remember {
             container.priceCheckPlanRepository.observePlans()
         }.collectAsState(initial = emptyList())
-        val preferences by remember {
+        val loadedPreferences by remember {
             container.preferencesRepository.observePreferences()
-        }.collectAsState(initial = UserPreferences())
+        }.collectAsState(initial = null)
+        val preferences = loadedPreferences ?: UserPreferences()
         var mealTargetDayOffset by rememberSaveable { mutableStateOf(0) }
         var mealTargetSlot by rememberSaveable { mutableStateOf(MealSlot.LUNCH) }
         val availableMealSlots = remember(preferences.mealPlanning.usualMealSlots) {
@@ -667,12 +668,15 @@ private fun CampusEatsContent(
         fun NavGraphBuilder.registerDestinations() {
             composable(AppRoutes.HOME) {
                 val connected by container.notificationListenerConnectionController.connectionState.collectAsState()
+                if (loadedPreferences == null) return@composable
                 val firstSteps = rememberFirstSteps(
                     container, scope, preferences.mealPlanning.onboardingCompleted, activeMerchants,
                     hasRecords = mealRecords.isNotEmpty() || groupBuyActivities.isNotEmpty() ||
                         pantryTracked.stock.isNotEmpty() || pantryTracked.depleted.isNotEmpty(),
                     monitoring = connected && watchSources.any { it.enabled },
+                    showMessage = ::showMessage,
                 )
+                if (!preferences.mealPlanning.onboardingCompleted && !firstSteps.welcome) return@composable
                 HomeScreen(
                     startupPending = firstSteps.next,
                     listenerConnected = connected,
@@ -708,10 +712,8 @@ private fun CampusEatsContent(
                     },
                     onMealTargetSlotChange = { mealTargetSlot = it },
                     mealPlanningOnboardingPending = firstSteps.welcome,
-                    onOpenMealPlanningPreferences = {
-                        firstSteps.configure()
-                        navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES)
-                    },
+                    onFinishMealPlanningOnboarding = firstSteps.configure,
+                    onOpenMealPlanningPreferences = { navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES) },
                     onSkipMealPlanningOnboarding = firstSteps.skip,
                     keepAlivePending = keepAlivePending,
                     defaultProvince = preferences.defaultProvince,
