@@ -50,6 +50,7 @@ fun SupplyModePill(mode: SupplyMode, modifier: Modifier = Modifier) {
         SupplyMode.CAMPUS_GROUP_MEAL -> semantic.amberContainer to semantic.amber
         SupplyMode.ONLINE_BAKERY -> semantic.purpleContainer to semantic.purple
         SupplyMode.RETAIL_BRAND -> colors.secondaryContainer to colors.onSecondaryContainer
+        SupplyMode.ON_SITE -> colors.secondaryContainer to colors.onSecondaryContainer
     }
     StatusPill(text = mode.displayName, containerColor = bg, contentColor = fg, modifier = modifier)
 }
