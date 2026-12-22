@@ -3,6 +3,7 @@ package com.campuseats.ui.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -94,6 +95,7 @@ internal fun ProfileShortcutTile(
         onClick = onClick,
         modifier = modifier
             .fillMaxWidth()
+            .fillMaxHeight()
             .testTag(tag),
     ) {
         Column(
@@ -101,7 +103,7 @@ internal fun ProfileShortcutTile(
                 .fillMaxWidth()
                 .padding(horizontal = 8.dp, vertical = 14.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically),
         ) {
             Icon(
                 imageVector = icon,

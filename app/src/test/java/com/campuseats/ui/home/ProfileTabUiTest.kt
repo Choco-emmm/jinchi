@@ -9,6 +9,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.MealPlanningScene
+import com.campuseats.storage.UserLockedProfile
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
@@ -146,6 +147,30 @@ class ProfileTabUiTest {
         // 备份与同校清单用途表述清楚。
         composeRule.onNodeWithText("已导入的清单与关注作者，可回到发现页继续浏览").assertIsDisplayed()
         composeRule.onNodeWithText("备份本机资料、规则包，可清空数据").assertIsDisplayed()
+    }
+
+    @Test
+    fun shortcutCardsStayEqualHeightWhenTasteProfileHasContent() {
+        runBlocking {
+            container.tasteProfileRepository.updateUserLocked(
+                UserLockedProfile(
+                    hardTaboos = listOf("香菜", "葱"),
+                    lockedLikes = listOf("奶茶"),
+                ),
+            )
+        }
+        mountApp()
+
+        composeRule.waitForText("忌口 2 项 · 偏好 1 项").assertIsDisplayed()
+        val ledger = composeRule.waitForTag("profile_meal_ledger").fetchSemanticsNode().boundsInRoot
+        val taste = composeRule.waitForTag("taste_profile_entry").fetchSemanticsNode().boundsInRoot
+        val pickup = composeRule.waitForTag("profile_pickup_points").fetchSemanticsNode().boundsInRoot
+
+        // 三张入口卡片同排等高：偏好副标题较长时，不把另外两张留在原高度。
+        assertThat(ledger.height).isWithin(1f).of(taste.height)
+        assertThat(pickup.height).isWithin(1f).of(taste.height)
+        assertThat(ledger.top).isWithin(1f).of(taste.top)
+        assertThat(pickup.bottom).isWithin(1f).of(taste.bottom)
     }
 
     @Test

@@ -3,10 +3,13 @@ package com.campuseats.ui.home
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -95,7 +98,9 @@ fun ProfileTabBody(
         ProfileGreetingCard(records = mealRecords)
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min),
             horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             if (dailyEnabled) {
@@ -104,11 +109,17 @@ fun ProfileTabBody(
                     icon = Icons.AutoMirrored.Filled.ReceiptLong,
                     tag = "profile_meal_ledger",
                     onClick = onOpenMealLedger,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
             if (dailyEnabled) {
-                Box(Modifier.weight(1f)) { tasteProfileEntry() }
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                ) { tasteProfileEntry() }
             }
             if (groupsEnabled) {
                 ProfileShortcutTile(
@@ -116,7 +127,9 @@ fun ProfileTabBody(
                     icon = Icons.Default.Place,
                     tag = "profile_pickup_points",
                     onClick = onOpenPickupPoints,
-                    modifier = Modifier.weight(1f),
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
                 )
             }
         }
