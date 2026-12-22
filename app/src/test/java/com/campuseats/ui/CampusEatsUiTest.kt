@@ -278,30 +278,41 @@ class CampusEatsUiTest {
         composeRule.setContent { CampusEatsApp(container) }
         fun click(tag: String) = composeRule.waitForTag(tag).performClick()
         click("meal_planning_onboarding_setup")
-        click("meal_scene_group_buys")
-        click("meal_scene_pantry")
+        // 场景：保留外卖与团餐，取消囤货
+        click("scene_option_pantry")
         click("onboarding_next")
-        click("usual_meal_slot_breakfast")
-        click("onboarding_back")
+        // 常吃餐次：午餐、晚餐
+        click("usual_meal_slot_lunch")
+        click("usual_meal_slot_dinner")
+        click("onboarding_next")
+        // 跳过喜好、忌口、预算
         click("onboarding_next")
         click("onboarding_next")
-        composeRule.waitForTag("onboarding_campus_lists")
+        click("onboarding_next")
+        // 跳过清单导入
+        click("onboarding_next")
+        // 通知步骤：未开启自动追团，不出现授权入口
         composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
         click("onboarding_next")
         composeRule.waitForText("准备好啦！").assertIsDisplayed()
-        composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
         click("onboarding_finish")
         composeRule.waitForTag("startup_dismiss").performClick()
         val prefs = container.preferencesRepository
         val saved = runBlocking { prefs.observePreferences().first().mealPlanning }
-        assertThat(saved.enabledScenes).containsExactly(com.campuseats.storage.MealPlanningScene.DELIVERY)
-        assertThat(saved.usualMealSlots).containsExactly(com.campuseats.storage.MealSlot.LUNCH, com.campuseats.storage.MealSlot.DINNER)
+        assertThat(saved.enabledScenes).containsExactly(
+            com.campuseats.storage.MealPlanningScene.DELIVERY,
+            com.campuseats.storage.MealPlanningScene.GROUP_BUYS,
+        )
+        assertThat(saved.usualMealSlots).containsExactly(
+            com.campuseats.storage.MealSlot.LUNCH,
+            com.campuseats.storage.MealSlot.DINNER,
+        )
         assertThat(saved.onboardingCompleted).isTrue()
         composeRule.waitForTag("tab_PROFILE").performClick()
         composeRule.waitForTag("profile_meal_planning").performScrollTo().performClick()
         composeRule.waitForTag("replay_onboarding").performScrollTo().performClick()
         click("meal_planning_onboarding_setup")
-        click("meal_scene_group_buys")
+        click("scene_option_campus")
         click("meal_planning_onboarding_skip")
         composeRule.waitForText("首页设置").assertIsDisplayed()
         assertThat(runBlocking { prefs.observePreferences().first().mealPlanning }).isEqualTo(saved)
@@ -361,8 +372,10 @@ class CampusEatsUiTest {
         composeRule.waitForNode(hasContentDescription("返回"))
         composeRule.onNode(hasContentDescription("返回")).performClick()
         composeRule.waitForTag("meal_planning_onboarding_setup").performClick()
-        composeRule.waitForTag("meal_scene_delivery").performScrollTo().performClick()
-        composeRule.waitForTag("meal_scene_group_buys").performScrollTo().performClick()
+        // 仅保留囤货：取消外卖、校园团餐、线上团购
+        listOf("scene_option_delivery", "scene_option_campus", "scene_option_online").forEach {
+            composeRule.waitForTag(it).performScrollTo().performClick()
+        }
         composeRule.waitForTag("onboarding_next").performClick()
         composeRule.waitForTag("onboarding_finish").performClick()
         composeRule.waitForTag("tab_PANTRY").assertIsDisplayed()

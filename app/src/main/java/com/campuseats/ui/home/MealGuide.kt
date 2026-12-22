@@ -96,20 +96,51 @@ private fun GuideButton(text: String, tag: String, onClick: () -> Unit) {
     }
 }
 
-
-private enum class Step(val title: String, val hint: String) {
-    WELCOME("", ""),
-    SCENES("你平时怎么吃？", "可以多选，以后随时能改。"),
-    MEALS("常吃哪几餐？", "选好常用餐段，翻牌时更好找。"),
-    SHOPS("先收几家店？", "也可以先跳过，以后在商家页添加。"),
-    NOTIFY("想及时知道开团吗？", "只有授权并绑定发团来源后，才能自动识别。不开也能手动追团。"),
-    READY("准备好啦！", "不用登录，离线也能用。以后可以在「我的」里调整首页。"),
+/** 引导页场景选项：校园团餐与线上团购在首页模块口径上同属团餐，细分来源写入偏好。 */
+private enum class SceneOption(val title: String, val detail: String, val art: Int) {
+    DELIVERY("点外卖", "翻牌选餐、外卖复盘", R.drawable.food_n01_noodle_soup),
+    CAMPUS("跟校园团餐", "微信群团餐、到餐提醒", R.drawable.food_r03_thai_basil_rice),
+    ONLINE("参加线上团购", "接龙拼团、订单跟踪", R.drawable.food_r04_curry_rice),
+    PANTRY("自己囤点吃的", "囤货、临期和采购清单", R.drawable.food_d04_yogurt),
 }
+
+private fun List<SceneOption>.toScenes(): Set<MealPlanningScene> = buildSet {
+    if (SceneOption.DELIVERY in this@toScenes) add(MealPlanningScene.DELIVERY)
+    if (SceneOption.CAMPUS in this@toScenes || SceneOption.ONLINE in this@toScenes) add(MealPlanningScene.GROUP_BUYS)
+    if (SceneOption.PANTRY in this@toScenes) add(MealPlanningScene.PANTRY)
+}
+
+private fun List<SceneOption>.toSources(): Set<MealPlanningSource> = buildSet {
+    if (SceneOption.DELIVERY in this@toSources) add(MealPlanningSource.DELIVERY)
+    if (SceneOption.CAMPUS in this@toSources) add(MealPlanningSource.CAMPUS_GROUP_MEAL)
+    if (SceneOption.ONLINE in this@toSources) add(MealPlanningSource.ONLINE_GROUP_BUY)
+    if (SceneOption.PANTRY in this@toSources) add(MealPlanningSource.PANTRY)
+}
+
+private val likeOptions = listOf(
+    "米饭", "面食", "猪肉", "牛肉", "鸡肉", "海鲜", "蔬菜", "鸡蛋",
+    "甜品", "辣", "汤面", "烧烤", "水果", "奶茶",
+)
+
+private val tabooOptions = listOf(
+    "辣", "香菜", "葱蒜", "海鲜", "牛羊肉", "猪肉", "甜", "油腻", "奶制品", "坚果",
+)
+
+private val budgetOptions: List<Pair<Long?, String>> = listOf(
+    null to "不设预算",
+    1000L to "10 元以内",
+    1500L to "15 元以内",
+    2000L to "20 元以内",
+    3000L to "30 元以内",
+)
 
 @Composable
 internal fun MealGuide(
     initial: MealPlanningPreferences,
+    draft: OnboardingDraft?,
+    onDraftChange: (OnboardingDraft) -> Unit,
     onFinish: (MealPlanningPreferences) -> Unit,
+    onSaveOnboardingTaste: (likes: List<String>, taboos: List<String>, budgetCents: Long?) -> Unit,
     onRestore: () -> Unit,
     onSkip: () -> Unit,
     onDiscover: () -> Unit,
@@ -118,26 +149,90 @@ internal fun MealGuide(
     onModel: () -> Unit,
     replay: Boolean = false,
 ) {
-    var scenes by rememberSaveable { mutableStateOf(initial.enabledScenes.toList()) }
-    var meals by rememberSaveable { mutableStateOf(initial.usualMealSlots.toList()) }
-    var step by rememberSaveable { mutableStateOf(Step.WELCOME) }
-    val daily = MealPlanningScene.DELIVERY in scenes
-    val group = MealPlanningScene.GROUP_BUYS in scenes
-    val steps = buildList {
-        add(Step.WELCOME)
-        add(Step.SCENES)
-        if (daily || group) add(Step.MEALS)
-        if (daily || group) add(Step.SHOPS)
-        if (group) add(Step.NOTIFY)
-        add(Step.READY)
+    val allOptions = SceneOption.entries
+    val initialOptionNames = remember(draft, initial) {
+        val fromDraft = draft?.sceneOptions.orEmpty()
+        if (fromDraft.isNotEmpty()) fromDraft
+        else allOptions.filter { option ->
+            when (option) {
+                SceneOption.DELIVERY -> MealPlanningScene.DELIVERY in initial.enabledScenes
+                SceneOption.CAMPUS, SceneOption.ONLINE -> MealPlanningScene.GROUP_BUYS in initial.enabledScenes
+                SceneOption.PANTRY -> MealPlanningScene.PANTRY in initial.enabledScenes
+            }
+        }.map { it.name }
     }
-    val index = steps.indexOf(step)
-    val welcome = step == Step.WELCOME
+    var optionNames by rememberSaveable { mutableStateOf(initialOptionNames) }
+    var meals by rememberSaveable { mutableStateOf((draft?.usualMealSlots ?: initial.usualMealSlots).toList()) }
+    var likes by rememberSaveable { mutableStateOf(draft?.likes ?: emptyList()) }
+    var taboos by rememberSaveable { mutableStateOf(draft?.hardTaboos ?: emptyList()) }
+    var budgetCents by rememberSaveable { mutableStateOf(draft?.budgetCents) }
+    var autoFollow by rememberSaveable { mutableStateOf(draft?.autoFollow ?: false) }
+
+    val selectedOptions = optionNames.mapNotNull { runCatching { SceneOption.valueOf(it) }.getOrNull() }
+    val scenes = selectedOptions.toScenes()
+    val plan = OnboardingPlanner.plan(scenes, autoFollow)
+
+    val initialStepName = draft?.activeStep ?: OnboardingStep.SCENES.name
+    var stepName by rememberSaveable { mutableStateOf(initialStepName) }
+    val step = plan.find { it.name == stepName } ?: plan.first()
+    val index = plan.indexOf(step)
+    val welcome = step == OnboardingStep.WELCOME
+
+    fun persist(nextStep: OnboardingStep = step) {
+        onDraftChange(
+            OnboardingDraft(
+                sceneOptions = optionNames,
+                scenes = scenes,
+                usualMealSlots = meals.toSet(),
+                likes = likes,
+                hardTaboos = taboos,
+                budgetCents = budgetCents,
+                autoFollow = autoFollow,
+                activeStep = nextStep.name,
+                importedMerchantCount = draft?.importedMerchantCount ?: 0,
+                importedRuleCount = draft?.importedRuleCount ?: 0,
+            ),
+        )
+    }
+
+    fun goTo(next: OnboardingStep) {
+        stepName = next.name
+        persist(next)
+    }
+
     fun back() {
-        if (welcome) onSkip() else step = steps[index - 1]
+        if (welcome) onSkip() else goTo(plan[index - 1])
     }
+
     BackHandler(enabled = !welcome || replay, onBack = ::back)
     val colors = MaterialTheme.colorScheme
+
+    fun toggleOption(option: SceneOption, checked: Boolean) {
+        val current = selectedOptions.toMutableList()
+        if (checked) {
+            if (option !in current) current.add(option)
+        } else {
+            current.remove(option)
+        }
+        optionNames = current.map { it.name }
+        persist(step)
+    }
+
+    fun toggleSlot(slot: MealSlot, checked: Boolean) {
+        meals = if (checked) meals + slot else meals - slot
+        persist(step)
+    }
+
+    fun toggleLike(tag: String, checked: Boolean) {
+        likes = if (checked) likes + tag else likes - tag
+        persist(step)
+    }
+
+    fun toggleTaboo(tag: String, checked: Boolean) {
+        taboos = if (checked) taboos + tag else taboos - tag
+        persist(step)
+    }
+
     Surface(Modifier.fillMaxSize().testTag("meal_planning_onboarding"), color = colors.background) {
         Column(
             (if (welcome) Modifier.paperDots(colors.primary.copy(alpha = .13f)) else Modifier)
@@ -152,7 +247,7 @@ internal fun MealGuide(
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
                     }
                     Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        repeat(steps.lastIndex) {
+                        repeat(plan.lastIndex) {
                             Box(Modifier.weight(1f).height(6.dp)
                                 .background(if (it < index) ToastOrange else colors.outlineVariant, CircleShape))
                         }
@@ -163,30 +258,27 @@ internal fun MealGuide(
                 }
             }
             Box(Modifier.weight(1f)) {
-                if (welcome) Welcome() else key(step) {
+                if (welcome) Welcome() else key(step.name) {
                     Column(
                         Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text(step.title, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
-                                Text(step.hint, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
+                                Text(stepTitle(step), style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Black)
+                                Text(stepHint(step), style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
                             }
                             Image(painterResource(R.drawable.jubao_loaf), null, Modifier.width(92.dp))
                         }
                         when (step) {
-                            Step.SCENES -> MealPlanningScene.entries.forEach { scene ->
-                                val art = when (scene) {
-                                    MealPlanningScene.DELIVERY -> R.drawable.food_n01_noodle_soup
-                                    MealPlanningScene.GROUP_BUYS -> R.drawable.food_r03_thai_basil_rice
-                                    MealPlanningScene.PANTRY -> R.drawable.food_d04_yogurt
-                                }
-                                Choice(scene.title, scene.description, art, "meal_scene_${scene.name.lowercase()}", scene in scenes) {
-                                    scenes = if (it) scenes + scene else scenes - scene
-                                }
+                            OnboardingStep.SCENES -> allOptions.forEach { option ->
+                                Choice(
+                                    option.title, option.detail, option.art,
+                                    "scene_option_${option.name.lowercase()}",
+                                    option in selectedOptions,
+                                ) { toggleOption(option, it) }
                             }
-                            Step.MEALS -> MealSlot.entries.forEach { slot ->
+                            OnboardingStep.MEAL_SLOTS -> MealSlot.entries.forEach { slot ->
                                 val art = when (slot) {
                                     MealSlot.BREAKFAST -> R.drawable.food_b10_croissant
                                     MealSlot.BRUNCH -> R.drawable.food_w02_sandwich
@@ -196,54 +288,148 @@ internal fun MealGuide(
                                     MealSlot.LATE_NIGHT -> R.drawable.food_n01_noodle_soup
                                 }
                                 Choice(slot.displayName, null, art, "usual_meal_slot_${slot.name.lowercase()}", slot in meals) {
-                                    meals = if (it) meals + slot else meals - slot
+                                    toggleSlot(slot, it)
                                 }
                             }
-                            Step.SHOPS -> {
+                            OnboardingStep.TASTE_LIKES -> likeOptions.forEach { tag ->
+                                Choice(tag, null, R.drawable.food_r02_egg_fried_rice, "taste_like_$tag", tag in likes) {
+                                    toggleLike(tag, it)
+                                }
+                            }
+                            OnboardingStep.TASTE_TABOOS -> tabooOptions.forEach { tag ->
+                                Choice(tag, null, R.drawable.food_d06_tart, "taste_taboos_$tag", tag in taboos) {
+                                    toggleTaboo(tag, it)
+                                }
+                            }
+                            OnboardingStep.BUDGET -> budgetOptions.forEach { (cents, label) ->
+                                Choice(label, null, R.drawable.food_r03_thai_basil_rice, "budget_${cents ?: "none"}", budgetCents == cents) {
+                                    budgetCents = cents
+                                    persist(step)
+                                }
+                            }
+                            OnboardingStep.LISTS -> {
                                 OutlinedButton(onClick = onDiscover, modifier = Modifier.fillMaxWidth().testTag("onboarding_campus_lists")) {
                                     Text("在线选校，导入同校清单")
                                 }
                                 OutlinedButton(
-                                    onClick = { onAddMerchant(if (daily) SupplyMode.DELIVERY else SupplyMode.CAMPUS_GROUP_MEAL) },
+                                    onClick = { onAddMerchant(if (SceneOption.DELIVERY in selectedOptions) SupplyMode.DELIVERY else SupplyMode.CAMPUS_GROUP_MEAL) },
                                     modifier = Modifier.fillMaxWidth().testTag("onboarding_add_merchant"),
                                 ) { Text("手动添加商家") }
                             }
-                            Step.NOTIFY -> Row(verticalAlignment = Alignment.CenterVertically) {
-                                OutlinedButton(onClick = onNotify, modifier = Modifier.weight(1f).testTag("onboarding_notify")) {
-                                    Text("设置群消息识别")
+                            OnboardingStep.NOTIFY -> {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text("自动追团", style = MaterialTheme.typography.titleSmall)
+                                        Text("及时知道开团和到餐，不开也能手动追团。", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+                                    }
+                                    Switch(
+                                        checked = autoFollow,
+                                        onCheckedChange = {
+                                            autoFollow = it
+                                            persist(step)
+                                        },
+                                        modifier = Modifier.testTag("onboarding_auto_follow"),
+                                    )
                                 }
-                                InfoHintIcon(
-                                    title = "免打扰也能追团",
-                                    text = "群可继续开免打扰，在微信群设置里把团长加入“关注的群成员”，让开团消息出现在系统通知栏。",
-                                    tag = "onboarding_notify_info",
-                                )
+                                if (autoFollow) {
+                                    OutlinedButton(onClick = onNotify, modifier = Modifier.fillMaxWidth().testTag("onboarding_notify")) {
+                                        Text("设置群消息识别")
+                                    }
+                                    InfoHintIcon(
+                                        title = "通知读取用途与隐私边界",
+                                        text = "只有授权并绑定发团来源后，今吃才能在本机识别开团和到餐消息；不读取聊天记录，不上传群聊内容。群可继续开免打扰，在微信群设置里把团长加入“关注的群成员”。",
+                                        tag = "onboarding_notify_info",
+                                    )
+                                }
                             }
-                            Step.READY -> {
-                                scenes.forEach { Text("✓  " + it.title, color = colors.secondary) }
+                            OnboardingStep.READY -> {
+                                ReadyOutcomes(
+                                    meals = meals,
+                                    likes = likes,
+                                    taboos = taboos,
+                                    budgetCents = budgetCents,
+                                    importedMerchantCount = draft?.importedMerchantCount ?: 0,
+                                    importedRuleCount = draft?.importedRuleCount ?: 0,
+                                    autoFollow = autoFollow,
+                                )
                                 LocalHelpEntry(onModel, onNotify, onSkip)
                             }
-                            Step.WELCOME -> Unit
+                            OnboardingStep.WELCOME -> Unit
                         }
                     }
                 }
             }
             when (step) {
-                Step.WELCOME -> {
-                    GuideButton("开始使用今吃", "meal_planning_onboarding_setup") { step = Step.SCENES }
+                OnboardingStep.WELCOME -> {
+                    GuideButton("开始使用今吃", "meal_planning_onboarding_setup") { goTo(OnboardingStep.SCENES) }
                     TextButton(onClick = onRestore, modifier = Modifier.fillMaxWidth().testTag("onboarding_restore")) {
                         Text("已有备份？去恢复", color = colors.onSurface)
                     }
                 }
-                Step.READY -> GuideButton(if (replay) "保存设置" else "进入今吃", "onboarding_finish") {
-                    onFinish(initial.copy(
-                        enabledScenes = scenes.toSet(),
-                        usualMealSlots = if (Step.MEALS in steps) meals.toSet() else initial.usualMealSlots,
-                        onboardingCompleted = true,
-                    ))
+                OnboardingStep.READY -> GuideButton(if (replay) "保存设置" else "进入今吃", "onboarding_finish") {
+                    onSaveOnboardingTaste(likes, taboos, budgetCents)
+                    onFinish(
+                        initial.copy(
+                            enabledScenes = scenes,
+                            usualMealSlots = if (OnboardingStep.MEAL_SLOTS in plan) meals.toSet() else initial.usualMealSlots,
+                            preferredSources = selectedOptions.toSources(),
+                            onboardingCompleted = true,
+                        ),
+                    )
                 }
-                else -> GuideButton("下一步", "onboarding_next") { step = steps[index + 1] }
+                else -> GuideButton("下一步", "onboarding_next") { goTo(plan[index + 1]) }
             }
         }
+    }
+}
+
+private fun stepTitle(step: OnboardingStep): String = when (step) {
+    OnboardingStep.WELCOME -> "你好呀，我是橘饱！"
+    OnboardingStep.SCENES -> "你平时怎么吃？"
+    OnboardingStep.MEAL_SLOTS -> "常吃哪几餐？"
+    OnboardingStep.TASTE_LIKES -> "喜欢吃什么？"
+    OnboardingStep.TASTE_TABOOS -> "有什么忌口？"
+    OnboardingStep.BUDGET -> "每餐大概预算？"
+    OnboardingStep.LISTS -> "先收几家店？"
+    OnboardingStep.NOTIFY -> "想及时知道开团吗？"
+    OnboardingStep.READY -> "准备好啦！"
+}
+
+private fun stepHint(step: OnboardingStep): String = when (step) {
+    OnboardingStep.WELCOME -> "住在你手机里的饭搭子。"
+    OnboardingStep.SCENES -> "可以多选，以后随时能改。"
+    OnboardingStep.MEAL_SLOTS -> "选好常用餐段，翻牌时更好找。"
+    OnboardingStep.TASTE_LIKES -> "挑几个常吃的口味，推荐更对你胃口。"
+    OnboardingStep.TASTE_TABOOS -> "明确避开的食材或口味，长期保留。"
+    OnboardingStep.BUDGET -> "不设也行，只作推荐参考。"
+    OnboardingStep.LISTS -> "也可以先跳过，以后在商家页添加。"
+    OnboardingStep.NOTIFY -> "说明用途和隐私边界后再授权，不开也能手动追团。"
+    OnboardingStep.READY -> "不用登录，离线也能用。以后可以在「我的」里调整首页。"
+}
+
+@Composable
+private fun ReadyOutcomes(
+    meals: List<MealSlot>,
+    likes: List<String>,
+    taboos: List<String>,
+    budgetCents: Long?,
+    importedMerchantCount: Int,
+    importedRuleCount: Int,
+    autoFollow: Boolean,
+) {
+    val outcomes = buildList {
+        if (meals.isNotEmpty()) add("常吃：" + meals.joinToString("、") { it.displayName })
+        if (likes.isNotEmpty()) add("喜欢：" + likes.joinToString("、"))
+        if (taboos.isNotEmpty()) add("忌口：" + taboos.joinToString("、"))
+        if (budgetCents != null) add("每餐预算 ≤ ¥${budgetCents / 100}")
+        if (importedMerchantCount > 0) add("已导入 $importedMerchantCount 家商家")
+        if (importedRuleCount > 0) add("已识别 $importedRuleCount 条规则")
+        if (autoFollow) add("已开启自动追团")
+    }
+    val colors = MaterialTheme.colorScheme
+    outcomes.forEach { Text("✓  $it", color = colors.secondary) }
+    if (outcomes.isEmpty()) {
+        Text("先逛逛也可以，需要时再从「我的」补充偏好。", color = colors.onSurfaceVariant)
     }
 }
 

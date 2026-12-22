@@ -335,7 +335,7 @@ class DiscoveryUiTest {
         }
 
         compose.waitForTag("meal_planning_onboarding_setup").performClick()
-        repeat(2) { compose.waitForTag("onboarding_next").performClick() }
+        repeat(5) { compose.waitForTag("onboarding_next").performClick() }
         compose.waitForTag("onboarding_campus_lists").performScrollTo().performClick()
         compose.waitForText("无法完成操作，请检查网络或存储空间后重试。可先返回，稍后从商家页继续。").assertIsDisplayed()
         compose.onNodeWithTag("campus_lists_back").performClick()

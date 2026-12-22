@@ -51,6 +51,7 @@ import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealTargetWindow
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.TasteBudget
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.ui.capture.CaptureRedirectBanner
@@ -331,6 +332,9 @@ private fun CampusEatsContent(
             container.preferencesRepository.observePreferences()
         }.collectAsState(initial = null)
         val preferences = loadedPreferences ?: UserPreferences()
+        val onboardingDraft by remember(container) {
+            container.preferencesRepository.observeOnboardingDraft()
+        }.collectAsState(initial = null)
         val persistedMealTarget by remember(container) {
             container.preferencesRepository.observeMealTarget()
         }.collectAsState(initial = null)
@@ -733,9 +737,33 @@ private fun CampusEatsContent(
                         scope.launch { container.preferencesRepository.setMealTarget(mealTargetEpochDay, slot) }
                     },
                     mealPlanningOnboardingPending = firstSteps.welcome,
-                    onFinishMealPlanningOnboarding = firstSteps.configure,
+                    onFinishMealPlanningOnboarding = { value ->
+                        firstSteps.configure(value)
+                        scope.launch { container.preferencesRepository.saveOnboardingDraft(null) }
+                    },
                     onOpenMealPlanningPreferences = { navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES) },
-                    onSkipMealPlanningOnboarding = firstSteps.skip,
+                    onSkipMealPlanningOnboarding = {
+                        firstSteps.skip()
+                        scope.launch { container.preferencesRepository.saveOnboardingDraft(null) }
+                    },
+                    onboardingDraft = onboardingDraft,
+                    onSaveOnboardingDraft = { draft ->
+                        scope.launch { container.preferencesRepository.saveOnboardingDraft(draft) }
+                    },
+                    onSaveOnboardingTaste = { likes, taboos, budgetCents ->
+                        scope.launch {
+                            val tasteRepo = container.tasteProfileRepository
+                            val current = tasteRepo.profile()
+                            val locked = current.userLocked
+                            tasteRepo.updateUserLocked(
+                                locked.copy(
+                                    lockedLikes = if (likes.isNotEmpty()) likes.distinct() else locked.lockedLikes,
+                                    hardTaboos = if (taboos.isNotEmpty()) taboos.distinct() else locked.hardTaboos,
+                                    budget = if (budgetCents != null) TasteBudget(globalMaxCents = budgetCents) else locked.budget,
+                                ),
+                            )
+                        }
+                    },
                     keepAlivePending = keepAlivePending,
                     defaultProvince = preferences.defaultProvince,
                     copyGuideDirectJump = preferences.copyGuideDirectJump,
