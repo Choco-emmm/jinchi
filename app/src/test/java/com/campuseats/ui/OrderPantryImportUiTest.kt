@@ -190,6 +190,23 @@ class OrderPantryImportUiTest {
     }
 
     @Test
+    fun multiItemOrder_confirmsAllRowsInOneDraftBatch() {
+        val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }.copy(
+            items = listOf(GroupBuyOrderItem("甲", 2, 900), GroupBuyOrderItem("乙", 1, 1200)),
+            totalPaidCents = 3000, totalManuallyOverridden = true,
+        )
+        var saved = emptyList<PantryItemDraft>()
+        composeRule.setThemedContent {
+            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+        }
+        composeRule.onNodeWithTag("import_order_confirm").performClick()
+        composeRule.waitForIdle()
+        assertThat(saved).hasSize(2)
+        assertThat(saved.map { it.itemName }).containsExactly("甲", "乙")
+        assertThat(saved.all { it.sourceOrderId == orderId }).isTrue()
+    }
+
+    @Test
     @Config(qualifiers = "w320dp-h640dp")
     fun confirmedSplitUsesEachRowsOwnRemainder() {
         val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }.copy(

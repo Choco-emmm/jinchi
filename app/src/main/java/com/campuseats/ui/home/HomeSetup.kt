@@ -76,18 +76,43 @@ internal fun pendingReceiptContent(
     open: (String) -> Unit,
 ): (@Composable () -> Unit)? {
     val scope = rememberCoroutineScope()
-    val entries = remember(activities, orders, imported) {
+    val entries = remember(activities, orders, imported, names) {
         val online = activities.filter { it.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY }.associateBy { it.id }
-        orders.filter { it.awaitsReceipt(imported) }.mapNotNull { order -> online[order.activityId]?.let { it to order } }
+        orders.mapNotNull { order -> online[order.activityId]?.let { it to order } }
     }
     if (entries.isEmpty()) return null
+    val pending = entries
+        .filter { (_, order) -> order.isInTransit(imported) }
+        .map { (activity, order) -> entry(activity, order, names) }
+    val awaiting = entries
+        .filter { (_, order) -> order.awaitingPantryImport(imported) }
+        .map { (activity, order) -> entry(activity, order, names) }
+    if (pending.isEmpty() && awaiting.isEmpty()) return null
     return {
-        PendingReceipts(entries, names, open) { id ->
-            scope.launch {
-                runCatching { repository.setReceived(id, true) }
-                    .onSuccess { message("已收到货，可在订单详情撤销") }
-                    .onFailure { message(it.message ?: "收货失败") }
-            }
-        }
+        PendingReceiptsSection(
+            pendingReceipts = pending,
+            awaitingImport = awaiting,
+            onOpenActivity = open,
+            onMarkReceived = { id ->
+                scope.launch {
+                    runCatching { repository.setReceived(id, true) }
+                        .onSuccess { message("已收到货，可在订单详情撤销") }
+                        .onFailure { message(it.message ?: "收货失败") }
+                }
+            },
+        )
     }
 }
+
+private fun entry(
+    activity: GroupBuyActivity,
+    order: GroupBuyOrder,
+    names: Map<String, String>,
+) = PendingReceiptEntry(
+    activityId = activity.id,
+    orderId = order.id,
+    merchantName = names[activity.merchantId] ?: activity.summary,
+    summary = activity.summary,
+    itemNames = order.items.map { it.name },
+    itemCount = order.itemCount,
+)

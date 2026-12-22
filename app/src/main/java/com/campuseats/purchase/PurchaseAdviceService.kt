@@ -230,6 +230,7 @@ class PurchaseAdviceService(
         val panel = LocalAdvicePanel(
             zones = context.snapshot.zones,
             inflightOrders = context.snapshot.inflightOrders,
+            receivedOrders = context.snapshot.receivedOrders,
             replenishment = replenishment,
         )
         val result = PurchaseAdviceResult(

@@ -267,6 +267,42 @@ class GroupBuyActivityDetailFlowUiTest {
     }
 
     @Test
+    fun longOrder_collapsesToThreeItems_expandToggleRevealsRest() {
+        val longOrder = onlineOrder().copy(
+            id = "o-long",
+            items = listOf(
+                GroupBuyOrderItem("贝果 A", 1, 1200),
+                GroupBuyOrderItem("贝果 B", 1, 1200),
+                GroupBuyOrderItem("贝果 C", 1, 1200),
+                GroupBuyOrderItem("贝果 D", 1, 1200),
+                GroupBuyOrderItem("贝果 E", 1, 1200),
+            ),
+        )
+        mount(onlineActivity(), orders = listOf(longOrder))
+
+        composeRule.onNodeWithTag("detail_order_card_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("贝果 A ×1").assertIsDisplayed()
+        composeRule.onNodeWithText("贝果 C ×1").assertIsDisplayed()
+        composeRule.onNodeWithText("贝果 D ×1").assertDoesNotExist()
+        composeRule.onNodeWithText("贝果 E ×1").assertDoesNotExist()
+        composeRule.onNodeWithTag("detail_order_expand_0").performScrollTo().performClick()
+        composeRule.onNodeWithText("贝果 D ×1").assertIsDisplayed()
+        composeRule.onNodeWithText("贝果 E ×1").assertIsDisplayed()
+        composeRule.onNodeWithText("收起").assertIsDisplayed()
+    }
+
+    @Test
+    fun receivedOrder_showsAwaitingImportPill_andImportActionPrimary() {
+        val received = onlineOrder().copy(id = "o-received", received = true)
+        mount(onlineActivity(), orders = listOf(received))
+
+        composeRule.onNodeWithTag("detail_order_card_0").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已收货 · 待入库").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_import_order_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_order_receipt_0").assertIsDisplayed()
+    }
+
+    @Test
     fun onlineOrderEditor_cancelDiscardsDraft() {
         var savedDraft: GroupBuyOrderDraft? = null
         mount(onlineActivity(), orders = emptyList(), onSaveOrder = { savedDraft = it })

@@ -488,6 +488,7 @@ fun GroupBuyActivityDetailScreen(
                     } else {
                         OnlineGroupBuyDetailBlock(
                             activity = activity,
+                            merchantName = merchantName,
                             orders = orders,
                             importedOrderIds = importedOrderIds,
                             onOrderReceipt = onOrderReceipt,
@@ -1013,6 +1014,7 @@ private fun CampusMealDetailBlock(
 @Composable
 private fun OnlineGroupBuyDetailBlock(
     activity: GroupBuyActivity,
+    merchantName: String,
     orders: List<GroupBuyOrder>,
     importedOrderIds: Set<String>,
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit,
@@ -1093,9 +1095,25 @@ private fun OnlineGroupBuyDetailBlock(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = merchantName.ifBlank { activity.summary },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        OrderStatusPill(order = order, importedOrderIds = importedOrderIds, orderIndex = orderIndex)
+                    }
+
                     if (order.items.isNotEmpty()) {
+                        val allItems = order.items
+                        var expanded by remember(order.id) { mutableStateOf(false) }
+                        val visibleItems = if (expanded || allItems.size <= 3) allItems else allItems.take(3)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            order.items.forEach { item ->
+                            visibleItems.forEach { item ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1110,6 +1128,14 @@ private fun OnlineGroupBuyDetailBlock(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                        }
+                        if (allItems.size > 3) {
+                            TextButton(
+                                onClick = { expanded = !expanded },
+                                modifier = Modifier.testTag("detail_order_expand_$orderIndex"),
+                            ) {
+                                Text(if (expanded) "收起" else "查看全部商品 ›")
                             }
                         }
                     }
@@ -1127,25 +1153,51 @@ private fun OnlineGroupBuyDetailBlock(
                             style = MaterialTheme.typography.titleSmall.tabularNumerals(),
                             fontWeight = FontWeight.SemiBold,
                         )
-                        if (order.id in importedOrderIds) {
-                            StatusPill(
-                                text = "已入库",
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.testTag("detail_order_imported_badge_$orderIndex"),
-                            )
-                        }
+                        Text(
+                            text = "${order.itemCount} 件",
+                            style = MaterialTheme.typography.titleSmall.tabularNumerals(),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     val pending = order.awaitsReceipt(importedOrderIds)
+                    val awaitingImport = order.awaitingPantryImport(importedOrderIds)
                     var undo by remember(order.id) { mutableStateOf(false) }
-                    TextButton(
-                        onClick = {
-                            if (!pending && order.id in importedOrderIds) undo = true
-                            else onOrderReceipt(order, pending, false)
-                        },
-                        modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
-                    ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
+                    val isImported = order.id in importedOrderIds
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (awaitingImport) {
+                            Button(
+                                onClick = { if (!isImported) onImportOrder(order) },
+                                enabled = !isImported,
+                                modifier = Modifier.testTag("detail_import_order_$orderIndex"),
+                            ) {
+                                Text(if (isImported) "已入库" else "一键入库")
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (!pending && isImported) undo = true
+                                    else onOrderReceipt(order, pending, false)
+                                },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
+                        } else {
+                            Button(
+                                onClick = { onOrderReceipt(order, pending, false) },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
+                            TextButton(
+                                onClick = { if (!isImported) onImportOrder(order) },
+                                enabled = !isImported,
+                                modifier = Modifier.testTag("detail_import_order_$orderIndex"),
+                            ) {
+                                Text(if (isImported) "已入库" else "一键入库")
+                            }
+                        }
+                    }
                     if (undo) {
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { undo = false },
@@ -1229,16 +1281,38 @@ private fun OnlineGroupBuyDetailBlock(
                         ) {
                             Text("去打卡")
                         }
-                        TextButton(
-                            onClick = { if (order.id !in importedOrderIds) onImportOrder(order) },
-                            enabled = order.id !in importedOrderIds,
-                            modifier = Modifier.testTag("detail_import_order_$orderIndex"),
-                        ) {
-                            Text(if (order.id in importedOrderIds) "已入库" else "一键入库")
-                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun OrderStatusPill(order: GroupBuyOrder, importedOrderIds: Set<String>, orderIndex: Int) {
+    val isImported = order.id in importedOrderIds
+    val awaitingImport = order.awaitingPantryImport(importedOrderIds)
+    val (text, container, content) = when {
+        isImported -> Triple(
+            "已入库",
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        awaitingImport -> Triple(
+            "已收货 · 待入库",
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        else -> Triple(
+            "在途",
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    StatusPill(
+        text = text,
+        containerColor = container,
+        contentColor = content,
+        modifier = if (isImported) Modifier.testTag("detail_order_imported_badge_$orderIndex") else Modifier,
+    )
 }
