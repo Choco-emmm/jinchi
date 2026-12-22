@@ -627,6 +627,7 @@ private fun CampusEatsContent(
             onPickFavorites = pickers.pickFavorites,
             onPickGroupList = pickers.pickGroupList,
             onOpenPoolRules = { showPoolRules = true },
+            captureHost = captureHost,
         )
         val currentHomeSlots by rememberUpdatedState(homeSlots ?: defaultSlots)
 
@@ -637,7 +638,6 @@ private fun CampusEatsContent(
             quickImportHint = quickImportHint,
             onHintChange = { quickImportHint = it },
             onCreateManually = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
-            onPickImage = pickers.pickForPurpose,
             onNavigateCapture = ::navigateCapture,
         )
         ProvincePickerDialogHost(provincePicker)
@@ -732,7 +732,9 @@ private fun CampusEatsContent(
                         provincePicker.open(preferences.defaultProvince)
                     },
                     onOpenMealLedger = { navController.navigate(AppRoutes.MEAL_LEDGER) },
-                    onOpenSmartCapture = { captureHost.openSheet(scenes) },
+                    onPickCaptureImage = pickers.pickForPurpose,
+                    onCaptureCamera = { captureHost.launchCameraCapture() },
+                    onPasteCaptureText = { quickImportHint = ContextHint.NONE },
                     onOpenPoolRules = { showPoolRules = true },
                     pantryUrgent = pantryTracked.urgent,
                     pantryStock = pantryTracked.stock,

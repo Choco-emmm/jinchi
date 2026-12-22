@@ -12,12 +12,12 @@
 | 新增「发现同校清单」入口（`profile_my_lists`） | 「我的清单」分区首项，进入同校清单发现页；文案为「浏览、导入与关注同校清单，制作本机草稿」，与备份用途区分。`myListsEntry` slot 签名保留稳定，供 #492 接入内联清单。 | ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats |
 | 今吃帮助（`profile_help`） | 「常用管理」分区，弹窗内模型 / 通知入口保留。 | ModelGettingStartedUiTest.freshInstallCanReadLocalHelpSkipAndReturnViaProfile |
 | 从图文补充联系人（`profile_contact_extraction`） | 「常用管理」分区，条件不变。 | ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats |
-| 商家停止分享请求（`profile_contact_report`） | 「常用管理」分区，文案为「按清单和商家提交，管理员核实」。 | ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats、ContactReportUiTest |
+| 商家停止分享请求（`profile_contact_report`） | 「常用管理」分区，文案为「按清单和商家提交，管理员核实」。 | ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats、ContactReportUiTest.guestCanSubmitAppReportCheckSupplementAndViewVerifiedResultWithoutAuthorLogin |
 | 隐私与权限说明（`profile_privacy`） | 「常用管理」分区，点击打开既有隐私弹窗，弹窗内通知 / 模型入口不变。 | PrivacyDisclosureUiTest、ProfileTabUiTest.greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats |
 | 默认收货省份（`profile_province`） | 「常用管理」分区，仅团购场景启用；副标题显示当前省份或「未设置」。 | ProfileTabUiTest.deliveryOnlyHidesGroupAndPantryEntriesButKeepsMealAndPreferenceEntries、KeepAliveUiTest.profileShowsPendingBadge |
 | 推荐候选池规则（`profile_pool_rules`） | 「常用管理」分区，仅日常选餐场景启用。 | ProfileTabUiTest.deliveryOnlyHidesGroupAndPantryEntriesButKeepsMealAndPreferenceEntries |
-| 首页模块和显示顺序（`profile_meal_planning`） | 「常用管理」分区，条件不变。 | HomeHierarchyUiTest.disablingAllScenesHidesQuickAndMealPlanningEntries |
-| 常用来源（`profile_sources`） | 「常用管理」分区，仅未启用团购场景时显示，跳通知与来源设置。 | HomeHierarchyUiTest.disablingAllScenesHidesQuickAndMealPlanningEntries |
+| 首页模块和显示顺序（`profile_meal_planning`） | 「常用管理」分区，条件不变。 | HomeHierarchyUiTest.disablingAllScenesKeepsPickupAndHomeSettingsButRemovesFeatureEntrances |
+| 常用来源（`profile_sources`） | 「常用管理」分区，仅未启用团购场景时显示，跳通知与来源设置。 | HomeHierarchyUiTest.disablingAllScenesKeepsPickupAndHomeSettingsButRemovesFeatureEntrances |
 | 群消息识别（`profile_notify`） | 「常用管理」分区，仅团购场景启用；后台保活待处理时显示错误色徽标（`profile_keepalive_badge`）。 | KeepAliveUiTest.profileShowsPendingBadge、ProfileTabUiTest.deliveryOnlyHidesGroupAndPantryEntriesButKeepsMealAndPreferenceEntries |
 | AI 模型设置（`profile_byok`） | 「常用管理」分区，条件不变。 | ModelGettingStartedUiTest.presetGuidesKeyCreationAndSaveLeavesSourceLocal |
 | 定时与提醒（`profile_schedule_reminder`） | 「常用管理」分区，仅囤货场景启用。 | ProfileTabUiTest.pantryOnlyHidesMealAndPreferenceEntriesButKeepsReminderEntry |
