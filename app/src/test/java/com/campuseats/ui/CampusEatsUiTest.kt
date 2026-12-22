@@ -135,8 +135,9 @@ class CampusEatsUiTest {
         }
         composeRule.setContent { CampusEatsApp(container) }
         composeRule.waitForTag("tab_MERCHANTS").performClick()
-        composeRule.waitForTag("merchant_more_menu_button").performClick()
-        composeRule.waitForText("同校清单").performClick()
+        // #488 起同校清单入口收进筛选行的展开 chip，再从清单横幅进入。
+        composeRule.waitForTag("merchant_campus_expand").performClick()
+        composeRule.waitForTag("merchant_campus_open").performClick()
         composeRule.waitForText("发现").assertIsDisplayed()
         composeRule.onNodeWithText("已导入").performClick()
         composeRule.onNodeWithText("创作中心").performClick()
@@ -908,8 +909,9 @@ class CampusEatsUiTest {
         composeRule.mainClock.advanceTimeBy(4_500L)
         composeRule.waitForIdle()
 
-        // Soft delete the merchant
-        composeRule.onNodeWithTag("detail_delete_button").performScrollTo().performClick()
+        // Soft delete the merchant（低频管理收进更多菜单）
+        composeRule.onNodeWithTag("detail_more_menu_button").performClick()
+        composeRule.onNodeWithTag("detail_delete_button").performClick()
         composeRule.waitForText("确认删除")
         composeRule.onNodeWithTag("confirm_delete_button").performClick()
 

@@ -112,6 +112,15 @@ class DiscoveryUiTest {
         ),
     )
 
+    private fun openSchoolCampus() {
+        compose.waitForTag("campus_school_大学").performClick()
+        compose.waitForTag("campus_campus_东区").performClick()
+    }
+
+    private fun openGuideCard(id: String) {
+        compose.waitForTag("campus_guide_card_$id").performScrollTo().performClick()
+    }
+
     @Test
     fun selectsSchoolLocallySearchesPreviewsCancelsThenImportsThreeOfTwentyIntoImportedTab() {
         val requests = mutableListOf<Pair<String, JsonObject>>()
@@ -155,16 +164,15 @@ class DiscoveryUiTest {
 
         compose.waitForText("大学").assertIsDisplayed()
         compose.onNodeWithText("学院").assertIsDisplayed()
-        compose.onNodeWithText("搜索学校、校区、清单或商家").performTextInput("午餐17")
-        compose.onNodeWithText("学院").assertDoesNotExist()
-        compose.onNodeWithText("大学").performClick()
-        compose.waitForText("东区").performClick()
+        compose.onNodeWithTag("campus_discovery_search").performTextInput("午餐17")
+        compose.onNodeWithText("夜宵").assertDoesNotExist()
+        openSchoolCampus()
 
         val prefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
         assertThat(prefs.getString("school", null)).isEqualTo("大学")
         assertThat(prefs.getString("campus", null)).isEqualTo("东区")
 
-        compose.waitForText("选择商家 · 食堂").performScrollTo().performClick()
+        openGuideCard("work-1")
         listOf("午餐1", "午餐9", "午餐17").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().performClick()
         }
@@ -191,12 +199,39 @@ class DiscoveryUiTest {
 
         // Reopen without touching prefs: saved school and campus load directly.
         hostKey.value = 1
-        compose.waitForText("切换学校 · 大学 东区").assertIsDisplayed()
-        compose.waitForText("选择商家 · 食堂").assertIsDisplayed()
+        compose.waitForText("大学").assertIsDisplayed()
+        compose.waitForText("食堂").assertIsDisplayed()
         assertThat(requests.filter { it.first == "catalog/select" }).hasSize(2)
         requests.filter { it.first == "catalog/select" }.forEach { (_, body) ->
             assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
         }
+    }
+
+    @Test
+    fun emptySearchResultShowsFallbackAndBackReturnsToDirectory() {
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work, otherWork))) }
+                else -> error("unexpected path $path")
+            }
+        }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+
+        compose.onNodeWithTag("campus_discovery_search").performTextInput("不存在的清单")
+        compose.waitForText("没找到相关内容，换个词试试。").assertIsDisplayed()
+        compose.onNodeWithText("食堂").assertDoesNotExist()
+        compose.onNodeWithText("夜宵").assertDoesNotExist()
+
+        // Clear search, open a guide detail, then back returns to the source directory.
+        compose.onNodeWithTag("campus_discovery_search").performTextClearance()
+        compose.waitForText("夜宵").performScrollTo().performClick()
+        compose.waitForText("烧烤摊").assertIsDisplayed()
+        compose.onNodeWithTag("campus_detail_back").performScrollTo().performClick()
+        compose.waitForText("夜宵").assertIsDisplayed()
+        compose.onNodeWithText("烧烤摊").assertDoesNotExist()
     }
 
     @Test
@@ -243,19 +278,18 @@ class DiscoveryUiTest {
             }
         }
 
-        compose.waitForText("大学").performClick()
-        compose.waitForText("东区").performClick()
+        openSchoolCampus()
 
         // Unsupported format version is rejected with clear message and zero select calls.
-        compose.waitForText("选择商家 · 新版格式").performScrollTo().performClick()
+        openGuideCard("work-future")
         compose.onNodeWithText("烧烤摊").performScrollTo().performClick()
         compose.onNodeWithText("预览差异（1 家）").performScrollTo().performClick()
         compose.waitForText("暂不支持此规则包格式，请更新今吃后重试").assertIsDisplayed()
         assertThat(selectCalls).isEqualTo(0)
-        compose.onNodeWithText("返回目录").performScrollTo().performClick()
+        compose.onNodeWithTag("campus_detail_back").performScrollTo().performClick()
 
         // Higher sender app version triggers upgrade dialog and retains pinned revision.
-        compose.waitForText("选择商家 · 食堂").performScrollTo().performClick()
+        openGuideCard("work-1")
         listOf("午餐1", "午餐9", "午餐17").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().performClick()
         }
@@ -317,8 +351,9 @@ class DiscoveryUiTest {
 
         offline = false
         compose.onNodeWithTag("tab_MERCHANTS").performClick()
-        compose.waitForTag("merchant_more_menu_button").performClick()
-        compose.waitForText("同校清单").performClick()
+        // 同校清单入口迁到列表顶部可收起横幅/chip，不再走更多菜单。
+        compose.waitForTag("merchant_campus_expand").performClick()
+        compose.waitForTag("merchant_campus_open").performClick()
         compose.waitForText("大学").assertIsDisplayed()
     }
 }

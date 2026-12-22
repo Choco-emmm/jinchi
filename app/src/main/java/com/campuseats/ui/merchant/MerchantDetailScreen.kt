@@ -1,6 +1,7 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -26,6 +27,7 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -33,6 +35,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
@@ -181,6 +185,7 @@ fun MerchantDetailScreen(
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
+    var showMoreMenu by remember { mutableStateOf(false) }
     var showAddSource by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WatchSource?>(null) }
     var applyingTemplateForSourceId by remember { mutableStateOf<String?>(null) }
@@ -222,26 +227,52 @@ fun MerchantDetailScreen(
                 },
                 actions = {
                     if (profile != null) {
-                        // 归档入口固定在顶栏：不随用餐记录 / 囤货条目多少被推走。
-                        // 归档方向先弹二次确认；已归档时直接恢复，无需确认。
-                        val archived = profile.merchant.isArchived
-                        IconButton(
-                            onClick = {
-                                if (archived) {
-                                    onToggleArchive(false)
-                                } else {
-                                    showArchiveConfirm = true
-                                }
-                            },
-                            modifier = Modifier.testTag("detail_archive_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (archived) Icons.Default.Unarchive else Icons.Default.Archive,
-                                contentDescription = if (archived) "取消归档" else "归档商家",
-                            )
-                        }
                         IconButton(onClick = onEdit, modifier = Modifier.testTag("detail_edit_button")) {
                             Icon(Icons.Default.Edit, contentDescription = "编辑商家")
+                        }
+                        // 低频管理（归档 / 恢复、删除）收进更多菜单，不随记录区块被推走。
+                        Box {
+                            IconButton(
+                                onClick = { showMoreMenu = true },
+                                modifier = Modifier.testTag("detail_more_menu_button"),
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                            }
+                            DropdownMenu(
+                                expanded = showMoreMenu,
+                                onDismissRequest = { showMoreMenu = false },
+                            ) {
+                                val archived = profile.merchant.isArchived
+                                DropdownMenuItem(
+                                    text = { Text(if (archived) "取消归档" else "归档商家") },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = if (archived) Icons.Default.Unarchive else Icons.Default.Archive,
+                                            contentDescription = null,
+                                        )
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        if (archived) {
+                                            onToggleArchive(false)
+                                        } else {
+                                            showArchiveConfirm = true
+                                        }
+                                    },
+                                    modifier = Modifier.testTag("detail_archive_button"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("删除商家") },
+                                    leadingIcon = {
+                                        Icon(Icons.Default.Delete, contentDescription = null)
+                                    },
+                                    onClick = {
+                                        showMoreMenu = false
+                                        showDeleteConfirm = true
+                                    },
+                                    modifier = Modifier.testTag("detail_delete_button"),
+                                )
+                            }
                         }
                     }
                 },
@@ -270,6 +301,7 @@ fun MerchantDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            DetailSectionHeader("概览", "detail_overview_section")
             // Profile overview card
             Card(
                 shape = RoundedCornerShape(18.dp),
@@ -402,7 +434,16 @@ fun MerchantDetailScreen(
                 }
             }
 
+            DetailSectionHeader("记录", "detail_records_section")
+            activitiesSlot(profile.merchant.id)
+            pantrySlot(profile.merchant.id)
+            trackedSlot(profile.merchant.id)
+            recordsSlot(profile.merchant.id)
+
+            DetailSectionHeader("联系人", "detail_contacts_section")
             contacts()
+
+            DetailSectionHeader("配置", "detail_config_section")
             feedback()
             MerchantMessageAdviceSection(messageAdviceSources)
             smartConfig(profile, watchSources)
@@ -716,35 +757,7 @@ fun MerchantDetailScreen(
                 }
             }
 
-            activitiesSlot(profile.merchant.id)
-
-            pantrySlot(profile.merchant.id)
-
-            trackedSlot(profile.merchant.id)
-
-            recordsSlot(profile.merchant.id)
-
-            // 删除动作留在滚动列底部：归档入口已上移到顶栏，这里不再重复归档。
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                OutlinedButton(
-                    onClick = { showDeleteConfirm = true },
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        contentColor = MaterialTheme.colorScheme.error,
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("detail_delete_button"),
-                ) {
-                    Icon(Icons.Default.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("删除商家")
-                }
-            }
-
-            Spacer(Modifier.height(72.dp))
+            Spacer(Modifier.height(24.dp))
         }
     }
 
@@ -926,6 +939,16 @@ fun MerchantDetailScreen(
             },
         )
     }
+}
+
+@Composable
+private fun DetailSectionHeader(title: String, tag: String) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.Bold,
+        modifier = Modifier.testTag(tag),
+    )
 }
 
 private val WEEKDAY_LABELS = listOf("一", "二", "三", "四", "五", "六", "日")

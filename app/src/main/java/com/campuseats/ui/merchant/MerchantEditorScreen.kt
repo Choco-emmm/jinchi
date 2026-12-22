@@ -4,6 +4,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,7 +26,6 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -39,6 +40,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -177,6 +179,42 @@ fun MerchantEditorScreen(
     var validationError by remember { mutableStateOf<String?>(null) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
 
+    val onSaveClicked: () -> Unit = {
+        val trimmedName = name.trim()
+        val validChannels = channelRows.filter { it.rawTarget.isNotBlank() }
+        when {
+            trimmedName.isEmpty() -> validationError = "请输入商家主名"
+            else -> {
+                validationError = null
+                onSave(
+                    MerchantDraft(
+                        id = existingProfile?.merchant?.id,
+                        name = trimmedName,
+                        aliases = aliases.toList(),
+                        supplyMode = supplyMode,
+                        schedule = schedule,
+                        stance = stance,
+                        noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
+                        notes = notes.trim().takeIf { it.isNotEmpty() },
+                        menuText = menuText.trim(),
+                        ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
+                        groupIds = selectedGroupIds,
+                        channels = validChannels.map { row ->
+                            ChannelEntryDraft(
+                                id = row.id,
+                                platform = row.platform,
+                                label = row.label,
+                                rawTarget = row.rawTarget,
+                                isPreferred = row.isPreferred,
+                                bindAsWatchSource = row.bindAsSource,
+                            )
+                        },
+                    ),
+                )
+            }
+        }
+    }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -196,49 +234,41 @@ fun MerchantEditorScreen(
                         fontWeight = FontWeight.Bold,
                     )
                 },
-                actions = {
-                    TextButton(
-                        onClick = {
-                            val trimmedName = name.trim()
-                            val validChannels = channelRows.filter { it.rawTarget.isNotBlank() }
-                            when {
-                                trimmedName.isEmpty() -> validationError = "请输入商家主名"
-                                else -> {
-                                    validationError = null
-                                    onSave(
-                                        MerchantDraft(
-                                            id = existingProfile?.merchant?.id,
-                                            name = trimmedName,
-                                            aliases = aliases.toList(),
-                                            supplyMode = supplyMode,
-                                            schedule = schedule,
-                                            stance = stance,
-                                            noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
-                                            notes = notes.trim().takeIf { it.isNotEmpty() },
-                                            menuText = menuText.trim(),
-                                            ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
-                                            groupIds = selectedGroupIds,
-                                            channels = validChannels.map { row ->
-                                                ChannelEntryDraft(
-                                                    id = row.id,
-                                                    platform = row.platform,
-                                                    label = row.label,
-                                                    rawTarget = row.rawTarget,
-                                                    isPreferred = row.isPreferred,
-                                                    bindAsWatchSource = row.bindAsSource,
-                                                )
-                                            },
-                                        )
-                                    )
-                                }
-                            }
-                        },
-                        modifier = Modifier.testTag("save_merchant_button"),
+            )
+        },
+        bottomBar = {
+            Surface(tonalElevation = 1.dp) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .imePadding()
+                        .padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    validationError?.let { error ->
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = error,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.padding(12.dp),
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = onSaveClicked,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("save_merchant_button"),
                     ) {
                         Text("保存", fontWeight = FontWeight.Bold)
                     }
-                },
-            )
+                }
+            }
         },
     ) { innerPadding ->
         Column(
@@ -249,31 +279,17 @@ fun MerchantEditorScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            validationError?.let { error ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Text(
-                        text = error,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        style = MaterialTheme.typography.bodyMedium,
-                        modifier = Modifier.padding(12.dp),
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = name,
-                onValueChange = { name = it },
-                label = { Text("商家主名 *") },
-                placeholder = { Text("例如：甜品商家A") },
-                singleLine = true,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("merchant_name_input"),
-            )
+            EditorFormCard("商家资料（对外展示）") {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("商家主名 *") },
+                    placeholder = { Text("例如：甜品商家A") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_name_input"),
+                )
 
             // 供给形态
             SectionHeader("供给形态")
@@ -399,81 +415,85 @@ fun MerchantEditorScreen(
                 }
             }
 
-            // 商家纯文本备注
-            OutlinedTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                label = {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text("商家备注（选填）")
-                        NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
-                    }
-                },
-                placeholder = { Text("如：微辣就很辣 / 顺丰冷链满 88 包邮 / 周五不上新") },
-                minLines = 2,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("merchant_notes"),
-            )
-
-            // 轻量本期菜单：手动粘贴 / 截图 AI 提取菜名与参考价；本地只兜底文字识别。
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = "本期菜单（选填）",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                if (onRecognizeMenuImage != null) OutlinedButton(
-                    onClick = { pickMenuScreenshot.launch("image/*") },
-                    enabled = !menuRecognizing,
-                    modifier = Modifier.testTag("merchant_menu_recognize"),
-                ) {
-                    Text(if (menuRecognizing) "识别中…" else "截图识别菜单")
-                }
             }
-            OutlinedTextField(
-                value = menuText,
-                onValueChange = {
-                    menuText = it
-                    menuNotice = null
-                },
-                label = { Text("菜名与参考价，每行一道") },
-                placeholder = { Text("如：香辣鸡腿堡 ¥18\n杨枝甘露 中杯 ¥12") },
-                supportingText = { menuNotice?.let { Text(it) } },
-                minLines = 3,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("merchant_menu"),
-            )
 
-            // 发团规律说明（锁定规则：用于 AI 托管、AI 识图与智能配置，不被提炼结果改写）
-            OutlinedTextField(
-                value = ruleNote,
-                onValueChange = { ruleNote = it },
-                label = { Text("发团规律说明（用于 AI 托管、AI 识图与智能配置，选填）") },
-                placeholder = { Text("如：每天中午 12 点开团、周三不出摊、口令含“今天的团”") },
-                minLines = 2,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("merchant_rule_note"),
-            )
+            EditorFormCard("私人备注（仅自己可见）") {
+                OutlinedTextField(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("商家备注（选填）")
+                            NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
+                        }
+                    },
+                    placeholder = { Text("如：微辣就很辣 / 顺丰冷链满 88 包邮 / 周五不上新") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_notes"),
+                )
 
-            // 攻略 / 菜单链接
-            OutlinedTextField(
-                value = noteUrl,
-                onValueChange = { noteUrl = it },
-                label = { Text("攻略 / 菜单链接（选填）") },
-                placeholder = { Text("菜单、攻略或评价链接") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth(),
-            )
+                // 发团规律说明（锁定规则：用于 AI 托管、AI 识图与智能配置，不被提炼结果改写）
+                OutlinedTextField(
+                    value = ruleNote,
+                    onValueChange = { ruleNote = it },
+                    label = { Text("发团规律说明（用于 AI 托管、AI 识图与智能配置，选填）") },
+                    placeholder = { Text("如：每天中午 12 点开团、周三不出摊、口令含“今天的团”") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_rule_note"),
+                )
+            }
+
+            EditorFormCard("菜单与渠道（对外展示）") {
+                // 轻量本期菜单：手动粘贴 / 截图 AI 提取菜名与参考价；本地只兜底文字识别。
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "本期菜单（选填）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    if (onRecognizeMenuImage != null) OutlinedButton(
+                        onClick = { pickMenuScreenshot.launch("image/*") },
+                        enabled = !menuRecognizing,
+                        modifier = Modifier.testTag("merchant_menu_recognize"),
+                    ) {
+                        Text(if (menuRecognizing) "识别中…" else "截图识别菜单")
+                    }
+                }
+                OutlinedTextField(
+                    value = menuText,
+                    onValueChange = {
+                        menuText = it
+                        menuNotice = null
+                    },
+                    label = { Text("菜名与参考价，每行一道") },
+                    placeholder = { Text("如：香辣鸡腿堡 ¥18\n杨枝甘露 中杯 ¥12") },
+                    supportingText = { menuNotice?.let { Text(it) } },
+                    minLines = 3,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_menu"),
+                )
+
+                // 攻略 / 菜单链接
+                OutlinedTextField(
+                    value = noteUrl,
+                    onValueChange = { noteUrl = it },
+                    label = { Text("攻略 / 菜单链接（选填）") },
+                    placeholder = { Text("菜单、攻略或评价链接") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
             // 0..N 个渠道入口
             Row(
@@ -627,6 +647,7 @@ fun MerchantEditorScreen(
                     }
                 }
             }
+            }
 
             Spacer(Modifier.height(24.dp))
         }
@@ -665,6 +686,29 @@ fun MerchantEditorScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun EditorFormCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            content()
+        }
     }
 }
 
