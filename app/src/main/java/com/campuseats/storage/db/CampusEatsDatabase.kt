@@ -37,6 +37,7 @@ import com.campuseats.storage.ChannelPlatform
         DurableInboxEntity::class,
         MerchantLearningSampleEntity::class,
         PublicGroupTemplateEntity::class,
+        TakeoutOrderEntity::class,
     ],
     // #45 订单/备注；#46 物流与日历；#54 特别关注；#55 订单回看附图，升到 11。
     // #78 渠道平台统一「小程序」升到 14；用餐时间可空 + 六档餐段升到 15。
@@ -60,7 +61,9 @@ import com.campuseats.storage.ChannelPlatform
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
     // 现货余量校正新增可追溯消耗累计，升到 41。
-    version = 45,
+    // B32：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），升到 46。
+    // 并行分支规则：集成分支合并后统一收口为单一合并版本与 schema（docs/architecture.md）。
+    version = 46,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -89,6 +92,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun durableInboxDao(): DurableInboxDao
     abstract fun merchantLearningSampleDao(): MerchantLearningSampleDao
     abstract fun publicGroupTemplateDao(): PublicGroupTemplateDao
+    abstract fun takeoutOrderDao(): TakeoutOrderDao
 
     companion object {
         private const val DB_NAME = "campus_eats.db"
@@ -1050,6 +1054,35 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /** 45 → 46：外卖待办订单表；旧数据无此表，迁移后为空表，状态默认 PENDING_DELIVERY。 */
+        internal val MIGRATION_45_46 = object : Migration(45, 46) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `takeout_orders` (
+                        `id` TEXT NOT NULL,
+                        `platform` TEXT NOT NULL,
+                        `platformOrderId` TEXT,
+                        `merchantName` TEXT,
+                        `items` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `pickupPointRaw` TEXT,
+                        `acceptedAtEpochMillis` INTEGER,
+                        `droppedAtEpochMillis` INTEGER,
+                        `pickedUpAtEpochMillis` INTEGER,
+                        `cancelledAtEpochMillis` INTEGER,
+                        `aiAssisted` INTEGER NOT NULL,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )""",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_takeout_orders_platform_platformOrderId` " +
+                        "ON `takeout_orders` (`platform`, `platformOrderId`)",
+                )
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1219,6 +1252,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_42_43,
                     MIGRATION_43_44,
                     MIGRATION_44_45,
+                    MIGRATION_45_46,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

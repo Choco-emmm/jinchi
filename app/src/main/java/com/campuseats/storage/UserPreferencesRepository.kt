@@ -127,6 +127,13 @@ data class UserPreferences(
     val mutedUnboundGroups: List<String> = emptyList(),
     /** 待重跑的 AI 托管降级上下文：键为活动 id；空表示无待重跑活动。 */
     val hostedReruns: Map<String, HostedRerunMarker> = emptyMap(),
+    /**
+     * 已开启外卖待办跟踪的平台集合（枚举名，如 `MEITUAN`）。默认空 = 全部关闭；
+     * 不回扫历史通知，也不继承群 AI 托管 / 识图授权。
+     */
+    val takeoutEnabledPlatforms: Set<String> = emptySet(),
+    /** 外卖订单解析的独立 AI 辅助授权；默认关闭，与群 AI 托管权限彼此独立。 */
+    val takeoutAiAssistedEnabled: Boolean = false,
 )
 
 class UserPreferencesRepository(
@@ -249,6 +256,8 @@ class UserPreferencesRepository(
             lastBalanceRefreshEpochMillis = prefs[KEY_LAST_BALANCE_REFRESH_EPOCH_MILLIS],
             mutedUnboundGroups = prefs[KEY_MUTED_UNBOUND_GROUPS].orEmpty().toList(),
             hostedReruns = activeHostedReruns(prefs),
+            takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
+            takeoutAiAssistedEnabled = prefs[KEY_TAKEOUT_AI_ASSISTED_ENABLED] ?: false,
             poolPolicy = RecommendationPoolPolicy(
                 includeDelivery = prefs[KEY_POOL_INCLUDE_DELIVERY] ?: true,
                 includeActiveCampusGroupMeal = prefs[KEY_POOL_INCLUDE_ACTIVE_CAMPUS] ?: true,
@@ -308,6 +317,20 @@ class UserPreferencesRepository(
     /** 观察推荐候选池规则；规则变更后推荐编排下次取数即生效。 */
     fun observePoolPolicy(): Flow<RecommendationPoolPolicy> =
         observePreferences().map { it.poolPolicy }
+
+    /** 开启 / 关闭某平台的外卖待办跟踪；独立于群 AI 托管 / 识图授权。 */
+    suspend fun setTakeoutPlatformEnabled(platform: ChannelPlatform, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty()
+            prefs[KEY_TAKEOUT_ENABLED_PLATFORMS] =
+                if (enabled) current + platform.name else current - platform.name
+        }
+    }
+
+    /** 独立开关：是否允许外卖订单解析走 AI 辅助；默认关闭，不继承群 AI 权限。 */
+    suspend fun setTakeoutAiAssistedEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_TAKEOUT_AI_ASSISTED_ENABLED] = enabled }
+    }
 
     /** 整体覆盖推荐候选池规则；空串 / 非法窗口编码在读取侧回落默认档。 */
     suspend fun updatePoolPolicy(policy: RecommendationPoolPolicy) {
@@ -1263,6 +1286,8 @@ class UserPreferencesRepository(
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
+        private val KEY_TAKEOUT_ENABLED_PLATFORMS = stringSetPreferencesKey("takeout_enabled_platforms")
+        private val KEY_TAKEOUT_AI_ASSISTED_ENABLED = booleanPreferencesKey("takeout_ai_assisted_enabled")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
