@@ -460,6 +460,77 @@ class DailyRecommendationSectionUiTest {
     }
 
     @Test
+    fun blankOneShotSubmitsWithoutDemand() {
+        val profile = TestFixtures.merchantProfile(id = "m1", name = "麻辣香锅")
+        val spy = Spy()
+        val coord = coordinator(aiResult(profile, "回购"), spy = spy)
+
+        composeRule.setScrollableThemedContent {
+            DailyRecommendationSection(
+                coordinator = coord,
+                activeStatuses = emptyList(),
+                onOpenProfile = {},
+                onMerchantClick = {},
+            )
+        }
+
+        // 留空单次需求直接提交：仍走手动 AI 请求，但不携带本餐备注，也不触发本地翻牌。
+        composeRule.onNodeWithTag("eat_oneshot_submit").performClick()
+        assertThat(spy.runnerCalls).isEqualTo(1)
+        assertThat(spy.lastDemand).isNull()
+        assertThat(spy.localCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun unconfiguredOffersAiSettingsEntryAndLocalFlipDoesNotCallRunner() {
+        val spy = Spy()
+        val opened = mutableListOf<Unit>()
+        val coord = coordinator(localResult(), spy = spy, aiAvailable = false)
+
+        composeRule.setScrollableThemedContent {
+            DailyRecommendationSection(
+                coordinator = coord,
+                activeStatuses = emptyList(),
+                onOpenProfile = {},
+                onMerchantClick = {},
+                onOpenAiSettings = { opened += Unit },
+            )
+        }
+
+        composeRule.onNodeWithTag("eat_ai_settings_entry").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_local_flip_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_ai_request_button").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("eat_ai_settings_entry").performClick()
+        assertThat(opened).hasSize(1)
+
+        composeRule.onNodeWithTag("eat_local_flip_button").performClick()
+        assertThat(spy.localCalls).isEqualTo(1)
+        assertThat(spy.runnerCalls).isEqualTo(0)
+    }
+
+    @Test
+    fun recommendationCardClickOpensMerchantProfile() {
+        val profile = TestFixtures.merchantProfile(
+            id = "m1",
+            name = "收藏老店",
+            stance = MerchantStance.FAVORITE,
+        )
+        val opened = mutableListOf<MerchantProfile>()
+        composeRule.setScrollableThemedContent {
+            DailyRecommendationSection(
+                coordinator = coordinator(aiResult(profile, "口碑稳定，适合回购")),
+                activeStatuses = emptyList(),
+                onOpenProfile = {},
+                onMerchantClick = { opened += it },
+            )
+        }
+
+        composeRule.onNodeWithTag("eat_ai_card", useUnmergedTree = true).performClick()
+        assertThat(opened.map { it.merchant.id }).containsExactly("m1")
+    }
+
+    @Test
     fun submitOneShotAndBatchRefreshAreIndependentActions() {
         val profile = TestFixtures.merchantProfile(id = "m1", name = "麻辣香锅")
         val spy = Spy()
