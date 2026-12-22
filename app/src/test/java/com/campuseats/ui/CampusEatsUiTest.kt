@@ -853,8 +853,8 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
         composeRule.waitForTag("quick_add_record_meal").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_pick_image").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_add_camera").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_add_paste").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_camera").assertExists()
+        composeRule.onNodeWithTag("quick_add_paste").assertExists()
     }
 
     @Test

@@ -191,6 +191,10 @@ internal fun rememberDefaultHomeSlots(
         }
     }
 
+    // 顶栏「+」囤货入库：截图识别或手填清单，复用囤货入库确认契约。
+    var pantryImportUri by remember { mutableStateOf<String?>(null) }
+    var pantryManualImport by remember { mutableStateOf(false) }
+
     // 顶栏「+」识图入口：开团截图先验「开团活动」，底层统一走智能捕获路由。
     val groupCapturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         uri?.let { captureHost.runCaptureImage(it.toString(), ContextHint.GROUP_BUY) }
@@ -198,10 +202,6 @@ internal fun rememberDefaultHomeSlots(
     val pantryImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         if (uri != null) pantryImportUri = uri.toString()
     }
-
-    // 顶栏「+」囤货入库：截图识别或手填清单，复用囤货入库确认契约。
-    var pantryImportUri by remember { mutableStateOf<String?>(null) }
-    var pantryManualImport by remember { mutableStateOf(false) }
 
     // 食品柜和翻牌共用确认后的结果。即使库存归零或翻牌已隐藏，仍可撤回。
     var editingStock by remember { mutableStateOf<PantryItem?>(null) }

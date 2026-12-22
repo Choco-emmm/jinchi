@@ -170,6 +170,7 @@ class HomeHierarchyUiTest {
         fontScale: Float = 1f,
         action: (String) -> Unit = {},
         mealPlanningPreferences: MealPlanningPreferences = MealPlanningPreferences(),
+        quickAdd: QuickAddActions = QuickAddActions(),
         decisionContent: (@Composable (List<MerchantProfile>, Long, com.campuseats.storage.MealSlot) -> Unit)? = { pool, _, _ ->
             EatDecisionSection(
                 recommendations = pool.map(::recommendation),
@@ -211,6 +212,7 @@ class HomeHierarchyUiTest {
                             eatDecisionContent = decisionContent,
                             onConsumeStock = { action("consume") },
                             onEditStock = { action("edit") },
+                            quickAdd = quickAdd,
                         ),
                         onOpenMerchants = {},
                         onCreateMerchant = {},
@@ -374,6 +376,34 @@ class HomeHierarchyUiTest {
 
         composeRule.onNodeWithTag("home_top_bar_title").assertIsDisplayed()
         composeRule.onNodeWithTag("home_top_bar_subtitle").assertDoesNotExist()
+    }
+
+    @Test
+    fun quickAddGroupTabPrioritizesCaptureAndKeepsFortyEightDpTargets() {
+        val actions = QuickAddActions(
+            onAddMerchant = {},
+            onRecordMeal = {},
+            onCaptureMeal = {},
+            onRecordGroup = {},
+            onCaptureGroup = {},
+            onRecordOrder = {},
+            onImportFavorites = {},
+            onImportGroupList = {},
+            onImportPantry = {},
+            onAddPantry = {},
+            onOpenLists = {},
+        )
+        mountHome(
+            merchants = emptyList(),
+            mealPlanningPreferences = MealPlanningPreferences(enabledScenes = MealPlanningScene.entries.toSet()),
+            quickAdd = actions,
+        )
+        composeRule.onNodeWithText("开团").performClick()
+        composeRule.onNodeWithTag("topbar_smart_capture").performClick()
+        composeRule.waitForTag("quick_add_capture_group").assertIsDisplayed()
+        assertRenderedAbove("quick_add_capture_group", "quick_add_record_group")
+        val target = bounds("quick_add_capture_group")
+        assertThat((target.bottom - target.top).value).isAtLeast(48f)
     }
 
     @Test

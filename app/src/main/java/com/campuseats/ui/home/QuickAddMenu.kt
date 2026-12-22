@@ -1,7 +1,9 @@
 package com.campuseats.ui.home
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -10,12 +12,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.EventNote
+import androidx.compose.material.icons.automirrored.filled.List
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Kitchen
-import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.Store
@@ -175,7 +177,7 @@ fun buildQuickAddEntries(
                 add(QuickAddEntry(QuickAddEntryId.RECORD_ORDER, "记订单", Icons.AutoMirrored.Filled.ReceiptLong, "记录跟团订单与商品", it))
             }
             actions.onImportGroupList?.let {
-                add(QuickAddEntry(QuickAddEntryId.IMPORT_GROUP_LIST, "群列表导入", Icons.Default.List, "从微信群列表截图绑定发团来源", it))
+                add(QuickAddEntry(QuickAddEntryId.IMPORT_GROUP_LIST, "群列表导入", Icons.AutoMirrored.Filled.List, "从微信群列表截图绑定发团来源", it))
             }
         }
         if (pantry) {
@@ -190,7 +192,7 @@ fun buildQuickAddEntries(
             add(QuickAddEntry(QuickAddEntryId.IMPORT_FAVORITES, "导入收藏商家", Icons.Default.Favorite, "从收藏截图批量识别商家", it))
         }
         actions.onOpenLists?.let {
-            add(QuickAddEntry(QuickAddEntryId.OPEN_LISTS, "同校清单", Icons.Default.List, "发现同学推荐的商家清单", it))
+            add(QuickAddEntry(QuickAddEntryId.OPEN_LISTS, "同校清单", Icons.AutoMirrored.Filled.List, "发现同学推荐的商家清单", it))
         }
     }
     val order = quickAddOrder(tab)
@@ -210,12 +212,31 @@ fun QuickAddSheet(
     onDismiss: () -> Unit,
 ) {
     ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
+        QuickAddSheetContent(
+            entries = entries,
+            onPickImage = onPickImage,
+            onCaptureCamera = onCaptureCamera,
+            onPasteText = onPasteText,
+            onDismiss = onDismiss,
+        )
+    }
+}
+
+@Composable
+internal fun QuickAddSheetContent(
+    entries: List<QuickAddEntry>,
+    onPickImage: () -> Unit,
+    onCaptureCamera: () -> Unit,
+    onPasteText: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
             Text(
                 text = "快捷添加",
                 style = MaterialTheme.typography.titleMedium,
@@ -252,7 +273,7 @@ fun QuickAddSheet(
                 }
             }
             TextButton(
-                onClick = onPickImage,
+                onClick = { onDismiss(); onPickImage() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -262,7 +283,7 @@ fun QuickAddSheet(
                 Text(" 从相册选择截图")
             }
             TextButton(
-                onClick = onCaptureCamera,
+                onClick = { onDismiss(); onCaptureCamera() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -272,7 +293,7 @@ fun QuickAddSheet(
                 Text(" 拍照识别")
             }
             TextButton(
-                onClick = onPasteText,
+                onClick = { onDismiss(); onPasteText() },
                 modifier = Modifier
                     .fillMaxWidth()
                     .heightIn(min = 48.dp)
@@ -287,6 +308,5 @@ fun QuickAddSheet(
                     .fillMaxWidth()
                     .testTag("quick_add_cancel"),
             ) { Text("取消") }
-        }
     }
 }
