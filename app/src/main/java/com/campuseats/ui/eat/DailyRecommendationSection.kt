@@ -1,6 +1,7 @@
 package com.campuseats.ui.eat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -158,21 +160,41 @@ fun DailyRecommendationSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                "按长期偏好推荐，与翻牌独立",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.testTag("eat_ai_scope"),
-            )
-            TextButton(
-                onClick = onOpenProfile,
-                modifier = Modifier.testTag("eat_profile_shortcut"),
-            ) { Text("饮食偏好") }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth < 280.dp || LocalDensity.current.fontScale > 1.25f
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "按长期偏好推荐，与翻牌独立",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("eat_ai_scope"),
+                    )
+                    TextButton(
+                        onClick = onOpenProfile,
+                        modifier = Modifier.testTag("eat_profile_shortcut"),
+                    ) { Text("饮食偏好") }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "按长期偏好推荐，与翻牌独立",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("eat_ai_scope"),
+                    )
+                    TextButton(
+                        onClick = onOpenProfile,
+                        modifier = Modifier.testTag("eat_profile_shortcut"),
+                    ) { Text("饮食偏好") }
+                }
+            }
         }
 
         if (activeStatuses.isNotEmpty()) {

@@ -39,10 +39,11 @@
 
 ### 5.1 单元 / 组合测试
 
-- `DailyRecommendationSectionUiTest`：空输入提交（不携带需求、不触发本地翻牌）、请求中按钮禁用、成功结果徽章与理由、失败兜底提示、未配置本地翻牌、历史召回可达、偏好入口可达、再推荐与单次需求互不干扰、推荐卡片点击进入商家详情、未配置配置入口可达且不调模型。
-- `DailyRecommendationHostIntegrationTest`：
+- `DailyRecommendationSectionUiTest`（18 用例）：空输入提交（不携带需求、不触发本地翻牌）、请求中按钮禁用、成功结果徽章与理由、失败兜底提示、未配置本地翻牌、历史召回可达、偏好入口可达、再推荐与单次需求互不干扰、推荐卡片点击进入商家详情、未配置配置入口可达且不调模型。
+- `DailyRecommendationHostIntegrationTest`（6 用例）：
   - 离线翻牌回退 / 比较只走当前会话，不调 L2；
   - 从翻牌卡打开面板不产生额外 L2 请求（宿主层校验）。
+- `AiChooseSheetVisualProofTest`（2 用例）：浅色/深色、窄屏/大字面板原生绘制。
 
 ### 5.2 视觉证据
 
