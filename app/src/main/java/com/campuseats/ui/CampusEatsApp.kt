@@ -142,6 +142,9 @@ object AppRoutes {
 
     fun merchantDetail(merchantId: String): String = "merchant/$merchantId"
     fun campusLists(creator: Boolean = false) = if (creator) "campus-lists/create" else "campus-lists/discover"
+
+    /** 同校清单宿主分区：`discover` 发现、`imported` 已导入与关注、`create` 创作中心。路由模式不变。 */
+    fun campusListsSection(section: String) = "campus-lists/$section"
     fun merchantEdit(merchantId: String): String = "merchant/$merchantId/edit"
     fun newMealRecord(merchantId: String): String = "meal/new?merchantId=$merchantId"
     fun newUnboundMealRecord(): String = MEAL_NEW_UNBOUND
@@ -697,8 +700,8 @@ private fun CampusEatsContent(
                     onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                     onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                     onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
-                    onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
-                    onOpenCreator = { navController.navigate(AppRoutes.campusLists(creator = true)) },
+                    onOpenCampusLists = { navController.navigate(AppRoutes.campusListsSection("discover")) },
+                    onOpenCreator = { navController.navigate(AppRoutes.campusListsSection("create")) },
                     onOpenContactReport = { navController.navigate(AppRoutes.CONTACT_REPORT) },
                     onOpenContactExtraction = { navController.navigate(AppRoutes.CONTACT_EXTRACTION) },
                     onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },

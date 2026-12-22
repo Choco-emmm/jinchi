@@ -325,10 +325,10 @@ internal fun rememberDefaultHomeSlots(
         authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
         myListsEntry = {
             ProfileEntryCard(
-                title = "发现同校清单",
-                description = "浏览、导入与关注同校清单，制作本机草稿",
+                title = "已导入与关注",
+                description = "已导入的清单与关注作者，可回到发现页继续浏览",
                 tag = "profile_my_lists",
-                onClick = { navController.navigate(AppRoutes.campusLists()) },
+                onClick = { navController.navigate(AppRoutes.campusListsSection("imported")) },
             )
         },
         eatQuickCapture = {
