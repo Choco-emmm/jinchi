@@ -34,6 +34,7 @@ import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TimeSource
@@ -327,6 +328,9 @@ class BackupService(
             tentativeMeals = preferences?.readTentativeMeals(),
             mealPlanning = preferences?.readMealPlanning(),
             mealAlternatives = preferences?.readMealAlternatives().orEmpty(),
+            mealTarget = preferences?.readMealTarget()?.let {
+                MealTargetDto(it.epochDay, it.slot?.name)
+            },
             foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
@@ -608,6 +612,11 @@ class BackupService(
             file.tentativeMeals?.let { store.writeTentativeMeals(it) }
             file.mealPlanning?.let { store.writeMealPlanning(it) }
             store.writeMealAlternatives(file.mealAlternatives)
+            file.mealTarget?.let { dto ->
+                store.writeMealTarget(
+                    StoredMealTarget(dto.epochDay, MealSlot.fromRaw(dto.slot)),
+                )
+            }
         }
     }
 
