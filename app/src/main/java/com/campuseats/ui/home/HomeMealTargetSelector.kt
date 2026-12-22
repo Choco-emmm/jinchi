@@ -90,6 +90,8 @@ internal fun MealTargetPickerSheet(
     availableSlots: List<MealSlot>,
     tagPrefix: String,
     showAll: Boolean = false,
+    availableDays: List<Long>? = null,
+    availableSlotsForDay: ((Long) -> List<MealSlot>)? = null,
     onSelect: (HomeMeal) -> Unit,
     onShowAll: (() -> Unit)? = null,
     onDismiss: () -> Unit,
@@ -102,6 +104,8 @@ internal fun MealTargetPickerSheet(
             availableSlots = availableSlots,
             tagPrefix = tagPrefix,
             showAll = showAll,
+            availableDays = availableDays,
+            availableSlotsForDay = availableSlotsForDay,
             onSelect = onSelect,
             onShowAll = onShowAll,
         )
@@ -116,18 +120,26 @@ internal fun MealTargetPickerContent(
     availableSlots: List<MealSlot>,
     tagPrefix: String,
     showAll: Boolean = false,
+    /** 仅展示这些真实可用日期；null 时沿用今天起 7 天。 */
+    availableDays: List<Long>? = null,
+    /** 按浏览日期返回可用餐段；null 时沿用全局 [availableSlots]。 */
+    availableSlotsForDay: ((Long) -> List<MealSlot>)? = null,
     onSelect: (HomeMeal) -> Unit,
     onShowAll: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    var browsingDay by remember(selected?.day, todayEpochDay) {
-        mutableLongStateOf((selected?.day ?: todayEpochDay).coerceIn(todayEpochDay, todayEpochDay + 6))
+    val dayList: List<Long> = availableDays?.takeIf { it.isNotEmpty() }
+        ?: (todayEpochDay..todayEpochDay + 6).toList()
+    var browsingDay by remember(selected?.day, todayEpochDay, dayList) {
+        mutableLongStateOf((selected?.day ?: dayList.first()).coerceIn(dayList.first(), dayList.last()))
     }
     val browsingDate = LocalDate.ofEpochDay(browsingDay)
-    val dayLabel = when (browsingDay - todayEpochDay) {
-        0L -> "今天"
-        1L -> "明天"
-        else -> browsingDate.dayOfWeek.chineseLabel()
+    val dayOffset = browsingDay - todayEpochDay
+    val dayLabel = when {
+        dayOffset == 0L -> "今天"
+        dayOffset == 1L -> "明天"
+        dayOffset in 2L..6L -> browsingDate.dayOfWeek.chineseLabel()
+        else -> browsingDate.dayOfMonth.toString()
     }
 
     Column(
@@ -153,9 +165,9 @@ internal fun MealTargetPickerContent(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            (0L..6L).forEach { offset ->
-                val epochDay = todayEpochDay + offset
+            dayList.forEachIndexed { index, epochDay ->
                 val date = LocalDate.ofEpochDay(epochDay)
+                val offset = epochDay - todayEpochDay
                 val topLabel = when (offset) {
                     0L -> "今天"
                     1L -> "明天"
@@ -183,7 +195,7 @@ internal fun MealTargetPickerContent(
                             role = Role.Button,
                             onClick = { browsingDay = epochDay },
                         )
-                        .testTag("${tagPrefix}_date_$offset")
+                        .testTag("${tagPrefix}_date_$index")
                         .padding(vertical = 8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -209,7 +221,8 @@ internal fun MealTargetPickerContent(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-        val slotCount = availableSlots.size + if (showAll) 1 else 0
+        val slotsForDay = availableSlotsForDay?.invoke(browsingDay) ?: availableSlots
+        val slotCount = slotsForDay.size + if (showAll) 1 else 0
         Box(Modifier.fillMaxWidth()) {
             val stacked = LocalDensity.current.fontScale > 1.3f || slotCount > 4
             if (stacked) {
@@ -225,7 +238,7 @@ internal fun MealTargetPickerContent(
                             modifier = Modifier.fillMaxWidth().testTag("${tagPrefix}_all"),
                         )
                     }
-                    availableSlots.forEach { slot ->
+                    slotsForDay.forEach { slot ->
                         MealSlotChoice(
                             label = slot.displayName,
                             selected = selected?.day == browsingDay && selected.slot == slot,
@@ -247,7 +260,7 @@ internal fun MealTargetPickerContent(
                             modifier = Modifier.weight(1f).testTag("${tagPrefix}_all"),
                         )
                     }
-                    availableSlots.forEach { slot ->
+                    slotsForDay.forEach { slot ->
                         MealSlotChoice(
                             label = slot.displayName,
                             selected = selected?.day == browsingDay && selected.slot == slot,

@@ -157,45 +157,60 @@ class GroupBuyUiTest {
 
     @Test
     @Config(qualifiers = "w320dp-h640dp")
-    fun campusMealChipsDistinguishSameShopAndHideForOnline() {
+    fun campusMealPickerDistinguishesDayAndSlotAndHidesForOnline() {
         val campus = profile("campus", "小饭堂")
         val online = profile("online", "面包", SupplyMode.ONLINE_BAKERY)
-        val meals = (CampusMealSlot.entries + null).map { slot ->
-            activity(slot?.name ?: "UNSPECIFIED", "campus", now + 3_600_000L).copy(
-                mealSlot = slot, mealDateEpochDay = today.plusDays(1).toEpochDay(),
-                pickupAtEpochMillis = today.plusDays(1).atTime(8, 0).atZone(zone).toInstant().toEpochMilli(),
-            )
-        }
+        val tomorrow = today.plusDays(1).toEpochDay()
+        val lunch = activity("lunch", "campus", now + 3_600_000L, "明日午餐团").copy(
+            mealSlot = CampusMealSlot.LUNCH,
+            mealDateEpochDay = tomorrow,
+            pickupAtEpochMillis = today.plusDays(1).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(),
+        )
+        val dinner = activity("dinner", "campus", now + 3_600_000L, "明日晚餐团").copy(
+            mealSlot = CampusMealSlot.DINNER,
+            mealDateEpochDay = tomorrow,
+            pickupAtEpochMillis = today.plusDays(1).atTime(18, 0).atZone(zone).toInstant().toEpochMilli(),
+        )
         val other = activity("other", "online", now + 3_600_000L, "线上面包", activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY)
         composeRule.setContent {
-            val density = androidx.compose.ui.platform.LocalDensity.current
-            androidx.compose.runtime.CompositionLocalProvider(
-                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, 1.6f),
-            ) {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    GroupBuysAndLeadsSection(
-                        activities = meals + other, leads = emptyList(), merchants = listOf(campus, online),
-                        zoneId = zone, nowEpochMillis = now, onConvertLead = { _, _, _, _, _, _ -> },
-                        onDiscardLead = {}, onOpenActivity = {}, onCreateActivity = {},
-                        onSetDisposition = { _, _ -> }, onDeleteActivity = {},
-                    )
-                }
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                GroupBuysAndLeadsSection(
+                    activities = listOf(lunch, dinner, other), leads = emptyList(), merchants = listOf(campus, online),
+                    zoneId = zone, nowEpochMillis = now, onConvertLead = { _, _, _, _, _, _ -> },
+                    onDiscardLead = {}, onOpenActivity = {}, onCreateActivity = {},
+                    onSetDisposition = { _, _ -> }, onDeleteActivity = {},
+                )
             }
         }
         fun tap(tag: String) = composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
+
+        // 形态切到校园团餐：线上团购不出现，两场校园团餐都在。
         tap("filter_mode_CAMPUS_GROUP_MEAL")
-        for (meal in meals) {
-            tap("filter_meal_${meal.id}")
-            composeRule.onNodeWithTag("activity_meal_${meal.id}", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
-            meals.filterNot { it.id == meal.id }.forEach { composeRule.onNodeWithTag("activity_meal_${it.id}", useUnmergedTree = true).assertDoesNotExist() }
-        }
+        composeRule.waitForText("明日午餐团").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("明日晚餐团").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("线上面包").assertDoesNotExist()
+
+        // 打开共享餐次面板：只渲染真实可用日期，点餐段才提交。
+        tap("group_meal_filter")
+        composeRule.onNodeWithTag("group_meal_date_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("group_meal_slot_lunch").assertIsDisplayed()
+        composeRule.onNodeWithTag("group_meal_slot_dinner").assertIsDisplayed()
+        composeRule.onNodeWithTag("group_meal_slot_breakfast").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("group_meal_slot_lunch").performClick()
+        composeRule.waitForText("明日午餐团").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("明日晚餐团").assertDoesNotExist()
+
+        // 全部餐段清除团餐筛选：两场校园团餐回到列表，不影响翻牌目标。
+        tap("group_meal_filter")
+        composeRule.onNodeWithTag("group_meal_all").performClick()
+        composeRule.onNodeWithText("明日午餐团").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("明日晚餐团").performScrollTo().assertIsDisplayed()
+
+        // 线上团购隐藏餐段入口。
         tap("filter_mode_ONLINE_GROUP_BUY")
-        composeRule.onNodeWithTag("filter_meal_ALL").assertDoesNotExist()
-        composeRule.onNodeWithTag("activity_meal_other", useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("group_meal_filter").assertDoesNotExist()
         composeRule.onNodeWithText("线上面包").performScrollTo().assertIsDisplayed()
-        tap("filter_mode_CAMPUS_GROUP_MEAL")
-        tap("filter_meal_ALL")
-        meals.forEach { composeRule.onNodeWithTag("activity_meal_${it.id}", useUnmergedTree = true).performScrollTo().assertIsDisplayed() }
     }
 
     @Test
