@@ -68,6 +68,7 @@ import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealHomeSection
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.MealPlanningScene
+import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
@@ -113,6 +114,7 @@ data class HomeScreenSlots(
     val merchantManagementBody: @Composable () -> Unit = {},
     val tasteProfileEntry: @Composable () -> Unit = {},
     val authorAccountEntry: @Composable () -> Unit = {},
+    val myListsEntry: (@Composable () -> Unit)? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -174,6 +176,7 @@ fun HomeScreen(
     onCompleteCampusActivity: (String) -> Unit = {},
     pickupPointName: (String?) -> String? = { null },
     onHomeSectionUse: (MealHomeSection) -> Unit = {},
+    mealRecords: List<MealRecord> = emptyList(),
 ) {
     if (mealPlanningOnboardingPending) {
         MealGuide(
@@ -429,6 +432,7 @@ fun HomeScreen(
                         onOpenProvince = onOpenProvince,
                         onOpenBackup = onOpenBackup,
                         onOpenCreator = onOpenCreator,
+                        onOpenCampusLists = onOpenCampusLists,
                         onOpenContactReport = onOpenContactReport,
                         onOpenContactExtraction = onOpenContactExtraction,
                         onOpenNotifySettings = onOpenNotifySettings,
@@ -440,7 +444,9 @@ fun HomeScreen(
                         onOpenPoolRules = onOpenPoolRules,
                         updateEntry = slots.profileUpdateEntry,
                         tasteProfileEntry = { slots.tasteProfileEntry() },
+                        myListsEntry = slots.myListsEntry,
                         authorAccountEntry = slots.authorAccountEntry,
+                        mealRecords = mealRecords,
                         copyGuideDirectJump = copyGuideDirectJump,
                         onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
                         onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,

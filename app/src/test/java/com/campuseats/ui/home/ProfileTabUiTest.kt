@@ -1,0 +1,218 @@
+package com.campuseats.ui.home
+
+import android.content.Context
+import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.core.okio.OkioStorage
+import androidx.datastore.preferences.core.PreferencesSerializer
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.MealPlanningScene
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.testutil.FakeClock
+import com.campuseats.testutil.FakeExternalLaunchPort
+import com.campuseats.testutil.UiResourceLifecycleRule
+import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForCondition
+import com.campuseats.testutil.waitForTag
+import com.campuseats.testutil.waitForText
+import com.campuseats.ui.CampusEatsApp
+import com.google.common.truth.Truth.assertThat
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import java.io.File
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w411dp-h1900dp")
+class ProfileTabUiTest {
+
+    private val composeRule = createComposeRule()
+    private val resourceRule = UiResourceLifecycleRule()
+    private val tempFolder = TemporaryFolder()
+
+    @get:Rule
+    val ruleChain = uiTestRuleChain(resourceRule, composeRule, tempFolder)
+
+    private lateinit var database: CampusEatsDatabase
+    private lateinit var clock: FakeClock
+    private lateinit var prefsScope: CoroutineScope
+    private lateinit var container: AppContainer
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, CampusEatsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        clock = FakeClock(1_760_000_000_000L)
+        prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val prefsDir = tempFolder.newFolder("profile_prefs")
+        val dataStore = DataStoreFactory.create(
+            storage = OkioStorage(
+                fileSystem = FileSystem.SYSTEM,
+                serializer = PreferencesSerializer,
+                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
+            ),
+            scope = prefsScope,
+        )
+        container = AppContainer(
+            clock = clock,
+            database = database,
+            preferencesRepository = UserPreferencesRepository(dataStore),
+            externalLaunchPort = FakeExternalLaunchPort(),
+        )
+        resourceRule.database = database
+        resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
+    }
+
+    private fun mountApp() {
+        composeRule.setContent { CampusEatsApp(container) }
+        composeRule.waitForTag("tab_PROFILE").performClick()
+    }
+
+    private fun setScenes(vararg scenes: MealPlanningScene) = runBlocking {
+        container.preferencesRepository.updateMealPlanningPreferences(
+            MealPlanningPreferences(enabledScenes = scenes.toSet()),
+        )
+    }
+
+    @Test
+    fun greetingShortcutsAndSectionsWithEmptyHistoryKeepNoSampleStats() {
+        mountApp()
+
+        composeRule.waitForTag("profile_greeting").assertIsDisplayed()
+        composeRule.onNodeWithText("今天也要好好吃饭呀").assertIsDisplayed()
+
+        // 无真实用餐记录时不填示例统计。
+        composeRule.onNodeWithTag("profile_stat_meals").assertDoesNotExist()
+        composeRule.onNodeWithTag("profile_stat_spent").assertDoesNotExist()
+        composeRule.onNodeWithTag("profile_stat_shops").assertDoesNotExist()
+
+        // 快捷入口：复盘 / 偏好（居中）/ 取餐点。
+        val ledger = composeRule.waitForTag("profile_meal_ledger").fetchSemanticsNode().boundsInRoot
+        val taste = composeRule.waitForTag("taste_profile_entry").fetchSemanticsNode().boundsInRoot
+        val pickup = composeRule.waitForTag("profile_pickup_points").fetchSemanticsNode().boundsInRoot
+        assertThat(taste.center.x).isGreaterThan(ledger.center.x)
+        assertThat(taste.center.x).isLessThan(pickup.center.x)
+
+        // 「我的清单」与「常用管理」分区。
+        composeRule.waitForText("我的清单").assertIsDisplayed()
+        composeRule.waitForText("常用管理").assertIsDisplayed()
+
+        val entries = listOf(
+            "profile_my_lists",
+            "profile_creator",
+            "author_account",
+            "profile_contact_extraction",
+            "profile_contact_report",
+            "profile_privacy",
+            "profile_province",
+            "profile_pool_rules",
+            "profile_meal_planning",
+            "profile_notify",
+            "profile_byok",
+            "profile_schedule_reminder",
+            "profile_copy_guide",
+            "profile_backup",
+            "profile_help",
+        )
+        entries.forEach { tag ->
+            composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
+        }
+
+        // 备份与同校清单用途表述清楚。
+        composeRule.onNodeWithText("浏览、导入与关注同校清单，制作本机草稿").assertIsDisplayed()
+        composeRule.onNodeWithText("备份本机资料、规则包，可清空数据").assertIsDisplayed()
+    }
+
+    @Test
+    fun ledgerAndBackupOpenFromProfileAndReturnBack() {
+        mountApp()
+
+        composeRule.waitForTag("profile_meal_ledger").performClick()
+        composeRule.waitForTag("meal_tab_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("ledger_back").performClick()
+        composeRule.waitForTag("profile_greeting").assertIsDisplayed()
+
+        composeRule.waitForTag("profile_backup").performScrollTo().performClick()
+        composeRule.waitForTag("import_full_merge_button").performScrollTo().assertIsDisplayed()
+        composeRule.onNode(androidx.compose.ui.test.hasContentDescription("返回")).performClick()
+        composeRule.waitForTag("profile_greeting").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun deliveryOnlyHidesGroupAndPantryEntriesButKeepsMealAndPreferenceEntries() {
+        setScenes(MealPlanningScene.DELIVERY)
+        mountApp()
+
+        composeRule.waitForCondition("团购与囤货相关入口隐藏") {
+            composeRule.onAllNodesWithTag("profile_pickup_points").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("profile_province").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("profile_notify").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("profile_schedule_reminder").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("profile_meal_ledger").assertIsDisplayed()
+        composeRule.onNodeWithTag("taste_profile_entry").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_pool_rules").assertIsDisplayed()
+    }
+
+    @Test
+    fun pantryOnlyHidesMealAndPreferenceEntriesButKeepsReminderEntry() {
+        setScenes(MealPlanningScene.PANTRY)
+        mountApp()
+
+        composeRule.waitForCondition("日常选餐相关入口隐藏") {
+            composeRule.onAllNodesWithTag("profile_meal_ledger").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("taste_profile_entry").fetchSemanticsNodes().isEmpty() &&
+                composeRule.onAllNodesWithTag("profile_pool_rules").fetchSemanticsNodes().isEmpty()
+        }
+        composeRule.onNodeWithTag("profile_notify").assertDoesNotExist()
+        composeRule.onNodeWithTag("profile_pickup_points").assertDoesNotExist()
+        composeRule.onNodeWithTag("profile_province").assertDoesNotExist()
+        composeRule.onNodeWithTag("profile_schedule_reminder").assertIsDisplayed()
+    }
+
+    @Test
+    fun guestCanSaveTastePreferenceWithoutAuthorLogin() {
+        mountApp()
+
+        composeRule.waitForTag("taste_profile_entry").performClick()
+        composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
+        // 未登录不弹作者登录窗，可直接维护长期偏好。
+        composeRule.onNodeWithText("清单作者登录").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("taste_tabloo_input").performScrollTo().performTextInput("香菜")
+        composeRule.onNodeWithTag("taste_tabloo_add").performScrollTo().performClick()
+
+        composeRule.waitForCondition("忌口已写入本地偏好") {
+            runBlocking {
+                container.tasteProfileRepository.profile().userLocked.hardTaboos.contains("香菜")
+            }
+        }
+        val profile = runBlocking { container.tasteProfileRepository.profile() }
+        assertThat(profile.userLocked.hardTaboos).contains("香菜")
+    }
+}

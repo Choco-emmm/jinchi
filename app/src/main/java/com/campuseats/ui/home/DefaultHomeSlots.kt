@@ -264,6 +264,14 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
+        myListsEntry = {
+            ProfileEntryCard(
+                title = "发现同校清单",
+                description = "浏览、导入与关注同校清单，制作本机草稿",
+                tag = "profile_my_lists",
+                onClick = { navController.navigate(AppRoutes.campusLists()) },
+            )
+        },
         eatQuickCapture = {
             EatQuickCaptureBar(
                 onPickImage = onPickImage,

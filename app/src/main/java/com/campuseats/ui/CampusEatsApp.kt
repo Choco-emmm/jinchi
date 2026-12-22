@@ -748,6 +748,7 @@ private fun CampusEatsContent(
                     ) { navController.navigate(AppRoutes.groupActivityDetail(it)) },
                     pendingPickupEntries = pendingPickupEntries,
                     homeMerchantNames = merchantNames,
+                    mealRecords = mealRecords,
                     onOpenGroupActivity = { activity ->
                         navController.navigate(AppRoutes.groupActivityDetail(activity.id))
                     },
