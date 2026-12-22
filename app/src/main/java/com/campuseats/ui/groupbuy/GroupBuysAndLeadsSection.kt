@@ -46,7 +46,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -207,9 +206,7 @@ fun GroupBuysAndLeadsSection(
     var selectedMeal by rememberSaveable(initialMode) { mutableStateOf(TimelineMealFilter.ALL) }
     var selectedMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
-    var segment by remember { mutableStateOf(initialSegment) }
-    // 外部预选值变化时（首页兜底再次直达）同步分段，避免沿用上次手动选择。
-    LaunchedEffect(initialSegment) { segment = initialSegment }
+    var segment by rememberSaveable(initialSegment) { mutableStateOf(initialSegment) }
     var cutoffExpanded by remember { mutableStateOf(false) }
     var keyword by rememberSaveable { mutableStateOf("") }
 

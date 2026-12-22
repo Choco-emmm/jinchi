@@ -49,7 +49,7 @@ internal fun LocalHelpEntry(
                 Text("不配 AI 能做什么？", style = MaterialTheme.typography.titleSmall)
                 Text("加店、翻牌、记餐、管囤货全部离线可用。需要 AI 时去我的 → AI 模型设置。")
                 Text("在哪里找功能？", style = MaterialTheme.typography.titleSmall)
-                Text("商家管店、今日翻牌、开团·囤货追团和入库；缺少入口可在我的 → 首页模块和显示顺序开启。")
+                Text("商家管店、今日翻牌、开团追团、囤货入库；缺少入口可在我的 → 首页模块和显示顺序开启。")
                 Text("截图没识别出来怎么办？", style = MaterialTheme.typography.titleSmall)
                 Text("换清晰原图重试；离线可把解析偏好切到仅本地手补；图文不稳可单独点测试识图。")
                 Text("群里的开团没出现？", style = MaterialTheme.typography.titleSmall)

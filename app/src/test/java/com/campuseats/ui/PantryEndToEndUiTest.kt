@@ -177,8 +177,8 @@ class PantryEndToEndUiTest {
         composeRule.waitForNode(hasTestTag(FoodArtTags.image("food_b03_bagel_plain")), useUnmergedTree = true)
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID")
             .assert(hasText(ITEM_NAME) and hasText("1 袋") and hasText("临期") and hasText("冷冻"))
-        composeRule.onNodeWithTag("group_subtab_GROUP").performClick()
-        composeRule.onNodeWithTag("group_subtab_PANTRY").performClick()
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
+        composeRule.onNodeWithTag("tab_PANTRY").performClick()
         composeRule.waitForText("列表").assertIsDisplayed()
 
         composeRule.runOnIdle { mounted.value = false }
@@ -273,8 +273,12 @@ class PantryEndToEndUiTest {
     }
 
     @Test
-    fun homeCard_clickOpensPantrySubtabAndShowsBatch() {
+    fun homeCard_clickOpensPantryTabAndShowsBatch() {
         composeRule.setContent { CampusEatsApp(container = container) }
+
+        composeRule.waitForTag("tab_PANTRY").performClick()
+        composeRule.waitForTag("pantry_search_input").performScrollTo().performTextReplacement("无匹配现货")
+        composeRule.onNodeWithTag("tab_TODAY").performClick()
 
         // 首页囤货卡的数据来自 Room Flow 首帧，慢机上首帧晚于 setContent：
         // 等真实终态出现再断言，避免在负载高的 runner 上把「还没渲染」读成「没显示」。
@@ -283,36 +287,35 @@ class PantryEndToEndUiTest {
 
         composeRule.onNodeWithTag("home_pantry_card").performClick()
 
-        composeRule.waitForTag("group_subtab_PANTRY").assertIsDisplayed()
+        composeRule.waitForTag("tab_PANTRY").assertIsDisplayed()
         composeRule.waitForTag("pantry_card_$ITEM_ID").assertIsDisplayed()
     }
 
     @Test
-    fun secondTab_keepsFourBottomTabs_andDualSubtabsSwitch() {
+    fun fiveBottomTabs_switchDirectlyBetweenGroupAndPantry() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        // 四 Tab：今日 / 开团·囤货 / 商家 / 我的。
-        listOf("tab_TODAY", "tab_GROUP_BUYS", "tab_MERCHANTS", "tab_PROFILE")
+        // 五 Tab：今日 / 开团 / 囤货 / 商家 / 我的。
+        listOf("tab_TODAY", "tab_GROUP_BUYS", "tab_PANTRY", "tab_MERCHANTS", "tab_PROFILE")
             .forEach { composeRule.onNodeWithTag(it).assertIsDisplayed() }
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
 
-        // 顶部双页签：开团 / 囤货。
-        composeRule.waitForTag("group_subtab_GROUP").assertIsDisplayed()
-        composeRule.onNodeWithTag("group_subtab_PANTRY").assertIsDisplayed()
+        // 直接进入开团。
+        composeRule.waitForNode(hasTestTag("home_top_bar_title") and hasText("开团"))
+        composeRule.onNodeWithTag("tab_PANTRY").assertIsDisplayed()
 
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("group_subtab_GROUP").performClick()
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
     }
 
     @Test
     fun editPantry_clearsProducedAndExpiryDates() {
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForText("编辑现货")
 
@@ -348,8 +351,7 @@ class PantryEndToEndUiTest {
             repeat(3) { container.pantryRepository.consumeOne(ITEM_ID) }
         }
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForText("编辑现货")
         composeRule.waitForNode(hasText("修改只影响本批现货", substring = true))
@@ -393,8 +395,7 @@ class PantryEndToEndUiTest {
             container.pantryRepository.consumeOne(ITEM_ID)
         }
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForText("原入库 2 · 已消耗 1")
         val purchased = composeRule.waitForTag("pantry_purchased_quantity_input")
@@ -432,8 +433,7 @@ class PantryEndToEndUiTest {
     @Test
     fun editPantry_deleteRequiresConfirmationAndRemovesStock() {
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         composeRule.waitForTag("pantry_delete_button").performScrollTo().performClick()
         composeRule.waitForNode(hasText("删除后本批现货与消耗记录无法恢复", substring = true))
@@ -453,8 +453,7 @@ class PantryEndToEndUiTest {
         val original = currentEntity()
         clock.advanceByMillis(100)
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_card_$ITEM_ID").performScrollTo().performClick()
         val quantity = composeRule.waitForTag("pantry_quantity_input")
         for (bad in listOf("0", "-1", "2.5", "2147483648")) {
@@ -493,8 +492,7 @@ class PantryEndToEndUiTest {
     fun merchantDetail_showsEmbeddedPantrySectionAndQuickAddEntry() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag(FoodArtTags.merchant(ITEM_ID)).performClick()
 
         composeRule.waitForTag("detail_pantry_section").assertIsDisplayed()
@@ -512,8 +510,7 @@ class PantryEndToEndUiTest {
     fun consume_toZero_persistsDepletion_andUndoRestoresSnapshot() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
 
         composeRule.waitForTag("pantry_consume_$ITEM_ID").performClick()
         composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
@@ -532,8 +529,7 @@ class PantryEndToEndUiTest {
     fun notice_logMeal_prefillsMerchantNameAndReferencePrice() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_consume_$ITEM_ID").performClick()
 
         composeRule.waitForTag("pantry_notice_log").performClick()
@@ -563,8 +559,7 @@ class PantryEndToEndUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_consume_$privateId").performScrollTo().performClick()
         composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_notice_undo").assertIsDisplayed()

@@ -15,7 +15,7 @@ Single-module Android app (`:app`, Kotlin + Jetpack Compose Material 3 + Room + 
 | `recommend/` & `groupbuy/` | Flip-card recommendation engine (`RecommendationEngine`, `RecommendationService`) and urgent group-meal banner provider |
 | `reminder/` | Price-check & group-buy `AlarmManager` schedulers, triggers, receivers, and `CalendarContract` fallback |
 | `notify/` | `CampusEatsNotificationListenerService`, default-capture + source-blocklist `NotificationChannelPolicy`, `NotificationOrchestrator`, `NotificationGateway` |
-| `ui/` | Root shell & routes (`CampusEatsApp.kt`), 4-tab `home/HomeScreen.kt` + `home/ProfileTab.kt`, feature screens (`merchant/`, `eat/`, `meal/`, `groupbuy/`, `pricecheck/`, `capture/`, `share/`, `settings/`), shared `components/` & `theme/` |
+| `ui/` | Root shell & routes (`CampusEatsApp.kt`), adaptive five-tab `home/HomeScreen.kt` + `home/ProfileTab.kt`, feature screens (`merchant/`, `eat/`, `meal/`, `groupbuy/`, `pricecheck/`, `capture/`, `share/`, `settings/`), shared `components/` & `theme/` |
 
 ## Injectable seams (`core/AppContainer.kt`)
 
@@ -39,8 +39,9 @@ All external side effects are injected through `AppContainer` constructor parame
   - `ui/meal/MealAndPantryNavGraph.kt` (6)
 - Registration interleaves segments from these files. Follow `registerDestinations` in the root for the actual order. `NavigationBaselineUiTest` checks it and the arguments against `NavigationBaseline.kt`.
 - `ui/home/DefaultHomeSlots.kt` assembles default tab content with `ui/groupbuy/GroupBuyHomeSlots.kt`. Keep both in the app composition so filters and lead drafts survive navigation. The root retains external input handling, shared state, calendar permission, insets and messages, with a 1,200-line limit.
-- Root navigation is the four first-level tabs `今日` / `开团·囤货` / `商家` / `我的` (`HomeTab` in `ui/home/HomeScreen.kt`; ADR-0017 替代 ADR-0008 五 Tab). 用餐记录不再独占底部 Tab，经今日顶栏图标与我的页「用餐复盘」卡片双入口进入 `AppRoutes.MEAL_LEDGER`。The `商家` tab body is mounted through the `merchantManagementBody` slot and owned by `ui/merchant/MerchantManagementTab.kt` (filter state stays in the merchant feature package); the `MERCHANTS` sub-route reuses the same tab composable for entries reached from home / group-buy banners.
+- Root navigation is `今日` / `开团` / `囤货` / `商家` / `我的` (`HomeTab` in `ui/home/HomeScreen.kt`; ADR-0026 修订 ADR-0017、ADR-0022). 用餐记录不再独占底部 Tab，经今日顶栏图标与我的页「用餐复盘」卡片双入口进入 `AppRoutes.MEAL_LEDGER`。The `商家` tab body is mounted through the `merchantManagementBody` slot and owned by `ui/merchant/MerchantManagementTab.kt` (filter state stays in the merchant feature package); the `MERCHANTS` sub-route reuses the same tab composable for entries reached from home / group-buy banners.
 - Keep new feature state and route subgraphs extracted into their feature packages rather than growing `CampusEatsApp.kt`.
+- 原「开团·囤货」页内两个页签分别移至底栏，按已有开团、囤货场景开关独立显示。任一模块开启时可在对应顶栏打开采购建议。今日、商家、我的始终保留。关闭当前业务页回今日，详情返回原页。普通切换按页名保存筛选和滚动位置。今日的查看全部、待核实、食品柜直达会清除对应目标页的旧筛选和位置，避免遮住指定内容。
 - Incoming `ACTION_SEND` / `ACTION_SEND_MULTIPLE` images 与顶栏常驻「+」、各 Tab 快捷识图统一交给 `capture/SmartCaptureRouter`（意图判定 + `ContextHint` 先验），再由它分派到 `capture/`（开团活动 / 用餐记录）、`order/` 或 `favorites/import`；UI 侧状态由 `ui/capture/SmartCaptureHost` 持有。`ui/share/ShareImportScreen.kt` 与 `ShareOrderPickScreen.kt` 仅作旧系统分享链路/测试直挂保留，生产不再直接绑定某个 OCR 流程。
 - `TodayActionHomeBody` fixes the 今日 action-home first-screen order: 单行异常 / 紧急状态条（仅在出现时占位）→ 此刻能跟的团（无团折叠为单行）→ 今日待办（待取餐 + 临期囤货合区，无事项整区隐藏）→ 下一顿吃什么（`ui/eat/WhatToEatSection` 宿主，预留规则按钮槽位）。Secondary sections stay on `surfaceContainer` without elevation; only the flip card uses `surface` + outline + elevation.
 - Theme tokens live in `ui/theme/`: warm light scheme plus a warm roasted-coffee dark scheme following `isSystemInDarkTheme()` (`CampusEatsTheme(darkTheme = …)` pins it for tests). Prices, countdowns and counters use `TextStyle.tabularNumerals()`.

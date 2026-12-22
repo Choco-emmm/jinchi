@@ -134,8 +134,7 @@ class PrivatePantryUiTest {
     fun pantryList_rendersPrivateItemsWithLabelOrFallback_andNoMerchantJump() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
 
         composeRule.waitForTag("pantry_card_$LABELED_ID").assertIsDisplayed()
         composeRule.onNodeWithTag(FoodArtTags.merchant(LABELED_ID), useUnmergedTree = true)

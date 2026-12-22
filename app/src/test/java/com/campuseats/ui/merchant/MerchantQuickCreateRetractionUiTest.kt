@@ -106,8 +106,7 @@ class MerchantQuickCreateRetractionUiTest {
     @Test
     fun quickCreate_showsNonBlockingSnackbar_andRetractingArchivesIt() {
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_add_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 
@@ -163,8 +162,7 @@ class MerchantQuickCreateRetractionUiTest {
     @Test
     fun quickCreate_keepingMerchant_leavesItActive() {
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_add_button").performScrollTo().performClick()
         composeRule.waitForIdle()
 

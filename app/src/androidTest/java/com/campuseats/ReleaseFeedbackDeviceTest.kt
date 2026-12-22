@@ -380,8 +380,7 @@ class ReleaseFeedbackDeviceTest {
     @Test fun spaceEditsSurviveImmediateExitAndInvalidCap() = runBlocking<Unit> {
         ui.setContent { CampusEatsApp(app) }
         fun open() {
-            tag("tab_GROUP_BUYS").performClick()
-            tag("group_subtab_PANTRY").performClick()
+            tag("tab_PANTRY").performClick()
             tag("space_overview_toggle").performScrollTo().performClick()
             tag("space_editor_toggle_ROOM_TEMP").performScrollTo().performClick()
         }
@@ -412,8 +411,7 @@ class ReleaseFeedbackDeviceTest {
         repo.upsert(draft.copy(id = "history", quantity = 1))
         repo.consumeOne("history")
         ui.setContent { CampusEatsApp(app) }
-        tag("tab_GROUP_BUYS").performClick()
-        tag("group_subtab_PANTRY").performClick()
+        tag("tab_PANTRY").performClick()
         fun search(text: String) = tag("pantry_search_input").performScrollTo().performTextReplacement(text)
         search("家里")
         tag("pantry_card_home").performScrollTo()
@@ -515,8 +513,7 @@ class ReleaseFeedbackDeviceTest {
         val uri = Uri.fromFile(receipt).toString()
         val picker = ImagePicker()
         ui.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) { CampusEatsApp(app) } }
-        tag("tab_GROUP_BUYS").performClick()
-        tag("group_subtab_PANTRY").performClick()
+        tag("tab_PANTRY").performClick()
         fun pick(image: String?, button: String = "pantry_import_button") {
             tag(button).performScrollTo().performClick()
             ui.runOnIdle { picker.finish(image) }
@@ -612,8 +609,7 @@ class ReleaseFeedbackDeviceTest {
         app.pantryRepository.upsert(PantryItemDraft(id = "test", merchantId = id, itemName = "合成库存",
             quantity = 1, unit = "袋", storageType = PantryStorageType.FREEZER))
         ui.setContent { CampusEatsApp(app) }
-        tag("tab_GROUP_BUYS").performClick()
-        tag("group_subtab_PANTRY").performClick()
+        tag("tab_PANTRY").performClick()
         tag("pantry_search_input").performTextReplacement("合成库存")
         tag("pantry_consume_test").performScrollTo().performClick()
         tag("pantry_notice_undo").assertIsDisplayed()

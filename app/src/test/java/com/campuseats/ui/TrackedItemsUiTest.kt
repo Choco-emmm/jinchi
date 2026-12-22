@@ -145,8 +145,7 @@ class TrackedItemsUiTest {
     fun replenishment_wishlistClick_launchesMerchantPreferredChannel() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
 
         // 囤货子页的待补货卡片来自 Room Flow 首帧，慢机上晚于点击渲染：
         // 等真实终态出现再断言，避免把「还没渲染」读成「没显示」。
