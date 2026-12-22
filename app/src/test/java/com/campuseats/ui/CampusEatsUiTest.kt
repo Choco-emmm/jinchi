@@ -452,7 +452,7 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("profile_byok").performScrollTo().assertIsDisplayed()
 
         // 入口二：我的页「用餐复盘」卡片 → 完整列表
-        composeRule.onNodeWithTag("profile_meal_ledger").performClick()
+        composeRule.onNodeWithTag("profile_meal_ledger").performScrollTo().performClick()
         composeRule.waitForTag("meal_tab_summary").assertIsDisplayed()
         composeRule.onNodeWithTag("meal_tab_add").assertIsDisplayed()
         composeRule.onNodeWithTag("ledger_back").performClick()
