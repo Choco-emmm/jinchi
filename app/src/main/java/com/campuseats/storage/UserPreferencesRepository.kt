@@ -801,6 +801,31 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_ALTERNATIVES] = backupJson.encodeToString(values.distinct()) }
     }
 
+    private val targetDayKey = longPreferencesKey("meal_target_epoch_day")
+    private val targetSlotKey = stringPreferencesKey("meal_target_slot")
+
+    /** 翻牌目标：用餐日与餐次分别保存；缺键 / 坏枚举回退为 null，由窗口解析兜底。 */
+    fun observeMealTarget(): Flow<StoredMealTarget?> = dataStore.data
+        .map { prefs ->
+            val day = prefs[targetDayKey]
+            val slot = prefs[targetSlotKey]?.let { MealSlot.fromRaw(it) }
+            if (day == null && slot == null) null else StoredMealTarget(day, slot)
+        }
+        .distinctUntilChanged()
+
+    suspend fun setMealTarget(day: Long?, slot: MealSlot?) {
+        dataStore.edit { prefs ->
+            if (day == null) prefs.remove(targetDayKey) else prefs[targetDayKey] = day
+            if (slot == null) prefs.remove(targetSlotKey) else prefs[targetSlotKey] = slot.name
+        }
+    }
+
+    override suspend fun readMealTarget(): StoredMealTarget? = observeMealTarget().first()
+
+    override suspend fun writeMealTarget(value: StoredMealTarget) {
+        setMealTarget(value.epochDay, value.slot)
+    }
+
     suspend fun keepAlternative(day: Long, slot: MealSlot, merchantId: String, activityId: String?) {
         dataStore.edit { prefs ->
             val saved = alternatives(prefs[KEY_ALTERNATIVES])
