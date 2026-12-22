@@ -5,11 +5,11 @@ import androidx.compose.ui.graphics.compositeOver
 
 // P1「现烤吐司」原色。亮橙配可可色图标，正文和文字按钮使用深浅适配色。
 internal val ToastOrange = Color(0xFFFF592E)
-internal val ToastCocoa = Color(0xFF302019)
+internal val ToastCocoa = Color(0xFF301E14)
 internal val ToastGold = Color(0xFFFFCA39)
 internal val ToastPea = Color(0xFF7CA664)
 
-val WarmBackground = Color(0xFFFFF3D9)
+val WarmBackground = Color(0xFFFFF9EB)
 val WarmSurface = Color(0xFFFFFAF0)
 val WarmSurfaceVariant = Color(0xFFF3E1CB)
 val WarmSurfaceContainer = Color(0xFFFFECCE)
@@ -22,7 +22,7 @@ val WarmOnPrimary = WarmSurface
 val WarmPrimaryContainer = Color(0xFFFFDCCD)
 val WarmOnPrimaryContainer = Color(0xFF602007)
 
-val WarmSecondary = Color(0xFF40612F)
+val WarmSecondary = Color(0xFF385731)
 val WarmOnSecondary = WarmSurface
 val WarmSecondaryContainer = ToastPea.copy(alpha = 0.20f).compositeOver(WarmSurface)
 val WarmOnSecondaryContainer = Color(0xFF203B17)

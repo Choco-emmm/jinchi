@@ -3,6 +3,7 @@ package com.campuseats.ui.home
 import com.google.common.truth.Truth.assertThat
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -11,8 +12,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.DpRect
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.height
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.recommend.RecommendationReason
@@ -245,7 +244,7 @@ class HomeHierarchyUiTest {
         )
         composeRule.onNodeWithTag("meal_target_selector").assertDoesNotExist()
         composeRule.onNodeWithText("开团").performClick()
-        composeRule.onNodeWithTag("group_subtab_PANTRY").assertDoesNotExist()
+        composeRule.onNodeWithTag("tab_PANTRY").assertDoesNotExist()
         composeRule.onNodeWithText("线上面包店").assertIsDisplayed()
     }
 
@@ -258,6 +257,7 @@ class HomeHierarchyUiTest {
         )
         composeRule.onNodeWithTag("home_today_todos").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_GROUP_BUYS").assertDoesNotExist()
+        composeRule.onNodeWithTag("tab_PANTRY").assertDoesNotExist()
         composeRule.onNodeWithTag("topbar_meal_ledger").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.onNodeWithTag("profile_meal_planning").assertIsDisplayed()
@@ -345,13 +345,23 @@ class HomeHierarchyUiTest {
     }
 
     @Test
-    fun homeTopBar_keepsTitleAndSubtitleOnSingleLineWithoutWrapping() {
+    fun homeTopBar_showsTitleWithoutPersistentSubtitle() {
         mountHome(merchants = listOf(profile("m-a", "一号食堂")), withUrgentCutoff = false)
 
-        val title = bounds("home_top_bar_title")
-        val subtitle = bounds("home_top_bar_subtitle")
+        composeRule.onNodeWithTag("home_top_bar_title").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_top_bar_subtitle").assertDoesNotExist()
+    }
 
-        assertWithMessage("标题高度 ${title.height} 应保持单行").that(title.height <= 40.dp).isTrue()
-        assertWithMessage("副标题高度 ${subtitle.height} 应保持单行").that(subtitle.height <= 28.dp).isTrue()
+    @Test
+    fun pantryOnlyShowsStockBetweenTodayAndMerchants() {
+        mountHome(
+            merchants = emptyList(),
+            mealPlanningPreferences = MealPlanningPreferences(enabledScenes = setOf(MealPlanningScene.PANTRY)),
+        )
+        composeRule.onNodeWithTag("tab_GROUP_BUYS").assertDoesNotExist()
+        val tabs = listOf("tab_TODAY", "tab_PANTRY", "tab_MERCHANTS", "tab_PROFILE")
+        tabs.zipWithNext { a, b -> assertThat(bounds(a).right).isAtMost(bounds(b).left) }
+        composeRule.onNodeWithTag("tab_PANTRY").performClick()
+        composeRule.onNodeWithTag("home_top_bar_title").assertTextEquals("囤货")
     }
 }

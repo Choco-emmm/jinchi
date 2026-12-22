@@ -114,8 +114,7 @@ class MerchantDraftPreserveRoundtripUiTest {
 
     private fun openPantryEditor() {
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_add_button").performScrollTo().performClick()
         composeRule.waitForIdle()
     }

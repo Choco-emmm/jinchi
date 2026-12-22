@@ -143,11 +143,10 @@ class TrackedPantryStapleUiTest {
     fun depletedPantry_oneClick_addsToStapleTrackedItems() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_consume_$PANTRY_ID").performClick()
 
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.onNodeWithTag("pantry_toggle_depleted").performClick()
         composeRule.waitForTag("pantry_staple_$PANTRY_ID").performClick()
 

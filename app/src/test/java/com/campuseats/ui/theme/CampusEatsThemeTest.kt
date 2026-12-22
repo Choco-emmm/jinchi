@@ -49,10 +49,11 @@ class CampusEatsThemeTest {
     fun lightTheme_usesToastPaperAndCocoaWithReadableActionsAndDeadlines() {
         val light = mountTheme(darkTheme = false)
 
-        assertThat(light.colors.background).isEqualTo(Color(0xFFFFF3D9))
+        assertThat(light.colors.background).isEqualTo(Color(0xFFFFF9EB))
         assertThat(light.colors.surface).isEqualTo(Color(0xFFFFFAF0))
-        assertThat(light.colors.onSurface).isEqualTo(Color(0xFF302019))
+        assertThat(light.colors.onSurface).isEqualTo(Color(0xFF301E14))
         assertThat(light.colors.tertiaryContainer).isEqualTo(Color(0xFFFFCA39))
+        assertThat(light.colors.secondary).isEqualTo(Color(0xFF385731))
         assertReadableActions(light)
 
         // 表面比底色更亮，主卡才能从暖米白底上浮起来

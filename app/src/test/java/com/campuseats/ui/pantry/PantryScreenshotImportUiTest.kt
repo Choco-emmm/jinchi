@@ -149,8 +149,7 @@ class PantryScreenshotImportUiTest {
                 CampusEatsApp(container = container)
             }
         }
-        composeRule.waitForTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_import_button").performScrollTo()
     }
 
@@ -228,8 +227,8 @@ class PantryScreenshotImportUiTest {
         click("pantry_import_confirm")
         composeRule.waitForText("当前现货 2")
 
-        click("group_subtab_GROUP")
-        click("group_subtab_PANTRY")
+        click("tab_GROUP_BUYS")
+        click("tab_PANTRY")
         composeRule.waitForText("当前现货 2")
         pickAndCheckFirstRow("content://demo/second", "吐司")
         click("pantry_import_confirm")
