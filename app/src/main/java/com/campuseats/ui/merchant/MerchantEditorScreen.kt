@@ -62,6 +62,7 @@ import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantPrefill
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
@@ -93,9 +94,11 @@ fun MerchantEditorScreen(
     onSave: (MerchantDraft) -> Unit,
     /** 菜单截图识别入口：传图片 URI 与结果回调；为空时只保留手动粘贴 / 编辑。 */
     onRecognizeMenuImage: ((String, (Result<MenuRecognition>) -> Unit) -> Unit)? = null,
+    /** 从捕获流程带进入的上下文预填；仅初始化表单，取消 / 返回不回写宿主。 */
+    prefill: MerchantPrefill = MerchantPrefill(),
 ) {
     var name by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.name ?: "")
+        mutableStateOf(existingProfile?.merchant?.name ?: prefill.name)
     }
     var supplyMode by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.supplyMode ?: initialSupplyMode)
@@ -113,7 +116,7 @@ fun MerchantEditorScreen(
         mutableStateOf(existingProfile?.merchant?.notes ?: "")
     }
     var menuText by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.menuText ?: "")
+        mutableStateOf(existingProfile?.merchant?.menuText ?: prefill.menuText ?: "")
     }
     var menuNotice by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
     var menuRecognizing by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
@@ -138,7 +141,7 @@ fun MerchantEditorScreen(
     var aliasInput by remember { mutableStateOf("") }
     val aliases = remember(existingProfile?.merchant?.id) {
         mutableStateListOf<String>().apply {
-            existingProfile?.merchant?.aliases?.let { addAll(it) }
+            existingProfile?.merchant?.aliases?.let { addAll(it) } ?: addAll(prefill.aliases)
         }
     }
     var selectedGroupIds by remember(existingProfile?.merchant?.id) {
@@ -164,12 +167,14 @@ fun MerchantEditorScreen(
                     SupplyMode.CAMPUS_GROUP_MEAL -> ChannelPlatform.WECHAT_GROUP
                     SupplyMode.ONLINE_BAKERY -> ChannelPlatform.WEIDIAN
                     SupplyMode.RETAIL_BRAND -> ChannelPlatform.TAOBAO_TMALL
+                    SupplyMode.ON_SITE -> ChannelPlatform.OFFLINE_MARKET
                 }
                 add(
                     EditableChannelRow(
                         platform = defaultPlatform,
+                        rawTarget = prefill.channelTarget ?: "",
                         isPreferred = true,
-                        bindAsSource = defaultBindAsSource(defaultPlatform, ""),
+                        bindAsSource = defaultBindAsSource(defaultPlatform, prefill.channelTarget ?: ""),
                     )
                 )
             }
@@ -290,6 +295,14 @@ fun MerchantEditorScreen(
                         .fillMaxWidth()
                         .testTag("merchant_name_input"),
                 )
+                prefill.sourceKind?.takeIf { it.isNotBlank() }?.let { source ->
+                    Text(
+                        text = source,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("merchant_source_hint"),
+                    )
+                }
 
             // 供给形态
             SectionHeader("供给形态")

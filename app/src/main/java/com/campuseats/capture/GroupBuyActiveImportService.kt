@@ -472,7 +472,7 @@ class GroupBuyActiveImportService(
                 "只输出宽容 JSON，不要解释、不要 Markdown：\n" +
                 "{\n" +
                 "  \"merchantName\": \"商家名（看不清就留空字符串）\",\n" +
-                "  \"supplyMode\": \"CAMPUS_GROUP_MEAL | ONLINE_BAKERY | DELIVERY | RETAIL_BRAND（推断不出留空）\",\n" +
+                "  \"supplyMode\": \"CAMPUS_GROUP_MEAL | ONLINE_BAKERY | DELIVERY | RETAIL_BRAND | ON_SITE（推断不出留空）\",\n" +
                 "  \"openAt\": \"yyyy-M-d HH:mm 或留空\",\n" +
                 "  \"cutoffAt\": \"yyyy-M-d HH:mm 或留空\",\n" +
                 "  \"pickupAt\": \"yyyy-M-d HH:mm 或留空\",\n" +

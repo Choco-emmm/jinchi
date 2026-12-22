@@ -255,6 +255,7 @@ class UserPreferencesRepository(
                 includePermanentCampusGroupMealWithoutActivity =
                     prefs[KEY_POOL_INCLUDE_PERMANENT_CAMPUS] ?: false,
                 includePantryStock = prefs[KEY_POOL_INCLUDE_PANTRY] ?: false,
+                includeOnSiteDining = prefs[KEY_POOL_INCLUDE_ON_SITE] ?: true,
                 campusPickupWindow = CampusPickupWindow.fromCode(prefs[KEY_POOL_PICKUP_WINDOW]),
                 tomorrowBreakfast = prefs[KEY_POOL_TOMORROW_BREAKFAST] ?: true,
                 tomorrowLunch = prefs[KEY_POOL_TOMORROW_LUNCH] ?: true,
@@ -317,6 +318,7 @@ class UserPreferencesRepository(
             prefs[KEY_POOL_INCLUDE_PERMANENT_CAMPUS] =
                 policy.includePermanentCampusGroupMealWithoutActivity
             prefs[KEY_POOL_INCLUDE_PANTRY] = policy.includePantryStock
+            prefs[KEY_POOL_INCLUDE_ON_SITE] = policy.includeOnSiteDining
             prefs[KEY_POOL_PICKUP_WINDOW] = policy.campusPickupWindow.code
             prefs[KEY_POOL_TOMORROW_BREAKFAST] = policy.tomorrowBreakfast
             prefs[KEY_POOL_TOMORROW_LUNCH] = policy.tomorrowLunch
@@ -1245,6 +1247,7 @@ class UserPreferencesRepository(
         private val KEY_POOL_INCLUDE_ACTIVE_CAMPUS = booleanPreferencesKey("pool_include_active_campus")
         private val KEY_POOL_INCLUDE_PERMANENT_CAMPUS = booleanPreferencesKey("pool_include_permanent_campus")
         private val KEY_POOL_INCLUDE_PANTRY = booleanPreferencesKey("pool_include_pantry")
+        private val KEY_POOL_INCLUDE_ON_SITE = booleanPreferencesKey("pool_include_on_site")
         private val KEY_POOL_PICKUP_WINDOW = stringPreferencesKey("pool_pickup_window")
         private val KEY_POOL_TOMORROW_BREAKFAST = booleanPreferencesKey("pool_tomorrow_breakfast")
         private val KEY_POOL_TOMORROW_LUNCH = booleanPreferencesKey("pool_tomorrow_lunch")

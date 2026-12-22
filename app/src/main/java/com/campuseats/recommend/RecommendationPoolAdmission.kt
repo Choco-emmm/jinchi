@@ -69,7 +69,8 @@ object RecommendationPoolAdmission {
      * - 常驻外卖：[RecommendationPoolPolicy.includeDelivery]；
      * - 校园团餐：命中窗口的可订中活动归 [includeActiveCampusGroupMeal]；无命中活动时
      *   （未开团 / 已截团 / 取餐日或餐段不匹配）归 [includePermanentCampusGroupMealWithoutActivity]；
-     * - 线上团购 / 零售品牌：不进入每日推荐正餐池，保持既有写死排除，不受囤货开关影响。
+     * - 线上团购 / 零售品牌：不进入每日推荐正餐池，保持既有写死排除，不受囤货开关影响；
+     * - 实体店（到店）：归 [includeOnSiteDining] 开关，无活动也可作为翻牌候选。
      */
     fun admits(
         merchant: Merchant,
@@ -84,5 +85,6 @@ object RecommendationPoolAdmission {
             else policy.includePermanentCampusGroupMealWithoutActivity
         }
         SupplyMode.ONLINE_BAKERY, SupplyMode.RETAIL_BRAND -> false
+        SupplyMode.ON_SITE -> policy.includeOnSiteDining
     }
 }
