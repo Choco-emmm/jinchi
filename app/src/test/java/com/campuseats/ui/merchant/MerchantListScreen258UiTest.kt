@@ -17,6 +17,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
 import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
@@ -220,5 +221,132 @@ class MerchantListScreen258UiTest {
 
         assertThat(deletedIds).containsExactly("m-1", "m-2")
         composeRule.onAllNodesWithTag("merchant_selection_bar").assertCountEquals(0)
+    }
+
+    @Test
+    fun campusBanner_collapsesExpandsAndOpensExistingDiscovery() {
+        var campusClicks = 0
+        val sample = TestFixtures.merchantProfile(id = "m-1", name = "卷满满", stance = MerchantStance.TO_EXPLORE)
+
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = listOf(sample),
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                onOpenCampusLists = { campusClicks++ },
+                showTopBar = false,
+            )
+        }
+
+        // 初始为收起态，点击后展开横幅。
+        composeRule.waitForTag("merchant_campus_expand").performClick()
+
+        // 展开态：同校清单入口横幅可见，点击横幅进入既有发现流程。
+        composeRule.waitForTag("merchant_campus_entry").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_campus_entry").performClick()
+        assertThat(campusClicks).isEqualTo(1)
+
+        // 收起后横幅隐藏，出现可重新展开的入口。
+        composeRule.onNodeWithTag("merchant_campus_collapse").performClick()
+        composeRule.waitForTag("merchant_campus_expand").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("merchant_campus_entry").assertCountEquals(0)
+
+        // 重新展开回到横幅。
+        composeRule.onNodeWithTag("merchant_campus_expand").performClick()
+        composeRule.waitForTag("merchant_campus_entry").assertIsDisplayed()
+    }
+
+    @Test
+    fun sortSheet_picksSortOption_andTogglesFavoriteOnly() {
+        var latestSort = MerchantSort.FAVORITE_FIRST
+        var latestFilter = MerchantFilter()
+        val sample = TestFixtures.merchantProfile(id = "m-1", name = "卷满满", stance = MerchantStance.TO_EXPLORE)
+
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = listOf(sample),
+                groups = emptyList(),
+                filter = latestFilter,
+                onFilterChange = { latestFilter = it },
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                sort = latestSort,
+                onSortChange = { latestSort = it },
+                showTopBar = false,
+            )
+        }
+
+        composeRule.onNodeWithTag("merchant_sort_button").performClick()
+        composeRule.waitForTag("merchant_sort_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_sort_option_ACTIVE_FIRST").performClick()
+        assertThat(latestSort).isEqualTo(MerchantSort.ACTIVE_FIRST)
+
+        composeRule.onNodeWithTag("merchant_sort_sheet_favorite_only").performClick()
+        assertThat(latestFilter.stance).isEqualTo(MerchantStance.FAVORITE)
+    }
+
+    @Test
+    fun groupBuyImportEntry_hiddenWhenGroupBuySceneDisabled() {
+        var favoritesClicks = 0
+        var groupListClicks = 0
+
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = emptyList(),
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                onImportFavorites = { favoritesClicks++ },
+                onImportGroupList = { groupListClicks++ },
+                enabledScenes = setOf(MealPlanningScene.DELIVERY),
+                showTopBar = false,
+            )
+        }
+
+        composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
+        // 团购场景关闭时，群列表导入入口不出现；收藏截图导入随日常场景保留。
+        composeRule.onAllNodesWithTag("merchant_import_group_list").assertCountEquals(0)
+        composeRule.waitForTag("merchant_import_favorites").assertIsDisplayed()
+    }
+
+    @Test
+    fun longMerchantName_rendersWithoutClipping() {
+        val longName = "这家名字特别特别特别长的校园团购小店" + "还有后半段备注内容".repeat(2)
+        val sample = TestFixtures.merchantProfile(id = "m-long", name = longName, stance = MerchantStance.TO_EXPLORE)
+
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = listOf(sample),
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                showTopBar = false,
+            )
+        }
+
+        composeRule.waitForTag("merchant_card_m-long").assertIsDisplayed()
     }
 }

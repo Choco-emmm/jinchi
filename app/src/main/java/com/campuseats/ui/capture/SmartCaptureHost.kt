@@ -25,7 +25,6 @@ import com.campuseats.capture.isPersonalBackupText
 import com.campuseats.capture.visibleFor
 import com.campuseats.core.AppContainer
 import com.campuseats.order.OrderRecognition
-import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.backup.PERSONAL_BACKUP_MESSAGE
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -86,8 +85,6 @@ class SmartCaptureHostState(
         private set
     val captureKindPickerOpen get() = selection != null
     val selectingImage get() = selectionInput?.isImage == true
-    var smartCaptureSheetOpen by mutableStateOf(false)
-        private set
 
     private var cameraUri: Uri? = null
     private var cameraLauncher: ((Uri) -> Unit)? = null
@@ -103,15 +100,6 @@ class SmartCaptureHostState(
 
     fun choosePurpose(next: SmartCaptureChoice) {
         choice = next
-    }
-
-    fun openSheet(scenes: Set<MealPlanningScene> = MealPlanningScene.entries.toSet()) {
-        choice = when {
-            CaptureKind.entries.any { it.visibleFor(scenes) } -> SmartCaptureChoice.AUTO
-            MealPlanningScene.PANTRY in scenes -> SmartCaptureChoice.PANTRY
-            else -> SmartCaptureChoice.AUTO
-        }
-        smartCaptureSheetOpen = true
     }
 
     fun receiveSharedText(text: String) {
@@ -208,7 +196,6 @@ class SmartCaptureHostState(
         captureRedirect = null
         clearPrefillOrder()
     }
-    fun closeSheet() { smartCaptureSheetOpen = false }
 
     fun dismissRedirect() { captureRedirect = null }
 

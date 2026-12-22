@@ -31,12 +31,22 @@ data class ActivityListFilter(
     val tag: String? = null,
     val keyword: String = "",
     val meal: TimelineMealFilter = TimelineMealFilter.ALL,
+    /** 团餐筛选选中的用餐日；null 表示不限日期。 */
+    val mealDayEpochDay: Long? = null,
+    /** 团餐筛选选中的餐段；null 表示不限餐段。 */
+    val mealSlot: CampusMealSlot? = null,
 ) {
     fun matches(item: ActivitySearchable): Boolean {
         val activity = item.activity
         if (mode != null && activity.activityMode != mode) return false
         if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL && meal != TimelineMealFilter.ALL &&
             activity.mealSlot != meal.slot
+        ) return false
+        if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL && mealDayEpochDay != null &&
+            activity.mealDateEpochDay != mealDayEpochDay
+        ) return false
+        if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL && mealSlot != null &&
+            activity.mealSlot != mealSlot
         ) return false
         if (tag != null) {
             val normalizedTag = ActivityTags.normalizeKey(tag)

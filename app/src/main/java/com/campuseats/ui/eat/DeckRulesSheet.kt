@@ -44,7 +44,7 @@ internal fun DeckRulesSheet(onDismiss: () -> Unit) {
                 "每轮最多 5 张不重复；首张从高分候选中抽取。",
                 "优先翻未看过的店，全翻完后自动重来。",
                 "重新洗牌只重置牌堆，保留已选备选与本餐条件。",
-                "翻牌纯本地离线；AI 推荐在下方 AI 帮我选独立触发。",
+                "翻牌纯本地离线；AI 推荐由卡底「AI 帮我选」面板独立触发。",
             ).forEachIndexed { index, line ->
                 Text(
                     text = line,

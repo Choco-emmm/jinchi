@@ -1,5 +1,8 @@
 package com.campuseats.ui.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -28,11 +31,15 @@ import com.campuseats.storage.MealPlanningSource
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
+import com.campuseats.capture.ContextHint
+import com.campuseats.storage.PantryImportRow
+import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.ui.AppRoutes
 import com.campuseats.ui.capture.EatQuickCaptureBar
+import com.campuseats.ui.capture.SmartCaptureHostState
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.eat.DailyRecommendationHost
 import com.campuseats.ui.eat.DailyRecommendationSection
@@ -45,6 +52,7 @@ import com.campuseats.ui.groupbuy.UrgentGroupMealBanner
 import com.campuseats.ui.merchant.MerchantManagementTab
 import com.campuseats.ui.pantry.PantryConsumeResultBar
 import com.campuseats.ui.pantry.PantryEditorDialog
+import com.campuseats.ui.pantry.PantryScreenshotImportDialog
 import com.campuseats.ui.pantry.PantryTabContent
 import com.campuseats.ui.pantry.PantryTrackedHost
 import com.campuseats.ui.pricecheck.PriceCheckSection
@@ -90,6 +98,7 @@ internal fun rememberDefaultHomeSlots(
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
     onOpenPoolRules: () -> Unit,
+    captureHost: SmartCaptureHostState,
 ): HomeScreenSlots {
     val urgentActivities by remember {
         container.groupBuyRepository.observeUrgentActivities()
@@ -182,6 +191,18 @@ internal fun rememberDefaultHomeSlots(
         }
     }
 
+    // 顶栏「+」囤货入库：截图识别或手填清单，复用囤货入库确认契约。
+    var pantryImportUri by remember { mutableStateOf<String?>(null) }
+    var pantryManualImport by remember { mutableStateOf(false) }
+
+    // 顶栏「+」识图入口：开团截图先验「开团活动」，底层统一走智能捕获路由。
+    val groupCapturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { captureHost.runCaptureImage(it.toString(), ContextHint.GROUP_BUY) }
+    }
+    val pantryImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) pantryImportUri = uri.toString()
+    }
+
     // 食品柜和翻牌共用确认后的结果。即使库存归零或翻牌已隐藏，仍可撤回。
     var editingStock by remember { mutableStateOf<PantryItem?>(null) }
     var eatingStock by remember { mutableStateOf<PantryItem?>(null) }
@@ -210,6 +231,43 @@ internal fun rememberDefaultHomeSlots(
             },
         )
     }
+    if (pantryManualImport || pantryImportUri != null) {
+        PantryScreenshotImportDialog(
+            merchants = activeMerchants,
+            todayEpochDay = todayEpochDay,
+            recognition = container.orderRecognitionService,
+            photoPort = container.mealPhotoPort,
+            visionDecision = visionDecision,
+            onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismiss = {
+                pantryManualImport = false
+                pantryImportUri = null
+            },
+            onConfirm = { drafts ->
+                val imported = container.pantryRepository.importPantryItems(drafts)
+                showMessage("已入库 ${imported.size} 条囤货条目")
+                pantryManualImport = false
+                pantryImportUri = null
+            },
+            onQuickCreateMerchant = quickCreateMerchant,
+            initialImageUri = pantryImportUri,
+            manual = pantryManualImport,
+            initialRows = if (pantryManualImport) {
+                listOf(
+                    PantryImportRow(
+                        name = "",
+                        quantityText = "1",
+                        unit = "份",
+                        priceText = "",
+                        storageType = PantryStorageType.FRIDGE,
+                    ),
+                )
+            } else {
+                emptyList()
+            },
+        )
+    }
+
     return HomeScreenSlots(
         pantryNotice = {
             consumedPantryNotice?.let { current ->
@@ -265,6 +323,14 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
+        myListsEntry = {
+            ProfileEntryCard(
+                title = "发现同校清单",
+                description = "浏览、导入与关注同校清单，制作本机草稿",
+                tag = "profile_my_lists",
+                onClick = { navController.navigate(AppRoutes.campusLists()) },
+            )
+        },
         eatQuickCapture = {
             EatQuickCaptureBar(
                 onPickImage = onPickImage,
@@ -480,6 +546,7 @@ internal fun rememberDefaultHomeSlots(
                 onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onAddMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
                 onOpenMerchantList = { navController.navigate(AppRoutes.MERCHANTS) },
+                targetMealLabel = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
                 dailySection = {
                     DailyRecommendationSection(
                         coordinator = dailyHost.coordinator,
@@ -491,6 +558,7 @@ internal fun rememberDefaultHomeSlots(
                         zoneId = container.clock.zoneId(),
                         onEatPantry = ::eatPantryItem,
                         nowEpochMillis = container.clock.nowEpochMillis(),
+                        onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     )
                 },
             )
@@ -581,5 +649,20 @@ onMessage = showMessage,
                 onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
             )
         },
+        quickAdd = QuickAddActions(
+            onAddMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
+            onRecordMeal = { navController.navigate(AppRoutes.newUnboundMealRecord()) },
+            onCaptureMeal = onPickImage,
+            onRecordGroup = { navController.navigate(AppRoutes.newGroupActivity()) },
+            onCaptureGroup = {
+                groupCapturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onRecordOrder = { navController.navigate(AppRoutes.SHARE_ORDER) },
+            onImportFavorites = onPickFavorites,
+            onImportGroupList = onPickGroupList,
+            onImportPantry = { pantryImportPicker.launch("image/*") },
+            onAddPantry = { pantryManualImport = true },
+            onOpenLists = { navController.navigate(AppRoutes.campusLists()) },
+        ),
     )
 }

@@ -68,6 +68,7 @@ import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealHomeSection
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.MealPlanningScene
+import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
@@ -114,6 +115,8 @@ data class HomeScreenSlots(
     val merchantManagementBody: @Composable () -> Unit = {},
     val tasteProfileEntry: @Composable () -> Unit = {},
     val authorAccountEntry: @Composable () -> Unit = {},
+    val myListsEntry: (@Composable () -> Unit)? = null,
+    val quickAdd: QuickAddActions = QuickAddActions(),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -159,7 +162,9 @@ fun HomeScreen(
     onResetCopyGuideDirectJump: () -> Unit = {},
     onOpenProvince: () -> Unit = {},
     onOpenMealLedger: () -> Unit = {},
-    onOpenSmartCapture: () -> Unit = {},
+    onPickCaptureImage: () -> Unit = {},
+    onCaptureCamera: () -> Unit = {},
+    onPasteCaptureText: () -> Unit = {},
     onOpenPoolRules: () -> Unit = {},
     pantryUrgent: List<PantryItem> = emptyList(),
     pantryStock: List<PantryItem> = emptyList(),
@@ -175,6 +180,7 @@ fun HomeScreen(
     onCompleteCampusActivity: (String) -> Unit = {},
     pickupPointName: (String?) -> String? = { null },
     onHomeSectionUse: (MealHomeSection) -> Unit = {},
+    mealRecords: List<MealRecord> = emptyList(),
 ) {
     if (mealPlanningOnboardingPending) {
         MealGuide(
@@ -195,6 +201,7 @@ fun HomeScreen(
     // 进入开团 Tab 时分段的预选值：首页兜底直达「待核实」时写入，普通「查看全部」回到可订中。
     var groupInitialMode by rememberSaveable { mutableStateOf<GroupBuyActivityMode?>(null) }
     var groupInitialSegment by rememberSaveable { mutableStateOf(ActivityListSegment.BOOKABLE) }
+    var quickAddOpen by rememberSaveable { mutableStateOf(false) }
 
     val daily = MealPlanningScene.DELIVERY in mealPlanningPreferences.enabledScenes
     val groups = MealPlanningScene.GROUP_BUYS in mealPlanningPreferences.enabledScenes
@@ -261,7 +268,7 @@ fun HomeScreen(
                         }
                     }
                     IconButton(
-                        onClick = onOpenSmartCapture,
+                        onClick = { quickAddOpen = true },
                         modifier = Modifier.testTag("topbar_smart_capture"),
                     ) {
                         Icon(
@@ -430,6 +437,7 @@ fun HomeScreen(
                         onOpenProvince = onOpenProvince,
                         onOpenBackup = onOpenBackup,
                         onOpenCreator = onOpenCreator,
+                        onOpenCampusLists = onOpenCampusLists,
                         onOpenContactReport = onOpenContactReport,
                         onOpenContactExtraction = onOpenContactExtraction,
                         onOpenNotifySettings = onOpenNotifySettings,
@@ -441,7 +449,9 @@ fun HomeScreen(
                         onOpenPoolRules = onOpenPoolRules,
                         updateEntry = slots.profileUpdateEntry,
                         tasteProfileEntry = { slots.tasteProfileEntry() },
+                        myListsEntry = slots.myListsEntry,
                         authorAccountEntry = slots.authorAccountEntry,
+                        mealRecords = mealRecords,
                         copyGuideDirectJump = copyGuideDirectJump,
                         onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
                         onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,
@@ -449,6 +459,16 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (quickAddOpen) {
+        QuickAddSheet(
+            entries = buildQuickAddEntries(selectedTab, mealPlanningPreferences.enabledScenes, slots.quickAdd),
+            onPickImage = onPickCaptureImage,
+            onCaptureCamera = onCaptureCamera,
+            onPasteText = onPasteCaptureText,
+            onDismiss = { quickAddOpen = false },
+        )
     }
 }
 
