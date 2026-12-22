@@ -7,8 +7,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -32,6 +30,10 @@ import com.campuseats.storage.expiryRelativeLabel
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.components.foodArtInput
 
+/**
+ * 首页食品柜紧凑行：优先展示临期现货，品名下显示来源，右侧相邻加减数量控件。
+ * 扣减仍走既有确认与撤回契约，不在这里伪造库存变化。
+ */
 @Composable
 fun PantryHomeCard(
     urgent: List<PantryItem>,
@@ -44,49 +46,82 @@ fun PantryHomeCard(
 ) {
     val priority = urgent.firstOrNull()?.id
     val item = stock.firstOrNull { it.id == priority } ?: stock.firstOrNull() ?: return
-    val source = merchantNames[item.merchantId] ?: item.sourceLabel?.takeIf(String::isNotBlank) ?: PRIVATE_SOURCE_FALLBACK
-    val largeText = LocalDensity.current.fontScale >= 1.3f
+    val source = merchantNames[item.merchantId]
+        ?: item.sourceLabel?.takeIf(String::isNotBlank)
+        ?: PRIVATE_SOURCE_FALLBACK
+
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("食品柜", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "食品柜",
+                Modifier.weight(1f),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
             TextButton(onClick = onClick) {
                 Text("查看全部 ›", color = MaterialTheme.colorScheme.secondary)
             }
         }
-        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = MaterialTheme.colorScheme.surface,
+        ) {
             Row(
-                Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("home_pantry_card")
+                Modifier
+                    .fillMaxWidth()
+                    .clickable(onClick = onClick)
+                    .testTag("home_pantry_card")
                     .padding(start = 6.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                FoodArtImage(item.foodArtInput(), Modifier.size(if (largeText) 34.dp else 44.dp))
-                Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                FoodArtImage(item.foodArtInput(), Modifier.size(44.dp))
+                Column(
+                    Modifier.weight(1f).padding(start = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
                     Text(
-                        item.itemName, Modifier.testTag("home_pantry_item_${item.id}"),
-                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
-                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        item.itemName,
+                        Modifier.testTag("home_pantry_item_${item.id}"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    Text(source, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        source,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                     Text(
                         expiryRelativeLabel(item.daysUntilExpiry(todayEpochDay)),
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (item.id == priority) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
+                        color = if (item.id == priority) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.secondary
+                        },
                     )
                 }
                 if (onConsume != null) {
                     IconButton(
                         onClick = { onConsume(item) },
+                        enabled = item.quantity > 0,
                         modifier = Modifier.testTag("home_pantry_consume"),
                     ) {
                         Icon(Icons.Default.Remove, "吃掉一份")
                     }
                 }
                 Text(
-                    "${item.quantity} ${item.unit}", Modifier.widthIn(max = 64.dp),
-                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
+                    "${item.quantity} ${item.unit}",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
                 )
                 if (onEdit != null) {
-                    IconButton({ onEdit(item) }, Modifier.testTag("home_pantry_edit")) {
+                    IconButton(
+                        { onEdit(item) },
+                        Modifier.testTag("home_pantry_edit"),
+                    ) {
                         Icon(Icons.Default.Add, "调整现货数量")
                     }
                 }
