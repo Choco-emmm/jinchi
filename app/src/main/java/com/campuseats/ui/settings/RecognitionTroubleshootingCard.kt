@@ -66,7 +66,7 @@ internal fun RecognitionTroubleshootingCard(
                 }
 
                 Text(
-                    "免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知。请检查微信的关注成员、群公告和通知详情显示设置。",
+                    "免打扰群聊仍可能按 @我、@所有人、群公告或关注群成员发送通知。请检查微信的关注成员、群公告和通知详情显示设置。",
                     style = MaterialTheme.typography.bodySmall,
                 )
                 Text(

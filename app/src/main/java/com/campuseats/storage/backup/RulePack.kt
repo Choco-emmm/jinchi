@@ -55,15 +55,70 @@ object MessageAccessAdviceOptions {
     data class Option(val code: String, val label: String)
     const val MAX_NOTE_LENGTH = 500
 
+    const val NO_MUTE_ALL = "NO_MUTE_ALL"
+    const val MUTE_ALLOW_ALL = "MUTE_ALLOW_ALL"
+    const val MUTE_ALLOW_ME = "MUTE_ALLOW_ME"
+    const val GROUP_ANNOUNCEMENT = "GROUP_ANNOUNCEMENT"
+    const val FOLLOW_MEMBERS = "FOLLOW_MEMBERS"
+
+    /**
+     * 一键组合预设：保持免打扰，仅接收 @我、@所有人、群公告（推荐默认组合，前三者通常一起开）。
+     * 顺序即建议优先级：@我 → @所有人 → 群公告。
+     */
+    val comboCodes = listOf(MUTE_ALLOW_ME, MUTE_ALLOW_ALL, GROUP_ANNOUNCEMENT)
+
+    /** 组合预设之外的独立项：关闭免打扰全部接收、关注特定成员。 */
+    const val NO_MUTE_CODE = NO_MUTE_ALL
+    const val FOLLOW_MEMBERS_CODE = FOLLOW_MEMBERS
+
     val all = listOf(
-        Option("NO_MUTE_ALL", "关闭群免打扰，全部接收"),
-        Option("MUTE_ALLOW_ALL", "开免打扰，但允许 @所有人 通知"),
-        Option("MUTE_ALLOW_ME", "开免打扰，但允许 @我 通知"),
-        Option("GROUP_ANNOUNCEMENT", "允许群公告通知"),
-        Option("FOLLOW_MEMBERS", "关注特定成员（如团长/老板）"),
+        Option(NO_MUTE_ALL, "关闭群免打扰，全部接收"),
+        Option(MUTE_ALLOW_ME, "允许 @我 通知"),
+        Option(MUTE_ALLOW_ALL, "允许 @所有人 通知"),
+        Option(GROUP_ANNOUNCEMENT, "允许群公告通知"),
+        Option(FOLLOW_MEMBERS, "关注特定成员（如团长/老板）"),
     )
 
     fun label(code: String): String = all.firstOrNull { it.code == code }?.label ?: code
+
+    fun isComboCode(code: String): Boolean = code in comboCodes
+
+    /** 组合勾选状态：三者全勾 / 仅勾部分 / 均未勾。 */
+    enum class ComboState { ALL, PARTIAL, NONE }
+
+    fun comboState(options: List<String>): ComboState = when {
+        comboCodes.all { it in options } -> ComboState.ALL
+        comboCodes.any { it in options } -> ComboState.PARTIAL
+        else -> ComboState.NONE
+    }
+
+    /** 新建议的默认勾选：推荐组合三者一起开。 */
+    fun defaultOptions(): List<String> = comboCodes
+
+    /** 组合预设在详情/预览中的整行文案。 */
+    const val COMBO_PRESET_LABEL = "保持免打扰，仅接收 @我 / @所有人 / 群公告"
+
+    data class DisplayRow(val code: String, val label: String, val isComboPreset: Boolean)
+
+    /**
+     * 详情/预览展示行：关闭免打扰独立行；组合三者全勾时合并为一行预设，部分勾选时逐项列出；
+     * 关注特定成员独立行。
+     */
+    fun displayRows(options: List<String>): List<DisplayRow> {
+        val rows = mutableListOf<DisplayRow>()
+        if (NO_MUTE_CODE in options) rows += DisplayRow(NO_MUTE_CODE, label(NO_MUTE_CODE), false)
+        when (comboState(options)) {
+            ComboState.ALL -> rows += DisplayRow(COMBO_PRESET, COMBO_PRESET_LABEL, true)
+            ComboState.PARTIAL -> comboCodes.filter { it in options }.forEach {
+                rows += DisplayRow(it, label(it), true)
+            }
+            ComboState.NONE -> Unit
+        }
+        if (FOLLOW_MEMBERS_CODE in options) rows += DisplayRow(FOLLOW_MEMBERS_CODE, label(FOLLOW_MEMBERS_CODE), false)
+        return rows
+    }
+
+    const val COMBO_PRESET = "COMBO_PRESET"
 }
 
 @Serializable
