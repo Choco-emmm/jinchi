@@ -1,6 +1,7 @@
 package com.campuseats.ui.eat
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +31,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -150,6 +152,7 @@ fun DailyRecommendationSection(
     zoneId: ZoneId = ZoneId.systemDefault(),
     onEatPantry: (PantryItem) -> Unit = {},
     nowEpochMillis: Long = Long.MIN_VALUE,
+    onOpenAiSettings: () -> Unit = {},
 ) {
     var historyExpanded by remember(coordinator) { mutableStateOf(false) }
     var pendingPantryEat by remember(coordinator) { mutableStateOf<PantryItem?>(null) }
@@ -157,29 +160,41 @@ fun DailyRecommendationSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    "AI 帮我选",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-                Text(
-                    "按长期偏好推荐，与翻牌独立",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("eat_ai_scope"),
-                )
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = maxWidth < 280.dp || LocalDensity.current.fontScale > 1.25f
+            if (stacked) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "按长期偏好推荐，与翻牌独立",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("eat_ai_scope"),
+                    )
+                    TextButton(
+                        onClick = onOpenProfile,
+                        modifier = Modifier.testTag("eat_profile_shortcut"),
+                    ) { Text("饮食偏好") }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "按长期偏好推荐，与翻牌独立",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("eat_ai_scope"),
+                    )
+                    TextButton(
+                        onClick = onOpenProfile,
+                        modifier = Modifier.testTag("eat_profile_shortcut"),
+                    ) { Text("饮食偏好") }
+                }
             }
-            TextButton(
-                onClick = onOpenProfile,
-                modifier = Modifier.testTag("eat_profile_shortcut"),
-            ) { Text("饮食偏好") }
         }
 
         if (activeStatuses.isNotEmpty()) {
@@ -274,6 +289,12 @@ fun DailyRecommendationSection(
                     Icon(Icons.Default.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("换一批（本地）")
+                }
+                TextButton(
+                    onClick = onOpenAiSettings,
+                    modifier = Modifier.testTag("eat_ai_settings_entry"),
+                ) {
+                    Text("配置 AI 助手")
                 }
             }
         }
