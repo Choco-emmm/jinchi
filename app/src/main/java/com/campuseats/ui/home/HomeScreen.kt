@@ -372,10 +372,6 @@ fun HomeScreen(
                             onMealTargetSlotChange(meal.slot)
                         }
                     },
-                    availableMealSlots = (mealPlanningPreferences.usualMealSlots + MealSlot.LATE_NIGHT + mealTargetSlot)
-                        .sortedBy { it.ordinal },
-                    onMealTargetDateChange = onMealTargetDateChange,
-                    onMealTargetSlotChange = onMealTargetSlotChange,
                     pendingVerificationActivities = if (groups) pendingVerificationActivities else emptyList(),
                     pendingReceipts = pendingReceipts,
                     pendingPickupEntries = pendingPickupEntries,
@@ -482,9 +478,6 @@ private fun TodayActionHomeBody(
     mealTargetSlot: MealSlot,
     campusMeal: HomeMeal?,
     onCampusMealChange: (HomeMeal?) -> Unit,
-    availableMealSlots: List<MealSlot>,
-    onMealTargetDateChange: (Long) -> Unit,
-    onMealTargetSlotChange: (MealSlot) -> Unit,
     pendingVerificationActivities: List<GroupBuyActivity>,
     pendingReceipts: (@Composable () -> Unit)?,
     pendingPickupEntries: List<PendingPickupEntry>,
@@ -582,15 +575,6 @@ private fun TodayActionHomeBody(
         if (pendingReceipts != null) item(key = "pending_receipts") { pendingReceipts() }
 
         val flipCardsSection: LazyListScope.() -> Unit = {
-            if (showFlipCards) item(key = "home_flip_target") {
-                HomeMealTargetSelector(
-                    todayEpochDay = todayEpochDay.toLong(),
-                    selected = HomeMeal(mealTargetEpochDay, mealTargetSlot),
-                    availableSlots = availableMealSlots,
-                    onSelectDate = onMealTargetDateChange,
-                    onSelectSlot = onMealTargetSlotChange,
-                )
-            }
             if (slots.eatDecisionContent != null) {
                 item(key = "home_flip_cards") {
                     slots.eatDecisionContent.invoke(merchants, mealTargetEpochDay, mealTargetSlot)

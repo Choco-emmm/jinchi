@@ -153,7 +153,6 @@ fun HomeBookableMealsSection(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun CampusMealFilter(
     today: Long,
@@ -161,24 +160,23 @@ internal fun CampusMealFilter(
     onChange: (HomeMeal?) -> Unit,
     dismiss: () -> Unit,
 ) {
-    var day by rememberSaveable { mutableStateOf(selected?.day) }
-    ModalBottomSheet(onDismissRequest = dismiss) {
-        HomeMealTargetSelector(
-            todayEpochDay = today,
-            selected = selected,
-            browsingDay = day,
-            availableSlots = CampusMealSlot.entries.map { MealSlot.valueOf(it.name) },
-            onSelectDate = { day = it },
-            onSelectSlot = {
-                onChange(HomeMeal(day ?: today, it))
-                dismiss()
-            },
-            onShowAll = {
-                onChange(null)
-                dismiss()
-            },
-        )
-    }
+    MealTargetPickerSheet(
+        title = "筛选校园团餐",
+        todayEpochDay = today,
+        selected = selected,
+        availableSlots = CampusMealSlot.entries.map { MealSlot.valueOf(it.name) },
+        tagPrefix = "bookable",
+        showAll = true,
+        onSelect = { picked ->
+            onChange(picked)
+            dismiss()
+        },
+        onShowAll = {
+            onChange(null)
+            dismiss()
+        },
+        onDismiss = dismiss,
+    )
 }
 
 @Composable

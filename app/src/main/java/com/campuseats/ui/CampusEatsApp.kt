@@ -606,6 +606,10 @@ private fun CampusEatsContent(
             todayEpochDay = todayEpochDay,
             mealTargetEpochDay = mealTargetEpochDay,
             mealTargetSlot = mealTargetSlot,
+            onMealTargetDateChange = { selected ->
+                mealTargetDayOffset = (selected - todayEpochDay.toLong()).toInt().coerceIn(0, 6)
+            },
+            onMealTargetSlotChange = { mealTargetSlot = it },
             pantryTracked = pantryTracked,
             quickCreateMerchant = quickCreateMerchant,
             groupSlots = groupSlots,

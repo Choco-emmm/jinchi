@@ -309,6 +309,8 @@ class PantryEndToEndUiTest {
     fun fiveBottomTabs_switchDirectlyBetweenGroupAndPantry() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
+        // 应用首帧要等容器状态与首页绑定完成再断言底栏，避免在慢 runner 上读到尚未渲染的首帧。
+        composeRule.waitForTag("tab_TODAY").assertIsDisplayed()
         // 五 Tab：今日 / 开团 / 囤货 / 商家 / 我的。
         listOf("tab_TODAY", "tab_GROUP_BUYS", "tab_PANTRY", "tab_MERCHANTS", "tab_PROFILE")
             .forEach { composeRule.onNodeWithTag(it).assertIsDisplayed() }
@@ -593,9 +595,8 @@ class PantryEndToEndUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.waitForTag("eat_reveal_action").performScrollTo().performClick()
         composeRule.waitForTag("eat_pantry_card").performScrollTo()
-        composeRule.onNodeWithText("就吃它").performScrollTo().performClick()
+        composeRule.onNodeWithText("就吃这个").performScrollTo().performClick()
         composeRule.waitForTag("pantry_eat_confirm").performClick()
 
         composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()

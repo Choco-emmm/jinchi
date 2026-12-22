@@ -380,7 +380,7 @@ class CampusEatsUiTest {
         runBlocking { container.preferencesRepository.planMeal(oldPlan) }
 
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.waitForTag("meal_target_selector")
+        composeRule.waitForTag("eat_empty_guide")
         composeRule.onNodeWithText("暂定", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("过去的安排", substring = true).assertDoesNotExist()
         assertThat(runBlocking { container.preferencesRepository.observeTentativeMeals().first() })

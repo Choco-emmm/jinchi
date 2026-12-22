@@ -1,113 +1,315 @@
 package com.campuseats.ui.home
 
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealSlot
-import java.time.DayOfWeek
+import java.io.Serializable
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
-import java.util.Locale
 
-internal data class HomeMeal(val day: Long, val slot: MealSlot) : java.io.Serializable {
-    fun label(today: Long) = HomeGroupSummary.mealDayLabel(day, today) + slot.displayName
+internal data class HomeMeal(val day: Long, val slot: MealSlot) : Serializable {
+    fun label(today: Long): String =
+        HomeGroupSummary.mealDayLabel(day, today) + slot.displayName
 }
 
+/**
+ * 今日页翻牌卡的目标餐次入口：只显示当前选择，日期和餐段在底部弹层里分两步选。
+ */
 @Composable
-internal fun HomeMealTargetSelector(
+internal fun MealTargetButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(24.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        modifier = modifier.heightIn(min = 44.dp),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            text = "⌄",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * 共享的餐次选择底部弹层。日期栏只切换浏览日期，点餐段才提交选择。
+ *
+ * @param tagPrefix 测试 tag 前缀，例如 meal_target / bookable。
+ * @param showAll 团餐筛选额外保留「全部可订」。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun MealTargetPickerSheet(
+    title: String,
     todayEpochDay: Long,
     selected: HomeMeal?,
     availableSlots: List<MealSlot>,
-    onSelectDate: (Long) -> Unit,
-    onSelectSlot: (MealSlot) -> Unit,
+    tagPrefix: String,
+    showAll: Boolean = false,
+    onSelect: (HomeMeal) -> Unit,
     onShowAll: (() -> Unit)? = null,
-    browsingDay: Long? = selected?.day,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        MealTargetPickerContent(
+            title = title,
+            todayEpochDay = todayEpochDay,
+            selected = selected,
+            availableSlots = availableSlots,
+            tagPrefix = tagPrefix,
+            showAll = showAll,
+            onSelect = onSelect,
+            onShowAll = onShowAll,
+        )
+    }
+}
+
+@Composable
+internal fun MealTargetPickerContent(
+    title: String,
+    todayEpochDay: Long,
+    selected: HomeMeal?,
+    availableSlots: List<MealSlot>,
+    tagPrefix: String,
+    showAll: Boolean = false,
+    onSelect: (HomeMeal) -> Unit,
+    onShowAll: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
-    val prefix = if (onShowAll == null) "meal_target" else "bookable"
-    Card(
-        modifier = modifier.fillMaxWidth().testTag("${prefix}_selector"),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+    var browsingDay by remember(selected?.day, todayEpochDay) {
+        mutableLongStateOf((selected?.day ?: todayEpochDay).coerceIn(todayEpochDay, todayEpochDay + 6))
+    }
+    val browsingDate = LocalDate.ofEpochDay(browsingDay)
+    val dayLabel = when (browsingDay - todayEpochDay) {
+        0L -> "今天"
+        1L -> "明天"
+        else -> browsingDate.dayOfWeek.chineseLabel()
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Text(
-                if (onShowAll == null) "翻牌 · ${selected?.label(todayEpochDay)}" else "校园团餐",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
             )
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (onShowAll != null) {
-                    FilterChip(
-                        selected = browsingDay == null,
-                        onClick = onShowAll,
-                        label = { Text("全部可订") },
-                        modifier = Modifier.testTag("bookable_all"),
-                    )
+            Text(
+                text = "${browsingDate.monthValue}月${browsingDate.dayOfMonth}日 · $dayLabel",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            (0L..6L).forEach { offset ->
+                val epochDay = todayEpochDay + offset
+                val date = LocalDate.ofEpochDay(epochDay)
+                val topLabel = when (offset) {
+                    0L -> "今天"
+                    1L -> "明天"
+                    else -> date.dayOfWeek.chineseLabel()
                 }
-                (0L..6L).forEach { offset ->
-                    val epochDay = todayEpochDay + offset
-                    val date = LocalDate.ofEpochDay(epochDay)
-                    val label = when (offset) {
-                        0L -> "今天"
-                        1L -> "明天"
-                        else -> date.dayOfWeek.chineseName()
-                    }
-                    val dateText = if (offset < 2L) label else "$label ${date.format(DATE_FORMAT)}"
-                    FilterChip(
-                        selected = browsingDay == epochDay,
-                        onClick = { onSelectDate(epochDay) },
-                        label = { Text(dateText) },
-                        modifier = Modifier.testTag("${prefix}_date_$offset"),
+                val active = browsingDay == epochDay
+                val background = if (active) {
+                    MaterialTheme.colorScheme.secondary
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainerLow
+                }
+                val foreground = if (active) {
+                    MaterialTheme.colorScheme.onSecondary
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 64.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(background)
+                        .selectable(
+                            selected = active,
+                            role = Role.Button,
+                            onClick = { browsingDay = epochDay },
+                        )
+                        .testTag("${tagPrefix}_date_$offset")
+                        .padding(vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = topLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (active) foreground else MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = date.dayOfMonth.toString(),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = foreground,
+                        maxLines = 1,
                     )
                 }
             }
-            Row(
-                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                availableSlots.forEach { slot ->
-                    val label = if (slot == MealSlot.LATE_NIGHT) "${slot.displayName} · 临时" else slot.displayName
-                    FilterChip(
-                        selected = selected?.slot == slot,
-                        onClick = { onSelectSlot(slot) },
-                        label = { Text(label) },
-                        modifier = Modifier.testTag("${prefix}_slot_${slot.name.lowercase()}"),
-                    )
+        }
+
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+        val slotCount = availableSlots.size + if (showAll) 1 else 0
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val stacked = LocalDensity.current.fontScale > 1.3f || slotCount > 4
+            if (stacked) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showAll) {
+                        MealSlotChoice(
+                            label = "全部可订",
+                            selected = selected == null,
+                            onClick = { onShowAll?.invoke() },
+                            modifier = Modifier.fillMaxWidth().testTag("${tagPrefix}_all"),
+                        )
+                    }
+                    availableSlots.forEach { slot ->
+                        MealSlotChoice(
+                            label = slot.displayName,
+                            selected = selected?.day == browsingDay && selected.slot == slot,
+                            onClick = { onSelect(HomeMeal(browsingDay, slot)) },
+                            modifier = Modifier.fillMaxWidth().testTag("${tagPrefix}_slot_${slot.name.lowercase()}"),
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    if (showAll) {
+                        MealSlotChoice(
+                            label = "全部可订",
+                            selected = selected == null,
+                            onClick = { onShowAll?.invoke() },
+                            modifier = Modifier.weight(1f).testTag("${tagPrefix}_all"),
+                        )
+                    }
+                    availableSlots.forEach { slot ->
+                        MealSlotChoice(
+                            label = slot.displayName,
+                            selected = selected?.day == browsingDay && selected.slot == slot,
+                            onClick = { onSelect(HomeMeal(browsingDay, slot)) },
+                            modifier = Modifier.weight(1f).testTag("${tagPrefix}_slot_${slot.name.lowercase()}"),
+                        )
+                    }
                 }
             }
         }
     }
 }
 
-private val DATE_FORMAT = DateTimeFormatter.ofPattern("M/d", Locale.CHINA)
+@Composable
+private fun MealSlotChoice(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val background = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val foreground = if (selected) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    Box(
+        modifier = modifier
+            .heightIn(min = 44.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(background)
+            .selectable(
+                selected = selected,
+                role = Role.Button,
+                onClick = onClick,
+            )
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = foreground,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
+    }
+}
 
-private fun DayOfWeek.chineseName(): String = when (this) {
-    DayOfWeek.MONDAY -> "周一"
-    DayOfWeek.TUESDAY -> "周二"
-    DayOfWeek.WEDNESDAY -> "周三"
-    DayOfWeek.THURSDAY -> "周四"
-    DayOfWeek.FRIDAY -> "周五"
-    DayOfWeek.SATURDAY -> "周六"
-    DayOfWeek.SUNDAY -> "周日"
+private fun java.time.DayOfWeek.chineseLabel(): String = when (this) {
+    java.time.DayOfWeek.MONDAY -> "周一"
+    java.time.DayOfWeek.TUESDAY -> "周二"
+    java.time.DayOfWeek.WEDNESDAY -> "周三"
+    java.time.DayOfWeek.THURSDAY -> "周四"
+    java.time.DayOfWeek.FRIDAY -> "周五"
+    java.time.DayOfWeek.SATURDAY -> "周六"
+    java.time.DayOfWeek.SUNDAY -> "周日"
 }

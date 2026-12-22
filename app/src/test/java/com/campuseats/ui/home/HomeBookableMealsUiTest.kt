@@ -1,6 +1,7 @@
 package com.campuseats.ui.home
 
 import com.campuseats.ui.components.FoodArtTags
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.verticalScroll
@@ -274,8 +275,6 @@ class HomeBookableMealsUiTest {
         // 两场各自成卡：行节点分别可定位，没有合并成一条摘要。
         composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
-        composeRule.onNodeWithTag("meal_target_date_0").assertIsDisplayed()
-        composeRule.onNodeWithTag("meal_target_slot_dinner").assertIsDisplayed()
         composeRule.onNodeWithText("一号食堂").assertIsDisplayed()
         composeRule.onNodeWithText("二楼小馆").assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_pickup").assertIsNotDisplayed()
@@ -383,23 +382,74 @@ class HomeBookableMealsUiTest {
         val unknown = lunch.copy(id = "unknown", mealSlot = null)
         val todayLunch = lunch.copy(id = "today", mealDateEpochDay = todayEpochDay)
         val joined = activity("joined", "other", today, CampusMealSlot.DINNER, disposition = GroupBuyDisposition.JOINED)
-        mountHome(
-            bookable = listOf(lunch, dinner, todayLunch, unknown),
-            pending = listOf(PendingPickupEntry.CampusActivityEntry(joined, "另一家")),
-            names = mapOf("shop" to "小馆"),
-            slots = HomeScreenSlots(
+        var targetDay by mutableStateOf(todayEpochDay)
+        var targetMeal by mutableStateOf(MealSlot.DINNER)
+        composeRule.setContent {
+            val slots = HomeScreenSlots(
                 urgentBanner = { Text("今晚即将截单") },
                 eatDecisionContent = { _, epochDay, slot ->
-                    Text("翻牌目标 $epochDay ${slot.name}", Modifier.testTag("flip_target"))
+                    var showPicker by remember { mutableStateOf(false) }
+                    Column {
+                        Box(Modifier.testTag("meal_target_selector")) {
+                            MealTargetButton(
+                                label = HomeMeal(epochDay, slot).label(todayEpochDay),
+                                onClick = { showPicker = true },
+                            )
+                            if (showPicker) {
+                                MealTargetPickerSheet(
+                                    title = "想选哪一餐？",
+                                    todayEpochDay = todayEpochDay,
+                                    selected = HomeMeal(epochDay, slot),
+                                    availableSlots = listOf(
+                                        MealSlot.BREAKFAST,
+                                        MealSlot.LUNCH,
+                                        MealSlot.DINNER,
+                                        MealSlot.LATE_NIGHT,
+                                    ),
+                                    tagPrefix = "meal_target",
+                                    onSelect = { picked ->
+                                        targetDay = picked.day
+                                        targetMeal = picked.slot
+                                        showPicker = false
+                                    },
+                                    onDismiss = { showPicker = false },
+                                )
+                            }
+                        }
+                        Text("翻牌目标 $epochDay ${slot.name}", Modifier.testTag("flip_target"))
+                    }
                 },
-            ),
-        )
+            )
+            HomeScreen(
+                merchants = emptyList(),
+                slots = slots,
+                todayEpochDay = todayEpochDay.toInt(),
+                mealTargetEpochDay = targetDay,
+                mealTargetSlot = targetMeal,
+                onMealTargetDateChange = { targetDay = it },
+                onMealTargetSlotChange = { targetMeal = it },
+                zoneId = zone,
+                bookableActivities = listOf(lunch, dinner, todayLunch, unknown),
+                pendingPickupEntries = listOf(PendingPickupEntry.CampusActivityEntry(joined, "另一家")),
+                homeMerchantNames = mapOf("shop" to "小馆"),
+                onOpenGroupActivity = {},
+                onCompleteCampusActivity = {},
+                onOpenMerchants = {},
+                onCreateMerchant = {},
+                onOpenMerchantDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onOpenBackup = {},
+                onOpenByokSettings = {},
+                onOpenNotifySettings = {},
+            )
+        }
 
         composeRule.onNodeWithTag("home_group_filter").performClick()
         composeRule.onNodeWithTag("bookable_date_1").performClick()
         composeRule.onNodeWithTag("bookable_slot_lunch").performClick()
         composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} LUNCH").assertIsDisplayed()
-        composeRule.onNodeWithText("明天午餐").assertIsDisplayed()
+        composeRule.onAllNodesWithText("明天午餐").assertCountEquals(2)
         composeRule.onNodeWithText("1 场").assertIsDisplayed()
         composeRule.onNodeWithText("其他餐次可订 3 场").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
@@ -415,7 +465,8 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithTag("home_pending_pickup_joined").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} BREAKFAST").assertIsDisplayed()
 
-        composeRule.onNodeWithTag("meal_target_slot_dinner").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_target_selector").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_target_slot_dinner").performClick()
         composeRule.onNodeWithText("明天早餐暂无可订团餐").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
         composeRule.onNodeWithTag("home_group_filter").performClick()
