@@ -687,7 +687,7 @@ class CampusEatsUiTest {
     }
 
     @Test
-    fun disabledScenesHideOnlyRelatedCaptureChoicesAndCanReopen() {
+    fun disabledScenesHideOnlyRelatedQuickAddEntriesAndCanReopen() {
         fun scenes(vararg allowed: com.campuseats.storage.MealPlanningScene) = runBlocking {
             container.preferencesRepository.updateMealPlanningPreferences(
                 com.campuseats.storage.MealPlanningPreferences(enabledScenes = allowed.toSet()),
@@ -696,25 +696,32 @@ class CampusEatsUiTest {
         scenes(com.campuseats.storage.MealPlanningScene.DELIVERY)
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("topbar_smart_capture").performClick()
-        composeRule.waitForTag("purpose_meal")
-        composeRule.onNodeWithText("粘贴文本").assertExists()
-        composeRule.onNodeWithTag("purpose_group_buy").assertDoesNotExist()
-        composeRule.onNodeWithTag("purpose_order").assertDoesNotExist()
-        composeRule.onNodeWithTag("purpose_pantry").assertDoesNotExist()
-        composeRule.onNodeWithTag("purpose_cancel").performClick()
+        // 仅开启日常场景：开团 / 囤货相关入口不出现，记一餐与导入收藏保留。
+        composeRule.waitForTag("quick_add_record_meal").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_record_group").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_capture_group").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_record_order").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_import_group_list").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_add_pantry").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_import_pantry").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_import_favorites").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_cancel").performClick()
+
         scenes(com.campuseats.storage.MealPlanningScene.PANTRY)
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-        composeRule.waitForTag("purpose_pantry")
-        composeRule.onNodeWithTag("purpose_group_buy").assertDoesNotExist()
-        composeRule.onNodeWithTag("purpose_cancel").performClick()
+        composeRule.waitForTag("quick_add_add_pantry").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_capture_group").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_cancel").performClick()
+
         scenes(com.campuseats.storage.MealPlanningScene.GROUP_BUYS)
         composeRule.waitForTag("tab_GROUP_BUYS")
         composeRule.onNodeWithTag("tab_PANTRY").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_TODAY").assertIsSelected()
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-        composeRule.waitForTag("purpose_order")
-        composeRule.onNodeWithTag("purpose_pantry").assertDoesNotExist()
+        composeRule.waitForTag("quick_add_capture_group").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_record_order").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_add_pantry").assertDoesNotExist()
     }
 
     @Test
@@ -821,34 +828,33 @@ class CampusEatsUiTest {
     }
 
     @Test
-    fun groupAndPantryPlusOfferExplicitPurposesWithoutSavingOnCancel() {
+    fun groupAndPantryQuickAddCancelKeepsContextAndWritesNothing() {
         runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent { CampusEatsApp(container = container) }
         for (tab in listOf("GROUP_BUYS", "PANTRY")) {
             composeRule.waitForTag("tab_$tab").performClick()
             composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-            for (purpose in listOf("group_buy", "order", "pantry", "meal", "auto")) {
-                composeRule.waitForTag("purpose_$purpose").assertExists()
-            }
-            composeRule.onNodeWithTag("purpose_pantry").performClick()
-            composeRule.onNodeWithTag("smart_capture_paste").assertDoesNotExist()
-            composeRule.onNodeWithTag("purpose_cancel").performClick()
-            composeRule.waitForTag("tab_$tab").assertExists()
+            composeRule.onNodeWithTag("quick_add_cancel").performClick()
+            composeRule.waitForTag("tab_$tab").assertIsSelected()
         }
+        assertThat(runBlocking { container.mealRecordRepository.observeAllRecords().first() }).isEmpty()
+        assertThat(runBlocking { container.groupBuyRepository.observeActivities().first() }).isEmpty()
+        assertThat(runBlocking { container.pantryRepository.stockPantryItems() }).isEmpty()
     }
 
     @Test
-    fun topBarSmartCaptureEntry_opensActionSheet() {
+    fun topBarQuickAddEntryOpensActionSheetWithCaptureRows() {
         runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent {
             CampusEatsApp(container = container)
         }
 
-        // 顶栏常驻全局「+」：选图 / 拍照 / 粘贴群文本，不再走 4 选 1 前置弹窗。
+        // 顶栏常驻全局「+」：页内优先条目在上，选图 / 拍照 / 粘贴文本沿用既有识图契约。
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-        composeRule.waitForTag("smart_capture_pick").assertIsDisplayed()
-        composeRule.onNodeWithTag("smart_capture_camera").assertIsDisplayed()
-        composeRule.onNodeWithTag("smart_capture_paste").assertIsDisplayed()
+        composeRule.waitForTag("quick_add_record_meal").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_pick_image").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_add_camera").assertExists()
+        composeRule.onNodeWithTag("quick_add_paste").assertExists()
     }
 
     @Test
