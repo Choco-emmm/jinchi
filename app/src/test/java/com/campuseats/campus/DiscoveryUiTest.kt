@@ -208,7 +208,7 @@ class DiscoveryUiTest {
     }
 
     @Test
-    fun emptySearchResultShowsFallbackAndBackReturnsToDirectory() {
+    fun emptySearchResultShowsSearchFallbackAndBackReturnsToDirectory() {
         val service = CampusListService { path, _, _ ->
             when (path) {
                 "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work, otherWork))) }
@@ -221,7 +221,9 @@ class DiscoveryUiTest {
         }
 
         compose.onNodeWithTag("campus_discovery_search").performTextInput("不存在的清单")
-        compose.waitForText("没找到相关内容，换个词试试。").assertIsDisplayed()
+        compose.waitForText("没有匹配到清单，可调整学校、校区或关键词后再试。").assertIsDisplayed()
+        // 搜索无结果只给搜索类提示，不引导换词，也不出现网络/未连接误报。
+        assertThat(compose.onAllNodesWithText("没找到相关内容，换个词试试。").fetchSemanticsNodes()).isEmpty()
         compose.onNodeWithText("食堂").assertDoesNotExist()
         compose.onNodeWithText("夜宵").assertDoesNotExist()
 
@@ -232,6 +234,59 @@ class DiscoveryUiTest {
         compose.onNodeWithTag("campus_detail_back").performScrollTo().performClick()
         compose.waitForText("夜宵").assertIsDisplayed()
         compose.onNodeWithText("烧烤摊").assertDoesNotExist()
+    }
+
+    @Test
+    fun emptyCatalogShowsEmptyStateWithoutNetworkOrSearchCopy() {
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(emptyList<CatalogWork>())) }
+                else -> error("unexpected path $path")
+            }
+        }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+
+        // 200 且 works=[]：目录为空，走空态，不出现未连接/检查网络/换个词等误报文案。
+        compose.waitForText("还没有已发布的同校清单。").assertIsDisplayed()
+        compose.onNodeWithTag("campus_discovery_search").assertDoesNotExist()
+        assertThat(compose.onAllNodesWithText("检查网络").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("没连接").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("换个词").fetchSemanticsNodes()).isEmpty()
+    }
+
+    @Test
+    fun catalogFailureThenRetrySuccessLoadsEmptyCatalog() {
+        var catalogCalls = 0
+        var online = false
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> {
+                    catalogCalls++
+                    if (!online) throw IOException("offline")
+                    buildJsonObject { put("works", Json.encodeToJsonElement(emptyList<CatalogWork>())) }
+                }
+                else -> error("unexpected path $path")
+            }
+        }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+
+        // 第一次请求失败：显示连接失败与重试入口，而不是空目录文案。
+        compose.waitForTag("catalog_retry").assertIsDisplayed()
+        assertThat(compose.onAllNodesWithText("还没有已发布的同校清单。").fetchSemanticsNodes()).isEmpty()
+
+        online = true
+        compose.onNodeWithTag("catalog_retry").performClick()
+
+        // 重试成功且 200 works=[]：切到空目录态，失败文案与重试按钮消失。
+        compose.waitForText("还没有已发布的同校清单。").assertIsDisplayed()
+        compose.onNodeWithTag("catalog_retry").assertDoesNotExist()
+        assertThat(catalogCalls).isEqualTo(2)
     }
 
     @Test

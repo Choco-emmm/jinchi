@@ -56,6 +56,7 @@ internal fun PublicationSection(
     var appealTarget by remember(owner) { mutableStateOf<ContactRestriction?>(null) }
     var feedbackItems by remember(owner) { mutableStateOf(emptyList<FeedbackItem>()) }
     var feedbackMessage by remember(owner) { mutableStateOf("") }
+    var feedbackLoadFailed by remember(owner) { mutableStateOf(false) }
     var handlingFeedbackId by remember(owner) { mutableStateOf<String?>(null) }
     LaunchedEffect(owner, refresh, refreshSignal) {
         message = "正在读取投稿…"
@@ -83,10 +84,12 @@ internal fun PublicationSection(
     LaunchedEffect(owner, refresh, refreshSignal) {
         try {
             feedbackItems = account.feedback(owner)
+            feedbackLoadFailed = false
             if (feedbackMessage.startsWith("无法读取")) feedbackMessage = ""
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            feedbackLoadFailed = true
             feedbackMessage = "无法读取清单反馈，请重试。"
         }
     }
@@ -164,6 +167,7 @@ internal fun PublicationSection(
         items = feedbackItems,
         handlingId = handlingFeedbackId,
         message = feedbackMessage,
+        loadFailed = feedbackLoadFailed,
         onAdopt = { item ->
             if (handlingFeedbackId == null) {
                 handlingFeedbackId = item.id
