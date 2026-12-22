@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -28,7 +29,7 @@ class Preview(SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.path.startswith("/preview/"):
             return self.send_error(404)
-        self.path = self.path.removeprefix("/preview")
+        self.path = urlsplit(self.path.removeprefix("/preview")).path
         if self.path == "/latest.json":
             data = json.dumps(dict(schemaVersion=1, latest=self.latest)).encode()
         elif self.path == "/" + LATEST["apkUrl"]:
@@ -53,7 +54,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
     for name in ["下载今吃", "下载 Android 版"]:
         with home.expect_download(timeout=2000) as event:
             home.get_by_role("link", name=name).click()
-        assert event.value.url == base + LATEST["apkUrl"]
+        assert event.value.url == base + LATEST["apkUrl"] + "?src=web"
         assert sha256(event.value.path().read_bytes()).hexdigest() == LATEST["sha256"]
     home.close()
     page = browser.new_page()
@@ -85,7 +86,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
     assert download.path().read_bytes() == APK
     with page.expect_download(timeout=2000) as event:
         entry.click()
-    assert event.value.url == base + LATEST["apkUrl"]
+    assert event.value.url == base + LATEST["apkUrl"] + "?src=web"
 
     ticket.get_by_role("link", name="更新日志").click()
     expect(page.get_by_role("heading", name="更新日志")).to_be_visible()
@@ -137,7 +138,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
         mobile.screenshot(path=OUT / "guide.png")
         dialog.get_by_role("button", name="复制链接").click()
         expect(dialog.get_by_role("button", name="已复制")).to_be_visible()
-        assert mobile.evaluate("navigator.clipboard.readText()") == base + LATEST["apkUrl"]
+        assert mobile.evaluate("navigator.clipboard.readText()") == base + LATEST["apkUrl"] + "?src=web"
         mobile.keyboard.press("Escape")
         expect(trigger).to_be_focused()
         trigger.click()

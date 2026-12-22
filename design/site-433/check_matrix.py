@@ -7,6 +7,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
+from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -24,7 +25,8 @@ RELEASE = {"versionName": "1.0.0", "versionCode": 1, "publishedAt": "2026-12-01"
 
 class Preview(SimpleHTTPRequestHandler):
     def do_GET(self):
-        if self.path == "/latest.json":
+        path = urlsplit(self.path).path
+        if path == "/latest.json":
             body = json.dumps({"schemaVersion": 1, "latest": RELEASE,
                                "history": [RELEASE]}).encode()
             self.send_response(200)
@@ -33,7 +35,7 @@ class Preview(SimpleHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/apk/jinchi-v1.0.0.apk":
+        if path == "/apk/jinchi-v1.0.0.apk":
             self.send_response(200)
             self.send_header("Content-Type", "application/octet-stream")
             self.send_header("Content-Length", str(len(APK)))

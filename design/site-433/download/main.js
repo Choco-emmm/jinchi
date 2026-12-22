@@ -67,18 +67,19 @@
     root.querySelector('details').hidden = false;
     status.textContent = 'Android 版 · 可下载';
     button.disabled = false;
-    const apk = new URL(apkUrl, site).href;
+    const apk = new URL(apkUrl, site);
+    apk.searchParams.set('src', 'web');
     function download(event) {
       event.preventDefault();
       if (/MicroMessenger|\bQQ\//i.test(navigator.userAgent)) {
-        address.value = apk;
+        address.value = apk.href;
         copy.textContent = '复制链接';
         dialog.showModal();
         return;
       }
       const link = document.createElement('a');
-      link.href = apk;
-      link.download = '';
+      link.href = apk.href;
+      link.download = apk.pathname.split('/').pop();
       link.click();
     }
     button.onclick = download;
