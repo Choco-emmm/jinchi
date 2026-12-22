@@ -53,6 +53,7 @@ internal fun MerchantContactsSection(
     launcher: ExternalLaunchPort,
     showMessage: (String) -> Unit,
     onContactsChanged: () -> Unit = {},
+    onOpenContactReport: () -> Unit = {},
 ) {
     val contacts by remember(repository, merchantId) {
         repository.observeForMerchant(merchantId)
@@ -79,6 +80,11 @@ internal fun MerchantContactsSection(
                     key(contact.id) {
                         HorizontalDivider()
                         Text("联系人 ${index + 1}", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            contact.provenanceLabel(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                         if (contact.wechatId.isNotBlank()) Text("微信号  ${contact.wechatId}")
                         if (contact.phone.isNotBlank()) Text("电话  ${contact.phone}")
                         if (contact.joinInstructions.isNotBlank()) {
@@ -103,6 +109,10 @@ internal fun MerchantContactsSection(
                             }
                             TextButton(onClick = { editing = contact }) { Text("编辑联系人") }
                             TextButton(onClick = { removing = contact }) { Text("移除联系人") }
+                            TextButton(
+                                onClick = onOpenContactReport,
+                                modifier = Modifier.testTag("contact_report_${contact.id}"),
+                            ) { Text("举报联系方式") }
                         }
                     }
                 }

@@ -147,11 +147,19 @@ fun MerchantRecordsSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "历史参考价：${insights.referencePriceText}",
+                    text = "历史参考价：${insights.referencePriceText ?: "暂无记录价"}",
                     style = MaterialTheme.typography.bodyMedium.tabularNumerals(),
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("meal_reference_price"),
                 )
+                insights.coverageNote?.let { note ->
+                    Text(
+                        text = note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("meal_price_coverage"),
+                    )
+                }
 
                 Text("好评品名", style = MaterialTheme.typography.labelMedium)
                 if (insights.likedItems.isEmpty()) {

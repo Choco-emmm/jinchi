@@ -138,6 +138,12 @@ fun MerchantEditorScreen(
     var ruleNote by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.ruleNote ?: "")
     }
+    var personalReview by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.personalReview ?: "")
+    }
+    var publicIntro by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.publicIntro ?: "")
+    }
     var aliasInput by remember { mutableStateOf("") }
     val aliases = remember(existingProfile?.merchant?.id) {
         mutableStateListOf<String>().apply {
@@ -201,6 +207,8 @@ fun MerchantEditorScreen(
                         stance = stance,
                         noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
                         notes = notes.trim().takeIf { it.isNotEmpty() },
+                        personalReview = personalReview.trim().takeIf { it.isNotEmpty() },
+                        publicIntro = publicIntro.trim().takeIf { it.isNotEmpty() },
                         menuText = menuText.trim(),
                         ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
                         groupIds = selectedGroupIds,
@@ -450,6 +458,25 @@ fun MerchantEditorScreen(
                         .testTag("merchant_notes"),
                 )
 
+                OutlinedTextField(
+                    value = personalReview,
+                    onValueChange = { personalReview = it },
+                    label = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("本人评价（选填）")
+                            NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
+                        }
+                    },
+                    placeholder = { Text("只记在本机：口味、份量、值不值；不进清单与分享") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_personal_review"),
+                )
+
                 // 发团规律说明（锁定规则：用于 AI 托管、AI 识图与智能配置，不被提炼结果改写）
                 OutlinedTextField(
                     value = ruleNote,
@@ -496,6 +523,17 @@ fun MerchantEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("merchant_menu"),
+                )
+
+                OutlinedTextField(
+                    value = publicIntro,
+                    onValueChange = { publicIntro = it },
+                    label = { Text("可分享的商家介绍（选填）") },
+                    placeholder = { Text("对外展示：主打口味、适合人群；私人备注与本人评价不进分享") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_public_intro"),
                 )
 
                 // 攻略 / 菜单链接
