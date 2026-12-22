@@ -317,8 +317,9 @@ class DiscoveryUiTest {
 
         offline = false
         compose.onNodeWithTag("tab_MERCHANTS").performClick()
-        compose.waitForTag("merchant_more_menu_button").performClick()
-        compose.waitForText("同校清单").performClick()
+        // #488 起同校清单入口迁到列表顶部可收起横幅/chip，不再走更多菜单。
+        compose.waitForTag("merchant_campus_expand").performClick()
+        compose.waitForTag("merchant_campus_open").performClick()
         compose.waitForText("大学").assertIsDisplayed()
     }
 }
