@@ -43,7 +43,7 @@ fun PantryMerchantSectionHost(
     )
 
     notice?.let { current ->
-        PantryConsumeResultDialog(
+        PantryConsumeResultBar(
             item = current,
             onUndo = {
                 scope.launch {

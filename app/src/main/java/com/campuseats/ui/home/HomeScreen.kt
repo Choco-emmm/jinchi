@@ -109,6 +109,7 @@ data class HomeScreenSlots(
     val groupActivityContent: (@Composable (List<MerchantProfile>, ActivityListSegment, GroupBuyActivityMode?) -> Unit)? = null,
     val onConsumeStock: ((PantryItem) -> Unit)? = null,
     val onEditStock: ((PantryItem) -> Unit)? = null,
+    val pantryNotice: @Composable () -> Unit = {},
     val pantryBody: @Composable (Modifier, PaddingValues) -> Unit = { _, _ -> },
     val groupTopBarAction: (@Composable () -> Unit)? = null,
     val merchantManagementBody: @Composable () -> Unit = {},
@@ -524,6 +525,7 @@ private fun TodayActionHomeBody(
         slots.keepAliveHint?.let { hint -> item { hint() } }
         slots.updateBanner?.let { banner -> item { banner() } }
         slots.urgentBanner?.let { banner -> item { banner() } }
+        item(key = "pantry_notice") { slots.pantryNotice() }
 
         // ② 只筛选可订团餐。翻牌目标、线上团购和履约提醒各自独立。
         val groupOverviewSection: LazyListScope.() -> Unit = {
