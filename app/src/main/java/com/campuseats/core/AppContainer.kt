@@ -38,6 +38,7 @@ import com.campuseats.notify.AndroidNotificationReconnectPort
 import com.campuseats.notify.AndroidWakeLockPort
 import com.campuseats.notify.KeepAlivePort
 import com.campuseats.notify.NoOpActiveNotificationSource
+import com.campuseats.notify.AndroidNotificationDismissPort
 import com.campuseats.notify.NoOpKeepAlivePort
 import com.campuseats.notify.NoOpNotificationGateway
 import com.campuseats.notify.NoOpNotificationReconnectPort
@@ -556,6 +557,8 @@ open class AppContainer(
             preferences = preferencesRepository,
             wakeLockPort = injectedWakeLockPort,
             inboxEnqueuer = durableInboxConsumerService,
+            watchSources = watchSourceRepository,
+            dismissPort = AndroidNotificationDismissPort(),
         )
     }
 

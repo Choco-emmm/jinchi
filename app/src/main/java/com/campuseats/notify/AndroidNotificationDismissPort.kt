@@ -1,0 +1,21 @@
+package com.campuseats.notify
+
+/**
+ * 生产收起端口：经已绑定的监听服务核对通知栏活跃会话，仅当 [NotificationDismissRequest]
+ * 的键、包名与实例 id 都与捕获快照一致时，才收起这一条通知。
+ *
+ * 监听服务未绑定、通知已被替换或不存在时，不调用任何取消接口，避免误收起其他通知。
+ */
+class AndroidNotificationDismissPort : NotificationDismissPort {
+
+    override fun dismiss(request: NotificationDismissRequest): DismissOutcome {
+        val service = CampusEatsNotificationListenerService.boundService ?: return DismissOutcome.UNAVAILABLE
+        val active = runCatching { service.activeNotifications }.getOrDefault(emptyArray())
+        val match = active.firstOrNull { it.key == request.key } ?: return DismissOutcome.NOT_PRESENT
+        if (match.packageName != request.packageName || match.id != request.id) {
+            return DismissOutcome.NOT_PRESENT
+        }
+        return runCatching { service.cancelNotification(request.key) }
+            .fold({ DismissOutcome.DISMISSED }, { DismissOutcome.UNAVAILABLE })
+    }
+}
