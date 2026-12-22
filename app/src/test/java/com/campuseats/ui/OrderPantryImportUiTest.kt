@@ -29,6 +29,7 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.campuseats.testutil.setThemedContent
 import com.google.common.truth.Truth.assertThat
@@ -93,6 +94,7 @@ class OrderPantryImportUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "线上面包房",
@@ -143,6 +145,7 @@ class OrderPantryImportUiTest {
         }
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForIdle()

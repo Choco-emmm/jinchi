@@ -92,6 +92,7 @@ class MerchantArchiveListFullShellUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             repeat(21) { index ->
                 container.merchantRepository.createMerchant(
                     MerchantDraft(
@@ -118,6 +119,7 @@ class MerchantArchiveListFullShellUiTest {
     @Test
     fun merchantChoiceFromDetailUpdatesLibrary() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$targetId").performClick()
         composeRule.waitForText("商家选图").performScrollTo().performClick()
@@ -134,6 +136,7 @@ class MerchantArchiveListFullShellUiTest {
     @Test
     fun archivingFromDetail_thenIncludeArchivedChip_revealsBadgedCardWithRestore() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForText("Active 0")
@@ -178,6 +181,7 @@ class MerchantArchiveListFullShellUiTest {
     @Test
     fun includeArchivedChip_withQuery_keepsArchivedMerchantVisible() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForText("Active 0")
@@ -217,6 +221,7 @@ class MerchantArchiveListFullShellUiTest {
         }
         repeat(2) { recordMeal() }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$targetId")
         val art = FoodArtTags.image("food_b03_bagel_plain")
@@ -250,6 +255,7 @@ class MerchantArchiveListFullShellUiTest {
             ).merchant.id
         }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         val art = FoodArtTags.image("food_b03_bagel_plain")
         composeRule.waitForTag("merchant_card_$id")

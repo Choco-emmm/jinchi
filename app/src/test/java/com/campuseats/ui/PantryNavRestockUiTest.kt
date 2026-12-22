@@ -92,6 +92,7 @@ class PantryNavRestockUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "面包房",
@@ -121,6 +122,7 @@ class PantryNavRestockUiTest {
     @Test
     fun independentTabs_showTheirOwnTitle() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
 
@@ -132,6 +134,7 @@ class PantryNavRestockUiTest {
     @Test
     fun depletedBatch_shownInHistory_withStapleAndRestockEntries() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
 

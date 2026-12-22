@@ -137,6 +137,7 @@ class GroupBuyActivityDetailUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private fun createCampusMerchant(name: String = "三饭打抛饭"): String = runBlocking {
@@ -200,6 +201,7 @@ class GroupBuyActivityDetailUiTest {
         saveSession(CampusMealSlot.LUNCH, "东区群")
         saveSession(CampusMealSlot.DINNER, "西区群")
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.waitForTag("tab_GROUP_BUYS").performClick()
 
         fun search(summary: String, group: String) {
@@ -309,6 +311,7 @@ class GroupBuyActivityDetailUiTest {
         }
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         // 首页的可订餐卡片直接打开详情；餐段独立规划入口已按首发规格移除。
         composeRule.onNodeWithTag("tab_MEALS").assertDoesNotExist()
@@ -349,6 +352,7 @@ class GroupBuyActivityDetailUiTest {
             container.groupBuyOrderRepository.upsert(draft) to container.groupBuyOrderRepository.upsert(draft)
         }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("receive_${first.id}"))
         composeRule.onNodeWithTag("receive_${first.id}").performClick()
         composeRule.waitForText("待收货 · 1 单")
@@ -379,6 +383,7 @@ class GroupBuyActivityDetailUiTest {
             )
         }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         fun checkArt(parent: String) = composeRule.onNode(
             hasTestTag(FoodArtTags.image("food_b02_apple")) and hasAnyAncestor(hasTestTag(parent)),
             useUnmergedTree = true,

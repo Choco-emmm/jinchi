@@ -3,7 +3,6 @@ package com.campuseats.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -211,7 +210,7 @@ internal fun MealTargetPickerContent(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         val slotCount = availableSlots.size + if (showAll) 1 else 0
-        BoxWithConstraints(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth()) {
             val stacked = LocalDensity.current.fontScale > 1.3f || slotCount > 4
             if (stacked) {
                 Column(

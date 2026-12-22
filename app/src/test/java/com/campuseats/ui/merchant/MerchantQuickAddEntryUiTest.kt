@@ -85,6 +85,7 @@ class MerchantQuickAddEntryUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             existingMerchantId = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "面包房",
@@ -106,6 +107,7 @@ class MerchantQuickAddEntryUiTest {
     @Test
     fun merchantTab_entryStaysVisible_withExistingMerchants_opensNewMerchantEditor() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
@@ -129,6 +131,7 @@ class MerchantQuickAddEntryUiTest {
             }
         }
 
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
         composeRule.waitForTag("merchant_create_inline_action").assertIsDisplayed().performClick()
@@ -138,6 +141,7 @@ class MerchantQuickAddEntryUiTest {
     @Test
     fun pantryPanel_quickCreate_success_selectsNewMerchant_andSavesBoundItem() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("pantry_add_button").performScrollTo().performClick()

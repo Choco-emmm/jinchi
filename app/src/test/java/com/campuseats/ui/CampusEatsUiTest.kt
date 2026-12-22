@@ -854,6 +854,7 @@ class CampusEatsUiTest {
     @Test
     fun merchantDetail_showsAllChannelsAndSupportsSoftDelete() {
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "测试面包B",
@@ -882,6 +883,7 @@ class CampusEatsUiTest {
         composeRule.setContent {
             CampusEatsApp(container = container)
         }
+        composeRule.waitForTag("tab_TODAY")
 
         // 「商家」Tab 直达商家库后点击商家详情
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()

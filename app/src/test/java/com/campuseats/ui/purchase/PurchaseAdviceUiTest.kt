@@ -117,6 +117,7 @@ class PurchaseAdviceUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "面包房",
@@ -196,6 +197,7 @@ class PurchaseAdviceUiTest {
     @Test
     fun notConfigured_opensSheetAndShowsLocalFallbackPanel() {
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
@@ -268,6 +270,7 @@ class PurchaseAdviceUiTest {
         transport.response = openAiBody(inner)
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
@@ -318,6 +321,7 @@ class PurchaseAdviceUiTest {
         transport.response = openAiBody(inner)
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
@@ -332,6 +336,7 @@ class PurchaseAdviceUiTest {
     @Test
     fun purchaseAdviceEntry_isSingleTopBarActionOnBothTabsWithoutBanners() {
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
 
@@ -365,6 +370,7 @@ class PurchaseAdviceUiTest {
         transport.response = openAiBody(inner)
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
@@ -398,10 +404,14 @@ class PurchaseAdviceUiTest {
         )
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000L) { transport.requests.isNotEmpty() }
+        composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            transport.requests.any { it.module == com.campuseats.parser.AiModule.PURCHASE_ADVICE }
+        }
 
         composeRule.waitForTag("purchase_advice_generated_at")
         composeRule.onNodeWithTag("purchase_demand_input").performTextInput("想补点燕麦")
@@ -420,6 +430,7 @@ class PurchaseAdviceUiTest {
 
     private fun openPurchaseSheet() {
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()

@@ -110,6 +110,7 @@ class PantryScreenshotImportUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             merchantId = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "面包房",

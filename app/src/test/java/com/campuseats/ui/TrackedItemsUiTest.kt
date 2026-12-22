@@ -103,6 +103,7 @@ class TrackedItemsUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "辛拉面品牌",
@@ -144,6 +145,7 @@ class TrackedItemsUiTest {
     @Test
     fun replenishment_wishlistClick_launchesMerchantPreferredChannel() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
 
@@ -160,6 +162,7 @@ class TrackedItemsUiTest {
     @Test
     fun detailSection_addsTrackedItem_withTagAndPriceNote() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForText("辛拉面品牌").performScrollTo().performClick()
