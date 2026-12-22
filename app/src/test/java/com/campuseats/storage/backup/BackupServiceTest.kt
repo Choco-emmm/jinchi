@@ -2240,6 +2240,38 @@ class BackupServiceTest {
     }
 
     @Test
+    fun fullBackupRoundTripsOnSiteMerchant() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                channels = listOf(
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.OFFLINE_MARKET,
+                        rawTarget = "学校第三食堂",
+                        isPreferred = true,
+                    ),
+                ),
+            ),
+        )
+
+        val text = service.encode(service.exportFull())
+
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-restored-onsite")),
+        )
+
+        val restored = MerchantRepository(targetDb, clock).observeMerchant(merchant.merchant.id).first()
+        assertThat(restored?.merchant?.supplyMode).isEqualTo(SupplyMode.ON_SITE)
+        assertThat(restored?.channels?.single()?.rawTarget).isEqualTo("学校第三食堂")
+        targetDb.close()
+    }
+
+    @Test
     fun fullBackupRoundTripsPantryItemsAndTrackedItems() = runTest {
         val merchant = merchants.createMerchant(
             MerchantDraft(

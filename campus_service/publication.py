@@ -218,7 +218,7 @@ def validate(content):
             check(any(value.strip() for value in contact.values()) and bool(contact_refs(contact)))
             if contact.get("phone"):
                 check(re.search(r"\d", contact["phone"]))
-        check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND"))
+        check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND", "ON_SITE"))
         text(merchant.get("ruleNote", ""))
         for key in ("aliases", "groups", "pickupPoints"):
             for value in items(merchant, key):
