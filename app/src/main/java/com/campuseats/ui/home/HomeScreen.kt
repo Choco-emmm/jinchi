@@ -113,6 +113,7 @@ data class HomeScreenSlots(
     val merchantManagementBody: @Composable () -> Unit = {},
     val tasteProfileEntry: @Composable () -> Unit = {},
     val authorAccountEntry: @Composable () -> Unit = {},
+    val quickAdd: QuickAddActions = QuickAddActions(),
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -158,7 +159,9 @@ fun HomeScreen(
     onResetCopyGuideDirectJump: () -> Unit = {},
     onOpenProvince: () -> Unit = {},
     onOpenMealLedger: () -> Unit = {},
-    onOpenSmartCapture: () -> Unit = {},
+    onPickCaptureImage: () -> Unit = {},
+    onCaptureCamera: () -> Unit = {},
+    onPasteCaptureText: () -> Unit = {},
     onOpenPoolRules: () -> Unit = {},
     pantryUrgent: List<PantryItem> = emptyList(),
     pantryStock: List<PantryItem> = emptyList(),
@@ -194,6 +197,7 @@ fun HomeScreen(
     // 进入开团 Tab 时分段的预选值：首页兜底直达「待核实」时写入，普通「查看全部」回到可订中。
     var groupInitialMode by rememberSaveable { mutableStateOf<GroupBuyActivityMode?>(null) }
     var groupInitialSegment by rememberSaveable { mutableStateOf(ActivityListSegment.BOOKABLE) }
+    var quickAddOpen by rememberSaveable { mutableStateOf(false) }
 
     val daily = MealPlanningScene.DELIVERY in mealPlanningPreferences.enabledScenes
     val groups = MealPlanningScene.GROUP_BUYS in mealPlanningPreferences.enabledScenes
@@ -260,7 +264,7 @@ fun HomeScreen(
                         }
                     }
                     IconButton(
-                        onClick = onOpenSmartCapture,
+                        onClick = { quickAddOpen = true },
                         modifier = Modifier.testTag("topbar_smart_capture"),
                     ) {
                         Icon(
@@ -448,6 +452,16 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    if (quickAddOpen) {
+        QuickAddSheet(
+            entries = buildQuickAddEntries(selectedTab, mealPlanningPreferences.enabledScenes, slots.quickAdd),
+            onPickImage = onPickCaptureImage,
+            onCaptureCamera = onCaptureCamera,
+            onPasteText = onPasteCaptureText,
+            onDismiss = { quickAddOpen = false },
+        )
     }
 }
 
