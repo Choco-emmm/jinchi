@@ -107,6 +107,7 @@ internal fun NavGraphBuilder.settingsDestinations(
     ) { entry ->
         CampusListsHost(
             container = container,
+            startSection = entry.arguments?.getString("section").orEmpty(),
             startInCreator = entry.arguments?.getString("section") == "create",
             onMerchant = { navController.navigate(AppRoutes.merchantDetail(it)) },
             onUpdate = { navController.navigate(AppRoutes.UPDATE) },

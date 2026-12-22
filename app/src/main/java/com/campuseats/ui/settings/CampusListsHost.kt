@@ -57,10 +57,17 @@ internal fun CampusListsHost(
     onUpdate: () -> Unit,
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
+    startSection: String = "",
 ) {
     val store = container.campusListDraftStore
     val scope = rememberCoroutineScope()
-    var section by rememberSaveable { mutableStateOf(if (startInCreator) Section.CREATOR else Section.DISCOVER) }
+    val initialSection = when (startSection) {
+        "imported" -> Section.IMPORTED
+        "create" -> Section.CREATOR
+        "discover" -> Section.DISCOVER
+        else -> if (startInCreator) Section.CREATOR else Section.DISCOVER
+    }
+    var section by rememberSaveable { mutableStateOf(initialSection) }
     var drafts by remember { mutableStateOf(emptyList<CampusListDraft>()) }
     var draftRefresh by remember { mutableIntStateOf(0) }
     var syncRefresh by remember { mutableIntStateOf(0) }
@@ -206,83 +213,146 @@ internal fun CampusListsHost(
                     Section.CREATOR -> {
                         var login by remember { mutableStateOf(false) }
                         val author by container.authorAccount.author.collectAsState()
-                        val mine = drafts.filter { it.owner == null || it.owner == author?.id }
-                        AuthorAccountSection(container, login) { login = false }
                         LaunchedEffect(store, draftRefresh) {
                             runCatching { store.list() }
                                 .onSuccess { drafts = it }
                                 .onFailure { onMessage("无法读取本机草稿，请重试") }
                         }
-                        PendingRuleSyncSection(
-                            account = container.authorAccount,
-                            syncService = container.campusRuleSyncService,
-                            refreshSignal = syncRefresh,
-                            onDraftsChanged = { draftRefresh++ },
-                            onWorksChanged = { publicationRefresh++ },
-                            onMessage = onMessage,
-                        )
+                        val mine = drafts.filter { it.owner == null || it.owner == author?.id }
+                        val hasLocalDraft = mine.isNotEmpty()
+
+                        AuthorAccountSection(container, login) { login = false }
+
                         Button(onClick = { edit(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text("制作清单")
+                            Text(if (author == null && !hasLocalDraft) "制作清单" else "制作新清单")
                         }
-                        Text("本机草稿", style = MaterialTheme.typography.titleMedium)
-                        Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
-                        if (section == Section.CREATOR) {
+
+                        if (author != null) {
                             LaunchedEffect(store, section, draftRefresh) {
                                 runCatching { container.campusListService.catalog() }
                                     .onSuccess { catalogWorks = it; catalogCheckFailed = false }
                                     .onFailure { catalogCheckFailed = true }
                             }
-                        }
-                        if (catalogCheckFailed) Text("无法检查原清单更新，请检查网络后重试。", style = MaterialTheme.typography.bodySmall)
-                        mine.forEach { draft ->
-                            OutlinedButton(onClick = { edit(draft) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                                Text(draft.name.ifBlank { draft.merchants.values.first().name + "等 ${draft.merchants.size} 家" })
+                            PendingRuleSyncSection(
+                                account = container.authorAccount,
+                                syncService = container.campusRuleSyncService,
+                                refreshSignal = syncRefresh,
+                                onDraftsChanged = { draftRefresh++ },
+                                onWorksChanged = { publicationRefresh++ },
+                                onMessage = onMessage,
+                            )
+                            Text("本机草稿", style = MaterialTheme.typography.titleMedium)
+                            Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
+                            CreatorDraftRows(
+                                drafts = mine,
+                                catalogWorks = catalogWorks,
+                                catalogCheckFailed = catalogCheckFailed,
+                                busy = busy,
+                                onEdit = { edit(it) },
+                                onOpenMerge = { draft, work -> openMerge(draft, work) },
+                            )
+                            PublicationSection(
+                                account = container.authorAccount,
+                                drafts = mine,
+                                onEdit = { edit(it) },
+                                onLogin = { login = true },
+                                refreshSignal = publicationRefresh,
+                                onWorksLoaded = { owner, loaded ->
+                                    runCatching { container.campusRuleSyncService.syncWorks(owner, loaded) }
+                                    syncRefresh++
+                                },
+                                onWorkSubmitted = { owner, draft, submitted ->
+                                    runCatching { container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted) }
+                                    syncRefresh++
+                                },
+                                onAdoptFeedback = { ownerId, work, item ->
+                                    val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
+                                        ?: work.correction(ownerId)
+                                    val updated = base.adoptFeedback(item)
+                                    if (updated != base) store.save(updated)
+                                    draftRefresh++
+                                    syncRefresh++
+                                },
+                            )
+                        } else if (hasLocalDraft) {
+                            LaunchedEffect(store, section, draftRefresh) {
+                                runCatching { container.campusListService.catalog() }
+                                    .onSuccess { catalogWorks = it; catalogCheckFailed = false }
+                                    .onFailure { catalogCheckFailed = true }
                             }
-                            if (draft.sourceWorkId != null) {
-                                val sourceWork = catalogWorks.firstOrNull { it.id == draft.sourceWorkId }
-                                if (sourceWork != null && sourceWork.contentVersion > draft.sourceVersion) {
-                                    if (draft.sourceBaseline != null) {
-                                        Text("原清单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版")
-                                        OutlinedButton(
-                                            onClick = { openMerge(draft, sourceWork) }, enabled = !busy,
-                                            modifier = Modifier.testTag("draft_view_update_${draft.id}"),
-                                        ) { Text("查看变化") }
-                                    } else {
-                                        Text("原清单《${sourceWork.name}》有更新，但草稿缺少原版基线；请重新复制原清单后再合并。")
-                                    }
-                                } else if (draft.sourceVersion > 0) {
-                                    Text(
-                                        "派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版，已核对原清单。",
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
-                            }
+                            Text("本机草稿", style = MaterialTheme.typography.titleMedium)
+                            Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
+                            CreatorDraftRows(
+                                drafts = mine,
+                                catalogWorks = catalogWorks,
+                                catalogCheckFailed = catalogCheckFailed,
+                                busy = busy,
+                                onEdit = { edit(it) },
+                                onOpenMerge = { draft, work -> openMerge(draft, work) },
+                            )
+                            PublicationSection(
+                                account = container.authorAccount,
+                                drafts = mine,
+                                onEdit = { edit(it) },
+                                onLogin = { login = true },
+                                refreshSignal = publicationRefresh,
+                                onWorksLoaded = { _, _ -> },
+                                onWorkSubmitted = { _, _, _ -> },
+                                onAdoptFeedback = { ownerId, work, item ->
+                                    val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
+                                        ?: work.correction(ownerId)
+                                    val updated = base.adoptFeedback(item)
+                                    if (updated != base) store.save(updated)
+                                    draftRefresh++
+                                    syncRefresh++
+                                },
+                            )
+                        } else {
+                            Text(
+                                "还没有本机清单草稿。可以先制作一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。",
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
-                        PublicationSection(
-                            account = container.authorAccount,
-                            drafts = mine,
-                            onEdit = { edit(it) },
-                            onLogin = { login = true },
-                            refreshSignal = publicationRefresh,
-                            onWorksLoaded = { owner, loaded ->
-                                runCatching { container.campusRuleSyncService.syncWorks(owner, loaded) }
-                                syncRefresh++
-                            },
-                            onWorkSubmitted = { owner, draft, submitted ->
-                                runCatching { container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted) }
-                                syncRefresh++
-                            },
-                            onAdoptFeedback = { ownerId, work, item ->
-                                val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
-                                    ?: work.correction(ownerId)
-                                val updated = base.adoptFeedback(item)
-                                if (updated != base) store.save(updated)
-                                draftRefresh++
-                                syncRefresh++
-                            },
-                        )
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CreatorDraftRows(
+    drafts: List<CampusListDraft>,
+    catalogWorks: List<CatalogWork>,
+    catalogCheckFailed: Boolean,
+    busy: Boolean,
+    onEdit: (CampusListDraft) -> Unit,
+    onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
+) {
+    if (catalogCheckFailed) {
+        Text("无法检查原清单更新，请检查网络后重试。", style = MaterialTheme.typography.bodySmall)
+    }
+    drafts.forEach { draft ->
+        OutlinedButton(onClick = { onEdit(draft) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
+            Text(draft.name.ifBlank { draft.merchants.values.first().name + "等 ${draft.merchants.size} 家" })
+        }
+        if (draft.sourceWorkId != null) {
+            val sourceWork = catalogWorks.firstOrNull { it.id == draft.sourceWorkId }
+            if (sourceWork != null && sourceWork.contentVersion > draft.sourceVersion) {
+                if (draft.sourceBaseline != null) {
+                    Text("原清单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版")
+                    OutlinedButton(
+                        onClick = { onOpenMerge(draft, sourceWork) }, enabled = !busy,
+                        modifier = Modifier.testTag("draft_view_update_${draft.id}"),
+                    ) { Text("查看变化") }
+                } else {
+                    Text("原清单《${sourceWork.name}》有更新，但草稿缺少原版基线；请重新复制原清单后再合并。")
+                }
+            } else if (draft.sourceVersion > 0) {
+                Text(
+                    "派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版，已核对原清单。",
+                    style = MaterialTheme.typography.bodySmall,
+                )
             }
         }
     }
