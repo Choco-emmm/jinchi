@@ -1,13 +1,16 @@
 package com.campuseats.ui.groupbuy
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -46,7 +50,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +58,7 @@ import androidx.compose.runtime.toMutableStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -73,7 +77,6 @@ import com.campuseats.storage.ActivitySummary
 import com.campuseats.storage.ActivityCardState
 import com.campuseats.storage.ActivityListAssembler
 import androidx.compose.runtime.saveable.rememberSaveable
-import com.campuseats.storage.TimelineMealFilter
 import com.campuseats.storage.ActivityListFilter
 import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.ActivitySearchable
@@ -91,7 +94,10 @@ import com.campuseats.storage.LeadSlot
 import com.campuseats.storage.LeadSlotSelection
 import com.campuseats.storage.LeadTimeField
 import com.campuseats.storage.MealIdentity
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.toLeadSlot
+import com.campuseats.ui.home.HomeMeal
+import com.campuseats.ui.home.MealTargetPickerSheet
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.normalizeLeadSlots
 import com.campuseats.storage.PantryItemDraft
@@ -204,14 +210,15 @@ fun GroupBuysAndLeadsSection(
     var quickMerchantPickerOpen by remember { mutableStateOf(false) }
     var quickEditor by remember { mutableStateOf<QuickOrderTarget?>(null) }
 
-    var selectedMeal by rememberSaveable(initialMode) { mutableStateOf(TimelineMealFilter.ALL) }
     var selectedMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
-    var segment by remember { mutableStateOf(initialSegment) }
-    // 外部预选值变化时（首页兜底再次直达）同步分段，避免沿用上次手动选择。
-    LaunchedEffect(initialSegment) { segment = initialSegment }
+    var segment by rememberSaveable(initialSegment) { mutableStateOf(initialSegment) }
     var cutoffExpanded by remember { mutableStateOf(false) }
     var keyword by rememberSaveable { mutableStateOf("") }
+    // 团餐日期 + 餐段筛选；null 表示全部。清除团餐筛选不影响翻牌目标。
+    var mealDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    var mealSlot by rememberSaveable { mutableStateOf<CampusMealSlot?>(null) }
+    var mealSheetOpen by remember { mutableStateOf(false) }
 
     val availableTags = remember(activities) {
         activities.flatMap { it.tags }.distinct()
@@ -240,12 +247,28 @@ fun GroupBuysAndLeadsSection(
         }
     }
 
-    val filteredActivities = remember(searchables, selectedMode, selectedTag, keyword, selectedMeal) {
+    val campusActivities = segmentActivities.filter {
+        it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
+    }
+    val campusDays = campusActivities.mapNotNull { it.mealDateEpochDay }.distinct().sorted()
+    val campusSlotsForDay: (Long) -> List<MealSlot> = { day ->
+        campusActivities
+            .filter { it.mealDateEpochDay == day }
+            .mapNotNull { it.mealSlot }
+            .distinct()
+            .map { it.toMealSlot() }
+    }
+    // 线上团购隐藏餐段筛选；无校园团餐时也不展示。
+    val showMealFilter = selectedMode != GroupBuyActivityMode.ONLINE_GROUP_BUY &&
+        campusActivities.isNotEmpty()
+
+    val filteredActivities = remember(searchables, selectedMode, selectedTag, keyword, mealDay, mealSlot) {
         ActivityListFilter(
             mode = selectedMode,
-            meal = selectedMeal,
             tag = selectedTag,
             keyword = keyword,
+            mealDayEpochDay = mealDay,
+            mealSlot = mealSlot,
         ).apply(searchables).map { it.activity }
     }
 
@@ -364,26 +387,52 @@ fun GroupBuysAndLeadsSection(
             }
         }
 
-        // 视图分区：默认只看可订中；待核实独立成档并带数量后缀；已截单在「全部」里折叠，历史分区承载归档场。
+        // 主分区下划线标签：可订中 / 待核实 / 全部 / 历史。
+        SegmentTabRow(
+            segment = segment,
+            pendingCount = bucket.pending.size,
+            onSegmentChange = { next ->
+                segment = next
+                cutoffExpanded = false
+            },
+        )
+
+        // 类型与团餐餐段分层：轻量胶囊；线上团购隐藏餐段。
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            ActivityListSegment.entries.forEach { candidate ->
+            FilterChip(
+                selected = selectedMode == null,
+                onClick = { selectedMode = null },
+                label = { Text("全部类型") },
+                modifier = Modifier.testTag("filter_mode_ALL"),
+            )
+            GroupBuyActivityMode.entries.forEach { mode ->
                 FilterChip(
-                    selected = segment == candidate,
-                    onClick = {
-                        segment = candidate
-                        cutoffExpanded = false
-                    },
-                    label = {
-                        Text(
-                            if (candidate == ActivityListSegment.PENDING_VERIFICATION) {
-                                "${candidate.displayName} ${bucket.pending.size}"
-                            } else {
-                                candidate.displayName
-                            },
-                        )
-                    },
-                    modifier = Modifier.testTag("segment_${candidate.name}"),
+                    selected = selectedMode == mode,
+                    onClick = { selectedMode = mode },
+                    label = { Text(mode.displayName) },
+                    modifier = Modifier.testTag("filter_mode_${mode.name}"),
                 )
+            }
+            if (showMealFilter) {
+                MealFilterButton(
+                    label = mealFilterLabel(mealDay, mealSlot),
+                    onClick = { mealSheetOpen = true },
+                    modifier = Modifier.testTag("group_meal_filter"),
+                )
+            }
+        }
+
+        // 次级标签筛选：轻量胶囊，与类型 / 餐段 / 关键词叠加互不清空。
+        if (availableTags.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                availableTags.forEachIndexed { index, tag ->
+                    FilterChip(
+                        selected = selectedTag == tag,
+                        onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                        label = { Text(tag) },
+                        modifier = Modifier.testTag("filter_tag_$index"),
+                    )
+                }
             }
         }
 
@@ -396,16 +445,6 @@ fun GroupBuysAndLeadsSection(
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("activity_search"),
-        )
-
-        FilterChipsRow(
-            selectedMode = selectedMode,
-            onModeChange = { selectedMode = it },
-            selectedMeal = selectedMeal,
-            onMealChange = { selectedMeal = it },
-            availableTags = availableTags,
-            selectedTag = selectedTag,
-            onTagChange = { selectedTag = it },
         )
 
         val timeline: @Composable (List<GroupBuyActivity>) -> Unit = { list ->
@@ -502,6 +541,38 @@ fun GroupBuysAndLeadsSection(
                 }
             }
         }
+    }
+
+    if (mealSheetOpen) {
+        val selectedMeal: HomeMeal? = if (mealDay == null && mealSlot == null) {
+            null
+        } else {
+            HomeMeal(
+                day = mealDay ?: campusDays.firstOrNull() ?: todayEpochDay.toLong(),
+                slot = mealSlot?.toMealSlot() ?: MealSlot.LUNCH,
+            )
+        }
+        MealTargetPickerSheet(
+            title = "筛选校园团餐",
+            todayEpochDay = todayEpochDay.toLong(),
+            selected = selectedMeal,
+            availableSlots = MealSlot.entries,
+            tagPrefix = "group_meal",
+            showAll = true,
+            availableDays = campusDays,
+            availableSlotsForDay = campusSlotsForDay,
+            onSelect = { picked ->
+                mealDay = picked.day
+                mealSlot = picked.slot.toCampusMealSlot()
+                mealSheetOpen = false
+            },
+            onShowAll = {
+                mealDay = null
+                mealSlot = null
+                mealSheetOpen = false
+            },
+            onDismiss = { mealSheetOpen = false },
+        )
     }
 
     val batchTarget = convertingLead
@@ -716,59 +787,108 @@ private fun ReminderSettingsCard(
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
+/** 主分区下划线标签：可订中 / 待核实 / 全部 / 历史。 */
 @Composable
-private fun FilterChipsRow(
-    selectedMode: GroupBuyActivityMode?,
-    selectedMeal: TimelineMealFilter,
-    onMealChange: (TimelineMealFilter) -> Unit,
-    onModeChange: (GroupBuyActivityMode?) -> Unit,
-    availableTags: List<String>,
-    selectedTag: String?,
-    onTagChange: (String?) -> Unit,
+private fun SegmentTabRow(
+    segment: ActivityListSegment,
+    pendingCount: Int,
+    onSegmentChange: (ActivityListSegment) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
-                selected = selectedMode == null,
-                onClick = { onModeChange(null) },
-                label = { Text("全部") },
-                modifier = Modifier.testTag("filter_mode_ALL"),
-            )
-            GroupBuyActivityMode.entries.forEach { mode ->
-                FilterChip(
-                    selected = selectedMode == mode,
-                    onClick = { onModeChange(mode) },
-                    label = { Text(mode.displayName) },
-                    modifier = Modifier.testTag("filter_mode_${mode.name}"),
+    Row(Modifier.fillMaxWidth()) {
+        ActivityListSegment.entries.forEach { candidate ->
+            val selected = segment == candidate
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .selectable(
+                        selected = selected,
+                        role = Role.Tab,
+                        onClick = { onSegmentChange(candidate) },
+                    )
+                    .testTag("segment_${candidate.name}")
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = if (candidate == ActivityListSegment.PENDING_VERIFICATION) {
+                        "${candidate.displayName} $pendingCount"
+                    } else {
+                        candidate.displayName
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                    color = if (selected) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(2.dp)
+                        .background(
+                            if (selected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                androidx.compose.ui.graphics.Color.Transparent
+                            },
+                        ),
                 )
             }
         }
-        if (selectedMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                TimelineMealFilter.entries.forEach { meal ->
-                    FilterChip(
-                        selected = selectedMeal == meal,
-                        onClick = { onMealChange(meal) },
-                        label = { Text(meal.label) },
-                        modifier = Modifier.testTag("filter_meal_${meal.name}"),
-                    )
-                }
-            }
-        }
-        if (availableTags.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                availableTags.forEachIndexed { index, tag ->
-                    FilterChip(
-                        selected = selectedTag == tag,
-                        onClick = { onTagChange(if (selectedTag == tag) null else tag) },
-                        label = { Text(tag) },
-                        modifier = Modifier.testTag("filter_tag_$index"),
-                    )
-                }
-            }
-        }
     }
+}
+
+/** 团餐日期 + 餐段轻量入口；打开共享餐次选择面板。 */
+@Composable
+private fun MealFilterButton(
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+        modifier = modifier.heightIn(min = 48.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(4.dp))
+        Text(
+            "⌄",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun mealFilterLabel(day: Long?, slot: CampusMealSlot?): String {
+    val slotLabel = slot?.displayName ?: "全部餐段"
+    val date = day?.let { LocalDate.ofEpochDay(it).format(DAY_HEADER_FORMATTER) }
+    return if (date != null) "$slotLabel · $date" else slotLabel
+}
+
+private fun CampusMealSlot.toMealSlot(): MealSlot = when (this) {
+    CampusMealSlot.BREAKFAST -> MealSlot.BREAKFAST
+    CampusMealSlot.LUNCH -> MealSlot.LUNCH
+    CampusMealSlot.DINNER -> MealSlot.DINNER
+}
+
+private fun MealSlot.toCampusMealSlot(): CampusMealSlot? = when (this) {
+    MealSlot.BREAKFAST -> CampusMealSlot.BREAKFAST
+    MealSlot.LUNCH -> CampusMealSlot.LUNCH
+    MealSlot.DINNER -> CampusMealSlot.DINNER
+    else -> null
 }
 
 @Composable
@@ -1333,23 +1453,39 @@ private fun ActivityCard(
             .testTag("activity_card_$index"),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            FlowRow(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.Top,
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     ActivityFoodArt(activity, orders)
-                    Text(
-                        text = merchantName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = merchantName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (campus) {
+                            Text(
+                                text = activity.mealSessionLabel(zoneId),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                maxLines = 1,
+                                modifier = Modifier.testTag("activity_meal_${activity.id}"),
+                            )
+                        }
+                    }
                 }
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
                     StatusPill(
                         text = activity.title(orders),
                         containerColor = MaterialTheme.colorScheme.primaryContainer,
@@ -1370,14 +1506,6 @@ private fun ActivityCard(
                 }
             }
 
-            if (campus) {
-                Text(
-                    text = activity.mealSessionLabel(zoneId),
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.testTag("activity_meal_${activity.id}"),
-                )
-            }
             Text(
                 text = buildString {
                     activity.openAtEpochMillis?.let { append("开团 ${GroupBuyTimes.instantText(it, zoneId)}") }
@@ -1402,6 +1530,8 @@ private fun ActivityCard(
                 },
                 style = MaterialTheme.typography.bodySmall.tabularNumerals(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
 
             val stage = ActivityStageRules.derive(activity, nowEpochMillis, zoneId)
@@ -1441,6 +1571,8 @@ private fun ActivityCard(
                 Text(
                     text = activity.summary,
                     style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
 
@@ -2209,7 +2341,7 @@ fun UrgentGroupMealBanner(
     Card(
         onClick = { onClick(first) },
         shape = RoundedCornerShape(14.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("urgent_banner"),
@@ -2224,7 +2356,7 @@ fun UrgentGroupMealBanner(
             Icon(
                 imageVector = Icons.Default.NotificationsActive,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onErrorContainer,
+                tint = MaterialTheme.colorScheme.onSecondaryContainer,
                 modifier = Modifier.size(18.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
@@ -2232,7 +2364,7 @@ fun UrgentGroupMealBanner(
                     text = "“$name”${if (minutesLeft <= 0) "正在截单" else "${minutesLeft} 分钟后截单"}",
                     style = MaterialTheme.typography.titleSmall.tabularNumerals(),
                     fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
                 Text(
                     text = if (activities.size > 1) {
@@ -2241,7 +2373,7 @@ fun UrgentGroupMealBanner(
                         "点击直达渠道入口，别错过选品"
                     },
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
         }

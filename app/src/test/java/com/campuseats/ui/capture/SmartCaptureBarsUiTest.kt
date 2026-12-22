@@ -135,44 +135,4 @@ class SmartCaptureBarsUiTest {
         composeRule.onNodeWithTag("capture_kind_pantry").assertDoesNotExist()
     }
 
-    @Test
-    fun smartCaptureSheetShowsAllPurposesAndHidesPasteWhenGroupListSelected() {
-        val selected = mutableStateOf(SmartCaptureChoice.AUTO)
-        val scenes = mutableStateOf(MealPlanningScene.entries.toSet())
-
-        composeRule.setContent {
-            SmartCaptureSheet(
-                scenes = scenes.value,
-                selected = selected.value,
-                onPurpose = { selected.value = it },
-                onPickImage = {},
-                onCaptureCamera = {},
-                onPasteText = {},
-                onDismiss = {},
-            )
-        }
-
-        for (tag in listOf(
-            "purpose_favorites",
-            "purpose_group_list",
-            "purpose_group_buy",
-            "purpose_order",
-            "purpose_pantry",
-            "purpose_meal",
-            "purpose_auto",
-        )) {
-            composeRule.onNodeWithTag(tag).assertExists()
-        }
-        composeRule.onNodeWithTag("smart_capture_paste").assertExists()
-
-        composeRule.onNodeWithTag("purpose_group_list").performClick()
-        composeRule.onNodeWithTag("smart_capture_paste").assertDoesNotExist()
-        composeRule.onNodeWithTag("smart_capture_pick").assertExists()
-
-        scenes.value = setOf(MealPlanningScene.GROUP_BUYS)
-        composeRule.onNodeWithTag("purpose_favorites").assertExists()
-        composeRule.onNodeWithTag("purpose_group_list").assertExists()
-        composeRule.onNodeWithTag("purpose_meal").assertDoesNotExist()
-        composeRule.onNodeWithTag("purpose_pantry").assertDoesNotExist()
-    }
 }

@@ -1,25 +1,66 @@
 package com.campuseats.ui.settings
 
 import android.content.Context
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.campuseats.campus.*
 import com.campuseats.core.AppContainer
+import com.campuseats.foodart.FoodArtInput
+import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.storage.backup.*
-import com.campuseats.storage.backup.PendingListImports.Entry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import java.time.Instant
-import java.time.ZoneId
 
 private const val STALE = "原版次已失效或下架，请刷新目录后重新选择。"
 
@@ -28,14 +69,6 @@ private data class CatalogReviewState(
     val preview: TemplateImportPreview,
     val contactsDelivery: CatalogDelivery? = null,
 )
-
-private fun noticeFieldLabel(field: String): String = when (field) {
-    "wechatId" -> "微信号"
-    "phone" -> "电话"
-    "joinInstructions" -> "入群说明"
-    "qrBase64" -> "二维码"
-    else -> field
-}
 
 @Composable
 internal fun DiscoverLists(
@@ -53,8 +86,8 @@ internal fun DiscoverLists(
     var current by remember { mutableStateOf<CatalogWork?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var query by remember { mutableStateOf("") }
-    var pending by remember { mutableStateOf(emptyList<Entry>()) }
-    var active by remember { mutableStateOf<Entry?>(null) }
+    var pending by remember { mutableStateOf(emptyList<PendingListImports.Entry>()) }
+    var active by remember { mutableStateOf<PendingListImports.Entry?>(null) }
     var upgrade by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
     var review by remember { mutableStateOf<CatalogReviewState?>(null) }
     var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
@@ -106,7 +139,7 @@ internal fun DiscoverLists(
     }
     LaunchedEffect(container) { refresh() }
 
-    suspend fun preview(delivery: CatalogDelivery, entry: Entry? = null) {
+    suspend fun preview(delivery: CatalogDelivery, entry: PendingListImports.Entry? = null) {
         try {
             review = CatalogReviewState(previewDelivery = delivery, preview = container.previewCatalog(delivery))
             active = entry
@@ -121,7 +154,7 @@ internal fun DiscoverLists(
     }
 
     upgrade?.let {
-        AlertDialog(
+        androidx.compose.material3.AlertDialog(
             onDismissRequest = { upgrade = null },
             title = { Text("导入同校清单需要升级") },
             text = { Text("${it.message}已在本机保留所选版次和商家，升级后可从发现页继续。") },
@@ -202,98 +235,294 @@ internal fun DiscoverLists(
     }
 
     current?.let { work ->
-        TextButton(enabled = !busy, onClick = { current = null; error = null }) { Text("返回目录") }
-        WorkSummary(work, container.clock.zoneId())
-        val followed = follows.firstOrNull { it.workId == work.id }
-        if (followed == null) {
-            OutlinedButton(enabled = !busy, onClick = {
+        GuideDetailPane(
+            work = work,
+            follows = follows,
+            selected = selected,
+            busy = busy,
+            onBack = { current = null; error = null },
+            onToggleMerchant = { id ->
+                selected = if (id in selected) selected - id else selected + id
+            },
+            onFollow = {
                 runAction {
                     val delivery = container.campusListService.select(work, work.merchants.map { it.id })
                     container.campusFollowStore.follow(work, delivery, container.clock.nowEpochMillis())
                     follows = container.campusFollowStore.list()
                     onMessage("已关注《${work.name}》")
                 }
-            }) { Text("关注清单") }
-            Text("关注后可在已导入列表查看后续版本变化；不会自动改动本机商家。")
-        } else {
-            Text("已关注 · 已采用第${followed.adoptedVersion}版，原版次已保留。")
-            OutlinedButton(enabled = !busy, onClick = {
+            },
+            onUnfollow = {
                 runAction {
                     container.campusFollowStore.unfollow(work.id)
                     follows = container.campusFollowStore.list()
                     onMessage("已取消关注《${work.name}》")
                 }
-            }) { Text("取消关注") }
-        }
-        Text("勾选后预览规则差异，确认前不保存商家。")
-        OutlinedButton(enabled = !busy, onClick = {
-            runAction {
-                val delivery = container.campusListService.select(work, work.merchants.map { it.id })
-                val draft = buildCopiedDraft(delivery)
-                container.campusListDraftStore.save(draft)
-                onMessage("已复制为你的草稿，保留了原作者和出处")
-                onOpenDraft(draft)
-            }
-        }) { Text("复制为我的清单") }
-        Text("复制后由你独立署名、编辑和发布；不会自动关注、导入或发布，也不会改变原清单。")
-        work.merchants.forEach { merchant ->
-            val checked = merchant.id in selected
-            Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
-                selected = if (it) selected + merchant.id else selected - merchant.id
-            }, verticalAlignment = Alignment.CenterVertically) {
-                Checkbox(checked, null)
-                Text(merchant.name)
-            }
-        }
-        Button(enabled = selected.isNotEmpty() && !busy, onClick = {
-            runAction { preview(container.campusListService.select(work, selected.toList())) }
-        }) { Text("预览差异（${selected.size} 家）") }
+            },
+            onCopyDraft = {
+                runAction {
+                    val delivery = container.campusListService.select(work, work.merchants.map { it.id })
+                    val draft = buildCopiedDraft(delivery)
+                    container.campusListDraftStore.save(draft)
+                    onMessage("已复制为你的草稿，保留了原作者和出处")
+                    onOpenDraft(draft)
+                }
+            },
+            onPreview = {
+                runAction {
+                    preview(container.campusListService.select(work, selected.toList()))
+                }
+            },
+        )
         return
     }
 
-    Text("无需登录或定位。学校和校区只保存在本机。")
-    OutlinedTextField(query, { query = it }, label = { Text("搜索学校、校区、清单或商家") }, singleLine = true)
-    TextButton(enabled = !busy, onClick = ::refresh) { Text("刷新目录") }
-    if (school != null) {
-        TextButton(onClick = { school = null; campus = null; query = "" }) { Text("切换学校 · $school ${campus.orEmpty()}") }
-    }
     val matches = works.filter { w ->
         (school == null || w.school == school) && (campus == null || w.campus == campus) &&
-            (listOf(w.school, w.campus, w.name, w.author).any { it.contains(query.trim(), true) } ||
-                w.merchants.any { it.name.contains(query.trim(), true) })
+            (listOf(w.school, w.campus, w.name, w.author, w.note).any {
+                it.contains(query.trim(), true)
+            } || w.merchants.any { it.name.contains(query.trim(), true) })
     }
-    if (!busy && matches.isEmpty() && error == null) Text("暂无匹配的清单，可切换学校或稍后重试。")
-    when {
-        school == null -> matches.map { it.school }.distinct().forEach { name ->
-            OutlinedButton(onClick = { school = name }) { Text(name) }
-        }
-        campus == null -> matches.map { it.campus }.distinct().forEach { name ->
-            OutlinedButton(onClick = {
-                campus = name
-                prefs.edit().putString("school", school).putString("campus", campus).apply()
-            }) { Text(name.ifBlank { "全校" }) }
-        }
-        else -> matches.forEach { work ->
-            WorkSummary(work, container.clock.zoneId())
-            follows.firstOrNull { it.workId == work.id }?.let { followed ->
-                Text(
-                    if (work.contentVersion > followed.adoptedVersion) "已关注 · 发现第${work.contentVersion}版更新"
-                    else "已关注 · 已采用第${followed.adoptedVersion}版",
+
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (school == null) {
+                works.map { it.school }.distinct().forEach { name ->
+                    FilterChip(
+                        selected = false,
+                        onClick = {
+                            school = name
+                            campus = null
+                            prefs.edit().putString("school", name).remove("campus").apply()
+                        },
+                        label = { Text(name) },
+                        modifier = Modifier.testTag("campus_school_$name"),
+                    )
+                }
+            } else {
+                FilterChip(
+                    selected = false,
+                    onClick = {
+                        school = null
+                        campus = null
+                        prefs.edit().clear().apply()
+                    },
+                    label = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Text(school ?: "")
+                        }
+                    },
                 )
+                works.filter { it.school == school }.map { it.campus }.distinct()
+                    .filter { it.isNotBlank() }.forEach { name ->
+                        FilterChip(
+                            selected = campus == name,
+                            onClick = {
+                                campus = name
+                                prefs.edit().putString("school", school).putString("campus", name).apply()
+                            },
+                            label = { Text(name) },
+                            modifier = Modifier.testTag("campus_campus_$name"),
+                        )
+                    }
             }
-            OutlinedButton(onClick = { selected = emptySet(); current = work }) { Text("选择商家 · ${work.name}") }
+        }
+
+        OutlinedTextField(
+            value = query,
+            onValueChange = { query = it },
+            modifier = Modifier.fillMaxWidth().testTag("campus_discovery_search"),
+            placeholder = { Text("搜清单、作者、商家或美食") },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+            singleLine = true,
+        )
+
+        if (!busy && matches.isEmpty() && error == null) {
+            Text(
+                "没找到相关内容，换个词试试。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        matches.forEach { work ->
+            val followed = follows.firstOrNull { it.workId == work.id }
+            val badge = when {
+                followed == null -> null
+                work.contentVersion > followed.adoptedVersion -> "有更新"
+                else -> "已关注"
+            }
+            GuideCard(work = work, badge = badge, onClick = {
+                selected = emptySet()
+                current = work
+            })
+        }
+}
+
+@Composable
+private fun GuideCard(work: CatalogWork, badge: String?, onClick: () -> Unit) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth().then(
+            Modifier.combinedClickable(onClick = onClick),
+        ).testTag("campus_guide_card_${work.id}"),
+    ) {
+        Row(
+            Modifier.padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            GuideCover(work)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    work.name,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "${work.author} · 第 ${work.contentVersion} 版 · ${work.merchants.size} 家",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (work.note.isNotBlank()) {
+                    Text(
+                        work.note,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (badge != null) {
+                    com.campuseats.ui.components.StatusPill(
+                        text = badge,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                }
+            }
         }
     }
 }
 
 @Composable
-private fun WorkSummary(work: CatalogWork, zoneId: ZoneId) {
-    val date = Instant.ofEpochSecond(work.updated).atZone(zoneId).toLocalDate()
-    Text("${work.name} · 第${work.contentVersion}版", style = MaterialTheme.typography.titleMedium)
-    Text("${work.author} · ${work.school} ${work.campus} · ${work.merchants.size} 家 · ${work.importCount} 次导入 · $date 更新")
-    if (work.note.isNotBlank()) Text(work.note)
-    work.derivedFrom?.let {
-        Text("派生自《${it.name}》· ${it.author} · 第${it.version}版")
+private fun GuideCover(work: CatalogWork) {
+    Box(
+        Modifier.size(width = 76.dp, height = 72.dp)
+            .clip(RoundedCornerShape(15.dp))
+            .then(Modifier.background(MaterialTheme.colorScheme.secondaryContainer)),
+    ) {
+        work.merchants.take(2).forEachIndexed { index, merchant ->
+            FoodArtImage(
+                input = FoodArtInput(item = merchant.name, merchantId = merchant.id),
+                modifier = Modifier
+                    .size(44.dp)
+                    .align(if (index == 0) Alignment.TopStart else Alignment.BottomEnd),
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuideDetailPane(
+    work: CatalogWork,
+    follows: List<FollowedList>,
+    selected: Set<String>,
+    busy: Boolean,
+    onBack: () -> Unit,
+    onToggleMerchant: (String) -> Unit,
+    onFollow: () -> Unit,
+    onUnfollow: () -> Unit,
+    onCopyDraft: () -> Unit,
+    onPreview: () -> Unit,
+) {
+    val followed = follows.firstOrNull { it.workId == work.id }
+    Column(
+        Modifier.padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(onClick = onBack, modifier = Modifier.testTag("campus_detail_back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回目录")
+            }
+            Text(work.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+        }
+        Text(
+            buildString {
+                append(work.author)
+                append(" · 第 ${work.contentVersion} 版")
+                append(" · ${work.merchants.size} 家")
+                if (work.school.isNotBlank()) {
+                    append(" · ")
+                    append(work.school)
+                    if (work.campus.isNotBlank()) append(" ${work.campus}")
+                }
+            },
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (work.note.isNotBlank()) Text(work.note, style = MaterialTheme.typography.bodyMedium)
+        work.derivedFrom?.let {
+            Text(
+                "派生自《${it.name}》· ${it.author} · 第${it.version}版",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (followed == null) {
+            OutlinedButton(enabled = !busy, onClick = onFollow) { Text("关注清单") }
+            Text(
+                "关注后可在已导入列表查看后续版本变化；不会自动改动本机商家。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                "已关注 · 已采用第 ${followed.adoptedVersion} 版，原版次已保留。",
+                style = MaterialTheme.typography.bodyMedium,
+            )
+            OutlinedButton(enabled = !busy, onClick = onUnfollow) { Text("取消关注") }
+        }
+
+        OutlinedButton(enabled = !busy, onClick = onCopyDraft, modifier = Modifier.fillMaxWidth()) {
+            Text("复制为我的清单")
+        }
+        Text(
+            "复制后由你独立署名、编辑和发布；不会自动关注、导入或发布，也不会改变原清单。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        work.merchants.forEach { merchant ->
+            val checked = merchant.id in selected
+            Row(
+                Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                    onToggleMerchant(merchant.id)
+                },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FoodArtImage(
+                    input = FoodArtInput(item = merchant.name, merchantId = merchant.id),
+                    modifier = Modifier.size(44.dp),
+                )
+                Text(
+                    merchant.name,
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.weight(1f).padding(start = 10.dp),
+                )
+                Checkbox(checked, null)
+            }
+        }
+        Button(
+            enabled = selected.isNotEmpty() && !busy,
+            onClick = onPreview,
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("预览差异（${selected.size} 家）") }
     }
 }
 
@@ -497,4 +726,12 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             }
         }
     }
+}
+
+private fun noticeFieldLabel(field: String): String = when (field) {
+    "wechatId" -> "微信号"
+    "phone" -> "电话"
+    "joinInstructions" -> "入群说明"
+    "qrBase64" -> "二维码"
+    else -> field
 }

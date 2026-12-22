@@ -224,6 +224,7 @@ class NotifySettingsUiTest {
 
     @Test
     fun appPage_showsSeededAuditLog_andClearsThroughRepository() = runBlocking {
+        container.preferencesRepository.completeMealPlanningOnboarding()
         container.captureAuditLogRepository.record(
             sourceName = "WECHAT_GROUP",
             channelId = "message_channel_1751631527047",
@@ -273,11 +274,17 @@ class NotifySettingsUiTest {
     fun inaccessibleSettingsOfferManualPathAndAllowReturn() {
         gateway.settingsAvailable = false
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("meal_planning_onboarding_setup").performClick()
+        repeat(3) { composeRule.waitForTag("onboarding_next").performClick() }
         composeRule.waitForTag("onboarding_notify").performScrollTo().performClick()
         composeRule.waitForTag("notify_permission_button").performScrollTo().performClick()
         composeRule.waitForText("请在系统设置中搜索通知使用权，找到今吃").assertIsDisplayed()
         composeRule.onNodeWithTag("notify_manual_return").performScrollTo().performClick()
-        composeRule.waitForTag("onboarding_restore").performScrollTo().assertIsDisplayed()
+        composeRule.waitForTag("onboarding_notify").performScrollTo().assertIsDisplayed()
+        composeRule.waitForTag("onboarding_next").performClick()
+        composeRule.waitForTag("onboarding_finish").performClick()
+        composeRule.waitForTag("tab_TODAY").assertIsDisplayed()
+        assertThat(runBlocking { container.watchSourceRepository.observeAll().first() }).isEmpty()
     }
 
     @Test
@@ -298,6 +305,7 @@ class NotifySettingsUiTest {
 
     @Test
     fun permissionButton_opensSystemSettingsThroughGateway() {
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         composeRule.setContent { CampusEatsApp(container = container) }
 
         composeRule.onNodeWithTag("tab_PROFILE").performClick()

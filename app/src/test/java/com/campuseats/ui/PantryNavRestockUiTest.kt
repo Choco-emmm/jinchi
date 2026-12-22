@@ -92,6 +92,7 @@ class PantryNavRestockUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "面包房",
@@ -119,26 +120,23 @@ class PantryNavRestockUiTest {
     }
 
     @Test
-    fun secondTab_labelRendersTitleAndOpenPantrySubtabs() {
+    fun independentTabs_showTheirOwnTitle() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
 
-        composeRule.waitForNode(hasTestTag("home_top_bar_title") and hasText("开团·囤货"))
-        composeRule.onNodeWithTag("home_top_bar_title").assert(hasText("开团·囤货"))
-        // 页内两个切换项：开团 / 囤货。
-        composeRule.onNodeWithTag("group_subtab_GROUP").assertIsDisplayed()
-        composeRule.onNodeWithTag("group_subtab_PANTRY").assertIsDisplayed()
-        composeRule.onNodeWithText("开团").assertIsDisplayed()
-        composeRule.onNodeWithText("囤货").assertIsDisplayed()
+        composeRule.waitForNode(hasTestTag("home_top_bar_title") and hasText("开团"))
+        composeRule.onNodeWithTag("tab_PANTRY").performClick()
+        composeRule.waitForNode(hasTestTag("home_top_bar_title") and hasText("囤货"))
     }
 
     @Test
     fun depletedBatch_shownInHistory_withStapleAndRestockEntries() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
 
         // 默认展示现货。
         composeRule.waitForTag("pantry_card_$ITEM_ID").assertIsDisplayed()

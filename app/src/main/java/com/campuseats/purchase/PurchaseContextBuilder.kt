@@ -200,6 +200,16 @@ class PurchaseContextBuilder {
                 )
             }
         }
+        if (context.snapshot.receivedOrders.isEmpty()) {
+            appendLine("- 待入库：无已收货但尚未入库的线上团购订单")
+        } else {
+            context.snapshot.receivedOrders.forEach { order ->
+                appendLine(
+                    "- 待入库 ${order.merchantName ?: order.merchantId}：${order.itemNames.joinToString("、")}" +
+                        "（${order.totalItemCount} 份）",
+                )
+            }
+        }
 
         if (context.excludedCandidates.isNotEmpty()) {
             appendLine()

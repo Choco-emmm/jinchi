@@ -265,6 +265,10 @@ private fun LocalFallbackPanel(result: PurchaseAdviceResult, onOpenByokSettings:
             } else {
                 panel.inflightOrders.forEach { order -> InflightOrderLine(order) }
             }
+            if (panel.receivedOrders.isNotEmpty()) {
+                Text("待入库", style = MaterialTheme.typography.labelMedium)
+                panel.receivedOrders.forEach { order -> InflightOrderLine(order) }
+            }
             if (panel.replenishment.isEmpty()) {
                 Text("待补货 / 想买：暂无", style = MaterialTheme.typography.bodySmall)
             } else {

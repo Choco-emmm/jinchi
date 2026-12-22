@@ -314,12 +314,12 @@ class ReleaseFeedbackDeviceTest {
                 }
             }
         }
-        tag("eat_reveal_action").performScrollTo().performClick()
         tag("eat_deck_progress").assertTextContains("1 / 5")
         val target = ui.runOnIdle { shops.first { it.merchant.id != deck.history.first().profile.merchant.id } }
         val key = target.merchant.id to null
         ui.runOnIdle { deck.applyAiOrder(listOf(key), mapOf(key to "合成推荐理由".repeat(12))) }
-        ui.onNodeWithText("留备选").performScrollTo().performClick()
+        tag("eat_keep_button").performScrollTo().performClick()
+        tag("eat_next_button").performScrollTo().performClick()
         tag("meal_ai_reason").assertTextContains("合成推荐理由", substring = true)
         tag("eat_recommendation_name").assertTextContains(target.merchant.name)
         assertTrue(tag("eat_previous_button_top").getUnclippedBoundsInRoot().top <
@@ -380,8 +380,7 @@ class ReleaseFeedbackDeviceTest {
     @Test fun spaceEditsSurviveImmediateExitAndInvalidCap() = runBlocking<Unit> {
         ui.setContent { CampusEatsApp(app) }
         fun open() {
-            tag("tab_GROUP_BUYS").performClick()
-            tag("group_subtab_PANTRY").performClick()
+            tag("tab_PANTRY").performClick()
             tag("space_overview_toggle").performScrollTo().performClick()
             tag("space_editor_toggle_ROOM_TEMP").performScrollTo().performClick()
         }
@@ -412,8 +411,7 @@ class ReleaseFeedbackDeviceTest {
         repo.upsert(draft.copy(id = "history", quantity = 1))
         repo.consumeOne("history")
         ui.setContent { CampusEatsApp(app) }
-        tag("tab_GROUP_BUYS").performClick()
-        tag("group_subtab_PANTRY").performClick()
+        tag("tab_PANTRY").performClick()
         fun search(text: String) = tag("pantry_search_input").performScrollTo().performTextReplacement(text)
         search("家里")
         tag("pantry_card_home").performScrollTo()
@@ -515,8 +513,7 @@ class ReleaseFeedbackDeviceTest {
         val uri = Uri.fromFile(receipt).toString()
         val picker = ImagePicker()
         ui.setContent { CompositionLocalProvider(LocalActivityResultRegistryOwner provides picker) { CampusEatsApp(app) } }
-        tag("tab_GROUP_BUYS").performClick()
-        tag("group_subtab_PANTRY").performClick()
+        tag("tab_PANTRY").performClick()
         fun pick(image: String?, button: String = "pantry_import_button") {
             tag(button).performScrollTo().performClick()
             ui.runOnIdle { picker.finish(image) }
@@ -592,14 +589,13 @@ class ReleaseFeedbackDeviceTest {
                 }
             }
         }
-        tag("eat_reveal_action").performScrollTo().performClick()
         tag("eat_pantry_card").assertIsDisplayed()
         ui.onNodeWithText("红烧泡面").assertIsDisplayed()
         val bitmap = ui.onRoot().captureToImage().asAndroidBitmap()
         File(checkNotNull(context.externalCacheDir), "feedback-pantry-flip.png").outputStream().use {
             check(bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it))
         }
-        ui.onNodeWithText("就吃它").performScrollTo().performClick()
+        ui.onNodeWithText("就吃这个").performScrollTo().performClick()
         tag("pantry_eat_dialog").assertIsDisplayed()
         tag("pantry_eat_confirm").performClick()
         ui.waitUntil(5000) { runBlocking { db.pantryItemDao().getById("flip-pantry")?.quantity == 1 } }
@@ -612,8 +608,7 @@ class ReleaseFeedbackDeviceTest {
         app.pantryRepository.upsert(PantryItemDraft(id = "test", merchantId = id, itemName = "合成库存",
             quantity = 1, unit = "袋", storageType = PantryStorageType.FREEZER))
         ui.setContent { CampusEatsApp(app) }
-        tag("tab_GROUP_BUYS").performClick()
-        tag("group_subtab_PANTRY").performClick()
+        tag("tab_PANTRY").performClick()
         tag("pantry_search_input").performTextReplacement("合成库存")
         tag("pantry_consume_test").performScrollTo().performClick()
         tag("pantry_notice_undo").assertIsDisplayed()

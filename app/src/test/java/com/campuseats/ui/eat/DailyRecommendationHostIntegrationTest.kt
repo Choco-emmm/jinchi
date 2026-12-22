@@ -40,6 +40,7 @@ import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.setScrollableThemedContent
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForNode
+import com.campuseats.testutil.waitForTag
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -289,19 +290,24 @@ class DailyRecommendationHostIntegrationTest {
                         onOpenProfile = {}, onMerchantClick = {}, zoneId = container.clock.zoneId(),
                     )
                 },
+                targetMealLabel = "今天午餐",
             )
         }
         fun click(label: String) = composeRule.onNodeWithText(label).performScrollTo().performClick()
         fun checkArt(key: String) = composeRule.onNodeWithTag(FoodArtTags.image(key), useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()
 
-        click("点牌揭晓")
         checkArt("food_b01_rice_bread_pandan")
-        click("留备选")
+        composeRule.onNodeWithTag("eat_ask_ai_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertThat(transport.callCount).isEqualTo(0)
+        composeRule.onNodeWithTag("ai_choose_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_keep_button").performScrollTo().performClick()
+        click("换一个")
         checkArt("food_b02_apple")
         click("上一张")
         checkArt("food_b01_rice_bread_pandan")
-        click("换一家")
+        click("换一个")
         composeRule.runOnIdle { dinner.value = session("dinner", "", 1.0) }
         composeRule.onNodeWithText("暂无本场菜单").assertExists()
         checkArt("store")
@@ -311,6 +317,38 @@ class DailyRecommendationHostIntegrationTest {
                 hasAnyAncestor(hasTestTag("meal_alternative_comparison")),
             useUnmergedTree = true,
         ).assertIsDisplayed()
+        assertThat(transport.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun openingAiChooseSheetDoesNotIssueL2Request() {
+        val container = buildContainer(online = true, configureByok = true)
+        val shop = TestFixtures.merchantProfile(name = "贝果店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
+        val card = Recommendation(
+            profile = shop, score = 1.0, reasons = emptyList(), lastEatenAtEpochMillis = null,
+            referencePriceCents = null, recentGoodCount = 0, urgentCutoffAtEpochMillis = null,
+            session = BookableMealActivity(shop.merchant.id, null, null, "lunch", summary = "斑斓素米"),
+        )
+        composeRule.setScrollableThemedContent {
+            val host = rememberDailyRecommendationHost(container)
+            WhatToEatSection(
+                recommendations = listOf(card), groups = emptyList(),
+                filters = RecommendationFilters(), merchants = listOf(shop), onFiltersChange = {},
+                onLaunch = {}, onOpenMerchant = {}, onAddMerchant = {}, onOpenMerchantList = {},
+                dailySection = {
+                    DailyRecommendationSection(
+                        coordinator = host.coordinator, activeStatuses = host.activeStatuses,
+                        onOpenProfile = {}, onMerchantClick = {}, zoneId = container.clock.zoneId(),
+                    )
+                },
+                targetMealLabel = "今天午餐",
+            )
+        }
+
+        // 打开面板只唤起既有推荐状态，不额外发模型请求；本地翻牌同样不走 L2。
+        composeRule.onNodeWithTag("eat_ask_ai_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ai_choose_sheet").assertIsDisplayed()
         assertThat(transport.callCount).isEqualTo(0)
     }
 }

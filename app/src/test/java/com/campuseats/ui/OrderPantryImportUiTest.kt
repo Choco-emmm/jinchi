@@ -29,6 +29,7 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.campuseats.testutil.setThemedContent
 import com.google.common.truth.Truth.assertThat
@@ -93,6 +94,7 @@ class OrderPantryImportUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "线上面包房",
@@ -143,6 +145,7 @@ class OrderPantryImportUiTest {
         }
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForIdle()
@@ -184,6 +187,23 @@ class OrderPantryImportUiTest {
         assertThat(saved.single().quantity).isEqualTo(1)
         assertThat(saved.single().sourceOrderId).isEqualTo(orderId)
         assertThat(saved.single().merchantId).isEqualTo(merchantId)
+    }
+
+    @Test
+    fun multiItemOrder_confirmsAllRowsInOneDraftBatch() {
+        val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }.copy(
+            items = listOf(GroupBuyOrderItem("甲", 2, 900), GroupBuyOrderItem("乙", 1, 1200)),
+            totalPaidCents = 3000, totalManuallyOverridden = true,
+        )
+        var saved = emptyList<PantryItemDraft>()
+        composeRule.setThemedContent {
+            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+        }
+        composeRule.onNodeWithTag("import_order_confirm").performClick()
+        composeRule.waitForIdle()
+        assertThat(saved).hasSize(2)
+        assertThat(saved.map { it.itemName }).containsExactly("甲", "乙")
+        assertThat(saved.all { it.sourceOrderId == orderId }).isTrue()
     }
 
     @Test

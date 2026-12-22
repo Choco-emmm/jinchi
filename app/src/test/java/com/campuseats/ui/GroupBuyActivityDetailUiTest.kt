@@ -137,6 +137,7 @@ class GroupBuyActivityDetailUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private fun createCampusMerchant(name: String = "三饭打抛饭"): String = runBlocking {
@@ -200,6 +201,7 @@ class GroupBuyActivityDetailUiTest {
         saveSession(CampusMealSlot.LUNCH, "东区群")
         saveSession(CampusMealSlot.DINNER, "西区群")
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.waitForTag("tab_GROUP_BUYS").performClick()
 
         fun search(summary: String, group: String) {
@@ -309,6 +311,7 @@ class GroupBuyActivityDetailUiTest {
         }
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         // 首页的可订餐卡片直接打开详情；餐段独立规划入口已按首发规格移除。
         composeRule.onNodeWithTag("tab_MEALS").assertDoesNotExist()
@@ -349,12 +352,38 @@ class GroupBuyActivityDetailUiTest {
             container.groupBuyOrderRepository.upsert(draft) to container.groupBuyOrderRepository.upsert(draft)
         }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("receive_${first.id}"))
         composeRule.onNodeWithTag("receive_${first.id}").performClick()
         composeRule.waitForText("待收货 · 1 单")
         composeRule.onNodeWithTag("receive_${first.id}").assertDoesNotExist()
         composeRule.onNodeWithTag("receive_${second.id}").assertExists()
         assertThat(runBlocking { container.groupBuyOrderRepository.getOrder(first.id)!!.received }).isTrue()
+    }
+
+    @Test
+    fun homeReceiptsSplit_pendingReceiptsAndAwaitingImportEntries() {
+        val merchant = createOnlineMerchant()
+        val (transit, received) = runBlocking {
+            val activity = container.groupBuyRepository.upsert(GroupBuyActivityDraft(
+                merchantId = merchant, disposition = GroupBuyDisposition.JOINED, isClosed = true,
+            ))
+            val t = container.groupBuyOrderRepository.upsert(
+                GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("贝果", 1, 1200))),
+            )
+            val r = container.groupBuyOrderRepository.upsert(
+                GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("吐司", 1, 800))),
+            )
+            container.groupBuyOrderRepository.setReceived(r.id, true)
+            t to r
+        }
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
+
+        composeRule.onNodeWithTag("receive_${transit.id}").assertExists()
+        composeRule.onNodeWithText("待收货 · 1 单").assertIsDisplayed()
+        composeRule.onNodeWithTag("import_${received.id}").assertExists()
+        composeRule.onNodeWithText("待入库 · 1 单").assertIsDisplayed()
     }
 
     @Test
@@ -379,6 +408,7 @@ class GroupBuyActivityDetailUiTest {
             )
         }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         fun checkArt(parent: String) = composeRule.onNode(
             hasTestTag(FoodArtTags.image("food_b02_apple")) and hasAnyAncestor(hasTestTag(parent)),
             useUnmergedTree = true,
@@ -555,6 +585,10 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$merchantId").performScrollTo().performClick()
+        composeRule.waitUntil(10_000L) {
+            composeRule.onAllNodesWithTag("add_meal_record_button", useUnmergedTree = true)
+                .fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("add_meal_record_button", useUnmergedTree = true).performScrollTo().performClick()
         composeRule.waitForTag("meal_slot_DINNER").performScrollTo().assertIsNotSelected()
         composeRule.onNodeWithTag("meal_slot_${MealSlot.SNACK.name}").performScrollTo().assertIsSelected()

@@ -1,5 +1,6 @@
 package com.campuseats.ui
 
+import kotlinx.coroutines.runBlocking
 import android.content.Context
 import android.view.View
 import androidx.compose.runtime.SideEffect
@@ -90,6 +91,7 @@ class RootInsetsUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     @Test

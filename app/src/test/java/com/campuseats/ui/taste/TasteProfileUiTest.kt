@@ -86,6 +86,7 @@ class TasteProfileUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private suspend fun awaitProfile(cond: (TasteProfile) -> Boolean): TasteProfile {
@@ -121,12 +122,8 @@ class TasteProfileUiTest {
 
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.waitForTag("taste_profile_entry").assertIsDisplayed()
-        composeRule.waitForText(
-            "还没维护长期饮食偏好，点这里记录忌口、偏好与阶段性状态。",
-        )
-        composeRule.onNodeWithText(
-            "还没维护长期饮食偏好，点这里记录忌口、偏好与阶段性状态。",
-        ).assertIsDisplayed()
+        composeRule.waitForText("还没设置长期偏好")
+        composeRule.onNodeWithText("还没设置长期偏好").assertIsDisplayed()
 
         composeRule.waitForTag("taste_profile_entry").performClick()
         composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
@@ -171,7 +168,7 @@ class TasteProfileUiTest {
             composeRule.setContent { CampusEatsApp(container = container) }
 
             composeRule.onNodeWithTag("tab_PROFILE").performClick()
-            composeRule.waitForText("我的饮食偏好").performScrollTo().assertIsDisplayed()
+            composeRule.waitForText("饮食偏好").performScrollTo().assertIsDisplayed()
             composeRule.waitForTag("taste_profile_entry").performClick()
             composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
 

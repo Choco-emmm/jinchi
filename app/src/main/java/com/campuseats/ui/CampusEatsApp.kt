@@ -142,6 +142,9 @@ object AppRoutes {
 
     fun merchantDetail(merchantId: String): String = "merchant/$merchantId"
     fun campusLists(creator: Boolean = false) = if (creator) "campus-lists/create" else "campus-lists/discover"
+
+    /** 同校清单宿主分区：`discover` 发现、`imported` 已导入与关注、`create` 创作中心。路由模式不变。 */
+    fun campusListsSection(section: String) = "campus-lists/$section"
     fun merchantEdit(merchantId: String): String = "merchant/$merchantId/edit"
     fun newMealRecord(merchantId: String): String = "meal/new?merchantId=$merchantId"
     fun newUnboundMealRecord(): String = MEAL_NEW_UNBOUND
@@ -323,9 +326,10 @@ private fun CampusEatsContent(
         val priceCheckPlans by remember {
             container.priceCheckPlanRepository.observePlans()
         }.collectAsState(initial = emptyList())
-        val preferences by remember {
+        val loadedPreferences by remember {
             container.preferencesRepository.observePreferences()
-        }.collectAsState(initial = UserPreferences())
+        }.collectAsState(initial = null)
+        val preferences = loadedPreferences ?: UserPreferences()
         var mealTargetDayOffset by rememberSaveable { mutableStateOf(0) }
         var mealTargetSlot by rememberSaveable { mutableStateOf(MealSlot.LUNCH) }
         val availableMealSlots = remember(preferences.mealPlanning.usualMealSlots) {
@@ -605,6 +609,10 @@ private fun CampusEatsContent(
             todayEpochDay = todayEpochDay,
             mealTargetEpochDay = mealTargetEpochDay,
             mealTargetSlot = mealTargetSlot,
+            onMealTargetDateChange = { selected ->
+                mealTargetDayOffset = (selected - todayEpochDay.toLong()).toInt().coerceIn(0, 6)
+            },
+            onMealTargetSlotChange = { mealTargetSlot = it },
             pantryTracked = pantryTracked,
             quickCreateMerchant = quickCreateMerchant,
             groupSlots = groupSlots,
@@ -622,6 +630,7 @@ private fun CampusEatsContent(
             onPickFavorites = pickers.pickFavorites,
             onPickGroupList = pickers.pickGroupList,
             onOpenPoolRules = { showPoolRules = true },
+            captureHost = captureHost,
         )
         val currentHomeSlots by rememberUpdatedState(homeSlots ?: defaultSlots)
 
@@ -632,7 +641,6 @@ private fun CampusEatsContent(
             quickImportHint = quickImportHint,
             onHintChange = { quickImportHint = it },
             onCreateManually = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
-            onPickImage = pickers.pickForPurpose,
             onNavigateCapture = ::navigateCapture,
         )
         ProvincePickerDialogHost(provincePicker)
@@ -667,12 +675,15 @@ private fun CampusEatsContent(
         fun NavGraphBuilder.registerDestinations() {
             composable(AppRoutes.HOME) {
                 val connected by container.notificationListenerConnectionController.connectionState.collectAsState()
+                if (loadedPreferences == null) return@composable
                 val firstSteps = rememberFirstSteps(
                     container, scope, preferences.mealPlanning.onboardingCompleted, activeMerchants,
                     hasRecords = mealRecords.isNotEmpty() || groupBuyActivities.isNotEmpty() ||
                         pantryTracked.stock.isNotEmpty() || pantryTracked.depleted.isNotEmpty(),
                     monitoring = connected && watchSources.any { it.enabled },
+                    showMessage = ::showMessage,
                 )
+                if (!preferences.mealPlanning.onboardingCompleted && !firstSteps.welcome) return@composable
                 HomeScreen(
                     startupPending = firstSteps.next,
                     listenerConnected = connected,
@@ -689,8 +700,8 @@ private fun CampusEatsContent(
                     onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                     onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                     onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
-                    onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
-                    onOpenCreator = { navController.navigate(AppRoutes.campusLists(creator = true)) },
+                    onOpenCampusLists = { navController.navigate(AppRoutes.campusListsSection("discover")) },
+                    onOpenCreator = { navController.navigate(AppRoutes.campusListsSection("create")) },
                     onOpenContactReport = { navController.navigate(AppRoutes.CONTACT_REPORT) },
                     onOpenContactExtraction = { navController.navigate(AppRoutes.CONTACT_EXTRACTION) },
                     onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -708,10 +719,8 @@ private fun CampusEatsContent(
                     },
                     onMealTargetSlotChange = { mealTargetSlot = it },
                     mealPlanningOnboardingPending = firstSteps.welcome,
-                    onOpenMealPlanningPreferences = {
-                        firstSteps.configure()
-                        navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES)
-                    },
+                    onFinishMealPlanningOnboarding = firstSteps.configure,
+                    onOpenMealPlanningPreferences = { navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES) },
                     onSkipMealPlanningOnboarding = firstSteps.skip,
                     keepAlivePending = keepAlivePending,
                     defaultProvince = preferences.defaultProvince,
@@ -726,7 +735,9 @@ private fun CampusEatsContent(
                         provincePicker.open(preferences.defaultProvince)
                     },
                     onOpenMealLedger = { navController.navigate(AppRoutes.MEAL_LEDGER) },
-                    onOpenSmartCapture = { captureHost.openSheet(scenes) },
+                    onPickCaptureImage = pickers.pickForPurpose,
+                    onCaptureCamera = { captureHost.launchCameraCapture() },
+                    onPasteCaptureText = { quickImportHint = ContextHint.NONE },
                     onOpenPoolRules = { showPoolRules = true },
                     pantryUrgent = pantryTracked.urgent,
                     pantryStock = pantryTracked.stock,
@@ -742,6 +753,7 @@ private fun CampusEatsContent(
                     ) { navController.navigate(AppRoutes.groupActivityDetail(it)) },
                     pendingPickupEntries = pendingPickupEntries,
                     homeMerchantNames = merchantNames,
+                    mealRecords = mealRecords,
                     onOpenGroupActivity = { activity ->
                         navController.navigate(AppRoutes.groupActivityDetail(activity.id))
                     },

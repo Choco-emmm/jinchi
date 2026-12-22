@@ -13,8 +13,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.MerchantStance
+import java.util.Locale
 
 /**
  * 「商家」一级 Tab：商家库搜索、筛选、分组、收藏截图批量导入与新建商家。
@@ -47,6 +50,7 @@ fun MerchantManagementTab(
     var stanceName by rememberSaveable { mutableStateOf<String?>(null) }
     var groupId by rememberSaveable { mutableStateOf<String?>(null) }
     var includeArchived by rememberSaveable { mutableStateOf(false) }
+    var sort by rememberSaveable { mutableStateOf(MerchantSort.FAVORITE_FIRST) }
     val filter = MerchantFilter(
         query = query,
         supplyMode = supplyModeName?.let { name -> com.campuseats.storage.SupplyMode.all.firstOrNull { it.code == name } },
@@ -91,8 +95,27 @@ fun MerchantManagementTab(
     }.collectAsState(initial = emptyList())
     val eligible = remember(readyTargets) { readyTargets.mapTo(mutableSetOf()) { it.merchantId } }
     var activeBatchTargets by remember { mutableStateOf<List<BatchSmartConfigTarget>?>(null) }
-    val filteredMerchants = remember(loaded, filter) {
-        container.merchantRepository.filterMerchants(loaded, filter)
+    val activities by remember(container) {
+        container.groupBuyRepository.observeActivities()
+    }.collectAsState(initial = emptyList())
+    val activeMerchantIds = remember(activities) {
+        val now = container.clock.nowEpochMillis()
+        activities.mapNotNull { activity ->
+            val cutoffOk = activity.cutoffAtEpochMillis == null || activity.cutoffAtEpochMillis >= now
+            val pickupOk = activity.pickupAtEpochMillis == null || activity.pickupAtEpochMillis >= now
+            if (!activity.isClosed && cutoffOk && pickupOk) activity.merchantId else null
+        }.toSet()
+    }
+    val filteredMerchants = remember(loaded, filter, sort, activeMerchantIds) {
+        val base = container.merchantRepository.filterMerchants(loaded, filter)
+        when (sort) {
+            MerchantSort.FAVORITE_FIRST ->
+                base.sortedByDescending { it.merchant.stance == MerchantStance.FAVORITE }
+            MerchantSort.ACTIVE_FIRST ->
+                base.sortedByDescending { it.merchant.id in activeMerchantIds }
+            MerchantSort.NAME_ASC ->
+                base.sortedBy { it.merchant.name.lowercase(Locale.getDefault()) }
+        }
     }
 
     // 非搜索类筛选变化时由 MerchantListScreen 内部通过 LazyListState 回到顶部，
@@ -137,6 +160,9 @@ fun MerchantManagementTab(
         onOpenCampusLists = onOpenCampusLists,
         onBack = onBack,
         showTopBar = onBack != null,
+        sort = sort,
+        onSortChange = { sort = it },
+        enabledScenes = prefs?.mealPlanning?.enabledScenes ?: MealPlanningScene.entries.toSet(),
     )
 
     activeBatchTargets?.let { targets ->

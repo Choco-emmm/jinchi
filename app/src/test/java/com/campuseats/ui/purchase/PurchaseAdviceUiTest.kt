@@ -117,6 +117,7 @@ class PurchaseAdviceUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "面包房",
@@ -196,9 +197,9 @@ class PurchaseAdviceUiTest {
     @Test
     fun notConfigured_opensSheetAndShowsLocalFallbackPanel() {
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
 
         composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
@@ -269,9 +270,9 @@ class PurchaseAdviceUiTest {
         transport.response = openAiBody(inner)
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
 
         // 等节点出现用非抛异常的轮询：把断言塞进 waitUntil 会在首次轮询就抛错，
@@ -320,9 +321,9 @@ class PurchaseAdviceUiTest {
         transport.response = openAiBody(inner)
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
 
         composeRule.waitForNode(hasTestTag("purchase_decision_${preview.id}"), timeoutMillis = 30_000L)
@@ -333,11 +334,11 @@ class PurchaseAdviceUiTest {
     }
 
     @Test
-    fun purchaseAdviceEntry_isSingleTopBarActionOnBothSubtabsWithoutBanners() {
+    fun purchaseAdviceEntry_isSingleTopBarActionOnBothTabsWithoutBanners() {
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.onNodeWithTag("group_subtab_GROUP").performClick()
 
         // 旧的「有待处理的线上团购」和「采购建议」两张内容区大卡不再出现。
         composeRule.onNodeWithTag("purchase_entry_group").assertDoesNotExist()
@@ -347,7 +348,7 @@ class PurchaseAdviceUiTest {
         composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
         composeRule.onNodeWithText("关闭").performClick()
 
-        composeRule.onNodeWithTag("group_subtab_PANTRY").performClick()
+        composeRule.onNodeWithTag("tab_PANTRY").performClick()
         composeRule.onNodeWithTag("purchase_entry_pantry").assertDoesNotExist()
         composeRule.waitForTag("topbar_purchase_advice").assertIsDisplayed()
         composeRule.onNodeWithTag("topbar_purchase_advice").performClick()
@@ -369,9 +370,9 @@ class PurchaseAdviceUiTest {
         transport.response = openAiBody(inner)
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
         composeRule.waitUntil(timeoutMillis = 5_000L) { transport.requests.isNotEmpty() }
         composeRule.waitForNode(hasText(SUMMARY_TEXT), timeoutMillis = 10_000L)
@@ -403,11 +404,14 @@ class PurchaseAdviceUiTest {
         )
 
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
-        composeRule.waitUntil(timeoutMillis = 5_000L) { transport.requests.isNotEmpty() }
+        composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            transport.requests.any { it.module == com.campuseats.parser.AiModule.PURCHASE_ADVICE }
+        }
 
         composeRule.waitForTag("purchase_advice_generated_at")
         composeRule.onNodeWithTag("purchase_demand_input").performTextInput("想补点燕麦")
@@ -426,9 +430,9 @@ class PurchaseAdviceUiTest {
 
     private fun openPurchaseSheet() {
         composeRule.setContent { com.campuseats.ui.CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.waitForTag("topbar_purchase_advice").performClick()
         composeRule.waitForTag("purchase_advice_sheet").assertIsDisplayed()
     }

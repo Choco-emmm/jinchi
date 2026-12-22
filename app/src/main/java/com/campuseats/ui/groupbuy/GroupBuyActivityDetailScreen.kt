@@ -73,6 +73,7 @@ import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.components.JinchiCard
+import com.campuseats.ui.components.JinchiTitle
 import com.campuseats.ui.components.MealPhotoPreviewDialog
 import com.campuseats.ui.components.MealPhotoThumbnail
 import com.campuseats.ui.components.StatusPill
@@ -367,10 +368,9 @@ fun GroupBuyActivityDetailScreen(
                         }
                     },
                     title = {
-                        Text(
-                            text = "开团活动详情",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
+                        JinchiTitle(
+                            title = "开团活动详情",
+                            modifier = Modifier.testTag("activity_detail_title"),
                         )
                     },
                     actions = {
@@ -488,6 +488,7 @@ fun GroupBuyActivityDetailScreen(
                     } else {
                         OnlineGroupBuyDetailBlock(
                             activity = activity,
+                            merchantName = merchantName,
                             orders = orders,
                             importedOrderIds = importedOrderIds,
                             onOrderReceipt = onOrderReceipt,
@@ -704,52 +705,61 @@ private fun ReadOnlyActivityHeader(
             .testTag("activity_detail_header"),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                ActivityFoodArt(activity, orders)
-                Text(
-                    text = merchantName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                StatusPill(
-                    text = activity.title(orders),
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                )
-                StatusPill(
-                    text = stage.displayName,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.testTag("activity_detail_stage_pill"),
-                )
-                StatusPill(
-                    text = activity.disposition.displayName,
-                    containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                    contentColor = MaterialTheme.colorScheme.onSurface,
-                )
-                StatusPill(
-                    text = activity.timeSource.displayName,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    modifier = Modifier.testTag("activity_detail_time_source"),
-                )
-                if (activity.isClosed) {
-                    StatusPill(
-                        text = "已停接",
-                        containerColor = MaterialTheme.colorScheme.errorContainer,
-                        contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                ActivityFoodArt(activity, orders)
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = merchantName,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
                     )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        StatusPill(
+                            text = activity.title(orders),
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                        )
+                        StatusPill(
+                            text = stage.displayName,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.testTag("activity_detail_stage_pill"),
+                        )
+                        StatusPill(
+                            text = activity.disposition.displayName,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            contentColor = MaterialTheme.colorScheme.onSurface,
+                        )
+                        StatusPill(
+                            text = activity.timeSource.displayName,
+                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                            modifier = Modifier.testTag("activity_detail_time_source"),
+                        )
+                        if (activity.isClosed) {
+                            StatusPill(
+                                text = "已停接",
+                                containerColor = MaterialTheme.colorScheme.errorContainer,
+                                contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
                 }
             }
 
+            // 截止与取餐信息：开团 / 截单 / 配送 / 取餐，沿用真实时刻，不补全空时段。
             Text(
                 text = buildString {
                     activity.openAtEpochMillis?.let { append("开团 ${GroupBuyTimes.instantText(it, zoneId)}") }
@@ -855,8 +865,8 @@ private fun CampusMealDetailBlock(
             .testTag("activity_detail_campus_section"),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
                 text = "校园团餐 · 取餐与记录",
@@ -867,6 +877,14 @@ private fun CampusMealDetailBlock(
                 text = if (isJoined) "跟团状态：已跟团" else "跟团状态：${activity.disposition.displayName}",
                 style = MaterialTheme.typography.bodyMedium,
             )
+            if (!isJoined) {
+                Text(
+                    text = "请先在群里下单，今吃只记录跟团，不会替你下单。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("activity_detail_join_hint"),
+                )
+            }
             if (isJoined || actualPointName != null || !activity.pickupNote.isNullOrBlank()) {
                 Text(
                     text = "实选取餐点：${actualPointName ?: "未选择"}",
@@ -893,7 +911,7 @@ private fun CampusMealDetailBlock(
                         onClick = onOpenJoinDialog,
                         modifier = Modifier.testTag("activity_detail_campus_join"),
                     ) {
-                        Text("已跟团")
+                        Text("记跟团")
                     }
                     OutlinedButton(
                         onClick = onLogMeal,
@@ -933,7 +951,7 @@ private fun CampusMealDetailBlock(
                         ) {
                             Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
-                            Text("已取餐 / 结束")
+                            Text("确认取餐")
                         }
                     }
                 }
@@ -944,7 +962,7 @@ private fun CampusMealDetailBlock(
     if (orders.isNotEmpty()) {
         JinchiCard(modifier = Modifier.fillMaxWidth()) {
             Column(
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier.padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
@@ -996,6 +1014,7 @@ private fun CampusMealDetailBlock(
 @Composable
 private fun OnlineGroupBuyDetailBlock(
     activity: GroupBuyActivity,
+    merchantName: String,
     orders: List<GroupBuyOrder>,
     importedOrderIds: Set<String>,
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit,
@@ -1046,7 +1065,7 @@ private fun OnlineGroupBuyDetailBlock(
                 text = "暂无跟团订单，点下方记跟团订单可记录商品明细、订单截图或预计收货日。",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(14.dp),
+                modifier = Modifier.padding(16.dp),
             )
         }
     } else {
@@ -1057,8 +1076,8 @@ private fun OnlineGroupBuyDetailBlock(
                     .testTag("detail_order_card_$orderIndex"),
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (order.orderImagePaths.isNotEmpty()) {
                         FlowRow(
@@ -1076,9 +1095,25 @@ private fun OnlineGroupBuyDetailBlock(
                         }
                     }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = merchantName.ifBlank { activity.summary },
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        OrderStatusPill(order = order, importedOrderIds = importedOrderIds, orderIndex = orderIndex)
+                    }
+
                     if (order.items.isNotEmpty()) {
+                        val allItems = order.items
+                        var expanded by remember(order.id) { mutableStateOf(false) }
+                        val visibleItems = if (expanded || allItems.size <= 3) allItems else allItems.take(3)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            order.items.forEach { item ->
+                            visibleItems.forEach { item ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1093,6 +1128,14 @@ private fun OnlineGroupBuyDetailBlock(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }
+                            }
+                        }
+                        if (allItems.size > 3) {
+                            TextButton(
+                                onClick = { expanded = !expanded },
+                                modifier = Modifier.testTag("detail_order_expand_$orderIndex"),
+                            ) {
+                                Text(if (expanded) "收起" else "查看全部商品 ›")
                             }
                         }
                     }
@@ -1110,25 +1153,51 @@ private fun OnlineGroupBuyDetailBlock(
                             style = MaterialTheme.typography.titleSmall.tabularNumerals(),
                             fontWeight = FontWeight.SemiBold,
                         )
-                        if (order.id in importedOrderIds) {
-                            StatusPill(
-                                text = "已入库",
-                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                                modifier = Modifier.testTag("detail_order_imported_badge_$orderIndex"),
-                            )
-                        }
+                        Text(
+                            text = "${order.itemCount} 件",
+                            style = MaterialTheme.typography.titleSmall.tabularNumerals(),
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
 
                     val pending = order.awaitsReceipt(importedOrderIds)
+                    val awaitingImport = order.awaitingPantryImport(importedOrderIds)
                     var undo by remember(order.id) { mutableStateOf(false) }
-                    TextButton(
-                        onClick = {
-                            if (!pending && order.id in importedOrderIds) undo = true
-                            else onOrderReceipt(order, pending, false)
-                        },
-                        modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
-                    ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
+                    val isImported = order.id in importedOrderIds
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        if (awaitingImport) {
+                            Button(
+                                onClick = { if (!isImported) onImportOrder(order) },
+                                enabled = !isImported,
+                                modifier = Modifier.testTag("detail_import_order_$orderIndex"),
+                            ) {
+                                Text(if (isImported) "已入库" else "一键入库")
+                            }
+                            TextButton(
+                                onClick = {
+                                    if (!pending && isImported) undo = true
+                                    else onOrderReceipt(order, pending, false)
+                                },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
+                        } else {
+                            Button(
+                                onClick = { onOrderReceipt(order, pending, false) },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
+                            TextButton(
+                                onClick = { if (!isImported) onImportOrder(order) },
+                                enabled = !isImported,
+                                modifier = Modifier.testTag("detail_import_order_$orderIndex"),
+                            ) {
+                                Text(if (isImported) "已入库" else "一键入库")
+                            }
+                        }
+                    }
                     if (undo) {
                         androidx.compose.material3.AlertDialog(
                             onDismissRequest = { undo = false },
@@ -1212,16 +1281,38 @@ private fun OnlineGroupBuyDetailBlock(
                         ) {
                             Text("去打卡")
                         }
-                        TextButton(
-                            onClick = { if (order.id !in importedOrderIds) onImportOrder(order) },
-                            enabled = order.id !in importedOrderIds,
-                            modifier = Modifier.testTag("detail_import_order_$orderIndex"),
-                        ) {
-                            Text(if (order.id in importedOrderIds) "已入库" else "一键入库")
-                        }
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun OrderStatusPill(order: GroupBuyOrder, importedOrderIds: Set<String>, orderIndex: Int) {
+    val isImported = order.id in importedOrderIds
+    val awaitingImport = order.awaitingPantryImport(importedOrderIds)
+    val (text, container, content) = when {
+        isImported -> Triple(
+            "已入库",
+            MaterialTheme.colorScheme.secondaryContainer,
+            MaterialTheme.colorScheme.onSecondaryContainer,
+        )
+        awaitingImport -> Triple(
+            "已收货 · 待入库",
+            MaterialTheme.colorScheme.tertiaryContainer,
+            MaterialTheme.colorScheme.onTertiaryContainer,
+        )
+        else -> Triple(
+            "在途",
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+    StatusPill(
+        text = text,
+        containerColor = container,
+        contentColor = content,
+        modifier = if (isImported) Modifier.testTag("detail_order_imported_badge_$orderIndex") else Modifier,
+    )
 }

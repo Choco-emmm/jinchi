@@ -303,6 +303,7 @@ class SharePurposeSelectionUiTest {
     fun inAppPlusFallbackSupportsPastingTextAndPickingImageWhenWechatHasNoDirectEntry() {
         val ocr = FakeOcrEngine(text = "东区老张轻食群")
         val container = buildContainer(ocr = ocr, online = false, photoPort = passthroughPhotoPort())
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         val pickedUri = Uri.parse("content://demo/picked-group-list.png")
         val owner = object : ActivityResultRegistryOwner {
             override val activityResultRegistry = object : ActivityResultRegistry() {
@@ -325,22 +326,21 @@ class SharePurposeSelectionUiTest {
         }
         compose.waitForIdle()
 
-        // 路径 1：顶栏「+」先选「记一餐」再粘贴文本。
+        // 路径 1：顶栏「+」粘贴文本，离线环境先选用途再进入既有识图编辑。
         compose.waitForTag("topbar_smart_capture").performClick()
-        compose.waitForTag("purpose_meal").performClick()
-        compose.onNodeWithTag("smart_capture_paste").performClick()
+        compose.onNodeWithTag("quick_add_paste").performScrollTo().performClick()
         compose.waitForTag("quick_import_input")
             .performTextInput("订单已完成\n商品费用\n幸福小院 >\n共1件\n卤肉饭\n合计 ¥16\n实付 ¥13.5")
         compose.onNodeWithTag("quick_import_parse").performClick()
+        compose.waitForTag("capture_kind_picker")
+        compose.onNodeWithTag("capture_kind_meal").performClick()
         compose.waitForNode(hasTestTag("capture_order_0") and hasText("幸福小院"))
         compose.onNodeWithTag("capture_back").performClick()
         compose.waitForIdle()
 
-        // 路径 2：顶栏「+」先选「绑定发团来源」再从相册选图。
+        // 路径 2：顶栏「+」从「群列表导入」选图，复用既有发团来源契约。
         compose.waitForTag("topbar_smart_capture").performClick()
-        compose.waitForTag("purpose_group_list").performClick()
-        compose.onNodeWithTag("smart_capture_paste").assertDoesNotExist()
-        compose.onNodeWithTag("smart_capture_pick").performClick()
+        compose.onNodeWithTag("quick_add_import_group_list").performScrollTo().performClick()
         compose.waitForText("从微信群列表截图导入")
         compose.waitForTag("group_list_name_0")
         compose.onNodeWithTag("group_list_cancel").performClick()
@@ -380,6 +380,7 @@ class SharePurposeSelectionUiTest {
     fun pastedPersonalBackupJsonIsBlockedFromSmartCapture() {
         val model = FakeL2ParserClient(Result.success("""{"intent":"FAVORITES","confidence":0.99}"""))
         val container = buildContainer(l2Client = model, online = true)
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
         // 粘贴入口只校验备份 JSON 的识别标记，避免把整份备份逐字灌进输入框拖慢 Compose 文本测量。
         val personalBackupJson = """{"schemaVersion":1,"exportedAtEpochMillis":1,"mode":"FULL"}"""
 
@@ -389,7 +390,7 @@ class SharePurposeSelectionUiTest {
         compose.waitForIdle()
 
         compose.waitForTag("topbar_smart_capture").performClick()
-        compose.waitForTag("smart_capture_paste").performClick()
+        compose.onNodeWithTag("quick_add_paste").performScrollTo().performClick()
         compose.waitForTag("quick_import_input").performTextInput(personalBackupJson)
         compose.onNodeWithTag("quick_import_parse").performClick()
         compose.waitForText("这是个人备份，请从导入全量备份打开")

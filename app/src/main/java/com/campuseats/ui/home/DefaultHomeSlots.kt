@@ -1,9 +1,13 @@
 package com.campuseats.ui.home
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -12,47 +16,56 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
-import com.campuseats.recommend.MealAiDeck
-import com.campuseats.recommend.MealCompareContext
-import com.campuseats.recommend.MealAiTarget
-import com.campuseats.recommend.MealAiOption
-import com.campuseats.recommend.RecommendationSource
 import com.campuseats.core.AppContainer
 import com.campuseats.core.ChannelLaunchStatus
 import com.campuseats.core.VisionDecision
-import com.campuseats.ui.eat.MealDeck
+import com.campuseats.recommend.MealAiDeck
+import com.campuseats.recommend.MealAiOption
+import com.campuseats.recommend.MealAiTarget
+import com.campuseats.recommend.MealCompareContext
+import com.campuseats.recommend.RecommendationSource
 import com.campuseats.reminder.PriceCheckChainLauncher
 import com.campuseats.storage.CustomGroup
-import com.campuseats.storage.MerchantProfile
-import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealPlanningSource
+import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
+import com.campuseats.capture.ContextHint
+import com.campuseats.storage.PantryImportRow
+import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.ui.AppRoutes
 import com.campuseats.ui.capture.EatQuickCaptureBar
+import com.campuseats.ui.capture.SmartCaptureHostState
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.eat.DailyRecommendationHost
 import com.campuseats.ui.eat.DailyRecommendationSection
+import com.campuseats.ui.eat.MealDeck
+import com.campuseats.ui.eat.PantryEatConfirmDialog
 import com.campuseats.ui.eat.WhatToEatSection
 import com.campuseats.ui.eat.mealAlternativeKeysForTarget
 import com.campuseats.ui.groupbuy.GroupBuyHomeSlots
 import com.campuseats.ui.groupbuy.UrgentGroupMealBanner
 import com.campuseats.ui.merchant.MerchantManagementTab
-import com.campuseats.ui.pantry.PantryConsumeResultDialog
+import com.campuseats.ui.pantry.PantryConsumeResultBar
+import com.campuseats.ui.pantry.PantryEditorDialog
+import com.campuseats.ui.pantry.PantryScreenshotImportDialog
 import com.campuseats.ui.pantry.PantryTabContent
 import com.campuseats.ui.pantry.PantryTrackedHost
 import com.campuseats.ui.pricecheck.PriceCheckSection
-import com.campuseats.ui.purchase.PurchaseAdviceTopBarAction
 import com.campuseats.ui.purchase.PurchaseAdviceHostState
+import com.campuseats.ui.purchase.PurchaseAdviceTopBarAction
 import com.campuseats.ui.settings.KeepAliveHintBar
 import com.campuseats.ui.taste.TasteProfileEntryCard
 import com.campuseats.ui.update.HomeUpdateBanner
 import com.campuseats.ui.update.ProfileUpdateAutoPrompt
 import com.campuseats.ui.update.ProfileUpdateEntry
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -68,6 +81,8 @@ internal fun rememberDefaultHomeSlots(
     todayEpochDay: Int,
     mealTargetEpochDay: Long,
     mealTargetSlot: MealSlot,
+    onMealTargetDateChange: (Long) -> Unit = {},
+    onMealTargetSlotChange: (MealSlot) -> Unit = {},
     pantryTracked: PantryTrackedHost,
     quickCreateMerchant: suspend (String, SupplyMode) -> String?,
     groupSlots: GroupBuyHomeSlots,
@@ -85,6 +100,7 @@ internal fun rememberDefaultHomeSlots(
     onPickFavorites: () -> Unit,
     onPickGroupList: () -> Unit,
     onOpenPoolRules: () -> Unit,
+    captureHost: SmartCaptureHostState,
 ): HomeScreenSlots {
     val urgentActivities by remember {
         container.groupBuyRepository.observeUrgentActivities()
@@ -96,7 +112,17 @@ internal fun rememberDefaultHomeSlots(
 
     val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
     val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
+    var showMealTargetPicker by remember { mutableStateOf(false) }
     var consumedPantryNotice by remember { mutableStateOf<PantryItem?>(null) }
+
+    // 与囤货页一致：扣减结果浮条约 3.5 秒自动收起；新的扣减会重置计时。
+    LaunchedEffect(consumedPantryNotice) {
+        if (consumedPantryNotice != null) {
+            delay(3_500)
+            consumedPantryNotice = null
+        }
+    }
+
     val compareAiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
     val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
     val latestTarget by rememberUpdatedState(target)
@@ -176,7 +202,105 @@ internal fun rememberDefaultHomeSlots(
         }
     }
 
+    // 顶栏「+」囤货入库：截图识别或手填清单，复用囤货入库确认契约。
+    var pantryImportUri by remember { mutableStateOf<String?>(null) }
+    var pantryManualImport by remember { mutableStateOf(false) }
+
+    // 顶栏「+」识图入口：开团截图先验「开团活动」，底层统一走智能捕获路由。
+    val groupCapturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        uri?.let { captureHost.runCaptureImage(it.toString(), ContextHint.GROUP_BUY) }
+    }
+    val pantryImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+        if (uri != null) pantryImportUri = uri.toString()
+    }
+
+    // 食品柜和翻牌共用确认后的结果。即使库存归零或翻牌已隐藏，仍可撤回。
+    var editingStock by remember { mutableStateOf<PantryItem?>(null) }
+    var eatingStock by remember { mutableStateOf<PantryItem?>(null) }
+    editingStock?.let { item ->
+        PantryEditorDialog(
+            existing = item,
+            merchants = activeMerchants,
+            todayEpochDay = todayEpochDay,
+            onDismiss = { editingStock = null },
+            onSave = { draft ->
+                val saved = container.pantryRepository.editStock(item, draft)
+                editingStock = null
+                showMessage("已更新“${saved.itemName}”")
+            },
+        )
+    }
+    eatingStock?.let { item ->
+        PantryEatConfirmDialog(
+            item = item,
+            todayEpochDay = todayEpochDay,
+            sourceName = merchantNames[item.merchantId],
+            onDismiss = { eatingStock = null },
+            onConfirm = {
+                eatingStock = null
+                eatPantryItem(item)
+            },
+        )
+    }
+    if (pantryManualImport || pantryImportUri != null) {
+        PantryScreenshotImportDialog(
+            merchants = activeMerchants,
+            todayEpochDay = todayEpochDay,
+            recognition = container.orderRecognitionService,
+            photoPort = container.mealPhotoPort,
+            visionDecision = visionDecision,
+            onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismiss = {
+                pantryManualImport = false
+                pantryImportUri = null
+            },
+            onConfirm = { drafts ->
+                val imported = container.pantryRepository.importPantryItems(drafts)
+                showMessage("已入库 ${imported.size} 条囤货条目")
+                pantryManualImport = false
+                pantryImportUri = null
+            },
+            onQuickCreateMerchant = quickCreateMerchant,
+            initialImageUri = pantryImportUri,
+            manual = pantryManualImport,
+            initialRows = if (pantryManualImport) {
+                listOf(
+                    PantryImportRow(
+                        name = "",
+                        quantityText = "1",
+                        unit = "份",
+                        priceText = "",
+                        storageType = PantryStorageType.FRIDGE,
+                    ),
+                )
+            } else {
+                emptyList()
+            },
+        )
+    }
+
     return HomeScreenSlots(
+        pantryNotice = {
+            consumedPantryNotice?.let { current ->
+                PantryConsumeResultBar(
+                    item = current,
+                    onUndo = {
+                        scope.launch {
+                            if (pantryTracked.undoPantryAndAwait(current.id)) {
+                                consumedPantryNotice = null
+                            } else {
+                                showMessage("这次消耗已无法撤回")
+                            }
+                        }
+                    },
+                    onLogMeal = {
+                        consumedPantryNotice = null
+                        pantryTracked.logPantryMeal(current)
+                    },
+                    onDismiss = { consumedPantryNotice = null },
+                )
+            }
+        },
         keepAliveHint = keepAliveHintSlot,
         updateBanner = {
             HomeUpdateBanner(
@@ -210,6 +334,14 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
+        myListsEntry = {
+            ProfileEntryCard(
+                title = "已导入与关注",
+                description = "已导入的清单与关注作者，可回到发现页继续浏览",
+                tag = "profile_my_lists",
+                onClick = { navController.navigate(AppRoutes.campusListsSection("imported")) },
+            )
+        },
         eatQuickCapture = {
             EatQuickCaptureBar(
                 onPickImage = onPickImage,
@@ -243,8 +375,34 @@ internal fun rememberDefaultHomeSlots(
                 activity.id to (activity.offeredPickupPointIds.mapNotNull(pickupPointNames::get).joinToString("、")
                     .ifBlank { activity.pickupPointRaw.orEmpty() })
             }.filterValues { it.isNotBlank() }
+            val availableMealSlots = remember(preferences.mealPlanning.usualMealSlots, targetSlot) {
+                (preferences.mealPlanning.usualMealSlots + MealSlot.LATE_NIGHT + targetSlot)
+                    .sortedBy { it.ordinal }
+            }
             WhatToEatSection(
-                targetLabel = "${java.time.LocalDate.ofEpochDay(targetEpochDay).let { it.monthValue.toString() + "月" + it.dayOfMonth + "日" }} ${targetSlot.displayName}",
+                targetSelector = {
+                    Box(Modifier.testTag("meal_target_selector")) {
+                        MealTargetButton(
+                            label = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
+                            onClick = { showMealTargetPicker = true },
+                        )
+                        if (showMealTargetPicker) {
+                            MealTargetPickerSheet(
+                                title = "想选哪一餐？",
+                                todayEpochDay = todayEpochDay.toLong(),
+                                selected = HomeMeal(targetEpochDay, targetSlot),
+                                availableSlots = availableMealSlots,
+                                tagPrefix = "meal_target",
+                                onSelect = { picked ->
+                                    onMealTargetDateChange(picked.day)
+                                    onMealTargetSlotChange(picked.slot)
+                                    showMealTargetPicker = false
+                                },
+                                onDismiss = { showMealTargetPicker = false },
+                            )
+                        }
+                    }
+                },
                 recommendations = recommendations,
                 groups = groups,
                 filters = eatFilters,
@@ -399,6 +557,7 @@ internal fun rememberDefaultHomeSlots(
                 onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onAddMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
                 onOpenMerchantList = { navController.navigate(AppRoutes.MERCHANTS) },
+                targetMealLabel = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
                 dailySection = {
                     DailyRecommendationSection(
                         coordinator = dailyHost.coordinator,
@@ -410,31 +569,15 @@ internal fun rememberDefaultHomeSlots(
                         zoneId = container.clock.zoneId(),
                         onEatPantry = ::eatPantryItem,
                         nowEpochMillis = container.clock.nowEpochMillis(),
+                        onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     )
                 },
             )
-            consumedPantryNotice?.let { current ->
-                PantryConsumeResultDialog(
-                    item = current,
-                    onUndo = {
-                        scope.launch {
-                            if (pantryTracked.undoPantryAndAwait(current.id)) {
-                                consumedPantryNotice = null
-                            } else {
-                                showMessage("这次消耗已无法撤回")
-                            }
-                        }
-                    },
-                    onLogMeal = {
-                        consumedPantryNotice = null
-                        pantryTracked.logPantryMeal(current)
-                    },
-                    onDismiss = { consumedPantryNotice = null },
-                )
-            }
         },
         groupQuickCapture = groupSlots.groupQuickCapture,
         groupActivityContent = groupSlots.groupActivityContent,
+        onConsumeStock = { eatingStock = it },
+        onEditStock = { editingStock = it },
         pantryBody = { bodyModifier, contentPadding ->
             val grid by remember(container) {
                 container.preferencesRepository.observePantryGrid()
@@ -517,5 +660,20 @@ onMessage = showMessage,
                 onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
             )
         },
+        quickAdd = QuickAddActions(
+            onAddMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
+            onRecordMeal = { navController.navigate(AppRoutes.newUnboundMealRecord()) },
+            onCaptureMeal = onPickImage,
+            onRecordGroup = { navController.navigate(AppRoutes.newGroupActivity()) },
+            onCaptureGroup = {
+                groupCapturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            },
+            onRecordOrder = { navController.navigate(AppRoutes.SHARE_ORDER) },
+            onImportFavorites = onPickFavorites,
+            onImportGroupList = onPickGroupList,
+            onImportPantry = { pantryImportPicker.launch("image/*") },
+            onAddPantry = { pantryManualImport = true },
+            onOpenLists = { navController.navigate(AppRoutes.campusLists()) },
+        ),
     )
 }

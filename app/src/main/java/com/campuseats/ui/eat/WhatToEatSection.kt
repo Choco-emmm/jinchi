@@ -3,12 +3,13 @@ package com.campuseats.ui.eat
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
@@ -18,16 +19,14 @@ import com.campuseats.storage.PantryItem
 
 /**
  * 今日行动台第 ④ 区「下一顿吃什么」独立宿主：
- * 上半区是本餐条件与本地翻牌决策卡（[EatDecisionSection]），
- * 下半区是独立的 AI 每日推荐（[dailySection]）。
+ * 上半区是本餐目标餐次、备选入口与本地翻牌决策卡（[EatDecisionSection]）；
+ * 卡底「AI 帮我选」打开独立底部面板（[AiChooseSheet]），承载 AI 每日推荐。
  *
- * 两者关系固定且只在界面上说明，不再额外挂「规则」或「让 AI 帮这餐排牌」入口：
- * 本餐条件只作用于翻牌选店；AI 帮我选使用长期饮食偏好与自己的需求输入框。
- * 全局候选池规则长期生效，放在「我的 → 推荐候选池规则」，并在本餐条件面板提供直达入口。
+ * 本餐条件只作用于翻牌选店；打开面板与换牌都不发起模型请求，主动提交才沿用当前授权与
+ * 模型配置。全局候选池规则长期生效，放在「我的 → 推荐候选池规则」。
  */
 @Composable
 fun WhatToEatSection(
-    targetLabel: String = "下一顿",
     recommendations: List<Recommendation>,
     groups: List<CustomGroup>,
     filters: RecommendationFilters,
@@ -38,9 +37,10 @@ fun WhatToEatSection(
     onAddMerchant: () -> Unit,
     onOpenMerchantList: () -> Unit,
     dailySection: @Composable () -> Unit,
+    targetMealLabel: String,
     onEatPantry: (PantryItem) -> Unit = {},
     onOpenPoolRules: (() -> Unit)? = null,
-    state: MealDeck = androidx.compose.runtime.remember { MealDeck() },
+    state: MealDeck = remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
     onFlip: () -> Unit = {},
     onKeep: (Recommendation) -> Unit = {},
@@ -51,18 +51,17 @@ fun WhatToEatSection(
     onReviewSession: (String) -> Unit = onSession,
     pickupLocations: Map<String, String> = emptyMap(),
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
+    targetSelector: (@Composable () -> Unit)? = null,
+    onAskAi: (() -> Unit)? = null,
 ) {
+    var showAiSheet by remember { mutableStateOf(false) }
+    val askAi: () -> Unit = onAskAi ?: { showAiSheet = true }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("what_to_eat_section"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        Text(
-            text = "$targetLabel 吃什么",
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-        )
         EatDecisionSection(
             recommendations = recommendations,
             state = state,
@@ -87,7 +86,13 @@ fun WhatToEatSection(
             onOpenMerchantList = onOpenMerchantList,
             onEatPantry = onEatPantry,
             onOpenPoolRules = onOpenPoolRules,
+            targetSelector = targetSelector,
+            onAskAi = askAi,
         )
-        dailySection()
+    }
+    if (showAiSheet) {
+        AiChooseSheet(targetMealLabel = targetMealLabel, onDismiss = { showAiSheet = false }) {
+            dailySection()
+        }
     }
 }

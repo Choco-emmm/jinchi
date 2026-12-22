@@ -13,7 +13,6 @@ internal fun SmartCaptureDialogs(
     quickImportHint: ContextHint?,
     onHintChange: (ContextHint?) -> Unit,
     onCreateManually: () -> Unit,
-    onPickImage: () -> Unit,
     onNavigateCapture: (String) -> Unit,
 ) {
     if (quickImportHint != null) {
@@ -29,28 +28,6 @@ internal fun SmartCaptureDialogs(
                 onHintChange(null)
                 onCreateManually()
             },
-        )
-    }
-
-    // 顶栏全局「+」面板：选图 / 拍照 / 粘贴群文本。
-    if (captureHost.smartCaptureSheetOpen) {
-        SmartCaptureSheet(
-            scenes = scenes,
-            selected = captureHost.choice,
-            onPurpose = captureHost::choosePurpose,
-            onPickImage = {
-                captureHost.closeSheet()
-                onPickImage()
-            },
-            onCaptureCamera = {
-                captureHost.closeSheet()
-                captureHost.launchCameraCapture()
-            },
-            onPasteText = {
-                captureHost.closeSheet()
-                onHintChange(ContextHint.NONE)
-            },
-            onDismiss = captureHost::closeSheet,
         )
     }
 

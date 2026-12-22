@@ -10,7 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 
 /**
- * 「开团·囤货」顶栏的单一采购建议入口：开团 / 囤货两个子页签共用同一个弹层，
+ * 开团与囤货顶栏的采购建议入口共用同一个弹层，
  * 不再各自在内容顶部保留整张引导卡。
  */
 @Composable

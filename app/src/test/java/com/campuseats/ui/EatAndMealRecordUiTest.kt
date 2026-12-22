@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -40,6 +41,7 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.StanceSuggestion
 import com.campuseats.storage.SupplyMode
+import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.campuseats.ui.eat.EatDecisionSection
 import com.campuseats.ui.meal.MealRecordEditorScreen
@@ -114,10 +116,10 @@ class EatAndMealRecordUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("点牌揭晓").performScrollTo().performClick()
         composeRule.runOnIdle { deck.applyAiOrder(listOf("a" to null, "c" to null), mapOf(("c" to null) to "适合今天的口味")) }
         composeRule.onNodeWithText("第一家").assertExists()
-        composeRule.onNodeWithText("留备选").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_keep_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.onNodeWithText("第三家").assertExists()
         composeRule.onNodeWithText("AI 推荐理由 · 适合今天的口味").assertExists()
         composeRule.runOnIdle { deck.applyAiOrder(emptyList()) }
@@ -158,13 +160,13 @@ class EatAndMealRecordUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("点牌揭晓").performScrollTo().performClick()
+        composeRule.waitForText("校园小馆").assertIsDisplayed()
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.runOnIdle { cards = listOf(later) }
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()
         composeRule.onNodeWithText("已失效，仅供回看").assertExists()
         composeRule.onNodeWithTag("eat_choose_button").assertDoesNotExist()
-        composeRule.onNodeWithText("留备选").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_keep_button").assertDoesNotExist()
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
         assertThat(opened).containsExactly("later")
@@ -215,32 +217,32 @@ class EatAndMealRecordUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("eat_recommendation_card").assertIsDisplayed()
+        composeRule.waitForTag("eat_recommendation_card").assertIsDisplayed()
+        composeRule.waitForText("翻牌商家A").assertIsDisplayed()
         composeRule.onNodeWithText("暂定这餐").assertDoesNotExist()
         composeRule.onNodeWithTag("eat_plan_meal").assertDoesNotExist()
         composeRule.onNodeWithText("换一家").assertDoesNotExist()
         composeRule.onNodeWithText("留备选").assertDoesNotExist()
-        composeRule.onNodeWithText("详情").assertDoesNotExist()
-        composeRule.onNodeWithText("翻牌商家A").assertDoesNotExist()
-        composeRule.onNodeWithText("点牌揭晓").performClick()
-        composeRule.waitForText("翻牌商家A").assertIsDisplayed()
-        composeRule.onNodeWithText("换一家").assertExists()
-        composeRule.onNodeWithText("留备选").assertExists()
+        composeRule.onNodeWithText("换一个").assertExists()
+        composeRule.onNodeWithText("AI 帮我选").assertExists()
+        composeRule.onNodeWithText("就吃这个").assertExists()
         composeRule.onNodeWithText("详情").assertExists()
         composeRule.onNodeWithText("· 你的收藏商家").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("· 上次参考价 ¥16.80").performScrollTo().assertIsDisplayed()
         composeRule.onAllNodesWithText("#午饭").onFirst().performScrollTo().assertIsDisplayed()
 
-        // 「换一家」翻牌
+        // 「换一个」翻牌
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.waitForText("翻牌商家B").assertIsDisplayed()
         composeRule.onNodeWithText("· 还没打过卡，正好试试").assertIsDisplayed()
 
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()
         composeRule.waitForText("翻牌商家A").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("留备选").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_keep_button").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("已留备选").assertExists()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.waitForText("翻牌商家B").performScrollTo().assertIsDisplayed()
-        // 「就吃它」把当前商家交给上层 ChannelLauncher
+        // 「就吃这个」把当前商家交给上层 ChannelLauncher
         composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
         assertThat(launched?.merchant?.name).isEqualTo("翻牌商家B")
 
@@ -288,10 +290,8 @@ class EatAndMealRecordUiTest {
             }
         }
 
-        composeRule.onNodeWithText("点牌揭晓").performClick()
+        composeRule.waitForText("翻牌商家A").assertIsDisplayed()
         composeRule.onNodeWithText("1 / 3").assertIsDisplayed()
-        composeRule.onNodeWithText("翻牌商家A").assertIsDisplayed()
-
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.mainClock.advanceTimeBy(600L)
         composeRule.waitForIdle()
@@ -326,13 +326,11 @@ class EatAndMealRecordUiTest {
                 }
             }
         }
-        composeRule.onNodeWithTag("eat_back_layer_0").assertExists()
-        composeRule.onNodeWithText("点牌揭晓").performClick()
+        composeRule.waitForText("Merchant A").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.waitForText("Merchant B").performScrollTo().assertIsDisplayed()
         composeRule.runOnIdle { cards = cards.take(1) }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("eat_back_layer_0").assertDoesNotExist()
         composeRule.onNodeWithText("已失效，仅供回看").assertExists()
         composeRule.onNodeWithTag("eat_choose_button").assertDoesNotExist()
         composeRule.onNodeWithText("上一张").performScrollTo().performClick()

@@ -103,6 +103,7 @@ class TrackedItemsUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             val profile = container.merchantRepository.createMerchant(
                 MerchantDraft(
                     name = "辛拉面品牌",
@@ -144,9 +145,9 @@ class TrackedItemsUiTest {
     @Test
     fun replenishment_wishlistClick_launchesMerchantPreferredChannel() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
-        composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForTag("group_subtab_PANTRY").performClick()
+        composeRule.waitForTag("tab_PANTRY").performClick()
 
         // 囤货子页的待补货卡片来自 Room Flow 首帧，慢机上晚于点击渲染：
         // 等真实终态出现再断言，避免把「还没渲染」读成「没显示」。
@@ -161,6 +162,7 @@ class TrackedItemsUiTest {
     @Test
     fun detailSection_addsTrackedItem_withTagAndPriceNote() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForText("辛拉面品牌").performScrollTo().performClick()

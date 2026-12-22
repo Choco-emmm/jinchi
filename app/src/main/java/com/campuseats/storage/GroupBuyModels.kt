@@ -67,6 +67,20 @@ data class GroupBuyOrder(
 ) {
     fun awaitsReceipt(importedOrderIds: Set<String>): Boolean = !(received ?: (id in importedOrderIds))
 
+    /** 是否已一键入库为囤货条目（以囤货条目上的来源订单 ID 为准）。 */
+    fun isImported(importedOrderIds: Set<String>): Boolean = id in importedOrderIds
+
+    /** 是否已显式确认收货：仅当 `received == true` 时为已收货，`received` 为 null 的旧版记录按未收货处理。是否已一键入库为囤货条目由 [isImported] 独立判断，与收货状态正交。 */
+    val isReceived: Boolean get() = received == true
+
+    /** 在途：尚未确认收货，且尚未入库。 */
+    fun isInTransit(importedOrderIds: Set<String>): Boolean =
+        !isImported(importedOrderIds) && !isReceived
+
+    /** 已收货待入库：已确认收货，但尚未一键入库为囤货条目。 */
+    fun awaitingPantryImport(importedOrderIds: Set<String>): Boolean =
+        !isImported(importedOrderIds) && isReceived
+
     val autoTotalCents: Long get() = items.sumOf { it.subtotalCents }
     val effectiveTotalCents: Long get() = totalPaidCents ?: autoTotalCents
     val itemCount: Int get() = items.sumOf { it.quantity.coerceAtLeast(1) }

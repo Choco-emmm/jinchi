@@ -108,6 +108,7 @@ class GroupSourceUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private fun sources() = runBlocking { container.watchSourceRepository.observeAll().first() }
@@ -142,6 +143,7 @@ class GroupSourceUiTest {
         seedMerchant("团餐店", "栗子泥面包团")
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         // 空区块：发团来源（0）。预订窗口卡片在来源区块之上，需先滚到该区块。
@@ -181,6 +183,7 @@ class GroupSourceUiTest {
         seedMerchant("团餐店", "栗子泥面包团")
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         composeRule.onNodeWithTag("detail_add_source_button").performScrollTo().performClick()
@@ -214,6 +217,7 @@ class GroupSourceUiTest {
         seedMerchant("团餐店", "栗子泥面包团")
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         composeRule.onNodeWithTag("detail_add_source_button").performScrollTo().performClick()
@@ -236,6 +240,7 @@ class GroupSourceUiTest {
         seedMerchant("团餐店", "栗子泥面包团")
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         composeRule.onNodeWithTag("detail_add_source_button").performScrollTo().performClick()
@@ -264,6 +269,7 @@ class GroupSourceUiTest {
     @Test
     fun editorPlainGroupChannelDefaultsCheckedAndBindsOnSave() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("home_today_action_list").performScrollToNode(hasText("添加第一家商家"))
         composeRule.onNodeWithText("添加第一家商家").performClick()
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("新店团餐")
@@ -291,6 +297,7 @@ class GroupSourceUiTest {
     @Test
     fun editorMiniProgramTokenIsNotAutoChecked() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("home_today_action_list").performScrollToNode(hasText("添加第一家商家"))
         composeRule.onNodeWithText("添加第一家商家").performClick()
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("口令面包店")
@@ -311,6 +318,7 @@ class GroupSourceUiTest {
     @Test
     fun editorHttpUrlIsNotAutoChecked() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("home_today_action_list").performScrollToNode(hasText("添加第一家商家"))
         composeRule.onNodeWithText("添加第一家商家").performClick()
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("网址面包店")
@@ -362,6 +370,7 @@ class GroupSourceUiTest {
     fun shellShowsNoLegacyWatchLabel() = runBlocking {
         seedMerchant("老店", "旧群名")
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         assertThat(composeRule.onAllNodesWithText("特别关注").fetchSemanticsNodes()).isEmpty()
@@ -378,6 +387,7 @@ class GroupSourceUiTest {
         seedMerchant("团餐店", "栗子泥面包团")
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         // 空来源区块：标题入口保留，空态正文默认收起不可见
@@ -399,6 +409,7 @@ class GroupSourceUiTest {
         seedMerchant("团餐店", "栗子泥面包团")
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         // 空库存区块：标题入口保留，空态正文默认收起不可见
@@ -435,6 +446,7 @@ class GroupSourceUiTest {
 
         composeRule.waitUntil(timeoutMillis = 5_000L) { sources().isNotEmpty() }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         // 已有内容的区块默认展开：来源卡片与库存条目直接可见
@@ -460,6 +472,7 @@ class GroupSourceUiTest {
         ).merchant.id
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
 
         // 从详情新增一条私聊 / 客服来源：只写来源记录，不得覆盖既有别名
@@ -487,6 +500,7 @@ class GroupSourceUiTest {
         )
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         openMerchantDetail("团餐店")
         composeRule.onNodeWithTag("detail_source_switch_0").performScrollTo().assertIsDisplayed()
 
@@ -516,6 +530,7 @@ class GroupSourceUiTest {
         )
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.onNodeWithTag("profile_notify").performScrollTo().performClick()
         composeRule.waitForNode(hasText("午团群"), timeoutMillis = 5_000L)
@@ -541,6 +556,7 @@ class GroupSourceUiTest {
         )
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
 
@@ -568,6 +584,7 @@ class GroupSourceUiTest {
         )
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
 
@@ -611,6 +628,7 @@ class GroupSourceUiTest {
         )
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
 
@@ -651,6 +669,7 @@ class GroupSourceUiTest {
         )
 
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
 

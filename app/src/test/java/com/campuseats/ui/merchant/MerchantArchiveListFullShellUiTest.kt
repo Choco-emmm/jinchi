@@ -92,6 +92,7 @@ class MerchantArchiveListFullShellUiTest {
         resourceRule.prefsScope = prefsScope
 
         runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
             repeat(21) { index ->
                 container.merchantRepository.createMerchant(
                     MerchantDraft(
@@ -118,6 +119,7 @@ class MerchantArchiveListFullShellUiTest {
     @Test
     fun merchantChoiceFromDetailUpdatesLibrary() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$targetId").performClick()
         composeRule.waitForText("商家选图").performScrollTo().performClick()
@@ -134,6 +136,7 @@ class MerchantArchiveListFullShellUiTest {
     @Test
     fun archivingFromDetail_thenIncludeArchivedChip_revealsBadgedCardWithRestore() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForText("Active 0")
@@ -141,6 +144,7 @@ class MerchantArchiveListFullShellUiTest {
         // 从列表进入详情，归档并二次确认，再返回列表。
         composeRule.onNodeWithTag("merchant_card_$targetId").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detail_more_menu_button").performClick()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
         composeRule.waitUntil(10_000L) {
@@ -178,6 +182,7 @@ class MerchantArchiveListFullShellUiTest {
     @Test
     fun includeArchivedChip_withQuery_keepsArchivedMerchantVisible() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForText("Active 0")
@@ -185,6 +190,7 @@ class MerchantArchiveListFullShellUiTest {
         // 先在详情里归档目标商家并返回。
         composeRule.onNodeWithTag("merchant_card_$targetId").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("detail_more_menu_button").performClick()
         composeRule.onNodeWithTag("detail_archive_button").performClick()
         composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
         composeRule.waitUntil(10_000L) {
@@ -217,6 +223,7 @@ class MerchantArchiveListFullShellUiTest {
         }
         repeat(2) { recordMeal() }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$targetId")
         val art = FoodArtTags.image("food_b03_bagel_plain")
@@ -250,6 +257,7 @@ class MerchantArchiveListFullShellUiTest {
             ).merchant.id
         }
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         val art = FoodArtTags.image("food_b03_bagel_plain")
         composeRule.waitForTag("merchant_card_$id")

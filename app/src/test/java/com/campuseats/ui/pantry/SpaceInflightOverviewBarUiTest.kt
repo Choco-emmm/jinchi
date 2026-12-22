@@ -37,6 +37,7 @@ class SpaceInflightOverviewBarUiTest {
 
     private fun defaultSnapshot(
         inflight: List<InflightOrderEntry> = emptyList(),
+        received: List<InflightOrderEntry> = emptyList(),
     ): PantrySpaceSnapshot = PantrySpaceSnapshot(
         zones = PantryStorageType.entries.map { zone ->
             ZoneSpaceSummary(
@@ -50,6 +51,7 @@ class SpaceInflightOverviewBarUiTest {
             )
         },
         inflightOrders = inflight,
+        receivedOrders = received,
     )
 
     private var opened: String? = null
@@ -151,6 +153,45 @@ class SpaceInflightOverviewBarUiTest {
         }
         composeRule.onNodeWithText("5 件").assertIsDisplayed()
         composeRule.onNodeWithText("预计收货 12/15–12/16 · 顺丰特快/冷链").assertIsDisplayed()
+    }
+
+    @Test
+    fun splitGroups_showInTransitAndAwaitingImportSectionsWithStatusPills() {
+        val inflight = listOf(
+            InflightOrderEntry(
+                orderId = "o-in",
+                activityId = "a-1",
+                merchantId = "m-1",
+                merchantName = "在途面包房",
+                itemNames = listOf("贝果"),
+                totalItemCount = 2,
+                shipLabel = null,
+                awaitingImport = false,
+            ),
+        )
+        val received = listOf(
+            InflightOrderEntry(
+                orderId = "o-received",
+                activityId = "a-2",
+                merchantId = "m-2",
+                merchantName = "待入库吐司社",
+                itemNames = listOf("吐司"),
+                totalItemCount = 1,
+                shipLabel = null,
+                awaitingImport = true,
+            ),
+        )
+        mount(defaultSnapshot(inflight, received))
+
+        composeRule.onNodeWithTag("space_overview_toggle").performClick()
+
+        composeRule.onNodeWithText("在途（1）").assertIsDisplayed()
+        composeRule.onNodeWithText("待入库（1）").assertIsDisplayed()
+        composeRule.onNodeWithTag("space_inflight_card_o-in").assertIsDisplayed()
+        composeRule.onNodeWithTag("space_inflight_card_o-received").assertIsDisplayed()
+        composeRule.onNodeWithText("在途").assertIsDisplayed()
+        composeRule.onNodeWithText("待入库").assertIsDisplayed()
+        composeRule.onNodeWithText("现货 0 件 · 在途 2 件 · 待入库 1 件").assertIsDisplayed()
     }
 
     @Test

@@ -28,6 +28,7 @@ private val JinchiTypography = Typography().run {
 
 @Immutable
 data class CampusEatsSemanticColors(
+    val brush: Color = ToastGold,
     val urgent: Color = AccentUrgent,
     val urgentContainer: Color = AccentUrgentContainer,
     val amber: Color = AccentAmber,
@@ -41,6 +42,7 @@ data class CampusEatsSemanticColors(
 val LocalSemanticColors = staticCompositionLocalOf { CampusEatsSemanticColors() }
 
 private val WarmFoodDarkSemanticColors = CampusEatsSemanticColors(
+    brush = Color(0xFFA65D20),
     urgent = DarkAccentUrgent,
     urgentContainer = DarkAccentUrgentContainer,
     amber = DarkAccentAmber,

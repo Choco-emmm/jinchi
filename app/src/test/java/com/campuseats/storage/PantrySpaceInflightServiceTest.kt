@@ -239,6 +239,40 @@ class PantrySpaceInflightServiceTest {
     }
 
     @Test
+    fun receivedNotImportedOrder_listsInReceivedPendingImport() = runTest {
+        val merchant = createMerchant("待入库店")
+        val activity = activities.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                disposition = GroupBuyDisposition.JOINED,
+            ),
+        )
+        val transit = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("贝果", 2, 1000)),
+            ),
+        )
+        val received = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("吐司", 1, 800)),
+            ),
+        )
+        orders.setReceived(received.id, true)
+
+        val snapshot = service.observeSnapshot().first()
+
+        assertThat(snapshot.inflightOrders.map { it.orderId }).containsExactly(transit.id)
+        assertThat(snapshot.receivedOrders.map { it.orderId }).containsExactly(received.id)
+        assertThat(snapshot.inflightItemCount).isEqualTo(2)
+        assertThat(snapshot.awaitingImportItemCount).isEqualTo(1)
+        assertThat(snapshot.receivedOrders.single().awaitingImport).isTrue()
+        assertThat(snapshot.inflightOrders.single().awaitingImport).isFalse()
+    }
+
+    @Test
     fun onlyExplicitlyReceivedOrderLeavesInflightEvenIfMerchantClosed() = runTest {
         val merchant = createMerchant("两笔订单")
         val activity = activities.upsert(GroupBuyActivityDraft(merchantId = merchant, isClosed = true))

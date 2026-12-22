@@ -3,6 +3,7 @@ package com.campuseats.ui
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -85,6 +86,7 @@ class KeywordLexiconUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private fun render(
@@ -202,6 +204,7 @@ class KeywordLexiconUiTest {
     @Test
     fun appPage_entryCardOpensLexicon_andAddsWordIntoPreferences() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.onNodeWithTag("profile_notify").performScrollTo().performClick()
         composeRule.onNodeWithTag("keyword_lexicon_entry").performScrollTo().performClick()
@@ -227,6 +230,7 @@ class KeywordLexiconUiTest {
     @Test
     fun newSeedHint_bannerShowsOnceAndDismissesOnAck() {
         composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.onNodeWithTag("profile_notify").performScrollTo().performClick()
         composeRule.onNodeWithTag("keyword_lexicon_entry").performScrollTo().performClick()
@@ -246,6 +250,9 @@ class KeywordLexiconUiTest {
             false
         }
         assertThat(markedShown).isTrue()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("lexicon_new_seed_hint").fetchSemanticsNodes().isEmpty()
+        }
         composeRule.onNodeWithTag("lexicon_new_seed_hint").assertDoesNotExist()
     }
 }

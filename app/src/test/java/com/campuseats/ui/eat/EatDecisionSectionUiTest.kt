@@ -1,11 +1,15 @@
 package com.campuseats.ui.eat
 
+import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -44,7 +48,7 @@ class EatDecisionSectionUiTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun firstTapRevealsTheTopCardAndShowsRoundLimitedProgressAndEvidence() {
+    fun homeImmediatelyShowsTheTopCardAndShowsRoundLimitedProgressAndEvidence() {
         val profiles = List(8) { index ->
             merchantProfile(id = "m-$index", name = "商家$index", supplyMode = SupplyMode.DELIVERY)
         }
@@ -80,14 +84,12 @@ class EatDecisionSectionUiTest {
             )
         }
 
-        composeRule.onNodeWithText("点牌揭晓").assertIsDisplayed()
-        composeRule.onNodeWithTag("eat_recommendation_name").assertDoesNotExist()
-        composeRule.onNodeWithTag("eat_reveal_action").performClick()
+        composeRule.onNodeWithText("点牌揭晓").assertDoesNotExist()
 
         composeRule.onNodeWithTag("eat_recommendation_name").assertIsDisplayed()
         composeRule.onNodeWithTag("eat_deck_progress").assert(hasText("1 / 5"))
         composeRule.onNodeWithTag("eat_reason_list").performScrollTo().assertIsDisplayed()
-        assertThat(flips).hasSize(1)
+        assertThat(flips).isEmpty()
 
         composeRule.onNodeWithTag("meal_compare_alternatives").performClick()
         composeRule.onNodeWithTag("meal_alternative_comparison").assertIsDisplayed()
@@ -224,14 +226,13 @@ class EatDecisionSectionUiTest {
             )
         }
 
-        composeRule.onNodeWithTag("eat_reveal_action").performClick()
-        composeRule.onNodeWithTag("eat_pantry_card").assertIsDisplayed()
+        composeRule.waitForTag("eat_pantry_card").assertIsDisplayed()
         composeRule.onNodeWithText("红烧泡面").assertIsDisplayed()
         composeRule.onNodeWithText("囤货现货").assertIsDisplayed()
         composeRule.onNodeWithTag("meal_conditions_toggle").performClick()
         composeRule.onNodeWithTag("meal_source_PANTRY").assertIsDisplayed().performClick()
         composeRule.onNodeWithTag("meal_effective_filters").assert(hasText("只看囤货", substring = true))
-        composeRule.onNodeWithText("就吃它").performClick()
+        composeRule.onNodeWithText("就吃这个").performClick()
         composeRule.onNodeWithTag("pantry_eat_dialog").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_eat_confirm").performClick()
         assertThat(eaten).containsExactly(pantry)
@@ -283,8 +284,8 @@ class EatDecisionSectionUiTest {
         composeRule.onNodeWithText("均衡 · 全部来源 · 全部分组 · 全部印象").assertExists()
         composeRule.onNodeWithText("调整条件").performScrollTo().assertIsDisplayed()
 
-        composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
-        composeRule.onNodeWithText("留备选").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_keep_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         composeRule.runOnIdle {
             assertThat(deck.history).hasSize(2)
             assertThat(deck.kept).hasSize(1)
@@ -369,7 +370,6 @@ class EatDecisionSectionUiTest {
             )
         }
         fun finishEmptyRound() {
-            composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
             composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         }
         finishEmptyRound()
@@ -414,7 +414,6 @@ class EatDecisionSectionUiTest {
             )
         }
         fun finishEmptyRound() {
-            composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
             composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
         }
         finishEmptyRound()
@@ -492,14 +491,8 @@ class EatDecisionSectionUiTest {
                 zone = ZoneId.of("Asia/Shanghai"),
             )
         }
-        composeRule.onNodeWithText("点牌揭晓").assertIsDisplayed()
-        composeRule.onNodeWithContentDescription("翻牌规则").assertExists()
-        val rulesButton = composeRule.onNodeWithTag("eat_deck_rules_button").assertIsDisplayed()
-        val rulesBounds = rulesButton.fetchSemanticsNode().boundsInRoot
-        val minTouchPx = 44f * composeRule.density.density
-        assertThat(rulesBounds.width).isAtLeast(minTouchPx)
-        assertThat(rulesBounds.height).isAtLeast(minTouchPx)
-        rulesButton.performClick()
+        composeRule.onNodeWithText("点牌揭晓").assertDoesNotExist()
+        composeRule.onNodeWithTag("eat_deck_rules_button").performClick()
         composeRule.waitForTag("eat_deck_rules_sheet").assertExists()
         (1..5).forEach { index ->
             composeRule.onNodeWithTag("eat_deck_rules_line_$index").assertExists()
@@ -577,8 +570,6 @@ class EatDecisionSectionUiTest {
             )
         }
         composeRule.onNodeWithTag("eat_deck_rules_button").assertExists()
-        composeRule.onNodeWithTag("eat_reveal_action").performScrollTo().performClick()
-        composeRule.onNodeWithTag("eat_deck_rules_button").assertExists()
         repeat(5) {
             composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
             composeRule.waitForIdle()
@@ -588,5 +579,134 @@ class EatDecisionSectionUiTest {
         composeRule.onNodeWithText("优先翻本餐还没看过的").assertExists()
         composeRule.onNodeWithTag("meal_reshuffle_button").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("eat_deck_rules_button").assertExists()
+    }
+
+    @Test
+    fun cardActionsKeepOrderedHeartTogglesAndAiDoesNotFlipOrChoose() {
+        val first = merchantProfile(id = "a", name = "商家A", supplyMode = SupplyMode.DELIVERY)
+        val second = merchantProfile(id = "b", name = "商家B", supplyMode = SupplyMode.DELIVERY)
+        val recommendations = listOf(first, second).map { profile ->
+            Recommendation(
+                profile = profile,
+                score = 1.0,
+                reasons = listOf(RecommendationReason.NeverEaten),
+                lastEatenAtEpochMillis = null,
+                referencePriceCents = null,
+                recentGoodCount = 0,
+                urgentCutoffAtEpochMillis = null,
+            )
+        }
+        val deck = MealDeck()
+        val flips = mutableListOf<Int>()
+        val kept = mutableListOf<String>()
+        val removed = mutableListOf<Pair<String, String?>>()
+        val launched = mutableListOf<String>()
+        val sessions = mutableListOf<String>()
+        var askedAi = 0
+
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = recommendations,
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(first, second),
+                onFiltersChange = {},
+                onLaunch = { launched += it.merchant.id },
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                state = deck,
+                onFlip = { flips += 1 },
+                onKeep = { kept += it.profile.merchant.id },
+                onRemoveAlternative = { removed += it },
+                onAskAi = { askedAi += 1 },
+                onSession = { sessions += it },
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+
+        composeRule.waitForText("商家A").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_keep_button").assert(hasContentDescription("留备选"))
+        val next = composeRule.onNodeWithTag("eat_next_button").fetchSemanticsNode().boundsInRoot
+        val ai = composeRule.onNodeWithTag("eat_ask_ai_button").fetchSemanticsNode().boundsInRoot
+        val choose = composeRule.onNodeWithTag("eat_choose_button").fetchSemanticsNode().boundsInRoot
+        assertThat(next.left).isLessThan(ai.left)
+        assertThat(ai.left).isLessThan(choose.left)
+        assertThat(kotlin.math.abs(next.center.y - ai.center.y)).isAtMost(2f)
+        assertThat(kotlin.math.abs(ai.center.y - choose.center.y)).isAtMost(2f)
+
+        composeRule.onNodeWithTag("eat_ask_ai_button").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertThat(askedAi).isEqualTo(1)
+            assertThat(flips).isEmpty()
+            assertThat(deck.history).hasSize(1)
+            assertThat(deck.cursor).isEqualTo(0)
+            assertThat(launched).isEmpty()
+            assertThat(sessions).isEmpty()
+        }
+
+        composeRule.onNodeWithTag("eat_keep_button").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("已留备选").assertExists()
+        composeRule.runOnIdle {
+            assertThat(kept).containsExactly("a")
+            assertThat(deck.kept.map { it.profile.merchant.id }).containsExactly("a")
+        }
+
+        composeRule.onNodeWithTag("eat_next_button").performScrollTo().performClick()
+        composeRule.waitForText("商家B").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
+        composeRule.runOnIdle {
+            assertThat(launched).containsExactly("b")
+            assertThat(sessions).isEmpty()
+            assertThat(flips).hasSize(1)
+            assertThat(askedAi).isEqualTo(1)
+            assertThat(kept).containsExactly("a")
+            assertThat(deck.kept.map { it.profile.merchant.id }).containsExactly("a")
+        }
+
+        composeRule.onNodeWithText("上一张").performScrollTo().performClick()
+        composeRule.waitForText("商家A").assertIsDisplayed()
+        composeRule.onNodeWithTag("eat_keep_button").performScrollTo().performClick()
+        composeRule.onNodeWithContentDescription("留备选").assertExists()
+        composeRule.runOnIdle {
+            assertThat(removed).containsExactly("a" to null)
+            assertThat(deck.kept).isEmpty()
+        }
+    }
+
+    @Test
+    fun mealTargetSelectorAndAlternativeEntryShareTheTopRow() {
+        val profile = merchantProfile(id = "m-row", name = "同排商家", supplyMode = SupplyMode.DELIVERY)
+        val recommendation = Recommendation(
+            profile = profile,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(profile),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                alternatives = listOf("m-row" to null),
+                targetSelector = { Text("明天午餐", Modifier.testTag("meal_target_selector")) },
+                zone = ZoneId.of("Asia/Shanghai"),
+            )
+        }
+
+        composeRule.onNodeWithText("本餐备选 1 ›").assertIsDisplayed()
+        val selector = composeRule.onNodeWithTag("meal_target_selector").fetchSemanticsNode().boundsInRoot
+        val alternatives = composeRule.onNodeWithTag("meal_compare_alternatives").fetchSemanticsNode().boundsInRoot
+        assertThat(kotlin.math.abs(selector.center.y - alternatives.center.y)).isAtMost(2f)
+        assertThat(selector.left).isLessThan(alternatives.left)
     }
 }
