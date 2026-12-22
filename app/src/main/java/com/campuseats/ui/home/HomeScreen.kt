@@ -109,7 +109,7 @@ data class HomeScreenSlots(
     val groupActivityContent: (@Composable (List<MerchantProfile>, ActivityListSegment, GroupBuyActivityMode?) -> Unit)? = null,
     val onConsumeStock: ((PantryItem) -> Unit)? = null,
     val onEditStock: ((PantryItem) -> Unit)? = null,
-    val pantryNotice: @Composable () -> Unit = {},
+    val pantryNotice: (@Composable () -> Unit)? = null,
     val pantryBody: @Composable (Modifier, PaddingValues) -> Unit = { _, _ -> },
     val groupTopBarAction: (@Composable () -> Unit)? = null,
     val merchantManagementBody: @Composable () -> Unit = {},
@@ -521,11 +521,11 @@ private fun TodayActionHomeBody(
         if (startupCard != null) {
             item(key = "startup") { startupCard(onOpenPantry) }
         }
-        // ① 单行异常 / 紧急状态条
-        slots.keepAliveHint?.let { hint -> item { hint() } }
-        slots.updateBanner?.let { banner -> item { banner() } }
-        slots.urgentBanner?.let { banner -> item { banner() } }
-        item(key = "pantry_notice") { slots.pantryNotice() }
+        // ① 单行异常 / 紧急状态条：空槽位不发射 item，避免首屏在「待核实」等提醒上方多出 spacedBy 空隙。
+        slots.keepAliveHint?.let { hint -> item(key = "keep_alive_hint") { hint() } }
+        slots.updateBanner?.let { banner -> item(key = "update_banner") { banner() } }
+        slots.urgentBanner?.let { banner -> item(key = "urgent_banner") { banner() } }
+        slots.pantryNotice?.let { notice -> item(key = "pantry_notice") { notice() } }
 
         // ② 只筛选可订团餐。翻牌目标、线上团购和履约提醒各自独立。
         val groupOverviewSection: LazyListScope.() -> Unit = {

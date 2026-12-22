@@ -164,6 +164,7 @@ class HomeHierarchyUiTest {
         merchants: List<MerchantProfile>,
         bookable: List<GroupBuyActivity> = emptyList(),
         pending: List<PendingPickupEntry> = emptyList(),
+        pendingVerification: List<GroupBuyActivity> = emptyList(),
         withUrgentCutoff: Boolean = false,
         onboarding: Boolean = false,
         stock: List<PantryItem> = emptyList(),
@@ -225,6 +226,7 @@ class HomeHierarchyUiTest {
                         onOpenByokSettings = {},
                         onOpenNotifySettings = { action("notify") },
                         bookableActivities = bookable,
+                        pendingVerificationActivities = pendingVerification,
                         zoneId = zone,
                         pantryStock = stock,
                         pantryMerchantNames = mapOf("m-b" to "二号面包房"),
@@ -417,6 +419,30 @@ class HomeHierarchyUiTest {
         tabs.zipWithNext { a, b -> assertThat(bounds(a).right).isAtMost(bounds(b).left) }
         composeRule.onNodeWithTag("tab_PANTRY").performClick()
         composeRule.onNodeWithTag("home_top_bar_title").assertTextEquals("囤货")
+    }
+
+    @Test
+    fun pendingVerificationFirst_keepsCompactTopSpacing() {
+        val pending = bookableActivity("pending-only", "m-a").copy(
+            summary = "AI 推测·待核实：贝果",
+            openAtEpochMillis = null,
+            cutoffAtEpochMillis = null,
+            pickupAtEpochMillis = null,
+            bookingState = BookingState.UNKNOWN,
+        )
+        mountHome(
+            merchants = emptyList(),
+            pendingVerification = listOf(pending),
+            mealPlanningPreferences = MealPlanningPreferences(
+                enabledScenes = setOf(MealPlanningScene.GROUP_BUYS),
+            ),
+        )
+
+        composeRule.onNodeWithTag("home_pending_verification").assertIsDisplayed()
+        val listTop = bounds("home_today_action_list").top
+        val pendingTop = bounds("home_pending_verification").top
+        // 没有更新横幅、囤货浮条等前置内容时，提醒应直接位于列表 16dp 顶部内边距内。
+        assertThat((pendingTop - listTop).value).isWithin(1f).of(16f)
     }
 
     private lateinit var view: View

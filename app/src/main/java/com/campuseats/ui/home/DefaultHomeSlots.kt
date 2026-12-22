@@ -105,6 +105,8 @@ internal fun rememberDefaultHomeSlots(
     val urgentActivities by remember {
         container.groupBuyRepository.observeUrgentActivities()
     }.collectAsStateWithLifecycle(initialValue = emptyList())
+    // 只在确实有更新横幅可展示时才发射 slot，避免首页空条目产生额外顶部间距。
+    val updateState by container.appUpdateService.state.collectAsStateWithLifecycle()
 
     val chainLauncher = remember {
         PriceCheckChainLauncher(container.channelLauncher)
@@ -280,8 +282,8 @@ internal fun rememberDefaultHomeSlots(
     }
 
     return HomeScreenSlots(
-        pantryNotice = {
-            consumedPantryNotice?.let { current ->
+        pantryNotice = consumedPantryNotice?.let { current ->
+            {
                 PantryConsumeResultBar(
                     item = current,
                     onUndo = {
@@ -302,11 +304,15 @@ internal fun rememberDefaultHomeSlots(
             }
         },
         keepAliveHint = keepAliveHintSlot,
-        updateBanner = {
-            HomeUpdateBanner(
-                service = container.appUpdateService,
-                onOpenUpdate = { navController.navigate(AppRoutes.UPDATE) },
-            )
+        updateBanner = if (updateState.bannerVisible && updateState.latest != null) {
+            {
+                HomeUpdateBanner(
+                    service = container.appUpdateService,
+                    onOpenUpdate = { navController.navigate(AppRoutes.UPDATE) },
+                )
+            }
+        } else {
+            null
         },
         profileUpdateEntry = {
             ProfileUpdateEntry(
