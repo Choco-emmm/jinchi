@@ -18,7 +18,6 @@ import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
-import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -49,7 +48,7 @@ import java.time.ZoneId
 
 /**
  * 首页「现在可订」区块与「待取餐」独立提示的 Compose 接缝（ticket 171）：
- * - 多场可订按用餐日 + 午 / 晚餐分别成行，不合并；
+ * - 多场可订按用餐日 + 午 / 晚餐分别成卡，不合并；
  * - 日期 / 餐段 / 截单文案取自活动最终持久化字段；
  * - 待取餐提示与可订状态正交，活动停接 / 截单后仍可达；
  * - 时间断言走可控 [FakeClock] 与固定时区 Asia/Shanghai。
@@ -178,7 +177,7 @@ class HomeBookableMealsUiTest {
         }
     }
 
-    // ---- AC1：多场可订按用餐日 + 午 / 晚餐分别成行，不合并 ----
+    // ---- AC1：多场可订按用餐日 + 午 / 晚餐分别成卡，不合并 ----
 
     @Test
     fun bookable_artTracksSessionAndMenuEvenWhenMerchantHasASignatureDish() {
@@ -269,9 +268,10 @@ class HomeBookableMealsUiTest {
         )
 
         composeRule.onNodeWithTag("home_bookable_meals").assertIsDisplayed()
-        composeRule.onNodeWithText("全部可订").assertIsSelected()
+        composeRule.onNodeWithText("开团速览").assertIsDisplayed()
+        composeRule.onNodeWithTag("bookable_selector").assertDoesNotExist()
         composeRule.onNodeWithText("2 场").assertIsDisplayed()
-        // 两场各自成行：行节点分别可定位，没有合并成一条摘要。
+        // 两场各自成卡：行节点分别可定位，没有合并成一条摘要。
         composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
         composeRule.onNodeWithTag("meal_target_date_0").assertIsDisplayed()
@@ -305,7 +305,7 @@ class HomeBookableMealsUiTest {
         composeRule.onAllNodesWithText("同一家商家").assertCountEquals(2)
         val lunch = composeRule.onNodeWithTag("home_bookable_meal_lunch").fetchSemanticsNode().boundsInRoot
         val dinner = composeRule.onNodeWithTag("home_bookable_meal_dinner").fetchSemanticsNode().boundsInRoot
-        assertThat(lunch.bottom).isAtMost(dinner.top)
+        assertThat(lunch.right).isAtMost(dinner.left)
     }
 
     @Test
@@ -340,13 +340,14 @@ class HomeBookableMealsUiTest {
     @Test
     fun emptyOverviewNamesTheSelectedMealTarget() {
         mountHome(
-            bookable = emptyList(),
+            bookable = listOf(activity("other", "other", today, CampusMealSlot.DINNER)),
             pending = emptyList(),
             names = emptyMap(),
             targetDate = today.plusDays(1),
             targetSlot = MealSlot.LUNCH,
         )
 
+        composeRule.onNodeWithTag("home_group_filter").performClick()
         composeRule.onNodeWithTag("bookable_date_1").performClick()
         composeRule.onNodeWithTag("bookable_slot_lunch").performClick()
         composeRule.onNodeWithText("明天午餐暂无可订团餐")
@@ -356,7 +357,7 @@ class HomeBookableMealsUiTest {
     @Test
     fun emptyOverviewSupportingCopyDoesNotOverlapSelectedMealAtLargeTextScale() {
         mountHome(
-            bookable = emptyList(),
+            bookable = listOf(activity("other", "other", today, CampusMealSlot.DINNER)),
             pending = emptyList(),
             names = emptyMap(),
             targetDate = today.plusDays(1),
@@ -364,6 +365,7 @@ class HomeBookableMealsUiTest {
             fontScale = 1.3f,
         )
 
+        composeRule.onNodeWithTag("home_group_filter").performClick()
         composeRule.onNodeWithTag("bookable_date_1").performClick()
         composeRule.onNodeWithTag("bookable_slot_lunch").performClick()
         val title = composeRule.onNodeWithText("明天午餐暂无可订团餐")
@@ -393,10 +395,11 @@ class HomeBookableMealsUiTest {
             ),
         )
 
+        composeRule.onNodeWithTag("home_group_filter").performClick()
         composeRule.onNodeWithTag("bookable_date_1").performClick()
         composeRule.onNodeWithTag("bookable_slot_lunch").performClick()
         composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} LUNCH").assertIsDisplayed()
-        composeRule.onNodeWithText("明天午餐 可订团餐").assertIsDisplayed()
+        composeRule.onNodeWithText("明天午餐").assertIsDisplayed()
         composeRule.onNodeWithText("1 场").assertIsDisplayed()
         composeRule.onNodeWithText("其他餐次可订 3 场").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
@@ -404,6 +407,7 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithTag("home_bookable_meal_today").assertDoesNotExist()
         composeRule.onNodeWithTag("home_bookable_meal_unknown").assertDoesNotExist()
 
+        composeRule.onNodeWithTag("home_group_filter").performClick()
         composeRule.onNodeWithTag("bookable_slot_breakfast").performClick()
         composeRule.onNodeWithText("明天早餐暂无可订团餐").assertIsDisplayed()
         composeRule.onNodeWithText("其他餐次可订 4 场").assertIsDisplayed()
@@ -414,7 +418,8 @@ class HomeBookableMealsUiTest {
         composeRule.onNodeWithTag("meal_target_slot_dinner").performScrollTo().performClick()
         composeRule.onNodeWithText("明天早餐暂无可订团餐").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
-        composeRule.onNodeWithText("全部可订").performClick()
+        composeRule.onNodeWithTag("home_group_filter").performClick()
+        composeRule.onNodeWithTag("bookable_all").performClick()
         composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
         composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
     }
@@ -434,7 +439,7 @@ class HomeBookableMealsUiTest {
     }
 
     @Test
-    fun manageExpandedMealsOpensBookableCampusFilter() {
+    fun viewAllMealsOpensBookableCampusFilter() {
         val activities = (1..4).map {
             activity("a-$it", "m-$it", today, CampusMealSlot.LUNCH, cutoffAt = now + 3_600_000L)
         }
@@ -448,12 +453,11 @@ class HomeBookableMealsUiTest {
             }),
         )
         composeRule.onNodeWithTag("home_bookable_view_all").performScrollTo().performClick()
-        composeRule.onNodeWithText("去开团页管理 >").performScrollTo().performClick()
         composeRule.onNodeWithText("BOOKABLE / CAMPUS_GROUP_MEAL").assertExists()
     }
 
     @Test
-    fun bookable_moreThanPreviewLimitShowsViewAllEntry() {
+    fun bookable_viewAllOpensManagementDirectly() {
         val activities = (0..3).map { index ->
             activity(
                 "act-$index",
@@ -480,12 +484,6 @@ class HomeBookableMealsUiTest {
 
         composeRule.onNodeWithTag("home_bookable_view_all").assertIsDisplayed()
         composeRule.onNodeWithTag("home_bookable_view_all").performClick()
-        assertThat(openedAll).isFalse()
-        composeRule.onNodeWithTag("home_bookable_meal_act-3").assertExists()
-        composeRule.onNodeWithText("收起").performClick()
-        composeRule.onNodeWithTag("home_bookable_meal_act-3").assertDoesNotExist()
-        composeRule.onNodeWithText("展开全部（共 4 场）").performClick()
-        composeRule.onNodeWithText("去开团页管理 >").performScrollTo().performClick()
         assertThat(openedAll).isTrue()
     }
 

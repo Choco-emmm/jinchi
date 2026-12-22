@@ -3,22 +3,23 @@ package com.campuseats.ui.home
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,38 +53,11 @@ fun HomePendingPickupSection(
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("home_pending_pickup"),
     ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                    Text(
-                        text = "待取餐",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                }
-                Text(
-                    text = "${entries.size} 笔",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
+        Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
             visible.forEach { entry ->
                 when (entry) {
                     is PendingPickupEntry.CampusActivityEntry -> CampusPendingPickupRow(
@@ -152,45 +126,10 @@ private fun CampusPendingPickupRow(
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        ActivityFoodArt(activity, entry.legacyOrders)
+        if (LocalDensity.current.fontScale < 1.3f) ActivityFoodArt(activity, entry.legacyOrders)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (dayLabel != null || slotLabel != null) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    dayLabel?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                    slotLabel?.let {
-                        Text(
-                            text = it,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
-            }
-            pickupTimeLabel?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                )
-            }
-            Text(
-                text = entry.merchantName,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            pickupLabel?.let {
-                Text(
-                    text = "取餐点：$it",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+            PickupHeading(dayLabel, slotLabel, pickupTimeLabel, pickupLabel)
+            Text(entry.merchantName, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
             activity.pickupNote?.takeIf { it.isNotBlank() }?.let { note ->
                 Text(
                     text = "取餐速记：$note",
@@ -210,11 +149,12 @@ private fun CampusPendingPickupRow(
                 )
             }
         }
-        FilledTonalButton(
+        Button(
+            contentPadding = PaddingValues(horizontal = 12.dp),
             onClick = onComplete,
             modifier = Modifier.testTag("home_pending_complete_${activity.id}"),
         ) {
-            Text("已取餐 / 结束")
+            Text("已取餐")
         }
     }
 }
@@ -251,22 +191,7 @@ private fun LegacyPendingPickupRow(
     ) {
         ActivityFoodArt(activity, listOf(order))
         Column(Modifier.weight(1f)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                dayLabel?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-                slotLabel?.let {
-                    Text(
-                        text = it,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSecondaryContainer,
-                    )
-                }
-            }
+            PickupHeading(dayLabel, slotLabel, null, pickupLabel)
             Text(
                 text = entry.merchantName,
                 style = MaterialTheme.typography.bodyMedium,
@@ -285,13 +210,17 @@ private fun LegacyPendingPickupRow(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            pickupLabel?.let {
-                Text(
-                    text = "取餐点：$it",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PickupHeading(day: String?, slot: String?, time: String?, point: String?) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("待取餐", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+        listOfNotNull(day, slot, time, point?.let { "取餐点：$it" }).forEach {
+            Text(it, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

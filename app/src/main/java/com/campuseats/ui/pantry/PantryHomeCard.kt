@@ -7,23 +7,31 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campuseats.storage.PRIVATE_SOURCE_FALLBACK
 import com.campuseats.storage.PantryItem
+import com.campuseats.storage.expiryRelativeLabel
+import com.campuseats.ui.components.FoodArtImage
+import com.campuseats.ui.components.foodArtInput
 
-/** 首页临期 / 现货轻量卡片：展示现货批次总数与最近临期项，点击直达「囤货」页签。 */
 @Composable
 fun PantryHomeCard(
     urgent: List<PantryItem>,
@@ -31,67 +39,57 @@ fun PantryHomeCard(
     merchantNames: Map<String, String>,
     todayEpochDay: Int,
     onClick: () -> Unit,
+    onConsume: ((PantryItem) -> Unit)? = null,
+    onEdit: ((PantryItem) -> Unit)? = null,
 ) {
-    if (urgent.isEmpty()) return
-
-    Card(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .testTag("home_pantry_card"),
-    ) {
-        Column(
-            modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+    val priority = urgent.firstOrNull()?.id
+    val item = stock.firstOrNull { it.id == priority } ?: stock.firstOrNull() ?: return
+    val source = merchantNames[item.merchantId] ?: item.sourceLabel?.takeIf(String::isNotBlank) ?: PRIVATE_SOURCE_FALLBACK
+    val largeText = LocalDensity.current.fontScale >= 1.3f
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("食品柜", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            TextButton(onClick = onClick) {
+                Text("查看全部 ›", color = MaterialTheme.colorScheme.secondary)
+            }
+        }
+        Surface(shape = RoundedCornerShape(18.dp), color = MaterialTheme.colorScheme.surface) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                Modifier.fillMaxWidth().clickable(onClick = onClick).testTag("home_pantry_card")
+                    .padding(start = 6.dp, end = 2.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "临期 / 现货",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold,
-                )
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
+                FoodArtImage(item.foodArtInput(), Modifier.size(if (largeText) 34.dp else 44.dp))
+                Column(Modifier.weight(1f).padding(start = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "现货 ${stock.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        item.itemName, Modifier.testTag("home_pantry_item_${item.id}"),
+                        style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
                     )
-                    Icon(
-                        Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
+                    Text(source, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        expiryRelativeLabel(item.daysUntilExpiry(todayEpochDay)),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (item.id == priority) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.secondary,
                     )
                 }
-            }
-            urgent.take(3).forEach { item ->
-                val merchant = merchantNames[item.merchantId]
+                if (onConsume != null) {
+                    IconButton(
+                        onClick = { onConsume(item) },
+                        modifier = Modifier.testTag("home_pantry_consume"),
+                    ) {
+                        Icon(Icons.Default.Remove, "吃掉一份")
+                    }
+                }
                 Text(
-                    text = buildString {
-                        append(item.itemName)
-                        merchant?.let { append(" · $it") }
-                        append("　${item.quantity} ${item.unit}")
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("home_pantry_item_${item.id}"),
+                    "${item.quantity} ${item.unit}", Modifier.widthIn(max = 64.dp),
+                    style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold,
                 )
-            }
-            if (urgent.size > 3) {
-                Text(
-                    text = "其余 ${urgent.size - 3} 批…",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+                if (onEdit != null) {
+                    IconButton({ onEdit(item) }, Modifier.testTag("home_pantry_edit")) {
+                        Icon(Icons.Default.Add, "调整现货数量")
+                    }
+                }
             }
         }
     }

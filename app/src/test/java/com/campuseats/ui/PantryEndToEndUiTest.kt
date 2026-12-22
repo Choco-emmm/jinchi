@@ -273,6 +273,20 @@ class PantryEndToEndUiTest {
     }
 
     @Test
+    fun homePantryQuantityRequiresConfirmationAndOffersUndoAndEdit() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("home_pantry_edit").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_quantity_input").assert(hasText("1"))
+        composeRule.onNodeWithTag("pantry_cancel_button").performClick()
+        composeRule.waitForTag("home_pantry_consume").performScrollTo().performClick()
+        composeRule.waitForTag("pantry_eat_confirm").assertIsDisplayed()
+        assertThat(currentEntity().quantity).isEqualTo(1)
+        composeRule.onNodeWithTag("pantry_eat_confirm").performClick()
+        composeRule.waitForTag("pantry_notice_undo").performClick()
+        composeRule.waitForCondition("恢复现货") { currentEntity().quantity == 1 }
+    }
+
+    @Test
     fun homeCard_clickOpensPantryTabAndShowsBatch() {
         composeRule.setContent { CampusEatsApp(container = container) }
 
@@ -283,7 +297,7 @@ class PantryEndToEndUiTest {
         // 首页囤货卡的数据来自 Room Flow 首帧，慢机上首帧晚于 setContent：
         // 等真实终态出现再断言，避免在负载高的 runner 上把「还没渲染」读成「没显示」。
         composeRule.waitForTag("home_pantry_card").assertIsDisplayed()
-        composeRule.onNodeWithTag("home_pantry_card").assert(hasText("现货 1"))
+        composeRule.onNodeWithTag("home_pantry_card").assert(hasText("1 袋"))
 
         composeRule.onNodeWithTag("home_pantry_card").performClick()
 
