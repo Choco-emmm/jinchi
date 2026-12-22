@@ -891,6 +891,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 currentAiAuditLogs = { aiAuditLogs },
                 currentTodayUsage = { todayUsage },
                 currentMonthUsage = { monthUsage },
+                currentWatchSources = { watchSources },
                 openedRulePackUri = openedRulePackUri,
                 onRulePackUriConsumed = onRulePackUriConsumed,
             )
