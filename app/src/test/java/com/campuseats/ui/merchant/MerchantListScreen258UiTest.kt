@@ -349,4 +349,35 @@ class MerchantListScreen258UiTest {
 
         composeRule.waitForTag("merchant_card_m-long").assertIsDisplayed()
     }
+
+    @Test
+    fun filterSheet_listsOnSiteMode_andSelectsIt() {
+        val onSite = TestFixtures.merchantProfile(id = "m-1", name = "三饭", supplyMode = SupplyMode.ON_SITE)
+        var latestFilter = MerchantFilter()
+
+        composeRule.setThemedContent {
+            var filter by remember { mutableStateOf(latestFilter) }
+            MerchantListScreen(
+                merchants = listOf(onSite),
+                groups = emptyList(),
+                filter = filter,
+                onFilterChange = { filter = it; latestFilter = it },
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                showTopBar = false,
+            )
+        }
+
+        composeRule.onNodeWithTag("merchant_filter_sheet_button").performClick()
+        composeRule.waitForTag("merchant_filter_bottom_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_sheet_supply_ON_SITE").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_sheet_supply_ON_SITE").performClick()
+        composeRule.onNodeWithTag("merchant_filter_sheet_done").performScrollTo().performClick()
+
+        assertThat(latestFilter.supplyMode).isEqualTo(SupplyMode.ON_SITE)
+    }
 }
