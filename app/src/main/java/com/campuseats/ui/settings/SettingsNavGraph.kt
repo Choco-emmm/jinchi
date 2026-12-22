@@ -10,6 +10,8 @@ import kotlinx.coroutines.delay
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import com.campuseats.ui.home.MealGuide
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -54,7 +56,29 @@ internal fun NavGraphBuilder.settingsDestinations(
     onRulePackUriConsumed: () -> Unit,
 ) {
     composable(AppRoutes.MEAL_PLANNING_PREFERENCES) {
+        var replay by rememberSaveable { mutableStateOf(false) }
+        if (replay) {
+            MealGuide(
+                initial = currentPreferences().mealPlanning,
+                replay = true,
+                onFinish = { value ->
+                    scope.launch {
+                        runCatching { container.preferencesRepository.updateMealPlanningPreferences(value) }
+                            .onSuccess { replay = false }
+                            .onFailure { showMessage(it.message ?: "保存首页设置失败") }
+                    }
+                },
+                onRestore = { navController.navigate(AppRoutes.BACKUP) },
+                onDiscover = { navController.navigate(AppRoutes.campusLists()) },
+                onAddMerchant = { navController.navigate(AppRoutes.newMerchant(it)) },
+                onNotify = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
+                onModel = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onSkip = { replay = false },
+            )
+            return@composable
+        }
         MealPlanningPreferencesScreen(
+            onReplay = { replay = true },
             initial = currentPreferences().mealPlanning,
             onUpdate = { value ->
                 scope.launch {

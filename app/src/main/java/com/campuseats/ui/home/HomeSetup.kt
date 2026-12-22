@@ -1,6 +1,7 @@
 package com.campuseats.ui.home
 
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.*
 import com.campuseats.ui.AppRoutes
@@ -11,7 +12,7 @@ internal data class FirstSteps(
     val welcome: Boolean,
     val next: Boolean,
     val groupRoute: String,
-    val configure: () -> Unit,
+    val configure: (MealPlanningPreferences) -> Unit,
     val skip: () -> Unit,
     val dismiss: () -> Unit,
 )
@@ -24,16 +25,22 @@ internal fun rememberFirstSteps(
     merchants: List<MerchantProfile>,
     hasRecords: Boolean,
     monitoring: Boolean,
+    showMessage: (String) -> Unit,
 ): FirstSteps {
     val prefs = container.preferencesRepository
-    val welcome by produceState(false, container, completed) {
-        value = false
-        if (!completed) {
+    // 在引导里导入清单或加店后返回，不能把刚添加的数据当作升级依据。
+    var welcome by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(completed) {
+        if (completed) welcome = false
+        else if (!welcome) {
             val existing = container.merchantRepository.observeAllMerchants().first().isNotEmpty() ||
                 container.groupBuyRepository.getAllActivities().isNotEmpty() ||
                 container.mealRecordRepository.observeAllRecords().first().isNotEmpty() ||
                 container.pantryRepository.observeAll().first().isNotEmpty()
-            if (existing) prefs.completeMealPlanningOnboarding() else value = true
+            if (existing) prefs.completeMealPlanningOnboarding() else {
+                prefs.startMealPlanningOnboarding()
+                welcome = true
+            }
         }
     }
     val pending by remember(prefs) { prefs.observeStartupPending() }.collectAsState(initial = false)
@@ -45,7 +52,14 @@ internal fun rememberFirstSteps(
     return FirstSteps(
         welcome && !completed, pending && !finished,
         if (canOpen) AppRoutes.newGroupActivity() else AppRoutes.newMerchant(SupplyMode.CAMPUS_GROUP_MEAL),
-        configure = { if (welcome && !completed) scope.launch { prefs.beginStartup() } },
+        configure = { value ->
+            scope.launch {
+                runCatching {
+                    prefs.updateMealPlanningPreferences(value)
+                    prefs.beginStartup()
+                }.onFailure { showMessage(it.message ?: "保存首页设置失败") }
+            }
+        },
         skip = { scope.launch { prefs.completeMealPlanningOnboarding() } },
         dismiss = { scope.launch { prefs.finishStartup() } },
     )

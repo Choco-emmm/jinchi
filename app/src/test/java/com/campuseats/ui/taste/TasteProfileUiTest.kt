@@ -86,6 +86,7 @@ class TasteProfileUiTest {
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
 
     private suspend fun awaitProfile(cond: (TasteProfile) -> Boolean): TasteProfile {
