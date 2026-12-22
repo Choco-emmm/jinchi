@@ -545,6 +545,7 @@ internal fun rememberDefaultHomeSlots(
                 onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onAddMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
                 onOpenMerchantList = { navController.navigate(AppRoutes.MERCHANTS) },
+                targetMealLabel = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
                 dailySection = {
                     DailyRecommendationSection(
                         coordinator = dailyHost.coordinator,
@@ -556,6 +557,7 @@ internal fun rememberDefaultHomeSlots(
                         zoneId = container.clock.zoneId(),
                         onEatPantry = ::eatPantryItem,
                         nowEpochMillis = container.clock.nowEpochMillis(),
+                        onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
                     )
                 },
             )

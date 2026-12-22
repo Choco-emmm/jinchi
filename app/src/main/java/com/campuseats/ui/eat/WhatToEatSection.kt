@@ -1,14 +1,13 @@
 package com.campuseats.ui.eat
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -17,15 +16,14 @@ import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
-import kotlinx.coroutines.launch
 
 /**
  * 今日行动台第 ④ 区「下一顿吃什么」独立宿主：
- * 上半区是本餐目标餐次、备选入口与本地翻牌决策卡（[EatDecisionSection]），
- * 下半区是独立的 AI 每日推荐（[dailySection]）。
+ * 上半区是本餐目标餐次、备选入口与本地翻牌决策卡（[EatDecisionSection]）；
+ * 卡底「AI 帮我选」打开独立底部面板（[AiChooseSheet]），承载 AI 每日推荐。
  *
- * 本餐条件只作用于翻牌选店；卡底「AI 帮我选」先定位到既有的 AI 推荐入口，
- * 换牌本身不发起模型请求。全局候选池规则长期生效，放在「我的 → 推荐候选池规则」。
+ * 本餐条件只作用于翻牌选店；打开面板与换牌都不发起模型请求，主动提交才沿用当前授权与
+ * 模型配置。全局候选池规则长期生效，放在「我的 → 推荐候选池规则」。
  */
 @Composable
 fun WhatToEatSection(
@@ -39,6 +37,7 @@ fun WhatToEatSection(
     onAddMerchant: () -> Unit,
     onOpenMerchantList: () -> Unit,
     dailySection: @Composable () -> Unit,
+    targetMealLabel: String,
     onEatPantry: (PantryItem) -> Unit = {},
     onOpenPoolRules: (() -> Unit)? = null,
     state: MealDeck = remember { MealDeck() },
@@ -55,12 +54,8 @@ fun WhatToEatSection(
     targetSelector: (@Composable () -> Unit)? = null,
     onAskAi: (() -> Unit)? = null,
 ) {
-    val scope = rememberCoroutineScope()
-    val dailyAnchor = remember { BringIntoViewRequester() }
-    val askAi: () -> Unit = onAskAi ?: {
-        scope.launch { dailyAnchor.bringIntoView() }
-        Unit
-    }
+    var showAiSheet by remember { mutableStateOf(false) }
+    val askAi: () -> Unit = onAskAi ?: { showAiSheet = true }
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -94,12 +89,9 @@ fun WhatToEatSection(
             targetSelector = targetSelector,
             onAskAi = askAi,
         )
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .bringIntoViewRequester(dailyAnchor)
-                .testTag("daily_recommendation_anchor"),
-        ) {
+    }
+    if (showAiSheet) {
+        AiChooseSheet(targetMealLabel = targetMealLabel, onDismiss = { showAiSheet = false }) {
             dailySection()
         }
     }
