@@ -48,6 +48,7 @@ import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MealTargetWindow
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
@@ -330,17 +331,21 @@ private fun CampusEatsContent(
             container.preferencesRepository.observePreferences()
         }.collectAsState(initial = null)
         val preferences = loadedPreferences ?: UserPreferences()
-        var mealTargetDayOffset by rememberSaveable { mutableStateOf(0) }
-        var mealTargetSlot by rememberSaveable { mutableStateOf(MealSlot.LUNCH) }
-        val availableMealSlots = remember(preferences.mealPlanning.usualMealSlots) {
-            (preferences.mealPlanning.usualMealSlots + MealSlot.LATE_NIGHT).sortedBy { it.ordinal }
+        val persistedMealTarget by remember(container) {
+            container.preferencesRepository.observeMealTarget()
+        }.collectAsState(initial = null)
+        val resolvedMealTarget = MealTargetWindow.resolve(
+            stored = persistedMealTarget,
+            usualSlots = preferences.mealPlanning.usualMealSlots,
+            today = todayEpochDay.toLong(),
+        )
+        var mealTargetEpochDay by rememberSaveable { mutableStateOf(resolvedMealTarget.epochDay) }
+        var mealTargetSlot by rememberSaveable { mutableStateOf(resolvedMealTarget.slot) }
+        // 持久化目标加载 / 偏好变更后，把回退后的日期与餐次同步到会话状态；过期目标不静默改选。
+        LaunchedEffect(resolvedMealTarget.epochDay, resolvedMealTarget.slot) {
+            mealTargetEpochDay = resolvedMealTarget.epochDay
+            mealTargetSlot = resolvedMealTarget.slot
         }
-        LaunchedEffect(availableMealSlots) {
-            if (mealTargetSlot !in availableMealSlots) {
-                mealTargetSlot = availableMealSlots.firstOrNull() ?: MealSlot.LATE_NIGHT
-            }
-        }
-        val mealTargetEpochDay = todayEpochDay.toLong() + mealTargetDayOffset.coerceIn(0, 6)
         // 升级后种子新增默认词的一次性提示；确认后记录指纹，不再静默写入任何词表。
         var seedHintAcknowledged by remember { mutableStateOf(false) }
         val showNewSeedHint by produceState(
@@ -609,10 +614,15 @@ private fun CampusEatsContent(
             todayEpochDay = todayEpochDay,
             mealTargetEpochDay = mealTargetEpochDay,
             mealTargetSlot = mealTargetSlot,
+            mealTargetOutOfRange = resolvedMealTarget.wasOutOfRange,
             onMealTargetDateChange = { selected ->
-                mealTargetDayOffset = (selected - todayEpochDay.toLong()).toInt().coerceIn(0, 6)
+                mealTargetEpochDay = selected
+                scope.launch { container.preferencesRepository.setMealTarget(selected, mealTargetSlot) }
             },
-            onMealTargetSlotChange = { mealTargetSlot = it },
+            onMealTargetSlotChange = { slot ->
+                mealTargetSlot = slot
+                scope.launch { container.preferencesRepository.setMealTarget(mealTargetEpochDay, slot) }
+            },
             pantryTracked = pantryTracked,
             quickCreateMerchant = quickCreateMerchant,
             groupSlots = groupSlots,
@@ -715,9 +725,13 @@ private fun CampusEatsContent(
                     mealTargetEpochDay = mealTargetEpochDay,
                     mealTargetSlot = mealTargetSlot,
                     onMealTargetDateChange = { selected ->
-                        mealTargetDayOffset = (selected - todayEpochDay.toLong()).toInt().coerceIn(0, 6)
+                        mealTargetEpochDay = selected
+                        scope.launch { container.preferencesRepository.setMealTarget(selected, mealTargetSlot) }
                     },
-                    onMealTargetSlotChange = { mealTargetSlot = it },
+                    onMealTargetSlotChange = { slot ->
+                        mealTargetSlot = slot
+                        scope.launch { container.preferencesRepository.setMealTarget(mealTargetEpochDay, slot) }
+                    },
                     mealPlanningOnboardingPending = firstSteps.welcome,
                     onFinishMealPlanningOnboarding = firstSteps.configure,
                     onOpenMealPlanningPreferences = { navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES) },
