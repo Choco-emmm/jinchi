@@ -114,12 +114,12 @@ class DownloadCollectorTest(unittest.TestCase):
         self.assertTrue(self.collector().update())
         self.assertEqual({
             "updatedAt": 2000000,
-            "totals": {"total": 5, "web": 3, "app": 2},
+            "totals": {"total": 8, "web": 4, "app": 4},
             "versions": [{
-                "version": "1.0.11", "web": 3, "app": 2, "total": 5,
-                "dates": [{"date": "2026-12-23", "web": 3, "app": 2, "total": 5}],
+                "version": "1.0.11", "web": 4, "app": 4, "total": 8,
+                "dates": [{"date": "2026-12-23", "web": 4, "app": 4, "total": 8}],
             }],
-            "dates": [{"date": "2026-12-23", "web": 3, "app": 2, "total": 5}],
+            "dates": [{"date": "2026-12-23", "web": 4, "app": 4, "total": 8}],
         }, self.summary())
 
     def test_incremental_read_and_legacy_session_bucket(self):

@@ -21,10 +21,10 @@ DEFAULT_STATE_PATH = Path("/var/lib/jinchi/apk-downloads-state.json")
 DEFAULT_APK_DIR = Path("/root/MoodCopilot/nginx/conf.d/choconote-sites/site/apk")
 DEFAULT_CONTAINER = "moodcopilot-icp-shell"
 LEGACY_WEB_SESSION_SECONDS = 900
-STATE_VERSION = 4
+STATE_VERSION = 5
 LOCAL_TZ = timezone(timedelta(hours=8))
 AUTOMATION_UA_MARKERS = ("curl/", "go-http-client/", "python-requests/", "wget/", "powershell/")
-EXCLUDED_UA_MARKERS = ("25067pye3c", "hma-al00")
+EXCLUDED_UA_MARKERS = ()
 
 _APK_PATH = re.compile(r"^/apk/jinchi-v([0-9]+\.[0-9]+\.[0-9]+)\.apk$")
 _DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -366,7 +366,7 @@ def main():
     parser.add_argument("--output", default=str(DEFAULT_STATS_PATH))
     parser.add_argument("--apk-dir", default=str(DEFAULT_APK_DIR))
     parser.add_argument("--exclude-ua", action="append", default=None,
-                        help="UA substring to exclude (repeatable; defaults to backup phone HMA-AL00)")
+                        help="UA substring to exclude (repeatable; no device models excluded by default)")
     args = parser.parse_args()
     log_path = Path(args.log_path) if args.log_path else discover_log_path(args.container)
     markers = tuple(args.exclude_ua) if args.exclude_ua else EXCLUDED_UA_MARKERS

@@ -115,7 +115,7 @@
       <section id="downloads-panel" role="tabpanel" aria-labelledby="tab-downloads" hidden>
         <details class="guide">
           <summary>统计说明</summary>
-          <p class="muted small">统计来自官网 Nginx 访问日志：网站下载按点击去重，App 内更新按完整下载成功一次计数；自动检测、命令行请求以及开发主机和测试设备（主机 25067PYE3C、备用机 HMA-AL00）的下载不计入。日志只保存聚合数字，不展示访客 IP。</p>
+          <p class="muted small">统计来自官网 Nginx 访问日志：网站下载按点击去重，App 内更新按完整下载成功一次计数；自动检测、命令行请求的下载不计入；不会按机型排除其他设备，测试设备需要自行从结果中扣除。日志只保存聚合数字，不展示访客 IP。</p>
         </details>
         <div id="downloads-dates" class="download-dates" role="group" aria-label="按日期筛选" hidden></div>
         <div id="downloads-summary" class="stats-summary"></div>
