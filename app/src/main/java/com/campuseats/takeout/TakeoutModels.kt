@@ -1,6 +1,7 @@
 package com.campuseats.takeout
 
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MealSlot
 import kotlinx.serialization.Serializable
 
 /**
@@ -40,6 +41,28 @@ enum class TakeoutSignalKind {
     UNKNOWN,
 }
 
+/**
+ * 外卖订单与本人餐次的归属判定（B34）。
+ *
+ * - [UNCONFIRMED]：尚未确认归属；默认状态，不推进翻牌。
+ * - [OWN_MEAL]：用户已确认这笔属于本人当前目标餐次；可推进默认翻牌。
+ * - [OTHER_PERSON]：替室友 / 他人下单；不推进本人翻牌，也不写本人用餐记录。
+ * - [DRINK]：单点饮料；不构成一餐，不推进翻牌。
+ */
+enum class TakeoutOrderRole(val displayName: String) {
+    UNCONFIRMED("未确认"),
+    OWN_MEAL("本人餐次"),
+    OTHER_PERSON("他人的单"),
+    DRINK("单点饮料"),
+    ;
+
+    companion object {
+        /** 备份 / 旧数据回退：未知枚举值回落 [UNCONFIRMED]，不抛异常。 */
+        fun fromRaw(raw: String?): TakeoutOrderRole =
+            raw?.let { runCatching { valueOf(it) }.getOrNull() } ?: UNCONFIRMED
+    }
+}
+
 /** 单笔外卖商品快照；缺可靠单价时为 null，不按零元记账。 */
 @Serializable
 data class TakeoutOrderItem(
@@ -52,7 +75,10 @@ data class TakeoutOrderItem(
  * 一笔外卖待办订单。
  *
  * 平台与外部订单号用于可靠区分同一商家的多笔订单；缺可靠订单标识时不与人工登记强行合并，
- * 歧义留给用户确认（与人工单匹配的接线归 B34）。
+ * 歧义留给用户确认（B34）。
+ *
+ * 餐次归属字段（[mealDateEpochDay] / [mealSlot] / [mealConfirmed] / [role]）只在用户确认后写入；
+ * 配送、实际取走、记一餐彼此独立，确认取走不自动写用餐记录。
  */
 data class TakeoutOrder(
     val id: String,
@@ -68,6 +94,16 @@ data class TakeoutOrder(
     val cancelledAtEpochMillis: Long? = null,
     /** 是否由另行授权的 AI 辅助解析；本地规则解析为 false。 */
     val aiAssisted: Boolean = false,
+    /** 是否为用户手动登记的订单；人工登记的字段不被后续通知回执覆盖。 */
+    val manual: Boolean = false,
+    /** 归属的用餐日（epoch day）；未归属为 null。 */
+    val mealDateEpochDay: Long? = null,
+    /** 归属餐次；未归属为 null。 */
+    val mealSlot: MealSlot? = null,
+    /** 用户是否已确认这笔属于本人目标餐次。 */
+    val mealConfirmed: Boolean = false,
+    /** 归属判定；未确认时为 [TakeoutOrderRole.UNCONFIRMED]。 */
+    val role: TakeoutOrderRole = TakeoutOrderRole.UNCONFIRMED,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -76,4 +112,11 @@ data class TakeoutOrder(
 
     val isActive: Boolean
         get() = !isTerminal
+
+    /**
+     * 是否应推进默认翻牌：仅当用户已确认这笔属于本人某一餐（[TakeoutOrderRole.OWN_MEAL] 且
+     * [mealConfirmed]）才推进。代他人下单、单点饮料、未确认 / 单纯跳转都不推进。
+     */
+    val advancesToNextMeal: Boolean
+        get() = role == TakeoutOrderRole.OWN_MEAL && mealConfirmed
 }

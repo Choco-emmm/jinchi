@@ -8,8 +8,10 @@ import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MealSlot
 import com.campuseats.takeout.TakeoutOrder
 import com.campuseats.takeout.TakeoutOrderItem
+import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 import kotlinx.coroutines.flow.Flow
 
@@ -33,6 +35,11 @@ data class TakeoutOrderEntity(
     val pickedUpAtEpochMillis: Long?,
     val cancelledAtEpochMillis: Long?,
     val aiAssisted: Boolean,
+    val manual: Boolean,
+    val mealDateEpochDay: Long?,
+    val mealSlot: String?,
+    val mealConfirmed: Boolean,
+    val role: String,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 )
@@ -50,6 +57,11 @@ fun TakeoutOrderEntity.toDomain(): TakeoutOrder = TakeoutOrder(
     pickedUpAtEpochMillis = pickedUpAtEpochMillis,
     cancelledAtEpochMillis = cancelledAtEpochMillis,
     aiAssisted = aiAssisted,
+    manual = manual,
+    mealDateEpochDay = mealDateEpochDay,
+    mealSlot = MealSlot.fromRaw(mealSlot),
+    mealConfirmed = mealConfirmed,
+    role = TakeoutOrderRole.fromRaw(role),
     createdAtEpochMillis = createdAtEpochMillis,
     updatedAtEpochMillis = updatedAtEpochMillis,
 )
@@ -67,6 +79,11 @@ fun TakeoutOrder.toEntity(): TakeoutOrderEntity = TakeoutOrderEntity(
     pickedUpAtEpochMillis = pickedUpAtEpochMillis,
     cancelledAtEpochMillis = cancelledAtEpochMillis,
     aiAssisted = aiAssisted,
+    manual = manual,
+    mealDateEpochDay = mealDateEpochDay,
+    mealSlot = mealSlot?.name,
+    mealConfirmed = mealConfirmed,
+    role = role.name,
     createdAtEpochMillis = createdAtEpochMillis,
     updatedAtEpochMillis = updatedAtEpochMillis,
 )
@@ -106,6 +123,13 @@ interface TakeoutOrderDao {
         platform: String,
         orderId: String,
     ): TakeoutOrderEntity?
+
+    /** 同商家名的进行中订单：人工单歧义匹配与非人工单商家名兜底都基于此查询。 */
+    @Query(
+        "SELECT * FROM takeout_orders " +
+            "WHERE status IN ('PENDING_DELIVERY', 'AWAITING_PICKUP') AND merchantName = :merchantName",
+    )
+    suspend fun getActiveByMerchant(merchantName: String): List<TakeoutOrderEntity>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: TakeoutOrderEntity)

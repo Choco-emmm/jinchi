@@ -68,7 +68,8 @@ import com.campuseats.storage.ChannelPlatform
     // B32（#526）：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），同批升到 48。
     // Spec2-9：商家表补 ON_SITE 场所子类型 venueKind（CANTEEN/RESTAURANT/DRINK_SHOP/GENERIC），
     // 旧库缺省 GENERIC，不凭 canteen 字段反推，升到 49。
-    version = 49,
+    // B34（#528）：外卖单补人工标记、归属餐日 / 餐次、确认标记与归属角色，升到 50。
+    version = 50,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1164,6 +1165,26 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 49 → 50：B34 外卖单归属本人餐次字段。
+         * - `manual`：人工登记标记，旧单一律 0（来自通知回执）；
+         * - `mealDateEpochDay` / `mealSlot`：归属餐日 / 餐次，旧单为空（归属含糊保留）；
+         * - `mealConfirmed`：是否已确认归属本人餐，旧单一律 0；
+         * - `role`：归属角色，旧单一律回退 UNCONFIRMED，不凭历史数据猜测。
+         * 既有外卖单的状态、时间线等字段原样保留，不回填归属。
+         */
+        internal val MIGRATION_49_50 = object : Migration(49, 50) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `manual` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealDateEpochDay` INTEGER")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealSlot` TEXT")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealConfirmed` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "ALTER TABLE `takeout_orders` ADD COLUMN `role` TEXT NOT NULL DEFAULT 'UNCONFIRMED'"
+                )
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1337,6 +1358,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_46_47,
                     MIGRATION_47_48,
                     MIGRATION_48_49,
+                    MIGRATION_49_50,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

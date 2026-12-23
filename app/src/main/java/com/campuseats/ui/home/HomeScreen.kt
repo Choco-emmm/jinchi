@@ -181,6 +181,9 @@ fun HomeScreen(
     pendingPickupEntries: List<PendingPickupEntry> = emptyList(),
     takeoutOrders: List<com.campuseats.takeout.TakeoutOrder> = emptyList(),
     onMarkTakeoutPickedUp: (String) -> Unit = {},
+    onConfirmTakeoutOwnMeal: (String) -> Unit = {},
+    onMarkTakeoutOtherPerson: (String) -> Unit = {},
+    onMarkTakeoutDrink: (String) -> Unit = {},
     homeMerchantNames: Map<String, String> = emptyMap(),
     onOpenGroupActivity: (GroupBuyActivity) -> Unit = {},
     onCompleteCampusActivity: (String) -> Unit = {},
@@ -394,6 +397,9 @@ fun HomeScreen(
                     pendingPickupEntries = pendingPickupEntries,
                     takeoutOrders = takeoutOrders,
                     onMarkTakeoutPickedUp = onMarkTakeoutPickedUp,
+                    onConfirmTakeoutOwnMeal = onConfirmTakeoutOwnMeal,
+                    onMarkTakeoutOtherPerson = onMarkTakeoutOtherPerson,
+                    onMarkTakeoutDrink = onMarkTakeoutDrink,
                     homeMerchantNames = homeMerchantNames,
                     onOpenGroupActivity = onOpenGroupActivity,
                     onCompleteCampusActivity = onCompleteCampusActivity,
@@ -512,6 +518,9 @@ private fun TodayActionHomeBody(
     pendingPickupEntries: List<PendingPickupEntry>,
     takeoutOrders: List<com.campuseats.takeout.TakeoutOrder>,
     onMarkTakeoutPickedUp: (String) -> Unit,
+    onConfirmTakeoutOwnMeal: (String) -> Unit,
+    onMarkTakeoutOtherPerson: (String) -> Unit,
+    onMarkTakeoutDrink: (String) -> Unit,
     homeMerchantNames: Map<String, String>,
     onOpenGroupActivity: (GroupBuyActivity) -> Unit,
     onCompleteCampusActivity: (String) -> Unit = {},
@@ -609,6 +618,9 @@ private fun TodayActionHomeBody(
                 HomeTakeoutSection(
                     orders = takeoutOrders,
                     onMarkedPickedUp = onMarkTakeoutPickedUp,
+                    onConfirmOwnMeal = onConfirmTakeoutOwnMeal,
+                    onMarkOtherPerson = onMarkTakeoutOtherPerson,
+                    onMarkDrink = onMarkTakeoutDrink,
                 )
             }
         }

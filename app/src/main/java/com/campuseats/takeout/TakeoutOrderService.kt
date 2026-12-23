@@ -41,7 +41,7 @@ class TakeoutOrderService(
                 aiAssisted = true
             }
         }
-        return repository.applySignal(signal, aiAssisted = aiAssisted)
+        return repository.applySignal(signal, aiAssisted = aiAssisted, platform = platform)
     }
 
     /** 经授权的 AI 兜底：只补全可校验的订单号；模型不可用 / 无订单号时返回 null，沿用本地结果。 */

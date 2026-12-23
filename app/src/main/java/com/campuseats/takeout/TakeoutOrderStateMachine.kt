@@ -13,6 +13,11 @@ import com.campuseats.storage.ChannelPlatform
 sealed interface TakeoutApplyResult {
     data class Created(val order: TakeoutOrder) : TakeoutApplyResult
     data class Updated(val order: TakeoutOrder) : TakeoutApplyResult
+    /**
+     * 缺可靠订单号时，一条回执疑似匹配到一笔人工登记单（同店 + 近似时间）；
+     * 此时不强行合并，保留人工记录，等待用户确认是否为同一笔（B34）。
+     */
+    data class AmbiguousMatch(val manualId: String, val order: TakeoutOrder) : TakeoutApplyResult
     data class NoChange(val reason: String) : TakeoutApplyResult
     data class MealRecordSuggested(val reason: String) : TakeoutApplyResult
 }
@@ -45,7 +50,12 @@ object TakeoutOrderStateMachine {
                 if (existingActive != null) {
                     TakeoutApplyResult.Updated(
                         existingActive.copy(
-                            merchantName = existingActive.merchantName ?: signal.merchantName,
+                            // 人工登记单的商家名不被回执覆盖；非人工单保持旧的空值回填。
+                            merchantName = if (existingActive.manual) {
+                                existingActive.merchantName
+                            } else {
+                                existingActive.merchantName ?: signal.merchantName
+                            },
                             platformOrderId = existingActive.platformOrderId ?: signal.platformOrderId,
                             acceptedAtEpochMillis = existingActive.acceptedAtEpochMillis ?: nowEpochMillis,
                             updatedAtEpochMillis = nowEpochMillis,
@@ -101,7 +111,11 @@ object TakeoutOrderStateMachine {
                     pickupPointRaw = base.pickupPointRaw ?: signal.pickupPointRaw,
                     droppedAtEpochMillis = base.droppedAtEpochMillis ?: nowEpochMillis,
                     platformOrderId = base.platformOrderId ?: signal.platformOrderId,
-                    merchantName = base.merchantName ?: signal.merchantName,
+                    merchantName = if (base.manual) {
+                        base.merchantName
+                    } else {
+                        base.merchantName ?: signal.merchantName
+                    },
                     updatedAtEpochMillis = nowEpochMillis,
                 )
                 if (existingActive == null) {

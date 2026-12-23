@@ -6,6 +6,8 @@ import com.campuseats.storage.db.toDomain
 import com.campuseats.storage.db.toEntity
 import com.campuseats.takeout.TakeoutApplyResult
 import com.campuseats.takeout.TakeoutOrder
+import com.campuseats.takeout.TakeoutOrderItem
+import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 import com.campuseats.takeout.TakeoutOrderStateMachine
 import com.campuseats.takeout.TakeoutParsedSignal
@@ -16,8 +18,13 @@ import java.util.UUID
 /**
  * 外卖待办订单仓储。
  *
- * 匹配口径：优先平台 + 外部订单号；缺可靠订单号时按商家名匹配进行中订单，避免同店重复建单；
- * 不与人工登记的团餐订单强行合并（歧义留给用户确认，归 B34）。
+ * 匹配口径（B34）：
+ * - 可靠匹配优先按「平台 + 外部订单号」（含终态，供守卫拦截迟到消息）；
+ * - 缺可靠订单号时，人工登记单只有在同店且落在 [AMBIGUITY_WINDOW_MILLIS] 近似时间内才判为歧义，
+ *   不强行合并，等待用户确认；超出窗口的人工单不被晚到回执串到另一笔；
+ * - 非人工单保留 B32 的商家名兜底，避免同店重复建单。
+ *
+ * 人工登记的商家名、商品、归属餐次等字段不被后续通知回执覆盖；配送、实际取走、记一餐彼此独立。
  */
 class TakeoutOrderRepository(
     private val database: CampusEatsDatabase,
@@ -37,31 +44,149 @@ class TakeoutOrderRepository(
 
     /**
      * 把一条解析后的信号交给状态机，结果落库。终态守卫、去重与不复活逻辑都在状态机内。
+     * 歧义匹配不写库，返回 [TakeoutApplyResult.AmbiguousMatch] 等待用户确认。
      */
     suspend fun applySignal(
         signal: TakeoutParsedSignal,
         aiAssisted: Boolean = false,
+        platform: ChannelPlatform = ChannelPlatform.MEITUAN,
     ): TakeoutApplyResult {
         val now = clock.nowEpochMillis()
-        val existing = findActive(signal)
-        val result = TakeoutOrderStateMachine.apply(
-            current = existing,
-            signal = signal,
-            nowEpochMillis = now,
-            idGenerator = { UUID.randomUUID().toString() },
-        )
-        when (result) {
-            is TakeoutApplyResult.Created -> {
-                val order = result.order.copy(aiAssisted = aiAssisted)
-                dao.upsert(order.toEntity())
-                return TakeoutApplyResult.Created(order)
+        return when (val match = resolveMatch(signal, platform, now)) {
+            is MatchOutcome.Ambiguous ->
+                TakeoutApplyResult.AmbiguousMatch(match.manual.id, match.manual)
+            is MatchOutcome.Found -> {
+                val result = TakeoutOrderStateMachine.apply(
+                    current = match.order,
+                    signal = signal,
+                    nowEpochMillis = now,
+                    idGenerator = { UUID.randomUUID().toString() },
+                )
+                val effective = applyAiAssisted(result, aiAssisted)
+                persist(effective)
+                effective
             }
-            is TakeoutApplyResult.Updated ->
-                dao.upsert(result.order.toEntity())
-            else -> Unit
+            MatchOutcome.None -> {
+                val result = TakeoutOrderStateMachine.apply(
+                    current = null,
+                    signal = signal,
+                    nowEpochMillis = now,
+                    idGenerator = { UUID.randomUUID().toString() },
+                )
+                val effective = applyAiAssisted(result, aiAssisted)
+                persist(effective)
+                effective
+            }
         }
-        return result
     }
+
+    /** 用户手动登记一笔外卖；同平台可靠订单标识命中既有进行中订单时更新同一笔。 */
+    suspend fun createManual(
+        platform: ChannelPlatform,
+        platformOrderId: String?,
+        merchantName: String?,
+        items: List<TakeoutOrderItem>,
+        mealDateEpochDay: Long?,
+        mealSlot: MealSlot?,
+    ): TakeoutOrder {
+        val now = clock.nowEpochMillis()
+        platformOrderId?.let { orderId ->
+            dao.getByPlatformOrderId(platform.name, orderId)?.toDomain()?.let { existing ->
+                if (existing.isActive) {
+                    val updated = existing.copy(
+                        manual = true,
+                        merchantName = existing.merchantName ?: merchantName,
+                        items = items.ifEmpty { existing.items },
+                        mealDateEpochDay = mealDateEpochDay ?: existing.mealDateEpochDay,
+                        mealSlot = mealSlot ?: existing.mealSlot,
+                        updatedAtEpochMillis = now,
+                    )
+                    dao.upsert(updated.toEntity())
+                    return updated
+                }
+            }
+        }
+        val order = TakeoutOrder(
+            id = UUID.randomUUID().toString(),
+            platform = platform,
+            platformOrderId = platformOrderId,
+            merchantName = merchantName,
+            items = items,
+            status = TakeoutOrderStatus.PENDING_DELIVERY,
+            manual = true,
+            mealDateEpochDay = mealDateEpochDay,
+            mealSlot = mealSlot,
+            createdAtEpochMillis = now,
+            updatedAtEpochMillis = now,
+        )
+        dao.upsert(order.toEntity())
+        return order
+    }
+
+    /** 确认这笔属于本人某餐：标记 OWN_MEAL 并绑定餐日 / 餐次；是否推进翻牌由 [TakeoutOrder.advancesToNextMeal] 判定。 */
+    suspend fun confirmOwnMeal(orderId: String, mealDateEpochDay: Long, slot: MealSlot): TakeoutOrder? {
+        val existing = dao.getById(orderId)?.toDomain() ?: return null
+        val updated = existing.copy(
+            role = TakeoutOrderRole.OWN_MEAL,
+            mealDateEpochDay = mealDateEpochDay,
+            mealSlot = slot,
+            mealConfirmed = true,
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        dao.upsert(updated.toEntity())
+        return updated
+    }
+
+    /** 标记替他人 / 室友下单：不推进本人翻牌，清掉本人餐次归属。 */
+    suspend fun markOtherPerson(orderId: String): TakeoutOrder? =
+        markOther(orderId, TakeoutOrderRole.OTHER_PERSON)
+
+    /** 标记单点饮料：不构成一餐，不推进翻牌，清掉本人餐次归属。 */
+    suspend fun markDrink(orderId: String): TakeoutOrder? =
+        markOther(orderId, TakeoutOrderRole.DRINK)
+
+    /** 用户手动修正归属餐次；可解除确认。 */
+    suspend fun relinkMeal(
+        orderId: String,
+        mealDateEpochDay: Long?,
+        slot: MealSlot?,
+        confirmed: Boolean,
+    ): TakeoutOrder? {
+        val existing = dao.getById(orderId)?.toDomain() ?: return null
+        val updated = existing.copy(
+            mealDateEpochDay = mealDateEpochDay,
+            mealSlot = slot,
+            mealConfirmed = confirmed,
+            role = if (confirmed) TakeoutOrderRole.OWN_MEAL else existing.role,
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        dao.upsert(updated.toEntity())
+        return updated
+    }
+
+    /** 用户确认歧义回执就是这笔人工单：把回执里的可靠订单号 / 时间线并入，人工字段保留。 */
+    suspend fun acceptAmbiguousMatch(
+        manualId: String,
+        signal: TakeoutParsedSignal,
+        platform: ChannelPlatform = ChannelPlatform.MEITUAN,
+        aiAssisted: Boolean = false,
+    ): TakeoutOrder? {
+        val existing = dao.getById(manualId)?.toDomain() ?: return null
+        val now = clock.nowEpochMillis()
+        val merged = existing.copy(
+            platform = platform,
+            platformOrderId = existing.platformOrderId ?: signal.platformOrderId,
+            acceptedAtEpochMillis = existing.acceptedAtEpochMillis ?: now,
+            updatedAtEpochMillis = now,
+            aiAssisted = aiAssisted,
+        )
+        dao.upsert(merged.toEntity())
+        return merged
+    }
+
+    /** 忽略歧义回执：人工单保持原样，不并入该回执。 */
+    suspend fun dismissAmbiguousMatch(manualId: String): TakeoutOrder? =
+        dao.getById(manualId)?.toDomain()
 
     /** 用户在首页点击「我拿到了」：置终态；不自动写入用餐记录（记一餐由用户另行发起）。 */
     suspend fun confirmPickedUp(orderId: String): TakeoutOrder? {
@@ -94,22 +219,79 @@ class TakeoutOrderRepository(
         dao.upsertAll(orders.map { it.toEntity() })
     }
 
-    private suspend fun findActive(signal: TakeoutParsedSignal): TakeoutOrder? {
-        // 有可靠订单号时只按订单号匹配（含终态，供守卫拦截迟到消息）；
+    private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutOrder? {
+        val existing = dao.getById(orderId)?.toDomain() ?: return null
+        val updated = existing.copy(
+            role = role,
+            mealConfirmed = false,
+            mealDateEpochDay = null,
+            mealSlot = null,
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        dao.upsert(updated.toEntity())
+        return updated
+    }
+
+    private fun applyAiAssisted(
+        result: TakeoutApplyResult,
+        aiAssisted: Boolean,
+    ): TakeoutApplyResult = when (result) {
+        is TakeoutApplyResult.Created ->
+            result.copy(order = result.order.copy(aiAssisted = aiAssisted))
+        is TakeoutApplyResult.Updated ->
+            result.copy(order = result.order.copy(aiAssisted = aiAssisted))
+        else -> result
+    }
+
+    private suspend fun persist(result: TakeoutApplyResult) {
+        when (result) {
+            is TakeoutApplyResult.Created -> dao.upsert(result.order.toEntity())
+            is TakeoutApplyResult.Updated -> dao.upsert(result.order.toEntity())
+            else -> Unit
+        }
+    }
+
+    private suspend fun resolveMatch(
+        signal: TakeoutParsedSignal,
+        platform: ChannelPlatform,
+        now: Long,
+    ): MatchOutcome {
+        // 有可靠订单号时只按「平台 + 订单号」匹配（含终态，供守卫拦截迟到消息）；
         // 订单号未命中也不按商家名兜底串单，保证同店两单按订单号分别跟踪。
         signal.platformOrderId?.let { orderId ->
-            return dao.getByPlatformOrderId(ChannelPlatform.MEITUAN.name, orderId)?.toDomain()
+            val row = dao.getByPlatformOrderId(platform.name, orderId) ?: return MatchOutcome.None
+            return MatchOutcome.Found(row.toDomain())
         }
-        // 缺订单号时才按商家名匹配进行中订单，避免同店重复建单。
+        // 缺订单号时才看商家名。
         signal.merchantName?.let { name ->
-            dao.getAll().firstOrNull {
-                (it.status == TakeoutOrderStatus.PENDING_DELIVERY.name ||
-                    it.status == TakeoutOrderStatus.AWAITING_PICKUP.name) &&
-                    it.merchantName == name
-            }?.let {
-                return it.toDomain()
+            val active = dao.getActiveByMerchant(name).map { it.toDomain() }
+            val manual = active.firstOrNull { it.manual }
+            if (manual != null && withinWindow(manual, now)) {
+                return MatchOutcome.Ambiguous(manual)
             }
+            // 非人工单按商家名兜底；超出窗口的人工单不被晚到回执串到另一笔。
+            active.firstOrNull { !it.manual }?.let { return MatchOutcome.Found(it) }
+            if (manual != null) return MatchOutcome.None
         }
-        return null
+        return MatchOutcome.None
+    }
+
+    private fun withinWindow(order: TakeoutOrder, now: Long): Boolean {
+        val reference = order.acceptedAtEpochMillis
+            ?: order.droppedAtEpochMillis
+            ?: order.createdAtEpochMillis
+            ?: return true
+        return kotlin.math.abs(now - reference) <= AMBIGUITY_WINDOW_MILLIS
+    }
+
+    private sealed interface MatchOutcome {
+        data class Found(val order: TakeoutOrder) : MatchOutcome
+        data class Ambiguous(val manual: TakeoutOrder) : MatchOutcome
+        object None : MatchOutcome
+    }
+
+    private companion object {
+        /** 同店 + 近似时间的歧义判定窗口：90 分钟。 */
+        const val AMBIGUITY_WINDOW_MILLIS = 90 * 60_000L
     }
 }
