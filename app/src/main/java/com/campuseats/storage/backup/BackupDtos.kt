@@ -156,6 +156,8 @@ data class MerchantDto(
     val school: String? = null,
     /** 校区；旧备份缺字段按 null 处理。 */
     val campus: String? = null,
+    /** 挂靠场所 ID；旧备份缺字段按 null 处理，不凭文本猜测归属。 */
+    val placeId: String? = null,
     /** 食堂/园所；旧备份缺字段按 null 处理。 */
     val canteen: String? = null,
     /** 楼层；旧备份缺字段按 null 处理。 */
@@ -228,6 +230,8 @@ data class MealDto(
     val excludeFromTasteProfile: Boolean = false,
     /** 未归属餐的商家名纯文本快照；旧备份或缺字段按 null 处理。 */
     val merchantNameSnapshot: String? = null,
+    /** 挂靠场所 ID；旧备份或缺字段按 null 处理。 */
+    val placeId: String? = null,
     /** 本餐所在具名档口；旧备份或缺字段按 null 处理。 */
     val stall: String? = null,
     /** `.zip` 备份归档内的相对图片路径（如 `photos/meals/<id>_0.jpg`）；纯 JSON 导出固定为空。 */
@@ -318,6 +322,10 @@ data class GroupBuyOrderDto(
     val totalPaidCents: Long? = null,
     val totalManuallyOverridden: Boolean = false,
     val shipDateEpochDay: Long? = null,
+    /** 预计收货区间（手动覆盖或自动推演）；旧版备份缺字段时按 null 恢复。 */
+    val etaStartEpochDay: Long? = null,
+    val etaEndEpochDay: Long? = null,
+    val etaManuallyOverridden: Boolean = false,
     val courier: String? = null,
     val origin: String? = null,
     /** 订单备注随全量备份保留；本机附图二进制不入 JSON。 */
@@ -450,12 +458,34 @@ data class WatchSourceDto(
     val createdAtEpochMillis: Long,
 )
 
+/**
+ * 场所备份视图（ADR-0029 / #559）：仅个人全量备份携带；同校清单模板剥离。
+ * 旧备份缺字段按 null / 默认类型处理，不凭商家位置文本反推归属。
+ */
+@Serializable
+data class PlaceDto(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val school: String? = null,
+    val campus: String? = null,
+    val floor: String? = null,
+    /** 档口所属食堂场所 ID；非档口为 null。 */
+    val parentCanteenId: String? = null,
+    /** 档口挂靠的可选商家 ID；未关联为 null。 */
+    val merchantId: String? = null,
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long,
+)
+
 @Serializable
 data class BackupFile(
     val schemaVersion: Int,
     val mode: BackupMode,
     val exportedAtEpochMillis: Long,
     val merchants: List<MerchantDto> = emptyList(),
+    /** 场所：仅个人全量备份携带；旧备份 / 模板缺省为空列表。 */
+    val places: List<PlaceDto> = emptyList(),
     val channels: List<ChannelDto> = emptyList(),
     val groups: List<GroupDto> = emptyList(),
     val meals: List<MealDto> = emptyList(),

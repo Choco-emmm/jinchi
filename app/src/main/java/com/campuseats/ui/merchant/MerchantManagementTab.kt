@@ -35,6 +35,7 @@ fun MerchantManagementTab(
     onLaunchPreferred: (MerchantProfile) -> Unit,
     onEditMerchant: (String) -> Unit,
     onCreateMerchant: () -> Unit,
+    onOpenPlaces: () -> Unit = {},
     onCreateGroup: (String) -> Unit,
     onDeleteGroup: (String) -> Unit,
     onRestoreMerchant: (String) -> Unit = {},
@@ -227,6 +228,7 @@ fun MerchantManagementTab(
             includeArchived = it.includeArchived
         },
         onCreateMerchant = onCreateMerchant,
+        onOpenPlaces = onOpenPlaces,
         onOpenDetail = onOpenDetail,
         onLaunchPreferred = onLaunchPreferred,
         onEditMerchant = onEditMerchant,

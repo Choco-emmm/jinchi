@@ -62,6 +62,7 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
+import com.campuseats.storage.OrderFulfillmentState
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
@@ -1294,21 +1295,26 @@ private fun OnlineGroupBuyDetailBlock(
 
 @Composable
 private fun OrderStatusPill(order: GroupBuyOrder, importedOrderIds: Set<String>, orderIndex: Int) {
-    val isImported = order.id in importedOrderIds
-    val awaitingImport = order.awaitingPantryImport(importedOrderIds)
-    val (text, container, content) = when {
-        isImported -> Triple(
+    val state = order.fulfillmentState(importedOrderIds)
+    val isImported = state == OrderFulfillmentState.IMPORTED
+    val (text, container, content) = when (state) {
+        OrderFulfillmentState.IMPORTED -> Triple(
             "已入库",
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
         )
-        awaitingImport -> Triple(
+        OrderFulfillmentState.AWAITING_IMPORT -> Triple(
             "已收货 · 待入库",
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
         )
-        else -> Triple(
-            "在途",
+        OrderFulfillmentState.IN_TRANSIT -> Triple(
+            "运输中",
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OrderFulfillmentState.PENDING_SHIPMENT -> Triple(
+            "待发货",
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
         )

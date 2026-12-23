@@ -23,6 +23,7 @@ class MealRecordRepositoryTest {
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
     private lateinit var merchants: MerchantRepository
+    private lateinit var places: PlaceRepository
     private lateinit var repository: MealRecordRepository
     private lateinit var merchant: MerchantProfile
 
@@ -34,6 +35,7 @@ class MealRecordRepositoryTest {
             .build()
         clock = FakeClock(1_760_000_000_000L) // 2025-10-09 14:13 CST
         merchants = MerchantRepository(database, clock)
+        places = PlaceRepository(database, clock)
         repository = MealRecordRepository(database, clock)
         merchant = kotlinx.coroutines.runBlocking { createMerchant("甜品商家A") }
     }
@@ -89,6 +91,43 @@ class MealRecordRepositoryTest {
         assertThat(saved.mealSlot).isEqualTo(MealSlot.LUNCH)
         assertThat(saved.createdAtEpochMillis).isEqualTo(clock.nowEpochMillis())
         assertThat(repository.observeRecords(merchant.merchant.id).first()).hasSize(1)
+    }
+
+    @Test
+    fun upsert_persistsPlaceBoundRecordWithoutMerchant() = runTest {
+        val canteen = places.upsert(
+            PlaceDraft(name = "三饭", kind = PlaceKind.CANTEEN, school = "广工", campus = "龙洞"),
+        )
+
+        val saved = repository.upsert(
+            MealRecordDraft(
+                placeId = canteen.id,
+                eatenAtEpochMillis = clock.nowEpochMillis(),
+                mealSlot = MealSlot.LUNCH,
+                itemNames = listOf("冬阴功"),
+                paidPriceCents = 1800,
+            )
+        )
+
+        assertThat(saved.placeId).isEqualTo(canteen.id)
+        assertThat(saved.merchantId).isNull()
+        assertThat(repository.recordsForPlace(canteen.id)).hasSize(1)
+        assertThat(repository.recordsForPlace(canteen.id).first().itemNames).containsExactly("冬阴功")
+    }
+
+    @Test
+    fun upsert_rejectsUnknownPlaceId() = runTest {
+        val failure = assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                repository.upsert(
+                    MealRecordDraft(
+                        placeId = "missing-place",
+                        itemNames = listOf("孤品"),
+                    )
+                )
+            }
+        }
+        assertThat(failure.message).contains("场所不存在")
     }
 
     @Test

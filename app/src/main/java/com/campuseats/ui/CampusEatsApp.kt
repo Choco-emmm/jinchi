@@ -89,6 +89,7 @@ import com.campuseats.ui.merchant.SwipeDismissSnackbarHost
 import com.campuseats.ui.merchant.NotificationSourceWizardHost
 import com.campuseats.ui.merchant.groupListImportDestination
 import com.campuseats.ui.merchant.merchantDestinations
+import com.campuseats.ui.place.placeDestinations
 import com.campuseats.ui.merchant.rememberNotificationSourceWizardHost
 import com.campuseats.ui.merchant.rememberWatchSourceBindingCoordinator
 import com.campuseats.ui.merchant.shareImportDestination
@@ -113,6 +114,10 @@ object AppRoutes {
     const val MERCHANT_DETAIL = "merchant/{merchantId}?smart={smart}"
     const val MERCHANT_EDIT = "merchant/{merchantId}/edit"
     const val CANTEEN_PICKER = "canteen/{merchantId}"
+    const val PLACE_DETAIL = "place/{placeId}"
+    const val PLACE_LIST = "places"
+    const val PLACE_NEW = "place/new?parent={parentCanteenId}"
+    const val PLACE_EDIT = "place/{placeId}/edit"
     const val DISH_DETAIL = "dish/{dishName}?merchantId={merchantId}"
     const val MEAL_NEW = "meal/new?merchantId={merchantId}"
     const val MEAL_NEW_UNBOUND = "meal/new/unbound"
@@ -156,6 +161,10 @@ object AppRoutes {
     fun campusListsSection(section: String) = "campus-lists/$section"
     fun merchantEdit(merchantId: String): String = "merchant/$merchantId/edit"
     fun canteenPicker(merchantId: String): String = "canteen/$merchantId"
+    fun placeDetail(placeId: String): String = "place/$placeId"
+    fun placeNew(parentCanteenId: String? = null): String =
+        if (parentCanteenId.isNullOrBlank()) "place/new" else "place/new?parent=${Uri.encode(parentCanteenId)}"
+    fun placeEdit(placeId: String): String = "place/$placeId"
     fun dishDetail(dishName: String, merchantId: String? = null): String =
         "dish/${Uri.encode(dishName)}?merchantId=${Uri.encode(merchantId.orEmpty())}"
     fun newMealRecord(merchantId: String): String = "meal/new?merchantId=$merchantId"
@@ -922,6 +931,14 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                     navController.navigate(AppRoutes.groupListImport(merchantId = merchantId))
                 },
                 currentVisionDecision = { visionDecision },
+                onPrefillMeal = { mealPrefillState.value = it },
+            )
+
+            placeDestinations(
+                container = container,
+                navController = navController,
+                scope = scope,
+                showMessage = ::showMessage,
                 onPrefillMeal = { mealPrefillState.value = it },
             )
 

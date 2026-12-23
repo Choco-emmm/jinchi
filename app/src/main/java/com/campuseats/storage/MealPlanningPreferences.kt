@@ -67,6 +67,8 @@ data class DishAlternative(
     val dishName: String,
     val merchantId: String? = null,
     val merchantName: String? = null,
+    /** 可选挂靠的场所 ID（食堂或档口）；未关联商家时可直接锚定场所。 */
+    val placeId: String? = null,
     val canteen: String? = null,
     val floor: String? = null,
     val stall: String? = null,
@@ -76,7 +78,7 @@ data class DishAlternative(
 ) {
     /** 去重身份：同用餐日、同餐次、同菜名与同一来源视为同一条备选。 */
     val identity: String
-        get() = identityOf(day, slot, dishName, merchantId, canteen, floor, stall)
+        get() = identityOf(day, slot, dishName, merchantId, placeId, canteen, floor, stall)
 
     companion object {
         fun normalizedDishName(raw: String): String = raw.trim().lowercase()
@@ -86,6 +88,7 @@ data class DishAlternative(
             slot: MealSlot,
             dishName: String,
             merchantId: String?,
+            placeId: String?,
             canteen: String?,
             floor: String?,
             stall: String?,
@@ -94,6 +97,7 @@ data class DishAlternative(
             slot.name,
             normalizedDishName(dishName),
             merchantId?.trim().orEmpty(),
+            placeId?.trim().orEmpty(),
             canteen?.trim().orEmpty(),
             floor?.trim().orEmpty(),
             stall?.trim().orEmpty(),

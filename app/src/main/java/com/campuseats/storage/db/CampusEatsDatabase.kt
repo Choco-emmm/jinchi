@@ -39,6 +39,7 @@ import com.campuseats.storage.ChannelPlatform
         MerchantLearningSampleEntity::class,
         PublicGroupTemplateEntity::class,
         TakeoutOrderEntity::class,
+        PlaceEntity::class,
     ],
     // #45 订单/备注；#46 物流与日历；#54 特别关注；#55 订单回看附图，升到 11。
     // #78 渠道平台统一「小程序」升到 14；用餐时间可空 + 六档餐段升到 15。
@@ -68,8 +69,10 @@ import com.campuseats.storage.ChannelPlatform
     // B32（#526）：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），同批升到 48。
     // Spec2-9：商家表补 ON_SITE 场所子类型 venueKind（CANTEEN/RESTAURANT/DRINK_SHOP/GENERIC），
     // 旧库缺省 GENERIC，不凭 canteen 字段反推，升到 49。
-    // B34（#528）：外卖单补人工标记、归属餐日 / 餐次、确认标记与归属角色，升到 50。
-    version = 50,
+    // B34（#528）：外卖单补人工标记、归属餐 / 餐次、确认标记与归属角色，升到 50。
+    // C01（#559）：新增独立场所表 places（食堂/档口/普通餐厅/饮品店/通用场所），商家与用餐记录
+    // 各补可选场所引用列；旧位置文本仅作展示，不回填归属，升到 51。
+    version = 51,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -100,6 +103,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun merchantLearningSampleDao(): MerchantLearningSampleDao
     abstract fun publicGroupTemplateDao(): PublicGroupTemplateDao
     abstract fun takeoutOrderDao(): TakeoutOrderDao
+    abstract fun placeDao(): PlaceDao
 
     companion object {
         private const val DB_NAME = "campus_eats.db"
@@ -1185,6 +1189,49 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 50 → 51：C01 场所实体与食堂 / 档口拆分（ADR-0029 / #559）。
+         * - 新建 `places` 表：食堂 / 档口 / 普通餐厅 / 饮品店 / 通用场所；档口的 `parentCanteenId`
+         *   自引用指向食堂场所，`merchantId` 可选挂靠商家；
+         * - `merchants` 与 `meal_records` 各补可选 `placeId` 引用列；
+         * - 旧商家的 canteen / floor / stall 文本保留为展示字段，**不**回填到 places，
+         *   不凭名称文本猜测归属；既有商家、用餐记录及其余表数据原样保留。
+         */
+        internal val MIGRATION_50_51 = object : Migration(50, 51) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `places` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `school` TEXT,
+                        `campus` TEXT,
+                        `floor` TEXT,
+                        `parentCanteenId` TEXT,
+                        `merchantId` TEXT,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`parentCanteenId`) REFERENCES `places`(`id`)
+                            ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_places_parentCanteenId` ON `places` (`parentCanteenId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_places_merchantId` ON `places` (`merchantId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_places_kind` ON `places` (`kind`)"
+                )
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `placeId` TEXT")
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `placeId` TEXT")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1359,6 +1406,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_47_48,
                     MIGRATION_48_49,
                     MIGRATION_49_50,
+                    MIGRATION_50_51,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

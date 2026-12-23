@@ -32,7 +32,6 @@ import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DishDetailComposer
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealTargetWindow
-import com.campuseats.storage.OnSiteKind
 import com.campuseats.ui.dish.CanteenPickerScreen
 import com.campuseats.ui.dish.DishDetailScreen
 import com.campuseats.ui.home.HomeMeal
@@ -42,6 +41,7 @@ import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.MealInsights
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.Place
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.StanceSuggestion
 import com.campuseats.storage.SupplyMode
@@ -112,6 +112,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
             onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
             onCreateMerchant = { navController.navigate(AppRoutes.newMerchant()) },
+            onOpenPlaces = { navController.navigate(AppRoutes.PLACE_LIST) },
             onCreateGroup = { groupName ->
                 scope.launch {
                     runCatching { container.merchantRepository.createGroup(groupName) }
@@ -619,23 +620,6 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     },
                 )
             },
-            stallsSlot = { detail ->
-                Column {
-                    MerchantStallsSection(
-                        parent = detail,
-                        stalls = stallsUnder(detail, activeMerchants),
-                        onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
-                    )
-                    if (detail.merchant.supplyMode == SupplyMode.ON_SITE &&
-                        detail.merchant.venueKind == OnSiteKind.CANTEEN
-                    ) {
-                        TextButton(
-                            onClick = { navController.navigate(AppRoutes.canteenPicker(detail.merchant.id)) },
-                            modifier = Modifier.testTag("canteen_open_picker"),
-                        ) { Text("在本食堂选档口和菜品") }
-                    }
-                }
-            },
         )
 
         // 编辑器弹窗在路由级、滚动容器之外发射，避免弹窗挂载在 verticalScroll 子树内触发重组循环。
@@ -713,19 +697,26 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         route = AppRoutes.CANTEEN_PICKER,
         arguments = listOf(navArgument("merchantId") { type = NavType.StringType }),
     ) { backStackEntry ->
-        val canteenId = backStackEntry.arguments?.getString("merchantId").orEmpty()
-        val canteen by remember(canteenId) {
-            container.merchantRepository.observeMerchant(canteenId)
-        }.collectAsState(initial = null)
+        val incomingId = backStackEntry.arguments?.getString("merchantId").orEmpty()
+        val canteenPlace by produceState<Place?>(initialValue = null, incomingId) {
+            // 优先按场所稳定 ID 解析；旧入口传入商家 ID 时回退到商家挂靠的场所。
+            value = container.placeRepository.getPlace(incomingId) ?: run {
+                val linkedPlaceId = container.merchantRepository.getMerchant(incomingId)?.merchant?.placeId
+                linkedPlaceId?.let { container.placeRepository.getPlace(it) }
+            }
+        }
+        val stalls by produceState<List<Place>>(initialValue = emptyList(), canteenPlace?.id) {
+            val canteenId = canteenPlace?.id ?: return@produceState
+            value = container.placeRepository.allPlaces().filter { it.parentCanteenId == canteenId }
+        }
         val records by remember { container.mealRecordRepository.observeAllRecords() }
             .collectAsState(initial = emptyList())
         val trackedItems by remember { container.trackedItemRepository.observeAll() }
             .collectAsState(initial = emptyList())
-        val activeMerchants = currentActiveMerchants()
-        val profile = canteen
-        if (profile != null) {
-            val selection = remember(profile, activeMerchants, records, trackedItems) {
-                CanteenSelectionComposer.compose(profile, activeMerchants, records, trackedItems)
+        val current = canteenPlace
+        if (current != null) {
+            val selection = remember(current, stalls, records, trackedItems) {
+                CanteenSelectionComposer.compose(current, stalls, records, trackedItems)
             }
             CanteenPickerScreen(
                 selection = selection,
@@ -733,7 +724,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 onOpenDish = { dishName, merchantId ->
                     navController.navigate(AppRoutes.dishDetail(dishName, merchantId))
                 },
-                onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
+                onOpenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
             )
         }
     }

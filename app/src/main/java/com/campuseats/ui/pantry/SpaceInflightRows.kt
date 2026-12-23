@@ -39,15 +39,16 @@ fun ZoneSummaryLine(zone: ZoneSpaceSummary) {
 
 /**
  * 在途团购订单行：采购建议面板与囤货在途概览共用同一行口径；
- * 已收货待入库订单标注「待入库」，避免与仍在途订单混淆。
+ * 状态标签派生自订单真实证据，待发货 / 运输中 / 待入库互不混淆。
  */
 @Composable
 fun InflightOrderLine(order: InflightOrderEntry) {
     PurchaseItemArt(order.merchantId, order.itemNames)
     Text(
-        text = "${if (order.awaitingImport) "待入库" else "在途"} " +
-            "${order.merchantName ?: order.merchantId}：" +
-            "${order.itemNames.joinToString("、")}（${order.totalItemCount} 份）",
+        text = order.state.displayName +
+            " ${order.merchantName ?: order.merchantId}：" +
+            "${order.itemNames.joinToString("、")}（${order.totalItemCount} 份）" +
+            (order.notes?.let { "｜备注：$it" } ?: ""),
         style = MaterialTheme.typography.bodySmall,
     )
 }

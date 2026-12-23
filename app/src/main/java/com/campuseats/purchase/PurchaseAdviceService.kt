@@ -231,6 +231,7 @@ class PurchaseAdviceService(
             zones = context.snapshot.zones,
             inflightOrders = context.snapshot.inflightOrders,
             receivedOrders = context.snapshot.receivedOrders,
+            pendingShipmentOrders = context.snapshot.pendingShipmentOrders,
             replenishment = replenishment,
         )
         val result = PurchaseAdviceResult(

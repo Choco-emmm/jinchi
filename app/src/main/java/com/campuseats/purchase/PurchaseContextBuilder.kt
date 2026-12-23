@@ -189,6 +189,15 @@ class PurchaseContextBuilder {
                     (zone.capacityNote?.let { "，$it" } ?: ""),
             )
         }
+        if (context.snapshot.pendingShipmentOrders.isNotEmpty()) {
+            context.snapshot.pendingShipmentOrders.forEach { order ->
+                appendLine(
+                    "- 待发货 ${order.merchantName ?: order.merchantId}：${order.itemNames.joinToString("、")}" +
+                        "（${order.totalItemCount} 份）" +
+                        (order.notes?.let { "｜备注：$it" } ?: ""),
+                )
+            }
+        }
         if (context.snapshot.inflightOrders.isEmpty()) {
             appendLine("- 在途：无尚未入库的线上团购订单")
         } else {
@@ -196,7 +205,8 @@ class PurchaseContextBuilder {
                 appendLine(
                     "- 在途 ${order.merchantName ?: order.merchantId}：${order.itemNames.joinToString("、")}" +
                         "（${order.totalItemCount} 份）" +
-                        (order.shipLabel?.let { "｜$it" } ?: ""),
+                        (order.shipLabel?.let { "｜$it" } ?: "") +
+                        (order.notes?.let { "｜备注：$it" } ?: ""),
                 )
             }
         }
@@ -206,7 +216,8 @@ class PurchaseContextBuilder {
             context.snapshot.receivedOrders.forEach { order ->
                 appendLine(
                     "- 待入库 ${order.merchantName ?: order.merchantId}：${order.itemNames.joinToString("、")}" +
-                        "（${order.totalItemCount} 份）",
+                        "（${order.totalItemCount} 份）" +
+                        (order.notes?.let { "｜备注：$it" } ?: ""),
                 )
             }
         }
