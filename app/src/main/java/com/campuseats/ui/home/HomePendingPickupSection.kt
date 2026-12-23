@@ -15,7 +15,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -36,6 +41,8 @@ import java.time.ZoneId
  * 首页独立「待取餐」提示：与「现在可订」区块分开判断。
  * - 校园团餐已跟团且未结束时直接展示，支持一键「已取餐 / 结束」；
  * - 历史跟团订单与线上团购订单保持兼容回显，点击进入活动详情 / 编辑。
+ * - 同类多条时默认折叠，先展示最急的一条（时间、地点、下一步动作），其余收入展开区；
+ *   折叠与展开都保留原有打开活动、标记已取餐的操作路径。
  */
 @Composable
 fun HomePendingPickupSection(
@@ -48,7 +55,9 @@ fun HomePendingPickupSection(
 ) {
     if (entries.isEmpty()) return
 
-    val visible = entries.sortedBy { it.activity?.mealDateEpochDay ?: Long.MAX_VALUE }
+    val visible = entries
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val rows = if (visible.size <= 1 || expanded) visible else visible.take(1)
 
     Card(
         shape = RoundedCornerShape(18.dp),
@@ -58,7 +67,7 @@ fun HomePendingPickupSection(
             .testTag("home_pending_pickup"),
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
-            visible.forEach { entry ->
+            rows.forEach { entry ->
                 when (entry) {
                     is PendingPickupEntry.CampusActivityEntry -> CampusPendingPickupRow(
                         entry = entry,
@@ -76,6 +85,36 @@ fun HomePendingPickupSection(
                     )
                 }
             }
+            if (visible.size > 1) {
+                PickupExpandToggle(
+                    collapsedCount = visible.size - 1,
+                    expanded = expanded,
+                    onToggle = { expanded = !expanded },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PickupExpandToggle(
+    collapsedCount: Int,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("home_pending_pickup_expand"),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        TextButton(onClick = onToggle) {
+            Text(
+                text = if (expanded) "收起" else "还有 ${collapsedCount} 项待取餐 · 展开",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
         }
     }
 }

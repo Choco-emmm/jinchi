@@ -172,6 +172,7 @@ class HomeHierarchyUiTest {
         action: (String) -> Unit = {},
         mealPlanningPreferences: MealPlanningPreferences = MealPlanningPreferences(),
         quickAdd: QuickAddActions = QuickAddActions(),
+        mealTargetSlot: com.campuseats.storage.MealSlot = com.campuseats.storage.MealSlot.DINNER,
         decisionContent: (@Composable (List<MerchantProfile>, Long, com.campuseats.storage.MealSlot) -> Unit)? = { pool, _, _ ->
             EatDecisionSection(
                 recommendations = pool.map(::recommendation),
@@ -194,7 +195,7 @@ class HomeHierarchyUiTest {
                         merchants = merchants,
                         todayEpochDay = (now / 86_400_000L).toInt(),
                         mealTargetEpochDay = now / 86_400_000L,
-                        mealTargetSlot = com.campuseats.storage.MealSlot.DINNER,
+                        mealTargetSlot = mealTargetSlot,
                         mealPlanningPreferences = mealPlanningPreferences,
                         slots = HomeScreenSlots(
                             urgentBanner = if (withUrgentCutoff) {
@@ -320,6 +321,26 @@ class HomeHierarchyUiTest {
 
         composeRule.onNodeWithTag("home_bookable_meals").assertDoesNotExist()
         composeRule.onNodeWithTag("eat_recommendation_card").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_today_todos").assertIsDisplayed()
+    }
+
+    @Test
+    fun pendingTodosRemainVisibleForBreakfastTarget() {
+        mountHome(
+            merchants = listOf(profile("m-a", "一号食堂")),
+            pending = listOf(pendingEntry("m-a", "一号食堂")),
+            mealTargetSlot = com.campuseats.storage.MealSlot.BREAKFAST,
+        )
+        composeRule.onNodeWithTag("home_today_todos").assertIsDisplayed()
+    }
+
+    @Test
+    fun pendingTodosRemainVisibleForDinnerTarget() {
+        mountHome(
+            merchants = listOf(profile("m-a", "一号食堂")),
+            pending = listOf(pendingEntry("m-a", "一号食堂")),
+            mealTargetSlot = com.campuseats.storage.MealSlot.DINNER,
+        )
         composeRule.onNodeWithTag("home_today_todos").assertIsDisplayed()
     }
 
