@@ -60,6 +60,45 @@ class PublicationTest(test_auth.ServiceFixture):
             self.post("works/submit", token, 400, content=content)
         self.assertEqual([], self.post("works/mine", token)["works"])
 
+    def test_benign_group_mentions_and_join_marker_are_accepted(self):
+        token = self.login("benign@example.org")["token"]
+        content = sample()
+        content["note"] = "通知以@所有人、@全体成员的餐段送达和取餐提示为主"
+        merchant = content["merchants"][0]
+        merchant["ruleNote"] = "近期通知以@所有人的餐段送达和取餐提示为主，未出现新的开团词。"
+        merchant["groupTemplates"] = [dict(
+            referenceName="参考规则 1",
+            open=["开团"], stop=["停接"], block=["加入了群聊", "退出了群聊"],
+        )]
+        submitted = self.post("works/submit", token, content=content)
+        self.assertEqual("pending", submitted["status"])
+        self.assertEqual(content, submitted["content"])
+
+    def test_real_contact_links_and_private_details_still_rejected(self):
+        token = self.login("bad@example.org")["token"]
+        cases = [
+            dict(name="微信 138-0000-0000"),
+            dict(ruleNote="加v owner_1"),
+            dict(pickupPoints=["电话 138-0000-0000"]),
+            dict(groupTemplates=[dict(referenceName="参考规则 1", block=["群聊二维码"])]),
+        ]
+        for extra in cases:
+            content = sample()
+            content["merchants"][0].update(extra)
+            self.post("works/submit", token, 400, content=content)
+        content = sample()
+        content["note"] = "订餐 https://example.com"
+        self.post("works/submit", token, 400, content=content)
+        self.assertEqual([], self.post("works/mine", token)["works"])
+
+    def test_rejection_response_carries_field_and_detail(self):
+        token = self.login("field@example.org")["token"]
+        content = sample()
+        content["merchants"][0]["ruleNote"] = "电话 138-0000-0000"
+        body = self.post("works/submit", token, 400, content=content)
+        self.assertEqual("merchants[0].ruleNote", body["field"])
+        self.assertEqual("contact_or_link", body["detail"])
+
     def published(self, count=1):
         self.alice = self.login("a@example.org")["token"]
         self.server.admin_token = self.admin = "admin-only"

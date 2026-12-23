@@ -145,6 +145,8 @@ class CampusEatsUiTest {
         click("制作清单")
         composeRule.waitForTag("pack_name").performScrollTo().performTextInput("早餐合集")
         click("柳园早茶")
+        // 清单制作页商家默认折叠，先展开摘要行再编辑对外资料。
+        composeRule.waitForTag("pack_merchant_summary_${local.merchant.id}").performScrollTo().performClick()
         click("编辑对外资料")
         composeRule.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("周三截单")
         click("保存草稿")
