@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.google.common.truth.Truth.assertThat
 import kotlinx.serialization.decodeFromString
@@ -109,5 +110,64 @@ class RulePackFilterTest {
         assertThat(legacyPack.merchants.single().canteen).isNull()
         assertThat(legacyPack.merchants.single().floor).isNull()
         assertThat(legacyPack.merchants.single().stall).isNull()
+        assertThat(legacyPack.merchants.single().venueKind).isNull()
+    }
+
+    @Test
+    fun venueKindFilter_separatesCanteenFromOtherOnSiteKinds() {
+        val pack = RulePack(
+            type = RULE_PACK_TYPE,
+            schemaVersion = RULE_PACK_VERSION,
+            updatedAtEpochMillis = 1L,
+            merchants = listOf(
+                RulePackMerchant(name = "三饭", supplyMode = "ON_SITE", venueKind = "CANTEEN"),
+                RulePackMerchant(name = "糖水铺", supplyMode = "ON_SITE", venueKind = "RESTAURANT"),
+                RulePackMerchant(name = "茶饮店", supplyMode = "ON_SITE", venueKind = "DRINK_SHOP"),
+            ),
+        )
+        val venueCatalog = RulePackCatalog(
+            choices = pack.merchants.map {
+                RulePackChoice(
+                    id = it.name,
+                    merchant = it,
+                    availablePoints = emptyList(),
+                    stance = MerchantStance.TO_EXPLORE,
+                )
+            },
+            updatedAtEpochMillis = 1L,
+        )
+
+        assertThat(venueCatalog.filterChoices(RulePackFilter(venueKind = OnSiteKind.CANTEEN))
+            .map { it.id }).containsExactly("三饭")
+        assertThat(venueCatalog.filterChoices(RulePackFilter(venueKind = OnSiteKind.RESTAURANT))
+            .map { it.id }).containsExactly("糖水铺")
+        assertThat(venueCatalog.filterChoices(RulePackFilter(venueKind = OnSiteKind.DRINK_SHOP))
+            .map { it.id }).containsExactly("茶饮店")
+    }
+
+    @Test
+    fun rulePackRoundTripsVenueKind_andLegacyMissingDecodesNull() {
+        val pack = RulePack(
+            type = RULE_PACK_TYPE,
+            schemaVersion = RULE_PACK_VERSION,
+            updatedAtEpochMillis = 1L,
+            merchants = listOf(
+                RulePackMerchant(name = "三饭", supplyMode = "ON_SITE", venueKind = "CANTEEN"),
+            ),
+        )
+        val decoded = backupJson.decodeFromString<RulePack>(pack.encode())
+        assertThat(decoded.merchants.single().venueKind).isEqualTo("CANTEEN")
+        assertThat(OnSiteKind.fromCode(decoded.merchants.single().venueKind))
+            .isEqualTo(OnSiteKind.CANTEEN)
+
+        // 旧规则包不含 venueKind：按 null 回退，导入时回落 GENERIC，不报错。
+        val legacy = """
+            {"type":"$RULE_PACK_TYPE","schemaVersion":1,"updatedAtEpochMillis":1,
+             "merchants":[{"name":"三饭","supplyMode":"ON_SITE"}]}
+        """.trimIndent()
+        val legacyPack = backupJson.decodeFromString<RulePack>(legacy)
+        assertThat(legacyPack.merchants.single().venueKind).isNull()
+        assertThat(OnSiteKind.fromCode(legacyPack.merchants.single().venueKind))
+            .isEqualTo(OnSiteKind.GENERIC)
     }
 }

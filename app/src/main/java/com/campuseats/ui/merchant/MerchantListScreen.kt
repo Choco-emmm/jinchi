@@ -93,6 +93,7 @@ import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.components.AddChannelEntryButton
 import com.campuseats.ui.components.StancePill
@@ -171,6 +172,7 @@ fun MerchantListScreen(
     }
     val activeFilterCount = listOf(
         filter.supplyMode != null,
+        filter.venueKind != null,
         filter.stance != null,
         filter.groupId != null,
         filter.includeArchived,
@@ -501,6 +503,33 @@ fun MerchantListScreen(
                                         )
                                     },
                                     label = { Text(mode.displayName) },
+                                )
+                            }
+                        }
+
+                        // 到店子类型（仅到店形态有意义）：食堂 / 普通餐厅 / 饮品店 / 通用实体店。
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            FilterChip(
+                                selected = filter.venueKind == null,
+                                onClick = { onFilterChange(filter.copy(venueKind = null)) },
+                                label = { Text("全部类型") },
+                            )
+                            OnSiteKind.entries.forEach { kind ->
+                                FilterChip(
+                                    selected = filter.venueKind == kind,
+                                    onClick = {
+                                        onFilterChange(
+                                            filter.copy(
+                                                venueKind = if (filter.venueKind == kind) null else kind,
+                                            ),
+                                        )
+                                    },
+                                    label = { Text(kind.displayName) },
                                 )
                             }
                         }

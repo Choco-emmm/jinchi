@@ -134,6 +134,8 @@ data class MerchantDto(
     val name: String,
     val aliases: List<String>,
     val supplyMode: String,
+    /** ON_SITE 场所子类型编码；旧备份缺字段回落 GENERIC，不凭 canteen 字段猜测。 */
+    val venueKind: String? = null,
     /** 仅全量备份携带；模板模式固定为 null，剥离主观商家印象。 */
     val stance: String? = null,
     /** 仅全量备份携带；模板模式固定为 null，剥离私人备注外链。 */

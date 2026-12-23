@@ -467,6 +467,61 @@ class MerchantRepositoryTest {
     }
 
     @Test
+    fun venueKind_roundtripsOnCreateAndFiltersOnSiteKinds() = runTest {
+        val canteen = repository.createMerchant(
+            MerchantDraft(
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                venueKind = OnSiteKind.CANTEEN,
+                channels = emptyList(),
+            ),
+        )
+        val restaurant = repository.createMerchant(
+            MerchantDraft(
+                name = "糖水铺",
+                supplyMode = SupplyMode.ON_SITE,
+                venueKind = OnSiteKind.RESTAURANT,
+                channels = emptyList(),
+            ),
+        )
+        assertThat(canteen.merchant.venueKind).isEqualTo(OnSiteKind.CANTEEN)
+        assertThat(restaurant.merchant.venueKind).isEqualTo(OnSiteKind.RESTAURANT)
+
+        assertThat(
+            repository.observeMerchants(MerchantFilter(venueKind = OnSiteKind.CANTEEN)).first()
+                .map { it.merchant.id }
+        ).containsExactly(canteen.merchant.id)
+        assertThat(
+            repository.observeMerchants(MerchantFilter(venueKind = OnSiteKind.RESTAURANT)).first()
+                .map { it.merchant.id }
+        ).containsExactly(restaurant.merchant.id)
+
+        // 编辑时把子类型改为饮品店；不传 venueKind 的更新不覆盖既有子类型。
+        repository.updateMerchant(
+            MerchantDraft(
+                id = canteen.merchant.id,
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                venueKind = OnSiteKind.DRINK_SHOP,
+                channels = emptyList(),
+            ),
+        )
+        assertThat(requireNotNull(repository.getMerchant(canteen.merchant.id)).merchant.venueKind)
+            .isEqualTo(OnSiteKind.DRINK_SHOP)
+
+        repository.updateMerchant(
+            MerchantDraft(
+                id = restaurant.merchant.id,
+                name = "糖水铺",
+                supplyMode = SupplyMode.ON_SITE,
+                channels = emptyList(),
+            ),
+        )
+        assertThat(requireNotNull(repository.getMerchant(restaurant.merchant.id)).merchant.venueKind)
+            .isEqualTo(OnSiteKind.RESTAURANT)
+    }
+
+    @Test
     fun miniProgramChannel_persistsThroughStringEnumConverterWithoutSchemaChange() = runTest {
         val created = repository.createMerchant(
             MerchantDraft(

@@ -79,6 +79,7 @@ import com.campuseats.recommend.RecommendationReason
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.PantryFreshness
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.SupplyMode
@@ -767,6 +768,26 @@ private fun MealConditionsPanel(
                     label = "只看囤货",
                     modifier = Modifier.testTag("meal_source_PANTRY"),
                 )
+            }
+            // 到店子类型：仅在 ON_SITE 候选内区分食堂 / 普通餐厅 / 饮品店 / 通用实体店。
+            Text("到店子类型", style = MaterialTheme.typography.labelLarge)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                MealFilterChip(
+                    selected = filters.venueKind == null,
+                    onClick = { onFilters(filters.copy(venueKind = null)) },
+                    label = "全部类型",
+                    modifier = Modifier.testTag("eat_filter_venue_ALL"),
+                )
+                OnSiteKind.entries.forEach { kind ->
+                    MealFilterChip(
+                        selected = filters.venueKind == kind,
+                        onClick = {
+                            onFilters(filters.copy(venueKind = if (filters.venueKind == kind) null else kind))
+                        },
+                        label = kind.displayName,
+                        modifier = Modifier.testTag("eat_filter_venue_${kind.code}"),
+                    )
+                }
             }
             if (groups.isNotEmpty()) {
                 Text("分组", style = MaterialTheme.typography.labelLarge)

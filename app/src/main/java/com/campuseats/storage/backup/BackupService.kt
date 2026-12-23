@@ -35,6 +35,7 @@ import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.StoredMealTarget
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TimeSource
@@ -248,6 +249,7 @@ class BackupService(
                     name = m.name,
                     aliases = m.aliases,
                     supplyMode = m.supplyMode.code,
+                    venueKind = m.venueKind.code,
                     stance = null,
                     noteUrl = null,
                     groupIds = refs.filter { it.merchantId == m.id }.map { it.groupId }.distinct(),
@@ -294,6 +296,7 @@ class BackupService(
                     name = m.name,
                     aliases = m.aliases,
                     supplyMode = m.supplyMode.code,
+                    venueKind = m.venueKind.code,
                     stance = m.stance.name,
                     noteUrl = m.noteUrl,
                     notes = m.notes,
@@ -695,6 +698,7 @@ class BackupService(
                 name = dto.name.trim(),
                 aliases = dto.aliases,
                 supplyMode = parseSupplyMode(dto.supplyMode),
+                venueKind = parseOnSiteKind(dto.venueKind),
                 stance = parseStance(dto.stance),
                 noteUrl = dto.noteUrl?.trim()?.takeIf { it.isNotEmpty() },
                 notes = dto.notes?.trim()?.takeIf { it.isNotEmpty() },
@@ -1263,6 +1267,7 @@ class BackupService(
                     name = dto.name.trim(),
                     aliases = dto.aliases,
                     supplyMode = parseSupplyMode(dto.supplyMode),
+                    venueKind = parseOnSiteKind(dto.venueKind),
                     stance = parseStance(dto.stance),
                     noteUrl = dto.noteUrl?.trim()?.takeIf { it.isNotEmpty() },
                     notes = dto.notes?.trim()?.takeIf { it.isNotEmpty() },
@@ -1493,6 +1498,9 @@ class BackupService(
     }
 
     private fun parseSupplyMode(raw: String): SupplyMode = SupplyMode.fromCode(raw)
+
+    /** 到店子类型：旧备份缺字段回落 GENERIC；未知非空编码抛错，不静默归到默认场所类型。 */
+    private fun parseOnSiteKind(raw: String?): OnSiteKind = OnSiteKind.fromCode(raw)
 
     private fun parseSchedule(raw: String?): MerchantSchedule =
         raw?.let { runCatching { MerchantSchedule.fromCode(it) }.getOrDefault(MerchantSchedule.PERMANENT) }

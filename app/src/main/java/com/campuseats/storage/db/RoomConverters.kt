@@ -18,6 +18,7 @@ import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantMatchTier
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
@@ -38,6 +39,12 @@ class RoomConverters {
 
     @TypeConverter
     fun toSupplyMode(raw: String): SupplyMode = SupplyMode.fromCode(raw)
+
+    @TypeConverter
+    fun fromOnSiteKind(value: OnSiteKind): String = value.code
+
+    @TypeConverter
+    fun toOnSiteKind(raw: String?): OnSiteKind = OnSiteKind.fromCode(raw)
 
     @TypeConverter
     fun fromPantryStorageType(value: PantryStorageType): String = value.name

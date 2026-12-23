@@ -597,6 +597,13 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     onDelete = pantryTracked::deleteTracked,
                 )
             },
+            stallsSlot = { detail ->
+                MerchantStallsSection(
+                    parent = detail,
+                    stalls = stallsUnder(detail, activeMerchants),
+                    onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
+                )
+            },
         )
 
         // 编辑器弹窗在路由级、滚动容器之外发射，避免弹窗挂载在 verticalScroll 子树内触发重组循环。

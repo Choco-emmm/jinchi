@@ -8,6 +8,7 @@ import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.orderedTimedThenUntimed
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.PantryFreshness
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.isEligibleForDailyPool
@@ -15,6 +16,8 @@ import com.campuseats.storage.isEligibleForDailyPool
 data class RecommendationFilters(
     val groupId: String? = null,
     val stance: MerchantStance? = null,
+    /** 到店场所子类型过滤；null 表示不按子类型区分（含「只看食堂」）。 */
+    val venueKind: OnSiteKind? = null,
 )
 
 sealed interface RecommendationReason {
@@ -125,6 +128,7 @@ class RecommendationEngine(
             }
             .filter { filters.stance == null || it.merchant.stance == filters.stance }
             .filter { filters.stance != null || it.merchant.stance != MerchantStance.AVOID }
+            .filter { filters.venueKind == null || it.merchant.venueKind == filters.venueKind }
             .filter { filters.groupId == null || it.groups.any { group -> group.id == filters.groupId } }
             .mapNotNull { profile ->
                 val records = recordsByMerchant[profile.merchant.id].orEmpty()

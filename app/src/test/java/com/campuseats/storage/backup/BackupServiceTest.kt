@@ -63,6 +63,7 @@ import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.AiInferredProfile
 import com.campuseats.storage.AiInferredTag
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TasteProfileRepository
@@ -1157,6 +1158,7 @@ class BackupServiceTest {
                 id = "m-location",
                 name = "三饭",
                 supplyMode = SupplyMode.ON_SITE,
+                venueKind = OnSiteKind.CANTEEN,
                 school = "广东工业大学",
                 campus = "大学城校区",
                 canteen = "三饭",
@@ -1188,6 +1190,7 @@ class BackupServiceTest {
         assertThat(restoredMerchant.merchant.canteen).isEqualTo("三饭")
         assertThat(restoredMerchant.merchant.floor).isEqualTo("二楼")
         assertThat(restoredMerchant.merchant.stall).isEqualTo("泰岛蛋")
+        assertThat(restoredMerchant.merchant.venueKind).isEqualTo(OnSiteKind.CANTEEN)
 
         val restoredMeal = MealRecordRepository(targetDb, clock).observeRecord(meal.id).first()!!
         assertThat(restoredMeal.stall).isEqualTo("泰岛蛋")
@@ -1224,6 +1227,8 @@ class BackupServiceTest {
         val restored = merchants.observeMerchant("m-old").first()!!
         assertThat(restored.merchant.school).isNull()
         assertThat(restored.merchant.stall).isNull()
+        // 旧备份缺 venueKind：回落 GENERIC，不凭 canteen 字段猜子类型。
+        assertThat(restored.merchant.venueKind).isEqualTo(OnSiteKind.GENERIC)
         val restoredMeal = meals.observeRecord("meal-old").first()
         assertThat(restoredMeal?.stall).isNull()
     }
@@ -1395,6 +1400,25 @@ class BackupServiceTest {
               "mode": "FULL",
               "exportedAtEpochMillis": 1760000000000,
               "merchants": [{"id": "m-legacy", "name": "旧版小店", "aliases": [], "supplyMode": "NOT_A_REAL_MODE", "channels": []}],
+              "groupBuyActivities": []
+            }
+        """.trimIndent()
+
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                service.importFull(service.decode(legacy), FullImportMode.MERGE, store)
+            }
+        }
+    }
+
+    @Test
+    fun importFull_unknownVenueKindCode_failsWithoutSilentFallback() = runTest {
+        val legacy = """
+            {
+              "schemaVersion": 1,
+              "mode": "FULL",
+              "exportedAtEpochMillis": 1760000000000,
+              "merchants": [{"id": "m-legacy", "name": "旧版小店", "aliases": [], "supplyMode": "ON_SITE", "venueKind": "NOT_A_REAL_VENUE_KIND", "channels": []}],
               "groupBuyActivities": []
             }
         """.trimIndent()

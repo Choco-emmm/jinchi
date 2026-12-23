@@ -10,6 +10,7 @@ import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.ChannelEntryEntity
@@ -192,6 +193,7 @@ internal fun BackupFile.publicPack(): RulePack {
     return RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, exportedAtEpochMillis, merchants.map { dto ->
         RulePackMerchant(
             name = dto.name, aliases = dto.aliases, supplyMode = dto.supplyMode,
+            venueKind = dto.venueKind,
             groups = dto.groupIds.mapNotNull(groupNames::get),
             channels = entries[dto.id].orEmpty().mapNotNull { channel ->
                 val platform = runCatching { ChannelPlatform.fromRaw(channel.platform) }.getOrNull()
@@ -225,6 +227,8 @@ internal fun RulePack.validated(): RulePack {
     return copy(merchants = merchants.map { row ->
         require(row.name.isNotBlank())
         SupplyMode.fromCode(row.supplyMode)
+        // 旧清单缺字段回落 GENERIC；未知非空编码在此显式失败，不静默归到默认场所类型。
+        OnSiteKind.fromCode(row.venueKind)
         row.copy(
             name = row.name.trim(),
             aliases = cleanNames(row.aliases),
@@ -463,6 +467,7 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         if (local == null) {
             merchantDao().insertMerchant(MerchantEntity(
                 id = id, name = row.name, aliases = row.aliases, supplyMode = SupplyMode.fromCode(row.supplyMode),
+                venueKind = OnSiteKind.fromCode(row.venueKind),
                 stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, personalReview = null,
                 publicIntro = incomingPublicIntro, menuText = null, ruleNote = diff.missingRuleNote,
                 canteen = row.canteen?.trim()?.takeIf { it.isNotEmpty() },

@@ -71,6 +71,7 @@ import com.campuseats.storage.MerchantPrefill
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.NoteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.components.NoteVisibilityTag
@@ -114,6 +115,10 @@ fun MerchantEditorScreen(
     }
     var supplyMode by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.supplyMode ?: initialSupplyMode)
+    }
+    // Spec2-9：到店子类型；仅 ON_SITE 有意义，非到店形态保存为 null（沿用 / 缺省 GENERIC）。
+    var venueKind by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.venueKind ?: OnSiteKind.GENERIC)
     }
     var schedule by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.schedule ?: MerchantSchedule.PERMANENT)
@@ -264,6 +269,7 @@ fun MerchantEditorScreen(
                 name = trimmedName,
                 aliases = aliases.toList(),
                 supplyMode = supplyMode,
+                venueKind = if (supplyMode == SupplyMode.ON_SITE) venueKind else null,
                 schedule = schedule,
                 stance = stance,
                 noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
@@ -499,6 +505,21 @@ fun MerchantEditorScreen(
                         label = { Text(mode.displayName) },
                         modifier = Modifier.testTag("supply_mode_${mode.code}"),
                     )
+                }
+            }
+
+            // 到店子类型：仅到店形态展示；食堂 / 普通餐厅 / 饮品店 / 通用实体店。
+            if (supplyMode == SupplyMode.ON_SITE) {
+                SectionHeader("到店子类型")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OnSiteKind.entries.forEach { option ->
+                        FilterChip(
+                            selected = venueKind == option,
+                            onClick = { venueKind = option },
+                            label = { Text(option.displayName) },
+                            modifier = Modifier.testTag("venue_kind_${option.code}"),
+                        )
+                    }
                 }
             }
 
