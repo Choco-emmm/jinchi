@@ -12,7 +12,12 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -33,6 +38,10 @@ fun HomeTakeoutSection(
 ) {
     if (orders.isEmpty()) return
 
+    val visible = orders
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    val rows = if (visible.size <= 1 || expanded) visible else visible.take(1)
+
     Card(
         shape = RoundedCornerShape(18.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer),
@@ -41,11 +50,28 @@ fun HomeTakeoutSection(
             .testTag("home_takeout"),
     ) {
         Column(Modifier.padding(horizontal = 10.dp, vertical = 2.dp)) {
-            orders.forEach { order ->
+            rows.forEach { order ->
                 TakeoutOrderRow(
                     order = order,
                     onMarkedPickedUp = onMarkedPickedUp,
                 )
+            }
+            if (visible.size > 1) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_takeout_expand"),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = { expanded = !expanded }) {
+                        Text(
+                            text = if (expanded) "收起" else "还有 ${visible.size - 1} 单外卖 · 展开",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                        )
+                    }
+                }
             }
         }
     }
