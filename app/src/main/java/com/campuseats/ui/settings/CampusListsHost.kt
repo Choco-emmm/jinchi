@@ -2,6 +2,7 @@ package com.campuseats.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -24,15 +25,18 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
 import com.campuseats.campus.adoptFeedback
 import com.campuseats.campus.DraftMergeSelection
@@ -88,6 +92,16 @@ internal fun CampusListsHost(
     var catalogWorks by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogCheckFailed by remember { mutableStateOf(false) }
     var mergePreview by remember { mutableStateOf<DraftUpdatePreview?>(null) }
+    val authorAccount = container.authorAccount
+    val author by authorAccount.author.collectAsState()
+    var myPublishedWorks by remember { mutableStateOf(emptyList<AuthorWork>()) }
+    var myWorksOwner by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(authorAccount) {
+        if (authorAccount.author.value == null) {
+            runCatchingUnlessCancelled { authorAccount.restore() }
+        }
+    }
 
     fun edit(draft: CampusListDraft?) {
         busy = true
@@ -218,11 +232,14 @@ internal fun CampusListsHost(
                             section = Section.CREATOR
                             edit(draft)
                         },
+                        onEditWork = { owner, work ->
+                            section = Section.CREATOR
+                            edit(work.correction(owner))
+                        },
                     ) { section = Section.IMPORTED }
                     Section.IMPORTED -> ImportedLists(container, onMerchant, onMessage)
                     Section.CREATOR -> {
                         var login by remember { mutableStateOf(false) }
-                        val author by container.authorAccount.author.collectAsState()
                         LaunchedEffect(store, draftRefresh) {
                             runCatchingUnlessCancelled { store.list() }
                                 .onSuccess { drafts = it }
@@ -243,6 +260,16 @@ internal fun CampusListsHost(
 
                         Button(onClick = { edit(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                             Text(if (author == null && !hasLocalDraft) "制作清单" else "制作新清单")
+                        }
+
+                        if (author != null && myWorksOwner == author?.id && myPublishedWorks.any { it.status != "removed" }) {
+                            MyPublishedWorksSection(
+                                works = myPublishedWorks,
+                                busy = busy,
+                                onEdit = { work ->
+                                    author?.id?.let { owner -> edit(work.correction(owner)) }
+                                },
+                            )
                         }
 
                         if (author != null) {
@@ -271,6 +298,8 @@ internal fun CampusListsHost(
                                 onLogin = { login = true },
                                 refreshSignal = publicationRefresh,
                                 onWorksLoaded = { owner, loaded ->
+                                    myPublishedWorks = loaded
+                                    myWorksOwner = owner
                                     runCatchingUnlessCancelled {
                                         container.campusRuleSyncService.syncWorks(owner, loaded)
                                     }
@@ -313,6 +342,60 @@ internal fun CampusListsHost(
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MyPublishedWorksSection(
+    works: List<AuthorWork>,
+    busy: Boolean,
+    onEdit: (AuthorWork) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().testTag("creator_my_published_works"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text("我的已发布清单", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "直接点编辑进入修订；保存后按审核规则提交，不必翻到投稿与审核区。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        works.filter { it.status != "removed" }.forEach { work ->
+            key(work.id, work.contentVersion, work.status) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(work.content.name, style = MaterialTheme.typography.bodyLarge)
+                        Text(
+                            when (work.status) {
+                                "published" -> "已发布 · 第 ${work.contentVersion} 版"
+                                "pending" -> "待审核"
+                                "returned" -> "已退回 · 可修改"
+                                else -> work.status
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    when (work.status) {
+                        "published" -> OutlinedButton(
+                            onClick = { onEdit(work) },
+                            enabled = !busy,
+                            modifier = Modifier.testTag("creator_edit_work_${work.id}"),
+                        ) { Text("编辑清单") }
+                        "returned" -> OutlinedButton(
+                            onClick = { onEdit(work) },
+                            enabled = !busy,
+                            modifier = Modifier.testTag("creator_edit_work_${work.id}"),
+                        ) { Text("修改退回稿") }
                     }
                 }
             }
