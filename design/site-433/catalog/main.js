@@ -40,7 +40,17 @@ const STATUS_LABELS = {
 };
 
 let catalog = [];
+let aggregation = { merchants: [], dishes: [] };
+let mode = 'lists';
 let activeWork = null;
+
+const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
+
+function setMode(next) {
+  mode = next;
+  modeButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
+  render();
+}
 
 function options(select, values, prompt) {
   select.replaceChildren(new Option(prompt, ''));
@@ -101,9 +111,20 @@ function renderStatus(container, report, receiptToken) {
 
 function render() {
   works.replaceChildren();
-  const matches = catalog.filter(w => w.school === school.value && w.campus === campus.value);
-  message.textContent = !school.value ? '请先选择学校' : !campus.value ? '请选择校区' :
-    matches.length ? matches.length + ' 份清单 · 优先展示最近维护的清单' : '该校区暂无清单';
+  if (!school.value) { message.textContent = '请先选择学校'; return; }
+  if (!campus.value) { message.textContent = '请选择校区'; return; }
+  if (mode === 'lists') renderLists();
+  else if (mode === 'merchants') renderMerchants();
+  else renderDishes();
+}
+
+function campusMatches(item) {
+  return item.school === school.value && item.campus === campus.value;
+}
+
+function renderLists() {
+  const matches = catalog.filter(campusMatches);
+  message.textContent = matches.length ? matches.length + ' 份清单 · 优先展示最近维护的清单' : '该校区暂无清单';
   for (const work of matches) {
     const card = document.createElement('article');
     const date = new Date(work.updated * 1000).toLocaleDateString('zh-CN');
@@ -134,6 +155,50 @@ line('p', work.merchants.length + ' 家商家' + (work.contactMerchantCount ? '�
     );
     for (const dishLine of dishLines) card.append(line('p', dishLine));
     card.append(action);
+    works.append(card);
+  }
+}
+
+function renderRecommenders(list) {
+  const out = [];
+  for (const reco of list) {
+    const date = new Date(reco.updated * 1000).toLocaleDateString('zh-CN');
+    const parts = [reco.author + ' · 《' + reco.workName + '》 · 第 ' + reco.contentVersion + ' 版'];
+    const reason = reco.dishReason || reco.storeReason;
+    if (reason) parts.push(reason);
+    parts.push(date);
+    out.push(line('p', parts.join('，')));
+  }
+  return out;
+}
+
+function renderMerchants() {
+  const matches = aggregation.merchants.filter(campusMatches);
+  message.textContent = matches.length ? matches.length + ' 位同学推荐的商家' : '该校区暂无同学推荐的商家，可切换校区或调整关键词。';
+  for (const place of matches) {
+    const card = document.createElement('article');
+    card.append(
+      line('h2', place.name),
+      line('small', place.authorCount + ' 位同学推荐'),
+    );
+    card.append(...renderRecommenders(place.recommenders));
+    for (const dish of place.dishes) {
+      card.append(line('p', '· ' + dish.name + ' · ' + dish.authorCount + ' 位推荐'));
+    }
+    works.append(card);
+  }
+}
+
+function renderDishes() {
+  const matches = aggregation.dishes.filter(campusMatches);
+  message.textContent = matches.length ? matches.length + ' 位同学推荐的美食' : '该校区暂无同学推荐的美食，可切换校区或调整关键词。';
+  for (const dish of matches) {
+    const card = document.createElement('article');
+    card.append(
+      line('h2', dish.name),
+      line('small', dish.parentName + ' · ' + dish.authorCount + ' 位同学推荐'),
+    );
+    card.append(...renderRecommenders(dish.recommenders));
     works.append(card);
   }
 }
@@ -175,6 +240,13 @@ async function load() {
     });
     if (!response.ok) throw new Error();
     catalog = (await response.json()).works;
+    try {
+      const aggResponse = await fetch('/v1/catalog/aggregations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        credentials: 'omit',
+      });
+      if (aggResponse.ok) aggregation = await aggResponse.json();
+    } catch { aggregation = { merchants: [], dishes: [] }; }
     options(school, catalog.map(w => w.school), '请选择学校');
     if (!catalog.length) {
       message.textContent = '暂无已发布的同校清单，请稍后再来。';
@@ -191,6 +263,7 @@ async function load() {
   }
 }
 
+modeButtons.forEach(btn => btn.onclick = () => setMode(btn.dataset.mode));
 reportKind.onchange = syncReportKind;
 reportClose.onclick = () => { reportPanel.hidden = true; };
 

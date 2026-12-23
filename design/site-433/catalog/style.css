@@ -19,6 +19,9 @@ label { display: block; flex: 1; min-width: 0; font-weight: bold; margin-top: 12
 select, input, textarea { display: block; width: 100%; max-width: 100%; margin-top: 6px; background: white; color: inherit; font-weight: normal; }
 .filters { margin-top: 32px; }
 .filters label { margin-top: 0; }
+.modes { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.mode-btn { background: white; color: #301e14; border-color: #d5bfa9; }
+.mode-btn.active { background: #af3515; border-color: #af3515; color: white; }
 h1 { margin: 16px 0 0; font-size: clamp(36px, 7vw, 58px); letter-spacing: -.04em; }
 [role=status], small, aside, .muted { color: #775642; }
 article, .panel { padding: 22px; margin-bottom: 18px; border: 1px solid #eddcc8; background: white; border-radius: 22px; }

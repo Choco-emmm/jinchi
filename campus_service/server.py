@@ -124,6 +124,8 @@ class Request:
                 return downloads.admin_view(self.server.download_stats_path)
         if route == "catalog":
             return catalog.catalog(self.db, data)
+        if route == "catalog/aggregations":
+            return catalog.aggregate(self.db, data)
         if route == "catalog/select":
             return catalog.select(self.db, data, self.now)
         if route == "catalog/deliver":

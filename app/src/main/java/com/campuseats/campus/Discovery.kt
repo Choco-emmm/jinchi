@@ -13,6 +13,28 @@ import kotlinx.serialization.json.*
 @Serializable
 data class CatalogMerchant(val id: String, val name: String)
 
+/**
+ * 目录条目公开投影（B11 多人推荐聚合用）。只携带可对外的公开资料，
+ * 不含联系方式、渠道、群绑定等私有字段；身份以稳定标识为准，不靠店名文本匹配。
+ */
+@Serializable
+data class CatalogEntry(
+    val id: String,
+    val name: String,
+    val entryKind: String = ENTRY_KIND_MERCHANT,
+    val placeId: String? = null,
+    val placeKind: String? = null,
+    val parentCanteenId: String? = null,
+    val supplyMode: String = "",
+    val aliases: List<String> = emptyList(),
+    val canteen: String? = null,
+    val floor: String? = null,
+    val stall: String? = null,
+    val ruleNote: String? = null,
+    val publicIntro: String? = null,
+    val recommendedDish: RecommendedDish? = null,
+)
+
 @Serializable
 data class CatalogWork(
     val id: String, val school: String, val campus: String, val name: String,
@@ -20,6 +42,8 @@ data class CatalogWork(
     val schemaVersion: Int, val senderAppVersion: AppVersion, val merchants: List<CatalogMerchant>,
     val importCount: Int = 0,
     val derivedFrom: DerivedOrigin? = null,
+    /** 与 [merchants] 对齐的公开条目投影；旧目录或缺省为空列表。 */
+    val items: List<CatalogEntry> = emptyList(),
 )
 
 @Serializable
