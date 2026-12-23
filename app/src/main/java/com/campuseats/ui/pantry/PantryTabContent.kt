@@ -601,7 +601,7 @@ private fun PantryControls(
                 tag = "pantry_zone_all",
                 onClick = { onZoneChange(null) },
             )
-            PantryStorageType.entries.forEach { type ->
+            PantryStorageType.physicalZones.forEach { type ->
                 ZoneFilterChip(
                     label = type.displayName,
                     selected = zoneFilter == type,
@@ -609,6 +609,12 @@ private fun PantryControls(
                     onClick = { onZoneChange(type) },
                 )
             }
+            ZoneFilterChip(
+                label = PantryStorageType.UNSET.displayName,
+                selected = zoneFilter == PantryStorageType.UNSET,
+                tag = "pantry_zone_UNSET",
+                onClick = { onZoneChange(PantryStorageType.UNSET) },
+            )
             TextButton(onClick = { onGridChange(!grid) }) {
                 Text(if (grid) "列表" else "网格")
             }

@@ -41,6 +41,7 @@ import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.ZoneSpaceSummary
+import com.campuseats.storage.capComparisonText
 
 /**
  * 囤货视图顶部的紧凑可折叠「空间与在途排单」概览条：
@@ -243,10 +244,30 @@ private fun ZoneSpaceRow(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "${zone.currentItemCount} 件",
+                text = zone.capComparisonText(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        // 手动状态与备注优先展示；仅在已设上限时显示件数对比，不从件数推断体积。
+        if (zone.manualStatus != PantrySpaceStatus.UNSET || !zone.capacityNote.isNullOrBlank()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (zone.manualStatus != PantrySpaceStatus.UNSET) {
+                    Text(
+                        text = zone.manualStatus.displayName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                zone.capacityNote?.takeIf { it.isNotBlank() }?.let { note ->
+                    Text(
+                        text = "备注：$note",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         FlowRow(

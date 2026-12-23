@@ -60,7 +60,7 @@ class PantrySpaceInflightService(
             .groupingBy { it.storageType }
             .fold(0) { acc, item -> acc + item.quantity.coerceAtLeast(0) }
 
-        val zones = PantryStorageType.entries.map { type ->
+        val zones = PantryStorageType.physicalZones.map { type ->
             val config = prefs.pantrySpace[type] ?: PantrySpaceConfig()
             val count = counts[type] ?: 0
             ZoneSpaceSummary(
