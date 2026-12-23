@@ -1,6 +1,5 @@
 package com.campuseats.ui.settings
 
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -84,10 +82,13 @@ internal fun DiscoverLists(
     onOpenDraft: (CampusListDraft) -> Unit = {},
     onImported: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("catalog", Context.MODE_PRIVATE) }
-    var school by remember { mutableStateOf(prefs.getString("school", null)) }
-    var campus by remember { mutableStateOf(if (school != null) prefs.getString("campus", null) else null) }
+    val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState()
+    var school by remember { mutableStateOf(preferredCampus?.school) }
+    var campus by remember { mutableStateOf(preferredCampus?.campus) }
+    LaunchedEffect(preferredCampus) {
+        school = preferredCampus?.school
+        campus = preferredCampus?.campus
+    }
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
@@ -223,6 +224,7 @@ internal fun DiscoverLists(
                             }
                         }
                         val result = container.commitCatalog(delivered, checked)
+                        val outcome = buildCatalogImportOutcome(checked, result.summary)
                         if (result.rows.isNotEmpty()) {
                             try {
                                 container.campusListService.recordCatalogImport(delivered.id, container.catalogDeviceId)
@@ -231,6 +233,12 @@ internal fun DiscoverLists(
                             } catch (_: Exception) {
                                 // 统计失败不影响本机已完成的导入；只影响官网与作者看到的导入次数。
                             }
+                            // 真实新增计数回写到未完成的引导草稿；无草稿（已完成或已放弃）时不重复计数。
+                            container.preferencesRepository.recordCatalogImportOutcome(
+                                outcome.merchantCount,
+                                outcome.ruleCount,
+                                outcome.contactableMerchants,
+                            )
                         }
                         active?.let { imports.discard(it) }
                         active = null
@@ -239,7 +247,13 @@ internal fun DiscoverLists(
                         if (result.rows.isEmpty()) {
                             onMessage("已跳过全部商家")
                         } else {
-                            onMessage(result.summary.listImportResult())
+                            onMessage(buildString {
+                                append(result.summary.listImportResult())
+                                if (outcome.contactableMerchants.isNotEmpty()) {
+                                    append("；其中 ${outcome.contactableMerchants.size} 家可联系老板进群：")
+                                    append(outcome.contactableMerchants.joinToString("、"))
+                                }
+                            })
                             onImported()
                         }
                     }
@@ -315,7 +329,7 @@ internal fun DiscoverLists(
     }
 
     val matches = works.filter { w ->
-        (school == null || w.school == school) && (campus == null || w.campus == campus) &&
+        w.matchesCampus(school, campus) &&
             (listOf(w.school, w.campus, w.name, w.author, w.note).any {
                 it.contains(query.trim(), true)
             } || w.merchants.any { it.name.contains(query.trim(), true) })
@@ -342,7 +356,9 @@ internal fun DiscoverLists(
                             onClick = {
                                 school = name
                                 campus = null
-                                prefs.edit().putString("school", name).remove("campus").apply()
+                                scope.launch {
+                                    container.preferencesRepository.setPreferredCampus(name, null)
+                                }
                             },
                             label = { Text(name) },
                             modifier = Modifier.testTag("campus_school_$name"),
@@ -354,7 +370,9 @@ internal fun DiscoverLists(
                         onClick = {
                             school = null
                             campus = null
-                            prefs.edit().clear().apply()
+                            scope.launch {
+                                container.preferencesRepository.setPreferredCampus(null, null)
+                            }
                         },
                         label = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -369,7 +387,9 @@ internal fun DiscoverLists(
                                 selected = campus == name,
                                 onClick = {
                                     campus = name
-                                    prefs.edit().putString("school", school).putString("campus", name).apply()
+                                    scope.launch {
+                                        container.preferencesRepository.setPreferredCampus(school, name)
+                                    }
                                 },
                                 label = { Text(name) },
                                 modifier = Modifier.testTag("campus_campus_$name"),

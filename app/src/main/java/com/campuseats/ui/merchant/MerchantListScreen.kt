@@ -123,6 +123,7 @@ fun MerchantListScreen(
     onImportFavorites: () -> Unit = {},
     onImportGroupList: () -> Unit = {},
     onOpenCampusLists: () -> Unit = {},
+    campusLabel: String? = null,
     onBack: (() -> Unit)? = null,
     showTopBar: Boolean = true,
     smartIds: Set<String> = emptySet(),
@@ -442,6 +443,7 @@ fun MerchantListScreen(
                     ) {
                         if (campusExpanded) {
                             CampusListsBanner(
+                                campusLabel = campusLabel,
                                 onCollapse = { campusExpanded = false },
                                 onOpen = onOpenCampusLists,
                             )
@@ -768,6 +770,7 @@ fun MerchantListScreen(
 
 @Composable
 private fun CampusListsBanner(
+    campusLabel: String?,
     onCollapse: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -800,7 +803,7 @@ private fun CampusListsBanner(
                     maxLines = 1,
                 )
                 Text(
-                    text = "浏览同校清单与同学推荐",
+                    text = campusLabel?.let { "当前：$it" } ?: "浏览同校清单与同学推荐",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

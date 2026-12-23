@@ -191,6 +191,7 @@ internal fun MealGuide(
                 activeStep = nextStep.name,
                 importedMerchantCount = draft?.importedMerchantCount ?: 0,
                 importedRuleCount = draft?.importedRuleCount ?: 0,
+                contactableMerchants = draft?.contactableMerchants ?: emptyList(),
             ),
         )
     }
@@ -350,6 +351,7 @@ internal fun MealGuide(
                                     budgetCents = budgetCents,
                                     importedMerchantCount = draft?.importedMerchantCount ?: 0,
                                     importedRuleCount = draft?.importedRuleCount ?: 0,
+                                    contactableMerchants = draft?.contactableMerchants ?: emptyList(),
                                     autoFollow = autoFollow,
                                 )
                                 LocalHelpEntry(onModel, onNotify, onSkip)
@@ -415,6 +417,7 @@ private fun ReadyOutcomes(
     budgetCents: Long?,
     importedMerchantCount: Int,
     importedRuleCount: Int,
+    contactableMerchants: List<String>,
     autoFollow: Boolean,
 ) {
     val outcomes = buildList {
@@ -424,6 +427,9 @@ private fun ReadyOutcomes(
         if (budgetCents != null) add("每餐预算 ≤ ¥${budgetCents / 100}")
         if (importedMerchantCount > 0) add("已导入 $importedMerchantCount 家商家")
         if (importedRuleCount > 0) add("已识别 $importedRuleCount 条规则")
+        if (contactableMerchants.isNotEmpty()) {
+            add("可联系老板进群：" + contactableMerchants.joinToString("、"))
+        }
         if (autoFollow) add("已开启自动追团")
     }
     val colors = MaterialTheme.colorScheme

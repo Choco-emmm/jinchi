@@ -64,6 +64,7 @@ fun MerchantManagementTab(
     val loaded = allMerchants ?: return
     val scope = rememberCoroutineScope()
     val prefs by remember(container) { container.preferencesRepository.observePreferences() }.collectAsState(initial = null)
+    val preferredCampus by remember(container) { container.preferencesRepository.observePreferredCampus() }.collectAsState()
     val configured = remember(prefs) { prefs?.let { it.l2BaseUrl.isNotBlank() && it.l2ModelName.isNotBlank() &&
         !container.l2SecretStore.read().isNullOrBlank() } == true }
     val sources by remember(container) { container.watchSourceRepository.observeAll() }.collectAsState(initial = emptyList())
@@ -158,6 +159,7 @@ fun MerchantManagementTab(
         onImportFavorites = onImportFavorites,
         onImportGroupList = onImportGroupList,
         onOpenCampusLists = onOpenCampusLists,
+        campusLabel = preferredCampus?.displayName,
         onBack = onBack,
         showTopBar = onBack != null,
         sort = sort,
