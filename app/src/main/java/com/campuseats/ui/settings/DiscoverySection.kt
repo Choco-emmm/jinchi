@@ -80,9 +80,30 @@ internal fun DiscoverLists(
     onUpdate: () -> Unit,
     onMessage: (String) -> Unit,
     onOpenDraft: (CampusListDraft) -> Unit = {},
+    onEditWork: (String, AuthorWork) -> Unit = { _, _ -> },
     onImported: () -> Unit,
 ) {
     val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState(initial = null)
+    val author by container.authorAccount.author.collectAsState()
+    var myWorks by remember { mutableStateOf(emptyList<AuthorWork>()) }
+    var myWorksOwner by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(author?.id) {
+        val active = author
+        if (active == null) {
+            myWorks = emptyList()
+            myWorksOwner = null
+        } else {
+            try {
+                myWorks = container.authorAccount.works(active.id)
+                myWorksOwner = active.id
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                myWorks = emptyList()
+                myWorksOwner = active.id
+            }
+        }
+    }
     var school by remember { mutableStateOf(preferredCampus?.school) }
     var campus by remember { mutableStateOf(preferredCampus?.campus) }
     LaunchedEffect(preferredCampus) {
@@ -286,6 +307,12 @@ internal fun DiscoverLists(
     }
 
     current?.let { work ->
+        val activeAuthor = author
+        val ownWork = if (activeAuthor != null && myWorksOwner == activeAuthor.id) {
+            myWorks.firstOrNull {
+                it.id == work.id && (it.status == "published" || it.status == "returned")
+            }
+        } else null
         GuideDetailPane(
             work = work,
             follows = follows,
@@ -324,6 +351,9 @@ internal fun DiscoverLists(
                     preview(container.campusListService.select(work, selected.toList()))
                 }
             },
+            onEditOwnWork = if (activeAuthor != null && ownWork != null) {
+                { onEditWork(activeAuthor.id, ownWork) }
+            } else null,
         )
         return
     }
@@ -511,6 +541,7 @@ private fun GuideDetailPane(
     onUnfollow: () -> Unit,
     onCopyDraft: () -> Unit,
     onPreview: () -> Unit,
+    onEditOwnWork: (() -> Unit)? = null,
 ) {
     val followed = follows.firstOrNull { it.workId == work.id }
     Column(
@@ -541,6 +572,19 @@ private fun GuideDetailPane(
         work.derivedFrom?.let {
             Text(
                 "派生自《${it.name}》· ${it.author} · 第${it.version}版",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        if (onEditOwnWork != null) {
+            Button(
+                enabled = !busy,
+                onClick = onEditOwnWork,
+                modifier = Modifier.fillMaxWidth().testTag("campus_detail_edit_own_work"),
+            ) { Text("编辑我的清单") }
+            Text(
+                "仅作者本人可见；修改后保存草稿，并按审核规则提交修订。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
