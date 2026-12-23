@@ -129,6 +129,10 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             onImportFavorites = onPickFavorites,
             onImportGroupList = onPickGroupList,
             onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
+            onBringToListEditor = { ids ->
+                container.merchantListSeed.set(ids)
+                navController.navigate(AppRoutes.campusLists(creator = true))
+            },
             onImportRulePack = { navController.navigate(AppRoutes.BACKUP_TEMPLATE_IMPORT) },
             visionDecision = currentVisionDecision(),
             onBack = { navController.popBackStack() },

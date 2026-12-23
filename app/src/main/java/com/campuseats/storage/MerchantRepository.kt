@@ -17,6 +17,9 @@ import java.util.UUID
 private fun MerchantDraft.draftBookingRules(): List<BookingWindowRule> =
     bookingWindowRules.ifEmpty { legacyRules(lunchBookingWindow, dinnerBookingWindow) }
 
+/** 批量分组操作：加入分组或移出分组。 */
+enum class GroupAssignMode { ATTACH, DETACH }
+
 class MerchantRepository(
     private val database: CampusEatsDatabase,
     private val clock: Clock,
@@ -97,6 +100,17 @@ class MerchantRepository(
         profiles: List<MerchantProfile>,
         filter: MerchantFilter,
     ): List<MerchantProfile> = profiles.filter { matchesFilter(it, filter) }
+
+    /**
+     * 商家检索：在 [filterMerchants] 的非查询筛选之上，按名称 / 别名 / 分组 / 主营 / 历史商品 /
+     * 绑定群名 / 备注匹配检索词，并为每条结果给出命中原因（[MerchantSearchHit.reasons]）。
+     * 备注与历史商品为本机私有数据，仅用于本地查找，不导出、不外发。
+     */
+    fun searchMerchants(
+        profiles: List<MerchantProfile>,
+        filter: MerchantFilter,
+        context: MerchantSearchContext = MerchantSearchContext(),
+    ): List<MerchantSearchHit> = MerchantMatcher.search(profiles, filter, context)
 
     /**
      * 历史回看用的商家名称索引：包含已归档商家（历史开团活动 / 跟团订单 / 用餐记录 /
@@ -317,6 +331,62 @@ class MerchantRepository(
                 updatedAtEpochMillis = clock.nowEpochMillis(),
             )
         )
+    }
+
+    /**
+     * 批量修改印象。整批在同一 Room 事务内提交；不存在的 id 被跳过。返回实际受影响的商家 id。
+     * 调用方在取消时不应触发本方法，保证未确认的选择不写入。
+     */
+    suspend fun batchSetStance(ids: Collection<String>, stance: MerchantStance): List<String> =
+        database.withTransaction {
+            val now = clock.nowEpochMillis()
+            val existing = merchantDao.getAllMerchants().associateBy { it.id }
+            ids.distinct().filter { it in existing }.map { id ->
+                val row = existing.getValue(id)
+                merchantDao.updateMerchant(
+                    row.copy(stance = stance, updatedAtEpochMillis = now)
+                )
+                id
+            }
+        }
+
+    /**
+     * 批量归档 / 恢复归档。整批事务提交；不存在的 id 被跳过。返回实际受影响的商家 id。
+     */
+    suspend fun batchSetArchived(ids: Collection<String>, archived: Boolean): List<String> =
+        database.withTransaction {
+            val now = clock.nowEpochMillis()
+            val existing = merchantDao.getAllMerchants().associateBy { it.id }
+            ids.distinct().filter { it in existing }.map { id ->
+                val row = existing.getValue(id)
+                merchantDao.updateMerchant(
+                    row.copy(isArchived = archived, updatedAtEpochMillis = now)
+                )
+                id
+            }
+        }
+
+    /**
+     * 批量加入或移出某自定义分组。整批事务提交；不存在的商家 id 或分组被跳过。
+     * 返回实际受影响的商家 id。
+     */
+    suspend fun batchAssignGroup(
+        ids: Collection<String>,
+        groupId: String,
+        mode: GroupAssignMode,
+    ): List<String> = database.withTransaction {
+        require(groupDao.getById(groupId) != null) { "分组不存在" }
+        val existing = merchantDao.getAllMerchants().associateBy { it.id }
+        val affected = ids.distinct().filter { it in existing }
+        when (mode) {
+            GroupAssignMode.ATTACH -> merchantDao.insertGroupCrossRefs(
+                affected.map { MerchantGroupCrossRef(merchantId = it, groupId = groupId) }
+            )
+            GroupAssignMode.DETACH -> affected.forEach { merchantId ->
+                merchantDao.deleteGroupCrossRef(merchantId, groupId)
+            }
+        }
+        affected
     }
 
     /**

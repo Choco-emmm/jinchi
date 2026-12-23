@@ -76,11 +76,14 @@ fun RulePackExportScreen(
     busy: Boolean = false,
     draft: CampusListDraft? = null,
     onSaveDraft: ((CampusListDraft) -> Unit)? = null,
+    initialSelectedIds: Set<String> = emptySet(),
 ) {
     var name by remember { mutableStateOf(draft?.name.orEmpty()) }
     var author by remember { mutableStateOf(draft?.author.orEmpty()) }
     var note by remember { mutableStateOf(draft?.note.orEmpty()) }
-    var selected by remember { mutableStateOf(draft?.merchants?.keys.orEmpty()) }
+    var selected by remember {
+        mutableStateOf(draft?.merchants?.keys.orEmpty().ifEmpty { initialSelectedIds })
+    }
     var edits by remember { mutableStateOf(draft?.merchants.orEmpty()) }
     var contacts by remember {
         mutableStateOf(draft?.merchants.orEmpty().mapValues { it.value.contacts.toSet() })

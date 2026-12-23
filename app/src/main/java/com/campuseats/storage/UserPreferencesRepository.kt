@@ -428,6 +428,17 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_PANTRY_GRID] = enabled }
     }
 
+    /** 观察商家列表排序选择（枚举名）；未设置时返回空串，由 UI 映射到默认排序。 */
+    fun observeMerchantSortName(): Flow<String> =
+        dataStore.data.map { it[KEY_MERCHANT_SORT] ?: "" }.distinctUntilChanged()
+
+    /** 保存商家列表排序选择；传入空串清除该偏好。 */
+    suspend fun setMerchantSortName(name: String) {
+        dataStore.edit { prefs ->
+            if (name.isEmpty()) prefs.remove(KEY_MERCHANT_SORT) else prefs[KEY_MERCHANT_SORT] = name
+        }
+    }
+
     /** 观察未完成引导的本地草稿；无草稿或坏数据时返回 null，由引导层按欢迎页重新开始。 */
     fun observeOnboardingDraft(): Flow<OnboardingDraft?> = dataStore.data
         .map { decodeOnboardingDraft(it[KEY_ONBOARDING_DRAFT_JSON]) }
@@ -1661,6 +1672,7 @@ class UserPreferencesRepository(
         private val KEY_MEAL_DECISION_TIMES = stringSetPreferencesKey("meal_decision_times")
         private val KEY_MEAL_PREFERRED_SOURCES = stringSetPreferencesKey("meal_preferred_sources")
         private val KEY_PANTRY_GRID = booleanPreferencesKey("pantry_grid")
+        private val KEY_MERCHANT_SORT = stringPreferencesKey("merchant_sort")
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
@@ -1687,6 +1699,7 @@ class UserPreferencesRepository(
             "preferred_campus",
             "startup_pending",
             "pantry_grid",
+            "merchant_sort",
             "meal_alternatives",
             "meal_dish_alternatives",
             "last_update_check_epoch_millis",

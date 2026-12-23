@@ -88,6 +88,8 @@ internal fun CampusListsHost(
     var publicationRefresh by remember { mutableIntStateOf(0) }
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
+    // 商家多选带入创作中心：一次性读取待带入的商家 id，随后清空内存状态（不落库）。
+    val initialSelectedIds = remember { container.merchantListSeed.consume() }
     var busy by remember { mutableStateOf(false) }
     var catalogWorks by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogCheckFailed by remember { mutableStateOf(false) }
@@ -177,6 +179,7 @@ internal fun CampusListsHost(
         RulePackExportHost(
             it, container, onCancel = { catalog = null }, onMessage = onMessage,
             draft = editing, savingDraft = busy,
+            initialSelectedIds = initialSelectedIds,
             onSaveDraft = { draft ->
                 busy = true
                 scope.launch {

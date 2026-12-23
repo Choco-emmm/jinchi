@@ -89,8 +89,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.displayTitle
+import com.campuseats.storage.GroupAssignMode
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MerchantFilter
+import com.campuseats.storage.MerchantMatchReason
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
@@ -100,9 +102,12 @@ import com.campuseats.ui.components.StancePill
 import com.campuseats.ui.components.StatusPill
 import com.campuseats.ui.components.SupplyModePill
 
-/** 商家列表排序方式：默认收藏置顶，可切换开团优先或按名称排序。 */
+/** 商家列表排序方式：默认收藏置顶，可按常吃、最近使用、开团优先或名称排序。 */
 enum class MerchantSort(val label: String) {
     FAVORITE_FIRST("收藏置顶"),
+    FREQUENT("常吃优先"),
+    RECENT("最近使用"),
+    RECENTLY_ADDED("最近添加"),
     ACTIVE_FIRST("正在开团优先"),
     NAME_ASC("按名称排序"),
 }
@@ -122,6 +127,11 @@ fun MerchantListScreen(
     onDeleteGroup: (String) -> Unit,
     onRestoreMerchant: (String) -> Unit = {},
     onBatchDeleteMerchants: (List<String>) -> Unit = {},
+    onBatchSetStance: (List<String>, MerchantStance) -> Unit = { _, _ -> },
+    onBatchSetArchived: (List<String>, Boolean) -> Unit = { _, _ -> },
+    onBatchAssignGroup: (List<String>, String, GroupAssignMode) -> Unit = { _, _, _ -> },
+    onBringToListEditor: (List<String>) -> Unit = {},
+    reasons: Map<String, List<MerchantMatchReason>> = emptyMap(),
     onImportFavorites: () -> Unit = {},
     onImportGroupList: () -> Unit = {},
     onOpenCampusLists: () -> Unit = {},
@@ -147,6 +157,12 @@ fun MerchantListScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var showBatchStanceDialog by remember { mutableStateOf(false) }
+    var showBatchArchiveDialog by remember { mutableStateOf(false) }
+    var showBatchGroupDialog by remember { mutableStateOf(false) }
+    var showBatchActionsMenu by remember { mutableStateOf(false) }
+    var pickedGroupId by remember { mutableStateOf<String?>(null) }
+    var groupAttachMode by remember { mutableStateOf(GroupAssignMode.ATTACH) }
     var campusExpanded by rememberSaveable { mutableStateOf(false) }
     val useInlineCreateAction = LocalDensity.current.fontScale >= 1.25f ||
         LocalConfiguration.current.screenWidthDp <= 360
@@ -375,6 +391,58 @@ fun MerchantListScreen(
                             modifier = Modifier.testTag("merchant_selection_select_all"),
                         ) {
                             Text(if (allVisibleSelected) "取消全选" else "全选")
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { showBatchActionsMenu = true },
+                                enabled = selectedIds.isNotEmpty(),
+                                modifier = Modifier.testTag("merchant_batch_actions_menu"),
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "批量操作")
+                            }
+                            DropdownMenu(
+                                expanded = showBatchActionsMenu,
+                                onDismissRequest = { showBatchActionsMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("批量改印象") },
+                                    leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        showBatchStanceDialog = true
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_stance"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("批量改分组") },
+                                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        pickedGroupId = null
+                                        showBatchGroupDialog = true
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_group"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("批量归档 / 恢复") },
+                                    leadingIcon = { Icon(Icons.Default.Unarchive, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        showBatchArchiveDialog = true
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_archive"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("带入清单编辑器") },
+                                    leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        onBringToListEditor(selectedIds.toList())
+                                        exitSelectionMode()
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_list"),
+                                )
+                            }
                         }
                         Button(
                             onClick = { showBatchDeleteConfirm = true },
@@ -669,6 +737,7 @@ fun MerchantListScreen(
                         MerchantListCard(
                             profile = profile,
                             artHistory = artHistory[id].orEmpty(),
+                            reasons = reasons[id].orEmpty(),
                             selectionMode = selectionMode,
                             selected = id in selectedIds,
                             onClick = {
@@ -853,6 +922,159 @@ fun MerchantListScreen(
             },
         )
     }
+
+    if (showBatchStanceDialog && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchStanceDialog = false },
+            modifier = Modifier.testTag("merchant_batch_stance_dialog"),
+            title = { Text("批量修改印象 · $count 家") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MerchantStance.entries.forEach { stance ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = {
+                                        val ids = selectedIds.toList()
+                                        showBatchStanceDialog = false
+                                        exitSelectionMode()
+                                        onBatchSetStance(ids, stance)
+                                    }
+                                )
+                                .testTag("merchant_stance_option_${stance.name}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StancePill(stance)
+                            Text(stance.displayName, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatchStanceDialog = false },
+                    modifier = Modifier.testTag("merchant_batch_stance_cancel"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    if (showBatchArchiveDialog && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchArchiveDialog = false },
+            modifier = Modifier.testTag("merchant_batch_archive_dialog"),
+            title = { Text("批量归档 · $count 家") },
+            text = { Text("将所选商家归档或恢复归档；选择取消则不做任何修改。") },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val ids = selectedIds.toList()
+                            showBatchArchiveDialog = false
+                            exitSelectionMode()
+                            onBatchSetArchived(ids, false)
+                        },
+                        modifier = Modifier.testTag("merchant_batch_archive_restore"),
+                    ) {
+                        Text("恢复归档")
+                    }
+                    Button(
+                        onClick = {
+                            val ids = selectedIds.toList()
+                            showBatchArchiveDialog = false
+                            exitSelectionMode()
+                            onBatchSetArchived(ids, true)
+                        },
+                        modifier = Modifier.testTag("merchant_batch_archive_confirm"),
+                    ) {
+                        Text("归档")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatchArchiveDialog = false },
+                    modifier = Modifier.testTag("merchant_batch_archive_cancel"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    if (showBatchGroupDialog && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchGroupDialog = false },
+            modifier = Modifier.testTag("merchant_batch_group_dialog"),
+            title = { Text("批量改分组 · $count 家") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = groupAttachMode == GroupAssignMode.ATTACH,
+                            onClick = { groupAttachMode = GroupAssignMode.ATTACH },
+                            label = { Text("加入分组") },
+                            modifier = Modifier.testTag("merchant_batch_group_mode_attach"),
+                        )
+                        FilterChip(
+                            selected = groupAttachMode == GroupAssignMode.DETACH,
+                            onClick = { groupAttachMode = GroupAssignMode.DETACH },
+                            label = { Text("移出分组") },
+                            modifier = Modifier.testTag("merchant_batch_group_mode_detach"),
+                        )
+                    }
+                    if (groups.isEmpty()) {
+                        Text("暂无自定义分组", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        groups.forEach { group ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(onClick = { pickedGroupId = group.id })
+                                    .testTag("merchant_batch_group_option_${group.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Checkbox(checked = pickedGroupId == group.id, onCheckedChange = { pickedGroupId = group.id })
+                                Text("#${group.name}", style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val groupId = pickedGroupId ?: return@Button
+                        val ids = selectedIds.toList()
+                        showBatchGroupDialog = false
+                        exitSelectionMode()
+                        onBatchAssignGroup(ids, groupId, groupAttachMode)
+                    },
+                    enabled = pickedGroupId != null,
+                    modifier = Modifier.testTag("merchant_batch_group_confirm"),
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatchGroupDialog = false },
+                    modifier = Modifier.testTag("merchant_batch_group_cancel"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
 }
 
 @Composable
@@ -1029,6 +1251,7 @@ private fun MerchantSortBottomSheet(
 private fun MerchantListCard(
     profile: MerchantProfile,
     artHistory: List<String>,
+    reasons: List<MerchantMatchReason>,
     selectionMode: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
@@ -1109,6 +1332,20 @@ private fun MerchantListCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (reasons.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            reasons.take(4).forEach { reason ->
+                                StatusPill(
+                                    text = reason.label,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
                     }
                 }
                 if (selectionMode) {
