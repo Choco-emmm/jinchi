@@ -12,13 +12,15 @@ enum class DuplicateReason {
 }
 
 /**
- * 新建 / 编辑前的商家身份草稿。校区、位置等扩展字段在后续形态细化工单接入后，
- * 在此补充对应比对维度；当前仅按名称、别名、渠道目标比对。
+ * 新建 / 编辑前的商家身份草稿。学校 / 校区用于区分不同校区的同名商家；
+ * 两侧都明确填写且不一致时不判为重复，任一侧为空视为位置未知。
  */
 data class MerchantIdentityDraft(
     val name: String,
     val aliases: List<String> = emptyList(),
     val channelTargets: List<String> = emptyList(),
+    val school: String? = null,
+    val campus: String? = null,
 )
 
 /** 一条只读的疑似重复候选：不携带任何合并动作，供“查看已有”或“仍要另建”两个分支使用。 */
@@ -51,8 +53,20 @@ class MerchantDuplicateDetector(
 
         return merchants
             .filter { it.merchant.id != selfId }
+            .filter { sameCampus(draft, it.merchant) }
             .mapNotNull { profile -> match(draftName, draftAliases, draftChannels, profile) }
             .sortedBy { it.tier.ordinal }
+    }
+
+    /** 两侧学校 / 校区都明确填写且不一致时判为不同校区；任一侧为空视为位置未知，不据此拆分。 */
+    private fun sameCampus(draft: MerchantIdentityDraft, existing: com.campuseats.storage.Merchant): Boolean {
+        fun matches(left: String?, right: String?): Boolean {
+            val l = left?.trim().orEmpty()
+            val r = right?.trim().orEmpty()
+            if (l.isEmpty() || r.isEmpty()) return true
+            return l == r
+        }
+        return matches(draft.school, existing.school) && matches(draft.campus, existing.campus)
     }
 
     private fun match(

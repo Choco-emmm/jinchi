@@ -138,6 +138,21 @@ fun MerchantEditorScreen(
     var ruleNote by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.ruleNote ?: "")
     }
+    var school by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.school ?: "")
+    }
+    var campus by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.campus ?: "")
+    }
+    var canteen by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.canteen ?: "")
+    }
+    var floor by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.floor ?: "")
+    }
+    var stall by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.stall ?: "")
+    }
     var aliasInput by remember { mutableStateOf("") }
     val aliases = remember(existingProfile?.merchant?.id) {
         mutableStateListOf<String>().apply {
@@ -203,6 +218,11 @@ fun MerchantEditorScreen(
                         notes = notes.trim().takeIf { it.isNotEmpty() },
                         menuText = menuText.trim(),
                         ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
+                        school = school.trim().takeIf { it.isNotEmpty() },
+                        campus = campus.trim().takeIf { it.isNotEmpty() },
+                        canteen = canteen.trim().takeIf { it.isNotEmpty() },
+                        floor = floor.trim().takeIf { it.isNotEmpty() },
+                        stall = stall.trim().takeIf { it.isNotEmpty() },
                         groupIds = selectedGroupIds,
                         channels = validChannels.map { row ->
                             ChannelEntryDraft(
@@ -460,6 +480,64 @@ fun MerchantEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("merchant_rule_note"),
+                )
+            }
+
+            EditorFormCard("位置（选填）") {
+                OutlinedTextField(
+                    value = school,
+                    onValueChange = { school = it },
+                    label = { Text("学校") },
+                    placeholder = { Text("如：广东工业大学") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_school"),
+                )
+                OutlinedTextField(
+                    value = campus,
+                    onValueChange = { campus = it },
+                    label = { Text("校区") },
+                    placeholder = { Text("如：大学城校区") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_campus"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = canteen,
+                        onValueChange = { canteen = it },
+                        label = { Text("食堂 / 园所") },
+                        placeholder = { Text("如：三饭") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("merchant_canteen"),
+                    )
+                    OutlinedTextField(
+                        value = floor,
+                        onValueChange = { floor = it },
+                        label = { Text("楼层") },
+                        placeholder = { Text("如：二楼") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("merchant_floor"),
+                    )
+                }
+                OutlinedTextField(
+                    value = stall,
+                    onValueChange = { stall = it },
+                    label = { Text("具名档口（不要求编号）") },
+                    placeholder = { Text("如：泰岛蛋") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_stall"),
                 )
             }
 
