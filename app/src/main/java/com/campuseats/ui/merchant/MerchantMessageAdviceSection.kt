@@ -34,8 +34,8 @@ internal fun MerchantMessageAdviceSection(sources: List<MerchantMessageAdviceSou
                     "来自《${source.workName}》· ${source.author}",
                     style = MaterialTheme.typography.labelMedium,
                 )
-                source.advice.options.forEach { code ->
-                    Text("· ${MessageAccessAdviceOptions.label(code)}", style = MaterialTheme.typography.bodyMedium)
+                MessageAccessAdviceOptions.displayRows(source.advice.options).forEach { row ->
+                    Text("· ${row.label}", style = MaterialTheme.typography.bodyMedium)
                 }
                 if (source.advice.note.isNotBlank()) {
                     Text("补充：${source.advice.note}", style = MaterialTheme.typography.bodyMedium)

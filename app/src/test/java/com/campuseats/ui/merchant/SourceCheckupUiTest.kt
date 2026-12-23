@@ -134,7 +134,7 @@ class SourceCheckupUiTest {
         ui.waitForTag(SmartConfigTags.CHECKUP)
         ui.waitForTag(SmartConfigTags.checkup(SourceCheckupIssue.ZERO_ARRIVAL))
             .assertTextContains("绑定以来没收到过这个群的通知")
-        ui.onNodeWithText("在微信群把团长设为「关注的群成员」，或请团长开团时 @所有人", substring = true)
+        ui.onNodeWithText("在微信群开启 @我、@所有人、群公告通知，或把团长设为「关注的群成员」", substring = true)
             .assertExists()
         ui.onNodeWithText("今吃不读取微信关注名单", substring = true).assertExists()
         ui.onNodeWithText("近期没有可用通知样本", substring = true).assertExists()
