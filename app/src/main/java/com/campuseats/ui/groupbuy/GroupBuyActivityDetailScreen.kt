@@ -63,6 +63,8 @@ import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.OrderFulfillmentState
+import com.campuseats.storage.ActivityChangeEvent
+import com.campuseats.storage.ActivityChangeKind
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
@@ -156,8 +158,14 @@ fun GroupBuyActivityDetailHost(
         }
     }
     val audit = entryContext?.audit
+    val changes by produceState<List<ActivityChangeEvent>>(emptyList(), activity?.id) {
+        value = emptyList()
+        val target = activity ?: return@produceState
+        container.groupBuyRepository.observeActivityChanges(target.id).collect { value = it }
+    }
     GroupBuyActivityDetailScreen(
         captureAudit = audit,
+        changes = changes,
         watchSources = entryContext?.sources,
         onOpenMerchantDetail = { activity?.let { onOpenMerchantDetail(it.merchantId) } },
         onCopyMerchantName = profile?.let { merchant ->
@@ -341,6 +349,7 @@ fun GroupBuyActivityDetailScreen(
     onOpenAiSettings: () -> Unit = {},
     onDismissVisionEntry: (() -> Unit)? = null,
     captureAudit: CaptureAuditLog? = null,
+    changes: List<ActivityChangeEvent> = emptyList(),
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
@@ -519,6 +528,13 @@ fun GroupBuyActivityDetailScreen(
                             },
                         )
                     }
+
+                    ActivityChangeTimelineSection(
+                        activity = activity,
+                        changes = changes,
+                        pointNameById = pointNameById,
+                        zoneId = zoneId,
+                    )
                 }
             }
         }
@@ -844,6 +860,75 @@ private fun ReadOnlyActivityHeader(
                 }
             }
 
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActivityChangeTimelineSection(
+    activity: GroupBuyActivity,
+    changes: List<ActivityChangeEvent>,
+    pointNameById: Map<String, String>,
+    zoneId: ZoneId,
+) {
+    if (changes.isEmpty()) return
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_detail_changes"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "本场变动",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "最近更新 ${GroupBuyTimes.instantText(activity.updatedAtEpochMillis, zoneId)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("activity_detail_last_updated"),
+                )
+            }
+            changes.forEachIndexed { index, change ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_detail_change_$index"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        text = change.kind.displayName,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val pointLabel = change.pointId?.let { pointNameById[it] }
+                    val detail = listOfNotNull(change.detail, pointLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    Text(
+                        text = if (detail.isNotBlank()) detail else change.kind.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = GroupBuyTimes.instantText(change.recordedAtEpochMillis, zoneId),
+                        style = MaterialTheme.typography.bodySmall.tabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

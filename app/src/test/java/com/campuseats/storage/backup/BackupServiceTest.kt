@@ -19,6 +19,8 @@ import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.ActivityCustomEntry
 import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.ActivityChangeKind
+import com.campuseats.storage.ChangeEvidenceSource
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.ChannelEntryDraft
@@ -5239,5 +5241,60 @@ class BackupServiceTest {
         )
         assertThat(targetDb.takeoutOrderDao().getAll()).isEmpty()
         targetDb.close()
+    }
+
+    @Test
+    fun fullBackupRoundTripsActivityChangeEvents() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                id = "m-changes",
+                name = "变动校园馆",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                channels = emptyList(),
+            ),
+        )
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                summary = "变动团",
+                mealDateEpochDay = clock.today().toEpochDay(),
+                mealSlot = CampusMealSlot.DINNER,
+            ),
+        )
+        groupBuys.joinCampusActivity(activity.id, null, null)
+        groupBuys.completeCampusActivity(activity.id)
+
+        val file = service.exportFull()
+        val dtoChanges = file.groupBuyActivities.single().changes
+        assertThat(dtoChanges.map { it.kind }).containsAtLeast(
+            "JOINED",
+            "COMPLETED",
+        )
+
+        val text = service.encode(file)
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-activity-changes")),
+        )
+
+        val restored = GroupBuyRepository(targetDb, clock).listActivityChanges(activity.id)
+        assertThat(restored.map { it.kind.name }).containsAtLeast("JOINED", "COMPLETED")
+        assertThat(restored.first { it.kind == ActivityChangeKind.JOINED }.evidenceSource)
+            .isEqualTo(ChangeEvidenceSource.MANUAL)
+        targetDb.close()
+    }
+
+    @Test
+    fun legacyBackupWithoutActivityChanges_restoresEmptyListSafely() = runTest {
+        val legacy = BackupFile(
+            schemaVersion = 1,
+            mode = BackupMode.FULL,
+            exportedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        val decoded = service.decode(service.encode(legacy))
+        assertThat(decoded.groupBuyActivities.flatMap { it.changes }).isEmpty()
     }
 }
