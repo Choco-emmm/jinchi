@@ -231,6 +231,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         ),
     ) { backStackEntry ->
         val groups = currentGroups()
+        val existingMerchants = currentActiveMerchants()
         val initialModeName = backStackEntry.arguments?.getString("supplyMode")
         val initialMode = SupplyMode.fromCode(initialModeName ?: SupplyMode.DELIVERY.code)
 
@@ -238,6 +239,8 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             existingProfile = null,
             initialSupplyMode = initialMode,
             groups = groups,
+            existingMerchants = existingMerchants,
+            onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
             onBack = { navController.popBackStack() },
             onCreateGroupInline = { groupName, onCreated ->
                 scope.launch {
@@ -601,6 +604,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         arguments = listOf(navArgument("merchantId") { type = NavType.StringType }),
     ) { backStackEntry ->
         val groups = currentGroups()
+        val existingMerchants = currentActiveMerchants()
         val merchantId = backStackEntry.arguments?.getString("merchantId").orEmpty()
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
@@ -611,6 +615,8 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 existingProfile = profile,
                 initialSupplyMode = profile!!.merchant.supplyMode,
                 groups = groups,
+                existingMerchants = existingMerchants,
+                onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onBack = { navController.popBackStack() },
                 onCreateGroupInline = { groupName, onCreated ->
                     scope.launch {

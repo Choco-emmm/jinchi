@@ -171,4 +171,40 @@ class MerchantQuickAddEntryUiTest {
         assertThat(stock.single().merchantId).isEqualTo(newMerchantId)
         assertThat(stock.single().itemName).isEqualTo("囤货贝果")
     }
+
+    @Test
+    fun newMerchantForm_duplicateName_requiresExplicitConfirmation_beforeCreating() {
+        composeRule.setContent { CampusEatsApp(container = container) }
+        composeRule.waitForTag("tab_TODAY")
+
+        composeRule.waitForTag("tab_MERCHANTS").performClick()
+        composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
+        val createEntryTag = if (
+            composeRule.onAllNodesWithTag("merchant_create_inline_action").fetchSemanticsNodes().isNotEmpty()
+        ) "merchant_create_inline_action" else "fab_create_merchant"
+        composeRule.onNodeWithTag(createEntryTag).performClick()
+        composeRule.waitForTag("merchant_name_input").performTextInput("面包房")
+
+        // 完整新建表单也展示疑似重复提示；直接保存必须先确认另建。
+        composeRule.waitForTag("merchant_duplicate_warning").assertIsDisplayed()
+        composeRule.onNodeWithTag("save_merchant_button").performClick()
+        composeRule.waitForTag("merchant_duplicate_save_anyway").assertIsDisplayed()
+        val countBeforeConfirm = runBlocking {
+            container.merchantRepository
+                .observeMerchants(MerchantFilter(includeArchived = true))
+                .first()
+                .count { it.merchant.name == "面包房" }
+        }
+        assertThat(countBeforeConfirm).isEqualTo(1)
+
+        composeRule.onNodeWithTag("merchant_duplicate_save_anyway").performClick()
+        composeRule.waitForCondition("duplicate merchant saved after explicit choice") {
+            runBlocking {
+                container.merchantRepository
+                    .observeMerchants(MerchantFilter(includeArchived = true))
+                    .first()
+                    .count { it.merchant.name == "面包房" } == 2
+            }
+        }
+    }
 }
