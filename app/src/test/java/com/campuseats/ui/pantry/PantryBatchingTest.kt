@@ -72,7 +72,7 @@ class PantryBatchingTest {
     }
 
     @Test
-    fun nearestExpiryIsNullWhenNoBatchHasExpiry_andTotalSumsRemaining() {
+    fun batchesWithSameKeyMergeRegardlessOfExpiry_andTotalSumsRemaining() {
         val noExpiry = batch(
             id = "no-expiry",
             name = "核桃",
@@ -94,15 +94,34 @@ class PantryBatchingTest {
             sourceLabel = "老家寄的",
         )
 
+        // 分组只按来源 / 温区 / 单位 / 品名，到期日不参与分组；同键并入同一组，最近到期日取最早。
         val groups = groupPantryBatches(listOf(noExpiry, withExpiry))
 
-        assertThat(groups).hasSize(2)
-        val noExpiryGroup = groups.first { it.batches.first().id == "no-expiry" }
-        assertThat(noExpiryGroup.nearestExpiryEpochDay).isNull()
-        assertThat(noExpiryGroup.totalQuantity).isEqualTo(4)
-        val withExpiryGroup = groups.first { it.batches.first().id == "with-expiry" }
-        assertThat(withExpiryGroup.nearestExpiryEpochDay).isEqualTo(today + 9)
-        assertThat(withExpiryGroup.totalQuantity).isEqualTo(3)
+        assertThat(groups).hasSize(1)
+        val group = groups.single()
+        assertThat(group.totalQuantity).isEqualTo(7)
+        assertThat(group.nearestExpiryEpochDay).isEqualTo(today + 9)
+        // 组内最早到期优先，无到期日靠后。
+        assertThat(group.batches.map { it.id }).containsExactly("with-expiry", "no-expiry").inOrder()
+    }
+
+    @Test
+    fun groupNearestExpiryIsNullWhenNoBatchHasExpiry() {
+        val item = batch(
+            id = "no-expiry",
+            name = "木耳",
+            merchantId = null,
+            unit = "份",
+            zone = PantryStorageType.ROOM_TEMP,
+            quantity = 4,
+            expiresOn = null,
+            sourceLabel = null,
+        )
+
+        val group = groupPantryBatches(listOf(item)).single()
+
+        assertThat(group.nearestExpiryEpochDay).isNull()
+        assertThat(group.totalQuantity).isEqualTo(4)
     }
 
     @Test
@@ -153,8 +172,9 @@ class PantryBatchingTest {
             .containsExactly("recent", "old").inOrder()
         assertThat(sortPantryGroups(listOf(old, large), PantrySortOption.QUANTITY, today).map { it.batches.first().id })
             .containsExactly("large", "old").inOrder()
+        // 名称按大小写不敏感的字符串自然序排列（可颂先于贝果）。
         assertThat(sortPantryGroups(listOf(old, recent), PantrySortOption.NAME, today).map { it.batches.first().id })
-            .containsExactly("old", "recent").inOrder()
+            .containsExactly("recent", "old").inOrder()
     }
 
     private fun batch(

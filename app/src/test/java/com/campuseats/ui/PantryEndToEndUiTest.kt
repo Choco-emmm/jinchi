@@ -519,6 +519,24 @@ class PantryEndToEndUiTest {
 
     @Test
     fun merchantDetail_showsEmbeddedPantrySectionAndQuickAddEntry() {
+        // 同商家保留另一批现货：目标批次归零后记录区块不随唯一现货卸载，扣减反馈浮条与撤销入口可达。
+        // 唯一批次归零时「原位短暂显示已用完 + 撤销」属 B23 连续扣减范围，不在本票断言。
+        val today = clock.today().toEpochDay().toInt()
+        runBlocking {
+            container.pantryRepository.upsert(
+                PantryItemDraft(
+                    id = "pantry-keep",
+                    merchantId = merchantId,
+                    itemName = "原味吐司",
+                    quantity = 2,
+                    unit = "袋",
+                    storageType = PantryStorageType.FRIDGE,
+                    producedOnEpochDay = today - 2,
+                    expiresOnEpochDay = today + 3,
+                    referencePriceCents = 1000,
+                ),
+            )
+        }
         composeRule.setContent { CampusEatsApp(container = container) }
 
         composeRule.waitForTag("tab_PANTRY").performClick()

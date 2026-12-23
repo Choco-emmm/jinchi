@@ -610,7 +610,8 @@ private fun PantryGroupCard(
 ) {
     val firstBatch = group.batches.first()
     val groupTag = "pantry_group_${firstBatch.id}"
-    var expanded by rememberSaveable(groupTag) { mutableStateOf(group.batchCount > 1) }
+    // 默认展开：单批也保留既有批次卡片与扣减/编辑/记餐入口，旧稳定 tag 保持可达。
+    var expanded by rememberSaveable(groupTag) { mutableStateOf(true) }
     val freshness = group.freshness(todayEpochDay)
     val semantic = LocalSemanticColors.current
 

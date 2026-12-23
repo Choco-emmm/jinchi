@@ -2,12 +2,14 @@ package com.campuseats.ui.pantry
 
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.InflightOrderEntry
@@ -27,6 +29,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h1900dp")
@@ -48,13 +51,13 @@ class PantryBatchingUiTest {
             zone = PantryStorageType.FREEZER, quantity = 2, expiresOn = today + 12, createdAt = 200L,
         ),
         pantryItem(
-            id = "c", name = "核桃", merchantId = null, sourceLabel = "老家寄的",
+            id = "c", name = "核桃", merchantId = null, unit = "份", sourceLabel = "老家寄的",
             zone = PantryStorageType.ROOM_TEMP, quantity = 1, expiresOn = null,
         ),
     )
     private val depleted = listOf(
         pantryItem(
-            id = "old", name = "贝果旧批次", merchantId = "bakery",
+            id = "old", name = "贝果旧批次", merchantId = "bakery", unit = "份",
             zone = PantryStorageType.FRIDGE, quantity = 0, expiresOn = today - 2,
         ),
     )
@@ -112,8 +115,8 @@ class PantryBatchingUiTest {
         mount()
 
         composeRule.onNodeWithTag("pantry_group_a").assertIsDisplayed()
-        composeRule.onNodeWithText("共 5 袋 · 2 批", substring = true).assertIsDisplayed()
-        composeRule.onNodeWithText("5 天后到期", substring = true).assertIsDisplayed()
+        // 组头部汇总文案为单一节点，避免与批次卡片上的到期日文案重复命中。
+        composeRule.onNodeWithText("共 5 袋 · 2 批 · 5 天后到期", substring = true).assertIsDisplayed()
         // 展开后逐批数量 / 日期 / 价格可查。
         composeRule.onNodeWithTag("pantry_card_a").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_b").assertIsDisplayed()
@@ -136,6 +139,7 @@ class PantryBatchingUiTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun longNameInEditorDialogIsFullyReadableWithoutOverflow() {
         val longName = "手工烘焙低糖少油早餐家庭分享装独立包装每日现做限量供应斑斓素米".repeat(2)
         val item = pantryItem(
@@ -154,7 +158,7 @@ class PantryBatchingUiTest {
 
         val name = composeRule.onNodeWithTag("pantry_name_input").assert(hasText(longName))
         val layouts = mutableListOf<TextLayoutResult>()
-        name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { layouts += it }
+        name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
         val layout = layouts.single()
         assertThat(layout.lineCount).isGreaterThan(1)
         assertThat(layout.getLineEnd(layout.lineCount - 1)).isEqualTo(longName.length)
