@@ -1553,6 +1553,7 @@ class UserPreferencesRepository(
             "last_notify_rebind_epoch_millis",
             "notify_health_records_json",
             "lexicon_seed_fingerprint",
+            "keyword_seed_version",
             "last_balance_refresh_epoch_millis",
         )
 

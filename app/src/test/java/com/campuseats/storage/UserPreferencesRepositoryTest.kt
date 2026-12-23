@@ -120,6 +120,17 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
+    fun freshInstallAfterLegacyKeywordMigrationStillNeedsOnboarding() = runTest {
+        val (repository, scope) = buildRepository()
+        try {
+            repository.migrateLegacyDeliveryBlockKeywords()
+            assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun mealPlanningPreferences_defaultSafelyAndPersistWithoutChangingPoolPolicy() = runTest {
         val (repository, scope) = buildRepository()
         val defaults = repository.observePreferences().first()
