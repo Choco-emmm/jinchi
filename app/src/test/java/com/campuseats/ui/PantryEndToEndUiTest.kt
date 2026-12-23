@@ -180,7 +180,9 @@ class PantryEndToEndUiTest {
         composeRule.waitForNode(hasTestTag("pantry_card_$ITEM_ID") and hasText("冷冻"))
         composeRule.waitForNode(hasTestTag(FoodArtTags.image("food_b03_bagel_plain")), useUnmergedTree = true)
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID")
-            .assert(hasText(ITEM_NAME) and hasText("1 袋") and hasText("临期") and hasText("冷冻"))
+            .assert(hasText(ITEM_NAME) and hasText("临期") and hasText("冷冻"))
+        composeRule.onNodeWithTag(FoodArtTags.quantity(ITEM_ID), useUnmergedTree = true)
+            .assert(hasText("1 袋"))
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("tab_PANTRY").performClick()
         composeRule.waitForText("列表").assertIsDisplayed()
@@ -256,7 +258,8 @@ class PantryEndToEndUiTest {
         // 同规格批次聚合进同一组：展开后两批上下排列，插画仍逐批保留。
         composeRule.onAllNodesWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
             .assertCountEquals(2)
-        first.assert(hasText("4 个")).performClick()
+        composeRule.onNodeWithTag(FoodArtTags.quantity("first"), useUnmergedTree = true).assert(hasText("4 个"))
+        first.performClick()
         val name = composeRule.waitForTag("pantry_name_input").assert(hasText(longName))
         val layouts = mutableListOf<TextLayoutResult>()
         name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
@@ -266,12 +269,16 @@ class PantryEndToEndUiTest {
         assertThat(layout.hasVisualOverflow).isFalse()
         composeRule.onNodeWithTag("pantry_quantity_input").performTextReplacement("3")
         composeRule.onNodeWithTag("pantry_save_button").performClick()
-        composeRule.waitForNode(hasTestTag("pantry_card_first") and hasText("3 个"))
+        composeRule.waitForNode(
+            hasTestTag(FoodArtTags.quantity("first")) and hasText("3 个"),
+            useUnmergedTree = true,
+        )
         composeRule.onNodeWithText("列表").performClick()
         composeRule.waitForText("网格")
         composeRule.onNodeWithTag("pantry_search_input").assert(hasText("斑斓"))
-        later.assert(hasText("6 个"))
-        first.assert(hasText("3 个")).performClick()
+        composeRule.onNodeWithTag(FoodArtTags.quantity("later"), useUnmergedTree = true).assert(hasText("6 个"))
+        composeRule.onNodeWithTag(FoodArtTags.quantity("first"), useUnmergedTree = true).assert(hasText("3 个"))
+        first.performClick()
         composeRule.waitForTag("pantry_quantity_input").assert(hasText("3"))
     }
 
