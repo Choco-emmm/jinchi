@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import com.campuseats.campus.CampusRuleSyncService
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 
@@ -24,7 +25,13 @@ internal class RuleSyncFeedback(
      */
     fun onLocalSaved(fallbackMessage: String? = null) {
         scope.launch {
-            val hint = runCatching { service.evaluateLocalChanges() }.getOrNull()
+            val hint = try {
+                service.evaluateLocalChanges()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
             if (hint != null && hint.affectedWorkCount > 0) {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val result = snackbarHostState.showSnackbar(

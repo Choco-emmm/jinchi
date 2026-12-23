@@ -76,7 +76,11 @@ fun AuthorAccountSection(
         }
     }
 
-    LaunchedEffect(account) { restore() }
+    LaunchedEffect(account) {
+        // 已恢复的会话在本次进程内保持有效，避免每次进入创作中心都把作者状态清空再拉回，
+        // 造成内容区反复卸载重载和并发请求。令牌失效时服务端 401 会走 forget 退回访客。
+        if (account.author.value == null) restore()
+    }
     ProfileEntryCard(
         title = "清单作者账号",
         description = author?.nickname ?: if (restoreFailed) "点击重试登录" else "邮箱登录投稿 · 访客可制作和私发",
