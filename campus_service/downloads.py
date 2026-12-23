@@ -12,7 +12,7 @@ import re
 import subprocess
 import tempfile
 import time
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
@@ -21,8 +21,11 @@ DEFAULT_STATE_PATH = Path("/var/lib/jinchi/apk-downloads-state.json")
 DEFAULT_APK_DIR = Path("/root/MoodCopilot/nginx/conf.d/choconote-sites/site/apk")
 DEFAULT_CONTAINER = "moodcopilot-icp-shell"
 LEGACY_WEB_SESSION_SECONDS = 900
+STATE_VERSION = 2
+LOCAL_TZ = timezone(timedelta(hours=8))
 
 _APK_PATH = re.compile(r"^/apk/jinchi-v([0-9]+\.[0-9]+\.[0-9]+)\.apk$")
+_DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
 _COMBINED = re.compile(
     r'^(?P<ip>\S+) \S+ \S+ \[(?P<time>[^\]]+)\] "(?P<request>[^"]*)" '
     r'(?P<status>\d{3}) (?P<bytes>\d+|-) "(?P<referer>[^"]*)" "(?P<ua>[^"]*)"'
@@ -39,7 +42,7 @@ def _empty_totals():
 
 def admin_view(path=DEFAULT_STATS_PATH):
     """Return a small, validated summary for the protected admin console."""
-    empty = {"available": False, "updatedAt": None, "totals": _empty_totals(), "versions": []}
+    empty = {"available": False, "updatedAt": None, "totals": _empty_totals(), "versions": [], "dates": []}
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
     except (OSError, ValueError, TypeError):
@@ -47,6 +50,7 @@ def admin_view(path=DEFAULT_STATS_PATH):
     if not isinstance(raw, dict):
         return empty
     entries = []
+    daily = {}
     for item in raw.get("versions", []):
         if not isinstance(item, dict) or not isinstance(item.get("version"), str):
             continue
@@ -56,8 +60,31 @@ def admin_view(path=DEFAULT_STATS_PATH):
         app = item.get("app")
         if type(web) is not int or type(app) is not int or web < 0 or app < 0:
             continue
-        entries.append({"version": item["version"], "web": web, "app": app, "total": web + app})
+        days = []
+        for day in item.get("dates", []):
+            if not isinstance(day, dict) or not isinstance(day.get("date"), str):
+                continue
+            if not _DATE.fullmatch(day["date"]):
+                continue
+            day_web = day.get("web")
+            day_app = day.get("app")
+            if type(day_web) is not int or type(day_app) is not int or day_web < 0 or day_app < 0:
+                continue
+            if not day_web and not day_app:
+                continue
+            days.append({"date": day["date"], "web": day_web, "app": day_app, "total": day_web + day_app})
+            bucket = daily.setdefault(day["date"], {"web": 0, "app": 0})
+            bucket["web"] += day_web
+            bucket["app"] += day_app
+        days.sort(key=lambda day: day["date"], reverse=True)
+        entries.append({
+            "version": item["version"], "web": web, "app": app, "total": web + app, "dates": days,
+        })
     entries.sort(key=lambda item: _version_key(item["version"]), reverse=True)
+    dates = [
+        {"date": date, "web": counts["web"], "app": counts["app"], "total": counts["web"] + counts["app"]}
+        for date, counts in sorted(daily.items(), key=lambda pair: pair[0], reverse=True)
+    ]
     totals = {
         "total": sum(item["total"] for item in entries),
         "web": sum(item["web"] for item in entries),
@@ -69,6 +96,7 @@ def admin_view(path=DEFAULT_STATS_PATH):
         "updatedAt": updated if type(updated) is int else None,
         "totals": totals,
         "versions": entries,
+        "dates": dates,
     }
 
 
@@ -167,6 +195,7 @@ class DownloadCollector:
 
     def _new_state(self):
         return {
+            "stateVersion": STATE_VERSION,
             "logPath": "",
             "logInode": None,
             "offset": 0,
@@ -177,14 +206,33 @@ class DownloadCollector:
 
     def _summary(self, state):
         versions = []
+        daily = {}
         for version, counts in state["versions"].items():
             if not re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version):
                 continue
             web = int(counts.get("web", 0))
             app = int(counts.get("app", 0))
-            if web or app:
-                versions.append({"version": version, "web": web, "app": app, "total": web + app})
+            if not web and not app:
+                continue
+            days = []
+            for date, day_counts in (counts.get("days") or {}).items():
+                if not _DATE.fullmatch(date):
+                    continue
+                day_web = int(day_counts.get("web", 0))
+                day_app = int(day_counts.get("app", 0))
+                if not day_web and not day_app:
+                    continue
+                days.append({"date": date, "web": day_web, "app": day_app, "total": day_web + day_app})
+                bucket = daily.setdefault(date, {"web": 0, "app": 0})
+                bucket["web"] += day_web
+                bucket["app"] += day_app
+            days.sort(key=lambda day: day["date"], reverse=True)
+            versions.append({"version": version, "web": web, "app": app, "total": web + app, "dates": days})
         versions.sort(key=lambda item: _version_key(item["version"]), reverse=True)
+        dates = [
+            {"date": date, "web": counts["web"], "app": counts["app"], "total": counts["web"] + counts["app"]}
+            for date, counts in sorted(daily.items(), key=lambda pair: pair[0], reverse=True)
+        ]
         return {
             "updatedAt": int(self.clock()),
             "totals": {
@@ -193,21 +241,29 @@ class DownloadCollector:
                 "app": sum(item["app"] for item in versions),
             },
             "versions": versions,
+            "dates": dates,
         }
+
+    def _bump(self, counts, date, source):
+        counts[source] = int(counts.get(source, 0)) + 1
+        days = counts.setdefault("days", {})
+        day = days.setdefault(date, {"web": 0, "app": 0})
+        day[source] = int(day.get(source, 0)) + 1
 
     def _record(self, state, entry, seen_dids, seen_sessions):
         classified = _classify(entry)
         if not classified:
             return False
         version, source, did, ua = classified
-        counts = state["versions"].setdefault(version, {"web": 0, "app": 0})
+        counts = state["versions"].setdefault(version, {"web": 0, "app": 0, "days": {}})
+        date = datetime.fromtimestamp(entry["epoch"], LOCAL_TZ).strftime("%Y-%m-%d")
         if source == "app":
             expected = self.apk_sizes.get(version)
             if expected is not None and entry["bytes"] != expected:
                 return False
             if expected is None and (entry["status"] != 200 or entry["bytes"] < 5_000_000):
                 return False
-            counts["app"] = int(counts.get("app", 0)) + 1
+            self._bump(counts, date, "app")
             return True
         if did:
             key = f"{version}:{did}"
@@ -215,7 +271,7 @@ class DownloadCollector:
                 return False
             seen_dids.add(key)
             state["seenWebDids"].append(key)
-            counts["web"] = int(counts.get("web", 0)) + 1
+            self._bump(counts, date, "web")
             return True
         ua_hash = hashlib.sha256(ua.encode("utf-8")).hexdigest()[:12]
         bucket = entry["epoch"] // LEGACY_WEB_SESSION_SECONDS
@@ -224,7 +280,7 @@ class DownloadCollector:
             return False
         seen_sessions.add(key)
         state["seenWebSessions"].append(key)
-        counts["web"] = int(counts.get("web", 0)) + 1
+        self._bump(counts, date, "web")
         return True
 
     def update(self):
@@ -233,6 +289,8 @@ class DownloadCollector:
         except OSError:
             return False
         state = _load_json(self.state_path, self._new_state())
+        if state.get("stateVersion") != STATE_VERSION:
+            state = self._new_state()
         if not isinstance(state.get("versions"), dict):
             state["versions"] = {}
         if not isinstance(state.get("seenWebDids"), list):

@@ -27,8 +27,13 @@ class DownloadStatsTest(ServiceFixture):
         summary.write_text(json.dumps({
             "updatedAt": 123,
             "versions": [
-                {"version": "1.0.2", "web": 1, "app": 2, "total": 3},
-                {"version": "1.0.11", "web": 4, "app": 3, "total": 7},
+                {"version": "1.0.2", "web": 1, "app": 2, "total": 3,
+                 "dates": [{"date": "2026-12-21", "web": 1, "app": 2, "total": 3}]},
+                {"version": "1.0.11", "web": 4, "app": 3, "total": 7,
+                 "dates": [
+                     {"date": "2026-12-22", "web": 1, "app": 1, "total": 2},
+                     {"date": "2026-12-23", "web": 3, "app": 2, "total": 5},
+                 ]},
             ],
         }), encoding="utf-8")
         self.server.download_stats_path = summary
@@ -41,12 +46,19 @@ class DownloadStatsTest(ServiceFixture):
         self.assertEqual({"total": 10, "web": 5, "app": 5}, result["totals"])
         self.assertEqual(["1.0.11", "1.0.2"], [item["version"] for item in result["versions"]])
         self.assertEqual(7, result["versions"][0]["total"])
+        self.assertEqual(["2026-12-23", "2026-12-22"],
+                         [day["date"] for day in result["versions"][0]["dates"]])
+        self.assertEqual([
+            {"date": "2026-12-23", "web": 3, "app": 2, "total": 5},
+            {"date": "2026-12-22", "web": 1, "app": 1, "total": 2},
+            {"date": "2026-12-21", "web": 1, "app": 2, "total": 3},
+        ], result["dates"])
         self.post("admin/download-stats", "admin", status=400, unexpected=True)
 
     def test_missing_or_corrupt_stats_file_degrades_gracefully(self):
         summary = Path(self.directory_name) / "missing.json"
         self.assertEqual({"available": False, "updatedAt": None,
-                          "totals": {"total": 0, "web": 0, "app": 0}, "versions": []},
+                          "totals": {"total": 0, "web": 0, "app": 0}, "versions": [], "dates": []},
                          admin_view(summary))
         summary.write_text("{", encoding="utf-8")
         self.assertFalse(admin_view(summary)["available"])
@@ -93,7 +105,11 @@ class DownloadCollectorTest(unittest.TestCase):
         self.assertEqual({
             "updatedAt": 2000000,
             "totals": {"total": 5, "web": 3, "app": 2},
-            "versions": [{"version": "1.0.11", "web": 3, "app": 2, "total": 5}],
+            "versions": [{
+                "version": "1.0.11", "web": 3, "app": 2, "total": 5,
+                "dates": [{"date": "2026-12-23", "web": 3, "app": 2, "total": 5}],
+            }],
+            "dates": [{"date": "2026-12-23", "web": 3, "app": 2, "total": 5}],
         }, self.summary())
 
     def test_incremental_read_and_legacy_session_bucket(self):
@@ -124,6 +140,37 @@ class DownloadCollectorTest(unittest.TestCase):
         self.append(nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000, DALVIK))
         self.assertTrue(self.collector().update())
         self.assertEqual({"total": 2, "web": 1, "app": 1}, self.summary()["totals"])
+
+    def test_groups_daily_counts_in_utc_plus_eight(self):
+        self.append(
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=web&did=before",
+                       200, 1000, BROWSER, "22/Dec/2026:15:59:59 +0000"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=web&did=after",
+                       200, 1000, BROWSER, "22/Dec/2026:16:00:00 +0000"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=app",
+                       200, 1000, DALVIK, "23/Dec/2026:15:59:59 +0000"),
+        )
+        self.assertTrue(self.collector().update())
+        result = self.summary()
+        self.assertEqual([
+            {"date": "2026-12-23", "web": 1, "app": 1, "total": 2},
+            {"date": "2026-12-22", "web": 1, "app": 0, "total": 1},
+        ], result["dates"])
+        self.assertEqual([
+            {"date": "2026-12-23", "web": 1, "app": 1, "total": 2},
+            {"date": "2026-12-22", "web": 1, "app": 0, "total": 1},
+        ], result["versions"][0]["dates"])
+
+    def test_old_state_is_replayed_to_backfill_dates(self):
+        self.append(nginx_line("/apk/jinchi-v1.0.11.apk?src=web&did=one", 200, 1000, BROWSER))
+        self.state.write_text(json.dumps({
+            "logPath": str(self.log), "logInode": self.log.stat().st_ino,
+            "offset": self.log.stat().st_size, "versions": {},
+            "seenWebDids": [], "seenWebSessions": [],
+        }), encoding="utf-8")
+        self.assertTrue(self.collector().update())
+        self.assertEqual(1, self.summary()["totals"]["web"])
+        self.assertEqual("2026-12-23", self.summary()["dates"][0]["date"])
 
 
 if __name__ == "__main__":

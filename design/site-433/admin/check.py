@@ -286,8 +286,13 @@ class AdminUi(CatalogTest):
         summary.write_text(json.dumps({
             "updatedAt": 1766470000,
             "versions": [
-                {"version": "1.0.2", "web": 1, "app": 2, "total": 3},
-                {"version": "1.0.11", "web": 4, "app": 3, "total": 7},
+                {"version": "1.0.2", "web": 1, "app": 2, "total": 3,
+                 "dates": [{"date": "2026-12-21", "web": 1, "app": 2, "total": 3}]},
+                {"version": "1.0.11", "web": 4, "app": 3, "total": 7,
+                 "dates": [
+                     {"date": "2026-12-22", "web": 1, "app": 1, "total": 2},
+                     {"date": "2026-12-23", "web": 3, "app": 2, "total": 5},
+                 ]},
             ],
         }), encoding="utf-8")
         self.server.download_stats_path = summary
@@ -303,6 +308,8 @@ class AdminUi(CatalogTest):
             page.locator("#tab-downloads").click()
             expect(page.locator("#downloads-panel")).to_be_visible()
             expect(page.locator("#works-panel")).to_be_hidden()
+            expect(page.locator("#downloads-dates .date-chip")).to_have_count(4)
+            expect(page.locator("#downloads-dates button[data-date='all']")).to_have_attribute("aria-pressed", "true")
             expect(page.locator("#downloads-summary")).to_contain_text("总下载10")
             expect(page.locator("#downloads-summary")).to_contain_text("网站下载5")
             expect(page.locator("#downloads-summary")).to_contain_text("App 下载5")
@@ -315,6 +322,22 @@ class AdminUi(CatalogTest):
             expect(second).to_contain_text("网站 1 · App 2 · 合计 3")
             assert first.locator(".bar-web").get_attribute("style").startswith("width: 57.14")
             assert first.locator(".bar-app").get_attribute("style").startswith("width: 42.85")
+            page.locator("#downloads-dates button[data-date='2026-12-23']").click()
+            expect(page.locator("#downloads-dates button[data-date='2026-12-23']")).to_have_attribute("aria-pressed", "true")
+            expect(page.locator("#downloads-summary")).to_contain_text("总下载5")
+            expect(page.locator("#downloads-summary")).to_contain_text("网站下载3")
+            expect(page.locator("#downloads-summary")).to_contain_text("App 下载2")
+            expect(page.locator("#downloads-chart")).to_contain_text("v1.0.11")
+            expect(page.locator("#downloads-chart .download-row")).to_have_count(1)
+            expect(page.locator("#downloads-chart .download-row")).to_contain_text("网站 3 · App 2 · 合计 5")
+            expect(page.locator("#downloads-chart")).to_contain_text("2026-12-23")
+            page.locator("#downloads-dates button[data-date='2026-12-21']").click()
+            expect(page.locator("#downloads-summary")).to_contain_text("总下载3")
+            expect(page.locator("#downloads-chart .download-row")).to_have_count(1)
+            expect(page.locator("#downloads-chart .download-row")).to_contain_text("v1.0.2")
+            page.locator("#downloads-dates button[data-date='all']").click()
+            expect(page.locator("#downloads-summary")).to_contain_text("总下载10")
+            expect(page.locator("#downloads-chart .download-row")).to_have_count(2)
             expect(page.locator("#downloads-updated")).to_contain_text("采集更新于")
             assert page.evaluate("document.body.scrollWidth <= innerWidth")
             page.locator("#tab-works").click()

@@ -1,6 +1,6 @@
 /* 今吃审核台静态资源缓存：仅缓存 /admin/ 下的公开前端文件，绝不缓存 /v1/admin/* 鉴权响应。 */
 const CACHE_PREFIX = 'jinchi-admin-shell-';
-const CACHE_NAME = CACHE_PREFIX + 'v2';
+const CACHE_NAME = CACHE_PREFIX + 'v3';
 const ADMIN_SCOPE = new URL('./', self.location.href).pathname;
 const SHELL_ASSETS = [
   './index.html',

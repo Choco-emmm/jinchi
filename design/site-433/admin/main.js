@@ -38,6 +38,7 @@
     restrictions: [],
     appeals: [],
     downloads: null,
+    downloadDate: 'all',
     workFilter: 'all',
     reportFilter: '',
     tab: 'works',
@@ -350,31 +351,69 @@
   }
 
   function renderDownloads() {
+    const dateWrap = $('downloads-dates');
     const summary = $('downloads-summary');
     const chart = $('downloads-chart');
     const updated = $('downloads-updated');
+    dateWrap.replaceChildren();
     summary.replaceChildren();
     chart.replaceChildren();
     const data = state.downloads;
     const totals = data && data.totals ? data.totals : { total: 0, web: 0, app: 0 };
     const versions = data && Array.isArray(data.versions) ? data.versions : [];
+    const dates = data && Array.isArray(data.dates) ? data.dates : [];
+    const hasData = Boolean(data && data.available && versions.length);
+    if (state.downloadDate !== 'all' && !dates.some((day) => day.date === state.downloadDate)) {
+      state.downloadDate = 'all';
+    }
+    const selectedDate = state.downloadDate;
+    dateWrap.hidden = !hasData || !dates.length;
+    if (!dateWrap.hidden) {
+      const appendDateButton = (key, label, count) => {
+        const button = make('button', 'date-chip' + (selectedDate === key ? ' active' : ''), label);
+        button.type = 'button';
+        button.dataset.date = key;
+        button.setAttribute('aria-pressed', selectedDate === key ? 'true' : 'false');
+        button.appendChild(make('span', '', String(Number(count) || 0)));
+        button.addEventListener('click', () => {
+          state.downloadDate = key;
+          renderDownloads();
+        });
+        dateWrap.appendChild(button);
+      };
+      appendDateButton('all', '全部日期', totals.total);
+      dates.forEach((day) => appendDateButton(day.date, day.date, day.total));
+    }
+    let scopeTotals = totals;
+    let scopedVersions = versions;
+    if (selectedDate !== 'all') {
+      const day = dates.find((item) => item.date === selectedDate);
+      scopeTotals = day ? { total: day.total, web: day.web, app: day.app } : { total: 0, web: 0, app: 0 };
+      scopedVersions = versions.map((item) => {
+        const dayCounts = (item.dates || []).find((entry) => entry.date === selectedDate);
+        return dayCounts ? {
+          version: item.version, web: dayCounts.web, app: dayCounts.app, total: dayCounts.total,
+        } : null;
+      }).filter(Boolean);
+    }
     const statCard = (label, value, className) => {
       const card = make('div', 'stat-card' + (className ? ' ' + className : ''));
       card.appendChild(make('span', 'stat-label', label));
       card.appendChild(make('strong', 'stat-value', String(Number(value) || 0)));
       return card;
     };
-    summary.appendChild(statCard('总下载', totals.total));
-    summary.appendChild(statCard('网站下载', totals.web, 'stat-web'));
-    summary.appendChild(statCard('App 下载', totals.app, 'stat-app'));
-    if (!data || !data.available || !versions.length) {
+    summary.appendChild(statCard('总下载', scopeTotals.total));
+    summary.appendChild(statCard('网站下载', scopeTotals.web, 'stat-web'));
+    summary.appendChild(statCard('App 下载', scopeTotals.app, 'stat-app'));
+    if (!hasData || !scopedVersions.length) {
       chart.appendChild(make('p', 'empty', '暂无下载统计。新的下载会在下次日志采集后显示。'));
       updated.textContent = '';
       return;
     }
-    const sorted = versions.slice().sort(compareVersionsDesc);
+    const sorted = scopedVersions.slice().sort(compareVersionsDesc);
     const maxTotal = Math.max(...sorted.map((item) => Number(item.total) || 0), 1);
     const legend = make('div', 'download-legend');
+    legend.appendChild(make('strong', 'download-scope', selectedDate === 'all' ? '全部日期' : selectedDate));
     const legendWeb = make('span', 'legend-item');
     legendWeb.appendChild(make('i', 'legend-dot bar-web'));
     legendWeb.appendChild(document.createTextNode(' 网站'));
@@ -408,7 +447,10 @@
       rows.appendChild(row);
     });
     chart.appendChild(rows);
-    updated.textContent = data.updatedAt ? '采集更新于 ' + formatTime(data.updatedAt) : '';
+    const scopeLabel = selectedDate === 'all' ? '全部日期' : selectedDate;
+    updated.textContent = data.updatedAt
+      ? scopeLabel + ' · 采集更新于 ' + formatTime(data.updatedAt)
+      : scopeLabel;
   }
 
   function setCardBusy(card, busy) {
@@ -1103,11 +1145,13 @@
       state.restrictions = [];
       state.appeals = [];
       state.downloads = null;
+      state.downloadDate = 'all';
       state.busy = false;
       $('works-list').replaceChildren();
       $('reports-list').replaceChildren();
       $('restrictions-list').replaceChildren();
       $('appeals-list').replaceChildren();
+      $('downloads-dates').replaceChildren();
       $('downloads-summary').replaceChildren();
       $('downloads-chart').replaceChildren();
       $('downloads-updated').textContent = '';

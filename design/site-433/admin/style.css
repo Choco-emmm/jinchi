@@ -80,8 +80,15 @@ article, .panel { padding: 20px; margin-bottom: 18px; border: 1px solid #eddcc8;
 .stat-value { font-size: 28px; line-height: 1.2; letter-spacing: -.02em; }
 .stat-web .stat-value { color: #af3515; }
 .stat-app .stat-value { color: #2f6b47; }
+.download-dates { display: flex; gap: 8px; overflow-x: auto; padding: 2px 1px 8px; margin: 12px 0 0; }
+.download-dates[hidden] { display: none; }
+.date-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border: 1px solid #eddcc8; border-radius: 999px; background: #fffdf8; color: #5d3826; font: inherit; font-size: 13px; cursor: pointer; }
+.date-chip span { padding: 1px 7px; border-radius: 999px; background: #fff0d8; color: #8f4b2d; font-size: 12px; }
+.date-chip.active { border-color: #af3515; background: #af3515; color: white; }
+.date-chip.active span { background: rgba(255, 255, 255, .22); color: white; }
 .download-chart { padding: 18px 20px; border: 1px solid #eddcc8; border-radius: 22px; background: white; }
 .download-legend { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; color: #775642; font-size: 13px; }
+.download-scope { margin-right: auto; color: #2c211b; font-size: 15px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6px; }
 .legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 999px; }
 .download-rows { display: flex; flex-direction: column; gap: 14px; }
