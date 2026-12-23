@@ -1656,8 +1656,8 @@ class CampusEatsMigrationTest {
             )
             execSQL(
                 """INSERT INTO meal_records (id,merchantId,itemNames,paidPriceCents,excludeFromTasteProfile,
-                    merchantNameSnapshot,createdAtEpochMillis,updatedAtEpochMillis)
-                    VALUES ('r','m','["打抛饭"]',1200,0,NULL,1,1)""",
+                    merchantNameSnapshot,photoPaths,createdAtEpochMillis,updatedAtEpochMillis)
+                    VALUES ('r','m','["打抛饭"]',1200,0,NULL,'[]',1,1)""",
             )
             close()
         }

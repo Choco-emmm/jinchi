@@ -13,9 +13,11 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsOff
+import androidx.compose.ui.test.assertIsOn
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onChild
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -30,6 +32,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.backup.AndroidBackupDocumentStore
+import com.campuseats.storage.backup.MessageAccessAdvice
 import com.campuseats.storage.backup.GroupRuleTemplate
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
@@ -122,10 +125,14 @@ class RulePackExportUiTest {
         click("另一家")
         click("示例早茶")
         click("另一家")
+        // 勾选后默认折叠，展开才能勾选取餐点与联系方式。
+        compose.onNodeWithTag("pack_merchant_summary_a").performScrollTo().performClick()
         compose.onNodeWithText("食堂东门").assertIsOff()
         click("食堂东门")
-        compose.onNodeWithText("微信号 wx_tea").assertIsOff()
-        click("微信号 wx_tea")
+        // 已有联系方式默认勾选；逐项取消未采用的电话。
+        compose.onNodeWithTag("pack_contact_1").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("pack_contact_1").performScrollTo().performClick()
+        compose.onNodeWithText("微信号 wx_tea").assertIsOn()
         click("预览规则包")
         compose.onNodeWithText("微信号 wx_tea").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("直接读取和转发", substring = true).performScrollTo().assertIsDisplayed()
@@ -188,6 +195,8 @@ class RulePackExportUiTest {
         click("pack_sheet_stance_FAVORITE")
         click("pack_filter_sheet_done")
         compose.onNodeWithText("全选当前 2 家").performScrollTo().performClick()
+        // 默认折叠，展开后才能勾选取餐点并编辑对外资料。
+        compose.onNodeWithTag("pack_merchant_summary_local-tea").performScrollTo().performClick()
         compose.onNodeWithText("南门").performScrollTo().performClick()
         click("pack_edit_local-tea")
         compose.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("每周一开团")
@@ -311,4 +320,117 @@ class RulePackExportUiTest {
         compose.onNodeWithText("北理雪媚娘").assertExists()
         compose.onAllNodesWithTag("pack_filter_active_badge").assertCountEquals(0)
     }
+
+    @Test
+    fun checkedMerchantsDefaultSelectExistingContactsCollapseToSummaryAndQuickAddEntersPreview() {
+        val shop = RulePackMerchant(
+            name = "速食便当", supplyMode = "CAMPUS_GROUP_MEAL",
+            contacts = listOf(RulePackContact(wechatId = "wx_existing"), RulePackContact(phone = "13800000000")),
+            pickupPoints = listOf("南门"),
+        )
+        val catalog = RulePackCatalog(
+            listOf(RulePackChoice(
+                "lunch", shop, listOf("南门"),
+                availableContacts = listOf(
+                    RulePackContact(wechatId = "wx_existing"),
+                    RulePackContact(phone = "13800000000"),
+                ),
+            )),
+            1_760_000_000_000L,
+        )
+        var saved: RulePack? = null
+        var shared: RulePack? = null
+        compose.setThemedContent {
+            RulePackExportScreen(catalog, onCancel = {}, onSave = { saved = it }, onShare = { shared = it })
+        }
+        compose.onNodeWithText("速食便当").performScrollTo().performClick()
+        // 默认折叠：摘要显示已选联系方式/取餐点数量；详情、联系方式选择器与取餐点不展开。
+        compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("联系方式 2 · 取餐点 0").assertIsDisplayed()
+        compose.onNodeWithText("微信号 wx_existing").assertDoesNotExist()
+        compose.onNodeWithText("南门").assertDoesNotExist()
+
+        // 已有联系方式默认勾选；可逐项取消。
+        compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_contact_0").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("pack_contact_1").performScrollTo().assertIsOn()
+        compose.onNodeWithTag("pack_contact_1").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo()
+        compose.onNodeWithText("联系方式 1 · 取餐点 0").assertIsDisplayed()
+
+        // 展开后勾选取餐点，并直接补充一条本次清单使用的联系方式。
+        compose.onNodeWithText("南门").performScrollTo().performClick()
+        compose.onNodeWithTag("quick_contact_wechat").performScrollTo().performTextInput("wx_new")
+        compose.onNodeWithTag("quick_contact_add_lunch").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_merchant_summary_lunch").performScrollTo()
+        compose.onNodeWithText("联系方式 2 · 取餐点 1").assertIsDisplayed()
+
+        // 新增联系方式实际进入预览与导出内容；被取消的电话不夹带。
+        compose.onNodeWithText("预览规则包").performScrollTo().performClick()
+        compose.onNodeWithText("微信号 wx_new").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("分享规则包").performScrollTo().performClick()
+        val contacts = shared!!.merchants.single().contacts
+        assertThat(contacts.map { it.wechatId }).contains("wx_existing")
+        assertThat(contacts.map { it.wechatId }).contains("wx_new")
+        assertThat(contacts.map { it.phone }).doesNotContain("13800000000")
+        assertThat(saved).isNull()
+    }
+
+    @Test
+    fun messageAdviceDefaultsComboPresetAndPersistsIndependentAdjustments() {
+        val shop = RulePackMerchant("建议店", "CAMPUS_GROUP_MEAL")
+        val catalog = RulePackCatalog(
+            listOf(RulePackChoice("a", shop, emptyList())),
+            1_760_000_000_000L,
+        )
+        var saved: RulePack? = null
+        compose.setThemedContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.6f)) {
+                Box(Modifier.width(300.dp)) {
+                    RulePackExportScreen(catalog, onCancel = {}, onSave = { saved = it }, onShare = {})
+                }
+            }
+        }
+        fun click(label: String) = compose.onNodeWithText(label).performScrollTo().assertIsDisplayed().performClick()
+
+        click("建议店")
+        // 商家默认折叠，先展开摘要行再进入编辑。
+        compose.onNodeWithTag("pack_merchant_summary_a").performScrollTo().performClick()
+        compose.waitForTag("pack_edit_a").performScrollTo().performClick()
+
+        // 默认：组合三者一起勾选；关闭免打扰、关注特定成员默认未勾。
+        compose.waitForTag("pack_advice_combo").assertIsOn()
+        compose.onNodeWithTag("pack_advice_no_mute_all").assertIsOff()
+        compose.onNodeWithTag("pack_advice_follow").assertIsOff()
+
+        // 展开单独调整：取消 @所有人，保留 @我、群公告；关注特定成员独立勾选。
+        compose.onNodeWithTag("pack_advice_combo_expand").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_advice_mute_allow_me").assertIsOn()
+        compose.onNodeWithTag("pack_advice_mute_allow_all").assertIsOn()
+        compose.onNodeWithTag("pack_advice_group_announcement").assertIsOn()
+        compose.onNodeWithTag("pack_advice_mute_allow_all").performScrollTo().performClick()
+        compose.onNodeWithTag("pack_advice_follow").performScrollTo().performClick()
+        compose.waitForIdle()
+        compose.onNodeWithTag("pack_advice_mute_allow_all").assertIsOff()
+        compose.onNodeWithTag("pack_advice_follow").assertIsOn()
+
+        click("预览规则包")
+        click("保存 JSON 文件")
+        check(saved != null) { "SAVE_NULL" }
+
+        val advice = saved!!.merchants.single().messageAccess!!
+        assertThat(advice.options)
+            .containsExactly("MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS")
+            .inOrder()
+    }
+
+    @Test
+    fun advicePreservedThroughPreviewWithEdits() {
+        val shop = RulePackMerchant("建议店", "CAMPUS_GROUP_MEAL")
+        val catalog = RulePackCatalog(listOf(RulePackChoice("a", shop, emptyList())), 1_760_000_000_000L)
+        val edited = shop.copy(messageAccess = MessageAccessAdvice(listOf("MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS"), ""))
+        val pack = catalog.preview(setOf("a"), edits = mapOf("a" to edited))
+        assertThat(pack.merchants.single().messageAccess?.options)
+            .containsExactly("MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS")
+            }
 }

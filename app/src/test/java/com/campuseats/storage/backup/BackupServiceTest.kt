@@ -79,6 +79,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -4797,6 +4798,33 @@ class BackupServiceTest {
         prefs.updateMealPlanningPreferences(local)
         backup.importFull(backup.decode(legacy), FullImportMode.RESTORE, store)
         assertThat(prefs.observePreferences().first().mealPlanning).isEqualTo(local)
+    }
+
+    @Test
+    fun mealTargetSurvivesPersonalBackupRoundTripAndLegacyFileKeepsLocalTarget() = runTest {
+        val data = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.root, backgroundScope)
+        fun reopen() = com.campuseats.storage.UserPreferencesRepository(data, clock)
+        val prefs = reopen()
+        val backup = BackupService(database, clock, merchants, preferences = prefs)
+        val day = clock.today().toEpochDay() + 2
+        val lateNight = com.campuseats.storage.MealSlot.LATE_NIGHT
+        prefs.setMealTarget(day, lateNight)
+
+        val saved = backup.encode(backup.exportFull())
+        assertThat(backup.encode(backup.exportTemplate())).doesNotContain("LATE_NIGHT")
+
+        prefs.setMealTarget(null, null)
+        backup.importFull(backup.decode(saved), FullImportMode.RESTORE, store)
+        assertThat(reopen().readMealTarget())
+            .isEqualTo(com.campuseats.storage.StoredMealTarget(day, lateNight))
+
+        // 旧备份缺 mealTarget 字段：保留本机现有目标，不清空。
+        val json = Json.parseToJsonElement(saved) as JsonObject
+        val legacy = JsonObject(json - "mealTarget").toString()
+        prefs.setMealTarget(day + 1, com.campuseats.storage.MealSlot.DINNER)
+        backup.importFull(backup.decode(legacy), FullImportMode.RESTORE, store)
+        assertThat(reopen().readMealTarget())
+            .isEqualTo(com.campuseats.storage.StoredMealTarget(day + 1, com.campuseats.storage.MealSlot.DINNER))
     }
 
     @Test

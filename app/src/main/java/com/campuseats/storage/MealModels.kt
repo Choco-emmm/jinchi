@@ -2,6 +2,65 @@ package com.campuseats.storage
 
 import com.campuseats.core.Money
 
+/** 翻牌目标持久化值：用餐日（epoch day）与餐次分别保存，缺项由窗口解析回退。 */
+data class StoredMealTarget(
+    val epochDay: Long?,
+    val slot: MealSlot?,
+)
+
+/** 解析后的翻牌目标；[wasOutOfRange] 表示恢复出的日期已不在七天窗口内，未静默改选。 */
+data class ResolvedMealTarget(
+    val epochDay: Long,
+    val slot: MealSlot,
+    val wasOutOfRange: Boolean,
+)
+
+/**
+ * 翻牌目标的七天窗口解析与餐次门控（ADR-0022「选餐默认展示今天和明天，可查看未来七天」）。
+ * 夜宵只有在常吃餐次中启用后才出现在目标选择里；已停用后回退到常吃餐次。
+ */
+object MealTargetWindow {
+    const val WINDOW_DAYS = 7
+
+    private val defaultUsual = setOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER)
+
+    fun resolve(
+        stored: StoredMealTarget?,
+        usualSlots: Set<MealSlot>,
+        today: Long,
+    ): ResolvedMealTarget {
+        val usual = usualSlots.ifEmpty { defaultUsual }
+        val storedDay = stored?.epochDay
+        val inWindow = storedDay != null && storedDay in today..today + WINDOW_DAYS - 1
+        val day = if (inWindow) storedDay!! else today
+        val slotAllowed: (MealSlot) -> Boolean = { slot ->
+            slot in usual || (slot == MealSlot.LATE_NIGHT && MealSlot.LATE_NIGHT in usual)
+        }
+        // 回退默认沿用旧行为：常吃餐次含午餐时回到午餐，否则取排序最前的常吃餐次。
+        val fallbackSlot = when {
+            MealSlot.LUNCH in usual -> MealSlot.LUNCH
+            else -> usual.minByOrNull { it.ordinal } ?: MealSlot.LUNCH
+        }
+        val slot = stored?.slot?.takeIf(slotAllowed) ?: fallbackSlot
+        return ResolvedMealTarget(
+            epochDay = day,
+            slot = slot,
+            wasOutOfRange = storedDay != null && !inWindow,
+        )
+    }
+
+    fun availableSlots(usualSlots: Set<MealSlot>, activeSlot: MealSlot?): List<MealSlot> {
+        val usual = usualSlots.ifEmpty { defaultUsual }
+        val allowedActive = activeSlot?.takeIf {
+            it in usual || (it == MealSlot.LATE_NIGHT && MealSlot.LATE_NIGHT in usual)
+        }
+        return (usual + listOfNotNull(allowedActive))
+            .distinct()
+            .filter { it != MealSlot.LATE_NIGHT || MealSlot.LATE_NIGHT in usual }
+            .sortedBy { it.ordinal }
+    }
+}
+
 /**
  * 三档体感（GLOSSARY.md「用餐记录」）：先录价格后可留空，餐后再补录。
  */

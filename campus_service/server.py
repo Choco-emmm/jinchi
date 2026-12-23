@@ -216,6 +216,10 @@ class Handler(BaseHTTPRequestHandler):
             status = 200
         except ApiError as exc:
             status, body = exc.status, {"error": exc.reason}
+            if exc.field:
+                body["field"] = exc.field
+            if exc.detail:
+                body["detail"] = exc.detail
         except (KeyError, ValueError, TypeError, AttributeError):
             status, body = 400, {"error": "invalid_request"}
         except (sqlite3.Error, OSError):

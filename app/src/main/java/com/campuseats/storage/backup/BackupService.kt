@@ -34,6 +34,7 @@ import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TimeSource
@@ -332,6 +333,9 @@ class BackupService(
             tentativeMeals = preferences?.readTentativeMeals(),
             mealPlanning = preferences?.readMealPlanning(),
             mealAlternatives = preferences?.readMealAlternatives().orEmpty(),
+            mealTarget = preferences?.readMealTarget()?.let {
+                MealTargetDto(it.epochDay, it.slot?.name)
+            },
             foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
@@ -613,6 +617,11 @@ class BackupService(
             file.tentativeMeals?.let { store.writeTentativeMeals(it) }
             file.mealPlanning?.let { store.writeMealPlanning(it) }
             store.writeMealAlternatives(file.mealAlternatives)
+            file.mealTarget?.let { dto ->
+                store.writeMealTarget(
+                    StoredMealTarget(dto.epochDay, MealSlot.fromRaw(dto.slot)),
+                )
+            }
         }
     }
 
@@ -1221,6 +1230,11 @@ class BackupService(
                     notes = dto.notes?.trim()?.takeIf { it.isNotEmpty() },
                     menuText = dto.menuText?.trim()?.takeIf { it.isNotEmpty() },
                     ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
+                    school = dto.school?.trim()?.takeIf { it.isNotEmpty() },
+                    campus = dto.campus?.trim()?.takeIf { it.isNotEmpty() },
+                    canteen = dto.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                    floor = dto.floor?.trim()?.takeIf { it.isNotEmpty() },
+                    stall = dto.stall?.trim()?.takeIf { it.isNotEmpty() },
                     lunchBookingWindow = BookingWindowRulesEnvelope(decodeRules(dto)),
                     dinnerBookingWindow = null,
                     schedule = parseSchedule(dto.schedule),

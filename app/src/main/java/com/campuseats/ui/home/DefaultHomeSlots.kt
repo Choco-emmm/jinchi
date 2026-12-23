@@ -3,7 +3,10 @@ package com.campuseats.ui.home
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,6 +19,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavHostController
 import com.campuseats.core.AppContainer
@@ -30,6 +34,7 @@ import com.campuseats.reminder.PriceCheckChainLauncher
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MealPlanningSource
 import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MealTargetWindow
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.capture.ContextHint
@@ -81,6 +86,7 @@ internal fun rememberDefaultHomeSlots(
     todayEpochDay: Int,
     mealTargetEpochDay: Long,
     mealTargetSlot: MealSlot,
+    mealTargetOutOfRange: Boolean = false,
     onMealTargetDateChange: (Long) -> Unit = {},
     onMealTargetSlotChange: (MealSlot) -> Unit = {},
     pantryTracked: PantryTrackedHost,
@@ -382,16 +388,27 @@ internal fun rememberDefaultHomeSlots(
                     .ifBlank { activity.pickupPointRaw.orEmpty() })
             }.filterValues { it.isNotBlank() }
             val availableMealSlots = remember(preferences.mealPlanning.usualMealSlots, targetSlot) {
-                (preferences.mealPlanning.usualMealSlots + MealSlot.LATE_NIGHT + targetSlot)
-                    .sortedBy { it.ordinal }
+                MealTargetWindow.availableSlots(
+                    usualSlots = preferences.mealPlanning.usualMealSlots,
+                    activeSlot = targetSlot,
+                )
             }
             WhatToEatSection(
                 targetSelector = {
                     Box(Modifier.testTag("meal_target_selector")) {
-                        MealTargetButton(
-                            label = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
-                            onClick = { showMealTargetPicker = true },
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            MealTargetButton(
+                                label = HomeMeal(targetEpochDay, targetSlot).label(todayEpochDay.toLong()),
+                                onClick = { showMealTargetPicker = true },
+                            )
+                            if (mealTargetOutOfRange) {
+                                Text(
+                                    "所选日期已超出可选范围，已回到今天",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                )
+                            }
+                        }
                         if (showMealTargetPicker) {
                             MealTargetPickerSheet(
                                 title = "想选哪一餐？",
