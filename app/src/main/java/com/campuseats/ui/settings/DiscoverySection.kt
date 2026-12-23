@@ -358,12 +358,14 @@ internal fun DiscoverLists(
         return
     }
 
-    val matches = works.filter { w ->
-        w.matchesCampus(school, campus) &&
-            (listOf(w.school, w.campus, w.name, w.author, w.note).any {
-                it.contains(query.trim(), true)
-            } || w.merchants.any { it.name.contains(query.trim(), true) })
+    var mode by remember { mutableStateOf(DiscoveryMode.LISTS) }
+    val campusWorks = works.filter { it.matchesCampus(school, campus) }
+    val matches = campusWorks.filter { w ->
+        (listOf(w.school, w.campus, w.name, w.author, w.note).any {
+            it.contains(query.trim(), true)
+        } || w.merchants.any { it.name.contains(query.trim(), true) })
     }
+    val aggregation = remember(campusWorks, query) { aggregateCatalog(campusWorks, query.trim()) }
 
     if (catalogStatus == CatalogStatus.Loaded) {
         if (works.isEmpty()) {
@@ -428,6 +430,17 @@ internal fun DiscoverLists(
                 }
             }
 
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                DiscoveryMode.entries.forEach { option ->
+                    FilterChip(
+                        selected = mode == option,
+                        onClick = { mode = option },
+                        label = { Text(option.label) },
+                        modifier = Modifier.testTag("discovery_mode_${option.name}"),
+                    )
+                }
+            }
+
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
@@ -437,16 +450,33 @@ internal fun DiscoverLists(
                 singleLine = true,
             )
 
-            if (matches.isEmpty()) {
-                Text(
-                    "没有匹配到清单，可调整学校、校区或关键词后再试。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            when (mode) {
+                DiscoveryMode.LISTS -> if (matches.isEmpty()) {
+                    Text(
+                        "没有匹配到清单，可调整学校、校区或关键词后再试。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DiscoveryMode.MERCHANTS -> if (aggregation.merchants.isEmpty()) {
+                    Text(
+                        "该校区暂无同学推荐的商家，可切换校区或调整关键词后再试。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                DiscoveryMode.DISHES -> if (aggregation.dishes.isEmpty()) {
+                    Text(
+                        "该校区暂无同学推荐的美食，可切换校区或调整关键词后再试。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
         }
     }
-    matches.forEach { work ->
+    when (mode) {
+        DiscoveryMode.LISTS -> matches.forEach { work ->
             val followed = follows.firstOrNull { it.workId == work.id }
             val badge = when {
                 followed == null -> null
@@ -458,6 +488,97 @@ internal fun DiscoverLists(
                 current = work
             })
         }
+        DiscoveryMode.MERCHANTS -> aggregation.merchants.forEach { AggregatedPlaceCard(it) }
+        DiscoveryMode.DISHES -> aggregation.dishes.forEach { AggregatedDishCard(it) }
+    }
+}
+
+/** 发现页三种浏览方式（spec 94）：清单、商家、美食。 */
+private enum class DiscoveryMode(val label: String) {
+    LISTS("发现清单"),
+    MERCHANTS("找商家"),
+    DISHES("找美食"),
+}
+
+@Composable
+private fun AggregatedPlaceCard(place: AggregatedPlace) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth().testTag("campus_place_card_${place.key}"),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(place.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "${place.authorCount} 位同学推荐",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+            place.recommenders.forEach { recommendation ->
+                RecommendationLine(recommendation)
+            }
+            place.dishGroups.forEach { dish ->
+                Text(
+                    "· ${dish.name} · ${dish.recommenders.size} 位推荐",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun AggregatedDishCard(dish: AggregatedDish) {
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier.fillMaxWidth().testTag("campus_dish_card_${dish.key}"),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(dish.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "${dish.parentName} · ${dish.authorCount} 位同学推荐",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            dish.recommenders.forEach { recommendation ->
+                RecommendationLine(recommendation, dishLine = true)
+            }
+        }
+    }
+}
+
+@Composable
+private fun RecommendationLine(recommendation: CatalogRecommendation, dishLine: Boolean = false) {
+    val reason = if (dishLine) recommendation.dishReason else recommendation.storeReason
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            buildString {
+                append(recommendation.author)
+                append(" · 《${recommendation.workName}》")
+                append(" · 第 ${recommendation.contentVersion} 版")
+                if (reason.isNotBlank()) append(" · $reason")
+            },
+            style = MaterialTheme.typography.bodySmall,
+        )
+        Text(
+            recommendation.updated.let { epochSeconds ->
+                java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.getDefault())
+                    .format(java.util.Date(epochSeconds * 1000))
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
 }
 
 @Composable

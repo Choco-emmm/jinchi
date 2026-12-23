@@ -8,6 +8,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.*
@@ -373,6 +374,47 @@ class DiscoveryUiTest {
         compose.onNodeWithText("确认导入").performScrollTo().performClick()
         compose.waitForText("午餐17 · 第2版").assertIsDisplayed()
         assertThat(runBlocking { upgraded.pendingListImports.entries() }).isEmpty()
+    }
+
+    @Test
+    fun aggregationModesShowAggregatedMerchantAndDishCardsWithoutContacts() {
+        fun entry(id: String, name: String, ruleNote: String, dish: RecommendedDish) = CatalogEntry(
+            id = id, name = name, ruleNote = ruleNote, recommendedDish = dish,
+        )
+        fun aggWork(id: String, author: String, entries: List<CatalogEntry>) = CatalogWork(
+            id = id, school = "大学", campus = "东区", name = author + "合集", author = author,
+            note = "", contentVersion = 1, updated = 1_760_000_000L,
+            schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current,
+            merchants = entries.map { CatalogMerchant(it.id, it.name) }, items = entries,
+        )
+        val w1 = aggWork("w1", "甲", listOf(entry("e1", "泰岛蛋", "锅气足",
+            RecommendedDish(name = "打抛饭", price = "12 元", location = "二楼", reason = "香辣下饭"))))
+        val w2 = aggWork("w2", "乙", listOf(entry("e2", "泰岛蛋", "份量足",
+            RecommendedDish(name = "打抛饭", price = "12 元", location = "二楼", reason = "价格划算"))))
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(w1, w2))) }
+                else -> error("unexpected path $path")
+            }
+        }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+
+        compose.waitForTag("campus_school_大学").performClick()
+        compose.waitForTag("campus_campus_东区").performClick()
+
+        compose.onNodeWithTag("discovery_mode_MERCHANTS").performClick()
+        compose.waitForText("泰岛蛋").assertIsDisplayed()
+        compose.waitForText("2 位同学推荐").assertIsDisplayed()
+        compose.onNodeWithText("锅气足", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("份量足", substring = true).assertIsDisplayed()
+
+        compose.onNodeWithTag("discovery_mode_DISHES").performClick()
+        compose.waitForText("打抛饭").assertIsDisplayed()
+        compose.onNodeWithText("香辣下饭", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("价格划算", substring = true).assertIsDisplayed()
     }
 
     @Test

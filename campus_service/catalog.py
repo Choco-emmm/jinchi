@@ -1,6 +1,7 @@
 """Anonymous reads only use the current, moderated snapshot."""
 import json
 import secrets
+import unicodedata
 
 import publication
 from import_counts import counts_by_work
@@ -33,40 +34,164 @@ def snapshot(row):
         public["themes"] = content["themes"]
     if "cover" in content:
         public["cover"] = content["cover"]
-    keys = ("name", "supplyMode", "aliases", "groups", "ruleNote",
-            "bookingWindowRules", "groupTemplates", "pickupPoints", "messageAccess",
+    keys = ("name", "supplyMode", "aliases", "groups", "ruleNote", "canteen", "floor", "stall",
+            "publicIntro", "bookingWindowRules", "groupTemplates", "pickupPoints", "messageAccess",
             "entryKind", "placeId", "placeKind", "parentCanteenId", "recommendedDish")
     public["merchants"] = [{key: m[key] for key in keys if key in m} for m in content["merchants"]]
     publication.validate(public)
     return public
 
 
-def catalog(db, data):
-    ranked = []
+def _public_works(db):
+    """Published public works with id+name entries and a contacts-free public item projection."""
     import_totals = counts_by_work(db)
+    disabled = publication.disabled_refs(db)
+    works = []
     for row in db.execute("SELECT * FROM published"):
         try:
             content = snapshot(row)
         except ApiError:
             continue
-        if any(key in data and data[key] != content[key] for key in ("school", "campus")):
-            continue
         merchants = content.pop("merchants")
-        coverage = sum(bool(m.get("pickupPoints") or m.get("groupTemplates") or m.get("bookingWindowRules"))
-                       for m in merchants) / len(merchants)
-        rank = (row["published"], bool(content["note"].strip()), coverage, row["work_id"])
+        # 公开目录概览不携带群消息建议；所选商家交付时仍按既有快照单独给出。
+        for merchant in merchants:
+            merchant.pop("messageAccess", None)
         entries = [dict(id=key, name=m["name"]) for key, m in zip(json.loads(row["entries"]), merchants)]
-        disabled = publication.disabled_refs(db)
         for entry, merchant in zip(entries, json.loads(row["content"])["merchants"]):
             available = publication.filter_disabled_contacts(merchant, disabled)
             if available.get("contacts"):
                 entry["hasContacts"] = True
         if count := sum("hasContacts" in entry for entry in entries):
             content["contactMerchantCount"] = count
-        ranked.append((rank, dict(content, id=row["work_id"], contentVersion=row["version"],
-                                  updated=row["published"], importCount=import_totals.get(row["work_id"], 0),
-                                  merchants=entries)))
+        works.append(dict(content, id=row["work_id"], contentVersion=row["version"],
+                          updated=row["published"], importCount=import_totals.get(row["work_id"], 0),
+                          merchants=entries, items=merchants))
+    return works
+
+
+def catalog(db, data):
+    ranked = []
+    for work in _public_works(db):
+        if any(key in data and data[key] != work[key] for key in ("school", "campus")):
+            continue
+        merchants = work["items"]
+        coverage = sum(bool(m.get("pickupPoints") or m.get("groupTemplates") or m.get("bookingWindowRules"))
+                       for m in merchants) / len(merchants)
+        rank = (work["updated"], bool(work["note"].strip()), coverage, work["id"])
+        ranked.append((rank, work))
     return {"works": [work for _, work in sorted(ranked, reverse=True)]}
+
+
+def _norm(value):
+    return unicodedata.normalize("NFKC", value or "").casefold().strip()
+
+
+def _object_key(work, item):
+    scope = f"{_norm(work['school'])}|{_norm(work['campus'])}"
+    if item.get("entryKind") == "PLACE":
+        place_id = (item.get("placeId") or "").strip()
+        if not place_id:
+            return f"unique:{work['id']}:{item.get('name', '')}"
+        return f"p:{scope}|{_norm(place_id)}"
+    name = _norm(item.get("name", ""))
+    if not name:
+        return f"unique:{work['id']}:{item.get('name', '')}"
+    return (f"m:{scope}|{name}|{_norm(item.get('canteen', ''))}|"
+            f"{_norm(item.get('stall', ''))}|{_norm(item.get('supplyMode', ''))}")
+
+
+def _store_reason(item):
+    return bool((item.get("ruleNote") or "").strip() or (item.get("publicIntro") or "").strip())
+
+
+def _recommends_store(item):
+    return _store_reason(item) or not item.get("recommendedDish")
+
+
+def _has_own_dish_reco(item):
+    dish = item.get("recommendedDish")
+    return bool(dish and (dish.get("reason") or "").strip())
+
+
+def _is_bare_copy(work, item):
+    if not work.get("derivedFrom"):
+        return False
+    return not _store_reason(item) and not _has_own_dish_reco(item)
+
+
+def _dedup(recos):
+    best = {}
+    for reco in recos:
+        author = reco["author"]
+        if author not in best or reco["updated"] > best[author]["updated"]:
+            best[author] = reco
+    return sorted(best.values(), key=lambda r: -r["updated"])
+
+
+def _recommendation(work, entry_id, item, store_reason="", dish_reason=""):
+    return dict(
+        author=work["author"], workId=work["id"], workName=work["name"], entryId=entry_id,
+        storeReason=store_reason, dish=item.get("recommendedDish"), dishReason=dish_reason,
+        updated=work["updated"], contentVersion=work["contentVersion"],
+        derived=bool(work.get("derivedFrom")),
+    )
+
+
+def _build_place(key, records):
+    first_work, _, first_item = records[0]
+    eligible = [row for row in records if not _is_bare_copy(row[0], row[2])]
+    store_recos = [
+        _recommendation(w, eid, item,
+                        store_reason=(item.get("ruleNote") or item.get("publicIntro") or "").strip())
+        for w, eid, item in eligible if _recommends_store(item)
+    ]
+    dedup_store = _dedup(store_recos)
+    by_dish = {}
+    for w, eid, item in eligible:
+        dish = item.get("recommendedDish")
+        if not dish:
+            continue
+        by_dish.setdefault(_norm(dish.get("name", "")), []).append((w, eid, item, dish))
+    dish_groups = []
+    for dish_key, entries in by_dish.items():
+        recos = _dedup([
+            _recommendation(w, eid, item, dish_reason=(dish.get("reason") or "").strip())
+            for w, eid, item, dish in entries
+        ])
+        dish_groups.append(dict(
+            key=dish_key, name=entries[0][3].get("name", "").strip(),
+            parentName=first_item.get("name", ""), parentKey=key,
+            school=first_work["school"], campus=first_work["campus"],
+            recommenders=recos, authorCount=len({r["author"] for r in recos}),
+            latestUpdated=max(r["updated"] for r in recos),
+        ))
+    dish_groups.sort(key=lambda d: -d["latestUpdated"])
+    return dict(
+        key=key, entryKind=first_item.get("entryKind", "MERCHANT"), name=first_item.get("name", ""),
+        school=first_work["school"], campus=first_work["campus"], placeId=first_item.get("placeId"),
+        recommenders=dedup_store, authorCount=len({r["author"] for r in dedup_store}),
+        dishes=dish_groups, latestUpdated=max(w["updated"] for w, _, _ in records),
+    )
+
+
+def aggregate(db, data):
+    works = [w for w in _public_works(db)
+             if not any(key in data and data[key] != w[key] for key in ("school", "campus"))]
+    groups = {}
+    order = []
+    for work in works:
+        for entry, item in zip(work["merchants"], work["items"]):
+            key = _object_key(work, item)
+            if key not in groups:
+                groups[key] = []
+                order.append(key)
+            groups[key].append((work, entry["id"], item))
+    places = [_build_place(key, groups[key]) for key in order]
+    places = [p for p in places if p["recommenders"] or p["dishes"]]
+    places.sort(key=lambda p: -p["latestUpdated"])
+    dishes = [dish for place in places for dish in place["dishes"]]
+    dishes.sort(key=lambda d: -d["latestUpdated"])
+    return {"merchants": places, "dishes": dishes}
 
 
 def select(db, data, now):
