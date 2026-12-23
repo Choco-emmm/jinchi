@@ -682,13 +682,17 @@ private fun PantryGroupCard(
             .fillMaxWidth()
             .testTag(groupTag),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier.padding(if (grid) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val groupSummary = buildString {
+                append("共 ${group.totalQuantity} ${firstBatch.unit}")
+                append(" · ${group.batchCount} 批")
+                append(" · ${groupExpiryLabel(group, todayEpochDay)}")
+            }
+            val titleColumn: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = group.itemName,
                         style = MaterialTheme.typography.titleSmall,
@@ -704,33 +708,69 @@ private fun PantryGroupCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = buildString {
-                            append("共 ${group.totalQuantity} ${firstBatch.unit}")
-                            append(" · ${group.batchCount} 批")
-                            append(" · ${groupExpiryLabel(group, todayEpochDay)}")
-                        },
+                        text = groupSummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            }
+            val consumeGroup = { onConsumeGroup(group) }
+            val toggleExpanded = { expanded = !expanded }
+
+            if (grid) {
+                // 双列卡片宽度有限：标题与汇总占满整行，胶囊和操作按钮另起一行，避免文字贴边和逐字换行。
+                titleColumn(Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     PantryFreshnessPill(freshness = freshness, semantic = semantic)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onConsumeGroup(group) },
+                        PantryCompactIconButton(
                             enabled = group.totalQuantity > 0,
-                            modifier = Modifier.testTag("pantry_group_consume_${firstBatch.id}"),
-                        ) {
-                            Icon(Icons.Default.Remove, contentDescription = "扣减一份")
-                        }
-                        IconButton(
-                            onClick = { expanded = !expanded },
-                            modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
-                        ) {
-                            Icon(
-                                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = if (expanded) "收起批次" else "展开批次",
-                            )
+                            tag = "pantry_group_consume_${firstBatch.id}",
+                            description = "扣减一份",
+                            icon = Icons.Default.Remove,
+                            onClick = consumeGroup,
+                        )
+                        PantryCompactIconButton(
+                            enabled = true,
+                            tag = "pantry_group_expand_${firstBatch.id}",
+                            description = if (expanded) "收起批次" else "展开批次",
+                            icon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            onClick = toggleExpanded,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    titleColumn(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PantryFreshnessPill(freshness = freshness, semantic = semantic)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = consumeGroup,
+                                enabled = group.totalQuantity > 0,
+                                modifier = Modifier.testTag("pantry_group_consume_${firstBatch.id}"),
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = "扣减一份")
+                            }
+                            IconButton(
+                                onClick = toggleExpanded,
+                                modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (expanded) "收起批次" else "展开批次",
+                                )
+                            }
                         }
                     }
                 }
@@ -925,13 +965,13 @@ private fun PantryItemCard(
         onClick = if (depleted) null else onOpenEditor,
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(if (grid) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (grid) 6.dp else 8.dp),
         ) {
             if (grid) {
                 FoodArtImage(
                     input = item.foodArtInput(),
-                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                    modifier = Modifier.fillMaxWidth().height(96.dp),
                 )
                 Text(
                     text = item.itemName,
@@ -965,6 +1005,7 @@ private fun PantryItemCard(
                     onConsume = onConsume,
                     onAdjust = onAdjust,
                     onOpenEditor = onOpenEditor,
+                    compact = true,
                 )
                 CardActions(
                     depleted = depleted,
@@ -1057,17 +1098,28 @@ private fun PantryStepper(
     onConsume: () -> Unit,
     onAdjust: () -> Unit,
     onOpenEditor: () -> Unit,
+    compact: Boolean = false,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp),
     ) {
-        IconButton(
-            onClick = onConsume,
-            enabled = item.quantity > 0,
-            modifier = Modifier.testTag("pantry_consume_${item.id}"),
-        ) {
-            Icon(Icons.Default.Remove, contentDescription = "消耗一份")
+        if (compact) {
+            PantryCompactIconButton(
+                enabled = item.quantity > 0,
+                tag = "pantry_consume_${item.id}",
+                description = "消耗一份",
+                icon = Icons.Default.Remove,
+                onClick = onConsume,
+            )
+        } else {
+            IconButton(
+                onClick = onConsume,
+                enabled = item.quantity > 0,
+                modifier = Modifier.testTag("pantry_consume_${item.id}"),
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "消耗一份")
+            }
         }
         Box(
             modifier = Modifier
@@ -1076,17 +1128,50 @@ private fun PantryStepper(
         ) {
             Text(
                 text = "${item.quantity} ${item.unit}",
-                style = MaterialTheme.typography.titleMedium,
+                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag(FoodArtTags.quantity(item.id)),
             )
         }
-        IconButton(
-            onClick = onOpenEditor,
-            modifier = Modifier.testTag("pantry_add_${item.id}"),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "编辑批次")
+        if (compact) {
+            PantryCompactIconButton(
+                enabled = true,
+                tag = "pantry_add_${item.id}",
+                description = "编辑批次",
+                icon = Icons.Default.Add,
+                onClick = onOpenEditor,
+            )
+        } else {
+            IconButton(
+                onClick = onOpenEditor,
+                modifier = Modifier.testTag("pantry_add_${item.id}"),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "编辑批次")
+            }
         }
+    }
+}
+
+@Composable
+private fun PantryCompactIconButton(
+    enabled: Boolean,
+    tag: String,
+    description: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 
