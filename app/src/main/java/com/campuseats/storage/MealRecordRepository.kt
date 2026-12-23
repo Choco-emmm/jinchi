@@ -97,6 +97,7 @@ class MealRecordRepository(
             photoPaths = photos,
             excludeFromTasteProfile = draft.excludeFromTasteProfile,
             merchantNameSnapshot = snapshot,
+            stall = draft.stall?.trim()?.takeIf { it.isNotEmpty() },
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
             updatedAtEpochMillis = now,
         )

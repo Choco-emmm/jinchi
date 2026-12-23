@@ -20,6 +20,7 @@ import com.campuseats.core.UsageThresholdType
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.notify.NotificationGroupMode
+import com.campuseats.campus.SelectedCampus
 import com.campuseats.notify.NotificationHealthCodec
 import com.campuseats.notify.NotificationReminderScope
 import com.campuseats.notify.NotificationHealthRecord
@@ -60,6 +61,9 @@ data class UserPreferences(
     val globalKeywords: StoredKeywordList = StoredKeywordList(),
     /** 跟团订单离线时效推演使用的默认收货省份（手动选择或一次性定位回填）。 */
     val defaultProvince: String? = null,
+    /** 用户选定的学校 / 校区；null 表示尚未选择，读取侧不得猜测补全。 */
+    val preferredSchool: String? = null,
+    val preferredCampus: String? = null,
     /** 捕获到新活动 / 新线索时是否弹高优先级横幅（默认开启）。 */
     val captureAlertsEnabled: Boolean = true,
     val newSourceAtAll: Boolean = false,
@@ -67,9 +71,20 @@ data class UserPreferences(
     val orderVisionDirectEnabled: Boolean = false,
     /** 首次开启多模态时的隐私提示是否已确认（只弹一次）。 */
     val orderVisionPrivacyAcknowledged: Boolean = false,
-    /** 全局 AI 识图三档；旧布尔开关按兼容规则迁移，默认自动。 */
-    val visionMode: VisionMode = VisionMode.AUTO,
-    /** 首次切到会发图的档位后的一次性隐私确认标记；确认后不再弹。 */
+    /**
+     * 独立 AI 能力开关（Spec 2）：图片识别默认关闭，旧「仅 AI」用户按迁移规则沿用，
+     * 旧「仅本地 / 自动」不会因升级自动获得图片外发授权。
+     */
+    val aiVisionEnabled: Boolean = false,
+    /** 独立 AI 文字解析开关：只影响主动文本导入的 AI 解析，图片授权与之独立。 */
+    val aiTextParseEnabled: Boolean = false,
+    /** 群消息识别 AI 开关：与逐来源 parseMode 叠加，全局关时任何来源都不外发。 */
+    val aiGroupMessageEnabled: Boolean = true,
+    /** 群消息 AI 托管开关：与逐来源 parseMode 叠加。 */
+    val aiHostingEnabled: Boolean = true,
+    /** 用户选择「不再显示」后隐藏全部识图入口，可在「我的 → AI 设置」恢复。 */
+    val aiVisionEntryDismissed: Boolean = false,
+    /** 图片外发一次性隐私确认标记；确认后不再弹。 */
     val visionPrivacyAcknowledged: Boolean = false,
     /** 复制跳转引导：开启后需手动粘贴 / 搜索的渠道不再弹引导窗，直接复制并跳转（默认关闭）。 */
     val copyGuideDirectJump: Boolean = false,
@@ -142,6 +157,11 @@ data class UserPreferences(
     val notifyPerGroupModes: Map<String, String> = emptyMap(),
     /** 自定义提醒范围勾选的渠道标识；仅当提醒范围为 CUSTOM 时生效。 */
     val notifyCustomReminderChannels: Set<String> = emptySet(),
+    /**
+     * 已开启外卖待办跟踪的平台集合（枚举名，如 `MEITUAN`）。默认空 = 全部关闭；
+     * 不回扫历史通知，也不继承群 AI 托管 / 识图授权。
+     */
+    val takeoutEnabledPlatforms: Set<String> = emptySet(),
 )
 
 class UserPreferencesRepository(
@@ -212,17 +232,17 @@ class UserPreferencesRepository(
             ignoredSources = prefs[KEY_IGNORED_SOURCES].orEmpty().toList(),
             globalKeywords = resolveGlobalKeywords(prefs),
             defaultProvince = prefs[KEY_DEFAULT_PROVINCE]?.takeIf { it.isNotBlank() },
+            preferredSchool = prefs[KEY_PREFERRED_SCHOOL]?.takeIf { it.isNotBlank() },
+            preferredCampus = prefs[KEY_PREFERRED_CAMPUS]?.takeIf { it.isNotBlank() },
             captureAlertsEnabled = prefs[KEY_CAPTURE_ALERTS] ?: true,
             newSourceAtAll = prefs[KEY_NEW_SOURCE_AT_ALL] ?: false,
             orderVisionDirectEnabled = prefs[KEY_ORDER_VISION_ENABLED] ?: false,
             orderVisionPrivacyAcknowledged = prefs[KEY_ORDER_VISION_ACK] ?: false,
-            visionMode = prefs[KEY_VISION_MODE]
-                ?.let { runCatching { VisionMode.valueOf(it) }.getOrNull() }
-                ?: when (prefs[KEY_ORDER_VISION_ENABLED]) {
-                    true -> VisionMode.AUTO
-                    false -> VisionMode.OFFLINE_ONLY
-                    null -> VisionMode.AUTO
-                },
+            aiVisionEnabled = resolveAiCapability(prefs, KEY_AI_VISION_ENABLED, legacyDefault = false),
+            aiTextParseEnabled = resolveAiCapability(prefs, KEY_AI_TEXT_PARSE_ENABLED, legacyDefault = true),
+            aiGroupMessageEnabled = prefs[KEY_AI_GROUP_MESSAGE_ENABLED] ?: true,
+            aiHostingEnabled = prefs[KEY_AI_HOSTING_ENABLED] ?: true,
+            aiVisionEntryDismissed = prefs[KEY_AI_VISION_ENTRY_DISMISSED] ?: false,
             visionPrivacyAcknowledged = prefs[KEY_VISION_ACK] ?: (prefs[KEY_ORDER_VISION_ACK] ?: false),
             copyGuideDirectJump = prefs[KEY_COPY_GUIDE_DIRECT_JUMP] ?: false,
             lastUpdateCheckEpochMillis = prefs[KEY_LAST_UPDATE_CHECK],
@@ -270,6 +290,7 @@ class UserPreferencesRepository(
             notifyReminderScope = prefs[KEY_NOTIFY_REMINDER_SCOPE] ?: "CURATED",
             notifyPerGroupModes = decodeNotifyPerGroupModes(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
             notifyCustomReminderChannels = prefs[KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS].orEmpty().toSet(),
+            takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
             poolPolicy = RecommendationPoolPolicy(
                 includeDelivery = prefs[KEY_POOL_INCLUDE_DELIVERY] ?: true,
                 includeActiveCampusGroupMeal = prefs[KEY_POOL_INCLUDE_ACTIVE_CAMPUS] ?: true,
@@ -331,6 +352,15 @@ class UserPreferencesRepository(
     fun observePoolPolicy(): Flow<RecommendationPoolPolicy> =
         observePreferences().map { it.poolPolicy }
 
+    /** 开启 / 关闭某平台的外卖待办跟踪；独立于群 AI 托管 / 识图授权。 */
+    suspend fun setTakeoutPlatformEnabled(platform: ChannelPlatform, enabled: Boolean) {
+        dataStore.edit { prefs ->
+            val current = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty()
+            prefs[KEY_TAKEOUT_ENABLED_PLATFORMS] =
+                if (enabled) current + platform.name else current - platform.name
+        }
+    }
+
     /** 整体覆盖推荐候选池规则；空串 / 非法窗口编码在读取侧回落默认档。 */
     suspend fun updatePoolPolicy(policy: RecommendationPoolPolicy) {
         dataStore.edit { prefs ->
@@ -353,6 +383,45 @@ class UserPreferencesRepository(
     suspend fun setPantryGrid(enabled: Boolean) {
         dataStore.edit { it[KEY_PANTRY_GRID] = enabled }
     }
+
+    /** 观察未完成引导的本地草稿；无草稿或坏数据时返回 null，由引导层按欢迎页重新开始。 */
+    fun observeOnboardingDraft(): Flow<OnboardingDraft?> = dataStore.data
+        .map { decodeOnboardingDraft(it[KEY_ONBOARDING_DRAFT_JSON]) }
+        .distinctUntilChanged()
+
+    /** 保存 / 清除引导草稿；传 null 表示退出后续接已清空（完成或放弃后调用）。 */
+    suspend fun saveOnboardingDraft(draft: OnboardingDraft?) {
+        dataStore.edit { prefs ->
+            if (draft == null) prefs.remove(KEY_ONBOARDING_DRAFT_JSON)
+            else prefs[KEY_ONBOARDING_DRAFT_JSON] = backupJson.encodeToString(draft)
+        }
+    }
+
+    /**
+     * 清单导入完成后把真实新增商家 / 规则数量回写到未完成的引导草稿；
+     * 无草稿（引导已完成或已放弃）时不重复计数。可联系商家名单按本次导入结果记录。
+     */
+    suspend fun recordCatalogImportOutcome(
+        merchantCount: Int,
+        ruleCount: Int,
+        contactableMerchants: List<String>,
+    ) {
+        val current = observeOnboardingDraft().first() ?: return
+        saveOnboardingDraft(
+            current.copy(
+                importedMerchantCount = current.importedMerchantCount + merchantCount.coerceAtLeast(0),
+                importedRuleCount = current.importedRuleCount + ruleCount.coerceAtLeast(0),
+                contactableMerchants = contactableMerchants.distinct(),
+            ),
+        )
+    }
+
+    private fun decodeOnboardingDraft(raw: String?): OnboardingDraft? = runCatching {
+        raw?.let { backupJson.decodeFromString<OnboardingDraft>(it) }
+    }.getOrNull()
+
+    /** 测试接缝：直接写入坏数据，核对草稿解码的失败回退。 */
+    internal fun dataStoreForTest(): DataStore<Preferences> = dataStore
 
     fun observeStartupPending(): Flow<Boolean> = dataStore.data.map { it[KEY_STARTUP_PENDING] == true }
 
@@ -470,7 +539,58 @@ class UserPreferencesRepository(
         }
     }
 
-    /** 写入全局 AI 识图三档；旧布尔 key 名保留不改，兼容映射在读取侧完成。 */
+    /**
+     * 旧三档迁移：仅保存过 `vision_mode=AI_ONLY` 的用户显式选择过 AI 链路，
+     * 沿用图片与文字能力；`AUTO` 最多沿用文字解析，图片保持关闭；`OFFLINE_ONLY` 全部关闭。
+     * 全新安装（无任何旧键）一律关闭。新键写入后以新键为准。
+     */
+    private fun resolveAiCapability(
+        prefs: androidx.datastore.preferences.core.Preferences,
+        key: androidx.datastore.preferences.core.Preferences.Key<Boolean>,
+        legacyDefault: Boolean,
+    ): Boolean {
+        prefs[key]?.let { return it }
+        val legacyMode = prefs[KEY_VISION_MODE]
+            ?.let { runCatching { VisionMode.valueOf(it) }.getOrNull() }
+            ?: when (prefs[KEY_ORDER_VISION_ENABLED]) {
+                true -> VisionMode.AUTO
+                false -> VisionMode.OFFLINE_ONLY
+                null -> null
+            }
+        return when (legacyMode) {
+            VisionMode.AI_ONLY -> true
+            VisionMode.AUTO -> legacyDefault
+            VisionMode.OFFLINE_ONLY -> false
+            null -> false
+        }
+    }
+
+    /**
+     * 写入独立 AI 图片识别开关。开启前界面须完成图片外发确认，
+     * 这里不自动写授权标记，避免关开关 / 升级时误授权。
+     */
+    suspend fun setAiVisionEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_VISION_ENABLED] = enabled }
+    }
+
+    suspend fun setAiTextParseEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_TEXT_PARSE_ENABLED] = enabled }
+    }
+
+    suspend fun setAiGroupMessageEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_GROUP_MESSAGE_ENABLED] = enabled }
+    }
+
+    suspend fun setAiHostingEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_HOSTING_ENABLED] = enabled }
+    }
+
+    suspend fun setAiVisionEntryDismissed(dismissed: Boolean) {
+        dataStore.edit { it[KEY_AI_VISION_ENTRY_DISMISSED] = dismissed }
+    }
+
+    /** 兼容旧调用：三档已取消，仅保留旧键读取迁移测试使用。 */
+    @Deprecated("三档已取消，改用独立 AI 能力开关")
     suspend fun setVisionMode(mode: VisionMode) {
         dataStore.edit { it[KEY_VISION_MODE] = mode.name }
     }
@@ -486,10 +606,31 @@ class UserPreferencesRepository(
     }
 
     /** 手动选择或定位回填默认收货省份；传 null 清空。 */
-    suspend fun setDefaultProvince(province: String?) {        dataStore.edit { prefs ->
+    suspend fun setDefaultProvince(province: String?) {
+        dataStore.edit { prefs ->
             if (province.isNullOrBlank()) prefs.remove(KEY_DEFAULT_PROVINCE)
             else prefs[KEY_DEFAULT_PROVINCE] = province.trim()
         }
+    }
+
+    /** 手动选择学校 / 校区；传 null 或空学校清空，校区为空表示该校不区分校区。 */
+    suspend fun setPreferredCampus(school: String?, campus: String?) {
+        dataStore.edit { prefs ->
+            if (school.isNullOrBlank()) {
+                prefs.remove(KEY_PREFERRED_SCHOOL)
+                prefs.remove(KEY_PREFERRED_CAMPUS)
+            } else {
+                prefs[KEY_PREFERRED_SCHOOL] = school.trim()
+                if (campus.isNullOrBlank()) prefs.remove(KEY_PREFERRED_CAMPUS)
+                else prefs[KEY_PREFERRED_CAMPUS] = campus.trim()
+            }
+        }
+    }
+
+    /** 观察当前选定的学校 / 校区；未选择时为 null，读取侧不猜测。 */
+    fun observePreferredCampus(): Flow<SelectedCampus?> = observePreferences().map { prefs ->
+        val school = prefs.preferredSchool ?: return@map null
+        SelectedCampus(school, prefs.preferredCampus)
     }
 
     suspend fun updateL2Config(baseUrl: String, modelName: String) {
@@ -827,6 +968,31 @@ class UserPreferencesRepository(
 
     override suspend fun writeMealAlternatives(values: List<MealAlternative>) {
         dataStore.edit { it[KEY_ALTERNATIVES] = backupJson.encodeToString(values.distinct()) }
+    }
+
+    private val targetDayKey = longPreferencesKey("meal_target_epoch_day")
+    private val targetSlotKey = stringPreferencesKey("meal_target_slot")
+
+    /** 翻牌目标：用餐日与餐次分别保存；缺键 / 坏枚举回退为 null，由窗口解析兜底。 */
+    fun observeMealTarget(): Flow<StoredMealTarget?> = dataStore.data
+        .map { prefs ->
+            val day = prefs[targetDayKey]
+            val slot = prefs[targetSlotKey]?.let { MealSlot.fromRaw(it) }
+            if (day == null && slot == null) null else StoredMealTarget(day, slot)
+        }
+        .distinctUntilChanged()
+
+    suspend fun setMealTarget(day: Long?, slot: MealSlot?) {
+        dataStore.edit { prefs ->
+            if (day == null) prefs.remove(targetDayKey) else prefs[targetDayKey] = day
+            if (slot == null) prefs.remove(targetSlotKey) else prefs[targetSlotKey] = slot.name
+        }
+    }
+
+    override suspend fun readMealTarget(): StoredMealTarget? = observeMealTarget().first()
+
+    override suspend fun writeMealTarget(value: StoredMealTarget) {
+        setMealTarget(value.epochDay, value.slot)
     }
 
     suspend fun keepAlternative(day: Long, slot: MealSlot, merchantId: String, activityId: String?) {
@@ -1297,12 +1463,19 @@ class UserPreferencesRepository(
         private val KEY_GLOBAL_KEYWORDS_JSON = stringPreferencesKey("global_keywords_json")
         private val KEY_SEED_FINGERPRINT = stringPreferencesKey("lexicon_seed_fingerprint")
         private val KEY_DEFAULT_PROVINCE = stringPreferencesKey("default_province")
+        private val KEY_PREFERRED_SCHOOL = stringPreferencesKey("preferred_school")
+        private val KEY_PREFERRED_CAMPUS = stringPreferencesKey("preferred_campus")
         private val KEY_NEW_SOURCE_AT_ALL = booleanPreferencesKey("new_source_at_all")
         private val KEY_CAPTURE_ALERTS = booleanPreferencesKey("capture_alerts_enabled")
         private val KEY_ORDER_VISION_ENABLED = booleanPreferencesKey("order_vision_direct_enabled")
         private val KEY_ORDER_VISION_ACK = booleanPreferencesKey("order_vision_privacy_acknowledged")
         private val KEY_VISION_MODE = stringPreferencesKey("vision_mode")
         private val KEY_VISION_ACK = booleanPreferencesKey("vision_privacy_acknowledged")
+        private val KEY_AI_VISION_ENABLED = booleanPreferencesKey("ai_vision_enabled")
+        private val KEY_AI_TEXT_PARSE_ENABLED = booleanPreferencesKey("ai_text_parse_enabled")
+        private val KEY_AI_GROUP_MESSAGE_ENABLED = booleanPreferencesKey("ai_group_message_enabled")
+        private val KEY_AI_HOSTING_ENABLED = booleanPreferencesKey("ai_hosting_enabled")
+        private val KEY_AI_VISION_ENTRY_DISMISSED = booleanPreferencesKey("ai_vision_entry_dismissed")
         private val KEY_COPY_GUIDE_DIRECT_JUMP = booleanPreferencesKey("copy_guide_direct_jump")
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_millis")
         private val KEY_DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
@@ -1367,6 +1540,8 @@ class UserPreferencesRepository(
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
+        private val KEY_TAKEOUT_ENABLED_PLATFORMS = stringSetPreferencesKey("takeout_enabled_platforms")
+        private val KEY_ONBOARDING_DRAFT_JSON = stringPreferencesKey("onboarding_draft_json")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
@@ -1383,6 +1558,9 @@ class UserPreferencesRepository(
             "meal_preferred_sources",
             "meal_onboarding_completed",
             "meal_preferences_initialized",
+            "onboarding_draft_json",
+            "preferred_school",
+            "preferred_campus",
             "startup_pending",
             "pantry_grid",
             "meal_alternatives",
@@ -1410,6 +1588,11 @@ class UserPreferencesRepository(
             "vision_privacy_acknowledged",
             "order_vision_direct_enabled",
             "order_vision_privacy_acknowledged",
+            "ai_vision_enabled",
+            "ai_text_parse_enabled",
+            "ai_group_message_enabled",
+            "ai_hosting_enabled",
+            "ai_vision_entry_dismissed",
             "ai_redact_before_send",
             "ai_include_merchant_notes",
             "usage_input_price_per_million_tokens",

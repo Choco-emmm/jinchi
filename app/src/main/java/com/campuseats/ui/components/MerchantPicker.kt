@@ -44,6 +44,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.parser.DuplicateCandidate
+import com.campuseats.parser.MerchantDuplicateDetector
+import com.campuseats.parser.MerchantIdentityDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
 import kotlinx.coroutines.launch
@@ -72,6 +75,7 @@ fun MerchantSelectorField(
     suggestedName: String = "",
     openRequest: Int = 0,
     quickCreateDefaultSupplyMode: SupplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+    quickCreateDefaultName: String = "",
 ) {
     var sheetVisible by rememberSaveable { mutableStateOf(false) }
 
@@ -123,6 +127,7 @@ fun MerchantSelectorField(
             title = "选择商家",
             suggestedName = suggestedName,
             quickCreateDefaultSupplyMode = quickCreateDefaultSupplyMode,
+            quickCreateDefaultName = quickCreateDefaultName,
         )
     }
 }
@@ -149,6 +154,8 @@ fun MerchantPickerSheet(
     onSkip: (() -> Unit)? = null,
     suggestedName: String = "",
     quickCreateDefaultSupplyMode: SupplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+    /** 仅播种新建表单的商家名，不参与列表搜索过滤；为空时回退到搜索词 / suggestedName。 */
+    quickCreateDefaultName: String = "",
 ) {
     var searchQuery by rememberSaveable { mutableStateOf("") }
     var showQuickCreate by rememberSaveable { mutableStateOf(false) }
@@ -267,11 +274,16 @@ fun MerchantPickerSheet(
 
     if (showQuickCreate && quickCreate != null) {
         QuickCreateMerchantDialog(
-            defaultName = searchQuery.trim().ifBlank { suggestedName },
+            defaultName = quickCreateDefaultName.ifBlank { searchQuery.trim().ifBlank { suggestedName } },
             defaultSupplyMode = quickCreateDefaultSupplyMode,
             tagPrefix = tagPrefix,
+            existingMerchants = merchants,
             onDismiss = { showQuickCreate = false },
             onCreate = { name, mode -> quickCreate.invoke(name, mode) },
+            onSelectExisting = { existingId ->
+                showQuickCreate = false
+                onSelect(existingId)
+            },
             onCreated = { newId ->
                 showQuickCreate = false
                 searchQuery = ""
@@ -321,15 +333,24 @@ private fun QuickCreateMerchantDialog(
     defaultName: String,
     defaultSupplyMode: SupplyMode,
     tagPrefix: String,
+    existingMerchants: List<MerchantProfile>,
     onDismiss: () -> Unit,
     onCreate: suspend (String, SupplyMode) -> String?,
+    onSelectExisting: (String) -> Unit,
     onCreated: (String) -> Unit,
 ) {
     var name by remember { mutableStateOf(defaultName) }
     var mode by remember { mutableStateOf(defaultSupplyMode) }
     var error by remember { mutableStateOf<String?>(null) }
     var submitting by remember { mutableStateOf(false) }
+    var duplicateDismissed by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val detector = remember { MerchantDuplicateDetector() }
+
+    val duplicate = remember(name, existingMerchants) {
+        detector.findCandidates(MerchantIdentityDraft(name = name.trim()), existingMerchants).firstOrNull()
+    }
+    val showDuplicateWarning = duplicate != null && !duplicateDismissed
 
     AlertDialog(
         onDismissRequest = { if (!submitting) onDismiss() },
@@ -346,6 +367,7 @@ private fun QuickCreateMerchantDialog(
                     onValueChange = {
                         name = it
                         error = null
+                        duplicateDismissed = false
                     },
                     label = { Text("商家名称") },
                     singleLine = true,
@@ -362,6 +384,29 @@ private fun QuickCreateMerchantDialog(
                             label = { Text(item.displayName) },
                             modifier = Modifier.testTag("${tagPrefix}_new_mode_${item.code}"),
                         )
+                    }
+                }
+                if (showDuplicateWarning) {
+                    val reasonText = duplicate!!.reasons.joinToString("、") { reasonLabel(it) }
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.testTag("${tagPrefix}_duplicate_warning"),
+                    ) {
+                        Text(
+                            text = "疑似已存在「${duplicate!!.profile.merchant.name}」（按$reasonText 匹配），不会自动合并。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(
+                                onClick = { onSelectExisting(duplicate!!.profile.merchant.id) },
+                                modifier = Modifier.testTag("${tagPrefix}_duplicate_view_existing"),
+                            ) { Text("查看已有") }
+                            TextButton(
+                                onClick = { duplicateDismissed = true },
+                                modifier = Modifier.testTag("${tagPrefix}_duplicate_create_anyway"),
+                            ) { Text("仍要另建") }
+                        }
                     }
                 }
                 error?.let {
@@ -405,6 +450,12 @@ private fun QuickCreateMerchantDialog(
             ) { Text("取消") }
         },
     )
+}
+
+private fun reasonLabel(reason: com.campuseats.parser.DuplicateReason): String = when (reason) {
+    com.campuseats.parser.DuplicateReason.NAME -> "名称"
+    com.campuseats.parser.DuplicateReason.ALIAS -> "别名"
+    com.campuseats.parser.DuplicateReason.CHANNEL -> "渠道"
 }
 
 /** 当前选中项 + 最近常用项 + 列表前几项，去重后最多 [MERCHANT_QUICK_PICK_LIMIT] 家。 */

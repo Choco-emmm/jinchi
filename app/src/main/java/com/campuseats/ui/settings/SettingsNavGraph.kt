@@ -24,11 +24,13 @@ import com.campuseats.notify.toNotificationHostingPolicy
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.CaptureAuditLog
+import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DurableInboxEntry
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.PriceCheckPlan
+import com.campuseats.storage.TasteBudget
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.AiEgressAuditLog
@@ -54,6 +56,7 @@ internal fun NavGraphBuilder.settingsDestinations(
     currentAiAuditLogs: () -> List<AiEgressAuditLog>,
     currentTodayUsage: () -> Map<AiModule, TokenUsage>,
     currentMonthUsage: () -> Map<AiModule, TokenUsage>,
+    currentWatchSources: () -> List<WatchSource>,
     openedRulePackUri: String?,
     onRulePackUriConsumed: () -> Unit,
 ) {
@@ -63,6 +66,20 @@ internal fun NavGraphBuilder.settingsDestinations(
             MealGuide(
                 initial = currentPreferences().mealPlanning,
                 replay = true,
+                onSaveOnboardingTaste = { likes, taboos, budgetCents ->
+                    scope.launch {
+                        val tasteRepo = container.tasteProfileRepository
+                        val current = tasteRepo.profile()
+                        val locked = current.userLocked
+                        tasteRepo.updateUserLocked(
+                            locked.copy(
+                                lockedLikes = if (likes.isNotEmpty()) likes.distinct() else locked.lockedLikes,
+                                hardTaboos = if (taboos.isNotEmpty()) taboos.distinct() else locked.hardTaboos,
+                                budget = if (budgetCents != null) TasteBudget(globalMaxCents = budgetCents) else locked.budget,
+                            ),
+                        )
+                    }
+                },
                 onFinish = { value ->
                     scope.launch {
                         runCatching { container.preferencesRepository.updateMealPlanningPreferences(value) }
@@ -100,6 +117,18 @@ internal fun NavGraphBuilder.settingsDestinations(
             openedRulePackUri = openedRulePackUri,
             onRulePackUriConsumed = onRulePackUriConsumed,
             onUpdate = { navController.navigate(AppRoutes.UPDATE) },
+        )
+    }
+
+    composable(AppRoutes.BACKUP_TEMPLATE_IMPORT) {
+        DataBackupHost(
+            container = container,
+            onBack = { navController.popBackStack() },
+            onMessage = { showMessage(it) },
+            openedRulePackUri = openedRulePackUri,
+            onRulePackUriConsumed = onRulePackUriConsumed,
+            onUpdate = { navController.navigate(AppRoutes.UPDATE) },
+            autoOpenTemplatePicker = true,
         )
     }
 
@@ -149,6 +178,16 @@ internal fun NavGraphBuilder.settingsDestinations(
             aiAuditLogs = currentAiAuditLogs(),
             todayUsage = currentTodayUsage(),
             monthUsage = currentMonthUsage(),
+            watchSources = currentWatchSources(),
+            onSetSourceParseMode = { id, mode ->
+                scope.launch {
+                    runCatching { container.watchSourceRepository.setParseMode(id, mode) }
+                        .onFailure { showMessage(it.message ?: "更新来源授权失败") }
+                }
+            },
+            onOpenTasteProfile = { navController.navigate(AppRoutes.TASTE_PROFILE) },
+            onOpenScheduleSettings = { navController.navigate(AppRoutes.SETTINGS_SCHEDULE) },
+            onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
             onBack = { navController.popBackStack() },
             showMessage = showMessage,
         )
@@ -277,6 +316,12 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                 }
             },
             handlingSummary = currentAuditLogs().toHandlingSummary(),
+            takeoutPlatformEnabled = ChannelPlatform.MEITUAN.name in preferences.takeoutEnabledPlatforms,
+            onToggleTakeoutPlatform = { enabled ->
+                scope.launch {
+                    container.preferencesRepository.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, enabled)
+                }
+            },
             notifyGuideSeen = preferences.notifyGuideSeen,
             onGuideDismissed = {
                 scope.launch { container.preferencesRepository.markNotifyGuideSeen() }

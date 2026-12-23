@@ -7,7 +7,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionEntryDisabledException
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.L2NotConfiguredException
 import com.campuseats.storage.ChannelEntryDraft
@@ -20,7 +19,6 @@ import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
@@ -50,7 +48,6 @@ class FavoritesImportServiceTest {
     private lateinit var repository: MerchantRepository
     private lateinit var preferences: UserPreferencesRepository
     private lateinit var dataStoreScope: TestScope
-    private lateinit var ocrEngine: FakeOcrEngine
     private lateinit var l2Client: FakeL2ParserClient
     private lateinit var secretStore: FakeSecretStore
     private lateinit var service: FavoritesImportService
@@ -87,11 +84,9 @@ class FavoritesImportServiceTest {
             scope = dataStoreScope,
         )
         preferences = UserPreferencesRepository(dataStore)
-        ocrEngine = FakeOcrEngine()
         l2Client = FakeL2ParserClient()
         secretStore = FakeSecretStore()
         service = FavoritesImportService(
-            ocrEngine = ocrEngine,
             merchants = repository,
             preferences = preferences,
             secretStore = secretStore,
@@ -105,12 +100,57 @@ class FavoritesImportServiceTest {
         database.close()
     }
 
+    private fun visionEnv(
+        visionEnabled: Boolean = true,
+        configured: Boolean = true,
+        support: VisionSupport = VisionSupport.SUPPORTED,
+        online: Boolean = true,
+        privacy: Boolean = true,
+    ) = VisionEnvironment(
+        visionEnabled = visionEnabled,
+        configured = configured,
+        support = support,
+        isOnline = online,
+        visionPrivacyAcknowledged = privacy,
+    )
+
+    private fun visionService(
+        env: VisionEnvironment,
+        l2: FakeL2ParserClient,
+        provider: suspend (String) -> String? = { "data:image/jpeg;base64,TEST" },
+    ) = FavoritesImportService(
+        merchants = repository,
+        preferences = preferences,
+        secretStore = secretStore,
+        l2Client = l2,
+        resolveVision = { env },
+        imageDataUrlProvider = provider,
+    )
+
+    private fun json(platform: String, merchants: List<Triple<String, Double, String>>): String =
+        buildString {
+            append("""{"platform":"$platform","merchants":[""")
+            merchants.forEachIndexed { index, (name, confidence, evidence) ->
+                if (index > 0) append(",")
+                append("""{"name":"$name","confidence":$confidence,"evidence":"$evidence"}""")
+            }
+            append("]}")
+        }
+
     @Test
     fun multiScreenshotImport_mergesSameNameAndCreatesOthersWithDeliveryToExploreDefaults() = runTest {
-        ocrEngine.texts["uri-1"] = "美团 我的收藏\n甜品商家A\n4.8分 月售1200\n半糖烘焙"
-        ocrEngine.texts["uri-2"] = "淘宝 闪购收藏\n山野面包房"
+        val l2 = FakeL2ParserClient(script = listOf(
+            Result.success(json("MEITUAN", listOf(
+                Triple("甜品商家A", 0.95, "首屏店名"),
+                Triple("半糖烘焙", 0.8, "第二行店名"),
+            ))),
+            Result.success(json("TAOBAO_SHANGOU", listOf(
+                Triple("山野面包房", 0.9, "闪购店名"),
+            ))),
+        ))
+        val subject = visionService(visionEnv(), l2)
 
-        val analysis = service.analyze(listOf("uri-1", "uri-2")).getOrThrow()
+        val analysis = subject.analyze(listOf("uri-1", "uri-2")).getOrThrow()
         val preview = service.buildPreview(analysis)
 
         assertThat(preview.map { it.name })
@@ -222,8 +262,12 @@ class FavoritesImportServiceTest {
 
     @Test
     fun unselectedAndBlankNames_areSkipped() = runTest {
-        ocrEngine.text = "美团收藏\n甜品商家A\n半糖烘焙"
-        val preview = service.buildPreview(service.analyze(listOf("uri-1")).getOrThrow())
+        val l2 = FakeL2ParserClient(Result.success(json("MEITUAN", listOf(
+            Triple("甜品商家A", 0.9, "首屏"),
+            Triple("半糖烘焙", 0.85, "次行"),
+        ))))
+        val subject = visionService(visionEnv(), l2)
+        val preview = service.buildPreview(subject.analyze(listOf("uri-1")).getOrThrow())
 
         val summary = service.save(
             listOf(
@@ -237,39 +281,137 @@ class FavoritesImportServiceTest {
     }
 
     @Test
-    fun partialOcrFailure_stillReturnsCandidatesWithWarning() = runTest {
-        ocrEngine.texts["good"] = "美团收藏\n半糖烘焙"
-        ocrEngine.failUris += "bad"
+    fun partialReadFailure_stillReturnsCandidatesWithWarning() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(json("MEITUAN", listOf(
+            Triple("半糖烘焙", 0.85, "店名"),
+        ))))
+        val subject = visionService(visionEnv(), l2) { uri ->
+            if (uri == "bad") null else "data:image/jpeg;base64,TEST"
+        }
 
-        val analysis = service.analyze(listOf("good", "bad")).getOrThrow()
+        val analysis = subject.analyze(listOf("good", "bad")).getOrThrow()
 
         assertThat(analysis.candidates.map { it.name }).containsExactly("半糖烘焙")
         assertThat(analysis.warnings).isNotEmpty()
     }
 
     @Test
-    fun ocrThrowsInsteadOfReturningFailure_isDegradedPerScreenshot() = runTest {
-        val throwingEngine = object : OcrEngine {
-            override suspend fun recognizeText(imageUri: String): Result<String> =
-                if (imageUri == "denied") throw SecurityException("no access to $imageUri")
-                else Result.success("美团收藏\n半糖烘焙")
-        }
-        val throwingService = FavoritesImportService(
-            ocrEngine = throwingEngine,
-            merchants = repository,
-            preferences = preferences,
-            secretStore = secretStore,
-            l2Client = l2Client,
-        )
+    fun aiFailure_returnsFailureWithoutLocalFallback() = runTest {
+        val l2 = FakeL2ParserClient(Result.failure(java.net.SocketTimeoutException("read timed out")))
+        val subject = visionService(visionEnv(), l2)
 
-        val analysis = throwingService.analyze(listOf("ok", "denied")).getOrThrow()
+        val result = subject.analyze(listOf("uri-fav-3"))
 
-        assertThat(analysis.candidates.map { it.name }).containsExactly("半糖烘焙")
-        assertThat(analysis.warnings).isNotEmpty()
+        assertThat(l2.callCount).isEqualTo(1)
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.getOrNull()).isNull()
+    }
+
+    @Test
+    fun entryDisabled_notEnabled_doesNotCallAi() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(json("MEITUAN", listOf(Triple("半糖烘焙", 0.8, "x")))))
+        val subject = visionService(visionEnv(visionEnabled = false), l2)
+
+        val result = subject.analyze(listOf("uri-fav-4"))
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat(l2.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun entryDisabled_notConfigured_doesNotCallAi() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(json("MEITUAN", listOf(Triple("半糖烘焙", 0.8, "x")))))
+        val subject = visionService(visionEnv(configured = false), l2)
+
+        val result = subject.analyze(listOf("uri-fav-5"))
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat(l2.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun entryDisabled_offline_doesNotCallAi() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(json("MEITUAN", listOf(Triple("半糖烘焙", 0.8, "x")))))
+        val subject = visionService(visionEnv(online = false), l2)
+
+        val result = subject.analyze(listOf("uri-fav-6"))
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat(l2.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun entryDisabled_notAuthorized_doesNotCallAi() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(json("MEITUAN", listOf(Triple("半糖烘焙", 0.8, "x")))))
+        val subject = visionService(visionEnv(privacy = false), l2)
+
+        val result = subject.analyze(listOf("uri-fav-7"))
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat(l2.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun noiseCandidatesFilteredAndNotDefaultSelected_platformNullStaysUnchecked() = runTest {
+        val l2 = FakeL2ParserClient(Result.success(buildString {
+            append("""{"platform":null,"merchants":[""")
+            append("""{"name":"半糖烘焙","confidence":0.85,"evidence":"店名"},""")
+            append("""{"name":"4.8分","confidence":0.9,"evidence":"评分标签"},""")
+            append("""{"name":"月售1200","confidence":0.9,"evidence":"销量标签"},""")
+            append("""{"name":"低可信小店","confidence":0.4,"evidence":"不确定"},""")
+            append("""{"name":"南门糖水铺","confidence":0.8,"evidence":"平台缺失"}""")
+            append("]}")
+        }))
+        val subject = visionService(visionEnv(), l2)
+
+        val analysis = subject.analyze(listOf("uri-noise")).getOrThrow()
+        val preview = service.buildPreview(analysis)
+
+        // 评分 / 月售等噪音行被本地兜底过滤。
+        assertThat(preview.map { it.name })
+            .containsExactly("半糖烘焙", "低可信小店", "南门糖水铺")
+        val byName = preview.associateBy { it.name }
+        // 库内未命中 + 高可信 + 平台明确才默认勾选。
+        assertThat(byName["半糖烘焙"]!!.defaultSelected).isFalse()
+        // 低可信不默认勾选。
+        assertThat(byName["低可信小店"]!!.defaultSelected).isFalse()
+        // 平台 null 保守不勾选。
+        assertThat(byName["南门糖水铺"]!!.defaultSelected).isFalse()
+        assertThat(byName["南门糖水铺"]!!.platform).isNull()
+    }
+
+    @Test
+    fun crossImageDuplicates_deduplicatedKeepHigherConfidence() = runTest {
+        val l2 = FakeL2ParserClient(script = listOf(
+            Result.success(json("MEITUAN", listOf(Triple("半糖烘焙", 0.6, "低可信")))),
+            Result.success(json("MEITUAN", listOf(Triple("半糖烘焙", 0.9, "高可信")))),
+        ))
+        val subject = visionService(visionEnv(), l2)
+
+        val analysis = subject.analyze(listOf("uri-a", "uri-b")).getOrThrow()
+
+        val match = analysis.candidates.single { it.name == "半糖烘焙" }
+        assertThat(match.confidence).isEqualTo(0.9f)
+    }
+
+    // ---------- AI 文本辅助解析 ----------
+
+    @Test
+    fun assistWithAi_textParseDisabled_failsBeforeAnyRequest() = runTest {
+        val result = service.assistWithAi("美团收藏\n半糖烘焙", null)
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(l2Client.callCount).isEqualTo(0)
     }
 
     @Test
     fun assistWithAi_withoutConfig_failsBeforeAnyRequest() = runTest {
+        preferences.setAiTextParseEnabled(true)
+
         val result = service.assistWithAi("美团收藏\n半糖烘焙", null)
 
         assertThat(result.exceptionOrNull()).isInstanceOf(L2NotConfiguredException::class.java)
@@ -278,9 +420,13 @@ class FavoritesImportServiceTest {
 
     @Test
     fun assistWithAi_configured_parsesStoreNamesAndRedactsFirst() = runTest {
+        preferences.setAiTextParseEnabled(true)
         preferences.updateL2Config("https://api.example.com/v1", "demo-model")
         secretStore.write("sk-demo")
-        l2Client.response = Result.success("平台：淘宝闪购\n山野面包房\n城市咖啡")
+        l2Client.response = Result.success(json("TAOBAO_SHANGOU", listOf(
+            Triple("山野面包房", 0.9, "店名"),
+            Triple("城市咖啡", 0.85, "店名"),
+        )))
 
         val candidates = service.assistWithAi("淘宝宝贝收藏 13800001111\n山野面包房", null).getOrThrow()
 
@@ -288,86 +434,6 @@ class FavoritesImportServiceTest {
         assertThat(candidates.map { it.platform }.toSet())
             .containsExactly(FavoritesPlatform.TAOBAO_SHANGOU)
         assertThat(l2Client.calls.single().text).doesNotContain("13800001111")
-        assertThat(l2Client.calls.single().systemPrompt).contains("店铺名称")
-    }
-
-    // ---------- 三档识图策略 ----------
-
-    private fun visionEnv(
-        mode: VisionMode,
-        configured: Boolean = true,
-        support: VisionSupport = VisionSupport.SUPPORTED,
-        online: Boolean = true,
-    ) = VisionEnvironment(mode, configured, support, online, visionPrivacyAcknowledged = true)
-
-    private fun visionService(env: VisionEnvironment, l2: FakeL2ParserClient) =
-        FavoritesImportService(
-            ocrEngine = ocrEngine,
-            merchants = repository,
-            preferences = preferences,
-            secretStore = secretStore,
-            l2Client = l2,
-            resolveVision = { env },
-            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
-        )
-
-    private val aiFavoritesText = """
-        美团 我的收藏
-        甜品商家A
-        4.8分 月售1200
-        半糖烘焙
-    """.trimIndent()
-
-    @Test
-    fun autoSupportedOnline_favoritesDirectUploadSkipsOcr() = runTest {
-        val l2 = FakeL2ParserClient(Result.success(aiFavoritesText))
-        val subject = visionService(visionEnv(VisionMode.AUTO), l2)
-
-        val analysis = subject.analyze(listOf("uri-fav-1")).getOrThrow()
-
-        assertThat(ocrEngine.requestedUris).isEmpty()
-        assertThat(l2.callCount).isEqualTo(1)
-        assertThat(analysis.candidates.map { it.name }).containsAtLeast("甜品商家A", "半糖烘焙")
-        assertThat(analysis.fallbackHint).isNull()
-    }
-
-    @Test
-    fun autoOffline_favoritesFallsBackToOcrWithoutAiCall() = runTest {
-        ocrEngine.texts["uri-fav-2"] = aiFavoritesText
-        val l2 = FakeL2ParserClient(Result.success(aiFavoritesText))
-        val subject = visionService(visionEnv(VisionMode.AUTO, online = false), l2)
-
-        val analysis = subject.analyze(listOf("uri-fav-2")).getOrThrow()
-
-        assertThat(l2.callCount).isEqualTo(0)
-        assertThat(ocrEngine.requestedUris).containsExactly("uri-fav-2")
-        assertThat(analysis.candidates).isNotEmpty()
-    }
-
-    @Test
-    fun autoAiFailure_favoritesFallsBackToOcrWithVisibleHint() = runTest {
-        ocrEngine.texts["uri-fav-3"] = aiFavoritesText
-        val l2 = FakeL2ParserClient(Result.failure(java.net.SocketTimeoutException("read timed out")))
-        val subject = visionService(visionEnv(VisionMode.AUTO), l2)
-
-        val analysis = subject.analyze(listOf("uri-fav-3")).getOrThrow()
-
-        assertThat(l2.callCount).isEqualTo(1)
-        assertThat(ocrEngine.requestedUris).containsExactly("uri-fav-3")
-        assertThat(analysis.candidates).isNotEmpty()
-        assertThat(analysis.fallbackHint).isEqualTo("AI 不可用，已回退离线识别")
-    }
-
-    @Test
-    fun aiOnlyNotConfigured_favoritesDisablesEntryWithoutOcr() = runTest {
-        val l2 = FakeL2ParserClient(Result.success(aiFavoritesText))
-        val subject = visionService(visionEnv(VisionMode.AI_ONLY, configured = false), l2)
-
-        val result = subject.analyze(listOf("uri-fav-4"))
-
-        assertThat(result.isFailure).isTrue()
-        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
-        assertThat(ocrEngine.requestedUris).isEmpty()
-        assertThat(l2.callCount).isEqualTo(0)
+        assertThat(l2Client.calls.single().systemPrompt).contains("店名原文")
     }
 }

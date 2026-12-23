@@ -51,7 +51,7 @@ internal fun LocalHelpEntry(
                 Text("在哪里找功能？", style = MaterialTheme.typography.titleSmall)
                 Text("商家管店、今日翻牌、开团追团、囤货入库；缺少入口可在我的 → 首页模块和显示顺序开启。")
                 Text("截图没识别出来怎么办？", style = MaterialTheme.typography.titleSmall)
-                Text("换清晰原图重试；离线可把解析偏好切到仅本地手补；图文不稳可单独点测试识图。")
+                Text("换清晰原图重试；AI 未配置或不可用时改为手动补全；图文不稳可单独点测试识图。")
                 Text("群里的开团没出现？", style = MaterialTheme.typography.titleSmall)
                 Text("确认通知显示正文且已绑定来源，详情见群消息识别 → 遇到问题？。")
                 TextButton(onClick = { open = false; onOpenNotify() }) { Text("查看群消息识别设置") }

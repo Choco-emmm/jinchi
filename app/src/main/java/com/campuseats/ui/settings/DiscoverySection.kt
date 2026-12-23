@@ -1,6 +1,5 @@
 package com.campuseats.ui.settings
 
-import android.content.Context
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -46,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -64,6 +62,12 @@ import kotlinx.coroutines.launch
 
 private const val STALE = "原版次已失效或下架，请刷新目录后重新选择。"
 
+/**
+ * 目录加载三态：[Loading] 请求进行中；[Loaded] 请求成功（works 可能为空，空目录走空态，
+ * 不能把空列表推断成网络失败）；[Failed] 请求失败或超时，才显示连接失败与重试。
+ */
+private enum class CatalogStatus { Loading, Loaded, Failed }
+
 private data class CatalogReviewState(
     val previewDelivery: CatalogDelivery,
     val preview: TemplateImportPreview,
@@ -78,11 +82,15 @@ internal fun DiscoverLists(
     onOpenDraft: (CampusListDraft) -> Unit = {},
     onImported: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val prefs = remember { context.getSharedPreferences("catalog", Context.MODE_PRIVATE) }
-    var school by remember { mutableStateOf(prefs.getString("school", null)) }
-    var campus by remember { mutableStateOf(if (school != null) prefs.getString("campus", null) else null) }
+    val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState(initial = null)
+    var school by remember { mutableStateOf(preferredCampus?.school) }
+    var campus by remember { mutableStateOf(preferredCampus?.campus) }
+    LaunchedEffect(preferredCampus) {
+        school = preferredCampus?.school
+        campus = preferredCampus?.campus
+    }
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
+    var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var query by remember { mutableStateOf("") }
@@ -127,17 +135,38 @@ internal fun DiscoverLists(
         }
     }
 
-    fun refresh() = runAction {
-        reloadPending()
-        follows = container.campusFollowStore.list()
-        works = container.campusListService.catalog()
-        follows = follows.mapNotNull { followed ->
-            works.firstOrNull { it.id == followed.workId }?.let { work ->
-                runCatching { container.campusFollowStore.refreshMetadata(work) }.getOrNull()
-            } ?: followed
+    fun refreshCatalog() {
+        if (busy) return
+        busy = true
+        error = null
+        scope.launch {
+            try {
+                reloadPending()
+                follows = container.campusFollowStore.list()
+                works = container.campusListService.catalog()
+                follows = follows.mapNotNull { followed ->
+                    works.firstOrNull { it.id == followed.workId }?.let { work ->
+                        runCatching { container.campusFollowStore.refreshMetadata(work) }.getOrNull()
+                    } ?: followed
+                }
+                catalogStatus = CatalogStatus.Loaded
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                catalogStatus = CatalogStatus.Failed
+                error = when {
+                    e is CampusServiceError && e.status == 404 -> STALE
+                    e is CampusServiceError && e.reason.startsWith("confirmation_") ->
+                        "导入确认已失效，请重新预览后再确认导入。"
+                    e is RulePackFileError -> e.message
+                    else -> "无法完成操作，请检查网络或存储空间后重试。可先返回，稍后从商家页继续。"
+                }
+            } finally {
+                busy = false
+            }
         }
     }
-    LaunchedEffect(container) { refresh() }
+    LaunchedEffect(container) { refreshCatalog() }
 
     suspend fun preview(delivery: CatalogDelivery, entry: PendingListImports.Entry? = null) {
         try {
@@ -195,6 +224,7 @@ internal fun DiscoverLists(
                             }
                         }
                         val result = container.commitCatalog(delivered, checked)
+                        val outcome = buildCatalogImportOutcome(checked, result.summary)
                         if (result.rows.isNotEmpty()) {
                             try {
                                 container.campusListService.recordCatalogImport(delivered.id, container.catalogDeviceId)
@@ -203,6 +233,12 @@ internal fun DiscoverLists(
                             } catch (_: Exception) {
                                 // 统计失败不影响本机已完成的导入；只影响官网与作者看到的导入次数。
                             }
+                            // 真实新增计数回写到未完成的引导草稿；无草稿（已完成或已放弃）时不重复计数。
+                            container.preferencesRepository.recordCatalogImportOutcome(
+                                outcome.merchantCount,
+                                outcome.ruleCount,
+                                outcome.contactableMerchants,
+                            )
                         }
                         active?.let { imports.discard(it) }
                         active = null
@@ -211,7 +247,13 @@ internal fun DiscoverLists(
                         if (result.rows.isEmpty()) {
                             onMessage("已跳过全部商家")
                         } else {
-                            onMessage(result.summary.listImportResult())
+                            onMessage(buildString {
+                                append(result.summary.listImportResult())
+                                if (outcome.contactableMerchants.isNotEmpty()) {
+                                    append("；其中 ${outcome.contactableMerchants.size} 家可联系老板进群：")
+                                    append(outcome.contactableMerchants.joinToString("、"))
+                                }
+                            })
                             onImported()
                         }
                     }
@@ -221,7 +263,16 @@ internal fun DiscoverLists(
     }
 
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    if (catalogStatus == CatalogStatus.Failed) {
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        OutlinedButton(
+            enabled = !busy,
+            onClick = { refreshCatalog() },
+            modifier = Modifier.testTag("catalog_retry"),
+        ) { Text("重试") }
+    } else {
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
     pending.forEach { entry ->
         val revision = checkNotNull(entry.info?.catalog)
         Row {
@@ -278,73 +329,94 @@ internal fun DiscoverLists(
     }
 
     val matches = works.filter { w ->
-        (school == null || w.school == school) && (campus == null || w.campus == campus) &&
+        w.matchesCampus(school, campus) &&
             (listOf(w.school, w.campus, w.name, w.author, w.note).any {
                 it.contains(query.trim(), true)
             } || w.merchants.any { it.name.contains(query.trim(), true) })
     }
 
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (school == null) {
-                works.map { it.school }.distinct().forEach { name ->
+    if (catalogStatus == CatalogStatus.Loaded) {
+        if (works.isEmpty()) {
+            Text(
+                "还没有已发布的同校清单。",
+                style = MaterialTheme.typography.titleMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                "发布后的清单会显示在这里；你也可以先在创作中心制作一份草稿。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (school == null) {
+                    works.map { it.school }.distinct().forEach { name ->
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                school = name
+                                campus = null
+                                scope.launch {
+                                    container.preferencesRepository.setPreferredCampus(name, null)
+                                }
+                            },
+                            label = { Text(name) },
+                            modifier = Modifier.testTag("campus_school_$name"),
+                        )
+                    }
+                } else {
                     FilterChip(
                         selected = false,
                         onClick = {
-                            school = name
+                            school = null
                             campus = null
-                            prefs.edit().putString("school", name).remove("campus").apply()
+                            scope.launch {
+                                container.preferencesRepository.setPreferredCampus(null, null)
+                            }
                         },
-                        label = { Text(name) },
-                        modifier = Modifier.testTag("campus_school_$name"),
+                        label = {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Text(school ?: "")
+                            }
+                        },
                     )
-                }
-            } else {
-                FilterChip(
-                    selected = false,
-                    onClick = {
-                        school = null
-                        campus = null
-                        prefs.edit().clear().apply()
-                    },
-                    label = {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Text(school ?: "")
+                    works.filter { it.school == school }.map { it.campus }.distinct()
+                        .filter { it.isNotBlank() }.forEach { name ->
+                            FilterChip(
+                                selected = campus == name,
+                                onClick = {
+                                    campus = name
+                                    scope.launch {
+                                        container.preferencesRepository.setPreferredCampus(school, name)
+                                    }
+                                },
+                                label = { Text(name) },
+                                modifier = Modifier.testTag("campus_campus_$name"),
+                            )
                         }
-                    },
+                }
+            }
+
+            OutlinedTextField(
+                value = query,
+                onValueChange = { query = it },
+                modifier = Modifier.fillMaxWidth().testTag("campus_discovery_search"),
+                placeholder = { Text("搜清单、作者、商家或美食") },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+            )
+
+            if (matches.isEmpty()) {
+                Text(
+                    "没有匹配到清单，可调整学校、校区或关键词后再试。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                works.filter { it.school == school }.map { it.campus }.distinct()
-                    .filter { it.isNotBlank() }.forEach { name ->
-                        FilterChip(
-                            selected = campus == name,
-                            onClick = {
-                                campus = name
-                                prefs.edit().putString("school", school).putString("campus", name).apply()
-                            },
-                            label = { Text(name) },
-                            modifier = Modifier.testTag("campus_campus_$name"),
-                        )
-                    }
             }
         }
-
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            modifier = Modifier.fillMaxWidth().testTag("campus_discovery_search"),
-            placeholder = { Text("搜清单、作者、商家或美食") },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            singleLine = true,
-        )
-
-        if (!busy && matches.isEmpty() && error == null) {
-            Text(
-                "没找到相关内容，换个词试试。",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        matches.forEach { work ->
+    }
+    matches.forEach { work ->
             val followed = follows.firstOrNull { it.workId == work.id }
             val badge = when {
                 followed == null -> null
@@ -666,9 +738,7 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
 
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { if (preview == null) Text(it, color = MaterialTheme.colorScheme.error) }
-    if (imports.isNotEmpty() || follows.isNotEmpty()) {
-        TextButton(enabled = !busy, onClick = { runAction { load() } }) { Text("刷新已导入与停用提醒") }
-    }
+    TextButton(enabled = !busy, onClick = { runAction { load() } }) { Text("刷新已导入与停用提醒") }
     if (notices.isNotEmpty()) {
         Text("联系方式停用提醒", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
         Text("以下提醒来自联网核对；今吃不会自动修改或删除本机已保存的联系方式、来源配置或实际群绑定，请自行查看处理。")

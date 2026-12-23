@@ -38,6 +38,8 @@ fun MerchantManagementTab(
     onImportFavorites: () -> Unit,
     onImportGroupList: () -> Unit = {},
     onOpenCampusLists: () -> Unit = {},
+    onImportRulePack: () -> Unit = {},
+    visionDecision: com.campuseats.core.VisionDecision? = null,
     onBack: (() -> Unit)? = null,
     onOpenSmart: (String) -> Unit = onOpenDetail,
     onMessage: (String) -> Unit = {},
@@ -64,6 +66,7 @@ fun MerchantManagementTab(
     val loaded = allMerchants ?: return
     val scope = rememberCoroutineScope()
     val prefs by remember(container) { container.preferencesRepository.observePreferences() }.collectAsState(initial = null)
+    val preferredCampus by remember(container) { container.preferencesRepository.observePreferredCampus() }.collectAsState(initial = null)
     val configured = remember(prefs) { prefs?.let { it.l2BaseUrl.isNotBlank() && it.l2ModelName.isNotBlank() &&
         !container.l2SecretStore.read().isNullOrBlank() } == true }
     val sources by remember(container) { container.watchSourceRepository.observeAll() }.collectAsState(initial = emptyList())
@@ -158,6 +161,9 @@ fun MerchantManagementTab(
         onImportFavorites = onImportFavorites,
         onImportGroupList = onImportGroupList,
         onOpenCampusLists = onOpenCampusLists,
+        onImportRulePack = onImportRulePack,
+        visionDecision = visionDecision,
+        campusLabel = preferredCampus?.displayName,
         onBack = onBack,
         showTopBar = onBack != null,
         sort = sort,

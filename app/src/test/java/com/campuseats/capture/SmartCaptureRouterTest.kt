@@ -6,7 +6,6 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
 import com.campuseats.storage.CaptureLeadRepository
@@ -16,7 +15,6 @@ import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
@@ -34,7 +32,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * 智能捕获路由编排测试：四类意图判别、Tab 先验传递、跨类型自动纠偏与一键切回、离线降级。
+ * 智能捕获路由编排测试：四类意图判别、Tab 先验传递、跨类型自动纠偏与一键切回、开关门禁。
  * 结构化解析复用既有服务，这里只断言路由决策与载荷分桶。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -49,7 +47,6 @@ class SmartCaptureRouterTest {
     private lateinit var groupBuys: GroupBuyRepository
     private lateinit var leadRepository: CaptureLeadRepository
     private lateinit var preferences: UserPreferencesRepository
-    private lateinit var ocrEngine: FakeOcrEngine
     private lateinit var secretStore: FakeSecretStore
     private lateinit var classifyL2: FakeL2ParserClient
     private lateinit var dataStoreScope: CoroutineScope
@@ -58,16 +55,14 @@ class SmartCaptureRouterTest {
 
     private val router: SmartCaptureRouter by lazy {
         val groupBuyService = GroupBuyActiveImportService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             groupBuys = groupBuys,
             clock = FakeClock(1_760_000_000_000L),
-            resolveVision = { env },
             l2Client = classifyL2,
+            resolveVision = { env },
             imageDataUrlProvider = { readImage(it) },
         )
         val mealService = MealCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             clock = FakeClock(1_760_000_000_000L),
             resolveVision = { env },
@@ -75,14 +70,12 @@ class SmartCaptureRouterTest {
             imageDataUrlProvider = { readImage(it) },
         )
         val orderService = com.campuseats.order.OrderRecognitionService(
-            ocrEngine = ocrEngine,
             l2Client = classifyL2,
             clock = FakeClock(1_760_000_000_000L),
             resolveVision = { env },
             imageDataUrlProvider = { readImage(it) },
         )
         val favoritesService = FavoritesImportService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             preferences = preferences,
             secretStore = secretStore,
@@ -117,18 +110,6 @@ class SmartCaptureRouterTest {
             scope = dataStoreScope,
         )
         preferences = UserPreferencesRepository(dataStore)
-        ocrEngine = FakeOcrEngine(
-            text = """
-                美团 我的收藏
-                甜品商家A
-                半糖烘焙
-                吐司 x2 ¥13.80
-                实付 ¥27.60
-                张三 13800138000
-                收货地址：杭州西湖
-                【吐司团】周五20:00截单 https://weidian.com/?userid=toast
-            """.trimIndent(),
-        )
         secretStore = FakeSecretStore("test-key")
         classifyL2 = FakeL2ParserClient()
     }
@@ -140,18 +121,21 @@ class SmartCaptureRouterTest {
     }
 
     private fun aiEnv() = VisionEnvironment(
-        mode = VisionMode.AUTO,
+        visionEnabled = true,
         configured = true,
         support = VisionSupport.SUPPORTED,
         isOnline = true,
         visionPrivacyAcknowledged = true,
+        textParseEnabled = true,
     )
 
     private fun offlineEnv() = VisionEnvironment(
-        mode = VisionMode.OFFLINE_ONLY,
+        visionEnabled = false,
         configured = false,
         support = VisionSupport.UNKNOWN,
         isOnline = false,
+        visionPrivacyAcknowledged = false,
+        textParseEnabled = false,
     )
 
     private fun respondClassifier(intent: String, confidence: Double = 0.9) {
@@ -213,28 +197,29 @@ class SmartCaptureRouterTest {
         respondClassifier("GROUP_BUY", confidence = 0.2)
         assertThat(router.routeImage("uri")).isInstanceOf(SmartCaptureResult.NeedsKindSelection::class.java)
         assertThat(classifyL2.calls).hasSize(3)
-        assertThat(ocrEngine.requestedUris).isEmpty()
     }
 
     @Test
-    fun visionGateRunsBeforeReadingOrSendingAndAiOnlyNeverSilentlyUsesOcr() = runTest {
+    fun visionGateRunsBeforeReadingOrSendingAndNeverSilentlyUsesLocalOcr() = runTest {
         var reads = 0
         readImage = { reads++; "data:image/jpeg;base64,TEST" }
-        for (local in listOf(
-            aiEnv().copy(mode = VisionMode.OFFLINE_ONLY), aiEnv().copy(isOnline = false),
-            aiEnv().copy(configured = false), aiEnv().copy(support = VisionSupport.UNKNOWN),
-        )) {
+        val disabledEnvs = listOf(
+            offlineEnv(),
+            aiEnv().copy(isOnline = false),
+            aiEnv().copy(configured = false),
+            aiEnv().copy(visionPrivacyAcknowledged = false),
+        )
+        for (local in disabledEnvs) {
             env = local
             val result = router.routeImage("uri") as SmartCaptureResult.NeedsKindSelection
-            assertThat(result.reason).contains("本地识别")
+            assertThat(result.canRecognize).isFalse()
         }
-        env = aiEnv().copy(mode = VisionMode.AI_ONLY, support = VisionSupport.NOT_SUPPORTED)
+        env = aiEnv().copy(support = VisionSupport.NOT_SUPPORTED)
         val disabled = router.routeImage("uri") as SmartCaptureResult.NeedsKindSelection
         assertThat(disabled.reason).contains("不支持图片")
         assertThat(disabled.canRecognize).isFalse()
         assertThat(reads).isEqualTo(0)
         assertThat(classifyL2.calls).isEmpty()
-        assertThat(ocrEngine.requestedUris).isEmpty()
 
         env = env.copy(support = VisionSupport.UNKNOWN)
         router.routeImage("uri")
@@ -242,18 +227,14 @@ class SmartCaptureRouterTest {
     }
 
     @Test
-    fun configuredWithoutImageConsentAllowsOnlyLocalContinuationEvenAfterChoosingOrder() = runTest {
+    fun configuredWithoutImageConsent_disablesAiAndExplicitDispatchCannotRecognize() = runTest {
         env = aiEnv().copy(visionPrivacyAcknowledged = false)
         val source = "content://private/photo"
         val prompt = router.routeImage(source) as SmartCaptureResult.NeedsKindSelection
-        assertThat(prompt.reason).contains("本地识别")
-        val result = router.routeImages(listOf(source), ContextHint.ORDER, explicit = true) as SmartCaptureResult.Routed
-        assertThat(result.payload?.order).isNotNull()
-        assertThat(ocrEngine.requestedUris).containsExactly(source)
-        env = env.copy(mode = VisionMode.AI_ONLY)
-        val disabled = router.routeImage(source) as SmartCaptureResult.NeedsKindSelection
-        assertThat(disabled.reason).contains("授权")
-        assertThat(disabled.canRecognize).isFalse()
+        assertThat(prompt.canRecognize).isFalse()
+        // 即使手动选了订单用途，图片 AI 未授权时也不发起识别，返回用途选择。
+        val result = router.routeImages(listOf(source), ContextHint.ORDER, explicit = true) as SmartCaptureResult.NeedsKindSelection
+        assertThat(result.canRecognize).isFalse()
         assertThat(classifyL2.calls).isEmpty()
     }
 
@@ -268,7 +249,7 @@ class SmartCaptureRouterTest {
         assertThat(request.text).doesNotContain("13800138000")
 
         preferences.updateL2Config("https://example.test", "demo")
-        env = aiEnv().copy(mode = VisionMode.OFFLINE_ONLY)
+        env = offlineEnv()
         val local = router.routeText("美团收藏\n半糖烘焙", ContextHint.FAVORITES, explicit = true)
             as SmartCaptureResult.Routed
         assertThat(local.payload?.favorites?.candidates?.map { it.name }).containsExactly("半糖烘焙")
@@ -282,7 +263,11 @@ class SmartCaptureRouterTest {
         val first = "data:image/jpeg;base64,Qg=="
         val second = "data:image/jpeg;base64,QQ=="
         readImage = { if (it == photos.first()) first else second }
-        classifyL2.script = listOf(Result.success(""), Result.success("美团\n半糖烘焙"), Result.success("美团\n深夜食堂"))
+        classifyL2.script = listOf(
+            Result.success(""),
+            Result.success("""{"platform":"MEITUAN","merchants":[{"name":"半糖烘焙","confidence":0.85,"evidence":"店名"}]}"""),
+            Result.success("""{"platform":"MEITUAN","merchants":[{"name":"深夜食堂","confidence":0.8,"evidence":"店名"}]}"""),
+        )
         assertThat(router.routeImages(photos)).isInstanceOf(SmartCaptureResult.NeedsKindSelection::class.java)
         val result = router.routeImages(photos, ContextHint.FAVORITES, explicit = true) as SmartCaptureResult.Routed
         assertThat(result.payload?.favorites?.candidates?.map { it.name }).containsExactly("半糖烘焙", "深夜食堂").inOrder()
@@ -310,22 +295,18 @@ class SmartCaptureRouterTest {
     }
 
     @Test
-    fun offlineUsesTabHintAndNoPrioritReturnsNeedsKindSelection() = runTest {
+    fun closedVisionGate_blocksImageRecognitionWhileTextFollowsTabHint() = runTest {
         env = offlineEnv()
 
         val groupResult = router.routeImage("uri-group", ContextHint.GROUP_BUY)
-        assertThat(groupResult).isInstanceOf(SmartCaptureResult.Routed::class.java)
-        assertThat((groupResult as SmartCaptureResult.Routed).kind).isEqualTo(CaptureKind.GROUP_BUY)
+        assertThat(groupResult).isInstanceOf(SmartCaptureResult.NeedsKindSelection::class.java)
+        assertThat((groupResult as SmartCaptureResult.NeedsKindSelection).canRecognize).isFalse()
 
-        val mealResult = router.routeImage("uri-meal", ContextHint.MEAL)
-        assertThat((mealResult as SmartCaptureResult.Routed).kind).isEqualTo(CaptureKind.MEAL)
-
-        val favoritesResult = router.routeImages(listOf("uri-fav"), ContextHint.FAVORITES)
-        assertThat((favoritesResult as SmartCaptureResult.Routed).kind).isEqualTo(CaptureKind.FAVORITES)
-
-        val noHint = router.routeImage("uri-none", ContextHint.NONE)
-        assertThat(noHint).isInstanceOf(SmartCaptureResult.NeedsKindSelection::class.java)
-        assertThat((noHint as SmartCaptureResult.NeedsKindSelection).hint).isEqualTo(ContextHint.NONE)
+        // 文本仍按 Tab 先验走本地规则解析，不调用模型。
+        val textResult = router.routeText("吐司 x2 ¥13.80 实付 ¥27.60", ContextHint.ORDER)
+        val routed = textResult as SmartCaptureResult.Routed
+        assertThat(routed.kind).isEqualTo(CaptureKind.ORDER)
+        assertThat(classifyL2.calls).isEmpty()
     }
 
     @Test
@@ -392,7 +373,7 @@ class SmartCaptureRouterTest {
     }
 
     @Test
-    fun classifierFailureFallsBackToOfflineHintChain() = runTest {
+    fun classifierFailureStillRoutesByHintChain() = runTest {
         env = aiEnv()
         classifyL2.response = Result.failure(IllegalStateException("未配置 AI 端点"))
 

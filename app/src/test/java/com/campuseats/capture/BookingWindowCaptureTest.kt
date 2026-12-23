@@ -18,7 +18,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -40,7 +39,6 @@ class BookingWindowCaptureTest {
     private lateinit var merchants: MerchantRepository
     private lateinit var groupBuys: GroupBuyRepository
     private lateinit var leadRepository: CaptureLeadRepository
-    private lateinit var ocrEngine: FakeOcrEngine
 
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
 
@@ -54,7 +52,6 @@ class BookingWindowCaptureTest {
         merchants = MerchantRepository(database, clock)
         groupBuys = GroupBuyRepository(database, clock)
         leadRepository = CaptureLeadRepository(database, clock, groupBuys)
-        ocrEngine = FakeOcrEngine()
     }
 
     @After
@@ -104,7 +101,6 @@ class BookingWindowCaptureTest {
         dismissal: GroupBuyDismissalPort = NoOpGroupBuyDismissalPort,
         savedPort: GroupBuyActivitySavePort = NoOpGroupBuyActivitySavePort,
     ) = GroupBuyCaptureService(
-        ocrEngine = ocrEngine,
         merchants = merchants,
         leadRepository = leadRepository,
         groupBuyRepository = groupBuys,
@@ -319,7 +315,6 @@ class BookingWindowCaptureTest {
         clock.setMillis(millis(2025, 10, 9, 19, 0))
 
         val watched = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,

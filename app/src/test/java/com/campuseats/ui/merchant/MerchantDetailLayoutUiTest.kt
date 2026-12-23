@@ -45,6 +45,8 @@ class MerchantDetailLayoutUiTest {
                 onSoftDelete = {},
                 onLaunchChannel = {},
                 onLaunchNoteUrl = {},
+                hasRecords = true,
+                hasContacts = true,
             )
         }
 
@@ -56,6 +58,27 @@ class MerchantDetailLayoutUiTest {
         composeRule.onNodeWithTag("detail_overview_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("detail_records_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("detail_contacts_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_config_section").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun emptyData_hidesEmptyRecordsAndContacts_keepsConfigForDelivery() {
+        composeRule.setThemedContent {
+            MerchantDetailScreen(
+                profile = mountedProfile(),
+                onBack = {},
+                onEdit = {},
+                onUpdateStance = {},
+                onToggleArchive = {},
+                onSoftDelete = {},
+                onLaunchChannel = {},
+                onLaunchNoteUrl = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("detail_overview_section").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_records_section").assertDoesNotExist()
+        composeRule.onNodeWithTag("detail_contacts_section").assertDoesNotExist()
         composeRule.onNodeWithTag("detail_config_section").performScrollTo().assertIsDisplayed()
     }
 

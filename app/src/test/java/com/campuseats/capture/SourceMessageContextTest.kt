@@ -23,7 +23,6 @@ import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -66,7 +65,6 @@ class SourceMessageContextTest {
         groups = GroupBuyRepository(db, clock)
         val audit = CaptureAuditLogRepository(db, clock)
         val capture = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = CaptureLeadRepository(db, clock, groups),
             groupBuyRepository = groups,

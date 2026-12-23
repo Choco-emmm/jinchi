@@ -25,6 +25,7 @@ import com.campuseats.storage.toRule
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TrackedItemTag
+import com.campuseats.takeout.TakeoutOrderItem
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -170,6 +171,15 @@ class RoomConverters {
 
     @TypeConverter
     fun toOrderItems(raw: String): List<GroupBuyOrderItem> {
+        if (raw.isBlank()) return emptyList()
+        return json.decodeFromString(raw)
+    }
+
+    @TypeConverter
+    fun fromTakeoutItems(items: List<TakeoutOrderItem>): String = json.encodeToString(items)
+
+    @TypeConverter
+    fun toTakeoutItems(raw: String): List<TakeoutOrderItem> {
         if (raw.isBlank()) return emptyList()
         return json.decodeFromString(raw)
     }

@@ -37,7 +37,9 @@ import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
+import com.campuseats.core.NetworkAvailabilityPort
 import com.campuseats.core.PlatformPackages
+import com.campuseats.core.VisionSupport
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.GroupBuyActivityDraft
 import com.campuseats.storage.MealPlanningPreferences
@@ -51,7 +53,8 @@ import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
-import com.campuseats.testutil.FakeOcrEngine
+import com.campuseats.testutil.FakeL2ParserClient
+import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.setScrollableThemedContent
@@ -122,6 +125,39 @@ class CampusEatsUiTest {
         resourceRule.prefsScope = prefsScope
     }
 
+    /**
+     * 装配 AI 直传前提：偏好开启视觉 + 已确认隐私 + 已配置模型；探测标记固定 SUPPORTED，
+     * 注入脚本化 L2 客户端。[online] 只控制联网端口：离线时决策落到 OFFLINE，用于断言引导。
+     */
+    private fun buildAiContainer(online: Boolean, script: List<Result<String>>): AppContainer {
+        val client = FakeL2ParserClient(script = script)
+        val aiContainer = AppContainer(
+            clock = clock,
+            database = database,
+            preferencesRepository = container.preferencesRepository,
+            externalLaunchPort = launchPort,
+            l2ClientOverride = client,
+            secretStoreOverride = FakeSecretStore("test-key"),
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+            networkAvailabilityPort = object : NetworkAvailabilityPort {
+                override fun isOnline(): Boolean = online
+            },
+        )
+        runBlocking {
+            aiContainer.preferencesRepository.updateL2Config("https://example.test", "demo-vision")
+            aiContainer.preferencesRepository.markVisionPrivacyAcknowledged()
+            aiContainer.preferencesRepository.setAiVisionEnabled(true)
+            aiContainer.preferencesRepository.setAiTextParseEnabled(true)
+            aiContainer.modelSettingsProbeService.setVisionOverride(
+                baseUrl = "https://example.test",
+                modelName = "demo-vision",
+                apiKey = "test-key",
+                support = VisionSupport.SUPPORTED,
+            )
+        }
+        return aiContainer
+    }
+
     @Test
     fun guestCanStartCampusListFromMerchantsAndResumeLocalDraftFromProfile() {
         val local = runBlocking {
@@ -145,6 +181,8 @@ class CampusEatsUiTest {
         click("制作清单")
         composeRule.waitForTag("pack_name").performScrollTo().performTextInput("早餐合集")
         click("柳园早茶")
+        // 清单制作页商家默认折叠，先展开摘要行再编辑对外资料。
+        composeRule.waitForTag("pack_merchant_summary_${local.merchant.id}").performScrollTo().performClick()
         click("编辑对外资料")
         composeRule.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("周三截单")
         click("保存草稿")
@@ -278,30 +316,40 @@ class CampusEatsUiTest {
         composeRule.setContent { CampusEatsApp(container) }
         fun click(tag: String) = composeRule.waitForTag(tag).performClick()
         click("meal_planning_onboarding_setup")
-        click("meal_scene_group_buys")
-        click("meal_scene_pantry")
+        // 场景：保留外卖与团餐，取消囤货
+        click("scene_option_pantry")
         click("onboarding_next")
+        // 默认已勾选早餐/午餐/晚餐；取消早餐，保留午餐、晚餐。
         click("usual_meal_slot_breakfast")
-        click("onboarding_back")
+        click("onboarding_next")
+        // 跳过喜好、忌口、预算
         click("onboarding_next")
         click("onboarding_next")
-        composeRule.waitForTag("onboarding_campus_lists")
+        click("onboarding_next")
+        // 跳过清单导入
+        click("onboarding_next")
+        // 通知步骤：未开启自动追团，不出现授权入口
         composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
         click("onboarding_next")
         composeRule.waitForText("准备好啦！").assertIsDisplayed()
-        composeRule.onNodeWithTag("onboarding_notify").assertDoesNotExist()
         click("onboarding_finish")
         composeRule.waitForTag("startup_dismiss").performClick()
         val prefs = container.preferencesRepository
         val saved = runBlocking { prefs.observePreferences().first().mealPlanning }
-        assertThat(saved.enabledScenes).containsExactly(com.campuseats.storage.MealPlanningScene.DELIVERY)
-        assertThat(saved.usualMealSlots).containsExactly(com.campuseats.storage.MealSlot.LUNCH, com.campuseats.storage.MealSlot.DINNER)
+        assertThat(saved.enabledScenes).containsExactly(
+            com.campuseats.storage.MealPlanningScene.DELIVERY,
+            com.campuseats.storage.MealPlanningScene.GROUP_BUYS,
+        )
+        assertThat(saved.usualMealSlots).containsExactly(
+            com.campuseats.storage.MealSlot.LUNCH,
+            com.campuseats.storage.MealSlot.DINNER,
+        )
         assertThat(saved.onboardingCompleted).isTrue()
         composeRule.waitForTag("tab_PROFILE").performClick()
         composeRule.waitForTag("profile_meal_planning").performScrollTo().performClick()
         composeRule.waitForTag("replay_onboarding").performScrollTo().performClick()
         click("meal_planning_onboarding_setup")
-        click("meal_scene_group_buys")
+        click("scene_option_campus")
         click("meal_planning_onboarding_skip")
         composeRule.waitForText("首页设置").assertIsDisplayed()
         assertThat(runBlocking { prefs.observePreferences().first().mealPlanning }).isEqualTo(saved)
@@ -361,8 +409,10 @@ class CampusEatsUiTest {
         composeRule.waitForNode(hasContentDescription("返回"))
         composeRule.onNode(hasContentDescription("返回")).performClick()
         composeRule.waitForTag("meal_planning_onboarding_setup").performClick()
-        composeRule.waitForTag("meal_scene_delivery").performScrollTo().performClick()
-        composeRule.waitForTag("meal_scene_group_buys").performScrollTo().performClick()
+        // 仅保留囤货：取消外卖、校园团餐、线上团购
+        listOf("scene_option_delivery", "scene_option_campus", "scene_option_online").forEach {
+            composeRule.waitForTag(it).performScrollTo().performClick()
+        }
         composeRule.waitForTag("onboarding_next").performClick()
         composeRule.waitForTag("onboarding_finish").performClick()
         composeRule.waitForTag("tab_PANTRY").assertIsDisplayed()
@@ -439,7 +489,8 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_more_menu_button").assertIsDisplayed().performClick()
-        composeRule.waitForTag("merchant_import_favorites").assertIsDisplayed()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        composeRule.waitForTag("merchant_batch_add_favorites").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("fab_create_merchant").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_section_LEDGER").assertDoesNotExist()
@@ -475,10 +526,11 @@ class CampusEatsUiTest {
         }
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
-        // #258：商家页将收藏截图导入与微信群列表截图导入收拢至顶栏「更多」菜单，互不遮蔽。
+        // #258：商家页将收藏截图导入与微信群列表截图导入收拢至批量添加面板，互不遮蔽。
         composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
-        composeRule.waitForTag("merchant_import_favorites").assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_import_group_list").assertIsDisplayed()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        composeRule.onNodeWithTag("merchant_batch_add_favorites").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_batch_add_group_list").assertIsDisplayed()
     }
 
     private fun openFirstMerchantEditor() {
@@ -606,15 +658,8 @@ class CampusEatsUiTest {
     }
 
     @Test
-    fun sharedImage_offlineShowsKindPickerAndRoutesMealRecordOcr() {
-        val ocr = FakeOcrEngine(text = "")
-        val imageContainer = AppContainer(
-            clock = clock,
-            database = database,
-            preferencesRepository = container.preferencesRepository,
-            externalLaunchPort = launchPort,
-            ocrEngine = ocr,
-        )
+    fun sharedImage_offlineShowsGuidanceWithoutFallingBackToOcr() {
+        val imageContainer = buildAiContainer(online = false, script = emptyList())
         var sharedImages by mutableStateOf<List<String>>(emptyList())
 
         composeRule.setContent {
@@ -624,25 +669,21 @@ class CampusEatsUiTest {
 
         sharedImages = listOf("content://demo/meal-order.png")
 
-        // 离线 / 无先验：不弹 4 选 1 前置弹窗，显示紧凑类型切换条。
+        // 离线不可直传：选用途触发路由后回灌离线引导；不回退本地 OCR，也不自动打开餐记识别。
         composeRule.waitForTag("capture_kind_picker")
         composeRule.onNodeWithTag("capture_kind_meal").performClick()
-
-        composeRule.waitForTag("capture_no_orders")
-        assertThat(ocr.requestedUris).containsExactly("content://demo/meal-order.png")
+        composeRule.waitForText("当前网络不可用，联网后重试，或继续手动填写。")
+        composeRule.onNodeWithTag("capture_no_orders").assertDoesNotExist()
         assertThat(composeRule.onAllNodesWithText("导入分享的商家").fetchSemanticsNodes()).isEmpty()
     }
 
     @Test
     fun sharedMultipleImages_routeToFavoritesImportTogether() {
-        val ocr = FakeOcrEngine(text = "美团\n甜品商家A\n收藏\n月售 100")
-        val imageContainer = AppContainer(
-            clock = clock,
-            database = database,
-            preferencesRepository = container.preferencesRepository,
-            externalLaunchPort = launchPort,
-            ocrEngine = ocr,
-        )
+        val favoritesJson = """{"platform":"MEITUAN","merchants":[{"name":"南门糖水铺","confidence":0.9,"evidence":"首页第一行"}]}"""
+        val imageContainer = buildAiContainer(online = true, script = listOf(
+            Result.success(favoritesJson),
+            Result.success(favoritesJson),
+        ))
         var sharedImages by mutableStateOf<List<String>>(emptyList())
 
         composeRule.setContent {
@@ -655,23 +696,17 @@ class CampusEatsUiTest {
         composeRule.waitForTag("capture_kind_picker")
         composeRule.onNodeWithTag("capture_kind_favorites").performClick()
 
+        // 图片只走视觉模型直传，不回退本地 OCR；两张截图合并为一条候选。
         composeRule.waitForTag("favorites_summary")
         composeRule.onNodeWithText("导入收藏商家").assertIsDisplayed()
         composeRule.onNodeWithText("共 1 家候选，已选 1 家（点击行展开编辑）").assertExists()
         composeRule.onNodeWithTag("favorites_save").assertExists()
-        assertThat(ocr.requestedUris).containsExactly("content://demo/fav-1.png", "content://demo/fav-2.png")
     }
 
     @Test
     fun sharedImageOrderIntentOpensActivityPickerFromKindPicker() {
-        val ocr = FakeOcrEngine(text = "")
-        val imageContainer = AppContainer(
-            clock = clock,
-            database = database,
-            preferencesRepository = container.preferencesRepository,
-            externalLaunchPort = launchPort,
-            ocrEngine = ocr,
-        )
+        val orderJson = """{"items":[{"name":"卤肉饭","quantity":1,"unitPriceCents":1600}],"totalPaidCents":1600,"courier":"顺丰特快","merchantName":"幸福小院"}"""
+        val imageContainer = buildAiContainer(online = true, script = listOf(Result.success(orderJson)))
         var sharedImages by mutableStateOf<List<String>>(emptyList())
 
         composeRule.setContent {
@@ -684,6 +719,7 @@ class CampusEatsUiTest {
         composeRule.waitForTag("capture_kind_picker")
         composeRule.onNodeWithTag("capture_kind_order").performClick()
 
+        // 视觉模型直传识别订单后进入开团活动选择；无进行中活动时给出空态提示，不回退本地 OCR。
         composeRule.waitForText("还没有进行中的开团活动")
     }
 
@@ -697,23 +733,18 @@ class CampusEatsUiTest {
         scenes(com.campuseats.storage.MealPlanningScene.DELIVERY)
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("topbar_smart_capture").performClick()
-        // 仅开启日常场景：开团 / 囤货相关入口不出现，记一餐与导入收藏保留。
+        // 仅开启日常场景：开团 / 记订单 / 囤货相关入口不出现，记一餐保留。
         composeRule.waitForTag("quick_add_record_meal").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_record_group").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_add_capture_group").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_add_record_order").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_add_import_group_list").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_add_add_pantry").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_add_import_pantry").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_add_import_favorites").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_cancel").performClick()
 
         scenes(com.campuseats.storage.MealPlanningScene.PANTRY)
         composeRule.waitForTag("tab_PANTRY").performClick()
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
         composeRule.waitForTag("quick_add_add_pantry").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_add_capture_group").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_add_import_favorites").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_record_group").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_add_cancel").performClick()
 
         scenes(com.campuseats.storage.MealPlanningScene.GROUP_BUYS)
@@ -721,10 +752,9 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("tab_PANTRY").assertDoesNotExist()
         composeRule.onNodeWithTag("tab_TODAY").assertIsSelected()
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-        composeRule.waitForTag("quick_add_capture_group").assertIsDisplayed()
+        composeRule.waitForTag("quick_add_record_group").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_record_order").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_add_add_pantry").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_add_import_favorites").assertIsDisplayed()
     }
 
     @Test
@@ -852,12 +882,12 @@ class CampusEatsUiTest {
             CampusEatsApp(container = container)
         }
 
-        // 顶栏常驻全局「+」：页内优先条目在上，选图 / 拍照 / 粘贴文本沿用既有识图契约。
+        // 顶栏常驻全局「+」：只列业务入口，选图 / 拍照 / 粘贴文本等全局识图行已移除。
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
         composeRule.waitForTag("quick_add_record_meal").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_add_pick_image").assertIsDisplayed()
-        composeRule.onNodeWithTag("quick_add_camera").assertExists()
-        composeRule.onNodeWithTag("quick_add_paste").assertExists()
+        composeRule.onNodeWithTag("quick_add_pick_image").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_camera").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_add_paste").assertDoesNotExist()
     }
 
     @Test

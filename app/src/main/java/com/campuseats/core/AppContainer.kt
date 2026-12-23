@@ -17,9 +17,6 @@ import com.campuseats.capture.MealCaptureService
 import com.campuseats.capture.MerchantLearningService
 import com.campuseats.capture.MerchantOperatingProfileService
 import com.campuseats.capture.MerchantShareImporter
-import com.campuseats.capture.MlKitChineseOcrEngine
-import com.campuseats.capture.NoOpOcrEngine
-import com.campuseats.capture.OcrEngine
 import com.campuseats.groupbuy.GroupBuyOrderFulfillmentService
 import com.campuseats.groupbuy.GroupBuyUrgentProvider
 import com.campuseats.parser.AndroidSecretStore
@@ -44,6 +41,7 @@ import com.campuseats.notify.NoOpNotificationGateway
 import com.campuseats.notify.NoOpNotificationReconnectPort
 import com.campuseats.notify.NoOpWakeLockPort
 import com.campuseats.notify.NotificationCaptureOrchestrator
+import com.campuseats.takeout.TakeoutOrderService
 import com.campuseats.notify.NotificationGateway
 import com.campuseats.notify.NotificationListenerConnectionController
 import com.campuseats.notify.NotificationReconnectPort
@@ -94,6 +92,7 @@ import com.campuseats.storage.AiTokenUsageRepository
 import com.campuseats.storage.CaptureLeadRepository
 import com.campuseats.storage.GroupBuyOrderRepository
 import com.campuseats.storage.GroupBuyRepository
+import com.campuseats.storage.TakeoutOrderRepository
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantContactRepository
@@ -135,8 +134,7 @@ open class AppContainer(
     val networkAvailabilityPort: NetworkAvailabilityPort = NoOpNetworkAvailabilityPort,
     /** 本地图片 → 多模态 data URL；默认离线返回 null。 */
     val imageDataUrlProvider: suspend (String) -> String? = { null },
-    val ocrEngine: OcrEngine = NoOpOcrEngine,
-    urgentGroupMealProviderOverride: UrgentGroupMealProvider? = null,
+        urgentGroupMealProviderOverride: UrgentGroupMealProvider? = null,
     backupFileStore: BackupFileStore? = null,
     backupDocumentStoreOverride: AndroidBackupDocumentStore? = null,
     secretStoreOverride: SecretStore? = null,
@@ -216,6 +214,18 @@ open class AppContainer(
 
     val groupBuyOrderRepository: GroupBuyOrderRepository by lazy {
         GroupBuyOrderRepository(database, clock)
+    }
+
+    val takeoutOrderRepository: TakeoutOrderRepository by lazy {
+        TakeoutOrderRepository(database, clock)
+    }
+
+    val takeoutOrderService: TakeoutOrderService by lazy {
+        TakeoutOrderService(
+            repository = takeoutOrderRepository,
+            preferences = preferencesRepository,
+            l2Client = l2Client,
+        )
     }
 
     val groupBuyOrderFulfillmentService: GroupBuyOrderFulfillmentService by lazy {
@@ -414,10 +424,9 @@ open class AppContainer(
         MerchantShareImporter(merchantRepository)
     }
 
-    /** 美团 / 淘宝闪购收藏页截图批量导入（离线 OCR + 可选 AI 兜底）。 */
+    /** 美团 / 淘宝闪购收藏页截图批量导入：视觉模型直出结构化候选，失败不回退本地 OCR。 */
     val favoritesImportService: com.campuseats.capture.FavoritesImportService by lazy {
         com.campuseats.capture.FavoritesImportService(
-            ocrEngine = ocrEngine,
             merchants = merchantRepository,
             preferences = preferencesRepository,
             secretStore = l2SecretStore,
@@ -427,10 +436,9 @@ open class AppContainer(
         )
     }
 
-    /** 微信群列表截图批量归属 / 绑定来源（离线 OCR + 可选 AI 兜底）。 */
+    /** 微信群列表截图批量归属 / 绑定来源：视觉模型识别群名，失败不回退本地 OCR。 */
     val groupListImportService: com.campuseats.capture.GroupListImportService by lazy {
         com.campuseats.capture.GroupListImportService(
-            ocrEngine = ocrEngine,
             merchants = merchantRepository,
             watchSources = watchSourceRepository,
             l2Client = l2Client,
@@ -441,7 +449,6 @@ open class AppContainer(
 
     val mealCaptureService: MealCaptureService by lazy {
         MealCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchantRepository,
             clock = clock,
             resolveVision = { visionEnvironmentResolver.current() },
@@ -452,7 +459,6 @@ open class AppContainer(
 
     val groupBuyCaptureService: GroupBuyCaptureService by lazy {
         GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchantRepository,
             leadRepository = captureLeadRepository,
             groupBuyRepository = groupBuyRepository,
@@ -495,7 +501,6 @@ open class AppContainer(
     /** 主动识图 / 主动文本导入：AI 直出结构化字段，命中熟店直接落活动，新店走确认卡。 */
     val groupBuyActiveImportService: GroupBuyActiveImportService by lazy {
         GroupBuyActiveImportService(
-            ocrEngine = ocrEngine,
             merchants = merchantRepository,
             groupBuys = groupBuyRepository,
             clock = clock,
@@ -514,10 +519,9 @@ open class AppContainer(
         )
     }
 
-    /** 商家本期菜单截图识别：AI 提取菜名与价格，离线 / 失败只做 OCR 文本兜底。 */
+    /** 商家本期菜单截图识别：只由用户授权的视觉模型提取菜名与价格，不回退本地 OCR。 */
     val menuRecognitionService: com.campuseats.capture.MenuRecognitionService by lazy {
         com.campuseats.capture.MenuRecognitionService(
-            ocrEngine = ocrEngine,
             l2Client = l2Client,
             resolveVision = { visionEnvironmentResolver.current() },
             imageDataUrlProvider = { imageDataUrlProvider(it) },
@@ -547,6 +551,7 @@ open class AppContainer(
             clock = clock,
             auditRepository = captureAuditLogRepository,
             watchSources = watchSourceRepository,
+            resolveVision = { visionEnvironmentResolver.current() },
         )
     }
 
@@ -559,6 +564,7 @@ open class AppContainer(
             inboxEnqueuer = durableInboxConsumerService,
             watchSources = watchSourceRepository,
             dismissPort = AndroidNotificationDismissPort(),
+            takeoutService = takeoutOrderService,
         )
     }
 
@@ -580,7 +586,6 @@ open class AppContainer(
 
     val orderRecognitionService: com.campuseats.order.OrderRecognitionService by lazy {
         com.campuseats.order.OrderRecognitionService(
-            ocrEngine = ocrEngine,
             l2Client = l2Client,
             clock = clock,
             resolveVision = { visionEnvironmentResolver.current() },
@@ -831,7 +836,6 @@ open class AppContainer(
                 captureAlertPort = com.campuseats.capture.AndroidCaptureAlertPort(appContext),
                 networkAvailabilityPort = AndroidNetworkAvailabilityPort(appContext),
                 imageDataUrlProvider = com.campuseats.order.AndroidImageDataUrlProvider(appContext)::toDataUrl,
-                ocrEngine = MlKitChineseOcrEngine(appContext),
                 backupFileStore = DirectoryBackupFileStore(java.io.File(appContext.filesDir, "backups")),
                 backupDocumentStoreOverride = AndroidBackupDocumentStore(appContext),
                 secretStoreOverride = AndroidSecretStore(appContext),

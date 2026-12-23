@@ -685,6 +685,124 @@ class MerchantRepositoryTest {
     }
 
     @Test
+    fun createMerchant_persistsCampusCanteenFloorAndStallLocation() = runTest {
+        val created = repository.createMerchant(
+            MerchantDraft(
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                school = " 广东工业大学 ",
+                campus = " 大学城校区 ",
+                canteen = " 三饭 ",
+                floor = " 二楼 ",
+                stall = " 泰岛蛋 ",
+                channels = emptyList(),
+            ),
+        )
+
+        val merchant = created.merchant
+        assertThat(merchant.school).isEqualTo("广东工业大学")
+        assertThat(merchant.campus).isEqualTo("大学城校区")
+        assertThat(merchant.canteen).isEqualTo("三饭")
+        assertThat(merchant.floor).isEqualTo("二楼")
+        assertThat(merchant.stall).isEqualTo("泰岛蛋")
+
+        val fetched = repository.observeMerchant(merchant.id).first()!!.merchant
+        assertThat(fetched.school).isEqualTo("广东工业大学")
+        assertThat(fetched.campus).isEqualTo("大学城校区")
+        assertThat(fetched.canteen).isEqualTo("三饭")
+        assertThat(fetched.floor).isEqualTo("二楼")
+        assertThat(fetched.stall).isEqualTo("泰岛蛋")
+    }
+
+    @Test
+    fun updateMerchant_omittingLocationPreservesExisting_andBlankClears() = runTest {
+        val created = repository.createMerchant(
+            MerchantDraft(
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                school = "广东工业大学",
+                campus = "大学城校区",
+                canteen = "三饭",
+                floor = "二楼",
+                stall = "泰岛蛋",
+                channels = emptyList(),
+            ),
+        )
+
+        // 捕获链路只改其他字段、位置草稿为 null：沿用既有位置。
+        repository.updateMerchant(
+            MerchantDraft(
+                id = created.merchant.id,
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                channels = emptyList(),
+            )
+        )
+        val preserved = repository.observeMerchant(created.merchant.id).first()!!.merchant
+        assertThat(preserved.stall).isEqualTo("泰岛蛋")
+        assertThat(preserved.canteen).isEqualTo("三饭")
+
+        // 编辑页清空位置传空串：允许清掉。
+        repository.updateMerchant(
+            MerchantDraft(
+                id = created.merchant.id,
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                school = " ",
+                campus = " ",
+                canteen = " ",
+                floor = " ",
+                stall = " ",
+                channels = emptyList(),
+            )
+        )
+        val cleared = repository.observeMerchant(created.merchant.id).first()!!.merchant
+        assertThat(cleared.school).isNull()
+        assertThat(cleared.campus).isNull()
+        assertThat(cleared.canteen).isNull()
+        assertThat(cleared.floor).isNull()
+        assertThat(cleared.stall).isNull()
+    }
+
+    @Test
+    fun sameNameMerchantsInDifferentCampus_areKeptSeparate() = runTest {
+        val east = repository.createMerchant(
+            MerchantDraft(
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                school = "广东工业大学",
+                campus = "大学城校区",
+                stall = "泰岛蛋",
+                channels = emptyList(),
+            ),
+        )
+        val west = repository.createMerchant(
+            MerchantDraft(
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                school = "广东工业大学",
+                campus = "龙洞校区",
+                stall = "另一个档口",
+                channels = emptyList(),
+            ),
+        )
+
+        assertThat(east.merchant.id).isNotEqualTo(west.merchant.id)
+        val all = repository.observeMerchants().first()
+        assertThat(all.map { it.merchant.id }).containsExactly(east.merchant.id, west.merchant.id)
+
+        // 重复检测器：分校区不串店，不同校区的同名商家不互为候选。
+        val detector = com.campuseats.parser.MerchantDuplicateDetector()
+        val draft = com.campuseats.parser.MerchantIdentityDraft(
+            name = "三饭",
+            school = "广东工业大学",
+            campus = "龙洞校区",
+        )
+        val candidates = detector.findCandidates(draft, all)
+        assertThat(candidates.map { it.profile.merchant.id }).containsExactly(west.merchant.id)
+    }
+
+    @Test
     fun softDeleteMerchants_andRestoreMerchants_handleBatchAtomically() = runTest {
         val m1 = repository.createQuickMerchant("脏数据1", SupplyMode.DELIVERY)
         val m2 = repository.createQuickMerchant("脏数据2", SupplyMode.DELIVERY)

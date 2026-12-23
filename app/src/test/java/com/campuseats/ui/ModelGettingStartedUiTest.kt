@@ -82,7 +82,7 @@ class ModelGettingStartedUiTest {
     fun freshInstallCanReadLocalHelpSkipAndReturnViaProfile() {
         ui.setContent { CampusEatsApp(app) }
         ui.waitForTag("meal_planning_onboarding_setup").performClick()
-        repeat(4) { ui.waitForTag("onboarding_next").performClick() }
+        repeat(7) { ui.waitForTag("onboarding_next").performClick() }
         click("onboarding_help")
         ui.onNodeWithText("不配 AI 能做什么？").assertExists()
         ui.onNodeWithText("截图没识别出来怎么办？").performScrollTo().assertIsDisplayed()

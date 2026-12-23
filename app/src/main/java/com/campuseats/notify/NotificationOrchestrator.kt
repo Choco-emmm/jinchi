@@ -1,11 +1,14 @@
 package com.campuseats.notify
 
 import com.campuseats.capture.GroupBuyCaptureOutcome
+import com.campuseats.parser.ParseMode
 import com.campuseats.storage.BoundSourceMatch
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.InboxEnqueueRequest
+import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.WatchSourceRepository
+import com.campuseats.takeout.TakeoutOrderService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
@@ -40,6 +43,8 @@ class NotificationCaptureOrchestrator(
     private val watchSources: WatchSourceRepository? = null,
     /** 系统通知收起端口；默认不可用，原通知保留。 */
     private val dismissPort: NotificationDismissPort = NoOpNotificationDismissPort,
+    /** 外卖待办编排；注入后美团等平台通知走独立授权链路，不入群团餐收件箱。 */
+    private val takeoutService: TakeoutOrderService? = null,
 ) {
 
     /**
@@ -67,6 +72,12 @@ class NotificationCaptureOrchestrator(
         val accepted = decision as? ChannelDecision.Accepted
         if (accepted == null) {
             recordFilteredNoise(snapshot.packageName)
+            return NotificationHandleResult(decision, outcome = null)
+        }
+
+        // 外卖平台通知：独立授权链路，不进群团餐收件箱，也不混入群词表识别。
+        if (accepted.source == NotifySource.TAKEOUT_PLATFORM) {
+            takeoutService?.handle(snapshot)
             return NotificationHandleResult(decision, outcome = null)
         }
 
@@ -153,7 +164,7 @@ class NotificationCaptureOrchestrator(
 
         // 托管收起判定：仅在开启、未暂停、档位为自动收起、未合并、识别确定且确认绑定时执行；
         // 收起前再次按通知键 / 包名 / 实例 id 精确匹配，通知已替换或端口不可用则保留原通知。
-        val collapse = evaluateCollapse(snapshot, accepted, outcome, notificationPolicy.hosting)
+        val collapse = evaluateCollapse(snapshot, accepted, outcome, notificationPolicy.hosting, prefs)
         var collapsed = false
         val collapseReason: String? = when (collapse) {
             is CollapsePlan.Collapse -> {
@@ -215,6 +226,7 @@ class NotificationCaptureOrchestrator(
         accepted: ChannelDecision.Accepted,
         outcome: GroupBuyCaptureOutcome,
         hosting: NotificationHostingPolicy,
+        prefs: UserPreferences,
     ): CollapsePlan {
         if (!hosting.enabled) return CollapsePlan.Skip("托管未开启，保留原通知")
         if (hosting.paused) return CollapsePlan.Skip("处理已暂停，保留原通知")
@@ -231,6 +243,17 @@ class NotificationCaptureOrchestrator(
         val bound = watchSources?.resolveBound(accepted.sourceKey)
         if (bound !is BoundSourceMatch.Bound || !bound.source.enabled) {
             return CollapsePlan.Skip("未确认绑定，保留原通知")
+        }
+        // 双层 AI 门禁：全局 AI 群消息开关关闭时任何 AI 来源都不外发 / 不托管；
+        // 全局开启后仍按逐来源 parseMode 授权，AI 托管来源还需 AI 托管开关开启。本地规则来源不受此限制。
+        val source = bound.source
+        if (source.parseMode.usesAi) {
+            if (!prefs.aiGroupMessageEnabled) {
+                return CollapsePlan.Skip("AI 群消息识别开关未开启，保留原通知")
+            }
+            if (source.parseMode == ParseMode.AI_HOSTED && !prefs.aiHostingEnabled) {
+                return CollapsePlan.Skip("AI 托管开关未开启，保留原通知")
+            }
         }
         return CollapsePlan.Collapse
     }

@@ -15,8 +15,10 @@ import com.campuseats.core.UsagePricing
 import com.campuseats.core.UsageThresholdConfig
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
+import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.AiEgressAuditLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -29,6 +31,11 @@ internal fun ModelSettingsHost(
     aiAuditLogs: List<AiEgressAuditLog>,
     todayUsage: Map<AiModule, TokenUsage>,
     monthUsage: Map<AiModule, TokenUsage>,
+    watchSources: List<WatchSource>,
+    onSetSourceParseMode: (String, ParseMode) -> Unit,
+    onOpenTasteProfile: () -> Unit,
+    onOpenScheduleSettings: () -> Unit,
+    onOpenNotifySettings: () -> Unit,
     onBack: () -> Unit,
     showMessage: (String) -> Unit,
 ) {
@@ -115,12 +122,37 @@ internal fun ModelSettingsHost(
         initialKeyConfigured = keyConfigured,
         initialVisionSupport = initialVisionSupport,
         initialVisionOverride = initialVisionOverride,
-        initialVisionMode = preferences.visionMode,
         visionPrivacyAcknowledged = preferences.visionPrivacyAcknowledged,
-        onSetVisionMode = { mode ->
+        initialAiVisionEnabled = preferences.aiVisionEnabled,
+        initialAiTextParseEnabled = preferences.aiTextParseEnabled,
+        initialAiGroupMessageEnabled = preferences.aiGroupMessageEnabled,
+        initialAiHostingEnabled = preferences.aiHostingEnabled,
+        initialAiVisionEntryDismissed = preferences.aiVisionEntryDismissed,
+        onSetAiVisionEnabled = { enabled ->
             scope.launch {
-                container.preferencesRepository.setVisionMode(mode)
-                showMessage("已切换到${mode.label}识图")
+                container.preferencesRepository.setAiVisionEnabled(enabled)
+                showMessage(if (enabled) "已开启 AI 图片识别" else "已关闭 AI 图片识别")
+            }
+        },
+        onSetAiTextParseEnabled = { enabled ->
+            scope.launch {
+                container.preferencesRepository.setAiTextParseEnabled(enabled)
+            }
+        },
+        onSetAiGroupMessageEnabled = { enabled ->
+            scope.launch {
+                container.preferencesRepository.setAiGroupMessageEnabled(enabled)
+            }
+        },
+        onSetAiHostingEnabled = { enabled ->
+            scope.launch {
+                container.preferencesRepository.setAiHostingEnabled(enabled)
+            }
+        },
+        onSetAiVisionEntryDismissed = { dismissed ->
+            scope.launch {
+                container.preferencesRepository.setAiVisionEntryDismissed(dismissed)
+                if (!dismissed) showMessage("已恢复显示识图入口")
             }
         },
         onAcknowledgePrivacy = {
@@ -193,6 +225,13 @@ internal fun ModelSettingsHost(
         onSetAutoDailyRecommendation = { enabled ->
             scope.launch { container.preferencesRepository.setAutoDailyRecommendation(enabled) }
         },
+        preferences = preferences,
+        watchSources = watchSources,
+        onSetSourceParseMode = onSetSourceParseMode,
+        adviceAutoGenerateEnabled = preferences.adviceAutoGenerateEnabled,
+        onOpenTasteProfile = onOpenTasteProfile,
+        onOpenScheduleSettings = onOpenScheduleSettings,
+        onOpenNotifySettings = onOpenNotifySettings,
         aiAuditLogs = aiAuditLogs,
         onClearAiAudit = {
             scope.launch {

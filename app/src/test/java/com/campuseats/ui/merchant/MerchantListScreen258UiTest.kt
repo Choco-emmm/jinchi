@@ -16,6 +16,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToKey
 import androidx.compose.ui.test.performTouchInput
+import com.campuseats.core.VisionDecision
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MerchantFilter
@@ -69,14 +70,16 @@ class MerchantListScreen258UiTest {
         composeRule.onAllNodesWithTag("merchant_import_favorites").assertCountEquals(0)
         composeRule.onAllNodesWithTag("merchant_import_group_list").assertCountEquals(0)
 
-        // 从「更多」菜单触发收藏截图导入
+        // 从「更多」菜单进入批量添加面板，再触发收藏截图导入
         composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
-        composeRule.waitForTag("merchant_import_favorites").assertIsDisplayed().performClick()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        composeRule.waitForTag("merchant_batch_add_favorites").performClick()
         assertThat(favoritesClicks).isEqualTo(1)
 
-        // 从「更多」菜单触发群列表导入
+        // 从「更多」菜单进入批量添加面板，再触发群列表导入
         composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
-        composeRule.waitForTag("merchant_import_group_list").assertIsDisplayed().performClick()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        composeRule.waitForTag("merchant_batch_add_group_list").performClick()
         assertThat(groupListClicks).isEqualTo(1)
 
         // 从「更多」菜单打开自定义分组管理弹窗
@@ -109,8 +112,10 @@ class MerchantListScreen258UiTest {
         }
 
         composeRule.onNodeWithTag("merchant_empty_state").assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_empty_import_favorites").assertIsDisplayed().performClick()
-        composeRule.onNodeWithTag("merchant_empty_import_group_list").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("merchant_empty_batch_add").assertIsDisplayed().performClick()
+        composeRule.waitForTag("merchant_batch_add_favorites").performClick()
+        composeRule.onNodeWithTag("merchant_empty_batch_add").performClick()
+        composeRule.waitForTag("merchant_batch_add_group_list").performClick()
         assertThat(favoritesClicks).isEqualTo(1)
         assertThat(groupListClicks).isEqualTo(1)
     }
@@ -321,9 +326,99 @@ class MerchantListScreen258UiTest {
         }
 
         composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
         // 团购场景关闭时，群列表导入入口不出现；收藏截图导入随日常场景保留。
-        composeRule.onAllNodesWithTag("merchant_import_group_list").assertCountEquals(0)
-        composeRule.waitForTag("merchant_import_favorites").assertIsDisplayed()
+        composeRule.onAllNodesWithTag("merchant_batch_add_group_list").assertCountEquals(0)
+        composeRule.waitForTag("merchant_batch_add_favorites").assertIsDisplayed()
+    }
+
+    @Test
+    fun batchAddPanel_showsAllSourcesByDefault() {
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = emptyList(),
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                visionDecision = null,
+                showTopBar = false,
+            )
+        }
+
+        // 可见态：五条批量添加来源行都在。
+        composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        listOf(
+            "merchant_batch_add_favorites",
+            "merchant_batch_add_group_list",
+            "merchant_batch_add_campus",
+            "merchant_batch_add_file",
+            "merchant_batch_add_campus_manage",
+        ).forEach { tag -> composeRule.waitForTag(tag) }
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
+    fun batchAddPanel_fileRowInvokesRulePackImport() {
+        var rulePackClicks = 0
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = emptyList(),
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                onImportRulePack = { rulePackClicks++ },
+                visionDecision = null,
+                showTopBar = false,
+            )
+        }
+
+        composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        composeRule.waitForTag("merchant_batch_add_file").performClick()
+
+        assertThat(rulePackClicks).isEqualTo(1)
+    }
+
+    @Test
+    fun batchAddPanel_hidesVisionEntriesWhenEntryHidden() {
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = emptyList(),
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                visionDecision = VisionDecision.EntryHidden,
+                showTopBar = false,
+            )
+        }
+
+        // 选择「不再显示」落到 EntryHidden：收藏与群列表两行隐藏；同校清单 / 文件 / 管理行保留。
+        composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        composeRule.onAllNodesWithTag("merchant_batch_add_favorites").assertCountEquals(0)
+        composeRule.onAllNodesWithTag("merchant_batch_add_group_list").assertCountEquals(0)
+        composeRule.waitForTag("merchant_batch_add_campus")
+        composeRule.waitForTag("merchant_batch_add_file")
+        composeRule.waitForTag("merchant_batch_add_campus_manage")
     }
 
     @Test
@@ -348,5 +443,36 @@ class MerchantListScreen258UiTest {
         }
 
         composeRule.waitForTag("merchant_card_m-long").assertIsDisplayed()
+    }
+
+    @Test
+    fun filterSheet_listsOnSiteMode_andSelectsIt() {
+        val onSite = TestFixtures.merchantProfile(id = "m-1", name = "三饭", supplyMode = SupplyMode.ON_SITE)
+        var latestFilter = MerchantFilter()
+
+        composeRule.setThemedContent {
+            var filter by remember { mutableStateOf(latestFilter) }
+            MerchantListScreen(
+                merchants = listOf(onSite),
+                groups = emptyList(),
+                filter = filter,
+                onFilterChange = { filter = it; latestFilter = it },
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                showTopBar = false,
+            )
+        }
+
+        composeRule.onNodeWithTag("merchant_filter_sheet_button").performClick()
+        composeRule.waitForTag("merchant_filter_bottom_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_sheet_supply_ON_SITE").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_sheet_supply_ON_SITE").performClick()
+        composeRule.onNodeWithTag("merchant_filter_sheet_done").performScrollTo().performClick()
+
+        assertThat(latestFilter.supplyMode).isEqualTo(SupplyMode.ON_SITE)
     }
 }

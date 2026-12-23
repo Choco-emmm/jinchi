@@ -118,7 +118,7 @@ object SourceConfigCheckupEvaluator {
                             issue = SourceCheckupIssue.ZERO_ARRIVAL,
                             title = "${window}没收到过这个群的通知",
                             detail = "如果群里其实有开团消息、这里却没有记录，说明微信没把通知推给今吃：" +
-                                "在微信群把团长设为「关注的群成员」，或请团长开团时 @所有人。" +
+                                "在微信群开启 @我、@所有人、群公告通知，或把团长设为「关注的群成员」。" +
                                 "今吃不读取微信关注名单，无法确认是否被免打扰挡住。",
                         ),
                     )

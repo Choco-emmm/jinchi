@@ -255,7 +255,8 @@ class HomeHierarchyUiTest {
         composeRule.onNodeWithTag("meal_planning_onboarding_skip").performClick()
         assertThat(calls).containsExactly("restore", "manual").inOrder()
         composeRule.onNodeWithTag("meal_planning_onboarding_setup").performClick()
-        repeat(3) { composeRule.onNodeWithTag("onboarding_next").performClick() }
+        repeat(6) { composeRule.onNodeWithTag("onboarding_next").performClick() }
+        composeRule.onNodeWithTag("onboarding_auto_follow").performClick()
         composeRule.onNodeWithTag("onboarding_notify").performScrollTo().performClick()
         assertThat(calls).containsExactly("restore", "manual", "notify").inOrder()
     }
@@ -381,19 +382,13 @@ class HomeHierarchyUiTest {
     }
 
     @Test
-    fun quickAddGroupTabPrioritizesCaptureAndKeepsFortyEightDpTargets() {
+    fun quickAddGroupTabPrioritizesRecordGroupAndKeepsFortyEightDpTargets() {
         val actions = QuickAddActions(
             onAddMerchant = {},
             onRecordMeal = {},
-            onCaptureMeal = {},
             onRecordGroup = {},
-            onCaptureGroup = {},
             onRecordOrder = {},
-            onImportFavorites = {},
-            onImportGroupList = {},
-            onImportPantry = {},
             onAddPantry = {},
-            onOpenLists = {},
         )
         mountHome(
             merchants = emptyList(),
@@ -402,9 +397,8 @@ class HomeHierarchyUiTest {
         )
         composeRule.onNodeWithText("开团").performClick()
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-        composeRule.onNodeWithTag("quick_add_capture_group").assertIsDisplayed()
-        assertRenderedAbove("quick_add_capture_group", "quick_add_record_group")
-        val target = bounds("quick_add_capture_group")
+        composeRule.onNodeWithTag("quick_add_record_group").assertIsDisplayed()
+        val target = bounds("quick_add_record_group")
         assertThat((target.bottom - target.top).value).isAtLeast(48f)
     }
 

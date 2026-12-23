@@ -8,6 +8,8 @@ enum class NotifySource(val displayName: String) {
     WECHAT_SERVICE_NOTICE("微信服务通知"),
     WECOM_SERVICE("企微客服"),
     WEIDIAN("微店"),
+    /** 外卖平台（美团等）履约通知；独立授权，不混入群团餐捕获链路。 */
+    TAKEOUT_PLATFORM("外卖平台"),
 }
 
 /**

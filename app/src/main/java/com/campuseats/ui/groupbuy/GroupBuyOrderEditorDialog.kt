@@ -105,6 +105,7 @@ fun GroupBuyOrderEditorDialog(
     aiConfigured: Boolean = false,
     visionDecision: VisionDecision? = null,
     onOpenAiSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onSave: (GroupBuyOrderDraft) -> Unit,
     onDelete: ((GroupBuyOrder) -> Unit)? = null,
@@ -146,6 +147,7 @@ fun GroupBuyOrderEditorDialog(
     var confirmText by remember { mutableStateOf("") }
     var rawOcrText by remember { mutableStateOf<String?>(null) }
     var showRawOcr by remember { mutableStateOf(false) }
+    var showVisionGuide by remember { mutableStateOf(false) }
     var scanBusy by remember { mutableStateOf(false) }
     var imageHint by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
@@ -181,7 +183,7 @@ fun GroupBuyOrderEditorDialog(
                 .getOrElse {
                     imageHint = when (it) {
                         is VisionEntryDisabledException ->
-                            "当前档位下 AI 识图不可用，可去配置或切换离线识别"
+                            "AI 识图当前不可用，请去 AI 设置配置或手动填写"
                         else -> it.message ?: "识别失败"
                     }
                     return@launch
@@ -225,6 +227,17 @@ fun GroupBuyOrderEditorDialog(
 
     val autoTotalCents = rows.sumOf { it.toItem().subtotalCents }
 
+    if (showVisionGuide) {
+        val reason = (visionDecision as? VisionDecision.EntryDisabled)?.reason
+            ?: VisionEntryDisabledReason.NOT_CONFIGURED
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = {
@@ -238,41 +251,39 @@ fun GroupBuyOrderEditorDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                if (recognition != null && photoPort != null) {
+                if (recognition != null && photoPort != null && visionDecision !is VisionDecision.EntryHidden) {
                     val entryDisabled = visionDecision is VisionDecision.EntryDisabled
                     OutlinedButton(
-                        onClick = { pickScreenshot.launch("image/*") },
-                        enabled = !scanBusy && !entryDisabled,
+                        onClick = {
+                            if (entryDisabled || visionDecision == null) showVisionGuide = true
+                            else pickScreenshot.launch("image/*")
+                        },
+                        enabled = !scanBusy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("order_scan_screenshot"),
                     ) {
-                        Text(if (scanBusy) "识别中…" else "从截图识别订单")
+                        Text(
+                            when {
+                                scanBusy -> "识别中…"
+                                entryDisabled -> "识图暂不可用，点击查看配置"
+                                else -> "从截图识别订单"
+                            }
+                        )
                     }
                     when (visionDecision) {
                         is VisionDecision.EntryDisabled -> {
                             Text(
-                                if (visionDecision.reason == VisionEntryDisabledReason.NOT_CONFIGURED) {
-                                    "尚未配置 AI 模型：当前档位不能直传，可去配置或切回离线识别。"
-                                } else {
-                                    "当前模型不支持图片输入：可去配置或切回离线识别。"
-                                },
+                                visionDecision.reason.disabledMessage,
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             TextButton(
-                                onClick = onOpenAiSettings,
+                                onClick = { showVisionGuide = true },
                                 modifier = Modifier.testTag("order_open_ai_settings"),
-                            ) { Text("去 AI 模型设置配置") }
+                            ) { Text("去 AI 设置配置") }
                         }
-                        null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
-                    }
-                    if (!aiConfigured && visionDecision !is VisionDecision.EntryDisabled) {
-                        Text(
-                            "未配置 AI 模型：先用本机 OCR 预填，可在下方展开识别原文。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
+                        null, VisionDecision.EntryHidden, is VisionDecision.DirectUpload -> Unit
                     }
                 }
 

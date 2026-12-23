@@ -57,7 +57,7 @@ class RecognitionTroubleshootingUiTest {
         ui.onNodeWithText("最近记录里没有可用于判断的通知样本", substring = true).assertIsDisplayed()
         ui.onNodeWithText("无法据此判断微信是否发送过通知", substring = true).assertIsDisplayed()
         ui.onNodeWithText("今吃不会读取微信的关注群成员名单", substring = true).assertIsDisplayed()
-        ui.onNodeWithText("免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知", substring = true).assertIsDisplayed()
+        ui.onNodeWithText("免打扰群聊仍可能按 @我、@所有人、群公告或关注群成员发送通知", substring = true).assertIsDisplayed()
     }
 
     @Test

@@ -2,12 +2,10 @@ package com.campuseats.capture
 
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionEntryDisabledException
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.L2HttpException
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
@@ -15,13 +13,13 @@ import org.junit.Test
 class MenuRecognitionServiceTest {
 
     private fun env(
-        mode: VisionMode,
+        visionEnabled: Boolean = true,
         configured: Boolean = true,
         support: VisionSupport = VisionSupport.SUPPORTED,
         online: Boolean = true,
         privacy: Boolean = true,
     ) = VisionEnvironment(
-        mode = mode,
+        visionEnabled = visionEnabled,
         configured = configured,
         support = support,
         isOnline = online,
@@ -31,9 +29,7 @@ class MenuRecognitionServiceTest {
     private fun service(
         vision: VisionEnvironment,
         l2: FakeL2ParserClient = FakeL2ParserClient(),
-        ocr: FakeOcrEngine = FakeOcrEngine("香辣鸡腿堡 18\n杨枝甘露 12"),
     ) = MenuRecognitionService(
-        ocrEngine = ocr,
         l2Client = l2,
         resolveVision = { vision },
         imageDataUrlProvider = { "data:image/png;base64,AAAA" },
@@ -42,8 +38,7 @@ class MenuRecognitionServiceTest {
     @Test
     fun aiDirectUpload_extractsMenuLinesAndKeepsPromptBoundary() = runTest {
         val l2 = FakeL2ParserClient(Result.success("```\n- 香辣鸡腿堡 ¥18\n• 杨枝甘露 中杯 ¥12\n```"))
-        val ocr = FakeOcrEngine("不应走的本地文字")
-        val result = service(env(VisionMode.AI_ONLY), l2, ocr).recognize("content://menu/1").getOrThrow()
+        val result = service(env(), l2).recognize("content://menu/1").getOrThrow()
 
         assertThat(result.fromAi).isTrue()
         assertThat(result.text).isEqualTo("香辣鸡腿堡 ¥18\n杨枝甘露 中杯 ¥12")
@@ -52,42 +47,35 @@ class MenuRecognitionServiceTest {
         assertThat(l2.calls.single().module).isEqualTo(AiModule.VISION)
         assertThat(l2.calls.single().imageUri).startsWith("data:image/png;base64,")
         assertThat(l2.calls.single().systemPrompt).contains("菜名与价格")
-        assertThat(ocr.requestedUris).isEmpty()
     }
 
     @Test
-    fun autoAiFailure_fallsBackToLocalOcrTextWithNotice() = runTest {
+    fun aiFailure_returnsFailureWithoutLocalFallback() = runTest {
         val l2 = FakeL2ParserClient(Result.failure(L2HttpException(429, "HTTP 429")))
-        val ocr = FakeOcrEngine("香辣鸡腿堡 18\n\n 杨枝甘露 12 ")
-        val result = service(env(VisionMode.AUTO), l2, ocr).recognize("content://menu/2").getOrThrow()
+        val result = service(env(), l2).recognize("content://menu/2")
 
-        assertThat(result.fromAi).isFalse()
-        assertThat(result.text).isEqualTo("香辣鸡腿堡 18\n杨枝甘露 12")
-        assertThat(result.notice).contains("限流")
-        assertThat(result.notice).contains("手动")
-        assertThat(ocr.requestedUris).containsExactly("content://menu/2")
+        // 失败如实反馈，不回退本地 OCR，也不编造菜单行。
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.getOrNull()).isNull()
+        assertThat(l2.callCount).isEqualTo(1)
     }
 
     @Test
-    fun offlineOnly_neverCallsAiAndUsesOcrText() = runTest {
+    fun visionDisabled_neverCallsAiAndEntryIsDisabled() = runTest {
         val l2 = FakeL2ParserClient(Result.success("不会被调用"))
-        val ocr = FakeOcrEngine("招牌拌面 15")
-        val result = service(env(VisionMode.OFFLINE_ONLY), l2, ocr).recognize("content://menu/3").getOrThrow()
+        val result = service(env(visionEnabled = false), l2).recognize("content://menu/3")
 
-        assertThat(result.fromAi).isFalse()
-        assertThat(result.text).isEqualTo("招牌拌面 15")
-        assertThat(result.notice).contains("本地文字识别")
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
         assertThat(l2.callCount).isEqualTo(0)
     }
 
     @Test
-    fun aiOnlyNotConfigured_disablesWithoutOcrOrAi() = runTest {
+    fun notConfigured_disablesEntryWithoutAiCall() = runTest {
         val l2 = FakeL2ParserClient(Result.success("不会被调用"))
-        val ocr = FakeOcrEngine("不会被调用")
-        val result = service(env(VisionMode.AI_ONLY, configured = false), l2, ocr).recognize("content://menu/4")
+        val result = service(env(configured = false), l2).recognize("content://menu/4")
 
         assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
         assertThat(l2.callCount).isEqualTo(0)
-        assertThat(ocr.requestedUris).isEmpty()
     }
 }

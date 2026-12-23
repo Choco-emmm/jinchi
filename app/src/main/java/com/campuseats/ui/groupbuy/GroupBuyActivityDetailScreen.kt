@@ -123,6 +123,7 @@ fun GroupBuyActivityDetailHost(
     onLogMeal: (MealRecordDraft) -> Unit,
     onSavePantryDraft: (PantryItemDraft) -> Unit,
     onOpenAiSettings: () -> Unit,
+    onDismissVisionEntry: (() -> Unit)? = null,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)?,
     onShowMessage: (String) -> Unit,
     onSaveOrder: (GroupBuyOrderDraft, String) -> Unit,
@@ -178,6 +179,7 @@ fun GroupBuyActivityDetailHost(
         orderRecognition = container.orderRecognitionService,
         orderAiConfigured = aiConfigured,
         visionDecision = visionDecision,
+        onDismissVisionEntry = onDismissVisionEntry,
         hasPendingHostedRerun = hasPendingHostedRerun,
         onRetryHosted = {
             val target = activity ?: return@GroupBuyActivityDetailScreen
@@ -336,6 +338,7 @@ fun GroupBuyActivityDetailScreen(
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit = { _, _, _ -> },
     onConfirmReceipt: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
     captureAudit: CaptureAuditLog? = null,
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
@@ -568,6 +571,7 @@ fun GroupBuyActivityDetailScreen(
             aiConfigured = orderAiConfigured,
             visionDecision = visionDecision,
             onOpenAiSettings = onOpenAiSettings,
+            onDismissVisionEntry = onDismissVisionEntry,
             onDismiss = {
                 orderDialogOpen = false
                 editingOrder = null

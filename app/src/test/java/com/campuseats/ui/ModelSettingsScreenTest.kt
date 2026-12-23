@@ -20,7 +20,6 @@ import com.campuseats.core.ModelServicePresets
 import com.campuseats.core.UsagePricing
 import com.campuseats.core.UsageThresholdConfig
 import com.campuseats.core.UsageThresholdType
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionProbeOutcome
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
@@ -47,13 +46,21 @@ class ModelSettingsScreenTest {
         initialKeyConfigured: Boolean = false,
         initialVisionSupport: VisionSupport? = null,
         initialVisionOverride: VisionSupport? = null,
-        initialVisionMode: VisionMode = VisionMode.AUTO,
+        initialAiVisionEnabled: Boolean = false,
+        initialAiTextParseEnabled: Boolean = false,
+        initialAiGroupMessageEnabled: Boolean = true,
+        initialAiHostingEnabled: Boolean = true,
+        initialAiVisionEntryDismissed: Boolean = false,
         visionPrivacyAcknowledged: Boolean = true,
+        onSetAiVisionEnabled: (Boolean) -> Unit = {},
+        onSetAiTextParseEnabled: (Boolean) -> Unit = {},
+        onSetAiGroupMessageEnabled: (Boolean) -> Unit = {},
+        onSetAiHostingEnabled: (Boolean) -> Unit = {},
+        onSetAiVisionEntryDismissed: (Boolean) -> Unit = {},
+        onAcknowledgePrivacy: () -> Unit = {},
         onSave: (url: String, model: String, key: String, done: (Boolean) -> Unit) -> Unit =
             { _, _, _, done -> done(true) },
         onClearKey: () -> Unit = {},
-        onSetVisionMode: (VisionMode) -> Unit = {},
-        onAcknowledgePrivacy: () -> Unit = {},
         onTestConnection: (
             url: String, model: String, key: String?,
             onResult: (ConnectionTestResult) -> Unit,
@@ -79,9 +86,17 @@ class ModelSettingsScreenTest {
                 initialKeyConfigured = initialKeyConfigured,
                 initialVisionSupport = initialVisionSupport,
                 initialVisionOverride = initialVisionOverride,
-                initialVisionMode = initialVisionMode,
+                initialAiVisionEnabled = initialAiVisionEnabled,
+                initialAiTextParseEnabled = initialAiTextParseEnabled,
+                initialAiGroupMessageEnabled = initialAiGroupMessageEnabled,
+                initialAiHostingEnabled = initialAiHostingEnabled,
+                initialAiVisionEntryDismissed = initialAiVisionEntryDismissed,
                 visionPrivacyAcknowledged = visionPrivacyAcknowledged,
-                onSetVisionMode = onSetVisionMode,
+                onSetAiVisionEnabled = onSetAiVisionEnabled,
+                onSetAiTextParseEnabled = onSetAiTextParseEnabled,
+                onSetAiGroupMessageEnabled = onSetAiGroupMessageEnabled,
+                onSetAiHostingEnabled = onSetAiHostingEnabled,
+                onSetAiVisionEntryDismissed = onSetAiVisionEntryDismissed,
                 onAcknowledgePrivacy = onAcknowledgePrivacy,
                 onBack = {},
                 onSave = onSave,
@@ -335,75 +350,64 @@ class ModelSettingsScreenTest {
     }
 
     @Test
-    fun aiOnlyTierAsksPrivacyConfirmationBeforeApplying() {
-        val modes = mutableListOf<VisionMode>()
+    fun aiVisionSwitchAsksPrivacyConfirmationBeforeApplying() {
+        val enabled = mutableListOf<Boolean>()
         var acknowledgements = 0
         render(
             initialBaseUrl = "https://api.example.com/v1",
             initialModelName = "demo-model",
             initialKeyConfigured = true,
-            initialVisionMode = VisionMode.AUTO,
             visionPrivacyAcknowledged = false,
-            onSetVisionMode = { modes += it },
+            onSetAiVisionEnabled = { enabled += it },
             onAcknowledgePrivacy = { acknowledgements += 1 },
         )
 
-        composeRule.onNodeWithTag("vision_mode_AI_ONLY").performScrollTo().performClick()
+        composeRule.onNodeWithTag("ai_switch_vision").performScrollTo().performClick()
         composeRule.waitForTag("vision_privacy_confirm").assertIsDisplayed()
-        assertThat(modes).isEmpty()
+        assertThat(enabled).isEmpty()
 
         composeRule.onNodeWithTag("vision_privacy_confirm").performClick()
-        assertThat(modes).containsExactly(VisionMode.AI_ONLY)
+        assertThat(enabled).containsExactly(true)
         assertThat(acknowledgements).isEqualTo(1)
     }
 
     @Test
-    fun aiOnlyTierSkipsDialogOnceAcknowledged() {
-        val modes = mutableListOf<VisionMode>()
+    fun aiVisionSwitchSkipsDialogOnceAcknowledged() {
+        val enabled = mutableListOf<Boolean>()
         render(
             initialBaseUrl = "https://api.example.com/v1",
             initialModelName = "demo-model",
             initialKeyConfigured = true,
-            initialVisionMode = VisionMode.AUTO,
             visionPrivacyAcknowledged = true,
-            onSetVisionMode = { modes += it },
+            onSetAiVisionEnabled = { enabled += it },
         )
 
-        composeRule.onNodeWithTag("vision_mode_AI_ONLY").performScrollTo().performClick()
+        composeRule.onNodeWithTag("ai_switch_vision").performScrollTo().performClick()
 
-        assertThat(modes).containsExactly(VisionMode.AI_ONLY)
+        assertThat(enabled).containsExactly(true)
     }
 
     @Test
-    fun offlineTierNeverRequiresPrivacyConfirmation() {
-        val modes = mutableListOf<VisionMode>()
-        var acknowledgements = 0
-        render(
-            initialVisionMode = VisionMode.AUTO,
-            visionPrivacyAcknowledged = false,
-            onSetVisionMode = { modes += it },
-            onAcknowledgePrivacy = { acknowledgements += 1 },
-        )
+    fun textParseSwitchPersistsIndependently() {
+        val textParse = mutableListOf<Boolean>()
+        render(onSetAiTextParseEnabled = { textParse += it })
 
-        composeRule.onNodeWithTag("vision_mode_OFFLINE_ONLY").performScrollTo().performClick()
+        composeRule.onNodeWithTag("ai_switch_text").performScrollTo().performClick()
 
-        assertThat(modes).containsExactly(VisionMode.OFFLINE_ONLY)
-        assertThat(acknowledgements).isEqualTo(0)
-        composeRule.onNodeWithTag("vision_privacy_confirm").assertDoesNotExist()
+        assertThat(textParse).containsExactly(true)
     }
 
     @Test
-    fun autoTierAsksConfirmationBeforeApplyingWhenNotAcknowledged() {
-        val modes = mutableListOf<VisionMode>()
+    fun dismissedEntry_restoresOnDemand() {
+        val dismissed = mutableListOf<Boolean>()
         render(
-            initialVisionMode = VisionMode.OFFLINE_ONLY,
-            visionPrivacyAcknowledged = false,
-            onSetVisionMode = { modes += it },
+            initialAiVisionEntryDismissed = true,
+            onSetAiVisionEntryDismissed = { dismissed += it },
         )
 
-        composeRule.onNodeWithTag("vision_mode_AUTO").performScrollTo().performClick()
-        composeRule.waitForTag("vision_privacy_confirm").assertIsDisplayed()
-        assertThat(modes).isEmpty()
+        composeRule.onNodeWithTag("ai_vision_restore_entry").performScrollTo().performClick()
+
+        assertThat(dismissed).containsExactly(false)
     }
 
     @Test

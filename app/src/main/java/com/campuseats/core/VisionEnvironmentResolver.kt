@@ -34,11 +34,15 @@ class VisionEnvironmentResolver(
         )
         val support = probe.effectiveVision(prefs.l2BaseUrl, prefs.l2ModelName, apiKey)
         VisionEnvironment(
-            mode = prefs.visionMode,
+            visionEnabled = prefs.aiVisionEnabled,
             configured = config.isConfigured,
             support = support,
             isOnline = online.isOnline(),
             visionPrivacyAcknowledged = prefs.visionPrivacyAcknowledged,
+            visionEntryDismissed = prefs.aiVisionEntryDismissed,
+            textParseEnabled = prefs.aiTextParseEnabled,
+            groupMessageEnabled = prefs.aiGroupMessageEnabled,
+            hostingEnabled = prefs.aiHostingEnabled,
         )
     }
 }

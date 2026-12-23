@@ -47,6 +47,7 @@ private val baseline = listOf(
     )),
     Destination("settings/meal-planning"),
     Destination("settings/backup"),
+    Destination("settings/backup/template"),
     required("campus-lists/{section}", "section"),
     Destination("settings/contact-extraction"),
     Destination("settings/contact-report"),
