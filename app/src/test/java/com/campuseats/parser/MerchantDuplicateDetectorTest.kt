@@ -26,6 +26,8 @@ class MerchantDuplicateDetectorTest {
         name: String,
         aliases: List<String> = emptyList(),
         rawTarget: String? = null,
+        school: String? = null,
+        campus: String? = null,
     ) = MerchantProfile(
         merchant = Merchant(
             id = id,
@@ -38,6 +40,8 @@ class MerchantDuplicateDetectorTest {
             deletedAtEpochMillis = null,
             createdAtEpochMillis = now,
             updatedAtEpochMillis = now,
+            school = school,
+            campus = campus,
         ),
         channels = rawTarget?.let {
             listOf(
@@ -139,5 +143,47 @@ class MerchantDuplicateDetectorTest {
 
         // 同名分店各自独立返回；编辑自身时把自己排除，不自动合并到任一已有商家。
         assertThat(candidates.map { it.profile.merchant.id }).containsExactly("m-other")
+    }
+
+    @Test
+    fun sameNameInDifferentCampus_isNotCandidate() {
+        val existing = profile(
+            id = "m-1",
+            name = "老张轻食",
+            school = "广东工业大学",
+            campus = "大学城校区",
+        )
+
+        val candidates = detector.findCandidates(
+            MerchantIdentityDraft(
+                name = "老张轻食",
+                school = "广东工业大学",
+                campus = "龙洞校区",
+            ),
+            listOf(existing),
+        )
+
+        assertThat(candidates).isEmpty()
+    }
+
+    @Test
+    fun sameNameInSameCampus_isCandidate() {
+        val existing = profile(
+            id = "m-1",
+            name = "老张轻食",
+            school = "广东工业大学",
+            campus = "大学城校区",
+        )
+
+        val candidates = detector.findCandidates(
+            MerchantIdentityDraft(
+                name = "老张轻食",
+                school = "广东工业大学",
+                campus = "大学城校区",
+            ),
+            listOf(existing),
+        )
+
+        assertThat(candidates.map { it.profile.merchant.id }).containsExactly("m-1")
     }
 }

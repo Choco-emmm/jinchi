@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
@@ -28,7 +27,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -98,7 +96,6 @@ class FutureCutoffCaptureTest {
     }
 
     private fun newService(l2Client: L2ParserClient? = null) = GroupBuyCaptureService(
-        ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
         groupBuyRepository = groupBuys,
@@ -106,7 +103,13 @@ class FutureCutoffCaptureTest {
         watchSources = watchSources,
         l2Client = l2Client,
         resolveVision = {
-            VisionEnvironment(VisionMode.AUTO, configured = true, VisionSupport.SUPPORTED, isOnline = true, visionPrivacyAcknowledged = true)
+            VisionEnvironment(
+                visionEnabled = true,
+                configured = true,
+                support = VisionSupport.SUPPORTED,
+                isOnline = true,
+                visionPrivacyAcknowledged = true,
+            )
         },
         imageDataUrlProvider = { "data:image/jpeg;base64,AAAA" },
     )

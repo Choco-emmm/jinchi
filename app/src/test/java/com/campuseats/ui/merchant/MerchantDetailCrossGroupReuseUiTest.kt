@@ -25,7 +25,6 @@ import com.campuseats.capture.GroupListImportService
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.AppContainer
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.notify.ActiveNotificationSourceItem
 import com.campuseats.parser.KeywordCategoryOverrides
@@ -44,7 +43,6 @@ import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.setThemedContent
@@ -430,15 +428,20 @@ class MerchantDetailCrossGroupReuseUiTest {
 
     @Test
     fun groupListImport_scopedToMerchant_previewsAllFields_requiresConfirm_andBindsGroupEight() {
-        val ocr = FakeOcrEngine().apply { text = "老张轻食八群" }
         val service = GroupListImportService(
-            ocrEngine = ocr,
             merchants = container.merchantRepository,
             watchSources = container.watchSourceRepository,
-            l2Client = FakeL2ParserClient(),
+            l2Client = FakeL2ParserClient(Result.success("老张轻食八群")),
             resolveVision = {
-                VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = true, VisionSupport.SUPPORTED, isOnline = true)
+                VisionEnvironment(
+                    visionEnabled = true,
+                    configured = true,
+                    support = VisionSupport.SUPPORTED,
+                    isOnline = true,
+                    visionPrivacyAcknowledged = true,
+                )
             },
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
         )
         val photoPort = object : MealPhotoPort {
             override suspend fun importCompressed(imageUri: String): String = "/private/groups.jpg"

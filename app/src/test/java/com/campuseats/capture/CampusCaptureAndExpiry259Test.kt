@@ -26,7 +26,6 @@ import com.campuseats.storage.TimeSource
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -72,7 +71,6 @@ class CampusCaptureAndExpiry259Test {
     }
 
     private fun newService(): GroupBuyCaptureService = GroupBuyCaptureService(
-        ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
         groupBuyRepository = groupBuys,

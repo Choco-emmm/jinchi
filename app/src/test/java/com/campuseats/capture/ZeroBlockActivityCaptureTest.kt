@@ -25,7 +25,6 @@ import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -70,7 +69,6 @@ class ZeroBlockActivityCaptureTest {
         leads = CaptureLeadRepository(database, clock, groupBuys)
         watchSources = WatchSourceRepository(database, clock)
         service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,
@@ -379,7 +377,6 @@ class ZeroBlockActivityCaptureTest {
         merchant("甜品商家A")
         val l2 = FakeL2ParserClient(Result.success("不应被调用"))
         val subject = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,

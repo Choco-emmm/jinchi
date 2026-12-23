@@ -20,7 +20,6 @@ import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEntryDisabledReason
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -35,7 +34,6 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeGroupBuyReminderPort
 import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.parser.AiModule
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -56,7 +54,6 @@ class GroupBuyCaptureServiceTest {
     private lateinit var merchants: MerchantRepository
     private lateinit var groupBuys: GroupBuyRepository
     private lateinit var leadRepository: CaptureLeadRepository
-    private lateinit var ocrEngine: FakeOcrEngine
     private lateinit var service: GroupBuyCaptureService
 
     private val now: Long get() = clock.nowEpochMillis()
@@ -71,9 +68,7 @@ class GroupBuyCaptureServiceTest {
         merchants = MerchantRepository(database, clock)
         groupBuys = GroupBuyRepository(database, clock)
         leadRepository = CaptureLeadRepository(database, clock, groupBuys)
-        ocrEngine = FakeOcrEngine()
         service = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -109,11 +104,18 @@ class GroupBuyCaptureServiceTest {
     )
 
     private fun visionEnv(
-        mode: VisionMode,
+        visionEnabled: Boolean = true,
         configured: Boolean = true,
         support: VisionSupport = VisionSupport.SUPPORTED,
         online: Boolean = true,
-    ) = VisionEnvironment(mode, configured, support, online, visionPrivacyAcknowledged = true)
+        privacy: Boolean = true,
+    ) = VisionEnvironment(
+        visionEnabled = visionEnabled,
+        configured = configured,
+        support = support,
+        isOnline = online,
+        visionPrivacyAcknowledged = privacy,
+    )
 
     private fun visionService(
         env: VisionEnvironment,
@@ -121,7 +123,6 @@ class GroupBuyCaptureServiceTest {
         imageProvider: suspend (String) -> String? = { "data:image/jpeg;base64,TEST" },
     ) =
         GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -134,15 +135,14 @@ class GroupBuyCaptureServiceTest {
     private val aiGroupText = "甜品商家A：明天 12:00 开团下单"
 
     @Test
-    fun autoSupportedOnline_groupBuyDirectUploadSkipsOcr() = runTest {
+    fun directUpload_groupBuySendsVisionDataWithoutLocalFallback() = runTest {
         createMerchant("甜品商家A")
         val l2 = FakeL2ParserClient(Result.success(aiGroupText))
-        val subject = visionService(visionEnv(VisionMode.AUTO), l2)
+        val subject = visionService(visionEnv(), l2)
 
         val result = subject.analyzeScreenshot("content://gb/shot")
 
         assertThat(result.isSuccess).isTrue()
-        assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(l2.callCount).isEqualTo(1)
         assertThat(l2.calls.single().imageUri).isEqualTo("data:image/jpeg;base64,TEST")
         assertThat(l2.calls.single().module).isEqualTo(AiModule.VISION)
@@ -152,66 +152,61 @@ class GroupBuyCaptureServiceTest {
     @Test
     fun invalidVisionImage_failsWithoutSendingSourceUriToL2() = runTest {
         val l2 = FakeL2ParserClient(Result.success(aiGroupText))
-        val subject = visionService(visionEnv(VisionMode.AI_ONLY), l2) { "content://gb/private-image" }
+        val subject = visionService(visionEnv(), l2) { "content://gb/private-image" }
 
         val result = subject.analyzeScreenshot("content://gb/private-image")
 
         assertThat(result.isFailure).isTrue()
         assertThat(l2.callCount).isEqualTo(0)
-        assertThat(ocrEngine.requestedUris).isEmpty()
     }
 
     @Test
-    fun missingImageConsent_disablesAiWithoutOcrOrL2Call() = runTest {
+    fun missingImageConsent_disablesAiWithoutL2Call() = runTest {
         val l2 = FakeL2ParserClient(Result.success(aiGroupText))
-        val env = visionEnv(VisionMode.AI_ONLY).copy(visionPrivacyAcknowledged = false)
+        val env = visionEnv(privacy = false)
         val result = visionService(env, l2).analyzeScreenshot("content://gb/no-consent")
 
         assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
         assertThat((result.exceptionOrNull() as VisionEntryDisabledException).reason)
             .isEqualTo(VisionEntryDisabledReason.NOT_AUTHORIZED)
-        assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(l2.callCount).isEqualTo(0)
     }
 
     @Test
-    fun autoOffline_groupBuyFallsBackToOcrWithoutAiCall() = runTest {
+    fun offlineEntryDisabled_doesNotCallAi() = runTest {
         createMerchant("甜品商家A")
-        ocrEngine.text = aiGroupText
         val l2 = FakeL2ParserClient(Result.success(aiGroupText))
-        val subject = visionService(visionEnv(VisionMode.AUTO, online = false), l2)
+        val subject = visionService(visionEnv(online = false), l2)
 
         val result = subject.analyzeScreenshot("content://gb/offline")
 
         assertThat(l2.callCount).isEqualTo(0)
-        assertThat(ocrEngine.requestedUris).containsExactly("content://gb/offline")
-        assertThat(result.isSuccess).isTrue()
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
     }
 
     @Test
-    fun autoAiFailure_groupBuyFallsBackToOcrWithVisibleHint() = runTest {
+    fun aiFailure_returnsFailureWithoutSilentLocalFallback() = runTest {
         createMerchant("甜品商家A")
-        ocrEngine.text = aiGroupText
         val l2 = FakeL2ParserClient(Result.failure(java.net.SocketTimeoutException("read timed out")))
-        val subject = visionService(visionEnv(VisionMode.AUTO), l2)
+        val subject = visionService(visionEnv(), l2)
 
         val result = subject.analyzeScreenshot("content://gb/fallback")
 
         assertThat(l2.callCount).isEqualTo(1)
-        assertThat(ocrEngine.requestedUris).containsExactly("content://gb/fallback")
-        assertThat(result.getOrThrow().fallbackHint).isEqualTo("AI 不可用，已回退离线识别")
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.getOrNull()).isNull()
     }
 
     @Test
-    fun aiOnlyNotConfigured_groupBuyDisablesEntryWithoutOcr() = runTest {
+    fun notConfigured_disablesEntryWithoutAiCall() = runTest {
         val l2 = FakeL2ParserClient(Result.success(aiGroupText))
-        val subject = visionService(visionEnv(VisionMode.AI_ONLY, configured = false), l2)
+        val subject = visionService(visionEnv(configured = false), l2)
 
         val result = subject.analyzeScreenshot("content://gb/disabled")
 
         assertThat(result.isFailure).isTrue()
         assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
-        assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(l2.callCount).isEqualTo(0)
     }
 
@@ -375,7 +370,6 @@ class GroupBuyCaptureServiceTest {
             }
         }
         val serviceWithDismissal = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -436,7 +430,6 @@ class GroupBuyCaptureServiceTest {
         val watchSources = WatchSourceRepository(database, clock)
         watchSources.save(merchant.merchant.id, "吐司福利群", WatchSourceType.GROUP_CHAT)
         val watchedService = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -458,7 +451,6 @@ class GroupBuyCaptureServiceTest {
         val watchSources = WatchSourceRepository(database, clock)
         watchSources.save(merchant.merchant.id, "吐司福利群", WatchSourceType.GROUP_CHAT)
         val watchedService = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -546,7 +538,6 @@ class GroupBuyCaptureServiceTest {
         val watchSources = WatchSourceRepository(database, clock)
         watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
         val watchedService = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -565,11 +556,12 @@ class GroupBuyCaptureServiceTest {
     }
 
     @Test
-    fun screenshotOcr_runsThroughSamePipeline() = runTest {
+    fun screenshotAi_runsThroughSamePipeline() = runTest {
         createMerchant("甜品商家A")
-        ocrEngine.text = "甜品商家A：明天 11:40 开团下单"
+        val l2 = FakeL2ParserClient(Result.success("甜品商家A：明天 11:40 开团下单"))
+        val subject = visionService(visionEnv(), l2)
 
-        val result = service.analyzeScreenshot("content://fake/uri")
+        val result = subject.analyzeScreenshot("content://fake/uri")
 
         assertThat(result.isSuccess).isTrue()
         val outcome = result.getOrThrow().outcome
@@ -583,12 +575,13 @@ class GroupBuyCaptureServiceTest {
     @Test
     fun activeImport_cutoffLabelWithStopWord_landsOpenDraftWithoutStopClosure() = runTest {
         createMerchant("甜品商家A")
-        ocrEngine.text = """
+        val l2 = FakeL2ParserClient(Result.success("""
             甜品商家A：明天 12:00 开团下单
             截单时间：12月14号晚上 8 点
-        """.trimIndent()
+        """.trimIndent()))
+        val subject = visionService(visionEnv(), l2)
 
-        val result = service.analyzeScreenshot("content://active/cutoff-label")
+        val result = subject.analyzeScreenshot("content://active/cutoff-label")
 
         assertThat(result.isSuccess).isTrue()
         val outcome = result.getOrThrow().outcome
@@ -603,9 +596,10 @@ class GroupBuyCaptureServiceTest {
     @Test
     fun activeImport_pureStopPhrase_landsLeadWithoutStopClosure() = runTest {
         createMerchant("甜品商家A")
-        ocrEngine.text = "甜品商家A：今日已停接"
+        val l2 = FakeL2ParserClient(Result.success("甜品商家A：今日已停接"))
+        val subject = visionService(visionEnv(), l2)
 
-        val result = service.analyzeScreenshot("content://active/pure-stop")
+        val result = subject.analyzeScreenshot("content://active/pure-stop")
 
         assertThat(result.isSuccess).isTrue()
         val outcome = result.getOrThrow().outcome
@@ -653,7 +647,6 @@ class GroupBuyCaptureServiceTest {
             keywordList = StoredKeywordList(block = listOf("食堂通知")),
         )
         val watchedService = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -683,7 +676,6 @@ class GroupBuyCaptureServiceTest {
             sourceType = WatchSourceType.GROUP_CHAT,
         )
         val watchedService = GroupBuyCaptureService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,

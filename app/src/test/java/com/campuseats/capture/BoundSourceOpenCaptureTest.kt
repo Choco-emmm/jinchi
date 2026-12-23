@@ -26,7 +26,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -76,7 +75,6 @@ class BoundSourceOpenCaptureTest {
         watchSources = WatchSourceRepository(database, clock)
         alerts = RecordingAlertPort()
         service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,

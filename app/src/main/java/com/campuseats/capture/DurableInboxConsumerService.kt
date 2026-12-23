@@ -1,6 +1,8 @@
 package com.campuseats.capture
 
 import com.campuseats.core.Clock
+import com.campuseats.core.VisionEnvironment
+import com.campuseats.parser.ParseMode
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.notify.NotificationCaptureSink
@@ -32,6 +34,8 @@ class DurableInboxConsumerService(
     private val auditRepository: CaptureAuditLogRepository,
     /** 发团来源绑定判定接缝：识别已绑定且开启 AI 托管的来源，走批次托管链路。 */
     private val watchSources: WatchSourceRepository? = null,
+    /** 独立 AI 能力开关：群消息识别 / 托管全局关时回退本地规则，并继续按逐来源授权叠加。 */
+    private val resolveVision: (suspend () -> VisionEnvironment)? = null,
     private val maxRetries: Int = DEFAULT_MAX_RETRIES,
     private val backoffBaseMillis: Long = DEFAULT_BACKOFF_BASE_MILLIS,
     private val backoffMaxMillis: Long = DEFAULT_BACKOFF_MAX_MILLIS,
@@ -67,7 +71,12 @@ class DurableInboxConsumerService(
         val bySource = due.groupBy { it.sourceKey }
         bySource.values.forEach { entries ->
             val watch = currentSource(entries.first().sourceKey)
-            if (watch?.parseMode?.usesAi == true && !watch.needsAiReview) {
+            val env = resolveVision?.invoke()
+            val aiAllowedBySettings = env?.let { environment ->
+                environment.groupMessageEnabled &&
+                    (watch?.parseMode != ParseMode.AI_HOSTED || environment.hostingEnabled)
+            } ?: true
+            if (watch?.parseMode?.usesAi == true && aiAllowedBySettings && !watch.needsAiReview) {
                 runHostedBatch(entries, now, watch)
             } else {
                 entries.forEach { processOne(it) }

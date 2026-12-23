@@ -51,11 +51,11 @@ class FavoritesImportParserTest {
     }
 
     @Test
-    fun unknownPlatform_fallsBackToMeituanWithWarning() {
+    fun unknownPlatform_keepsPlatformNullWithoutGuessing() {
+        // Spec2：平台不明时保持 null，不根据模糊词猜测回落美团。
         val analysis = FavoritesImportParser.parse(listOf("我的收藏\n街角饭团"))
 
-        assertThat(analysis.candidates.single().platform).isEqualTo(FavoritesPlatform.MEITUAN)
-        assertThat(analysis.warnings).isNotEmpty()
+        assertThat(analysis.candidates.single().platform).isNull()
     }
 
     @Test

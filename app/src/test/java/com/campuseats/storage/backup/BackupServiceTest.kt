@@ -165,6 +165,43 @@ class BackupServiceTest {
     }
 
     @Test
+    fun catalogImportOutcomeCountsRealMerchantsRulesAndContactableOnly() = runTest {
+        val pack = RulePack(
+            type = RULE_PACK_TYPE,
+            schemaVersion = RULE_PACK_VERSION,
+            updatedAtEpochMillis = 1,
+            merchants = listOf(
+                RulePackMerchant(
+                    name = "煲仔饭",
+                    supplyMode = "DELIVERY",
+                    ruleNote = "11 点前下单",
+                    bookingWindowRules = listOf(
+                        BookingWindowRule(
+                            id = "r1",
+                            slot = CampusMealSlot.LUNCH,
+                            openMinuteOfDay = 660,
+                            cutoffMinuteOfDay = 720,
+                        ),
+                    ),
+                    groupTemplates = listOf(GroupRuleTemplate(referenceName = "午餐团模板")),
+                    contacts = listOf(RulePackContact(wechatId = "wx_owner")),
+                ),
+                RulePackMerchant(name = "糖水铺", supplyMode = "DELIVERY"),
+            ),
+            senderAppVersion = AppVersion.current,
+            contentVersion = 1,
+        )
+        val preview = service.previewTemplate(pack.encode().toByteArray())
+        val reviewed = service.reviewTemplate(preview, preview.merchants.map { it.sourceId }.toSet())
+        val summary = service.confirmTemplate(reviewed, checkNotNull(reviewed.reviewedIds))
+
+        val outcome = buildCatalogImportOutcome(reviewed, summary)
+        assertThat(outcome.merchantCount).isEqualTo(2)
+        assertThat(outcome.ruleCount).isEqualTo(3)
+        assertThat(outcome.contactableMerchants).containsExactly("煲仔饭")
+    }
+
+    @Test
     fun roundOneMatchesNameAliasAndCampusOnlyNeverMergingByGroupNumberExternalIdOrPinyin() = runTest {
         val local = merchants.createMerchant(
             MerchantDraft(

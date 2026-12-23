@@ -382,19 +382,13 @@ class HomeHierarchyUiTest {
     }
 
     @Test
-    fun quickAddGroupTabPrioritizesCaptureAndKeepsFortyEightDpTargets() {
+    fun quickAddGroupTabPrioritizesRecordGroupAndKeepsFortyEightDpTargets() {
         val actions = QuickAddActions(
             onAddMerchant = {},
             onRecordMeal = {},
-            onCaptureMeal = {},
             onRecordGroup = {},
-            onCaptureGroup = {},
             onRecordOrder = {},
-            onImportFavorites = {},
-            onImportGroupList = {},
-            onImportPantry = {},
             onAddPantry = {},
-            onOpenLists = {},
         )
         mountHome(
             merchants = emptyList(),
@@ -403,9 +397,8 @@ class HomeHierarchyUiTest {
         )
         composeRule.onNodeWithText("开团").performClick()
         composeRule.onNodeWithTag("topbar_smart_capture").performClick()
-        composeRule.onNodeWithTag("quick_add_capture_group").assertIsDisplayed()
-        assertRenderedAbove("quick_add_capture_group", "quick_add_record_group")
-        val target = bounds("quick_add_capture_group")
+        composeRule.onNodeWithTag("quick_add_record_group").assertIsDisplayed()
+        val target = bounds("quick_add_record_group")
         assertThat((target.bottom - target.top).value).isAtLeast(48f)
     }
 

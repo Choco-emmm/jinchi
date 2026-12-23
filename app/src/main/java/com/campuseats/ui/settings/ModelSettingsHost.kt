@@ -122,12 +122,37 @@ internal fun ModelSettingsHost(
         initialKeyConfigured = keyConfigured,
         initialVisionSupport = initialVisionSupport,
         initialVisionOverride = initialVisionOverride,
-        initialVisionMode = preferences.visionMode,
         visionPrivacyAcknowledged = preferences.visionPrivacyAcknowledged,
-        onSetVisionMode = { mode ->
+        initialAiVisionEnabled = preferences.aiVisionEnabled,
+        initialAiTextParseEnabled = preferences.aiTextParseEnabled,
+        initialAiGroupMessageEnabled = preferences.aiGroupMessageEnabled,
+        initialAiHostingEnabled = preferences.aiHostingEnabled,
+        initialAiVisionEntryDismissed = preferences.aiVisionEntryDismissed,
+        onSetAiVisionEnabled = { enabled ->
             scope.launch {
-                container.preferencesRepository.setVisionMode(mode)
-                showMessage("已切换到${mode.label}识图")
+                container.preferencesRepository.setAiVisionEnabled(enabled)
+                showMessage(if (enabled) "已开启 AI 图片识别" else "已关闭 AI 图片识别")
+            }
+        },
+        onSetAiTextParseEnabled = { enabled ->
+            scope.launch {
+                container.preferencesRepository.setAiTextParseEnabled(enabled)
+            }
+        },
+        onSetAiGroupMessageEnabled = { enabled ->
+            scope.launch {
+                container.preferencesRepository.setAiGroupMessageEnabled(enabled)
+            }
+        },
+        onSetAiHostingEnabled = { enabled ->
+            scope.launch {
+                container.preferencesRepository.setAiHostingEnabled(enabled)
+            }
+        },
+        onSetAiVisionEntryDismissed = { dismissed ->
+            scope.launch {
+                container.preferencesRepository.setAiVisionEntryDismissed(dismissed)
+                if (!dismissed) showMessage("已恢复显示识图入口")
             }
         },
         onAcknowledgePrivacy = {

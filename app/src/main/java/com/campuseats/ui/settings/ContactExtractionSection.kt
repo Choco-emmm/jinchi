@@ -84,7 +84,13 @@ fun ContactExtractionSection(
     initialText: String = "",
 ) {
     val scope = rememberCoroutineScope()
-    val service = remember(container.ocrEngine) { ContactExtractionService(container.ocrEngine) }
+    val service = remember(container.l2Client) {
+            ContactExtractionService(
+                l2Client = container.l2Client,
+                resolveVision = { container.visionEnvironmentResolver.current() },
+                imageDataUrlProvider = { container.imageDataUrlProvider(it) },
+            )
+        }
     var inputText by remember { mutableStateOf(initialText) }
     var rawSource by remember { mutableStateOf("") }
     var message by remember { mutableStateOf("") }
@@ -141,7 +147,7 @@ fun ContactExtractionSection(
     }
 
     Text(
-        "把老板发来的文字粘贴到下方，或选择一张截图识别。只需核对后选择目标商家与要保存的联系人；已有联系人不会被静默覆盖。提取过程只在本机进行，不会创建开团活动、绑定发团来源或监听私聊。",
+        "把老板发来的文字粘贴到下方，或选择一张截图识别。只需核对后选择目标商家与要保存的联系人；已有联系人不会被静默覆盖。粘贴的文字在本机提取，截图会发给你在 AI 设置中配置的视觉模型；不会创建开团活动、绑定发团来源或监听私聊。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )

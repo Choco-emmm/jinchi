@@ -19,9 +19,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -54,11 +54,6 @@ class DiscoveryUiTest {
 
     private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
     private val scopes = mutableListOf<CoroutineScope>()
-
-    @Before
-    fun clearSavedSchool() {
-        context.getSharedPreferences("catalog", Context.MODE_PRIVATE).edit().clear().commit()
-    }
 
     @org.junit.After
     fun closeExtras() {
@@ -168,9 +163,13 @@ class DiscoveryUiTest {
         compose.onNodeWithText("夜宵").assertDoesNotExist()
         openSchoolCampus()
 
-        val prefs = context.getSharedPreferences("catalog", Context.MODE_PRIVATE)
-        assertThat(prefs.getString("school", null)).isEqualTo("大学")
-        assertThat(prefs.getString("campus", null)).isEqualTo("东区")
+        compose.waitForCondition("校区偏好已保存") {
+            val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
+            saved?.school == "大学" && saved.campus == "东区"
+        }
+        val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
+        assertThat(saved?.school).isEqualTo("大学")
+        assertThat(saved?.campus).isEqualTo("东区")
 
         openGuideCard("work-1")
         listOf("午餐1", "午餐9", "午餐17").forEach { label ->

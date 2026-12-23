@@ -36,7 +36,6 @@ import com.campuseats.storage.TimeSource
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.ui.groupbuy.GroupBuysAndLeadsSection
@@ -126,7 +125,6 @@ class HostedSummaryAndGate260Test {
             }
         }
         val service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,

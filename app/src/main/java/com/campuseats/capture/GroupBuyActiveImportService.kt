@@ -4,10 +4,10 @@ import com.campuseats.core.Clock
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
-import com.campuseats.core.readVisionImage
 import com.campuseats.core.VisionSupport
+import com.campuseats.core.readVisionImage
+import com.campuseats.core.visionErrorMessage
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.GroupBuyActiveAiParser
 import com.campuseats.parser.GroupBuyActiveDraft
@@ -58,15 +58,11 @@ sealed interface GroupBuyActiveOutcome {
 }
 
 /**
- * 团购 / 开团主动导入编排：识图（图片）与文本导入（粘贴文案）两条入口共用同一套三档决策。
- *
- * AI 档由模型直出结构化字段并彻底绕过本地规则识别；本地规则档只在离线 OCR / 规则解析内取值。
- * 熟店和未收录商家均先校对，确认后才落活动，全程不新增捕获线索。
- *
- * OCR 只经 [OcrEngine] 接缝；L2 只经 [L2ParserClient] 接缝，单测注入替身。
+ * 团购 / 开团主动导入编排：图片只由用户授权的视觉模型结构化解析，失败如实反馈、不回退本地 OCR；
+ * 粘贴文本按独立文字解析开关在 AI 解析与本地规则之间分流。熟店和未收录商家均先校对，确认后才落活动。
+ * L2 只经 [L2ParserClient] 接缝，单测注入替身。
  */
 class GroupBuyActiveImportService(
-    private val ocrEngine: OcrEngine,
     private val merchants: MerchantRepository,
     private val groupBuys: GroupBuyRepository,
     private val clock: Clock,
@@ -84,38 +80,27 @@ class GroupBuyActiveImportService(
     private val activeImportRecorder: suspend (String) -> Unit = {},
 ) {
 
-    /** 主动识图：图片经三档决策后结构化解析。 */
+    /** 主动识图：图片经用户授权的视觉模型结构化解析，不回退本地 OCR。 */
     suspend fun analyzeImage(imageUri: String): Result<GroupBuyActiveOutcome> {
         val env = currentEnv()
-        val decision = VisionRecognitionPolicy.decideImage(env)
-        return when (decision) {
+        return when (val decision = VisionRecognitionPolicy.decideImage(env)) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
 
-            VisionDecision.OfflineOcr -> {
-                val recognized = runCatching { ocrEngine.recognizeText(imageUri) }
-                    .getOrElse { return Result.failure(it) }
-                val text = recognized.getOrElse { return Result.failure(it) }
-                Result.success(localOutcome(text, env))
-            }
+            VisionDecision.EntryHidden ->
+                Result.failure(VisionEntryDisabledException(com.campuseats.core.VisionEntryDisabledReason.NOT_ENABLED))
 
-            is VisionDecision.DirectUpload ->
-                runAi(imageUri = imageUri, text = null, env = env, fallback = decision.fallbackToOffline)
+            VisionDecision.DirectUpload -> runAi(imageUri = imageUri, text = null, env = env)
         }
     }
 
-    /** 主动文本导入：粘贴文案经同一套三档决策解析。 */
+    /** 主动文本导入：独立文字解析开关开启且已配置模型时走 AI，否则走本地规则解析。 */
     suspend fun analyzeText(text: String): Result<GroupBuyActiveOutcome> {
         val env = currentEnv()
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
-        return when (decision) {
-            is VisionDecision.EntryDisabled ->
-                Result.failure(VisionEntryDisabledException(decision.reason))
-
-            VisionDecision.OfflineOcr -> Result.success(localOutcome(text, env))
-
-            is VisionDecision.DirectUpload ->
-                runAi(imageUri = null, text = text, env = env, fallback = decision.fallbackToOffline)
+        return if (VisionRecognitionPolicy.aiTextAllowed(env)) {
+            runAi(imageUri = null, text = text, env = env)
+        } else {
+            Result.success(localOutcome(text, env))
         }
     }
 
@@ -123,7 +108,6 @@ class GroupBuyActiveImportService(
         imageUri: String?,
         text: String?,
         env: VisionEnvironment,
-        fallback: Boolean,
     ): Result<GroupBuyActiveOutcome> {
         val client = l2Client ?: return Result.failure(IllegalStateException("AI 客户端未装配"))
         val dataUrl = imageUri?.let { readVisionImage(it, imageDataUrlProvider) }
@@ -156,20 +140,18 @@ class GroupBuyActiveImportService(
             val match = matcher.match(aiDraft.merchantName, null, all)
             return Result.success(routeByMatch(aiDraft, match, ParseOrigin.ai(), all, rawText = text))
         }
-        if (!fallback) {
-            // 仅 AI 档：AI 解析失败不静默回退本地规则，把原始失败如实上抛。
-            return Result.failure(aiResult.exceptionOrNull() ?: IllegalStateException("AI 未返回可用结构化结果"))
-        }
-        val localText = text ?: ocrEngine.recognizeText(requireNotNull(imageUri))
-            .getOrElse { return Result.failure(it) }
-        val reason = aiResult.exceptionOrNull()?.localFallbackReason() ?: AI_FALLBACK_REASON
-        return Result.success(localOutcome(localText, env, degradedReason = reason))
+        val failure = aiResult.exceptionOrNull()
+        return Result.failure(
+            IllegalStateException(
+                if (failure != null) visionErrorMessage(failure) else "AI 未返回可用结构化结果，请重试或继续手填",
+                failure,
+            ),
+        )
     }
 
     private suspend fun localOutcome(
         text: String,
         env: VisionEnvironment,
-        degradedReason: String? = null,
     ): GroupBuyActiveOutcome {
         val l1 = localParser.parse(text, clock)
         val pickups = l1.slots.filter { it.pickupMinuteOfDay != null || it.reviewPickupMinute != null }
@@ -214,7 +196,7 @@ class GroupBuyActiveImportService(
         } else {
             draft
         }
-        val origin = ParseOrigin.local(reason = degradedReason ?: localReason(env))
+        val origin = ParseOrigin.local(reason = null)
         return GroupBuyActiveOutcome.LocalRule(enrichedDraft, match, origin, text)
     }
 
@@ -443,11 +425,7 @@ class GroupBuyActiveImportService(
     }
 
     private suspend fun currentEnv(): VisionEnvironment = resolveVision?.invoke()
-        ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-
-    /** 本地规则档的降级原因：自动档因 AI 不可用回落时带原因；用户显式选本地时不记降级。 */
-    private fun localReason(env: VisionEnvironment): String? =
-        if (env.mode == VisionMode.AUTO) AI_FALLBACK_REASON else null
+        ?: VisionEnvironment(visionEnabled = false, configured = false, support = VisionSupport.UNKNOWN, isOnline = false)
 
     private fun ParsedSlot.openEpochMillis(clock: Clock): Long? =
         openMinuteOfDay?.let { slotMillis(dateEpochDay, it, clock) }
@@ -465,8 +443,6 @@ class GroupBuyActiveImportService(
             .toInstant().toEpochMilli()
 
     companion object {
-        const val AI_FALLBACK_REASON = "AI 不可用，已回退本地规则识别"
-
         private const val GROUP_BUY_STRUCTURED_PROMPT =
             "你是团购 / 开团公告结构化解析器。从截图或文案中提取商家名、供给形态、开团 / 截单 / 取餐时间与选品摘要，" +
                 "只输出宽容 JSON，不要解释、不要 Markdown：\n" +

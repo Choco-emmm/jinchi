@@ -16,7 +16,6 @@ import com.campuseats.capture.GroupListImportService
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.AppContainer
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.storage.MerchantDraft
@@ -26,7 +25,6 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.setThemedContent
@@ -59,8 +57,8 @@ class GroupListImportUiTest {
 
     private lateinit var database: CampusEatsDatabase
     private lateinit var container: AppContainer
-    private lateinit var ocr: FakeOcrEngine
     private lateinit var service: GroupListImportService
+    private lateinit var l2: FakeL2ParserClient
     private var merchantId: String = ""
 
     @Before
@@ -90,15 +88,21 @@ class GroupListImportUiTest {
             ).merchant.id
         }
 
-        ocr = FakeOcrEngine()
+        l2 = FakeL2ParserClient(Result.success(""))
         service = GroupListImportService(
-            ocrEngine = ocr,
             merchants = container.merchantRepository,
             watchSources = container.watchSourceRepository,
-            l2Client = FakeL2ParserClient(),
+            l2Client = l2,
             resolveVision = {
-                VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = true, VisionSupport.SUPPORTED, isOnline = true)
+                VisionEnvironment(
+                    visionEnabled = true,
+                    configured = true,
+                    support = VisionSupport.SUPPORTED,
+                    isOnline = true,
+                    visionPrivacyAcknowledged = true,
+                )
             },
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
         )
     }
 
@@ -136,7 +140,7 @@ class GroupListImportUiTest {
 
     @Test
     fun sharedImageRecognizesGroups_assignsSameMerchant_independentBindAndIdempotent() {
-        ocr.text = "三饭栗子泥面包团\n北门手作吐司群"
+        l2.response = Result.success("三饭栗子泥面包团\n北门手作吐司群")
         val photoPort = RecordingPhotoPort()
         var saved: List<GroupListDecision>? = null
 
@@ -189,7 +193,7 @@ class GroupListImportUiTest {
 
     @Test
     fun cancelWritesNothing() {
-        ocr.text = "三饭栗子泥面包团\n北门手作吐司群"
+        l2.response = Result.success("三饭栗子泥面包团\n北门手作吐司群")
         var saved: List<GroupListDecision>? = null
 
         mount(onConfirm = { saved = it }, photoPort = RecordingPhotoPort())

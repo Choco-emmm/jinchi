@@ -64,6 +64,28 @@ class OnboardingDraftRepositoryTest {
     }
 
     @Test
+    fun contactableMerchantsRoundtripAndLegacyJsonDefaultsEmpty() = runTest {
+        val (repository, scope) = buildRepository()
+        repository.saveOnboardingDraft(
+            OnboardingDraft(
+                importedMerchantCount = 2,
+                importedRuleCount = 1,
+                contactableMerchants = listOf("煲仔饭", "糖水铺"),
+            ),
+        )
+
+        val restored = repository.observeOnboardingDraft().first()
+        assertThat(restored?.contactableMerchants).containsExactly("煲仔饭", "糖水铺")
+        assertThat(restored?.importedMerchantCount).isEqualTo(2)
+        assertThat(restored?.importedRuleCount).isEqualTo(1)
+
+        val dataStore = repository.dataStoreForTest()
+        dataStore.edit { it[stringPreferencesKey("onboarding_draft_json")] = """{"importedMerchantCount":1}""" }
+        assertThat(repository.observeOnboardingDraft().first()?.contactableMerchants).isEmpty()
+        scope.cancel()
+    }
+
+    @Test
     fun clearingDraftRemovesItAndResumeStartsFromWelcome() = runTest {
         val (repository, scope) = buildRepository()
         repository.saveOnboardingDraft(

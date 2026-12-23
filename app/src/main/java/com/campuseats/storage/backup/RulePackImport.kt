@@ -80,6 +80,44 @@ internal data class MatchContext(
     val decisions: Map<String, MatchDecision> = emptyMap(),
 )
 
+/**
+ * 首次清单导入结果汇总：实际新增商家数、识别到的规则数，
+ * 以及确认后才可见联系方式、可直接联系老板进群的商家名单。
+ */
+data class CatalogImportOutcome(
+    val merchantCount: Int,
+    val ruleCount: Int,
+    val contactableMerchants: List<String>,
+)
+
+/**
+ * 从确认后的预览与导入汇总构建结果：商家数取实际落库计数；
+ * 规则数按预览中补缺的餐次窗口、开团模板和规则说明统计；
+ * 联系方式只在确认后的交付包内读取，预览阶段不展示。
+ */
+fun buildCatalogImportOutcome(
+    preview: TemplateImportPreview,
+    summary: ImportSummary,
+): CatalogImportOutcome {
+    val selectable = preview.merchants.filter { it.selectable }
+    val ruleCount = selectable.sumOf { diff ->
+        diff.missingWindows.size + diff.missingGroupTemplates.size +
+            if (diff.missingRuleNote != null) 1 else 0
+    }
+    val contactable = selectable.mapNotNull { diff ->
+        val usable = diff.incoming.contacts.any { contact ->
+            contact.phone.isNotBlank() || contact.wechatId.isNotBlank() ||
+                contact.joinInstructions.isNotBlank() || contact.qrBase64.isNotBlank()
+        }
+        if (usable) diff.incoming.name else null
+    }
+    return CatalogImportOutcome(
+        merchantCount = summary.merchantsAdded,
+        ruleCount = ruleCount,
+        contactableMerchants = contactable,
+    )
+}
+
 class TemplateImportPreview internal constructor(
     val pack: RulePack,
     val merchants: List<TemplateMerchantDiff>,

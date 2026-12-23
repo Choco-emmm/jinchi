@@ -112,6 +112,7 @@ fun MealRecordEditorScreen(
     visionDecision: VisionDecision? = null,
     initialCaptureUri: String? = null,
     onOpenByokSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
     mealL2State: MealL2AssistUi = MealL2AssistUi.Idle,
     onRequestMealL2: (String) -> Unit = {},
     onApplyMealL2Draft: (L2Draft) -> Unit = {},
@@ -176,6 +177,7 @@ fun MealRecordEditorScreen(
     var photoHint by remember { mutableStateOf<String?>(null) }
     var priceError by remember { mutableStateOf<String?>(null) }
     var moreExpanded by remember { mutableStateOf(false) }
+    var showVisionGuide by remember { mutableStateOf(false) }
     var excludeFromTasteProfile by remember(baseKey) { mutableStateOf(baseExclude) }
 
     fun applyTimed(millis: Long) {
@@ -258,7 +260,18 @@ fun MealRecordEditorScreen(
     }
 
     Box(Modifier.fillMaxSize()) {
-        Scaffold(
+        if (showVisionGuide) {
+        val reason = (visionDecision as? VisionDecision.EntryDisabled)?.reason
+            ?: com.campuseats.core.VisionEntryDisabledReason.NOT_CONFIGURED
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenByokSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
+
+    Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
             TopAppBar(
@@ -292,7 +305,7 @@ fun MealRecordEditorScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            if (mealCaptureService != null) {
+            if (mealCaptureService != null && visionDecision !is VisionDecision.EntryHidden) {
                 val entryDisabled = visionDecision is VisionDecision.EntryDisabled
                 Card(
                     shape = MaterialTheme.shapes.large,
@@ -309,8 +322,11 @@ fun MealRecordEditorScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                         OutlinedButton(
-                            onClick = { capturePicker.launch("image/*") },
-                            enabled = !entryDisabled,
+                            onClick = {
+                                if (entryDisabled || visionDecision == null) showVisionGuide = true
+                                else capturePicker.launch("image/*")
+                            },
+                            enabled = true,
                             modifier = Modifier.fillMaxWidth().testTag("meal_capture_entry"),
                         ) {
                             Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -330,11 +346,11 @@ fun MealRecordEditorScreen(
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                                 TextButton(
-                                    onClick = onOpenByokSettings,
+                                    onClick = { showVisionGuide = true },
                                     modifier = Modifier.testTag("meal_capture_open_settings"),
-                                ) { Text("去 AI 模型设置配置") }
+                                ) { Text("去 AI 设置配置") }
                             }
-                            null, VisionDecision.OfflineOcr, is VisionDecision.DirectUpload -> Unit
+                            null, VisionDecision.EntryHidden, is VisionDecision.DirectUpload -> Unit
                         }
                     }
                 }

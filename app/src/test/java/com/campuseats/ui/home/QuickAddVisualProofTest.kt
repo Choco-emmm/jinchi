@@ -31,15 +31,9 @@ class QuickAddVisualProofTest {
     private val actions = QuickAddActions(
         onAddMerchant = {},
         onRecordMeal = {},
-        onCaptureMeal = {},
         onRecordGroup = {},
-        onCaptureGroup = {},
         onRecordOrder = {},
-        onImportFavorites = {},
-        onImportGroupList = {},
-        onImportPantry = {},
         onAddPantry = {},
-        onOpenLists = {},
     )
 
     @Test
@@ -75,9 +69,6 @@ class QuickAddVisualProofTest {
                                     MealPlanningScene.entries.toSet(),
                                     actions,
                                 ),
-                                onPickImage = {},
-                                onCaptureCamera = {},
-                                onPasteText = {},
                                 onDismiss = {},
                             )
                         }

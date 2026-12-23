@@ -3,10 +3,10 @@ package com.campuseats.capture
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
 import com.campuseats.core.VisionSupport
 import com.campuseats.core.readVisionImage
+import com.campuseats.core.visionErrorMessage
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseInput
@@ -14,18 +14,19 @@ import com.campuseats.parser.StoredKeywordList
 import com.campuseats.storage.GroupListSourceDraft
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.WatchSourceRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 
 /**
  * 微信群列表截图批量归属 / 绑定来源编排。
  *
- * 识图路径决策统一走 [VisionRecognitionPolicy]：离线只经 [OcrEngine]，AI 兜底只经 [L2ParserClient]，
- * 不另起直连模型的路径。OCR 只产出候选会话名；是否纳入、归属商家、是否建为发团来源，
- * 以用户在预览页的逐条确认为准。落库前在事务外完成校验，单事务整体写入；未确认不落库，
- * 同名同商家重复导入复用既有来源，不产生重复记录，也不改动商家资料与印象。
+ * 图片内容识别只由用户授权的视觉模型完成，逐图解析后合并去重；失败如实反馈，不回退本地 OCR。
+ * 是否纳入、归属商家、是否建为发团来源，以用户在预览页的逐条确认为准。
+ * 落库前在事务外完成校验，单事务整体写入；未确认不落库，同名同商家重复导入复用既有来源，
+ * 不产生重复记录，也不改动商家资料与印象。
  */
 class GroupListImportService(
-    private val ocrEngine: OcrEngine,
     private val merchants: MerchantRepository,
     private val watchSources: WatchSourceRepository,
     private val l2Client: L2ParserClient,
@@ -38,56 +39,48 @@ class GroupListImportService(
             return Result.failure(IllegalArgumentException("请先选择微信群列表截图"))
         }
         val env = resolveVision?.invoke()
-            ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-        val decision = VisionRecognitionPolicy.decideImage(env)
-        return when (decision) {
+            ?: VisionEnvironment(visionEnabled = false, configured = false, support = VisionSupport.UNKNOWN, isOnline = false)
+        return when (val decision = VisionRecognitionPolicy.decideImage(env)) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
 
-            VisionDecision.OfflineOcr -> runOcr(imageUris)
+            VisionDecision.EntryHidden ->
+                Result.failure(VisionEntryDisabledException(com.campuseats.core.VisionEntryDisabledReason.NOT_ENABLED))
 
-            is VisionDecision.DirectUpload -> {
-                val ai = parseImage(imageUris)
-                if (ai.isSuccess) return ai
-                if (!decision.fallbackToOffline) return ai
-                runOcr(imageUris).map { it.copy(fallbackHint = AI_FALLBACK_HINT) }
-            }
+            VisionDecision.DirectUpload -> parseImages(imageUris)
         }
     }
 
-    private suspend fun runOcr(imageUris: List<String>): Result<GroupListAnalysis> {
+    private suspend fun parseImages(imageUris: List<String>): Result<GroupListAnalysis> {
         val texts = mutableListOf<String>()
         val warnings = mutableListOf<String>()
         imageUris.forEachIndexed { index, uri ->
-            // 任何 OCR 实现的异常（含 content:// 授权失效）都只降级为「这张失败」，不能让整页崩掉。
-            runCatching { ocrEngine.recognizeText(uri) }
-                .getOrElse { Result.failure(it) }
-                .onSuccess { text -> if (text.isNotBlank()) texts += text }
-                .onFailure { warnings += "第 ${index + 1} 张截图识别失败" }
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val dataUrl = readVisionImage(uri, imageDataUrlProvider)
+            if (dataUrl == null) {
+                warnings += "第 ${index + 1} 张截图读取失败，已跳过"
+                return@forEachIndexed
+            }
+            val response = runCatching {
+                l2Client.parse(
+                    ParseInput(
+                        systemPrompt = GROUP_LIST_SYSTEM_PROMPT,
+                        imageUri = dataUrl,
+                        text = "",
+                        module = AiModule.VISION,
+                    ),
+                ).getOrThrow()
+            }.getOrElse { error ->
+                if (error is CancellationException) throw error
+                return Result.failure(IllegalStateException(visionErrorMessage(error), error))
+            }
+            if (response.isNotBlank()) texts += response
         }
         if (texts.isEmpty()) {
-            return Result.failure(IllegalStateException("没有识别到任何文字，请换一张清晰截图"))
+            return Result.failure(IllegalStateException(warnings.joinToString("；").ifBlank { "没有识别到群列表内容，请重试或手动添加" }))
         }
         val parsed = GroupListParser.parse(texts)
-        return Result.success(parsed.copy(warnings = warnings + parsed.warnings))
-    }
-
-    private suspend fun parseImage(imageUris: List<String>): Result<GroupListAnalysis> {
-        // 多图直传取首张作为主图；其余截图由离线 OCR 兜底路径覆盖。
-        val dataUrl = readVisionImage(imageUris.first(), imageDataUrlProvider)
-            ?: return Result.failure(IllegalStateException("图片读取失败"))
-        val parsed = runCatching {
-            val result = l2Client.parse(
-                ParseInput(
-                    systemPrompt = GROUP_LIST_SYSTEM_PROMPT,
-                    imageUri = dataUrl,
-                    text = "",
-                    module = AiModule.VISION,
-                ),
-            )
-            GroupListParser.parse(listOf(result.getOrThrow()))
-        }.getOrElse { return Result.failure(it) }
-        return Result.success(parsed)
+        return Result.success(parsed.copy(warnings = (warnings + parsed.warnings).distinct()))
     }
 
     /** 用库内商家名称与别名给出归属建议；不自动合并，用户可改选或快建。 */
@@ -159,8 +152,6 @@ class GroupListImportService(
     }
 
     companion object {
-        const val AI_FALLBACK_HINT = "AI 不可用，已回退离线识别"
-
         const val GROUP_LIST_SYSTEM_PROMPT =
             "你是微信群列表截图解析器。只输出群聊 / 会话名称，每行一个，" +
                 "不要编号、不要解释、不要输出时间、最后一条预览消息、人数、按钮或标签文字。" +

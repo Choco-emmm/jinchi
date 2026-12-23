@@ -80,6 +80,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -123,6 +124,9 @@ fun MerchantListScreen(
     onImportFavorites: () -> Unit = {},
     onImportGroupList: () -> Unit = {},
     onOpenCampusLists: () -> Unit = {},
+    onImportRulePack: () -> Unit = {},
+    visionDecision: com.campuseats.core.VisionDecision? = null,
+    campusLabel: String? = null,
     onBack: (() -> Unit)? = null,
     showTopBar: Boolean = true,
     smartIds: Set<String> = emptySet(),
@@ -136,6 +140,7 @@ fun MerchantListScreen(
 ) {
     var showGroupDialog by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
+    var showBatchAddSheet by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showSortSheet by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
@@ -150,6 +155,7 @@ fun MerchantListScreen(
 
     val groupBuyEnabled = MealPlanningScene.GROUP_BUYS in enabledScenes
     val favoritesImportEnabled = MealPlanningScene.DELIVERY in enabledScenes || groupBuyEnabled
+    val visionEntriesHidden = visionDecision is com.campuseats.core.VisionDecision.EntryHidden
 
     fun exitSelectionMode() {
         selectionMode = false
@@ -288,32 +294,17 @@ fun MerchantListScreen(
                         expanded = showMoreMenu,
                         onDismissRequest = { showMoreMenu = false },
                     ) {
-                        if (favoritesImportEnabled) {
-                            DropdownMenuItem(
-                                text = { Text("导入美团 / 淘宝闪购收藏截图") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onImportFavorites()
-                                },
-                                modifier = Modifier.testTag("merchant_import_favorites"),
-                            )
-                        }
-                        if (groupBuyEnabled) {
-                            DropdownMenuItem(
-                                text = { Text("群列表导入") },
-                                leadingIcon = {
-                                    Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                                },
-                                onClick = {
-                                    showMoreMenu = false
-                                    onImportGroupList()
-                                },
-                                modifier = Modifier.testTag("merchant_import_group_list"),
-                            )
-                        }
+                        DropdownMenuItem(
+                            text = { Text("批量添加") },
+                            leadingIcon = {
+                                Icon(Icons.Default.Add, contentDescription = null)
+                            },
+                            onClick = {
+                                showMoreMenu = false
+                                showBatchAddSheet = true
+                            },
+                            modifier = Modifier.testTag("merchant_batch_add_entry"),
+                        )
                         DropdownMenuItem(
                             text = { Text("管理自定义分组") },
                             leadingIcon = {
@@ -442,6 +433,7 @@ fun MerchantListScreen(
                     ) {
                         if (campusExpanded) {
                             CampusListsBanner(
+                                campusLabel = campusLabel,
                                 onCollapse = { campusExpanded = false },
                                 onOpen = onOpenCampusLists,
                             )
@@ -611,7 +603,7 @@ fun MerchantListScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "点击新建商家，或从截图批量导入。",
+                                text = "点击新建商家，或批量导入已有清单 / 截图 / 清单文件。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -620,38 +612,19 @@ fun MerchantListScreen(
                                 Text("新建商家")
                             }
                             Spacer(Modifier.height(10.dp))
-                            if (favoritesImportEnabled) {
-                                OutlinedButton(
-                                    onClick = onImportFavorites,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("merchant_empty_import_favorites"),
-                                ) {
-                                    Icon(
-                                        Icons.Default.PhotoLibrary,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("导入美团 / 淘宝闪购收藏截图")
-                                }
-                                Spacer(Modifier.height(8.dp))
-                            }
-                            if (groupBuyEnabled) {
-                                OutlinedButton(
-                                    onClick = onImportGroupList,
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("merchant_empty_import_group_list"),
-                                ) {
-                                    Icon(
-                                        Icons.Default.PhotoLibrary,
-                                        contentDescription = null,
-                                        modifier = Modifier.size(18.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("群列表导入")
-                                }
+                            OutlinedButton(
+                                onClick = { showBatchAddSheet = true },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("merchant_empty_batch_add"),
+                            ) {
+                                Icon(
+                                    Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("批量添加")
                             }
                         }
                     }
@@ -719,6 +692,87 @@ fun MerchantListScreen(
         )
     }
 
+    if (showBatchAddSheet) {
+        ModalBottomSheet(
+            onDismissRequest = { showBatchAddSheet = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Text(
+                    "批量添加商家",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    "按数据来源选择导入方式；进入后都可先预览、去重、合并，确认后才会写入商家库。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (favoritesImportEnabled && !visionEntriesHidden) {
+                    BatchAddSourceRow(
+                        title = "导入收藏商家",
+                        description = "选择美团 / 淘宝闪购收藏截图，AI 提取店名后逐条预览确认",
+                        icon = Icons.Default.PhotoLibrary,
+                        tag = "merchant_batch_add_favorites",
+                        onClick = {
+                            showBatchAddSheet = false
+                            onImportFavorites()
+                        },
+                    )
+                }
+                if (groupBuyEnabled && !visionEntriesHidden) {
+                    BatchAddSourceRow(
+                        title = "导入微信群列表",
+                        description = "选择群列表截图，识别群聊并绑定为商家的发团来源",
+                        icon = Icons.Default.Checklist,
+                        tag = "merchant_batch_add_group_list",
+                        onClick = {
+                            showBatchAddSheet = false
+                            onImportGroupList()
+                        },
+                    )
+                }
+                BatchAddSourceRow(
+                    title = "从同校清单导入",
+                    description = "浏览同校共享清单，预览差异后增量导入商家与资料",
+                    icon = Icons.Default.Star,
+                    tag = "merchant_batch_add_campus",
+                    onClick = {
+                        showBatchAddSheet = false
+                        onOpenCampusLists()
+                    },
+                )
+                BatchAddSourceRow(
+                    title = "从文件批量导入",
+                    description = "选择规则包 / JSON / ZIP 文件，预览差异后仅新增商家或补缺",
+                    icon = Icons.Default.FolderOpen,
+                    tag = "merchant_batch_add_file",
+                    onClick = {
+                        showBatchAddSheet = false
+                        onImportRulePack()
+                    },
+                )
+                TextButton(
+                    onClick = {
+                        showBatchAddSheet = false
+                        onOpenCampusLists()
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_batch_add_campus_manage"),
+                ) {
+                    Text("同校清单管理与浏览")
+                }
+            }
+        }
+    }
+
     if (showGroupDialog) {
         ManageGroupsDialog(
             groups = groups,
@@ -767,7 +821,54 @@ fun MerchantListScreen(
 }
 
 @Composable
+private fun BatchAddSourceRow(
+    title: String,
+    description: String,
+    icon: ImageVector,
+    tag: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(22.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                Text(
+                    description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Icon(
+                Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun CampusListsBanner(
+    campusLabel: String?,
     onCollapse: () -> Unit,
     onOpen: () -> Unit,
 ) {
@@ -800,7 +901,7 @@ private fun CampusListsBanner(
                     maxLines = 1,
                 )
                 Text(
-                    text = "浏览同校清单与同学推荐",
+                    text = campusLabel?.let { "当前：$it" } ?: "浏览同校清单与同学推荐",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,

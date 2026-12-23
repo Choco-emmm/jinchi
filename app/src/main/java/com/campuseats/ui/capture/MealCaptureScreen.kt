@@ -143,7 +143,7 @@ fun MealCaptureScreen(
                     ) {
                         CircularProgressIndicator(modifier = Modifier.size(20.dp))
                         Text(
-                            text = "正在离线识别截屏…",
+                            text = "正在用 AI 识别截屏…",
                             style = MaterialTheme.typography.bodyMedium,
                             modifier = Modifier.testTag("capture_loading"),
                         )
@@ -183,7 +183,7 @@ fun MealCaptureScreen(
                             modifier = Modifier.padding(16.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
-                            Text("当前档位下 AI 识图不可用", style = MaterialTheme.typography.titleSmall)
+                            Text("AI 识图当前不可用", style = MaterialTheme.typography.titleSmall)
                             Text(
                                 text = state.message,
                                 style = MaterialTheme.typography.bodySmall,
@@ -556,7 +556,7 @@ private fun L2AssistantSection(
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier.testTag("capture_l2_error"),
                     )
-                    Text("可以继续使用下方离线识别结果或手动填写。", style = MaterialTheme.typography.bodySmall)
+                    Text("可以手动填写，或返回后补全。", style = MaterialTheme.typography.bodySmall)
                     TextButton(
                         onClick = onDismiss,
                         modifier = Modifier.testTag("capture_l2_dismiss"),

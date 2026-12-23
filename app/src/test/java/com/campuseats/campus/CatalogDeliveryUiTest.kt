@@ -25,7 +25,6 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.After
-import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -55,11 +54,6 @@ class CatalogDeliveryUiTest {
 
     private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
     private val scopes = mutableListOf<CoroutineScope>()
-
-    @Before
-    fun clearSavedSchool() {
-        context.getSharedPreferences("catalog", Context.MODE_PRIVATE).edit().clear().commit()
-    }
 
     @After
     fun closeExtras() {
