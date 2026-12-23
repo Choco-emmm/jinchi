@@ -19,6 +19,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.campuseats.storage.PantryConsumeReason
 import com.campuseats.storage.PantryItem
 import kotlinx.coroutines.CancellationException
@@ -67,6 +68,7 @@ fun PantryAdjustDialog(
     }
 
     AlertDialog(
+        properties = DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.92f),
         onDismissRequest = { if (!saving) onDismiss() },
         title = {
