@@ -21,10 +21,10 @@ DEFAULT_STATE_PATH = Path("/var/lib/jinchi/apk-downloads-state.json")
 DEFAULT_APK_DIR = Path("/root/MoodCopilot/nginx/conf.d/choconote-sites/site/apk")
 DEFAULT_CONTAINER = "moodcopilot-icp-shell"
 LEGACY_WEB_SESSION_SECONDS = 900
-STATE_VERSION = 3
+STATE_VERSION = 4
 LOCAL_TZ = timezone(timedelta(hours=8))
 AUTOMATION_UA_MARKERS = ("curl/", "go-http-client/", "python-requests/", "wget/", "powershell/")
-EXCLUDED_UA_MARKERS = ("hma-al00",)
+EXCLUDED_UA_MARKERS = ("25067pye3c", "hma-al00")
 
 _APK_PATH = re.compile(r"^/apk/jinchi-v([0-9]+\.[0-9]+\.[0-9]+)\.apk$")
 _DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")

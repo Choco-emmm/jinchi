@@ -108,6 +108,8 @@ class DownloadCollectorTest(unittest.TestCase):
                        "Dalvik/2.1.0 (Linux; U; Android 10; HMA-AL00 Build/HUAWEIHMA-AL00)"),
             nginx_line("/apk/jinchi-v1.0.11.apk?src=web", 200, 1000,
                        "Mozilla/5.0 (Linux; Android 10; HMA-AL00) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000,
+                       "Dalvik/2.1.0 (Linux; U; Android 16; 25067PYE3C Build/BP2A.250605.031.A3)"),
         )
         self.assertTrue(self.collector().update())
         self.assertEqual({
@@ -182,13 +184,12 @@ class DownloadCollectorTest(unittest.TestCase):
         self.assertEqual({"total": 0, "web": 0, "app": 0}, self.summary()["totals"])
         self.log.unlink()
         self.append(
-            nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000,
-                       "Dalvik/2.1.0 (Linux; U; Android 16; 25067PYE3C Build/BP2A.250605.031.A3)"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000, DALVIK),
         )
+        self.assertTrue(DownloadCollector(self.log, self.root / "state2.json",
+                                          self.root / "stats2.json", self.apk_dir,
+                                          clock=lambda: 2000000).update())
         self.assertEqual({"total": 1, "web": 0, "app": 1},
-                         DownloadCollector(self.log, self.root / "state2.json",
-                                           self.root / "stats2.json", self.apk_dir,
-                                           clock=lambda: 2000000).update() and
                          json.loads((self.root / "stats2.json").read_text(encoding="utf-8"))["totals"])
 
     def test_old_state_is_replayed_to_backfill_dates(self):
