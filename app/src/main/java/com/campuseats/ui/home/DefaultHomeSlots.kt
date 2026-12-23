@@ -672,7 +672,8 @@ internal fun rememberDefaultHomeSlots(
                 onBatchDeleteMerchants = batchDeleteMerchants,
                 onImportFavorites = onPickFavorites,
                 onImportGroupList = onPickGroupList,
-onMessage = showMessage,
+                onImportRulePack = { navController.navigate(AppRoutes.BACKUP_TEMPLATE_IMPORT) },
+                onMessage = showMessage,
                 onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
             )
         },
