@@ -167,6 +167,10 @@ data class UserPreferences(
      * 不回扫历史通知，也不继承群 AI 托管 / 识图授权。
      */
     val takeoutEnabledPlatforms: Set<String> = emptySet(),
+    /** 可选本地个人资料（B35）；null 表示未填写，概览回退通用文案。 */
+    val localProfile: LocalProfile? = null,
+    /** 概览 / 账本 / 复盘是否隐藏金额（B35 / 规格 128）；开启后用「—」替代价格。 */
+    val hideAmounts: Boolean = false,
 )
 
 class UserPreferencesRepository(
@@ -335,6 +339,8 @@ class UserPreferencesRepository(
             notifyPerGroupModes = decodeNotifyPerGroupModes(prefs[KEY_NOTIFY_PER_GROUP_MODES_JSON]),
             notifyCustomReminderChannels = prefs[KEY_NOTIFY_CUSTOM_REMINDER_CHANNELS].orEmpty().toSet(),
             takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
+            localProfile = decodeLocalProfile(prefs[KEY_LOCAL_PROFILE_JSON]),
+            hideAmounts = prefs[KEY_HIDE_AMOUNTS] ?: false,
             poolPolicy = RecommendationPoolPolicy(
                 includeDelivery = prefs[KEY_POOL_INCLUDE_DELIVERY] ?: true,
                 includeActiveCampusGroupMeal = prefs[KEY_POOL_INCLUDE_ACTIVE_CAMPUS] ?: true,
@@ -427,6 +433,32 @@ class UserPreferencesRepository(
     suspend fun setPantryGrid(enabled: Boolean) {
         dataStore.edit { it[KEY_PANTRY_GRID] = enabled }
     }
+
+    /** 观察可选本地个人资料；坏 JSON / 空资料回落 null，由界面回退通用文案。 */
+    fun observeLocalProfile(): Flow<LocalProfile?> = dataStore.data
+        .map { decodeLocalProfile(it[KEY_LOCAL_PROFILE_JSON]) }
+        .distinctUntilChanged()
+
+    /** 保存 / 清除本地个人资料；传 null 或空资料表示清除，不保留残留字段。 */
+    suspend fun setLocalProfile(profile: LocalProfile?) {
+        dataStore.edit { prefs ->
+            if (profile == null || profile.isEmpty) prefs.remove(KEY_LOCAL_PROFILE_JSON)
+            else prefs[KEY_LOCAL_PROFILE_JSON] = backupJson.encodeToString(profile)
+        }
+    }
+
+    /** 观察「隐藏金额」开关；开启后概览 / 账本 / 复盘不展示价格。 */
+    fun observeHideAmounts(): Flow<Boolean> = dataStore.data
+        .map { it[KEY_HIDE_AMOUNTS] ?: false }
+        .distinctUntilChanged()
+
+    suspend fun setHideAmounts(hidden: Boolean) {
+        dataStore.edit { it[KEY_HIDE_AMOUNTS] = hidden }
+    }
+
+    private fun decodeLocalProfile(raw: String?): LocalProfile? = runCatching {
+        raw?.let { backupJson.decodeFromString<LocalProfile>(it) }
+    }.getOrNull()?.takeUnless { it.isEmpty }
 
     /** 观察未完成引导的本地草稿；无草稿或坏数据时返回 null，由引导层按欢迎页重新开始。 */
     fun observeOnboardingDraft(): Flow<OnboardingDraft?> = dataStore.data
@@ -1068,6 +1100,18 @@ class UserPreferencesRepository(
         setMealTarget(value.epochDay, value.slot)
     }
 
+    override suspend fun readLocalProfile(): LocalProfile? = observeLocalProfile().first()
+
+    override suspend fun writeLocalProfile(profile: LocalProfile?) {
+        setLocalProfile(profile)
+    }
+
+    override suspend fun readHideAmounts(): Boolean = observeHideAmounts().first()
+
+    override suspend fun writeHideAmounts(hidden: Boolean) {
+        setHideAmounts(hidden)
+    }
+
     suspend fun keepAlternative(day: Long, slot: MealSlot, merchantId: String, activityId: String?) {
         dataStore.edit { prefs ->
             val saved = alternatives(prefs[KEY_ALTERNATIVES])
@@ -1666,6 +1710,8 @@ class UserPreferencesRepository(
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
         private val KEY_TAKEOUT_ENABLED_PLATFORMS = stringSetPreferencesKey("takeout_enabled_platforms")
         private val KEY_ONBOARDING_DRAFT_JSON = stringPreferencesKey("onboarding_draft_json")
+        private val KEY_LOCAL_PROFILE_JSON = stringPreferencesKey("local_profile_json")
+        private val KEY_HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
@@ -1697,6 +1743,8 @@ class UserPreferencesRepository(
             "lexicon_seed_fingerprint",
             "keyword_seed_version",
             "last_balance_refresh_epoch_millis",
+            "local_profile_json",
+            "hide_amounts",
         )
 
         private val SYSTEM_PRESERVED_KEYS = setOf(

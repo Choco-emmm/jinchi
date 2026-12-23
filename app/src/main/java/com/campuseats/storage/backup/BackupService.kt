@@ -353,6 +353,8 @@ class BackupService(
                 MealTargetDto(it.epochDay, it.slot?.name)
             },
             foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
+            localProfile = preferences?.readLocalProfile(),
+            hideAmounts = preferences?.readHideAmounts(),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
             merchantContacts = contacts.listAll().filter { it.merchantId in merchantIds }.map {
@@ -649,6 +651,8 @@ class BackupService(
                     StoredMealTarget(dto.epochDay, MealSlot.fromRaw(dto.slot)),
                 )
             }
+            file.localProfile?.let { store.writeLocalProfile(it) }
+            file.hideAmounts?.let { store.writeHideAmounts(it) }
         }
     }
 

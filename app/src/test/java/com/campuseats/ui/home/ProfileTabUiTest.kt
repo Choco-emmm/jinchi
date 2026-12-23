@@ -145,8 +145,8 @@ class ProfileTabUiTest {
         }
 
         // 备份与同校清单用途表述清楚。
-        composeRule.onNodeWithText("已导入的清单与关注作者，可回到发现页继续浏览").assertIsDisplayed()
-        composeRule.onNodeWithText("备份本机资料、规则包，可清空数据").assertIsDisplayed()
+        composeRule.onNodeWithText("已导入的清单与关注作者，可回到发现页继续浏览").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("备份本机资料、规则包，可清空数据").performScrollTo().assertIsDisplayed()
     }
 
     @Test

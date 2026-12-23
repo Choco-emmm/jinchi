@@ -6,6 +6,7 @@ import com.campuseats.storage.MealAlternative
 import com.campuseats.storage.dedupedDishAlternatives
 import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.TentativeMeal
+import com.campuseats.storage.LocalProfile
 import com.campuseats.storage.MealPlanningPreferences
 
 import java.io.File
@@ -102,6 +103,10 @@ interface PersonalPreferencesBackupStore {
     suspend fun writeNotifyHosting(dto: NotifyHostingDto)
     suspend fun readMealTarget(): StoredMealTarget?
     suspend fun writeMealTarget(value: StoredMealTarget)
+    suspend fun readLocalProfile(): LocalProfile?
+    suspend fun writeLocalProfile(profile: LocalProfile?)
+    suspend fun readHideAmounts(): Boolean
+    suspend fun writeHideAmounts(hidden: Boolean)
 }
 
 /** 内存实现：测试与纯 JVM 场景使用。 */
@@ -165,5 +170,20 @@ class InMemoryPersonalPreferencesBackupStore(
 
     override suspend fun writeMealTarget(value: StoredMealTarget) {
         mealTarget = value
+    }
+
+    var localProfile: LocalProfile? = null
+    var hideAmounts: Boolean = false
+
+    override suspend fun readLocalProfile(): LocalProfile? = localProfile
+
+    override suspend fun writeLocalProfile(profile: LocalProfile?) {
+        localProfile = profile
+    }
+
+    override suspend fun readHideAmounts(): Boolean = hideAmounts
+
+    override suspend fun writeHideAmounts(hidden: Boolean) {
+        hideAmounts = hidden
     }
 }

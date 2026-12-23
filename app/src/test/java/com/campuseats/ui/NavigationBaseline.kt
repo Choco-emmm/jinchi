@@ -34,6 +34,8 @@ private val baseline = listOf(
         "dishName" to Argument(), "merchantId" to Argument(hasDefault = true, value = ""),
     )),
     Destination("meals"),
+    Destination("meals/review"),
+    Destination("meals/calendar"),
     required("meal/new?merchantId={merchantId}", "merchantId"),
     Destination("meal/new/unbound"),
     Destination(
