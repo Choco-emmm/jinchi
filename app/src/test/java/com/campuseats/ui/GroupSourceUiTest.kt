@@ -566,7 +566,8 @@ class GroupSourceUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 别名勾选默认关闭：绑定商家后不把候选名写进别名
         composeRule.waitForTag("lead_merchant_picker_bind_alias").assertIsDisplayed()
@@ -594,7 +595,8 @@ class GroupSourceUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 显式勾选「把候选名记为商家别名」后才写入
         composeRule.onNodeWithTag("lead_merchant_picker_bind_alias").performClick()
@@ -638,7 +640,8 @@ class GroupSourceUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 别名勾选默认关闭：绑定商家 / 来源不会把客服名写成别名。
         composeRule.waitForTag("lead_merchant_picker_bind_alias").assertIsDisplayed()
@@ -679,7 +682,8 @@ class GroupSourceUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 显式勾选确认后，客服名才作为别名写入。
         composeRule.onNodeWithTag("lead_merchant_picker_bind_alias").performClick()

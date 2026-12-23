@@ -65,4 +65,13 @@ data class ActivityListFilter(
 
     fun apply(items: List<ActivitySearchable>): List<ActivitySearchable> =
         items.filter { matches(it) }
+
+    companion object {
+        /**
+         * 列表中实际出现的活动形态集合；只有两种形态都出现时才展示类型切换，
+         * 仅一类活动时隐藏类型筛选（线上团购同时隐藏餐段筛选）。
+         */
+        fun availableModes(activities: List<GroupBuyActivity>): Set<GroupBuyActivityMode> =
+            activities.map { it.activityMode }.toSet()
+    }
 }

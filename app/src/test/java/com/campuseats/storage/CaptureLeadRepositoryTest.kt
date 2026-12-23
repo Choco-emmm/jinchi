@@ -807,4 +807,26 @@ class CaptureLeadRepositoryTest {
         assertThat(dinnerOutcome.activities.single().id).isNotEqualTo(existingLunch.id)
         assertThat(dinnerOutcome.activities.single().mealSlot).isEqualTo(CampusMealSlot.DINNER)
     }
+
+    @Test
+    fun discardMany_marksSelectedPendingLeads_leavesOthersAndUnknownIds() = runTest {
+        val first = repository.createLead(
+            source = CaptureLeadSource.NOTIFICATION,
+            rawText = "双拼 13.8 元 18:00 取餐",
+            slots = listOf(LeadSlot(dateEpochDay = today, pickupMinuteOfDay = 18 * 60)),
+        )
+        val second = repository.createLead(source = CaptureLeadSource.MANUAL, rawText = "群里有新团")
+        val third = repository.createLead(source = CaptureLeadSource.MANUAL, rawText = "保留这条")
+
+        val discarded = repository.discardMany(listOf(first.id, second.id, "no-such-id"))
+
+        assertThat(discarded).containsExactly(first.id, second.id)
+        assertThat(repository.observePendingLeads().first().map { it.id }).containsExactly(third.id)
+        assertThat(repository.getLead(first.id)?.status).isEqualTo(CaptureLeadStatus.DISCARDED)
+        assertThat(repository.getLead(second.id)?.status).isEqualTo(CaptureLeadStatus.DISCARDED)
+        assertThat(repository.getLead(third.id)?.status).isEqualTo(CaptureLeadStatus.PENDING)
+        // 已处置线索再次批量丢弃不会被重复改写。
+        val again = repository.discardMany(listOf(first.id))
+        assertThat(again).isEmpty()
+    }
 }
