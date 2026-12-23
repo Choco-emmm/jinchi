@@ -424,6 +424,47 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
+    fun preferredCampusDefaultsNullWithoutGuessing() = runTest {
+        val (repository, scope) = buildRepository()
+
+        assertThat(repository.observePreferredCampus().first()).isNull()
+        val prefs = repository.observePreferences().first()
+        assertThat(prefs.preferredSchool).isNull()
+        assertThat(prefs.preferredCampus).isNull()
+        scope.cancel()
+    }
+
+    @Test
+    fun preferredCampusPersistsSchoolAndCampusAndClearsOnBlank() = runTest {
+        val (repository, scope) = buildRepository()
+
+        repository.setPreferredCampus("广东工业大学", "大学城")
+        val saved = repository.observePreferredCampus().first()
+        assertThat(saved?.school).isEqualTo("广东工业大学")
+        assertThat(saved?.campus).isEqualTo("大学城")
+
+        repository.setPreferredCampus("广东工业大学", null)
+        val schoolOnly = repository.observePreferredCampus().first()
+        assertThat(schoolOnly?.school).isEqualTo("广东工业大学")
+        assertThat(schoolOnly?.campus).isNull()
+
+        repository.setPreferredCampus(null, null)
+        assertThat(repository.observePreferredCampus().first()).isNull()
+        scope.cancel()
+    }
+
+    @Test
+    fun preferredCampusKeysDoNotMarkLegacyInstall() = runTest {
+        val (repository, scope) = buildRepository()
+        assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
+
+        repository.setPreferredCampus("广东工业大学", "龙洞")
+
+        assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
+        scope.cancel()
+    }
+
+    @Test
     fun clearUserData_resetsOnboardingAndRespectsClearAiConfig() = runTest {
         val (repository, scope) = buildRepository()
         repository.completeMealPlanningOnboarding()
@@ -436,6 +477,8 @@ class UserPreferencesRepositoryTest {
         val keptAi = repository.observePreferences().first()
         assertThat(keptAi.mealPlanning.onboardingCompleted).isFalse()
         assertThat(keptAi.defaultProvince).isNull()
+        assertThat(keptAi.preferredSchool).isNull()
+        assertThat(keptAi.preferredCampus).isNull()
         assertThat(keptAi.l2BaseUrl).isEqualTo("https://api.example.com/v1")
         assertThat(keptAi.l2ModelName).isEqualTo("glm-4.5")
         assertThat(keptAi.lastUpdateCheckEpochMillis).isEqualTo(1_760_000_000_000L)

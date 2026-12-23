@@ -19,6 +19,7 @@ import com.campuseats.core.SystemClock
 import com.campuseats.core.UsageThresholdType
 import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
+import com.campuseats.campus.SelectedCampus
 import com.campuseats.notify.NotificationHealthCodec
 import com.campuseats.notify.NotificationHealthRecord
 import com.campuseats.notify.NotificationHealthStatus
@@ -57,6 +58,9 @@ data class UserPreferences(
     val globalKeywords: StoredKeywordList = StoredKeywordList(),
     /** 跟团订单离线时效推演使用的默认收货省份（手动选择或一次性定位回填）。 */
     val defaultProvince: String? = null,
+    /** 用户选定的学校 / 校区；null 表示尚未选择，读取侧不得猜测补全。 */
+    val preferredSchool: String? = null,
+    val preferredCampus: String? = null,
     /** 捕获到新活动 / 新线索时是否弹高优先级横幅（默认开启）。 */
     val captureAlertsEnabled: Boolean = true,
     val newSourceAtAll: Boolean = false,
@@ -197,6 +201,8 @@ class UserPreferencesRepository(
             ignoredSources = prefs[KEY_IGNORED_SOURCES].orEmpty().toList(),
             globalKeywords = resolveGlobalKeywords(prefs),
             defaultProvince = prefs[KEY_DEFAULT_PROVINCE]?.takeIf { it.isNotBlank() },
+            preferredSchool = prefs[KEY_PREFERRED_SCHOOL]?.takeIf { it.isNotBlank() },
+            preferredCampus = prefs[KEY_PREFERRED_CAMPUS]?.takeIf { it.isNotBlank() },
             captureAlertsEnabled = prefs[KEY_CAPTURE_ALERTS] ?: true,
             newSourceAtAll = prefs[KEY_NEW_SOURCE_AT_ALL] ?: false,
             orderVisionDirectEnabled = prefs[KEY_ORDER_VISION_ENABLED] ?: false,
@@ -346,6 +352,25 @@ class UserPreferencesRepository(
         }
     }
 
+    /**
+     * 清单导入完成后把真实新增商家 / 规则数量回写到未完成的引导草稿；
+     * 无草稿（引导已完成或已放弃）时不重复计数。可联系商家名单按本次导入结果记录。
+     */
+    suspend fun recordCatalogImportOutcome(
+        merchantCount: Int,
+        ruleCount: Int,
+        contactableMerchants: List<String>,
+    ) {
+        val current = observeOnboardingDraft().first() ?: return
+        saveOnboardingDraft(
+            current.copy(
+                importedMerchantCount = current.importedMerchantCount + merchantCount.coerceAtLeast(0),
+                importedRuleCount = current.importedRuleCount + ruleCount.coerceAtLeast(0),
+                contactableMerchants = contactableMerchants.distinct(),
+            ),
+        )
+    }
+
     private fun decodeOnboardingDraft(raw: String?): OnboardingDraft? = runCatching {
         raw?.let { backupJson.decodeFromString<OnboardingDraft>(it) }
     }.getOrNull()
@@ -484,11 +509,24 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_COPY_GUIDE_DIRECT_JUMP] = enabled }
     }
 
-    /** 手动选择或定位回填默认收货省份；传 null 清空。 */
-    suspend fun setDefaultProvince(province: String?) {        dataStore.edit { prefs ->
-            if (province.isNullOrBlank()) prefs.remove(KEY_DEFAULT_PROVINCE)
-            else prefs[KEY_DEFAULT_PROVINCE] = province.trim()
+    /** 手动选择学校 / 校区；传 null 或空学校清空，校区为空表示该校不区分校区。 */
+    suspend fun setPreferredCampus(school: String?, campus: String?) {
+        dataStore.edit { prefs ->
+            if (school.isNullOrBlank()) {
+                prefs.remove(KEY_PREFERRED_SCHOOL)
+                prefs.remove(KEY_PREFERRED_CAMPUS)
+            } else {
+                prefs[KEY_PREFERRED_SCHOOL] = school.trim()
+                if (campus.isNullOrBlank()) prefs.remove(KEY_PREFERRED_CAMPUS)
+                else prefs[KEY_PREFERRED_CAMPUS] = campus.trim()
+            }
         }
+    }
+
+    /** 观察当前选定的学校 / 校区；未选择时为 null，读取侧不猜测。 */
+    fun observePreferredCampus(): Flow<SelectedCampus?> = observePreferences().map { prefs ->
+        val school = prefs.preferredSchool ?: return@map null
+        SelectedCampus(school, prefs.preferredCampus)
     }
 
     suspend fun updateL2Config(baseUrl: String, modelName: String) {
@@ -1247,6 +1285,8 @@ class UserPreferencesRepository(
         private val KEY_GLOBAL_KEYWORDS_JSON = stringPreferencesKey("global_keywords_json")
         private val KEY_SEED_FINGERPRINT = stringPreferencesKey("lexicon_seed_fingerprint")
         private val KEY_DEFAULT_PROVINCE = stringPreferencesKey("default_province")
+        private val KEY_PREFERRED_SCHOOL = stringPreferencesKey("preferred_school")
+        private val KEY_PREFERRED_CAMPUS = stringPreferencesKey("preferred_campus")
         private val KEY_NEW_SOURCE_AT_ALL = booleanPreferencesKey("new_source_at_all")
         private val KEY_CAPTURE_ALERTS = booleanPreferencesKey("capture_alerts_enabled")
         private val KEY_ORDER_VISION_ENABLED = booleanPreferencesKey("order_vision_direct_enabled")
@@ -1329,6 +1369,8 @@ class UserPreferencesRepository(
             "meal_onboarding_completed",
             "meal_preferences_initialized",
             "onboarding_draft_json",
+            "preferred_school",
+            "preferred_campus",
             "startup_pending",
             "pantry_grid",
             "meal_alternatives",
