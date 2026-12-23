@@ -151,6 +151,24 @@ class TakeoutOrderStateMachineTest {
     }
 
     @Test
+    fun `taobao accepted order keeps the taobao platform`() {
+        val result = TakeoutOrderStateMachine.apply(
+            null,
+            TakeoutParsedSignal(
+                TakeoutSignalKind.ORDER_ACCEPTED,
+                "87654321",
+                "北门粥铺",
+                platform = ChannelPlatform.TAOBAO_SHANGOU,
+            ),
+            1_000,
+            ::nextId,
+        )
+        val order = (result as TakeoutApplyResult.Created).order
+        assertThat(order.platform).isEqualTo(ChannelPlatform.TAOBAO_SHANGOU)
+        assertThat(order.status).isEqualTo(TakeoutOrderStatus.PENDING_DELIVERY)
+    }
+
+    @Test
     fun `dropped evidence backfills an order awaiting pickup`() {
         val result = TakeoutOrderStateMachine.apply(
             null,

@@ -95,16 +95,17 @@ class TakeoutOrderRepository(
     }
 
     private suspend fun findActive(signal: TakeoutParsedSignal): TakeoutOrder? {
-        // 有可靠订单号时只按订单号匹配（含终态，供守卫拦截迟到消息）；
+        // 有可靠订单号时只按平台 + 订单号匹配（含终态，供守卫拦截迟到消息）；
         // 订单号未命中也不按商家名兜底串单，保证同店两单按订单号分别跟踪。
         signal.platformOrderId?.let { orderId ->
-            return dao.getByPlatformOrderId(ChannelPlatform.MEITUAN.name, orderId)?.toDomain()
+            return dao.getByPlatformOrderId(signal.platform.name, orderId)?.toDomain()
         }
-        // 缺订单号时才按商家名匹配进行中订单，避免同店重复建单。
+        // 缺订单号时才按「同平台 + 商家名」匹配进行中订单，避免跨平台同店串单，也避免同店重复建单。
         signal.merchantName?.let { name ->
             dao.getAll().firstOrNull {
                 (it.status == TakeoutOrderStatus.PENDING_DELIVERY.name ||
                     it.status == TakeoutOrderStatus.AWAITING_PICKUP.name) &&
+                    it.platform == signal.platform.name &&
                     it.merchantName == name
             }?.let {
                 return it.toDomain()
@@ -112,4 +113,10 @@ class TakeoutOrderRepository(
         }
         return null
     }
+
+    /** 进行中订单按平台分组计数；供设置页分别报告各外卖平台当前待办（脱敏，不含订单正文）。 */
+    fun activeCountByPlatform(): Flow<Map<ChannelPlatform, Int>> =
+        dao.observeActive().map { rows ->
+            rows.groupingBy { ChannelPlatform.fromRaw(it.platform) }.eachCount()
+        }
 }

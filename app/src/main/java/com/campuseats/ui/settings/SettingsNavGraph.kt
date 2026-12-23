@@ -229,6 +229,8 @@ internal fun NavGraphBuilder.notificationSettingsDestination(
 ) {
     composable(AppRoutes.SETTINGS_NOTIFY) {
         val preferences = currentPreferences()
+        val takeoutCounts by container.takeoutOrderRepository.activeCountByPlatform()
+            .collectAsState(initial = emptyMap())
         val failed by container.keepAlivePort.startFailed.collectAsState()
         LaunchedEffect(failed) {
             if (failed) {
@@ -322,6 +324,13 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                     container.preferencesRepository.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, enabled)
                 }
             },
+            taobaoTakeoutEnabled = ChannelPlatform.TAOBAO_SHANGOU.name in preferences.takeoutEnabledPlatforms,
+            onToggleTaobaoTakeout = { enabled ->
+                scope.launch {
+                    container.preferencesRepository.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, enabled)
+                }
+            },
+            takeoutActiveCounts = takeoutCounts.mapKeys { it.key.name },
             notifyGuideSeen = preferences.notifyGuideSeen,
             onGuideDismissed = {
                 scope.launch { container.preferencesRepository.markNotifyGuideSeen() }
