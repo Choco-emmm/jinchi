@@ -82,7 +82,7 @@ internal fun DiscoverLists(
     onOpenDraft: (CampusListDraft) -> Unit = {},
     onImported: () -> Unit,
 ) {
-    val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState()
+    val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState(initial = null)
     var school by remember { mutableStateOf(preferredCampus?.school) }
     var campus by remember { mutableStateOf(preferredCampus?.campus) }
     LaunchedEffect(preferredCampus) {

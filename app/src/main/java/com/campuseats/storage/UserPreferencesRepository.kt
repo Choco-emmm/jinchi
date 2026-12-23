@@ -509,6 +509,14 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_COPY_GUIDE_DIRECT_JUMP] = enabled }
     }
 
+    /** 手动选择或定位回填默认收货省份；传 null 清空。 */
+    suspend fun setDefaultProvince(province: String?) {
+        dataStore.edit { prefs ->
+            if (province.isNullOrBlank()) prefs.remove(KEY_DEFAULT_PROVINCE)
+            else prefs[KEY_DEFAULT_PROVINCE] = province.trim()
+        }
+    }
+
     /** 手动选择学校 / 校区；传 null 或空学校清空，校区为空表示该校不区分校区。 */
     suspend fun setPreferredCampus(school: String?, campus: String?) {
         dataStore.edit { prefs ->

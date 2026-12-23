@@ -176,13 +176,20 @@ class BackupServiceTest {
                     supplyMode = "DELIVERY",
                     ruleNote = "11 点前下单",
                     bookingWindowRules = listOf(
-                        BookingWindowRule(id = "r1", slot = CampusMealSlot.LUNCH),
+                        BookingWindowRule(
+                            id = "r1",
+                            slot = CampusMealSlot.LUNCH,
+                            openMinuteOfDay = 660,
+                            cutoffMinuteOfDay = 720,
+                        ),
                     ),
                     groupTemplates = listOf(GroupRuleTemplate(referenceName = "午餐团模板")),
                     contacts = listOf(RulePackContact(wechatId = "wx_owner")),
                 ),
                 RulePackMerchant(name = "糖水铺", supplyMode = "DELIVERY"),
             ),
+            senderAppVersion = AppVersion.current,
+            contentVersion = 1,
         )
         val preview = service.previewTemplate(pack.encode().toByteArray())
         val reviewed = service.reviewTemplate(preview, preview.merchants.map { it.sourceId }.toSet())

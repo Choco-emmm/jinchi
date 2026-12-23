@@ -19,6 +19,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
 import org.junit.Rule
@@ -162,6 +163,9 @@ class DiscoveryUiTest {
         compose.onNodeWithText("夜宵").assertDoesNotExist()
         openSchoolCampus()
 
+        compose.waitForCondition("校区偏好已保存") {
+            runBlocking { container.preferencesRepository.observePreferredCampus().first() }?.school == "大学"
+        }
         val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
         assertThat(saved?.school).isEqualTo("大学")
         assertThat(saved?.campus).isEqualTo("东区")
