@@ -53,7 +53,10 @@ import com.campuseats.core.UsageThresholdType
 import com.campuseats.core.VisionProbeOutcome
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
+import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TokenUsage
+import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.AiEgressAuditLog
 import com.campuseats.storage.db.AiEgressOutcome
 import com.campuseats.ui.components.InfoHintIcon
@@ -62,7 +65,7 @@ import java.time.Instant
 import java.time.ZoneId
 
 /**
- * AI 模型设置页：选择服务商预设、填写接口地址 / 模型名 / API Key，
+ * AI 设置页：按六个分组统一查看模型连接、识图、群消息识别、每日推荐、偏好分析与采购建议，
  * 并可在保存前用当前表单字段测试连接与识图能力。
  *
  * 接口地址与模型名存非敏感偏好；API Key 只经 Keystore 端口加密落本机，
@@ -126,6 +129,13 @@ fun ModelSettingsScreen(
     onRefreshBalance: () -> Unit = {},
     autoDailyRecommendation: Boolean = false,
     onSetAutoDailyRecommendation: (Boolean) -> Unit = {},
+    preferences: UserPreferences = UserPreferences(),
+    watchSources: List<WatchSource> = emptyList(),
+    onSetSourceParseMode: (String, ParseMode) -> Unit = { _, _ -> },
+    adviceAutoGenerateEnabled: Boolean = false,
+    onOpenTasteProfile: () -> Unit = {},
+    onOpenScheduleSettings: () -> Unit = {},
+    onOpenNotifySettings: () -> Unit = {},
 ) {
     var baseUrl by remember { mutableStateOf(initialBaseUrl) }
     var modelName by remember { mutableStateOf(initialModelName) }
@@ -183,6 +193,14 @@ fun ModelSettingsScreen(
         return errorMessage == null
     }
 
+    val summaries = AiSettingsOverview.summarize(
+        preferences = preferences,
+        modelConfigured = isSaved,
+        sources = watchSources,
+        adviceAutoGenerateEnabled = adviceAutoGenerateEnabled,
+    )
+    fun sectionSummary(section: AiSettingsSection) = summaries.first { it.section == section }
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -210,6 +228,9 @@ fun ModelSettingsScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            // ── 模型连接 ──────────────────────────────────────────────
+            AiSectionHeader(AiSettingsSection.MODEL_CONNECTION, sectionSummary(AiSettingsSection.MODEL_CONNECTION))
+
             JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -529,6 +550,9 @@ fun ModelSettingsScreen(
                 }
             }
 
+            // ── 识图 ──────────────────────────────────────────────────
+            AiSectionHeader(AiSettingsSection.VISION, sectionSummary(AiSettingsSection.VISION))
+
             JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -643,34 +667,146 @@ fun ModelSettingsScreen(
                 )
             }
 
-            UsageBalanceCard(
-                todayUsage = todayUsage,
-                monthUsage = monthUsage,
-                inputPrice = inputPrice,
-                outputPrice = outputPrice,
-                thresholdType = thresholdType,
-                thresholdValue = thresholdValue,
-                thresholdExceeded = thresholdExceeded,
-                balanceState = balanceState,
-                onInputPriceChange = {
-                    inputPrice = it
-                    onSavePricing(it, outputPrice)
-                },
-                onOutputPriceChange = {
-                    outputPrice = it
-                    onSavePricing(inputPrice, it)
-                },
-                onThresholdTypeChange = {
-                    thresholdType = it
-                    onSaveThreshold(it, if (it == UsageThresholdType.NONE) "" else thresholdValue)
-                },
-                onThresholdValueChange = {
-                    thresholdValue = it
-                    onSaveThreshold(thresholdType, it)
-                },
-                onRefreshBalance = onRefreshBalance,
+            // ── 群消息识别（逐来源授权）─────────────────────────────────
+            AiSectionHeader(
+                AiSettingsSection.GROUP_MESSAGE,
+                sectionSummary(AiSettingsSection.GROUP_MESSAGE),
+                scopeTag = "ai_group_scope",
             )
 
+            JinchiCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_group_auth_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    val rows = AiSettingsOverview.sourceRows(watchSources)
+                    if (rows.isEmpty()) {
+                        Text(
+                            "暂无已绑定的来源；在群消息识别中绑定商家群或私聊后，可在这里单独授权。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("ai_group_empty"),
+                        )
+                    } else {
+                        rows.forEach { row ->
+                            SourceAuthRow(
+                                row = row,
+                                preferences = preferences,
+                                onSetParseMode = onSetSourceParseMode,
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = onOpenNotifySettings,
+                        modifier = Modifier.testTag("settings_open_notify"),
+                    ) {
+                        Text("管理各群触发条件与来源")
+                    }
+                }
+            }
+
+            // ── 每日推荐 ──────────────────────────────────────────────
+            AiSectionHeader(AiSettingsSection.RECOMMENDATION, sectionSummary(AiSettingsSection.RECOMMENDATION))
+
+            JinchiCard(modifier = Modifier.fillMaxWidth()) {
+                Row(
+                    modifier = Modifier.padding(16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text("按餐段自动生成每日推荐", style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            "查看今日餐段时自动请求模型（按量计费），关闭后可手动触发。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = autoDailyRecommendation,
+                        onCheckedChange = onSetAutoDailyRecommendation,
+                        modifier = Modifier.testTag("auto_daily_recommendation_switch"),
+                    )
+                }
+            }
+
+            // ── 偏好分析 ──────────────────────────────────────────────
+            AiSectionHeader(AiSettingsSection.TASTE_ANALYSIS, sectionSummary(AiSettingsSection.TASTE_ANALYSIS))
+
+            val tasteSummary = sectionSummary(AiSettingsSection.TASTE_ANALYSIS)
+            JinchiCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_taste_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("偏好分析", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                tasteSummary.localFallback,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Button(
+                            onClick = onOpenTasteProfile,
+                            modifier = Modifier.testTag("ai_taste_entry"),
+                        ) { Text("查看与编辑偏好") }
+                    }
+                    Text(
+                        tasteSummary.statusLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.testTag("ai_taste_status"),
+                    )
+                }
+            }
+
+            // ── 采购建议 ──────────────────────────────────────────────
+            AiSectionHeader(AiSettingsSection.PURCHASE_ADVICE, sectionSummary(AiSettingsSection.PURCHASE_ADVICE))
+
+            val adviceSummary = sectionSummary(AiSettingsSection.PURCHASE_ADVICE)
+            JinchiCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_advice_card"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text("采购建议", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                adviceSummary.localFallback,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        Button(
+                            onClick = onOpenScheduleSettings,
+                            modifier = Modifier.testTag("ai_advice_entry"),
+                        ) { Text("定时与提醒") }
+                    }
+                    Text(
+                        adviceSummary.statusLabel,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.testTag("ai_advice_status"),
+                    )
+                }
+            }
+
+            // ── 隐私与数据边界 ─────────────────────────────────────────
             JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -726,28 +862,6 @@ fun ModelSettingsScreen(
                 }
             }
 
-            JinchiCard(modifier = Modifier.fillMaxWidth()) {
-                Row(
-                    modifier = Modifier.padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text("按餐段自动生成每日推荐", style = MaterialTheme.typography.titleSmall)
-                        Text(
-                            "查看今日餐段时自动请求模型（按量计费），关闭后可手动触发。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = autoDailyRecommendation,
-                        onCheckedChange = onSetAutoDailyRecommendation,
-                        modifier = Modifier.testTag("auto_daily_recommendation_switch"),
-                    )
-                }
-            }
-
             JinchiCard(
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -783,8 +897,39 @@ fun ModelSettingsScreen(
                 }
             }
 
+            // ── 用量与调用记录 ─────────────────────────────────────────
+            UsageBalanceCard(
+                todayUsage = todayUsage,
+                monthUsage = monthUsage,
+                inputPrice = inputPrice,
+                outputPrice = outputPrice,
+                thresholdType = thresholdType,
+                thresholdValue = thresholdValue,
+                thresholdExceeded = thresholdExceeded,
+                balanceState = balanceState,
+                onInputPriceChange = {
+                    inputPrice = it
+                    onSavePricing(it, outputPrice)
+                },
+                onOutputPriceChange = {
+                    outputPrice = it
+                    onSavePricing(inputPrice, it)
+                },
+                onThresholdTypeChange = {
+                    thresholdType = it
+                    onSaveThreshold(it, if (it == UsageThresholdType.NONE) "" else thresholdValue)
+                },
+                onThresholdValueChange = {
+                    thresholdValue = it
+                    onSaveThreshold(thresholdType, it)
+                },
+                onRefreshBalance = onRefreshBalance,
+            )
+
             JinchiCard(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("ai_audit_card"),
             ) {
                 Column(
                     modifier = Modifier.padding(16.dp),
@@ -813,6 +958,7 @@ fun ModelSettingsScreen(
                                     log.summary ?: "（无摘要）",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.testTag("ai_audit_summary"),
                                 )
                                 Text(
                                     "Token ${log.usage.totalTokens} · ${formatAuditTime(log.createdAtEpochMillis)}",
@@ -827,6 +973,70 @@ fun ModelSettingsScreen(
                         modifier = Modifier.testTag("ai_audit_clear"),
                     ) { Text("一键清空审计记录") }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiSectionHeader(
+    section: AiSettingsSection,
+    summary: AiSectionSummary?,
+    scopeTag: String? = null,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+            section.title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            section.scopeNote,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = scopeTag?.let { Modifier.testTag(it) } ?: Modifier,
+        )
+        if (summary != null) {
+            Text(
+                summary.statusLabel,
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SourceAuthRow(
+    row: AiSourceAuthRow,
+    preferences: UserPreferences,
+    onSetParseMode: (String, ParseMode) -> Unit,
+) {
+    val source = row.source
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(source.sourceName, style = MaterialTheme.typography.titleSmall)
+                Text(
+                    "${row.typeLabel} · ${row.modeLabel}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (row.authorized) {
+                OutlinedButton(
+                    onClick = { onSetParseMode(source.id, ParseMode.LOCAL_ONLY) },
+                    modifier = Modifier.testTag("source_revoke_${source.id.hashCode()}"),
+                ) { Text("撤销授权") }
+            } else {
+                val authorizeAction = sourceSaveAction(source.sourceName, ParseMode.AI_ENHANCED, preferences) {
+                    onSetParseMode(source.id, ParseMode.AI_ENHANCED)
+                }
+                Button(
+                    onClick = authorizeAction,
+                    modifier = Modifier.testTag("source_authorize_${source.id.hashCode()}"),
+                ) { Text("授权识别") }
             }
         }
     }

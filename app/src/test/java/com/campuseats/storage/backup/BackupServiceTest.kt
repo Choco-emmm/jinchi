@@ -430,6 +430,47 @@ class BackupServiceTest {
         assertThat(merchants.observeMerchant(id).first()?.merchant?.ruleNote).isEqualTo("12 点截单")
     }
 
+    @Test
+    fun personalBackup_preservesSourceParseModeButOmitsAiConfigAndModelCredentials() = runTest {
+        val id = merchants.createMerchant(
+            MerchantDraft(
+                name = "东苑餐盒", ruleNote = "12 点截单",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+            ),
+        ).merchant.id
+        watchSources.save(id, "AI 托管群", WatchSourceType.GROUP_CHAT, parseMode = ParseMode.AI_HOSTED)
+        watchSources.save(id, "本地规则群", WatchSourceType.GROUP_CHAT, parseMode = ParseMode.LOCAL_ONLY)
+
+        val personalJson = service.encode(service.exportFull())
+
+        // 来源解析方式随全量备份往返，不被静默重置为纯本地。
+        // 纯本地为 DTO 默认值，序列化时省略该字段；恢复侧缺省即按纯本地处理，往返结果见导入断言。
+        assertThat(personalJson).contains("AI_GROUP_HOSTED")
+
+        // AI 能力开关、模型配置与脱敏偏好不进入个人备份 JSON。
+        listOf(
+            "ai_vision_enabled", "ai_text_parse_enabled", "ai_group_message_enabled",
+            "ai_hosting_enabled", "ai_vision_entry_dismissed", "ai_redact_before_send",
+            "ai_include_merchant_notes", "l2_base_url", "l2_model_name",
+        ).forEach { assertThat(personalJson).doesNotContain(it) }
+
+        val targetDb = newInMemoryDb()
+        val targetPrefs = InMemoryPersonalPreferencesBackupStore()
+        val targetService = BackupService(
+            targetDb, clock, MerchantRepository(targetDb, clock), preferences = targetPrefs,
+        )
+        targetService.importFull(
+            targetService.decode(personalJson), FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-b37")),
+        )
+
+        val targetSources = WatchSourceRepository(targetDb, clock)
+        val restored = targetSources.observeAll().first().associateBy { it.sourceName }
+        assertThat(restored.getValue("AI 托管群").parseMode).isEqualTo(ParseMode.AI_HOSTED)
+        assertThat(restored.getValue("本地规则群").parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
+        targetDb.close()
+    }
+
     private fun newInMemoryDb(): CampusEatsDatabase {
         val context = ApplicationProvider.getApplicationContext<Context>()
         return Room.inMemoryDatabaseBuilder(context, CampusEatsDatabase::class.java)
