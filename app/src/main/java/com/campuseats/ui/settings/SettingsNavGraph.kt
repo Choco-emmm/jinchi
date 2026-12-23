@@ -53,6 +53,7 @@ internal fun NavGraphBuilder.settingsDestinations(
     currentAiAuditLogs: () -> List<AiEgressAuditLog>,
     currentTodayUsage: () -> Map<AiModule, TokenUsage>,
     currentMonthUsage: () -> Map<AiModule, TokenUsage>,
+    currentWatchSources: () -> List<WatchSource>,
     openedRulePackUri: String?,
     onRulePackUriConsumed: () -> Unit,
 ) {
@@ -174,6 +175,16 @@ internal fun NavGraphBuilder.settingsDestinations(
             aiAuditLogs = currentAiAuditLogs(),
             todayUsage = currentTodayUsage(),
             monthUsage = currentMonthUsage(),
+            watchSources = currentWatchSources(),
+            onSetSourceParseMode = { id, mode ->
+                scope.launch {
+                    runCatching { container.watchSourceRepository.setParseMode(id, mode) }
+                        .onFailure { showMessage(it.message ?: "更新来源授权失败") }
+                }
+            },
+            onOpenTasteProfile = { navController.navigate(AppRoutes.TASTE_PROFILE) },
+            onOpenScheduleSettings = { navController.navigate(AppRoutes.SETTINGS_SCHEDULE) },
+            onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
             onBack = { navController.popBackStack() },
             showMessage = showMessage,
         )
