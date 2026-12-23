@@ -46,6 +46,8 @@ data class MerchantEntity(
     val school: String? = null,
     /** 校区；旧库为空，读取按 null 处理。 */
     val campus: String? = null,
+    /** 到店商家可选挂靠的场所 ID（ADR-0029）；旧库为空，读取按 null 处理，不凭文本猜测归属。 */
+    val placeId: String? = null,
     /** 食堂/园所；旧库为空，读取按 null 处理。 */
     val canteen: String? = null,
     /** 楼层；旧库为空，读取按 null 处理。 */
@@ -78,6 +80,7 @@ data class MerchantEntity(
         ruleNote = ruleNote,
         school = school,
         campus = campus,
+        placeId = placeId,
         canteen = canteen,
         floor = floor,
         stall = stall,

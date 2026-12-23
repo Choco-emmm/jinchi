@@ -138,6 +138,7 @@ fun MealRecordEditorScreen(
     val baseSentiment = existing?.sentiment ?: prefill?.sentiment
     val baseChannelId = existing?.channelEntryId ?: prefill?.channelEntryId
     val baseStall = existing?.stall ?: prefill?.stall
+    val basePlaceId = existing?.placeId ?: prefill?.placeId
     val basePhotos = existing?.photoPaths ?: prefill?.photoPaths.orEmpty()
     val baseExclude = existing?.excludeFromTasteProfile ?: prefill?.excludeFromTasteProfile ?: false
     // 从截屏带入的源截图：仅在编辑器内暂存 URI，保存时按需压缩，取消则不产生本地文件。
@@ -737,6 +738,7 @@ fun MealRecordEditorScreen(
                                 id = existing?.id,
                                 merchantId = boundMerchantId,
                                 merchantNameSnapshot = snapshotText.trim().takeIf { it.isNotEmpty() },
+                                placeId = basePlaceId,
                                 stall = stallText.trim().takeIf { it.isNotEmpty() },
                                 channelEntryId = channelId,
                                 eatenAtEpochMillis = eatenAt,
