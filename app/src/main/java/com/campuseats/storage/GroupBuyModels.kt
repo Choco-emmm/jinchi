@@ -19,6 +19,21 @@ enum class CourierType(val displayName: String) {
 }
 
 /**
+ * 跟团订单履约状态：全部由已落库的真实证据派生，不补造尚未发生的发货 / 收货事实。
+ *
+ * - [PENDING_SHIPMENT] 待发货：未收货、未入库，且没有发货 / 预计收货证据；
+ * - [IN_TRANSIT] 运输中：已有发货日期或预计收货区间，尚未确认收货；
+ * - [AWAITING_IMPORT] 已收货待入库：已确认收货，尚未一键入库为囤货条目；
+ * - [IMPORTED] 已入库：已关联囤货条目。
+ */
+enum class OrderFulfillmentState(val displayName: String, val shortLabel: String) {
+    PENDING_SHIPMENT("待发货", "待发货"),
+    IN_TRANSIT("运输中", "运输中"),
+    AWAITING_IMPORT("已收货待入库", "待入库"),
+    IMPORTED("已入库", "已入库"),
+}
+
+/**
  * 跟团订单中的单个商品明细。
  */
 @Serializable
@@ -80,6 +95,31 @@ data class GroupBuyOrder(
     /** 已收货待入库：已确认收货，但尚未一键入库为囤货条目。 */
     fun awaitingPantryImport(importedOrderIds: Set<String>): Boolean =
         !isImported(importedOrderIds) && isReceived
+
+    /**
+     * 是否已有发货 / 预计收货证据。仅有下单记录但缺发货日期与到货区间时保持待发货，
+     * 不用预计日期或时间推断补造已发货事实。
+     */
+    val hasShipmentEvidence: Boolean
+        get() = shipDateEpochDay != null || etaStartEpochDay != null
+
+    /** 依真实证据派生履约状态；证据不足时停留在前序阶段，不向前跳。 */
+    fun fulfillmentState(importedOrderIds: Set<String>): OrderFulfillmentState = when {
+        isImported(importedOrderIds) -> OrderFulfillmentState.IMPORTED
+        isReceived -> OrderFulfillmentState.AWAITING_IMPORT
+        hasShipmentEvidence -> OrderFulfillmentState.IN_TRANSIT
+        else -> OrderFulfillmentState.PENDING_SHIPMENT
+    }
+
+    /** 我跟的、订单详情、在途列表共用的下一步动作文案，口径与 [fulfillmentState] 一致。 */
+    fun nextActionLabel(importedOrderIds: Set<String>): String = when (
+        fulfillmentState(importedOrderIds)
+    ) {
+        OrderFulfillmentState.PENDING_SHIPMENT -> "等待发货"
+        OrderFulfillmentState.IN_TRANSIT -> "等待收货"
+        OrderFulfillmentState.AWAITING_IMPORT -> "一键入库"
+        OrderFulfillmentState.IMPORTED -> "已入库"
+    }
 
     val autoTotalCents: Long get() = items.sumOf { it.subtotalCents }
     val effectiveTotalCents: Long get() = totalPaidCents ?: autoTotalCents

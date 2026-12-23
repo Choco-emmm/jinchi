@@ -83,6 +83,7 @@ class PantrySpaceInflightService(
         }
         fun entry(order: GroupBuyOrder, awaitingImport: Boolean): InflightOrderEntry {
             val activity = activitiesById[order.activityId]!!
+            val state = order.fulfillmentState(importedOrderIds)
             return InflightOrderEntry(
                 activityId = activity.id,
                 orderId = order.id,
@@ -92,12 +93,24 @@ class PantrySpaceInflightService(
                 totalItemCount = order.itemCount,
                 shipLabel = buildShipLabel(order),
                 awaitingImport = awaitingImport,
+                state = state,
+                notes = order.notes,
             )
         }
-        val inflight = pendingOrders.filter { !it.isReceived }.map { entry(it, awaitingImport = false) }
-        val received = pendingOrders.filter { it.isReceived }.map { entry(it, awaitingImport = true) }
+        val grouped = pendingOrders.groupBy { it.fulfillmentState(importedOrderIds) }
+        val received = grouped[OrderFulfillmentState.AWAITING_IMPORT].orEmpty()
+            .map { entry(it, awaitingImport = true) }
+        val inflight = grouped[OrderFulfillmentState.IN_TRANSIT].orEmpty()
+            .map { entry(it, awaitingImport = false) }
+        val pendingShipment = grouped[OrderFulfillmentState.PENDING_SHIPMENT].orEmpty()
+            .map { entry(it, awaitingImport = false) }
 
-        return PantrySpaceSnapshot(zones = zones, inflightOrders = inflight, receivedOrders = received)
+        return PantrySpaceSnapshot(
+            zones = zones,
+            inflightOrders = inflight,
+            receivedOrders = received,
+            pendingShipmentOrders = pendingShipment,
+        )
     }
 
     private fun effectiveStatus(manual: PantrySpaceStatus, cap: Int?, count: Int): PantrySpaceStatus {

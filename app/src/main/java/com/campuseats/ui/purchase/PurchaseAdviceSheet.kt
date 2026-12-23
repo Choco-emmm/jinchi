@@ -260,8 +260,12 @@ private fun LocalFallbackPanel(result: PurchaseAdviceResult, onOpenByokSettings:
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("本地离线建议", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
             panel.zones.forEach { zone -> ZoneSummaryLine(zone) }
+            if (panel.pendingShipmentOrders.isNotEmpty()) {
+                Text("待发货", style = MaterialTheme.typography.labelMedium)
+                panel.pendingShipmentOrders.forEach { order -> InflightOrderLine(order) }
+            }
             if (panel.inflightOrders.isEmpty()) {
-                Text("在途：无尚未入库的线上团购订单", style = MaterialTheme.typography.bodySmall)
+                Text("运输中：无尚未收货的线上团购订单", style = MaterialTheme.typography.bodySmall)
             } else {
                 panel.inflightOrders.forEach { order -> InflightOrderLine(order) }
             }

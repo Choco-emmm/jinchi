@@ -2060,6 +2060,9 @@ class BackupServiceTest {
                 courier = CourierType.SF_EXPRESS_COLD,
                 origin = "杭州",
                 shipDateEpochDay = 20_000L,
+                etaStartEpochDay = 20_005L,
+                etaEndEpochDay = 20_006L,
+                etaManuallyOverridden = true,
                 notes = "切 6 片 / 放自提柜",
             )
         )
@@ -2094,6 +2097,10 @@ class BackupServiceTest {
         assertThat(restored.notes).isEqualTo("切 6 片 / 放自提柜")
         assertThat(restored.totalPaidCents).isEqualTo(3200)
         assertThat(restored.courier).isEqualTo(CourierType.SF_EXPRESS_COLD)
+        assertThat(restored.etaStartEpochDay).isEqualTo(20_005L)
+        assertThat(restored.etaEndEpochDay).isEqualTo(20_006L)
+        assertThat(restored.etaManuallyOverridden).isTrue()
+        assertThat(restored.shipDateEpochDay).isEqualTo(20_000L)
         targetDb.close()
     }
 

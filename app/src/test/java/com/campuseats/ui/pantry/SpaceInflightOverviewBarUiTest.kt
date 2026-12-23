@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.storage.InflightOrderEntry
+import com.campuseats.storage.OrderFulfillmentState
 import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
@@ -38,6 +39,7 @@ class SpaceInflightOverviewBarUiTest {
     private fun defaultSnapshot(
         inflight: List<InflightOrderEntry> = emptyList(),
         received: List<InflightOrderEntry> = emptyList(),
+        pendingShipment: List<InflightOrderEntry> = emptyList(),
     ): PantrySpaceSnapshot = PantrySpaceSnapshot(
         zones = PantryStorageType.entries.map { zone ->
             ZoneSpaceSummary(
@@ -52,6 +54,7 @@ class SpaceInflightOverviewBarUiTest {
         },
         inflightOrders = inflight,
         receivedOrders = received,
+        pendingShipmentOrders = pendingShipment,
     )
 
     private var opened: String? = null
@@ -157,6 +160,18 @@ class SpaceInflightOverviewBarUiTest {
 
     @Test
     fun splitGroups_showInTransitAndAwaitingImportSectionsWithStatusPills() {
+        val pending = listOf(
+            InflightOrderEntry(
+                orderId = "o-pending",
+                activityId = "a-0",
+                merchantId = "m-0",
+                merchantName = "待发货面包房",
+                itemNames = listOf("全麦包"),
+                totalItemCount = 1,
+                shipLabel = null,
+                state = OrderFulfillmentState.PENDING_SHIPMENT,
+            ),
+        )
         val inflight = listOf(
             InflightOrderEntry(
                 orderId = "o-in",
@@ -179,19 +194,23 @@ class SpaceInflightOverviewBarUiTest {
                 totalItemCount = 1,
                 shipLabel = null,
                 awaitingImport = true,
+                state = OrderFulfillmentState.AWAITING_IMPORT,
             ),
         )
-        mount(defaultSnapshot(inflight, received))
+        mount(defaultSnapshot(inflight, received, pending))
 
         composeRule.onNodeWithTag("space_overview_toggle").performClick()
 
-        composeRule.onNodeWithText("在途（1）").assertIsDisplayed()
+        composeRule.onNodeWithText("待发货（1）").assertIsDisplayed()
+        composeRule.onNodeWithText("运输中（1）").assertIsDisplayed()
         composeRule.onNodeWithText("待入库（1）").assertIsDisplayed()
+        composeRule.onNodeWithTag("space_inflight_card_o-pending").assertIsDisplayed()
         composeRule.onNodeWithTag("space_inflight_card_o-in").assertIsDisplayed()
         composeRule.onNodeWithTag("space_inflight_card_o-received").assertIsDisplayed()
-        composeRule.onNodeWithText("在途").assertIsDisplayed()
+        composeRule.onNodeWithText("待发货").assertIsDisplayed()
+        composeRule.onNodeWithText("运输中").assertIsDisplayed()
         composeRule.onNodeWithText("待入库").assertIsDisplayed()
-        composeRule.onNodeWithText("现货 0 件 · 在途 2 件 · 待入库 1 件").assertIsDisplayed()
+        composeRule.onNodeWithText("现货 0 件 · 待发货 1 件 · 运输中 2 件 · 待入库 1 件").assertIsDisplayed()
     }
 
     @Test
