@@ -27,6 +27,7 @@ import com.campuseats.storage.DurableInboxEntry
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.PriceCheckPlan
+import com.campuseats.storage.TasteBudget
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.AiEgressAuditLog
@@ -62,6 +63,20 @@ internal fun NavGraphBuilder.settingsDestinations(
             MealGuide(
                 initial = currentPreferences().mealPlanning,
                 replay = true,
+                onSaveOnboardingTaste = { likes, taboos, budgetCents ->
+                    scope.launch {
+                        val tasteRepo = container.tasteProfileRepository
+                        val current = tasteRepo.profile()
+                        val locked = current.userLocked
+                        tasteRepo.updateUserLocked(
+                            locked.copy(
+                                lockedLikes = if (likes.isNotEmpty()) likes.distinct() else locked.lockedLikes,
+                                hardTaboos = if (taboos.isNotEmpty()) taboos.distinct() else locked.hardTaboos,
+                                budget = if (budgetCents != null) TasteBudget(globalMaxCents = budgetCents) else locked.budget,
+                            ),
+                        )
+                    }
+                },
                 onFinish = { value ->
                     scope.launch {
                         runCatching { container.preferencesRepository.updateMealPlanningPreferences(value) }

@@ -688,7 +688,7 @@ class CampusRuleSyncService(
                 )
             } catch (error: CampusServiceError) {
                 val msg = when (error.status) {
-                    400 -> "内容校验未通过，请检查联系方式或文案"
+                    400 -> validationFailureMessage(error)
                     409 -> "线上版本或状态已变化，请刷新后再试"
                     else -> "提交未确认，请刷新审核进度后重试"
                 }
@@ -708,6 +708,15 @@ class CampusRuleSyncService(
             }
         }
         return results
+    }
+
+    private fun validationFailureMessage(error: CampusServiceError): String {
+        val detail = listOfNotNull(error.field, error.detail).joinToString(" / ")
+        return if (detail.isBlank()) {
+            "内容校验未通过，请检查联系方式或文案"
+        } else {
+            "内容校验未通过（$detail），请检查联系方式或文案"
+        }
     }
 
     private fun computePendingDiffs(

@@ -182,6 +182,10 @@ fun MerchantDetailScreen(
     irregularSourceHints: Map<String, IrregularSourceUpgradeHint> = emptyMap(),
     onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
     onDismissUpgradeHint: (String) -> Unit = {},
+    /** B08：记录分区是否有内容（用餐 / 订单 / 囤货 / 关注单品）；为空隐藏。 */
+    hasRecords: Boolean = false,
+    /** B08：联系人分区是否有本机维护或确认导入资料；为空隐藏。 */
+    hasContacts: Boolean = false,
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
@@ -205,6 +209,13 @@ fun MerchantDetailScreen(
     val plainGroupChannels = profile?.channels.orEmpty().filter {
         it.platform == ChannelPlatform.WECHAT_GROUP && PlatformSchemes.isPlainWechatGroupTarget(it.rawTarget)
     }
+
+    // B08：配置分区按供给形态决定；零售品牌无群规则 / 发团规律配置分区。记录 / 联系人空区隐藏。
+    val sections = resolveDetailSections(
+        supplyMode = profile?.merchant?.supplyMode ?: SupplyMode.DELIVERY,
+        hasRecords = hasRecords,
+        hasContacts = hasContacts,
+    )
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -395,6 +406,26 @@ fun MerchantDetailScreen(
                         }
                     }
 
+                    profile.merchant.publicIntro?.takeIf { it.isNotBlank() }?.let { intro ->
+                        Card(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("merchant_public_intro_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text("可分享介绍", style = MaterialTheme.typography.labelMedium)
+                                Text(intro, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+
                     profile.merchant.notes?.takeIf { it.isNotBlank() }?.let { notes ->
                         Card(
                             shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
@@ -413,10 +444,36 @@ fun MerchantDetailScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text("商家备注", style = MaterialTheme.typography.labelMedium)
+                                    Text("私人备注", style = MaterialTheme.typography.labelMedium)
                                     NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
                                 }
                                 Text(notes, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+
+                    profile.merchant.personalReview?.takeIf { it.isNotBlank() }?.let { review ->
+                        Card(
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                            colors = androidx.compose.material3.CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("merchant_personal_review_card"),
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(12.dp),
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                            ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text("本人评价", style = MaterialTheme.typography.labelMedium)
+                                    NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
+                                }
+                                Text(review, style = MaterialTheme.typography.bodyMedium)
                             }
                         }
                     }
@@ -434,17 +491,22 @@ fun MerchantDetailScreen(
                 }
             }
 
-            DetailSectionHeader("记录", "detail_records_section")
-            activitiesSlot(profile.merchant.id)
-            pantrySlot(profile.merchant.id)
-            trackedSlot(profile.merchant.id)
-            recordsSlot(profile.merchant.id)
+            if (sections.recordsVisible) {
+                DetailSectionHeader("记录", "detail_records_section")
+                activitiesSlot(profile.merchant.id)
+                pantrySlot(profile.merchant.id)
+                trackedSlot(profile.merchant.id)
+                recordsSlot(profile.merchant.id)
+            }
 
-            DetailSectionHeader("联系人", "detail_contacts_section")
-            contacts()
+            if (sections.contactsVisible) {
+                DetailSectionHeader("联系人", "detail_contacts_section")
+                contacts()
+            }
 
-            DetailSectionHeader("配置", "detail_config_section")
-            feedback()
+            if (sections.configVisible) {
+                DetailSectionHeader("配置", "detail_config_section")
+                feedback()
             MerchantMessageAdviceSection(messageAdviceSources)
             smartConfig(profile, watchSources)
 
@@ -490,6 +552,7 @@ fun MerchantDetailScreen(
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(6.dp))
                 Text("添加规则")
+            }
             }
 
             if (showRuleDialog) {

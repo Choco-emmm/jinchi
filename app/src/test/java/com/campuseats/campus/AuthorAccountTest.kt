@@ -68,6 +68,38 @@ class AuthorAccountTest {
         }
     }
 
+    @Test
+    fun submissionValidationErrorCarriesFieldAndDetail() = runBlocking {
+        ServerSocket(0, 3, InetAddress.getByName("127.0.0.1")).use { server ->
+            server.soTimeout = 10_000
+            val requests = launch(Dispatchers.IO) {
+                server.accept().use { respondWithValidationError(it) }
+            }
+            val service = HttpCampusListService("http://127.0.0.1:${server.localPort}/v1")
+            val error = runCatching { service.post("works/submit", buildJsonObject {}, "tok-1") }.exceptionOrNull()
+            assertThat(error).isInstanceOf(CampusServiceError::class.java)
+            val serviceError = error as CampusServiceError
+            assertThat(serviceError.status).isEqualTo(400)
+            assertThat(serviceError.field).isEqualTo("merchants[0].ruleNote")
+            assertThat(serviceError.detail).isEqualTo("contact_or_link")
+            requests.join()
+        }
+    }
+
+    private fun respondWithValidationError(socket: Socket) {
+        socket.soTimeout = 10_000
+        val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+        val request = input.readLine().split(' ')
+        assertThat(request.first()).isEqualTo("POST")
+        val headers = generateSequence { input.readLine() }.takeWhile { it.isNotEmpty() }
+            .associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        val bytes = ByteArray(headers.getValue("content-length").toInt()) { input.read().toByte() }
+        Json.parseToJsonElement(bytes.decodeToString())
+        val reply = """{"error":"invalid_content","field":"merchants[0].ruleNote","detail":"contact_or_link"}""".toByteArray()
+        val head = "HTTP/1.1 400 Bad Request\r\nContent-Length: ${reply.size}\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().write(head.toByteArray() + reply)
+    }
+
     private fun respondToAuthRequest(socket: Socket) {
         socket.soTimeout = 10_000
         // Read one character per byte so Content-Length also works for UTF-8 requests.

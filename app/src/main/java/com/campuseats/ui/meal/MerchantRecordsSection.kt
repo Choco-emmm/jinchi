@@ -147,7 +147,7 @@ fun MerchantRecordsSection(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "历史参考价：${insights.referencePriceText}",
+                    text = "历史参考价：${insights.referencePriceText}（${insights.referencePriceCoverageText}）",
                     style = MaterialTheme.typography.bodyMedium.tabularNumerals(),
                     fontWeight = FontWeight.SemiBold,
                     modifier = Modifier.testTag("meal_reference_price"),
@@ -261,6 +261,13 @@ fun MerchantRecordsSection(
                                     )
                                 }
                             }
+                        }
+                        if (record.stall != null) {
+                            Text(
+                                text = "档口：${record.stall}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                         }
                         if (record.itemNames.isNotEmpty()) {
                             Text(

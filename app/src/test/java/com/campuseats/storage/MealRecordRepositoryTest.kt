@@ -127,6 +127,49 @@ class MealRecordRepositoryTest {
     }
 
     @Test
+    fun upsert_persistsRecordStall() = runTest {
+        val saved = repository.upsert(
+            MealRecordDraft(
+                merchantId = merchant.merchant.id,
+                itemNames = listOf("泰式打抛饭"),
+                stall = " 泰岛蛋 ",
+            )
+        )
+        assertThat(saved.stall).isEqualTo("泰岛蛋")
+
+        val fetched = repository.observeRecords(merchant.merchant.id).first().first()
+        assertThat(fetched.stall).isEqualTo("泰岛蛋")
+    }
+
+    @Test
+    fun renameMerchant_keepsRecordLinkedByStableIdWithoutRewritingHistory() = runTest {
+        val saved = repository.upsert(
+            MealRecordDraft(
+                merchantId = merchant.merchant.id,
+                itemNames = listOf("打抛饭"),
+                paidPriceCents = 1200,
+            )
+        )
+
+        // 商家改名：记录只按稳定 ID 关联，历史记录不被按名称重写。
+        merchants.updateMerchant(
+            MerchantDraft(
+                id = merchant.merchant.id,
+                name = "三饭二楼·泰岛蛋",
+                supplyMode = SupplyMode.ON_SITE,
+                channels = emptyList(),
+            )
+        )
+
+        val reopened = repository.observeRecord(saved.id).first()
+        assertThat(reopened?.merchantId).isEqualTo(merchant.merchant.id)
+        val renamed = merchants.observeMerchant(merchant.merchant.id).first()
+        assertThat(renamed?.merchant?.name).isEqualTo("三饭二楼·泰岛蛋")
+        // 旧记录仍可追溯到改名后的同一商家。
+        assertThat(renamed?.let { reopened?.merchantId == it.merchant.id }).isTrue()
+    }
+
+    @Test
     fun upsert_rejectsUnknownBoundMerchantAndTooManyPhotos() = runTest {
         // 空白商家视为未归属餐，允许保存（#208），不报错。
         val blank = repository.upsert(

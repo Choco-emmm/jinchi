@@ -23,6 +23,7 @@ internal fun AuthorFeedbackSection(
     message: String,
     onAdopt: (FeedbackItem) -> Unit,
     onIgnore: (FeedbackItem) -> Unit,
+    loadFailed: Boolean = false,
 ) {
     Text("清单反馈", style = MaterialTheme.typography.titleMedium)
     Text(
@@ -30,7 +31,7 @@ internal fun AuthorFeedbackSection(
         style = MaterialTheme.typography.bodySmall,
     )
     if (message.isNotBlank()) Text(message)
-    if (items.isEmpty()) {
+    if (items.isEmpty() && !loadFailed) {
         Text("暂无清单反馈", style = MaterialTheme.typography.bodySmall)
         return
     }

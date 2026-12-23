@@ -28,6 +28,8 @@
   const REPORT_FIELD_LABELS = { '': '不限 / 未说明', ...FIELD_LABELS };
   const REPORT_SOURCE_LABELS = { web: '官网', app: '今吃 App' };
 
+  let installPrompt = null;
+
   const state = {
     token: '',
     remember: false,
@@ -56,6 +58,33 @@
     node.type = 'button';
     node.addEventListener('click', handler);
     return node;
+  }
+
+  function isNarrow() {
+    return window.matchMedia('(max-width: 620px)').matches;
+  }
+
+  function makeCard() {
+    return make('article', 'card' + (isNarrow() ? ' collapsed' : ''));
+  }
+
+  function makeCardHead(titleNode, statusNode, summaryText, card) {
+    const head = make('div', 'card-head');
+    const titleWrap = make('div');
+    titleWrap.appendChild(titleNode);
+    if (summaryText) titleWrap.appendChild(make('p', 'card-summary', summaryText));
+    const side = make('div', 'card-head-side');
+    if (statusNode) side.appendChild(statusNode);
+    const toggle = button('展开核对', 'card-toggle secondary', () => {
+      const collapsed = card.classList.toggle('collapsed');
+      toggle.textContent = collapsed ? '展开核对' : '收起';
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+    });
+    toggle.setAttribute('aria-expanded', String(!card.classList.contains('collapsed')));
+    side.appendChild(toggle);
+    head.appendChild(titleWrap);
+    head.appendChild(side);
+    return head;
   }
 
   function row(label, value, className) {
@@ -275,9 +304,19 @@
   }
 
   function renderCounts() {
-    $('works-count').textContent = '(' + state.works.length + ')';
-    $('reports-count').textContent = '(' + state.reports.length + ')';
-    $('restrictions-count').textContent = '(' + state.restrictions.length + ')';
+    const pendingWorks = state.works.filter((work) => work.status === 'pending').length;
+    const pendingReports = state.reports.filter((report) => report.status === 'submitted' || report.status === 'needs_supplement').length;
+    const pendingAppeals = state.appeals.filter((appeal) => appeal.status === 'pending').length;
+    const setCount = (id, tabId, count, label) => {
+      const node = $(id);
+      const tab = $(tabId);
+      node.textContent = count ? String(count) : '';
+      node.hidden = !count;
+      tab.title = count ? (label + ' ' + count + ' 项待处理') : (label + '，暂无待处理');
+    };
+    setCount('works-count', 'tab-works', pendingWorks, '清单投稿');
+    setCount('reports-count', 'tab-reports', pendingReports, '商家举报');
+    setCount('restrictions-count', 'tab-restrictions', pendingAppeals, '作者复核');
   }
 
   function switchTab(tab) {
@@ -324,21 +363,27 @@
 
   function renderWorkCard(work) {
     const content = work.content || {};
-    const card = make('article', 'card');
+    const card = makeCard();
     card.dataset.workId = work.id;
+    const body = make('div', 'card-body');
+    const merchants = Array.isArray(content.merchants) ? content.merchants : [];
+    const entryIds = Array.isArray(work.entryIds) ? work.entryIds : [];
+    const reviewItems = Array.isArray(work.contactReview) ? work.contactReview : [];
+    const contactCount = merchants.reduce((total, merchant) => total + (Array.isArray(merchant.contacts) ? merchant.contacts.length : 0), 0);
 
-    const head = make('div', 'card-head');
-    const titleWrap = make('div');
-    titleWrap.appendChild(make('h2', '', content.name || '未命名清单'));
     const subtitle = (work.status === 'pending' && Number(work.contentVersion) > 0)
       ? '待审修订（当前公开第 ' + work.contentVersion + ' 版）'
       : (STATUS_LABELS[work.status] || work.status);
     const badge = make('span', 'status ' + work.status, subtitle);
-    head.appendChild(titleWrap);
-    head.appendChild(badge);
-    card.appendChild(head);
+    const summary = [
+      merchants.length + ' 家商家',
+      contactCount + ' 条联系方式',
+      reviewItems.length ? reviewItems.length + ' 条引用待核对' : '无需核对引用',
+      formatTime(work.updated),
+    ].join(' · ');
+    card.appendChild(makeCardHead(make('h2', '', content.name || '未命名清单'), badge, summary, card));
 
-    card.appendChild(make('p', 'meta', [
+    body.appendChild(make('p', 'meta', [
       content.school || '未填学校',
       content.campus || '未填校区',
       '作者署名 ' + (content.author || '无'),
@@ -346,15 +391,13 @@
       (work.importCount || 0) + ' 次导入',
       '更新 ' + formatTime(work.updated),
     ].join(' · ')));
-    card.appendChild(make('p', 'meta', '作品 ID：' + work.id + ' · 审核令牌版本：' + (work.reviewToken || '').slice(0, 10) + '…'));
+    body.appendChild(make('p', 'meta', '作品 ID：' + work.id + ' · 审核令牌版本：' + (work.reviewToken || '').slice(0, 10) + '…'));
     if (work.status === 'returned' || work.status === 'removed') {
-      card.appendChild(make('p', 'notice', (work.status === 'returned' ? '退回原因：' : '下架原因：') + (work.reason || '无')));
+      body.appendChild(make('p', 'notice', (work.status === 'returned' ? '退回原因：' : '下架原因：') + (work.reason || '无')));
     }
 
-    card.appendChild(row('简介', content.note || '暂无简介'));
+    body.appendChild(row('简介', content.note || '暂无简介'));
 
-    const merchants = Array.isArray(content.merchants) ? content.merchants : [];
-    const entryIds = Array.isArray(work.entryIds) ? work.entryIds : [];
     merchants.forEach((merchant, index) => {
       const box = make('div', 'merchant');
       box.appendChild(make('h3', '', '商家 ' + (index + 1) + '：' + (merchant.name || '未命名') + '（条目 ' + (entryIds[index] || '—') + '）'));
@@ -411,13 +454,12 @@
       } else {
         box.appendChild(row('联系方式', '无'));
       }
-      card.appendChild(box);
+      body.appendChild(box);
     });
 
-    const reviewItems = Array.isArray(work.contactReview) ? work.contactReview : [];
-    card.appendChild(make('h3', '', '联系方式引用核对（' + reviewItems.length + ' 条）'));
+    body.appendChild(make('h3', '', '联系方式引用核对（' + reviewItems.length + ' 条）'));
     if (!reviewItems.length) {
-      card.appendChild(make('p', 'muted small', '本稿没有附带联系方式。'));
+      body.appendChild(make('p', 'muted small', '本稿没有附带联系方式。'));
     } else {
       reviewItems.forEach((item, index) => {
         const contactBox = make('div', 'contact');
@@ -430,7 +472,7 @@
           line.appendChild(code);
           contactBox.appendChild(line);
         });
-        card.appendChild(contactBox);
+        body.appendChild(contactBox);
       });
     }
 
@@ -605,8 +647,9 @@
         }
       }
       actionBox.appendChild(errorNode);
-      card.appendChild(actionBox);
+      body.appendChild(actionBox);
     }
+    card.appendChild(body);
     return card;
   }
 
@@ -637,17 +680,18 @@
   }
 
   function renderReportCard(report) {
-    const card = make('article', 'card');
+    const card = makeCard();
     card.dataset.reportId = report.id;
+    const body = make('div', 'card-body');
+    const badge = make('span', 'status ' + report.status, STATUS_LABELS[report.status] || report.status);
+    const summary = [
+      REPORT_FIELD_LABELS[report.targetField] || report.targetField || '未限定联系方式',
+      (report.school || report.campus || '未填学校校区'),
+      formatTime(report.updated),
+    ].join(' · ');
+    card.appendChild(makeCardHead(make('h2', '', (report.merchantName || '未知商家') + ' · ' + (report.workName || '未知清单')), badge, summary, card));
 
-    const head = make('div', 'card-head');
-    const title = make('div');
-    title.appendChild(make('h2', '', (report.merchantName || '未知商家') + ' · ' + (report.workName || '未知清单')));
-    head.appendChild(title);
-    head.appendChild(make('span', 'status ' + report.status, STATUS_LABELS[report.status] || report.status));
-    card.appendChild(head);
-
-    card.appendChild(make('p', 'meta', [
+    body.appendChild(make('p', 'meta', [
       (report.school || '') + ' ' + (report.campus || ''),
       '条目 ' + (report.entryId || '—'),
       '作品第 ' + (report.workVersion || 0) + ' 版',
@@ -655,35 +699,35 @@
       '受理号 ' + report.id,
       '更新 ' + formatTime(report.updated),
     ].filter(Boolean).join(' · ')));
-    card.appendChild(row('涉事联系方式类型', REPORT_FIELD_LABELS[report.targetField] || report.targetField || '不限 / 未说明'));
-    card.appendChild(row('举报人称呼（仅管理员可见）', report.reporterName || '无'));
-    card.appendChild(row('举报人联系方式（仅管理员可见）', report.reporterContact || '无'));
-    card.appendChild(row('停止分享说明', report.claim || '无'));
-    card.appendChild(row('举证说明', report.evidence || '无'));
+    body.appendChild(row('涉事联系方式类型', REPORT_FIELD_LABELS[report.targetField] || report.targetField || '不限 / 未说明'));
+    body.appendChild(row('举报人称呼（仅管理员可见）', report.reporterName || '无'));
+    body.appendChild(row('举报人联系方式（仅管理员可见）', report.reporterContact || '无'));
+    body.appendChild(row('停止分享说明', report.claim || '无'));
+    body.appendChild(row('举证说明', report.evidence || '无'));
 
     const evidenceImages = Array.isArray(report.evidenceImages) ? report.evidenceImages : [];
     if (evidenceImages.length) {
-      card.appendChild(make('h3', '', '举证图片（' + evidenceImages.length + ' 张，仅管理员可见）'));
+      body.appendChild(make('h3', '', '举证图片（' + evidenceImages.length + ' 张，仅管理员可见）'));
       evidenceImages.forEach((raw, index) => {
         const img = make('img', 'evidence-img');
         img.alt = '举报举证图片 ' + (index + 1);
         img.src = imageDataUrl(raw);
-        card.appendChild(img);
+        body.appendChild(img);
       });
     }
 
     const supplements = Array.isArray(report.supplements) ? report.supplements : [];
     if (supplements.length) {
-      card.appendChild(make('h3', '', '举报人补充材料（' + supplements.length + ' 次）'));
+      body.appendChild(make('h3', '', '举报人补充材料（' + supplements.length + ' 次）'));
       supplements.forEach((supplement, index) => {
-        card.appendChild(row('补充 ' + (index + 1), (supplement.note || '无说明') + ' · ' + (supplement.imageCount || 0) + ' 张图片 · ' + formatTime(supplement.created)));
+        body.appendChild(row('补充 ' + (index + 1), (supplement.note || '无说明') + ' · ' + (supplement.imageCount || 0) + ' 张图片 · ' + formatTime(supplement.created)));
       });
     }
 
     const contacts = Array.isArray(report.merchantContacts) ? report.merchantContacts : [];
-    card.appendChild(make('h3', '', '该条目当前公开版联系方式（仅管理员可见）'));
+    body.appendChild(make('h3', '', '该条目当前公开版联系方式（仅管理员可见）'));
     if (!contacts.length) {
-      card.appendChild(make('p', 'muted small', '当前条目没有可核实的联系方式引用。'));
+      body.appendChild(make('p', 'muted small', '当前条目没有可核实的联系方式引用。'));
     } else {
       contacts.forEach((contact) => {
         const box = make('div', 'contact');
@@ -700,18 +744,18 @@
           line.appendChild(code);
           box.appendChild(line);
         });
-        card.appendChild(box);
+        body.appendChild(box);
       });
     }
 
     if (report.verifiedContacts && report.verifiedContacts.length) {
-      card.appendChild(make('h3', '', '已核实涉事项'));
+      body.appendChild(make('h3', '', '已核实涉事项'));
       report.verifiedContacts.forEach((item) => {
-        card.appendChild(row('', '联系人 ' + (Number(item.index) + 1) + ' · ' + (FIELD_LABELS[item.field] || item.field) + ' · ' + shortRef(item.ref)));
+        body.appendChild(row('', '联系人 ' + (Number(item.index) + 1) + ' · ' + (FIELD_LABELS[item.field] || item.field) + ' · ' + shortRef(item.ref)));
       });
     }
-    if (report.reason) card.appendChild(row('最近处理理由', report.reason));
-    if (report.nextStep) card.appendChild(row('后续建议', report.nextStep));
+    if (report.reason) body.appendChild(row('最近处理理由', report.reason));
+    if (report.nextStep) body.appendChild(row('后续建议', report.nextStep));
 
     if (report.status === 'submitted' || report.status === 'needs_supplement') {
       const actionBox = make('div', 'action-box');
@@ -817,8 +861,9 @@
       }
       actionBox.appendChild(actions);
       actionBox.appendChild(errorNode);
-      card.appendChild(actionBox);
+      body.appendChild(actionBox);
     }
+    card.appendChild(body);
     return card;
   }
 
@@ -857,23 +902,26 @@
       return;
     }
     appeals.forEach((appeal) => {
-      const card = make('article', 'card');
+      const card = makeCard();
       card.dataset.appealId = appeal.id || '';
-      const head = make('div', 'card-head');
-      head.appendChild(make('h2', '',
-        (appeal.merchantName || '未知商家') + ' · ' + (appeal.workName || '未知清单')));
-      head.appendChild(make('span', 'status ' + appeal.status,
-        APPEAL_STATUS_LABELS[appeal.status] || STATUS_LABELS[appeal.status] || appeal.status));
-      card.appendChild(head);
-      card.appendChild(make('p', 'meta', [
+      const body = make('div', 'card-body');
+      const badge = make('span', 'status ' + appeal.status,
+        APPEAL_STATUS_LABELS[appeal.status] || STATUS_LABELS[appeal.status] || appeal.status);
+      const summary = [
+        (FIELD_LABELS[appeal.field] || appeal.field) + ' ' + (appeal.maskedValue || '已脱敏'),
+        appeal.authorNickname ? '作者 ' + appeal.authorNickname : '',
+        '申请 ' + formatTime(appeal.created),
+      ].filter(Boolean).join(' · ');
+      card.appendChild(makeCardHead(make('h2', '', (appeal.merchantName || '未知商家') + ' · ' + (appeal.workName || '未知清单')), badge, summary, card));
+      body.appendChild(make('p', 'meta', [
         '作者 ' + (appeal.authorNickname || '—'),
         '条目 ' + (appeal.entryId || '—'),
         '联系方式 ' + (FIELD_LABELS[appeal.field] || appeal.field) + ' ' + (appeal.maskedValue || '已脱敏'),
         '申请 ' + formatTime(appeal.created),
         '更新 ' + formatTime(appeal.updated),
       ].join(' · ')));
-      card.appendChild(row('作者申请说明', appeal.message || '无'));
-      if (appeal.resolution) card.appendChild(row('管理员处理说明', appeal.resolution));
+      body.appendChild(row('作者申请说明', appeal.message || '无'));
+      if (appeal.resolution) body.appendChild(row('管理员处理说明', appeal.resolution));
 
       if (appeal.status === 'pending') {
         const actionBox = make('div', 'action-box');
@@ -919,9 +967,42 @@
         }));
         actionBox.appendChild(actions);
         actionBox.appendChild(errorNode);
-        card.appendChild(actionBox);
+        body.appendChild(actionBox);
       }
+      card.appendChild(body);
       appealsBox.appendChild(card);
+    });
+  }
+
+  function setupPwa() {
+    if ('serviceWorker' in navigator) {
+      const register = () => {
+        navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {});
+      };
+      if (document.readyState === 'complete') register();
+      else window.addEventListener('load', register);
+    }
+    const installBtn = $('install-btn');
+    if (!installBtn) return;
+    window.addEventListener('beforeinstallprompt', (event) => {
+      event.preventDefault();
+      installPrompt = event;
+      installBtn.hidden = false;
+    });
+    installBtn.addEventListener('click', async () => {
+      if (!installPrompt) return;
+      installBtn.hidden = true;
+      installPrompt.prompt();
+      try {
+        await installPrompt.userChoice;
+      } catch (_) {
+        // Ignore a cancelled native install prompt.
+      }
+      installPrompt = null;
+    });
+    window.addEventListener('appinstalled', () => {
+      installPrompt = null;
+      installBtn.hidden = true;
     });
   }
 
@@ -966,6 +1047,7 @@
 
   document.addEventListener('DOMContentLoaded', () => {
     bindEvents();
+    setupPwa();
     const stored = readStoredToken();
     if (stored.token) {
       $('remember-token').checked = stored.remember;
