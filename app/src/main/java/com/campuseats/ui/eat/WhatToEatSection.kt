@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 
@@ -42,9 +43,15 @@ fun WhatToEatSection(
     onOpenPoolRules: (() -> Unit)? = null,
     state: MealDeck = remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
+    dishAlternatives: List<DishAlternative> = emptyList(),
     onFlip: () -> Unit = {},
     onKeep: (Recommendation) -> Unit = {},
     onRemoveAlternative: (Pair<String, String?>) -> Unit = {},
+    onRemoveDishAlternative: (DishAlternative) -> Unit = {},
+    onChooseDishAlternative: (DishAlternative) -> Unit = {},
+    onSaveDishMerchant: (DishAlternative) -> Unit = {},
+    onOpenDish: ((String, String?) -> Unit)? = null,
+    onOpenCanteen: (String) -> Unit = {},
     nowEpochMillis: Long = Long.MIN_VALUE,
     onAskAiForAlternatives: (List<Recommendation>, (Pair<String, String?>?) -> Unit) -> Unit = { _, done -> done(null) },
     onSession: (String) -> Unit = {},
@@ -66,9 +73,15 @@ fun WhatToEatSection(
             recommendations = recommendations,
             state = state,
             alternatives = alternatives,
+            dishAlternatives = dishAlternatives,
             onFlip = onFlip,
             onKeep = onKeep,
             onRemoveAlternative = onRemoveAlternative,
+            onRemoveDishAlternative = onRemoveDishAlternative,
+            onChooseDishAlternative = onChooseDishAlternative,
+            onSaveDishMerchant = onSaveDishMerchant,
+            onOpenDish = onOpenDish,
+            onOpenCanteen = onOpenCanteen,
             nowEpochMillis = nowEpochMillis,
             onAskAiForAlternatives = onAskAiForAlternatives,
             onSession = onSession,

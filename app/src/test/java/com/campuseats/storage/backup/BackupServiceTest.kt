@@ -10,6 +10,7 @@ import com.campuseats.foodart.FoodArtChoices
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.foodart.FoodArtTarget
 import com.campuseats.foodart.artTarget
+import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.MerchantSuspectedRuleRepository
 import com.campuseats.storage.SuspectedRuleCategory
@@ -4907,6 +4908,50 @@ class BackupServiceTest {
         prefs.writeMealAlternatives(emptyList())
         backup.importFull(full, FullImportMode.RESTORE, store)
         assertThat(reopen().readMealAlternatives()).containsExactlyElementsIn(saved)
+    }
+
+    @Test
+    fun dishAlternativesSurvivePersonalRestoreAndLegacyBackupDefaultsEmpty() = runTest {
+        val data = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.root, backgroundScope)
+        fun reopen() = com.campuseats.storage.UserPreferencesRepository(data, clock)
+        val prefs = reopen()
+        val backup = BackupService(database, clock, merchants, preferences = prefs)
+        val day = clock.today().toEpochDay()
+        val dish = DishAlternative(
+            day = day + 1,
+            slot = com.campuseats.storage.MealSlot.DINNER,
+            dishName = "泰式打抛饭",
+            merchantName = "泰岛蛋",
+            canteen = "三饭",
+            floor = "二楼",
+            stall = "泰岛蛋",
+            referencePriceCents = 1800,
+            sourceLabel = "同校清单《广工食堂攻略》 · 小明",
+            createdAtEpochMillis = 10,
+        )
+        prefs.addDishAlternative(dish)
+        prefs.addDishAlternative(dish) // 重复添加去重
+
+        val saved = backup.encode(backup.exportFull())
+        assertThat(saved).contains("泰式打抛饭")
+        // 模板导出不携带个人备选。
+        assertThat(backup.encode(backup.exportTemplate())).doesNotContain("泰式打抛饭")
+
+        // 旧备份缺 dishAlternatives 字段：恢复后按空列表处理，不崩不残留。
+        prefs.addDishAlternative(dish.copy(slot = com.campuseats.storage.MealSlot.LUNCH))
+        val json = Json.parseToJsonElement(saved) as JsonObject
+        val legacy = JsonObject(json - "dishAlternatives").toString()
+        backup.importFull(backup.decode(legacy), FullImportMode.RESTORE, store)
+        assertThat(reopen().readDishAlternatives()).isEmpty()
+
+        // 全量个人恢复带回单品备选，重复恢复仍去重。
+        backup.importFull(backup.decode(saved), FullImportMode.RESTORE, store)
+        backup.importFull(backup.decode(saved), FullImportMode.RESTORE, store)
+        assertThat(reopen().readDishAlternatives()).containsExactly(dish)
+
+        // 清空全部数据同时清空单品备选。
+        backup.clearAllData(store)
+        assertThat(reopen().readDishAlternatives()).isEmpty()
     }
 
     @Test

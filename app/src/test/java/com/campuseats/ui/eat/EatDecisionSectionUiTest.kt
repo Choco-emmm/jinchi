@@ -25,6 +25,9 @@ import com.campuseats.recommend.RecommendationReason
 import com.campuseats.recommend.pantryRecommendation
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.DishAlternative
+import com.campuseats.storage.MealSlot
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryStorageType
@@ -708,5 +711,92 @@ class EatDecisionSectionUiTest {
         val alternatives = composeRule.onNodeWithTag("meal_compare_alternatives").fetchSemanticsNode().boundsInRoot
         assertThat(kotlin.math.abs(selector.center.y - alternatives.center.y)).isAtMost(2f)
         assertThat(selector.left).isLessThan(alternatives.left)
+    }
+
+    @Test
+    fun canteenCardOffersPickInsideThatCanteen() {
+        val base = merchantProfile(id = "canteen-1", name = "三饭", supplyMode = SupplyMode.ON_SITE)
+        val canteen = base.copy(
+            merchant = base.merchant.copy(venueKind = OnSiteKind.CANTEEN, canteen = "三饭"),
+        )
+        val recommendation = Recommendation(
+            profile = canteen,
+            score = 1.0,
+            reasons = listOf(RecommendationReason.NeverEaten),
+            lastEatenAtEpochMillis = null,
+            referencePriceCents = null,
+            recentGoodCount = 0,
+            urgentCutoffAtEpochMillis = null,
+        )
+        val opened = mutableListOf<String>()
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = listOf(recommendation),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = listOf(canteen),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                zone = ZoneId.of("Asia/Shanghai"),
+                onOpenCanteen = { opened += it },
+            )
+        }
+
+        composeRule.onNodeWithTag("eat_open_canteen_picker").performScrollTo().performClick()
+        assertThat(opened).containsExactly("canteen-1")
+    }
+
+    @Test
+    fun dishAlternativeAppearsInComparisonAndCanBeLoggedOrRemoved() {
+        val dish = DishAlternative(
+            day = 101L,
+            slot = MealSlot.DINNER,
+            dishName = "泰式打抛饭",
+            merchantName = "泰岛蛋",
+            canteen = "三饭",
+            floor = "二楼",
+            stall = "泰岛蛋",
+            referencePriceCents = 1800,
+        )
+        val chosen = mutableListOf<DishAlternative>()
+        val removed = mutableListOf<DishAlternative>()
+        val savedMerchant = mutableListOf<DishAlternative>()
+        composeRule.setScrollableThemedContent {
+            EatDecisionSection(
+                recommendations = emptyList(),
+                groups = emptyList(),
+                filters = RecommendationFilters(),
+                merchants = emptyList(),
+                onFiltersChange = {},
+                onLaunch = {},
+                onOpenMerchant = {},
+                onAddMerchant = {},
+                onOpenMerchantList = {},
+                zone = ZoneId.of("Asia/Shanghai"),
+                dishAlternatives = listOf(dish),
+                onChooseDishAlternative = { chosen += it },
+                onRemoveDishAlternative = { removed += it },
+                onSaveDishMerchant = { savedMerchant += it },
+            )
+        }
+
+        composeRule.onNodeWithText("本餐备选 1 ›").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("meal_compare_alternatives").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_alternative_comparison").assertIsDisplayed()
+        composeRule.onNodeWithText("泰式打抛饭").assertIsDisplayed()
+        composeRule.onNodeWithText("参考价：¥18.00").assertIsDisplayed()
+        composeRule.onNodeWithText("临时备选 · 未加入候选池").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("meal_alternative_dish_log").performClick()
+        composeRule.onNodeWithTag("meal_alternative_dish_save_merchant").performClick()
+        composeRule.onNodeWithTag("meal_alternative_dish_remove").performClick()
+        composeRule.runOnIdle {
+            assertThat(chosen).containsExactly(dish)
+            assertThat(savedMerchant).containsExactly(dish)
+            assertThat(removed).containsExactly(dish)
+        }
     }
 }

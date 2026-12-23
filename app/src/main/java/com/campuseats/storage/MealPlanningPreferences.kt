@@ -54,3 +54,53 @@ data class MealAlternative(
     val merchantId: String,
     val activityId: String?,
 )
+
+/**
+ * 单品临时餐次备选（B06）：只保留选餐需要的快照资料（菜名、来源、位置、参考价），
+ * 不要求永久建店；实际选定后再决定是否保存商家。
+ * 单独存在偏好键 `meal_dish_alternatives`，旧数据缺键时按空列表处理。
+ */
+@kotlinx.serialization.Serializable
+data class DishAlternative(
+    val day: Long,
+    val slot: MealSlot,
+    val dishName: String,
+    val merchantId: String? = null,
+    val merchantName: String? = null,
+    val canteen: String? = null,
+    val floor: String? = null,
+    val stall: String? = null,
+    val referencePriceCents: Long? = null,
+    val sourceLabel: String? = null,
+    val createdAtEpochMillis: Long = 0,
+) {
+    /** 去重身份：同用餐日、同餐次、同菜名与同一来源视为同一条备选。 */
+    val identity: String
+        get() = identityOf(day, slot, dishName, merchantId, canteen, floor, stall)
+
+    companion object {
+        fun normalizedDishName(raw: String): String = raw.trim().lowercase()
+
+        fun identityOf(
+            day: Long,
+            slot: MealSlot,
+            dishName: String,
+            merchantId: String?,
+            canteen: String?,
+            floor: String?,
+            stall: String?,
+        ): String = listOf(
+            day.toString(),
+            slot.name,
+            normalizedDishName(dishName),
+            merchantId?.trim().orEmpty(),
+            canteen?.trim().orEmpty(),
+            floor?.trim().orEmpty(),
+            stall?.trim().orEmpty(),
+        ).joinToString("|")
+    }
+}
+
+/** 去重并按最近添加排序：同身份只保留后写入的一条。 */
+fun List<DishAlternative>.dedupedDishAlternatives(): List<DishAlternative> =
+    distinctBy { it.identity }

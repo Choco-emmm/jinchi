@@ -77,6 +77,7 @@ import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.recommend.RecommendationReason
 import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
@@ -168,9 +169,15 @@ fun EatDecisionSection(
     onOpenPoolRules: (() -> Unit)? = null,
     state: MealDeck = remember { MealDeck() },
     alternatives: List<Pair<String, String?>> = emptyList(),
+    dishAlternatives: List<DishAlternative> = emptyList(),
     onFlip: () -> Unit = {},
     onKeep: (Recommendation) -> Unit = {},
     onRemoveAlternative: (Pair<String, String?>) -> Unit = {},
+    onRemoveDishAlternative: (DishAlternative) -> Unit = {},
+    onChooseDishAlternative: (DishAlternative) -> Unit = {},
+    onSaveDishMerchant: (DishAlternative) -> Unit = {},
+    onOpenDish: ((String, String?) -> Unit)? = null,
+    onOpenCanteen: (String) -> Unit = {},
     nowEpochMillis: Long = Long.MIN_VALUE,
     onAskAiForAlternatives: (List<Recommendation>, (Pair<String, String?>?) -> Unit) -> Unit = { _, done -> done(null) },
     onSession: (String) -> Unit = {},
@@ -277,13 +284,13 @@ fun EatDecisionSection(
             index = 0
         }
     }
-    if (merchants.isEmpty() && recommendations.isEmpty() && history.isEmpty() && saved.isEmpty()) {
+    if (merchants.isEmpty() && recommendations.isEmpty() && history.isEmpty() && saved.isEmpty() && dishAlternatives.isEmpty()) {
         EatEmptyCard("还没有常吃或团餐商家", "录入常点的外卖店或校园团餐，配置首选渠道入口。",
             "添加第一家商家", onAddMerchant, Modifier.testTag("eat_empty_guide"))
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (targetSelector != null || saved.isNotEmpty()) {
+        if (targetSelector != null || saved.isNotEmpty() || dishAlternatives.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -301,7 +308,7 @@ fun EatDecisionSection(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                     modifier = Modifier.heightIn(min = 44.dp).testTag("meal_compare_alternatives"),
                 ) {
-                    Text("本餐备选 ${saved.size} ›", fontWeight = FontWeight.SemiBold)
+                    Text("本餐备选 ${saved.size + dishAlternatives.size} ›", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -395,6 +402,20 @@ fun EatDecisionSection(
                 onSource = ::pickSource,
                 onPantryOnly = ::pickPantryOnly,
                 onFilters = ::pickFilters,
+                canteens = (merchants + recommendations.map { it.profile })
+                    .map { it.merchant }
+                    .distinctBy { it.id }
+                    .filter { it.supplyMode == SupplyMode.ON_SITE && it.venueKind == OnSiteKind.CANTEEN }
+                    .map { merchant ->
+                        merchants.firstOrNull { it.merchant.id == merchant.id }
+                            ?: recommendations.firstOrNull { it.profile.merchant.id == merchant.id }?.profile
+                            ?: com.campuseats.storage.MerchantProfile(merchant, emptyList(), emptyList())
+                    },
+                onOpenCanteen = { id ->
+                    state.dismissGuidance()
+                    showConditions = false
+                    onOpenCanteen(id)
+                },
                 onOpenPoolRules = onOpenPoolRules?.let { open ->
                     {
                         state.dismissGuidance()
@@ -405,7 +426,7 @@ fun EatDecisionSection(
                 modifier = Modifier.bringIntoViewRequester(conditionsAnchor),
             )
         }
-        val deckEmpty = recommendations.isEmpty() && history.isEmpty() && saved.isEmpty()
+        val deckEmpty = recommendations.isEmpty() && history.isEmpty() && saved.isEmpty() && dishAlternatives.isEmpty()
         if (!deckEmpty) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -619,6 +640,15 @@ fun EatDecisionSection(
                 ) {
                     Text("详情", fontWeight = FontWeight.SemiBold)
                 }
+                val isCanteenCard = current.profile.merchant.let {
+                    it.supplyMode == SupplyMode.ON_SITE && it.venueKind == OnSiteKind.CANTEEN
+                }
+                if (live != null && isCanteenCard) TextButton(
+                    onClick = { onOpenCanteen(current.profile.merchant.id) },
+                    modifier = Modifier.align(Alignment.CenterHorizontally).testTag("eat_open_canteen_picker"),
+                ) {
+                    Text("在本食堂选档口和菜品", fontWeight = FontWeight.SemiBold)
+                }
             }
         }
 
@@ -626,8 +656,13 @@ fun EatDecisionSection(
             val valid = validMealAlternatives(saved, recommendations, nowEpochMillis)
             MealAlternativeComparisonDialog(
                 alternatives = valid,
-                savedCount = saved.size,
+                savedCount = saved.size + dishAlternatives.size,
                 unavailableKeys = saved.filter { key -> valid.none { it.profile.merchant.id == key.first && it.activityId == key.second } },
+                dishAlternatives = dishAlternatives,
+                onRemoveDishAlternative = onRemoveDishAlternative,
+                onChooseDishAlternative = onChooseDishAlternative,
+                onSaveDishMerchant = onSaveDishMerchant,
+                onOpenDish = onOpenDish,
                 merchantNames = merchants.associate { it.merchant.id to it.merchant.name } +
                     recommendations.mapNotNull { rec ->
                         rec.pantryItem?.let { pantry ->
@@ -708,6 +743,8 @@ private fun MealConditionsPanel(
     onSource: (SupplyMode?) -> Unit,
     onPantryOnly: (Boolean) -> Unit,
     onFilters: (RecommendationFilters) -> Unit,
+    canteens: List<MerchantProfile> = emptyList(),
+    onOpenCanteen: (String) -> Unit = {},
     onOpenPoolRules: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -787,6 +824,20 @@ private fun MealConditionsPanel(
                         label = kind.displayName,
                         modifier = Modifier.testTag("eat_filter_venue_${kind.code}"),
                     )
+                }
+            }
+            // 「只看食堂」时可直接限定在某个食堂内选档口和菜品（第 89 条）。
+            if (filters.venueKind == OnSiteKind.CANTEEN && canteens.isNotEmpty()) {
+                Text("在某个食堂内选", style = MaterialTheme.typography.labelLarge)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    canteens.forEach { canteen ->
+                        MealFilterChip(
+                            selected = false,
+                            onClick = { onOpenCanteen(canteen.merchant.id) },
+                            label = canteen.merchant.name,
+                            modifier = Modifier.testTag("eat_open_canteen_${canteen.merchant.id}"),
+                        )
+                    }
                 }
             }
             if (groups.isNotEmpty()) {
