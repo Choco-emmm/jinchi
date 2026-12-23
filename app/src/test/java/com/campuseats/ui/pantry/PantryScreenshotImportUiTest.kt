@@ -15,6 +15,7 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -129,18 +130,27 @@ class PantryScreenshotImportUiTest {
 
     private fun allItems() = runBlocking { database.pantryItemDao().getAll() }
 
-    private fun enableVision() = runBlocking {
-        with(container.preferencesRepository) {
-            updateL2Config("https://example.test", "demo-vision")
-            markVisionPrivacyAcknowledged()
-            setAiVisionEnabled(true)
-        }
+    private fun configureVision() = runBlocking {
+        // 先登记人工能力标记，再写偏好，避免 produceState 在标记落地前缓存 UNKNOWN。
         container.modelSettingsProbeService.setVisionOverride(
             baseUrl = "https://example.test",
             modelName = "demo-vision",
             apiKey = "test-key",
             support = VisionSupport.SUPPORTED,
         )
+        with(container.preferencesRepository) {
+            updateL2Config("https://example.test", "demo-vision")
+            markVisionPrivacyAcknowledged()
+            setAiVisionEnabled(true)
+        }
+    }
+
+    private fun enableVision() {
+        configureVision()
+        composeRule.waitForIdle()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("截图识别")).fetchSemanticsNodes().isNotEmpty()
+        }
     }
 
     private class ImagePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
@@ -233,8 +243,11 @@ class PantryScreenshotImportUiTest {
 
     @Test
     fun pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches() {
+        configureVision()
         openPantry()
-        enableVision()
+        composeRule.waitUntil(5_000L) {
+            composeRule.onAllNodes(hasText("截图识别")).fetchSemanticsNodes().isNotEmpty()
+        }
         l2.response = Result.success(
             """{"items":[{"name":"贝果","quantity":2,"unitPriceCents":1200}]}""",
         )
