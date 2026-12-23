@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -25,16 +26,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.takeout.TakeoutOrder
+import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 
 /**
- * 首页外卖待办区块（B32）。沿用既有「待取餐」卡片层级与比例，不另起版式；
+ * 首页外卖待办区块（B32/B34）。沿用既有「待取餐」卡片层级与比例，不另起版式；
  * 仅展示进行中的外卖订单，「我拿到了」只置终态，不自动写用餐记录。
+ *
+ * B34：未确认归属的订单提供「本人这餐 / 他人的 / 饮料」归类；确认本人餐次后才推进默认翻牌，
+ * 其余归类不推进。配送、实际取走、记一餐彼此独立。
  */
 @Composable
 fun HomeTakeoutSection(
     orders: List<TakeoutOrder>,
     onMarkedPickedUp: (String) -> Unit,
+    onConfirmOwnMeal: (String) -> Unit,
+    onMarkOtherPerson: (String) -> Unit,
+    onMarkDrink: (String) -> Unit,
 ) {
     if (orders.isEmpty()) return
 
@@ -54,6 +62,9 @@ fun HomeTakeoutSection(
                 TakeoutOrderRow(
                     order = order,
                     onMarkedPickedUp = onMarkedPickedUp,
+                    onConfirmOwnMeal = onConfirmOwnMeal,
+                    onMarkOtherPerson = onMarkOtherPerson,
+                    onMarkDrink = onMarkDrink,
                 )
             }
             if (visible.size > 1) {
@@ -81,6 +92,9 @@ fun HomeTakeoutSection(
 private fun TakeoutOrderRow(
     order: TakeoutOrder,
     onMarkedPickedUp: (String) -> Unit,
+    onConfirmOwnMeal: (String) -> Unit,
+    onMarkOtherPerson: (String) -> Unit,
+    onMarkDrink: (String) -> Unit,
 ) {
     val statusLabel = when (order.status) {
         TakeoutOrderStatus.PENDING_DELIVERY -> "待送达"
@@ -89,6 +103,8 @@ private fun TakeoutOrderRow(
         TakeoutOrderStatus.CANCELLED -> "已取消"
     }
     val itemSummary = order.items.joinToString("、") { "${it.name}×${it.quantity}" }
+    val classified = order.role != TakeoutOrderRole.UNCONFIRMED
+    val mealLabel = order.mealSlot?.let { "${order.role.displayName} · ${it.displayName}" }
 
     Row(
         modifier = Modifier
@@ -102,6 +118,9 @@ private fun TakeoutOrderRow(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(order.platform.displayName, style = MaterialTheme.typography.labelMedium)
                 Text(statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                mealLabel?.let { label ->
+                    Text(label, style = MaterialTheme.typography.labelMedium)
+                }
                 order.pickupPointRaw?.let { point ->
                     Text("取餐点：$point", style = MaterialTheme.typography.labelMedium)
                 }
@@ -124,13 +143,35 @@ private fun TakeoutOrderRow(
         if (order.status == TakeoutOrderStatus.PENDING_DELIVERY ||
             order.status == TakeoutOrderStatus.AWAITING_PICKUP
         ) {
-            Button(
-                contentPadding = PaddingValues(horizontal = 12.dp),
-                onClick = { onMarkedPickedUp(order.id) },
-                modifier = Modifier.testTag("home_takeout_picked_up_${order.id}"),
-            ) {
-                Text("我拿到了")
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!classified) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TonalAction("本人这餐") { onConfirmOwnMeal(order.id) }
+                        TonalAction("他人的") { onMarkOtherPerson(order.id) }
+                        TonalAction("饮料") { onMarkDrink(order.id) }
+                    }
+                }
+                Button(
+                    contentPadding = PaddingValues(horizontal = 12.dp),
+                    onClick = { onMarkedPickedUp(order.id) },
+                    modifier = Modifier.testTag("home_takeout_picked_up_${order.id}"),
+                ) {
+                    Text("我拿到了")
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun TonalAction(text: String, onClick: () -> Unit) {
+    Button(
+        contentPadding = PaddingValues(horizontal = 10.dp),
+        colors = ButtonDefaults.buttonColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+        ),
+        onClick = onClick,
+    ) {
+        Text(text, style = MaterialTheme.typography.labelMedium)
     }
 }

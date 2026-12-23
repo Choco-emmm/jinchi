@@ -1,6 +1,7 @@
 package com.campuseats.takeout
 
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MealSlot
 import com.google.common.truth.Truth.assertThat
 import org.junit.Test
 
@@ -195,5 +196,34 @@ class TakeoutOrderStateMachineTest {
             null, signal(TakeoutSignalKind.PICKED_UP, "12345678"), 1_000, ::nextId,
         )
         assertThat(result).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+    }
+
+    @Test
+    fun `auto receipt keeps manual record fields`() {
+        val manual = TakeoutOrder(
+            id = "o-manual",
+            platform = ChannelPlatform.MEITUAN,
+            platformOrderId = "77777777",
+            merchantName = "人工登记的店",
+            items = listOf(TakeoutOrderItem("手工意面", 1)),
+            status = TakeoutOrderStatus.PENDING_DELIVERY,
+            manual = true,
+            mealSlot = MealSlot.LUNCH,
+            mealConfirmed = true,
+            role = TakeoutOrderRole.OWN_MEAL,
+            createdAtEpochMillis = 1_000,
+            updatedAtEpochMillis = 1_000,
+        )
+        val result = TakeoutOrderStateMachine.apply(
+            manual,
+            TakeoutParsedSignal(TakeoutSignalKind.ORDER_ACCEPTED, "77777777", "回执商家"),
+            1_010,
+            ::nextId,
+        )
+        val updated = (result as TakeoutApplyResult.Updated).order
+        assertThat(updated.merchantName).isEqualTo("人工登记的店")
+        assertThat(updated.items).containsExactly(TakeoutOrderItem("手工意面", 1))
+        assertThat(updated.mealSlot).isEqualTo(MealSlot.LUNCH)
+        assertThat(updated.manual).isTrue()
     }
 }

@@ -61,6 +61,7 @@ import com.campuseats.storage.db.TrackedItemEntity
 import com.campuseats.storage.db.TakeoutOrderEntity
 import com.campuseats.storage.db.WatchSourceEntity
 import com.campuseats.takeout.TakeoutOrder
+import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 import com.campuseats.storage.db.toDomain
 import com.campuseats.storage.db.toEntity
@@ -1657,6 +1658,11 @@ class BackupService(
         pickedUpAtEpochMillis = pickedUpAtEpochMillis,
         cancelledAtEpochMillis = cancelledAtEpochMillis,
         aiAssisted = aiAssisted,
+        manual = manual,
+        mealDateEpochDay = mealDateEpochDay,
+        mealSlot = mealSlot,
+        mealConfirmed = mealConfirmed,
+        role = role,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -1675,6 +1681,11 @@ class BackupService(
         pickedUpAtEpochMillis = pickedUpAtEpochMillis,
         cancelledAtEpochMillis = cancelledAtEpochMillis,
         aiAssisted = aiAssisted,
+        manual = manual,
+        mealDateEpochDay = mealDateEpochDay,
+        mealSlot = MealSlot.fromRaw(mealSlot),
+        mealConfirmed = mealConfirmed,
+        role = TakeoutOrderRole.fromRaw(role),
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )

@@ -5,6 +5,9 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
+import com.campuseats.takeout.TakeoutApplyResult
+import com.campuseats.takeout.TakeoutOrderItem
+import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 import com.campuseats.takeout.TakeoutParsedSignal
 import com.campuseats.takeout.TakeoutSignalKind
@@ -169,5 +172,140 @@ class TakeoutOrderRepositoryTest {
         val restored = repository.getAll()
         assertThat(restored).hasSize(1)
         assertThat(restored.single().id).isEqualTo(order.id)
+    }
+
+    @Test
+    fun `manual order persists manual flag and meal linkage`() = runTest {
+        val manual = repository.createManual(
+            ChannelPlatform.MEITUAN, null, "人工店",
+            listOf(TakeoutOrderItem("手工意面", 1)), 10_000L, MealSlot.LUNCH,
+        )
+
+        assertThat(manual.manual).isTrue()
+        assertThat(manual.mealDateEpochDay).isEqualTo(10_000L)
+        assertThat(manual.mealSlot).isEqualTo(MealSlot.LUNCH)
+        assertThat(manual.role).isEqualTo(TakeoutOrderRole.UNCONFIRMED)
+        assertThat(repository.getAll()).hasSize(1)
+    }
+
+    @Test
+    fun `reliable order id updates same order and keeps manual record`() = runTest {
+        repository.createManual(
+            ChannelPlatform.MEITUAN, "77777777", "人工店",
+            listOf(TakeoutOrderItem("手工意面", 1)), null, null,
+        )
+
+        val res = repository.applySignal(accepted("77777777", "回执商家"))
+        assertThat(res).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+
+        val stored = repository.getAll().single()
+        assertThat(stored.merchantName).isEqualTo("人工店")
+        assertThat(stored.items.single().name).isEqualTo("手工意面")
+        assertThat(stored.manual).isTrue()
+    }
+
+    @Test
+    fun `same store within window is ambiguous and does not write a second order`() = runTest {
+        repository.createManual(
+            ChannelPlatform.MEITUAN, null, "人工店", emptyList(), null, null,
+        )
+
+        val res = repository.applySignal(accepted(orderId = null, merchant = "人工店"))
+        assertThat(res).isInstanceOf(TakeoutApplyResult.AmbiguousMatch::class.java)
+        assertThat(repository.getAll()).hasSize(1)
+    }
+
+    @Test
+    fun `accept ambiguous match merges reliable order id`() = runTest {
+        repository.createManual(
+            ChannelPlatform.MEITUAN, null, "人工店", emptyList(), null, null,
+        )
+        val ambiguous = repository.applySignal(accepted(orderId = null, merchant = "人工店"))
+                as TakeoutApplyResult.AmbiguousMatch
+
+        val merged = repository.acceptAmbiguousMatch(
+            ambiguous.manualId,
+            TakeoutParsedSignal(TakeoutSignalKind.ORDER_ACCEPTED, "99999999", "人工店"),
+        )
+        assertThat(merged!!.platformOrderId).isEqualTo("99999999")
+        assertThat(merged.manual).isTrue()
+    }
+
+    @Test
+    fun `late receipt outside window creates a new order and does not merge manual`() = runTest {
+        repository.createManual(
+            ChannelPlatform.MEITUAN, null, "人工店", emptyList(), null, null,
+        )
+        clock.advanceByMillis(2 * 60 * 60_000L)
+
+        val res = repository.applySignal(accepted(orderId = null, merchant = "人工店"))
+        assertThat(res).isInstanceOf(TakeoutApplyResult.Created::class.java)
+        assertThat(repository.getAll()).hasSize(2)
+    }
+
+    @Test
+    fun `two orders in same meal coexist`() = runTest {
+        repository.createManual(ChannelPlatform.MEITUAN, "111", "店A", emptyList(), 10_000L, MealSlot.LUNCH)
+        repository.createManual(ChannelPlatform.MEITUAN, "222", "店B", emptyList(), 10_000L, MealSlot.LUNCH)
+
+        val orders = repository.getAll()
+        assertThat(orders).hasSize(2)
+        assertThat(orders.map { it.mealSlot }).containsExactly(MealSlot.LUNCH, MealSlot.LUNCH)
+    }
+
+    @Test
+    fun `cancelling one leaves the other and late message does not resurrect`() = runTest {
+        val first = (repository.applySignal(accepted("11111111")) as TakeoutApplyResult.Created).order
+        repository.applySignal(accepted("22222222"))
+        repository.markCancelled(first.id)
+
+        val late = repository.applySignal(
+            TakeoutParsedSignal(TakeoutSignalKind.DROPPED_AT_PICKUP, "11111111", "东门轻食", "南门外卖柜"),
+        )
+        assertThat(late).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+
+        val active = repository.getAll().filter { it.isActive }
+        assertThat(active.map { it.platformOrderId }).containsExactly("22222222")
+    }
+
+    @Test
+    fun `confirm own meal marks it and advances`() = runTest {
+        val order = repository.createManual(
+            ChannelPlatform.MEITUAN, "333", "店", emptyList(), null, null,
+        )
+
+        val updated = repository.confirmOwnMeal(order.id, 10_000L, MealSlot.LUNCH)
+        assertThat(updated!!.role).isEqualTo(TakeoutOrderRole.OWN_MEAL)
+        assertThat(updated.mealConfirmed).isTrue()
+        assertThat(updated.advancesToNextMeal).isTrue()
+    }
+
+    @Test
+    fun `other person and drink clear meal and do not advance`() = runTest {
+        val order = repository.createManual(
+            ChannelPlatform.MEITUAN, "333", "店", emptyList(), null, null,
+        )
+        val confirmed = repository.confirmOwnMeal(order.id, 10_000L, MealSlot.LUNCH)
+
+        val other = repository.markOtherPerson(confirmed!!.id)
+        assertThat(other!!.role).isEqualTo(TakeoutOrderRole.OTHER_PERSON)
+        assertThat(other.mealConfirmed).isFalse()
+        assertThat(other.advancesToNextMeal).isFalse()
+
+        val drink = repository.markDrink(confirmed.id)
+        assertThat(drink!!.role).isEqualTo(TakeoutOrderRole.DRINK)
+        assertThat(drink.advancesToNextMeal).isFalse()
+    }
+
+    @Test
+    fun `relink meal corrects the linkage`() = runTest {
+        val order = repository.createManual(
+            ChannelPlatform.MEITUAN, "333", "店", emptyList(), null, null,
+        )
+
+        val relinked = repository.relinkMeal(order.id, 10_001L, MealSlot.DINNER, confirmed = false)
+        assertThat(relinked!!.mealDateEpochDay).isEqualTo(10_001L)
+        assertThat(relinked.mealSlot).isEqualTo(MealSlot.DINNER)
+        assertThat(relinked.mealConfirmed).isFalse()
     }
 }

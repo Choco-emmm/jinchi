@@ -5182,6 +5182,37 @@ class BackupServiceTest {
     }
 
     @Test
+    fun fullBackupRoundTripsTakeoutMealLinkageAndRole() = runTest {
+        val manual = takeout.createManual(
+            com.campuseats.storage.ChannelPlatform.MEITUAN,
+            "77777777",
+            "人工店",
+            listOf(com.campuseats.takeout.TakeoutOrderItem("手工意面", 1)),
+            10_000L,
+            com.campuseats.storage.MealSlot.LUNCH,
+        )
+        takeout.confirmOwnMeal(manual.id, 10_000L, com.campuseats.storage.MealSlot.LUNCH)
+
+        val text = service.encode(service.exportFull())
+
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-takeout-meal")),
+        )
+
+        val restored = targetDb.takeoutOrderDao().getAll().single()
+        assertThat(restored.manual).isTrue()
+        assertThat(restored.mealDateEpochDay).isEqualTo(10_000L)
+        assertThat(restored.mealSlot).isEqualTo("LUNCH")
+        assertThat(restored.mealConfirmed).isTrue()
+        assertThat(restored.role).isEqualTo("OWN_MEAL")
+        targetDb.close()
+    }
+
+    @Test
     fun legacyBackupWithoutTakeoutOrders_decodesToEmptyAndImportsSafely() = runTest {
         val legacy = BackupFile(
             schemaVersion = 1,
