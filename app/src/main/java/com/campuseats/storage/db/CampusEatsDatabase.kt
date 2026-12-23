@@ -64,7 +64,9 @@ import com.campuseats.storage.ChannelPlatform
     // #499 商家档案补学校/校区/食堂/楼层/具名档口，用餐记录补档口列，升到 46。
     // B08（#502）：商家表补本人评价 / 可分享介绍两列，联系人表补出处说明列，升到 47。
     // B32：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），升到 48。
-    version = 48,
+    // Spec2-9：商家表补 ON_SITE 场所子类型 venueKind（CANTEEN/RESTAURANT/DRINK_SHOP/GENERIC），
+    // 旧库缺省 GENERIC，不凭 canteen 字段反推，升到 49。
+    version = 49,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1115,6 +1117,19 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 48 → 49：Spec2-9 到店子类型。
+         * - `merchants` 补可空 `venueKind` 编码列；存量商家一律缺省 `GENERIC`，
+         *   不读取 / 猜测 `canteen` 字段，迁移后由用户在编辑时校正。
+         */
+        internal val MIGRATION_48_49 = object : Migration(48, 49) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `merchants` ADD COLUMN `venueKind` TEXT NOT NULL DEFAULT 'GENERIC'"
+                )
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1287,6 +1302,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_45_46,
                     MIGRATION_46_47,
                     MIGRATION_47_48,
+                    MIGRATION_48_49,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

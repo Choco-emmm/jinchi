@@ -90,6 +90,7 @@ import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.NoteKind
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.OnSiteState
 import com.campuseats.storage.onSiteState
 import com.campuseats.storage.PickupPoint
@@ -164,6 +165,8 @@ fun MerchantDetailScreen(
     artHistory: List<String> = emptyList(),
     pantrySlot: @Composable (String) -> Unit = {},
     trackedSlot: @Composable (String) -> Unit = {},
+    /** 食堂档口分区插槽：宿主注入挂在该食堂下的具名档口列表。 */
+    stallsSlot: @Composable (MerchantProfile) -> Unit = {},
     /** 「正在开的团」区块插槽：宿主注入该商家的开团活动列表。 */
     activitiesSlot: @Composable (String) -> Unit = {},
     /** AI 推测规律（ACTIVE）；锁定规则由商家资料与来源常用取餐点只读汇总。 */
@@ -211,8 +214,10 @@ fun MerchantDetailScreen(
     }
 
     // B08：配置分区按供给形态决定；零售品牌无群规则 / 发团规律配置分区。记录 / 联系人空区隐藏。
-    val sections = resolveDetailSections(
+    // Spec2-9：到店子类型（食堂 / 普通餐厅 / 饮品店 / 通用）决定食堂档口 / 推荐菜 / 菜单分流。
+    val sections = DetailSections.resolve(
         supplyMode = profile?.merchant?.supplyMode ?: SupplyMode.DELIVERY,
+        venueKind = profile?.merchant?.venueKind ?: OnSiteKind.GENERIC,
         hasRecords = hasRecords,
         hasContacts = hasContacts,
     )
@@ -386,22 +391,25 @@ fun MerchantDetailScreen(
                         }
                     }
 
-                    profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
-                        Card(
-                            shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
-                            colors = androidx.compose.material3.CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("merchant_menu_card"),
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                    // 非到店形态的菜单留在概览卡内；到店非食堂的菜单独立到「菜单」分区，食堂不展示菜单文本。
+                    if (profile.merchant.supplyMode != SupplyMode.ON_SITE) {
+                        profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
+                            Card(
+                                shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                                colors = androidx.compose.material3.CardDefaults.cardColors(
+                                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("merchant_menu_card"),
                             ) {
-                                Text("本期菜单", style = MaterialTheme.typography.labelMedium)
-                                Text(menu, style = MaterialTheme.typography.bodyMedium)
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Text("本期菜单", style = MaterialTheme.typography.labelMedium)
+                                    Text(menu, style = MaterialTheme.typography.bodyMedium)
+                                }
                             }
                         }
                     }
@@ -491,11 +499,46 @@ fun MerchantDetailScreen(
                 }
             }
 
+            if (sections.stallsVisible) {
+                DetailSectionHeader("档口", "detail_stalls_section")
+                stallsSlot(profile)
+            }
+
+            if (sections.recommendedDishesVisible) {
+                DetailSectionHeader("推荐菜", "detail_recommended_dishes_section")
+                trackedSlot(profile.merchant.id)
+            }
+
+            if (sections.menuVisible) {
+                DetailSectionHeader("菜单", "detail_menu_section")
+                profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
+                    Card(
+                        shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
+                        colors = androidx.compose.material3.CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("merchant_menu_card"),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                        ) {
+                            Text("本期菜单", style = MaterialTheme.typography.labelMedium)
+                            Text(menu, style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
+
             if (sections.recordsVisible) {
                 DetailSectionHeader("记录", "detail_records_section")
                 activitiesSlot(profile.merchant.id)
                 pantrySlot(profile.merchant.id)
-                trackedSlot(profile.merchant.id)
+                if (sections.trackedSlotInRecords()) {
+                    trackedSlot(profile.merchant.id)
+                }
                 recordsSlot(profile.merchant.id)
             }
 

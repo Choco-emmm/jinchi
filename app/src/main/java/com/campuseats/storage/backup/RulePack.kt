@@ -8,6 +8,7 @@ import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.WatchSourceEntity
@@ -125,6 +126,8 @@ object MessageAccessAdviceOptions {
 data class RulePackMerchant(
     val name: String,
     val supplyMode: String,
+    /** ON_SITE 场所子类型编码；旧清单缺字段回落 GENERIC，不凭 canteen 字段猜测。 */
+    val venueKind: String? = null,
     val aliases: List<String> = emptyList(),
     val groups: List<String> = emptyList(),
     val channels: List<RulePackChannel> = emptyList(),
@@ -187,6 +190,8 @@ data class RulePackFilter(
     val stance: MerchantStance? = null,
     val group: String? = null,
     val includeArchived: Boolean = false,
+    /** 到店场所子类型过滤；null 表示不按子类型区分。 */
+    val venueKind: OnSiteKind? = null,
 )
 
 data class RulePackCatalog(
@@ -201,6 +206,9 @@ data class RulePackCatalog(
             if (!filter.includeArchived && choice.isArchived) return@filter false
             if (filter.supplyMode != null &&
                 runCatching { SupplyMode.fromCode(merchant.supplyMode) }.getOrNull() != filter.supplyMode
+            ) return@filter false
+            if (filter.venueKind != null &&
+                OnSiteKind.fromCode(merchant.venueKind) != filter.venueKind
             ) return@filter false
             if (filter.stance != null && choice.stance != filter.stance) return@filter false
             if (filter.group != null && filter.group !in merchant.groups) return@filter false
@@ -281,7 +289,8 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
             stance = merchant.stance,
             isArchived = merchant.isArchived,
             merchant = RulePackMerchant(
-                name = merchant.name, supplyMode = merchant.supplyMode.code, aliases = merchant.aliases,
+                name = merchant.name, supplyMode = merchant.supplyMode.code,
+                venueKind = merchant.venueKind.code, aliases = merchant.aliases,
                 groups = memberships[id].orEmpty().mapNotNull { link -> groups[link.groupId] },
                 canteen = merchant.canteen,
                 floor = merchant.floor,

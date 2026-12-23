@@ -202,6 +202,7 @@ class MerchantRepository(
             name = cleanedName,
             aliases = cleanedAliases,
             supplyMode = draft.supplyMode,
+            venueKind = draft.venueKind ?: existing.merchant.venueKind,
             stance = draft.stance,
             schedule = draft.schedule ?: existing.merchant.schedule,
             noteUrl = cleanedNoteUrl,
@@ -451,6 +452,7 @@ class MerchantRepository(
             name = cleanedName,
             aliases = cleanedAliases,
             supplyMode = draft.supplyMode,
+            venueKind = draft.venueKind ?: OnSiteKind.GENERIC,
             stance = draft.stance,
             noteUrl = cleanedNoteUrl,
             notes = cleanedNotes,
@@ -561,6 +563,7 @@ class MerchantRepository(
     private fun matchesFilter(profile: MerchantProfile, filter: MerchantFilter): Boolean {
         if (!filter.includeArchived && profile.merchant.isArchived) return false
         if (filter.supplyMode != null && profile.merchant.supplyMode != filter.supplyMode) return false
+        if (filter.venueKind != null && profile.merchant.venueKind != filter.venueKind) return false
         if (filter.stance != null && profile.merchant.stance != filter.stance) return false
         if (filter.groupId != null && profile.groups.none { it.id == filter.groupId }) return false
         val q = filter.query.trim()

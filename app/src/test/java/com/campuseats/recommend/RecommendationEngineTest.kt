@@ -3,6 +3,7 @@ package com.campuseats.recommend
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
@@ -19,6 +20,7 @@ class RecommendationEngineTest {
         mode: SupplyMode,
         schedule: MerchantSchedule = MerchantSchedule.PERMANENT,
         openOnEpochDay: Int? = null,
+        venueKind: OnSiteKind = OnSiteKind.GENERIC,
     ) = run {
         val base = TestFixtures.merchantProfile(
             id = id,
@@ -26,7 +28,13 @@ class RecommendationEngineTest {
             supplyMode = mode,
             stance = MerchantStance.FAVORITE,
         )
-        base.copy(merchant = base.merchant.copy(schedule = schedule, openOnEpochDay = openOnEpochDay))
+        base.copy(
+            merchant = base.merchant.copy(
+                schedule = schedule,
+                openOnEpochDay = openOnEpochDay,
+                venueKind = venueKind,
+            ),
+        )
     }
 
     @Test
@@ -56,6 +64,24 @@ class RecommendationEngineTest {
         assertThat(ids).doesNotContain(retail.merchant.id)
         assertThat(ids).doesNotContain(bakery.merchant.id)
         assertThat(ids).containsExactly(delivery.merchant.id, campus.merchant.id)
+    }
+
+    @Test
+    fun venueKindFilter_keepsOnlySelectedOnSiteKind() {
+        val canteen = profile("canteen", "三饭", SupplyMode.ON_SITE, venueKind = OnSiteKind.CANTEEN)
+        val restaurant = profile("restaurant", "糖水铺", SupplyMode.ON_SITE, venueKind = OnSiteKind.RESTAURANT)
+        val drink = profile("drink", "茶饮店", SupplyMode.ON_SITE, venueKind = OnSiteKind.DRINK_SHOP)
+
+        val result = engine.rank(
+            candidates = listOf(canteen, restaurant, drink),
+            recordsByMerchant = emptyMap(),
+            urgentCutoffs = emptyMap(),
+            filters = RecommendationFilters(venueKind = OnSiteKind.CANTEEN),
+            nowEpochMillis = now,
+            todayEpochDay = 0,
+        )
+
+        assertThat(result.map { it.profile.merchant.id }).containsExactly(canteen.merchant.id)
     }
 
     @Test

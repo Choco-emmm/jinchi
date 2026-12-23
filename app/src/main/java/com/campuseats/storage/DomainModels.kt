@@ -109,6 +109,33 @@ sealed interface SupplyMode {
 }
 
 /**
+ * 到店子类型（GLOSSARY.md「到店子类型」）：挂在 [SupplyMode.ON_SITE] 之下的轻量场所类型，
+ * 不是顶层供给形态。`GENERIC` 为缺省 / 未设置；旧数据不凭 `canteen` 字段猜测子类型。
+ *
+ * 编码稳定、未知编码明确处理：缺失 / 空白回落 `GENERIC`；出现过的非空但无法识别的编码
+ * 直接抛 [IllegalArgumentException]，不静默归到任何已知场所类型。
+ */
+enum class OnSiteKind(val code: String, val displayName: String) {
+    /** 缺省 / 未设置：通用实体店，详情页按普通实体店分流。 */
+    GENERIC("GENERIC", "通用实体店"),
+    /** 食堂：详情页按概览 / 档口 / 推荐菜 / 记录分流。 */
+    CANTEEN("CANTEEN", "食堂"),
+    /** 普通餐厅。 */
+    RESTAURANT("RESTAURANT", "普通餐厅"),
+    /** 饮品店。 */
+    DRINK_SHOP("DRINK_SHOP", "饮品店");
+
+    companion object {
+        /** 按持久化编码反序列化；缺失 / 空白回落 [GENERIC]，未知非空编码抛错，不静默降级。 */
+        fun fromCode(raw: String?): OnSiteKind {
+            if (raw.isNullOrBlank()) return GENERIC
+            return entries.firstOrNull { it.code == raw }
+                ?: throw IllegalArgumentException("未知到店子类型编码: $raw")
+        }
+    }
+}
+
+/**
  * 出摊节奏（GLOSSARY.md「出摊节奏」，ADR-0015）：与供给形态正交，回答「今天在不在场」。
  * 常驻（默认）始终在场；临时出摊默认不进当日推荐候选，需当日点「今天出摊了」才进入当天。
  */
@@ -223,6 +250,8 @@ data class Merchant(
     val name: String,
     val aliases: List<String>,
     val supplyMode: SupplyMode,
+    /** ON_SITE 下的场所子类型；非到店形态沿用缺省 [OnSiteKind.GENERIC]，不升格为顶层形态。 */
+    val venueKind: OnSiteKind = OnSiteKind.GENERIC,
     val stance: MerchantStance,
     val noteUrl: String?,
     /** 纯文本私人备注（口味避坑 / 包邮门槛 / 上新规律）；仅本机，不进清单、分享与 AI 上下文。 */
@@ -348,6 +377,8 @@ data class MerchantDraft(
     val name: String,
     val aliases: List<String> = emptyList(),
     val supplyMode: SupplyMode,
+    /** ON_SITE 场所子类型；null 表示沿用既有值（捕获 / 合并链路不覆盖），新建缺省 GENERIC。 */
+    val venueKind: OnSiteKind? = null,
     val stance: MerchantStance = MerchantStance.TO_EXPLORE,
     /** 出摊节奏；为空表示沿用既有值（捕获链路只改其他字段时不清空节奏）。 */
     val schedule: MerchantSchedule? = null,
@@ -404,5 +435,7 @@ data class MerchantFilter(
     val stance: MerchantStance? = null,
     val groupId: String? = null,
     val includeArchived: Boolean = false,
+    /** 到店场所子类型过滤；null 表示不按子类型区分。 */
+    val venueKind: OnSiteKind? = null,
 )
 

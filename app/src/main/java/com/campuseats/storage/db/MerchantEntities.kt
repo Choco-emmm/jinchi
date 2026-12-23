@@ -15,6 +15,7 @@ import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.Merchant
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.projection
 import com.campuseats.storage.toRule
 import com.campuseats.storage.MerchantProfile
@@ -28,6 +29,8 @@ data class MerchantEntity(
     val name: String,
     val aliases: List<String>,
     val supplyMode: SupplyMode,
+    /** ON_SITE 场所子类型；旧库缺省 [OnSiteKind.GENERIC]，不凭 canteen 字段反推。 */
+    val venueKind: OnSiteKind = OnSiteKind.GENERIC,
     val stance: MerchantStance,
     val noteUrl: String?,
     val notes: String?,
@@ -65,6 +68,7 @@ data class MerchantEntity(
         name = name,
         aliases = aliases,
         supplyMode = supplyMode,
+        venueKind = venueKind,
         stance = stance,
         noteUrl = noteUrl,
         notes = notes,
