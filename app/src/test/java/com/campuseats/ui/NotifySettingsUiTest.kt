@@ -223,6 +223,50 @@ class NotifySettingsUiTest {
     }
 
     @Test
+    fun component_hostingCard_showsDefaultAndToggleFiresCallback() {
+        var toggled: Boolean? = null
+        composeRule.setContent {
+            NotifyCaptureSettingsScreen(
+                permissionGranted = false,
+                ignoredSources = emptyList(),
+                auditLogs = emptyList(),
+                zoneId = ZoneId.of("Asia/Shanghai"),
+                onBack = {},
+                onOpenPermissionSettings = {},
+                onRemoveIgnoredSource = {},
+                onClearAuditLogs = {},
+                hosting = com.campuseats.notify.NotificationHostingPolicy.DEFAULT,
+                onToggleHosting = { toggled = it },
+            )
+        }
+        composeRule.onNodeWithText("群消息托管").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("hosting_enabled_switch").performScrollTo().performClick()
+        assertThat(toggled).isTrue()
+    }
+
+    @Test
+    fun component_hostingEnabled_showsGlobalModeAndScopeChips() {
+        composeRule.setContent {
+            NotifyCaptureSettingsScreen(
+                permissionGranted = false,
+                ignoredSources = emptyList(),
+                auditLogs = emptyList(),
+                zoneId = ZoneId.of("Asia/Shanghai"),
+                onBack = {},
+                onOpenPermissionSettings = {},
+                onRemoveIgnoredSource = {},
+                onClearAuditLogs = {},
+                hosting = com.campuseats.notify.NotificationHostingPolicy(
+                    enabled = true,
+                    globalMode = com.campuseats.notify.NotificationGroupMode.AUTO_COLLAPSE,
+                ),
+            )
+        }
+        composeRule.onNodeWithText("自动收起").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("精选").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
     fun appPage_showsSeededAuditLog_andClearsThroughRepository() = runBlocking {
         container.preferencesRepository.completeMealPlanningOnboarding()
         container.captureAuditLogRepository.record(

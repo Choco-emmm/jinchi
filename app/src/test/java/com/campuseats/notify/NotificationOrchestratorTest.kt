@@ -12,6 +12,10 @@ import com.campuseats.capture.DurableInboxConsumerService
 import com.campuseats.capture.FakeInboxScheduler
 import com.campuseats.capture.GroupBuyActivitySavePort
 import com.campuseats.capture.GroupBuyCaptureOutcome
+import com.campuseats.notify.DismissOutcome
+import com.campuseats.notify.NotificationCaptureSink
+import com.campuseats.notify.NotificationDismissPort
+import com.campuseats.notify.NotificationDismissRequest
 import com.campuseats.capture.GroupBuyCaptureService
 import com.campuseats.capture.GroupBuyDismissalPort
 import com.campuseats.capture.NoOpCaptureAlertPort
@@ -1865,6 +1869,257 @@ class NotificationOrchestratorTest {
         assertThat(pending).hasSize(1)
         assertThat(pending.single().rawText).contains("3栋楼下")
         assertThat(l2.callCount).isEqualTo(0)
+    }
+
+    private class FakeDismissPort(
+        var outcome: DismissOutcome = DismissOutcome.DISMISSED,
+    ) : NotificationDismissPort {
+        val requests = mutableListOf<NotificationDismissRequest>()
+        override fun dismiss(request: NotificationDismissRequest): DismissOutcome {
+            requests += request
+            return outcome
+        }
+    }
+
+    private fun buildOrchestrator(dismissPort: NotificationDismissPort) = NotificationCaptureOrchestrator(
+        sink = sink,
+        auditRepository = auditRepository,
+        preferences = preferences,
+        watchSources = watchSources,
+        dismissPort = dismissPort,
+    )
+
+    @Test
+    fun hostingDisabled_boundMessage_doesNotDismiss() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).isEmpty()
+        assertThat(auditRepository.observeLogs().first().first().cleaned).isFalse()
+    }
+
+    @Test
+    fun enabledAutoCollapse_boundSaved_dismissesExactNotification() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        val snapshot = snap(
+            title = "甜品福利群",
+            text = "@所有人 明天 11:30 开团，栗子泥奶酪球",
+            id = 50,
+        )
+        orch.handle(snapshot)
+
+        assertThat(port.requests).hasSize(1)
+        val request = port.requests.single()
+        assertThat(request.key).isEqualTo(snapshot.key)
+        assertThat(request.tag).isEqualTo(snapshot.tag)
+        assertThat(request.id).isEqualTo(snapshot.id)
+        val log = auditRepository.observeLogs().first().first()
+        assertThat(log.cleaned).isTrue()
+        assertThat(log.rejectReason).isEqualTo("已收起同一条通知")
+    }
+
+    @Test
+    fun unboundGroup_autoCollapse_keepsNotification() = runTest {
+        createMerchant()
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "陌生群聊", text = "甜品商家A：明天 11:40 开团下单", id = 7))
+
+        assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun foldedMergedNotification_keptEvenWhenBound() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "[3条] 阿莉：这个多少钱", id = 50))
+
+        assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun ignoredMessage_boundGroup_keptAndNotAudited() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "阿莉：这个多少钱一份", id = 80))
+
+        assertThat(port.requests).isEmpty()
+        assertThat(auditRepository.observeLogs().first()).isEmpty()
+    }
+
+    @Test
+    fun saveFailure_keepsNotificationAndRecordsFailed() = runTest {
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val failingSink = object : NotificationCaptureSink {
+            override suspend fun ingestNotification(
+                groupKey: String,
+                messageId: String,
+                text: String,
+                epochMillis: Long,
+                channelTarget: String?,
+                isOwnMessage: Boolean,
+            ): GroupBuyCaptureOutcome = throw IllegalStateException("save failed")
+        }
+        val orch = NotificationCaptureOrchestrator(
+            sink = failingSink,
+            auditRepository = auditRepository,
+            preferences = preferences,
+            watchSources = watchSources,
+            dismissPort = port,
+        )
+
+        orch.handle(snap(title = "甜品福利群", text = "甜品商家A：明天 11:40 开团下单", id = 7))
+
+        assertThat(port.requests).isEmpty()
+        val log = auditRepository.observeLogs().first().first()
+        assertThat(log.outcome).isEqualTo("Failed")
+        assertThat(log.cleaned).isFalse()
+    }
+
+    @Test
+    fun notificationReplaced_isNotCollapsedAndRecordsReason() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort(DismissOutcome.NOT_PRESENT)
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).hasSize(1)
+        val log = auditRepository.observeLogs().first().first()
+        assertThat(log.cleaned).isFalse()
+        assertThat(log.rejectReason).isEqualTo("通知已替换或不存在，保留原通知")
+    }
+
+    @Test
+    fun pausedHosting_doesNotDismiss() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyHostingPaused(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun perGroupKeepOverride_keepsWhileGlobalCollapses() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        preferences.setNotifyPerGroupModes(mapOf("甜品福利群" to "KEEP"))
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun silentMode_doesNotDismiss() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT)
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("SILENT")
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).isEmpty()
+    }
+
+    @Test
+    fun localSource_collapsesEvenWhenAiSwitchesOff() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(
+            merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, parseMode = ParseMode.LOCAL_ONLY,
+        )
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        preferences.setAiGroupMessageEnabled(false)
+        preferences.setAiHostingEnabled(false)
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).hasSize(1)
+    }
+
+    @Test
+    fun aiEnhancedSource_groupMessageOff_keepsNotification() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(
+            merchant.merchant.id, "甜品福利群", WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, parseMode = ParseMode.AI_ENHANCED,
+        )
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        preferences.setAiGroupMessageEnabled(false)
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "甜品福利群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).isEmpty()
+        val log = auditRepository.observeLogs().first().first()
+        assertThat(log.cleaned).isFalse()
+    }
+
+    @Test
+    fun aiHostedSource_hostingOff_keepsNotification() = runTest {
+        val merchant = createMerchant()
+        watchSources.save(
+            merchant.merchant.id, "午餐群", WatchSourceType.GROUP_CHAT,
+            triggerMode = TriggerMode.ANY_NOTIFICATION, parseMode = ParseMode.AI_HOSTED,
+        )
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        preferences.setAiGroupMessageEnabled(true)
+        preferences.setAiHostingEnabled(false)
+        val port = FakeDismissPort()
+        val orch = buildOrchestrator(port)
+
+        orch.handle(snap(title = "午餐群", text = "@所有人 明天 11:30 开团，栗子泥奶酪球", id = 50))
+
+        assertThat(port.requests).isEmpty()
+        val log = auditRepository.observeLogs().first().first()
+        assertThat(log.cleaned).isFalse()
     }
 
     private class RecordingSavePort : GroupBuyActivitySavePort {

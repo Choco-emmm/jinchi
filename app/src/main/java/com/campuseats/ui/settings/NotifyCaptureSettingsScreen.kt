@@ -47,7 +47,11 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.capture.SourceCheckupFinding
 import com.campuseats.capture.SourceCheckupIssue
 import com.campuseats.capture.SourceConfigCheckupEvaluator
+import com.campuseats.notify.NotificationGroupMode
+import com.campuseats.notify.NotificationHandlingSummary
 import com.campuseats.notify.NotificationHealthStatus
+import com.campuseats.notify.NotificationHostingPolicy
+import com.campuseats.notify.NotificationReminderScope
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.StoredKeywordList
@@ -113,6 +117,13 @@ fun NotifyCaptureSettingsScreen(
     pickupPoints: List<PickupPoint> = emptyList(),
     captureAlertsEnabled: Boolean = true,
     onToggleCaptureAlerts: (Boolean) -> Unit = {},
+    hosting: NotificationHostingPolicy = NotificationHostingPolicy.DEFAULT,
+    onToggleHosting: (Boolean) -> Unit = {},
+    onToggleHostingPaused: (Boolean) -> Unit = {},
+    onGlobalGroupMode: (NotificationGroupMode) -> Unit = {},
+    onReminderScope: (NotificationReminderScope) -> Unit = {},
+    onGroupMode: (String, NotificationGroupMode) -> Unit = { _, _ -> },
+    handlingSummary: NotificationHandlingSummary? = null,
     takeoutPlatformEnabled: Boolean = false,
     onToggleTakeoutPlatform: (Boolean) -> Unit = {},
     onAddWatchSource: WatchSourceAddCallback = { _, _, _, _, _, _, _, _, _, _, _ -> },
@@ -279,6 +290,17 @@ fun NotifyCaptureSettingsScreen(
                 sourceCheckups = sourceCheckups,
             )
 
+            HostingCard(
+                hosting = hosting,
+                watchSources = watchSources,
+                handlingSummary = handlingSummary,
+                onToggleHosting = onToggleHosting,
+                onToggleHostingPaused = onToggleHostingPaused,
+                onGlobalGroupMode = onGlobalGroupMode,
+                onReminderScope = onReminderScope,
+                onGroupMode = onGroupMode,
+            )
+
             var defaultsOpen by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
             TextButton(onClick = { defaultsOpen = !defaultsOpen }) { Text("新来源默认设置") }
             if (defaultsOpen) {
@@ -326,6 +348,122 @@ fun NotifyCaptureSettingsScreen(
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
     JinchiSectionCard(title = title) { content() }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun HostingCard(
+    hosting: NotificationHostingPolicy,
+    watchSources: List<WatchSource>,
+    handlingSummary: NotificationHandlingSummary?,
+    onToggleHosting: (Boolean) -> Unit,
+    onToggleHostingPaused: (Boolean) -> Unit,
+    onGlobalGroupMode: (NotificationGroupMode) -> Unit,
+    onReminderScope: (NotificationReminderScope) -> Unit,
+    onGroupMode: (String, NotificationGroupMode) -> Unit,
+) {
+    SettingsCard(title = "群消息托管") {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "开启群消息托管",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = hosting.enabled,
+                onCheckedChange = onToggleHosting,
+                modifier = Modifier.testTag("hosting_enabled_switch"),
+            )
+        }
+        Text(
+            "默认关闭：只在确认绑定并成功保存后，才按档位处理通知。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (!hosting.enabled) return@SettingsCard
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "暂停处理",
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f),
+            )
+            Switch(
+                checked = hosting.paused,
+                onCheckedChange = onToggleHostingPaused,
+                modifier = Modifier.testTag("hosting_paused_switch"),
+            )
+        }
+        Text("全局默认处理", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            NotificationGroupMode.entries.forEach { mode ->
+                FilterChip(
+                    selected = hosting.globalMode == mode,
+                    onClick = { onGlobalGroupMode(mode) },
+                    label = { Text(mode.displayLabel()) },
+                    modifier = Modifier.testTag("hosting_global_mode_${mode.name}"),
+                )
+            }
+        }
+        Text("提醒范围", style = MaterialTheme.typography.labelMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            NotificationReminderScope.entries.forEach { scope ->
+                FilterChip(
+                    selected = hosting.reminderScope == scope,
+                    onClick = { onReminderScope(scope) },
+                    label = { Text(scope.displayLabel()) },
+                    modifier = Modifier.testTag("hosting_scope_${scope.name}"),
+                )
+            }
+        }
+        if (watchSources.isNotEmpty()) {
+            Text("逐群档位", style = MaterialTheme.typography.labelMedium)
+            watchSources.forEach { source ->
+                val effective = hosting.modeFor(source.sourceName)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(source.sourceName, style = MaterialTheme.typography.titleSmall)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        NotificationGroupMode.entries.forEach { mode ->
+                            FilterChip(
+                                selected = effective == mode,
+                                onClick = { onGroupMode(source.sourceName, mode) },
+                                label = { Text(mode.displayLabel()) },
+                                modifier = Modifier.testTag("hosting_group_${source.id.hashCode()}_${mode.name}"),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        handlingSummary?.let { summary ->
+            Text(
+                "近 7 天处理 ${summary.total} 条 · 已收起 ${summary.collapsed} 条",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(
+            "· 首次响铃受限：部分通知在消息到达前已弹出，今吃只处理后续到达的系统通知。\n" +
+                "· 微信未发送系统通知时无法捕获，可在群内关注团长 @所有人。\n" +
+                "· 不长期保存无关聊天正文；收起仅针对确认绑定并成功保存的同一条通知。\n" +
+                "· 托管不会连带授权 AI，AI 发送仍按各群既有规则。",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+private fun NotificationGroupMode.displayLabel(): String = when (this) {
+    NotificationGroupMode.KEEP -> "保留"
+    NotificationGroupMode.AUTO_COLLAPSE -> "自动收起"
+    NotificationGroupMode.SILENT -> "静默"
+}
+
+private fun NotificationReminderScope.displayLabel(): String = when (this) {
+    NotificationReminderScope.FULL -> "全面"
+    NotificationReminderScope.CURATED -> "精选"
+    NotificationReminderScope.MINIMAL -> "极简"
+    NotificationReminderScope.CUSTOM -> "自定义"
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

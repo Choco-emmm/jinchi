@@ -1,0 +1,135 @@
+package com.campuseats.storage
+
+import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.core.okio.OkioStorage
+import androidx.datastore.preferences.core.PreferencesSerializer
+import com.campuseats.notify.NotificationGroupMode
+import com.campuseats.notify.NotificationReminderScope
+import com.campuseats.notify.toNotificationHostingPolicy
+import com.campuseats.storage.backup.NotifyHostingDto
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
+
+/**
+ * B28 群消息托管偏好：默认关闭、持久化往返、旧数据 / 非法枚举回落、备份 DTO 往返。
+ */
+class UserPreferencesNotifyHostingTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    private lateinit var prefsScope: CoroutineScope
+    private lateinit var preferences: UserPreferencesRepository
+
+    @Before
+    fun setUp() {
+        prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        val prefsDir = tempFolder.newFolder("notify_hosting_prefs")
+        val dataStore = DataStoreFactory.create(
+            storage = OkioStorage(
+                fileSystem = FileSystem.SYSTEM,
+                serializer = PreferencesSerializer,
+                producePath = { File(prefsDir, "prefs.preferences_pb").toOkioPath() },
+            ),
+            scope = prefsScope,
+        )
+        preferences = UserPreferencesRepository(dataStore)
+    }
+
+    @After
+    fun tearDown() {
+        prefsScope.cancel()
+    }
+
+    @Test
+    fun freshDataStore_hostingDefaultsOffAndKeepCurated() = runTest {
+        val hosting = preferences.observePreferences().first().toNotificationHostingPolicy()
+
+        assertThat(hosting.enabled).isFalse()
+        assertThat(hosting.paused).isFalse()
+        assertThat(hosting.globalMode).isEqualTo(NotificationGroupMode.KEEP)
+        assertThat(hosting.reminderScope).isEqualTo(NotificationReminderScope.CURATED)
+        assertThat(hosting.perGroupModes).isEmpty()
+        assertThat(hosting.customReminderChannels).isEmpty()
+    }
+
+    @Test
+    fun hostingSettings_persistAcrossReads() = runTest {
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyHostingPaused(true)
+        preferences.setNotifyGlobalGroupMode("SILENT")
+        preferences.setNotifyReminderScope("MINIMAL")
+        preferences.setNotifyPerGroupModes(mapOf(" 甜品福利群 " to "AUTO_COLLAPSE"))
+        preferences.setNotifyCustomReminderChannels(setOf("followed", "cutoff"))
+
+        val hosting = preferences.observePreferences().first().toNotificationHostingPolicy()
+        assertThat(hosting.enabled).isTrue()
+        assertThat(hosting.paused).isTrue()
+        assertThat(hosting.globalMode).isEqualTo(NotificationGroupMode.SILENT)
+        assertThat(hosting.reminderScope).isEqualTo(NotificationReminderScope.MINIMAL)
+        assertThat(hosting.perGroupModes)
+            .containsExactly("甜品福利群", NotificationGroupMode.AUTO_COLLAPSE)
+        assertThat(hosting.customReminderChannels).containsExactly("followed", "cutoff")
+    }
+
+    @Test
+    fun perGroupOverride_usesNormalizedKeyAndFallsBackToGlobal() {
+        val prefs = UserPreferences(
+            notifyPerGroupModes = mapOf("甜品福利群" to "KEEP"),
+        )
+        val hosting = prefs.toNotificationHostingPolicy()
+
+        assertThat(hosting.modeFor(" 甜品 福利群 ")).isEqualTo(NotificationGroupMode.KEEP)
+        assertThat(hosting.modeFor("陌生群")).isEqualTo(NotificationGroupMode.KEEP)
+    }
+
+    @Test
+    fun legacyOrInvalidEnum_fallsBackToDefaults() {
+        val prefs = UserPreferences(
+            notifyGlobalGroupMode = "BOGUS",
+            notifyReminderScope = "???",
+            notifyPerGroupModes = mapOf("群" to "WRONG"),
+        )
+        val hosting = prefs.toNotificationHostingPolicy()
+
+        assertThat(hosting.globalMode).isEqualTo(NotificationGroupMode.KEEP)
+        assertThat(hosting.reminderScope).isEqualTo(NotificationReminderScope.CURATED)
+        assertThat(hosting.perGroupModes).isEmpty()
+    }
+
+    @Test
+    fun backupDto_roundTripsThroughRepository() = runTest {
+        preferences.setNotifyHostingEnabled(true)
+        preferences.setNotifyGlobalGroupMode("AUTO_COLLAPSE")
+        preferences.setNotifyReminderScope("FULL")
+        preferences.setNotifyPerGroupModes(mapOf("甜品福利群" to "SILENT"))
+        preferences.setNotifyCustomReminderChannels(setOf("delivery"))
+
+        val dto = preferences.readNotifyHosting()
+        assertThat(dto.enabled).isTrue()
+        assertThat(dto.globalMode).isEqualTo("AUTO_COLLAPSE")
+        assertThat(dto.reminderScope).isEqualTo("FULL")
+        assertThat(dto.perGroupModes).containsExactly("甜品福利群", "SILENT")
+        assertThat(dto.customReminderChannels).containsExactly("delivery")
+
+        preferences.writeNotifyHosting(NotifyHostingDto())
+        val cleared = preferences.readNotifyHosting()
+        assertThat(cleared.isDefault).isTrue()
+
+        preferences.writeNotifyHosting(dto)
+        assertThat(preferences.readNotifyHosting()).isEqualTo(dto)
+    }
+}

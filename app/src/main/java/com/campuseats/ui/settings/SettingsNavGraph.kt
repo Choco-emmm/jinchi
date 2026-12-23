@@ -19,6 +19,8 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.core.AppContainer
 import com.campuseats.notify.NotificationHealthStatus
+import com.campuseats.notify.toHandlingSummary
+import com.campuseats.notify.toNotificationHostingPolicy
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.CaptureAuditLog
@@ -293,6 +295,27 @@ onOpenTriggerEditor = onOpenTriggerEditor,
             onToggleCaptureAlerts = { enabled ->
                 scope.launch { container.preferencesRepository.setCaptureAlertsEnabled(enabled) }
             },
+            hosting = preferences.toNotificationHostingPolicy(),
+            onToggleHosting = { enabled ->
+                scope.launch { container.preferencesRepository.setNotifyHostingEnabled(enabled) }
+            },
+            onToggleHostingPaused = { paused ->
+                scope.launch { container.preferencesRepository.setNotifyHostingPaused(paused) }
+            },
+            onGlobalGroupMode = { mode ->
+                scope.launch { container.preferencesRepository.setNotifyGlobalGroupMode(mode.name) }
+            },
+            onReminderScope = { scopeValue ->
+                scope.launch { container.preferencesRepository.setNotifyReminderScope(scopeValue.name) }
+            },
+            onGroupMode = { sourceName, mode ->
+                scope.launch {
+                    val key = com.campuseats.storage.BoundSourceMatcher.normalizeName(sourceName)
+                    val next = preferences.notifyPerGroupModes + (key to mode.name)
+                    container.preferencesRepository.setNotifyPerGroupModes(next)
+                }
+            },
+            handlingSummary = currentAuditLogs().toHandlingSummary(),
             takeoutPlatformEnabled = ChannelPlatform.MEITUAN.name in preferences.takeoutEnabledPlatforms,
             onToggleTakeoutPlatform = { enabled ->
                 scope.launch {

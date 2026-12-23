@@ -61,7 +61,9 @@ data class NotificationSnapshot(
  *
  * 目标应用（微信 / 企业微信 / 微店）默认全部监听，无需预填白名单；
  * [ignoredSources] 保存用户一键「忽略此来源」的群 / 客服 / 小程序名（规范化后比较）。
+ * [hosting] 为群消息托管档位与提醒范围快照，默认关闭。
  */
 data class NotificationPolicy(
     val ignoredSources: List<String> = emptyList(),
+    val hosting: NotificationHostingPolicy = NotificationHostingPolicy.DEFAULT,
 )
