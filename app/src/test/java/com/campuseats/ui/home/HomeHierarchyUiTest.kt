@@ -255,7 +255,8 @@ class HomeHierarchyUiTest {
         composeRule.onNodeWithTag("meal_planning_onboarding_skip").performClick()
         assertThat(calls).containsExactly("restore", "manual").inOrder()
         composeRule.onNodeWithTag("meal_planning_onboarding_setup").performClick()
-        repeat(3) { composeRule.onNodeWithTag("onboarding_next").performClick() }
+        repeat(6) { composeRule.onNodeWithTag("onboarding_next").performClick() }
+        composeRule.onNodeWithTag("onboarding_auto_follow").performClick()
         composeRule.onNodeWithTag("onboarding_notify").performScrollTo().performClick()
         assertThat(calls).containsExactly("restore", "manual", "notify").inOrder()
     }

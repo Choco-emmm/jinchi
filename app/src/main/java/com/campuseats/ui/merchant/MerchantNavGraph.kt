@@ -303,6 +303,12 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val trackedForMerchant by remember(merchantId) {
             container.trackedItemRepository.observeForMerchant(merchantId)
         }.collectAsState(initial = emptyList())
+        val contactsForMerchant by remember(merchantId) {
+            container.merchantContactRepository.observeForMerchant(merchantId)
+        }.collectAsState(initial = emptyList())
+        val recordsForMerchant by remember(merchantId) {
+            container.mealRecordRepository.observeRecords(merchantId)
+        }.collectAsState(initial = emptyList())
         val suspectedForMerchant by remember(merchantId) {
             container.merchantSuspectedRuleRepository.observeActive(merchantId)
         }.collectAsState(initial = emptyList())
@@ -326,10 +332,16 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             )
         }
 
+        val hasRecords = recordsForMerchant.isNotEmpty() ||
+            groupBuyActivities.any { it.merchantId == merchantId } ||
+            pantryForMerchant.isNotEmpty() || trackedForMerchant.isNotEmpty()
+
         MerchantDetailScreen(
             sourcePreferences = preferences,
             artHistory = rememberMerchantArtHistory(container)[merchantId].orEmpty(),
             profile = profile,
+            hasRecords = hasRecords,
+            hasContacts = contactsForMerchant.isNotEmpty(),
             onBack = { navController.popBackStack() },
             onEdit = { navController.navigate(AppRoutes.merchantEdit(merchantId)) },
             onUpdateStance = { newStance ->
@@ -400,6 +412,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 MerchantContactsSection(
                     merchantId, container.merchantContactRepository, container.externalLaunchPort, showMessage,
                     onContactsChanged = { onShareableSaved(null) },
+                    onOpenContactReport = { navController.navigate(AppRoutes.CONTACT_REPORT) },
                 )
             },
             feedback = {

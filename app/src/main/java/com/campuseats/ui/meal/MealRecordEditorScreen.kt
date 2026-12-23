@@ -136,6 +136,7 @@ fun MealRecordEditorScreen(
     val baseReview = existing?.reviewNote ?: prefill?.reviewNote
     val baseSentiment = existing?.sentiment ?: prefill?.sentiment
     val baseChannelId = existing?.channelEntryId ?: prefill?.channelEntryId
+    val baseStall = existing?.stall ?: prefill?.stall
     val basePhotos = existing?.photoPaths ?: prefill?.photoPaths.orEmpty()
     val baseExclude = existing?.excludeFromTasteProfile ?: prefill?.excludeFromTasteProfile ?: false
     // 从截屏带入的源截图：仅在编辑器内暂存 URI，保存时按需压缩，取消则不产生本地文件。
@@ -166,6 +167,7 @@ fun MealRecordEditorScreen(
         }
         draftText = ""
     }
+    var stallText by remember(baseKey) { mutableStateOf(baseStall.orEmpty()) }
     var couponText by remember(baseKey) { mutableStateOf(baseCoupon.orEmpty()) }
     var reviewText by remember(baseKey) { mutableStateOf(baseReview.orEmpty()) }
     var sentiment by remember(baseKey) { mutableStateOf(baseSentiment) }
@@ -377,6 +379,17 @@ fun MealRecordEditorScreen(
                     }
                 }
             }
+
+            OutlinedTextField(
+                value = stallText,
+                onValueChange = { stallText = it },
+                label = { Text("档口（选填，如 泰岛蛋）") },
+                placeholder = { Text("只记食堂时可留空") },
+                singleLine = true,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("meal_stall_input"),
+            )
 
             Card(
                 shape = MaterialTheme.shapes.large,
@@ -708,6 +721,7 @@ fun MealRecordEditorScreen(
                                 id = existing?.id,
                                 merchantId = boundMerchantId,
                                 merchantNameSnapshot = snapshotText.trim().takeIf { it.isNotEmpty() },
+                                stall = stallText.trim().takeIf { it.isNotEmpty() },
                                 channelEntryId = channelId,
                                 eatenAtEpochMillis = eatenAt,
                                 mealSlot = mealSlot,

@@ -42,6 +42,7 @@ data class MealRecordEntity(
     val photoPaths: List<String>,
     val excludeFromTasteProfile: Boolean = false,
     val merchantNameSnapshot: String? = null,
+    val stall: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -59,6 +60,7 @@ data class MealRecordEntity(
         photoPaths = photoPaths,
         excludeFromTasteProfile = excludeFromTasteProfile,
         merchantNameSnapshot = merchantNameSnapshot,
+        stall = stall,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )

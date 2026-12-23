@@ -476,6 +476,163 @@ class HomeBookableMealsUiTest {
     }
 
     @Test
+    fun switchingBackToAllBookableKeepsTomorrowFlipTarget() {
+        val tomorrow = today.plusDays(1)
+        val lunch = activity("lunch", "shop", tomorrow, CampusMealSlot.LUNCH, cutoffAt = now + 3_600_000L)
+        val dinner = lunch.copy(id = "dinner", mealSlot = CampusMealSlot.DINNER)
+        var targetDay by mutableStateOf(todayEpochDay)
+        var targetMeal by mutableStateOf(MealSlot.DINNER)
+        composeRule.setContent {
+            val slots = HomeScreenSlots(
+                eatDecisionContent = { _, epochDay, slot ->
+                    var showPicker by remember { mutableStateOf(false) }
+                    Column {
+                        Box(Modifier.testTag("meal_target_selector")) {
+                            MealTargetButton(
+                                label = HomeMeal(epochDay, slot).label(todayEpochDay),
+                                onClick = { showPicker = true },
+                            )
+                            if (showPicker) {
+                                MealTargetPickerSheet(
+                                    title = "想选哪一餐？",
+                                    todayEpochDay = todayEpochDay,
+                                    selected = HomeMeal(epochDay, slot),
+                                    availableSlots = listOf(
+                                        MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER,
+                                    ),
+                                    tagPrefix = "meal_target",
+                                    onSelect = { picked ->
+                                        targetDay = picked.day
+                                        targetMeal = picked.slot
+                                        showPicker = false
+                                    },
+                                    onDismiss = { showPicker = false },
+                                )
+                            }
+                        }
+                        Text("翻牌目标 $epochDay ${slot.name}", Modifier.testTag("flip_target"))
+                    }
+                },
+            )
+            HomeScreen(
+                merchants = emptyList(),
+                slots = slots,
+                todayEpochDay = todayEpochDay.toInt(),
+                mealTargetEpochDay = targetDay,
+                mealTargetSlot = targetMeal,
+                onMealTargetDateChange = { targetDay = it },
+                onMealTargetSlotChange = { targetMeal = it },
+                zoneId = zone,
+                bookableActivities = listOf(lunch, dinner),
+                homeMerchantNames = mapOf("shop" to "小馆"),
+                onOpenGroupActivity = {},
+                onCompleteCampusActivity = {},
+                onOpenMerchants = {},
+                onCreateMerchant = {},
+                onOpenMerchantDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onOpenBackup = {},
+                onOpenByokSettings = {},
+                onOpenNotifySettings = {},
+            )
+        }
+
+        // 从团餐选明晚：翻牌目标同步到明晚晚餐。
+        composeRule.onNodeWithTag("home_group_filter").performClick()
+        composeRule.onNodeWithTag("bookable_date_1").performClick()
+        composeRule.onNodeWithTag("bookable_slot_dinner").performClick()
+        composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bookable_meal_lunch").assertDoesNotExist()
+
+        // 切回「全部可订」只恢复团餐列表，翻牌目标仍保留明晚晚餐。
+        composeRule.onNodeWithTag("home_group_filter").performClick()
+        composeRule.onNodeWithTag("bookable_all").performClick()
+        composeRule.onNodeWithTag("home_bookable_meal_lunch").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bookable_meal_dinner").assertIsDisplayed()
+        composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
+    }
+
+    @Test
+    fun changingFlipTargetLeavesCampusFilterUntouched() {
+        val tomorrow = today.plusDays(1)
+        val lunch = activity("lunch", "shop", tomorrow, CampusMealSlot.LUNCH, cutoffAt = now + 3_600_000L)
+        val dinner = lunch.copy(id = "dinner", mealSlot = CampusMealSlot.DINNER)
+        var targetDay by mutableStateOf(todayEpochDay)
+        var targetMeal by mutableStateOf(MealSlot.BREAKFAST)
+        composeRule.setContent {
+            val slots = HomeScreenSlots(
+                eatDecisionContent = { _, epochDay, slot ->
+                    var showPicker by remember { mutableStateOf(false) }
+                    Column {
+                        Box(Modifier.testTag("meal_target_selector")) {
+                            MealTargetButton(
+                                label = HomeMeal(epochDay, slot).label(todayEpochDay),
+                                onClick = { showPicker = true },
+                            )
+                            if (showPicker) {
+                                MealTargetPickerSheet(
+                                    title = "想选哪一餐？",
+                                    todayEpochDay = todayEpochDay,
+                                    selected = HomeMeal(epochDay, slot),
+                                    availableSlots = listOf(
+                                        MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER,
+                                    ),
+                                    tagPrefix = "meal_target",
+                                    onSelect = { picked ->
+                                        targetDay = picked.day
+                                        targetMeal = picked.slot
+                                        showPicker = false
+                                    },
+                                    onDismiss = { showPicker = false },
+                                )
+                            }
+                        }
+                        Text("翻牌目标 $epochDay ${slot.name}", Modifier.testTag("flip_target"))
+                    }
+                },
+            )
+            HomeScreen(
+                merchants = emptyList(),
+                slots = slots,
+                todayEpochDay = todayEpochDay.toInt(),
+                mealTargetEpochDay = targetDay,
+                mealTargetSlot = targetMeal,
+                onMealTargetDateChange = { targetDay = it },
+                onMealTargetSlotChange = { targetMeal = it },
+                zoneId = zone,
+                bookableActivities = listOf(lunch, dinner),
+                homeMerchantNames = mapOf("shop" to "小馆"),
+                onOpenGroupActivity = {},
+                onCompleteCampusActivity = {},
+                onOpenMerchants = {},
+                onCreateMerchant = {},
+                onOpenMerchantDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onOpenBackup = {},
+                onOpenByokSettings = {},
+                onOpenNotifySettings = {},
+            )
+        }
+
+        // 团餐筛选到明天早餐。
+        composeRule.onNodeWithTag("home_group_filter").performClick()
+        composeRule.onNodeWithTag("bookable_date_1").performClick()
+        composeRule.onNodeWithTag("bookable_slot_breakfast").performClick()
+        composeRule.onNodeWithText("明天早餐暂无可订团餐").assertIsDisplayed()
+
+        // 只在翻牌区改成晚餐：团餐筛选仍是早餐，不被翻牌目标带偏。
+        composeRule.onNodeWithTag("meal_target_selector").performScrollTo().performClick()
+        composeRule.onNodeWithTag("meal_target_slot_dinner").performClick()
+        composeRule.onNodeWithText("明天早餐暂无可订团餐").assertIsDisplayed()
+        composeRule.onNodeWithText("翻牌目标 ${tomorrow.toEpochDay()} DINNER").assertIsDisplayed()
+        composeRule.onNodeWithTag("home_bookable_meal_dinner").assertDoesNotExist()
+        composeRule.onNodeWithTag("home_bookable_meal_lunch").assertDoesNotExist()
+    }
+
+    @Test
     fun bookable_unknownBookingStateShowsPendingCutoffCopy() {
         val unknown = activity(
             "unknown", "m-a", today, CampusMealSlot.DINNER,

@@ -255,6 +255,7 @@ class UserPreferencesRepository(
                 includePermanentCampusGroupMealWithoutActivity =
                     prefs[KEY_POOL_INCLUDE_PERMANENT_CAMPUS] ?: false,
                 includePantryStock = prefs[KEY_POOL_INCLUDE_PANTRY] ?: false,
+                includeOnSiteDining = prefs[KEY_POOL_INCLUDE_ON_SITE] ?: true,
                 campusPickupWindow = CampusPickupWindow.fromCode(prefs[KEY_POOL_PICKUP_WINDOW]),
                 tomorrowBreakfast = prefs[KEY_POOL_TOMORROW_BREAKFAST] ?: true,
                 tomorrowLunch = prefs[KEY_POOL_TOMORROW_LUNCH] ?: true,
@@ -317,6 +318,7 @@ class UserPreferencesRepository(
             prefs[KEY_POOL_INCLUDE_PERMANENT_CAMPUS] =
                 policy.includePermanentCampusGroupMealWithoutActivity
             prefs[KEY_POOL_INCLUDE_PANTRY] = policy.includePantryStock
+            prefs[KEY_POOL_INCLUDE_ON_SITE] = policy.includeOnSiteDining
             prefs[KEY_POOL_PICKUP_WINDOW] = policy.campusPickupWindow.code
             prefs[KEY_POOL_TOMORROW_BREAKFAST] = policy.tomorrowBreakfast
             prefs[KEY_POOL_TOMORROW_LUNCH] = policy.tomorrowLunch
@@ -330,6 +332,26 @@ class UserPreferencesRepository(
     suspend fun setPantryGrid(enabled: Boolean) {
         dataStore.edit { it[KEY_PANTRY_GRID] = enabled }
     }
+
+    /** 观察未完成引导的本地草稿；无草稿或坏数据时返回 null，由引导层按欢迎页重新开始。 */
+    fun observeOnboardingDraft(): Flow<OnboardingDraft?> = dataStore.data
+        .map { decodeOnboardingDraft(it[KEY_ONBOARDING_DRAFT_JSON]) }
+        .distinctUntilChanged()
+
+    /** 保存 / 清除引导草稿；传 null 表示退出后续接已清空（完成或放弃后调用）。 */
+    suspend fun saveOnboardingDraft(draft: OnboardingDraft?) {
+        dataStore.edit { prefs ->
+            if (draft == null) prefs.remove(KEY_ONBOARDING_DRAFT_JSON)
+            else prefs[KEY_ONBOARDING_DRAFT_JSON] = backupJson.encodeToString(draft)
+        }
+    }
+
+    private fun decodeOnboardingDraft(raw: String?): OnboardingDraft? = runCatching {
+        raw?.let { backupJson.decodeFromString<OnboardingDraft>(it) }
+    }.getOrNull()
+
+    /** 测试接缝：直接写入坏数据，核对草稿解码的失败回退。 */
+    internal fun dataStoreForTest(): DataStore<Preferences> = dataStore
 
     fun observeStartupPending(): Flow<Boolean> = dataStore.data.map { it[KEY_STARTUP_PENDING] == true }
 
@@ -801,6 +823,31 @@ class UserPreferencesRepository(
         dataStore.edit { it[KEY_ALTERNATIVES] = backupJson.encodeToString(values.distinct()) }
     }
 
+    private val targetDayKey = longPreferencesKey("meal_target_epoch_day")
+    private val targetSlotKey = stringPreferencesKey("meal_target_slot")
+
+    /** 翻牌目标：用餐日与餐次分别保存；缺键 / 坏枚举回退为 null，由窗口解析兜底。 */
+    fun observeMealTarget(): Flow<StoredMealTarget?> = dataStore.data
+        .map { prefs ->
+            val day = prefs[targetDayKey]
+            val slot = prefs[targetSlotKey]?.let { MealSlot.fromRaw(it) }
+            if (day == null && slot == null) null else StoredMealTarget(day, slot)
+        }
+        .distinctUntilChanged()
+
+    suspend fun setMealTarget(day: Long?, slot: MealSlot?) {
+        dataStore.edit { prefs ->
+            if (day == null) prefs.remove(targetDayKey) else prefs[targetDayKey] = day
+            if (slot == null) prefs.remove(targetSlotKey) else prefs[targetSlotKey] = slot.name
+        }
+    }
+
+    override suspend fun readMealTarget(): StoredMealTarget? = observeMealTarget().first()
+
+    override suspend fun writeMealTarget(value: StoredMealTarget) {
+        setMealTarget(value.epochDay, value.slot)
+    }
+
     suspend fun keepAlternative(day: Long, slot: MealSlot, merchantId: String, activityId: String?) {
         dataStore.edit { prefs ->
             val saved = alternatives(prefs[KEY_ALTERNATIVES])
@@ -1245,6 +1292,7 @@ class UserPreferencesRepository(
         private val KEY_POOL_INCLUDE_ACTIVE_CAMPUS = booleanPreferencesKey("pool_include_active_campus")
         private val KEY_POOL_INCLUDE_PERMANENT_CAMPUS = booleanPreferencesKey("pool_include_permanent_campus")
         private val KEY_POOL_INCLUDE_PANTRY = booleanPreferencesKey("pool_include_pantry")
+        private val KEY_POOL_INCLUDE_ON_SITE = booleanPreferencesKey("pool_include_on_site")
         private val KEY_POOL_PICKUP_WINDOW = stringPreferencesKey("pool_pickup_window")
         private val KEY_POOL_TOMORROW_BREAKFAST = booleanPreferencesKey("pool_tomorrow_breakfast")
         private val KEY_POOL_TOMORROW_LUNCH = booleanPreferencesKey("pool_tomorrow_lunch")
@@ -1263,6 +1311,7 @@ class UserPreferencesRepository(
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
         private val KEY_MEAL_ONBOARDING_COMPLETED = booleanPreferencesKey("meal_onboarding_completed")
         private val KEY_MEAL_PREFERENCES_INITIALIZED = booleanPreferencesKey("meal_preferences_initialized")
+        private val KEY_ONBOARDING_DRAFT_JSON = stringPreferencesKey("onboarding_draft_json")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
@@ -1279,6 +1328,7 @@ class UserPreferencesRepository(
             "meal_preferred_sources",
             "meal_onboarding_completed",
             "meal_preferences_initialized",
+            "onboarding_draft_json",
             "startup_pending",
             "pantry_grid",
             "meal_alternatives",

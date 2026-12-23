@@ -29,8 +29,14 @@ data class MerchantContact(
     val phone: String = "",
     val qrBase64: String = "",
     val joinInstructions: String = "",
+    /** 出处：空表示本机维护；非空为确认导入来源说明（清单名 / 作者）。 */
+    val sourceLabel: String? = null,
 ) {
     fun isEmpty() = wechatId.isBlank() && phone.isBlank() && qrBase64.isBlank() && joinInstructions.isBlank()
+
+    /** 展示出处：本机维护优先，导入来源其次。 */
+    fun provenanceLabel(): String =
+        sourceLabel?.takeIf { it.isNotBlank() }?.let { "确认导入 · $it" } ?: "本机维护"
 }
 
 class MerchantContactRepository(database: CampusEatsDatabase) {

@@ -5,6 +5,8 @@ import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.storage.CampusPickupWindow
@@ -78,6 +80,7 @@ class UserPreferencesRepositoryTest {
         assertThat(defaults.includeActiveCampusGroupMeal).isTrue()
         assertThat(defaults.includePermanentCampusGroupMealWithoutActivity).isFalse()
         assertThat(defaults.includePantryStock).isFalse()
+        assertThat(defaults.includeOnSiteDining).isTrue()
         assertThat(defaults.campusPickupWindow).isEqualTo(CampusPickupWindow.TODAY_AND_TOMORROW)
         assertThat(defaults.tomorrowBreakfast).isTrue()
         assertThat(defaults.tomorrowLunch).isTrue()
@@ -88,6 +91,7 @@ class UserPreferencesRepositoryTest {
             includeActiveCampusGroupMeal = false,
             includePermanentCampusGroupMealWithoutActivity = true,
             includePantryStock = true,
+            includeOnSiteDining = false,
             campusPickupWindow = CampusPickupWindow.TODAY_ONLY,
             tomorrowBreakfast = false,
             tomorrowLunch = false,
@@ -140,6 +144,61 @@ class UserPreferencesRepositoryTest {
         repository.updateMealPlanningPreferences(emptyChoices)
         assertThat(repository.observePreferences().first().mealPlanning).isEqualTo(emptyChoices)
         scope.cancel()
+    }
+
+    @Test
+    fun mealTargetDefaultsToNullWhenNoStoredTarget() = runTest {
+        val (repository, scope) = buildRepository()
+
+        assertThat(repository.observeMealTarget().first()).isNull()
+        scope.cancel()
+    }
+
+    @Test
+    fun setMealTargetPersistsDayAndSlotSeparately() = runTest {
+        val (repository, scope) = buildRepository()
+        val day = 19_002L
+
+        repository.setMealTarget(day, MealSlot.LATE_NIGHT)
+
+        assertThat(repository.observeMealTarget().first())
+            .isEqualTo(StoredMealTarget(day, MealSlot.LATE_NIGHT))
+        scope.cancel()
+    }
+
+    @Test
+    fun setMealTargetNullClearsBothKeys() = runTest {
+        val (repository, scope) = buildRepository()
+
+        repository.setMealTarget(19_001L, MealSlot.DINNER)
+        repository.setMealTarget(null, null)
+
+        assertThat(repository.observeMealTarget().first()).isNull()
+        scope.cancel()
+    }
+
+    @Test
+    fun mealTargetInvalidSlotNameFallsBackToNull() = runTest {
+        val prefsDir = tempFolder.newFolder("corrupt_target_prefs")
+        val dataStoreScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val dataStore = DataStoreFactory.create(
+            storage = OkioStorage(
+                fileSystem = FileSystem.SYSTEM,
+                serializer = PreferencesSerializer,
+                producePath = { File(prefsDir, "campus_eats.preferences_pb").toOkioPath() },
+            ),
+            scope = dataStoreScope,
+        )
+        dataStore.edit {
+            it[longPreferencesKey("meal_target_epoch_day")] = 19_001L
+            it[stringPreferencesKey("meal_target_slot")] = "NO_SUCH_SLOT"
+        }
+        val repository = UserPreferencesRepository(dataStore)
+
+        val target = repository.observeMealTarget().first()
+        assertThat(target?.epochDay).isEqualTo(19_001L)
+        assertThat(target?.slot).isNull()
+        dataStoreScope.cancel()
     }
 
     @Test

@@ -55,15 +55,70 @@ object MessageAccessAdviceOptions {
     data class Option(val code: String, val label: String)
     const val MAX_NOTE_LENGTH = 500
 
+    const val NO_MUTE_ALL = "NO_MUTE_ALL"
+    const val MUTE_ALLOW_ALL = "MUTE_ALLOW_ALL"
+    const val MUTE_ALLOW_ME = "MUTE_ALLOW_ME"
+    const val GROUP_ANNOUNCEMENT = "GROUP_ANNOUNCEMENT"
+    const val FOLLOW_MEMBERS = "FOLLOW_MEMBERS"
+
+    /**
+     * 一键组合预设：保持免打扰，仅接收 @我、@所有人、群公告（推荐默认组合，前三者通常一起开）。
+     * 顺序即建议优先级：@我 → @所有人 → 群公告。
+     */
+    val comboCodes = listOf(MUTE_ALLOW_ME, MUTE_ALLOW_ALL, GROUP_ANNOUNCEMENT)
+
+    /** 组合预设之外的独立项：关闭免打扰全部接收、关注特定成员。 */
+    const val NO_MUTE_CODE = NO_MUTE_ALL
+    const val FOLLOW_MEMBERS_CODE = FOLLOW_MEMBERS
+
     val all = listOf(
-        Option("NO_MUTE_ALL", "关闭群免打扰，全部接收"),
-        Option("MUTE_ALLOW_ALL", "开免打扰，但允许 @所有人 通知"),
-        Option("MUTE_ALLOW_ME", "开免打扰，但允许 @我 通知"),
-        Option("GROUP_ANNOUNCEMENT", "允许群公告通知"),
-        Option("FOLLOW_MEMBERS", "关注特定成员（如团长/老板）"),
+        Option(NO_MUTE_ALL, "关闭群免打扰，全部接收"),
+        Option(MUTE_ALLOW_ME, "允许 @我 通知"),
+        Option(MUTE_ALLOW_ALL, "允许 @所有人 通知"),
+        Option(GROUP_ANNOUNCEMENT, "允许群公告通知"),
+        Option(FOLLOW_MEMBERS, "关注特定成员（如团长/老板）"),
     )
 
     fun label(code: String): String = all.firstOrNull { it.code == code }?.label ?: code
+
+    fun isComboCode(code: String): Boolean = code in comboCodes
+
+    /** 组合勾选状态：三者全勾 / 仅勾部分 / 均未勾。 */
+    enum class ComboState { ALL, PARTIAL, NONE }
+
+    fun comboState(options: List<String>): ComboState = when {
+        comboCodes.all { it in options } -> ComboState.ALL
+        comboCodes.any { it in options } -> ComboState.PARTIAL
+        else -> ComboState.NONE
+    }
+
+    /** 新建议的默认勾选：推荐组合三者一起开。 */
+    fun defaultOptions(): List<String> = comboCodes
+
+    /** 组合预设在详情/预览中的整行文案。 */
+    const val COMBO_PRESET_LABEL = "保持免打扰，仅接收 @我 / @所有人 / 群公告"
+
+    data class DisplayRow(val code: String, val label: String, val isComboPreset: Boolean)
+
+    /**
+     * 详情/预览展示行：关闭免打扰独立行；组合三者全勾时合并为一行预设，部分勾选时逐项列出；
+     * 关注特定成员独立行。
+     */
+    fun displayRows(options: List<String>): List<DisplayRow> {
+        val rows = mutableListOf<DisplayRow>()
+        if (NO_MUTE_CODE in options) rows += DisplayRow(NO_MUTE_CODE, label(NO_MUTE_CODE), false)
+        when (comboState(options)) {
+            ComboState.ALL -> rows += DisplayRow(COMBO_PRESET, COMBO_PRESET_LABEL, true)
+            ComboState.PARTIAL -> comboCodes.filter { it in options }.forEach {
+                rows += DisplayRow(it, label(it), true)
+            }
+            ComboState.NONE -> Unit
+        }
+        if (FOLLOW_MEMBERS_CODE in options) rows += DisplayRow(FOLLOW_MEMBERS_CODE, label(FOLLOW_MEMBERS_CODE), false)
+        return rows
+    }
+
+    const val COMBO_PRESET = "COMBO_PRESET"
 }
 
 @Serializable
@@ -73,6 +128,12 @@ data class RulePackMerchant(
     val aliases: List<String> = emptyList(),
     val groups: List<String> = emptyList(),
     val channels: List<RulePackChannel> = emptyList(),
+    /** 食堂/园所（如 三饭）；可选，旧清单缺字段为 null。 */
+    val canteen: String? = null,
+    /** 楼层（如 二楼）；可选，旧清单缺字段为 null。 */
+    val floor: String? = null,
+    /** 具名档口（如 泰岛蛋）；可选，旧清单缺字段为 null。 */
+    val stall: String? = null,
     val ruleNote: String? = null,
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
@@ -80,6 +141,8 @@ data class RulePackMerchant(
     val contacts: List<RulePackContact> = emptyList(),
     /** 可选；旧清单缺少该字段时为 null，正常导入且不展示。 */
     val messageAccess: MessageAccessAdvice? = null,
+    /** 可分享的商家介绍；私人备注 / 本人评价不进入本结构。旧清单缺字段为 null。 */
+    val publicIntro: String? = null,
 )
 
 /** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
@@ -154,12 +217,15 @@ data class RulePackCatalog(
         pickupPoints: Map<String, Set<String>>,
         edits: Map<String, RulePackMerchant>,
         contacts: Map<String, Set<RulePackContact>> = emptyMap(),
+        extraContacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ) = choices.filter { it.id in merchantIds }.associate { choice ->
         val selected = pickupPoints[choice.id].orEmpty()
         val merchant = edits[choice.id] ?: choice.merchant
+        val selectedContacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() }
+        val extras = extraContacts[choice.id].orEmpty().filterNot { it in selectedContacts }
         choice.id to merchant.copy(
             pickupPoints = choice.availablePoints.filter { it in selected },
-            contacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() },
+            contacts = (selectedContacts + extras).distinct(),
             messageAccess = merchant.messageAccess?.normalized(),
         )
     }
@@ -172,8 +238,9 @@ data class RulePackCatalog(
         note: String = "",
         edits: Map<String, RulePackMerchant> = emptyMap(),
         contacts: Map<String, Set<RulePackContact>> = emptyMap(),
+        extraContacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ): RulePack {
-        val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts).values.toList()
+        val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts, extraContacts).values.toList()
         require(merchants.isNotEmpty()) { "请先选择商家" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
@@ -216,12 +283,16 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
             merchant = RulePackMerchant(
                 name = merchant.name, supplyMode = merchant.supplyMode.code, aliases = merchant.aliases,
                 groups = memberships[id].orEmpty().mapNotNull { link -> groups[link.groupId] },
+                canteen = merchant.canteen,
+                floor = merchant.floor,
+                stall = merchant.stall,
                 channels = channels[id].orEmpty().map { channel ->
                     RulePackChannel(
                         channel.platform, channel.label, templateChannelTarget(channel.platform, channel.rawTarget),
                     )
                 },
                 ruleNote = merchant.ruleNote,
+                publicIntro = merchant.publicIntro,
                 bookingWindowRules = merchant.bookingWindowRules.mapIndexed { index, rule ->
                     rule.copy(id = "window-$index")
                 },
