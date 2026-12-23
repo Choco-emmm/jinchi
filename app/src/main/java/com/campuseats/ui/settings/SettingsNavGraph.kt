@@ -116,6 +116,18 @@ internal fun NavGraphBuilder.settingsDestinations(
         )
     }
 
+    composable(AppRoutes.BACKUP_TEMPLATE_IMPORT) {
+        DataBackupHost(
+            container = container,
+            onBack = { navController.popBackStack() },
+            onMessage = { showMessage(it) },
+            openedRulePackUri = openedRulePackUri,
+            onRulePackUriConsumed = onRulePackUriConsumed,
+            onUpdate = { navController.navigate(AppRoutes.UPDATE) },
+            autoOpenTemplatePicker = true,
+        )
+    }
+
     composable(
         AppRoutes.CAMPUS_LISTS,
         arguments = listOf(navArgument("section") { type = NavType.StringType }),

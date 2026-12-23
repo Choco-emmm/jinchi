@@ -1,5 +1,8 @@
 package com.campuseats.ui.groupbuy
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -61,6 +64,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.capture.GroupBuyActiveOutcome
+import com.campuseats.core.VisionDecision
+import com.campuseats.core.visionErrorMessage
 import com.campuseats.storage.ActivitySummary
 import com.campuseats.storage.ActivityTags
 import com.campuseats.storage.ActivityChannelChoice
@@ -79,6 +85,7 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.components.MerchantSelectorField
+import com.campuseats.ui.components.VisionEntryGuidanceDialog
 import com.campuseats.ui.theme.tabularNumerals
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -120,6 +127,13 @@ fun GroupBuyActivityEditorScreen(
     onAddPickupFavorite: suspend (String) -> PickupPoint? = { null },
     /** 归属商家尚未配置来源支持取餐点时跳去配置；参数为当前归属商家 id。 */
     onConfigurePickupPoints: (String?) -> Unit = {},
+    /** 表单内识图入口的当前决策；null 视为未配置（点击给出配置引导）。 */
+    visionDecision: VisionDecision? = null,
+    onOpenAiSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
+    /** 在表单内识别群消息截图 / 粘贴文字，结果只回填当前草稿、不直接保存。 */
+    onRecognizeImage: (suspend (String) -> Result<GroupBuyActiveOutcome>)? = null,
+    onRecognizePastedText: (suspend (String) -> Result<GroupBuyActiveOutcome>)? = null,
 ) {
     val nowZoned = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId)
     val today = nowZoned.toLocalDate()
@@ -199,6 +213,115 @@ fun GroupBuyActivityEditorScreen(
     var showDeleteConfirm by remember(existingId) { mutableStateOf(false) }
     var datePickerTarget by remember { mutableStateOf<DateTarget?>(null) }
     var timePickerTarget by remember { mutableStateOf<TimeTarget?>(null) }
+    var merchantTouched by remember(existingId) { mutableStateOf(false) }
+    var recognizeBusy by remember { mutableStateOf(false) }
+    var recognizeMessage by remember { mutableStateOf<String?>(null) }
+    var showPasteDialog by remember { mutableStateOf(false) }
+    var pasteText by remember { mutableStateOf("") }
+    var showVisionGuide by remember { mutableStateOf(false) }
+
+    fun applyRecognizedOutcome(outcome: GroupBuyActiveOutcome) {
+        val activeDraft = when (outcome) {
+            is GroupBuyActiveOutcome.NewMerchantPending -> outcome.draft
+            is GroupBuyActiveOutcome.LocalRule -> outcome.draft
+        }
+        val matchedProfile = when (outcome) {
+            is GroupBuyActiveOutcome.NewMerchantPending ->
+                outcome.candidates.firstOrNull { it.merchant.id == outcome.matchedMerchantId }
+            is GroupBuyActiveOutcome.LocalRule -> outcome.match?.takeIf { it.autoPromotable }?.profile
+        }
+        val recognizedName = activeDraft.merchantName?.trim().orEmpty()
+        val currentProfile = merchants.firstOrNull { it.merchant.id == merchantId }
+        fun normalized(value: String) = value.lowercase().filter { it.isLetterOrDigit() }
+        if (matchedProfile != null) {
+            if (
+                merchantTouched && currentProfile != null &&
+                currentProfile.merchant.id != matchedProfile.merchant.id
+            ) {
+                recognizeMessage = "识别到「${matchedProfile.merchant.name}」，与当前选择的商家不一致；已保留你的选择与已填内容。"
+                return
+            }
+            merchantId = matchedProfile.merchant.id
+            merchantTouched = true
+        } else if (
+            recognizedName.isNotBlank() && !merchantTouched && currentProfile != null &&
+            normalized(currentProfile.merchant.name) != normalized(recognizedName)
+        ) {
+            recognizeMessage = "识别到「$recognizedName」，与当前归属商家不一致；请先选择或新建该商家后再识别，已填内容保持不变。"
+            return
+        }
+        var applied = false
+        activeDraft.openAtEpochMillis?.let { millis ->
+            if (openMinute == null) {
+                dateOf(millis, zoneId)?.let { openDate = it }
+                minuteOfDay(millis, zoneId)?.let { openMinute = it; applied = true }
+            }
+        }
+        activeDraft.cutoffAtEpochMillis?.let { millis ->
+            if (cutoffMinute == null && !cutoffAuto) {
+                dateOf(millis, zoneId)?.let { cutoffDate = it }
+                minuteOfDay(millis, zoneId)?.let { cutoffMinute = it; applied = true }
+            }
+        }
+        activeDraft.deliveryStartEpochMillis?.let { millis ->
+            if (deliveryMinute == null) {
+                dateOf(millis, zoneId)?.let { pickupDate = it }
+                minuteOfDay(millis, zoneId)?.let { deliveryMinute = it; applied = true }
+            }
+        }
+        activeDraft.deliveryEndEpochMillis?.let { millis ->
+            if (deliveryEndMinute == null) {
+                dateOf(millis, zoneId)?.let { pickupDate = it }
+                minuteOfDay(millis, zoneId)?.let { deliveryEndMinute = it; applied = true }
+            }
+        }
+        activeDraft.pickupAtEpochMillis?.let { millis ->
+            if (pickupMinute == null) {
+                dateOf(millis, zoneId)?.let { pickupDate = it }
+                minuteOfDay(millis, zoneId)?.let { pickupMinute = it; applied = true }
+            }
+        }
+        val recognizedSummary = activeDraft.summary?.takeIf { it.isNotBlank() }
+            ?: activeDraft.itemNames.joinToString("、").takeIf { it.isNotBlank() }
+        if (summary.isBlank() && recognizedSummary != null) {
+            summary = recognizedSummary
+            applied = true
+        }
+        if (modeOverride == null && activeDraft.supplyMode != null) {
+            modeOverride = GroupBuyActivityMode.fromSupplyMode(activeDraft.supplyMode)
+            applied = true
+        }
+        recognizeMessage = if (applied) {
+            "已回填识别结果，请核对后再保存；已填写的内容未被覆盖。"
+        } else {
+            "未识别到可回填的新字段，可继续手动填写或换一张更清晰的截图。"
+        }
+    }
+
+    fun runRecognize(block: suspend () -> Result<GroupBuyActiveOutcome>) {
+        if (recognizeBusy) return
+        scope.launch {
+            recognizeBusy = true
+            recognizeMessage = null
+            runCatching { block() }.fold(
+                onSuccess = { result ->
+                    result.fold(
+                        onSuccess = { applyRecognizedOutcome(it) },
+                        onFailure = { error -> recognizeMessage = visionErrorMessage(error) },
+                    )
+                },
+                onFailure = { error -> recognizeMessage = visionErrorMessage(error) },
+            )
+            recognizeBusy = false
+        }
+    }
+
+    val screenshotPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        val callback = onRecognizeImage
+        if (uri != null && callback != null) {
+            runRecognize { callback(uri.toString()) }
+        }
+    }
 
     val pickupCandidates = pickupPointsForMerchant(merchantId)
 
@@ -289,6 +412,56 @@ fun GroupBuyActivityEditorScreen(
             else ActivityChannelChoice.Custom(
                 ActivityCustomEntry(customPlatform, customLabel.trim(), customTarget.trim()),
             )
+    }
+
+    if (showVisionGuide) {
+        val reason = (visionDecision as? VisionDecision.EntryDisabled)?.reason
+            ?: com.campuseats.core.VisionEntryDisabledReason.NOT_CONFIGURED
+        VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
+    if (showPasteDialog) {
+        AlertDialog(
+            onDismissRequest = { showPasteDialog = false },
+            title = { Text("粘贴群消息文字识别") },
+            text = {
+                OutlinedTextField(
+                    value = pasteText,
+                    onValueChange = { pasteText = it },
+                    label = { Text("粘贴开团 / 截单 / 取餐公告文字") },
+                    minLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_paste_text"),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val callback = onRecognizePastedText
+                        val text = pasteText
+                        showPasteDialog = false
+                        if (callback != null && text.isNotBlank()) {
+                            runRecognize { callback(text) }
+                        } else if (text.isBlank()) {
+                            recognizeMessage = "请先粘贴群消息文字，或继续手动填写。"
+                        }
+                    },
+                    enabled = pasteText.isNotBlank() && !recognizeBusy,
+                    modifier = Modifier.testTag("activity_paste_confirm"),
+                ) { Text("识别并回填") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showPasteDialog = false },
+                    modifier = Modifier.testTag("activity_paste_cancel"),
+                ) { Text("取消") }
+            },
+        )
     }
 
     Scaffold(
@@ -401,7 +574,7 @@ fun GroupBuyActivityEditorScreen(
                     merchants = merchants,
                     selectedMerchantId = merchantId,
                     label = "归属商家",
-                    onSelect = { merchantId = it },
+                    onSelect = { merchantId = it; merchantTouched = true; recognizeMessage = null },
                     recentMerchantIds = recentMerchantIds,
                     quickCreate = onQuickCreateMerchant,
                     tagPrefix = "activity_merchant_picker",
@@ -420,6 +593,84 @@ fun GroupBuyActivityEditorScreen(
         ) {
             reviewLabel?.let {
                 Text(it, modifier = Modifier.testTag("active_import_origin"), style = MaterialTheme.typography.bodyMedium)
+            }
+            val visionEntryHidden = visionDecision is VisionDecision.EntryHidden
+            val hasVisionCapture = (onRecognizeImage != null || onRecognizePastedText != null) && !visionEntryHidden
+            if (hasVisionCapture) {
+                Card(
+                    shape = MaterialTheme.shapes.medium,
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_inline_capture"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            "从群消息快速填写",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "选择群消息截图或粘贴文字，识别结果只回填本表单，不直接保存；已填写内容不会被覆盖。取消或失败仍可继续手填。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (onRecognizeImage != null) {
+                                TextButton(
+                                    onClick = {
+                                        if (visionDecision is VisionDecision.EntryDisabled || visionDecision == null) {
+                                            showVisionGuide = true
+                                        } else {
+                                            screenshotPicker.launch(
+                                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                            )
+                                        }
+                                    },
+                                    enabled = !recognizeBusy,
+                                    modifier = Modifier.testTag("activity_capture_screenshot"),
+                                ) {
+                                    Icon(
+                                        Icons.Default.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(if (recognizeBusy) "识别中…" else "选群消息截图")
+                                }
+                            }
+                            if (onRecognizePastedText != null) {
+                                TextButton(
+                                    onClick = { showPasteDialog = true },
+                                    enabled = !recognizeBusy,
+                                    modifier = Modifier.testTag("activity_capture_paste"),
+                                ) {
+                                    Icon(
+                                        Icons.Default.AddPhotoAlternate,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text("粘贴文字识别")
+                                }
+                            }
+                        }
+                        if (recognizeBusy) {
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                        }
+                        recognizeMessage?.let { message ->
+                            Text(
+                                message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.testTag("activity_capture_message"),
+                            )
+                        }
+                    }
+                }
             }
             Row(
                 modifier = Modifier.fillMaxWidth(),

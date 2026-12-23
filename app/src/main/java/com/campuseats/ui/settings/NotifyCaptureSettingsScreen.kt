@@ -1043,7 +1043,7 @@ internal fun SourceFilterGuidance() {
 internal fun SourceParseModeExplanation(mode: ParseMode) {
     if (mode == ParseMode.LOCAL_ONLY) SourceFilterGuidance()
     val summary = when (mode) {
-        ParseMode.LOCAL_ONLY -> "纯本机离线识别，不产生模型费用。"
+        ParseMode.LOCAL_ONLY -> "纯本机本地规则解析，不产生模型费用。"
         ParseMode.AI_ENHANCED -> "本机初筛后再发给 AI（可能收费）。"
         ParseMode.AI_HOSTED -> "直接发给 AI 判断开团与截单（无需触发词，可能产生更多费用）。"
     }

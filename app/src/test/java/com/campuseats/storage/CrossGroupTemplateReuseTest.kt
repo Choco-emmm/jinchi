@@ -23,7 +23,6 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -457,7 +456,6 @@ class CrossGroupTemplateReuseTest {
                 Result.success("""{"actions":[{"action":"CREATE","summary":"AI误调"}]}"""),
             )
             val capture = GroupBuyCaptureService(
-                ocrEngine = FakeOcrEngine(),
                 merchants = merchants,
                 leadRepository = leads,
                 groupBuyRepository = groupBuys,

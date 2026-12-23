@@ -9,27 +9,21 @@ class QuickAddMenuTest {
     private fun actionsWithAll() = QuickAddActions(
         onAddMerchant = {},
         onRecordMeal = {},
-        onCaptureMeal = {},
         onRecordGroup = {},
-        onCaptureGroup = {},
         onRecordOrder = {},
-        onImportFavorites = {},
-        onImportGroupList = {},
-        onImportPantry = {},
         onAddPantry = {},
-        onOpenLists = {},
     )
 
     private val allScenes = MealPlanningScene.entries.toSet()
 
     @Test
-    fun merchantsPagePrioritizesAddMerchantAndImports() {
+    fun merchantsPagePrioritizesAddMerchantAndRecordMeal() {
         val entries = buildQuickAddEntries(HomeTab.MERCHANTS, allScenes, actionsWithAll())
         assertThat(entries.map { it.id }.take(3)).isEqualTo(
             listOf(
                 QuickAddEntryId.ADD_MERCHANT,
-                QuickAddEntryId.IMPORT_FAVORITES,
-                QuickAddEntryId.IMPORT_GROUP_LIST,
+                QuickAddEntryId.RECORD_MEAL,
+                QuickAddEntryId.RECORD_GROUP,
             ),
         )
     }
@@ -38,7 +32,7 @@ class QuickAddMenuTest {
     fun pantryPagePrioritizesPantryStock() {
         val entries = buildQuickAddEntries(HomeTab.PANTRY, allScenes, actionsWithAll())
         assertThat(entries.map { it.id }.take(2)).isEqualTo(
-            listOf(QuickAddEntryId.ADD_PANTRY, QuickAddEntryId.IMPORT_PANTRY),
+            listOf(QuickAddEntryId.ADD_PANTRY, QuickAddEntryId.RECORD_MEAL),
         )
     }
 
@@ -47,9 +41,9 @@ class QuickAddMenuTest {
         val entries = buildQuickAddEntries(HomeTab.GROUP_BUYS, allScenes, actionsWithAll())
         assertThat(entries.map { it.id }.take(3)).isEqualTo(
             listOf(
-                QuickAddEntryId.CAPTURE_GROUP,
                 QuickAddEntryId.RECORD_GROUP,
                 QuickAddEntryId.RECORD_ORDER,
+                QuickAddEntryId.ADD_MERCHANT,
             ),
         )
     }
@@ -70,42 +64,41 @@ class QuickAddMenuTest {
         assertThat(entries.map { it.id }).containsNoneIn(
             listOf(
                 QuickAddEntryId.RECORD_GROUP,
-                QuickAddEntryId.CAPTURE_GROUP,
                 QuickAddEntryId.RECORD_ORDER,
-                QuickAddEntryId.IMPORT_GROUP_LIST,
                 QuickAddEntryId.ADD_PANTRY,
-                QuickAddEntryId.IMPORT_PANTRY,
             ),
         )
         assertThat(entries.map { it.id }).contains(QuickAddEntryId.RECORD_MEAL)
     }
 
     @Test
-    fun favoritesImportHiddenWhenOnlyPantrySceneEnabled() {
+    fun pantryEntryHiddenWhenOnlyDeliverySceneEnabled() {
         val entries = buildQuickAddEntries(
-            HomeTab.TODAY,
-            setOf(MealPlanningScene.PANTRY),
-            actionsWithAll(),
-        )
-        assertThat(entries.map { it.id }).containsNoneIn(
-            listOf(QuickAddEntryId.IMPORT_FAVORITES),
-        )
-    }
-
-    @Test
-    fun favoritesImportShownInDailyOrGroupBuyScene() {
-        val daily = buildQuickAddEntries(
             HomeTab.TODAY,
             setOf(MealPlanningScene.DELIVERY),
             actionsWithAll(),
         )
-        assertThat(daily.map { it.id }).contains(QuickAddEntryId.IMPORT_FAVORITES)
+        assertThat(entries.map { it.id }).containsNoneIn(
+            listOf(QuickAddEntryId.ADD_PANTRY),
+        )
+    }
+
+    @Test
+    fun pantryEntryShownInPantryOrGroupBuyScene() {
+        val pantry = buildQuickAddEntries(
+            HomeTab.TODAY,
+            setOf(MealPlanningScene.PANTRY),
+            actionsWithAll(),
+        )
+        assertThat(pantry.map { it.id }).contains(QuickAddEntryId.ADD_PANTRY)
         val groupBuy = buildQuickAddEntries(
             HomeTab.TODAY,
             setOf(MealPlanningScene.GROUP_BUYS),
             actionsWithAll(),
         )
-        assertThat(groupBuy.map { it.id }).contains(QuickAddEntryId.IMPORT_FAVORITES)
+        assertThat(groupBuy.map { it.id }).containsNoneIn(
+            listOf(QuickAddEntryId.ADD_PANTRY),
+        )
     }
 
     @Test

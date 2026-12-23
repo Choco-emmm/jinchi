@@ -6,7 +6,6 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEntryDisabledReason
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.StoredKeywordList
@@ -18,7 +17,6 @@ import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
@@ -37,7 +35,6 @@ class GroupListImportServiceTest {
     private lateinit var database: CampusEatsDatabase
     private lateinit var merchants: MerchantRepository
     private lateinit var watchSources: WatchSourceRepository
-    private lateinit var ocrEngine: FakeOcrEngine
     private lateinit var l2Client: FakeL2ParserClient
     private lateinit var service: GroupListImportService
     private lateinit var existingMerchantId: String
@@ -63,9 +60,8 @@ class GroupListImportServiceTest {
             ),
         )
         existingMerchantId = existing.merchant.id
-        ocrEngine = FakeOcrEngine()
         l2Client = FakeL2ParserClient()
-        service = offlineService()
+        service = groupListService()
     }
 
     @After
@@ -73,23 +69,29 @@ class GroupListImportServiceTest {
         database.close()
     }
 
-    private fun offlineService(
-        env: VisionEnvironment? = null,
+    private fun visionEnv(
+        visionEnabled: Boolean = true,
+        configured: Boolean = true,
+        support: VisionSupport = VisionSupport.SUPPORTED,
+        online: Boolean = true,
+        privacy: Boolean = true,
+    ) = VisionEnvironment(
+        visionEnabled = visionEnabled,
+        configured = configured,
+        support = support,
+        isOnline = online,
+        visionPrivacyAcknowledged = privacy,
+    )
+
+    private fun groupListService(
+        env: VisionEnvironment = visionEnv(),
         imageProvider: suspend (String) -> String? = { "data:image/jpeg;base64,TEST" },
     ): GroupListImportService =
         GroupListImportService(
-            ocrEngine = ocrEngine,
             merchants = merchants,
             watchSources = watchSources,
             l2Client = l2Client,
-            resolveVision = {
-                env ?: VisionEnvironment(
-                    VisionMode.OFFLINE_ONLY,
-                    configured = true,
-                    VisionSupport.SUPPORTED,
-                    isOnline = true,
-                )
-            },
+            resolveVision = { env },
             imageDataUrlProvider = imageProvider,
         )
 
@@ -103,7 +105,7 @@ class GroupListImportServiceTest {
 
     @Test
     fun twoGroupsSameMerchant_boundIndependently_unboundRowSkipped() = runTest {
-        ocrEngine.text = "三饭栗子泥面包团\n北门手作吐司群\n12:30\n[图片]\n12人"
+        l2Client.response = Result.success("三饭栗子泥面包团\n北门手作吐司群\n12:30\n[图片]\n12人")
         val analysis = service.analyze(listOf("uri-list")).getOrThrow()
         val preview = service.buildPreview(analysis)
 
@@ -155,7 +157,7 @@ class GroupListImportServiceTest {
 
     @Test
     fun repeatImport_reusesExistingSource_keepsEnabledAndSnapshot() = runTest {
-        ocrEngine.text = "三饭栗子泥面包团\n北门手作吐司群"
+        l2Client.response = Result.success("三饭栗子泥面包团\n北门手作吐司群")
         val preview = service.buildPreview(service.analyze(listOf("uri-list")).getOrThrow())
 
         val decisions = listOf(
@@ -208,78 +210,71 @@ class GroupListImportServiceTest {
 
     @Test
     fun aiVision_sendsValidatedDataUrlWithVisionModule() = runTest {
-        val env = VisionEnvironment(
-            VisionMode.AI_ONLY,
-            configured = true,
-            support = VisionSupport.SUPPORTED,
-            isOnline = true,
-            visionPrivacyAcknowledged = true,
-        )
-        val subject = offlineService(env) { uri ->
+        l2Client.response = Result.success("三饭栗子泥面包团\n北门手作吐司群")
+        val subject = groupListService(imageProvider = { uri ->
             assertThat(uri).isEqualTo("content://groups/list")
             "data:image/jpeg;base64,TEST"
-        }
+        })
 
         assertThat(subject.analyze(listOf("content://groups/list")).isSuccess).isTrue()
         assertThat(l2Client.calls).hasSize(1)
         assertThat(l2Client.calls.single().imageUri).isEqualTo("data:image/jpeg;base64,TEST")
         assertThat(l2Client.calls.single().module).isEqualTo(AiModule.VISION)
-        assertThat(ocrEngine.requestedUris).isEmpty()
     }
 
     @Test
-    fun invalidImageDataUrl_failsWithoutCallingL2() = runTest {
-        val env = VisionEnvironment(
-            VisionMode.AI_ONLY,
-            configured = true,
-            support = VisionSupport.SUPPORTED,
-            isOnline = true,
-            visionPrivacyAcknowledged = true,
-        )
-        val subject = offlineService(env) { "content://groups/list" }
+    fun missingImageData_failsWithoutCallingL2() = runTest {
+        val subject = groupListService(imageProvider = { null })
 
         val result = subject.analyze(listOf("content://groups/list"))
 
         assertThat(result.isFailure).isTrue()
         assertThat(l2Client.callCount).isEqualTo(0)
-        assertThat(ocrEngine.requestedUris).isEmpty()
     }
 
     @Test
-    fun missingImageConsent_disablesAiWithoutOcrOrL2Call() = runTest {
-        val env = VisionEnvironment(
-            VisionMode.AI_ONLY,
-            configured = true,
-            support = VisionSupport.SUPPORTED,
-            isOnline = true,
-            visionPrivacyAcknowledged = false,
-        )
-        val subject = offlineService(env)
+    fun missingImageConsent_disablesAiWithoutL2Call() = runTest {
+        val subject = groupListService(visionEnv(privacy = false))
 
         val result = subject.analyze(listOf("content://groups/list"))
 
         assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
         assertThat((result.exceptionOrNull() as VisionEntryDisabledException).reason)
             .isEqualTo(VisionEntryDisabledReason.NOT_AUTHORIZED)
-        assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(l2Client.callCount).isEqualTo(0)
     }
 
     @Test
-    fun visionDisabled_failsWithoutOcrOrL2Call() = runTest {
-        val disabledEnv = VisionEnvironment(
-            VisionMode.AI_ONLY,
-            configured = false,
-            VisionSupport.SUPPORTED,
-            isOnline = true,
-        )
-        val disabledService = offlineService(disabledEnv)
+    fun notConfigured_disablesEntryWithoutL2Call() = runTest {
+        val subject = groupListService(visionEnv(configured = false))
 
-        val result = disabledService.analyze(listOf("uri-list"))
+        val result = subject.analyze(listOf("uri-list"))
 
         assertThat(result.isFailure).isTrue()
         assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
-        assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(l2Client.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun offlineEntryDisabled_doesNotCallAi() = runTest {
+        val subject = groupListService(visionEnv(online = false))
+
+        val result = subject.analyze(listOf("uri-list"))
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat(l2Client.callCount).isEqualTo(0)
+    }
+
+    @Test
+    fun aiFailure_returnsFailureWithoutLocalFallback() = runTest {
+        l2Client.response = Result.failure(java.net.SocketTimeoutException("read timed out"))
+        val subject = groupListService()
+
+        val result = subject.analyze(listOf("uri-list"))
+
+        assertThat(l2Client.callCount).isEqualTo(1)
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.getOrNull()).isNull()
     }
 }

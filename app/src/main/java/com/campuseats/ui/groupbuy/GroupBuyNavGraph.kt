@@ -50,6 +50,7 @@ internal fun NavGraphBuilder.groupCaptureDestination(
     pickupPoints: (String?) -> List<PickupPoint>,
     addPickup: suspend (String) -> PickupPoint?,
     showMessage: (String) -> Unit,
+    currentVisionDecision: () -> VisionDecision? = { null },
 ) {
     composable(
         route = AppRoutes.GROUP_CAPTURE,
@@ -156,6 +157,13 @@ internal fun NavGraphBuilder.groupCaptureDestination(
             onAddPickupFavorite = addPickup,
             onOpenMerchantDetail = { navController.navigate(AppRoutes.merchantDetail(it)) },
             onConfigurePickupPoints = { navController.navigate(AppRoutes.SETTINGS_PICKUP_POINTS) },
+            visionDecision = currentVisionDecision(),
+            onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismissVisionEntry = {
+                scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+            },
+            onRecognizeImage = { uri -> service.analyzeImage(uri) },
+            onRecognizePastedText = { text -> service.analyzeText(text) },
             onSave = { draft ->
                 val gate = merchants.firstOrNull { it.merchant.id == draft.merchantId }?.merchant?.supplyMode?.groupBuyActivityEntry()
                 if (gate is GroupBuyActivityEntry.Rejected) showMessage(gate.reason)
@@ -184,6 +192,7 @@ internal fun NavGraphBuilder.shareOrderDestination(
     currentMerchantNames: () -> Map<String, String>,
 ) {
     composable(AppRoutes.SHARE_ORDER) {
+        val scope = rememberCoroutineScope()
         val merchantNames = currentMerchantNames()
         val groupBuyActivities = currentGroupBuyActivities()
         val visionDecision = currentVisionDecision()
@@ -213,6 +222,9 @@ internal fun NavGraphBuilder.shareOrderDestination(
                     container.l2SecretStore.read() != null,
                 visionDecision = visionDecision,
                 onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onDismissVisionEntry = {
+                    scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+                },
                 onDismiss = {
                     pickedActivity = null
                     captureHost.clearPrefillOrder()
@@ -255,6 +267,7 @@ internal fun NavGraphBuilder.groupActivityDestinations(
     composable(AppRoutes.GROUP_ACTIVITY_NEW) {
         val preferences = currentPreferences()
         val activeMerchants = currentActiveMerchants()
+        val scope = rememberCoroutineScope()
         GroupBuyActivityEditorScreen(
             merchants = activeMerchants,
             existing = null,
@@ -274,6 +287,13 @@ internal fun NavGraphBuilder.groupActivityDestinations(
                         ?: AppRoutes.SETTINGS_PICKUP_POINTS,
                 )
             },
+            visionDecision = currentVisionDecision(),
+            onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismissVisionEntry = {
+                scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+            },
+            onRecognizeImage = { uri -> container.groupBuyActiveImportService.analyzeImage(uri) },
+            onRecognizePastedText = { text -> container.groupBuyActiveImportService.analyzeText(text) },
             onBack = { navController.popBackStack() },
             onSave = { draft ->
                 // 手动开团入口：新建前判供给形态（既有活动编辑不受限）。
@@ -321,6 +341,9 @@ internal fun NavGraphBuilder.groupActivityDestinations(
             onLogMeal = onLogMeal,
             onSavePantryDraft = pantryTracked::savePantryDraft,
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismissVisionEntry = {
+                scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+            },
             onSaveOrder = { draft, name -> calendar.saveOrder(draft, name) },
             onQuickCreateMerchant = quickCreateMerchant, onShowMessage = showMessage,
         )
@@ -332,6 +355,7 @@ internal fun NavGraphBuilder.groupActivityDestinations(
     ) { backStackEntry ->
         val preferences = currentPreferences()
         val activeMerchants = currentActiveMerchants()
+        val scope = rememberCoroutineScope()
         val activityId = backStackEntry.arguments?.getString("activityId").orEmpty()
         val activity by remember(activityId) {
             container.groupBuyRepository.observeActivity(activityId)
@@ -358,6 +382,13 @@ internal fun NavGraphBuilder.groupActivityDestinations(
                             ?: AppRoutes.SETTINGS_PICKUP_POINTS,
                     )
                 },
+                visionDecision = currentVisionDecision(),
+                onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onDismissVisionEntry = {
+                    scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+                },
+                onRecognizeImage = { uri -> container.groupBuyActiveImportService.analyzeImage(uri) },
+                onRecognizePastedText = { text -> container.groupBuyActiveImportService.analyzeText(text) },
                 onBack = { navController.popBackStack() },
                 onSave = { draft ->
                     val original = currentActivity!!

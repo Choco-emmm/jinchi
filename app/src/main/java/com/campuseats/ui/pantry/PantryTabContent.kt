@@ -105,6 +105,7 @@ fun PantryTabContent(
     photoPort: MealPhotoPort? = null,
     visionDecision: VisionDecision? = null,
     onOpenAiSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
     onImportPantryItems: suspend (List<PantryItemDraft>) -> Unit = {},
 ) {
     var showDepleted by rememberSaveable { mutableStateOf(false) }
@@ -118,7 +119,18 @@ fun PantryTabContent(
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
+    var showVisionGuide by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
+    if (showVisionGuide) {
+        val reason = (visionDecision as? VisionDecision.EntryDisabled)?.reason
+            ?: com.campuseats.core.VisionEntryDisabledReason.NOT_CONFIGURED
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
 
     // 短时反馈自动收起：新的扣减会重置计时，浮条不拦截列表连续操作。
     LaunchedEffect(notice) {
@@ -237,13 +249,19 @@ fun PantryTabContent(
                         }
                     }
 
+                    val entryDisabled = visionDecision is VisionDecision.EntryDisabled
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { pickScreenshot.launch("image/*") },
-                            enabled = recognition != null && photoPort != null && visionDecision !is VisionDecision.EntryDisabled,
-                            modifier = Modifier.testTag("pantry_import_button"),
-                        ) {
-                            Text("截图识别")
+                        if (visionDecision !is VisionDecision.EntryHidden) {
+                            OutlinedButton(
+                                onClick = {
+                                    if (entryDisabled || visionDecision == null) showVisionGuide = true
+                                    else pickScreenshot.launch("image/*")
+                                },
+                                enabled = recognition != null && photoPort != null,
+                                modifier = Modifier.testTag("pantry_import_button"),
+                            ) {
+                                Text(if (entryDisabled) "识图暂不可用" else "截图识别")
+                            }
                         }
                         TextButton(
                             onClick = { manual = true },
@@ -256,7 +274,7 @@ fun PantryTabContent(
                     }
 
                     if (visionDecision is VisionDecision.EntryDisabled) {
-                        PantryVisionGuidance(visionDecision, onOpenAiSettings)
+                        PantryVisionGuidance(visionDecision, onOpenAiSettings, onDismissVisionEntry)
                     }
                 }
             }
@@ -384,6 +402,7 @@ fun PantryTabContent(
             photoPort = photoPort,
             visionDecision = visionDecision,
             onOpenAiSettings = onOpenAiSettings,
+            onDismissVisionEntry = onDismissVisionEntry,
             onDismiss = {
                 manual = false
                 screenshotUri = null

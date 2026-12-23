@@ -471,9 +471,6 @@ fun HomeScreen(
     if (quickAddOpen) {
         QuickAddSheet(
             entries = buildQuickAddEntries(selectedTab, mealPlanningPreferences.enabledScenes, slots.quickAdd),
-            onPickImage = onPickCaptureImage,
-            onCaptureCamera = onCaptureCamera,
-            onPasteText = onPasteCaptureText,
             onDismiss = { quickAddOpen = false },
         )
     }

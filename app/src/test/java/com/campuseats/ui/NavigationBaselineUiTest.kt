@@ -24,7 +24,8 @@ import androidx.navigation.NavHostController
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.AppContainer
-import com.campuseats.core.VisionMode
+import com.campuseats.core.NetworkAvailabilityPort
+import com.campuseats.core.VisionSupport
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.GroupBuyActivityDraft
@@ -35,7 +36,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
@@ -67,7 +67,6 @@ class NavigationBaselineUiTest {
     @get:Rule val rules = uiTestRuleChain(resources, composeRule, temp)
 
     private val attemptedPhotos = mutableListOf<String>()
-    private val ocr = FakeOcrEngine(text = "美团\n甜品商家A\n收藏\n月售 100")
     private lateinit var container: AppContainer
     private lateinit var nav: NavHostController
     private lateinit var registrations: List<NavDestination>
@@ -93,7 +92,6 @@ class NavigationBaselineUiTest {
             },
             preferencesRepository = UserPreferencesRepository(TestFixtures.newTestDataStore(temp.root, scope)),
             externalLaunchPort = FakeExternalLaunchPort(),
-            ocrEngine = ocr,
         )
         runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
     }
@@ -111,6 +109,46 @@ class NavigationBaselineUiTest {
         composeRule.waitForIdle()
     }
 
+    /**
+     * 装配 Spec2 AI 直传前提：偏好开启视觉/文字解析 + 隐私确认 + 已配置模型；探测固定 SUPPORTED，
+     * 联网端口由 [online] 控制；注入脚本/固定响应 L2 客户端与有效 data URL。不回退本地 OCR。
+     */
+    private fun buildAiContainer(
+        online: Boolean = true,
+        l2Response: String? = null,
+        l2Failure: Throwable? = null,
+    ): AppContainer {
+        val client = FakeL2ParserClient(
+            response = if (l2Failure != null) Result.failure(l2Failure) else Result.success(l2Response ?: ""),
+        )
+        val aiContainer = AppContainer(
+            clock = container.clock,
+            database = requireNotNull(resources.database),
+            preferencesRepository = container.preferencesRepository,
+            externalLaunchPort = FakeExternalLaunchPort(),
+            mealPhotoPort = container.mealPhotoPort,
+            secretStoreOverride = FakeSecretStore("test-key"),
+            l2ClientOverride = client,
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+            networkAvailabilityPort = object : NetworkAvailabilityPort {
+                override fun isOnline(): Boolean = online
+            },
+        )
+        runBlocking {
+            aiContainer.preferencesRepository.updateL2Config("https://example.test", "demo-vision")
+            aiContainer.preferencesRepository.markVisionPrivacyAcknowledged()
+            aiContainer.preferencesRepository.setAiVisionEnabled(true)
+            aiContainer.preferencesRepository.setAiTextParseEnabled(true)
+            aiContainer.modelSettingsProbeService.setVisionOverride(
+                baseUrl = "https://example.test",
+                modelName = "demo-vision",
+                apiKey = "test-key",
+                support = VisionSupport.SUPPORTED,
+            )
+        }
+        return aiContainer
+    }
+
     private fun assertHome() {
         composeRule.waitForTag("tab_TODAY")
         composeRule.runOnIdle {
@@ -124,7 +162,9 @@ class NavigationBaselineUiTest {
         val merchant = runBlocking {
             container.merchantRepository.createQuickMerchant("已收录", SupplyMode.CAMPUS_GROUP_MEAL)
         }
-        ocr.text = "测试餐厅\n明天午餐 11:30取餐"
+        container = buildAiContainer(
+            l2Response = """{"merchantName":"已收录","supplyMode":"CAMPUS_GROUP_MEAL","openAt":"2025-10-10 09:00","cutoffAt":"2025-10-10 11:30","pickupAt":"2025-10-10 12:00","items":[],"summary":"测试餐厅"}""",
+        )
         launch()
         fun openReview() {
             composeRule.runOnIdle { nav.navigate(AppRoutes.groupCapture("content://demo/group")) }
@@ -384,7 +424,8 @@ class NavigationBaselineUiTest {
         runBlocking {
             prefs.updateL2Config("https://example.test", "demo")
             prefs.markVisionPrivacyAcknowledged()
-            prefs.setVisionMode(VisionMode.AI_ONLY)
+            prefs.setAiVisionEnabled(true)
+            prefs.setAiTextParseEnabled(true)
             prefs.updateMealPlanningPreferences(MealPlanningPreferences(enabledScenes = setOf(MealPlanningScene.DELIVERY)))
         }
         container = AppContainer(
@@ -395,8 +436,18 @@ class NavigationBaselineUiTest {
             secretStoreOverride = FakeSecretStore("test-key"),
             l2ClientOverride = model,
             imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
-            ocrEngine = ocr,
+            networkAvailabilityPort = object : NetworkAvailabilityPort {
+                override fun isOnline(): Boolean = true
+            },
         )
+        runBlocking {
+            container.modelSettingsProbeService.setVisionOverride(
+                baseUrl = "https://example.test",
+                modelName = "demo",
+                apiKey = "test-key",
+                support = VisionSupport.SUPPORTED,
+            )
+        }
         launch()
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_search_input")
@@ -415,7 +466,6 @@ class NavigationBaselineUiTest {
         composeRule.onNodeWithText("判断用途超时。").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_kind_picker").assertDoesNotExist()
         assertThat(model.calls.single().imageUri).isEqualTo("data:image/jpeg;base64,TEST")
-        assertThat(ocr.requestedUris).isEmpty()
         assertThat(runBlocking { container.mealRecordRepository.observeAllRecords().first() }).isEmpty()
     }
 
@@ -435,7 +485,6 @@ class NavigationBaselineUiTest {
         composeRule.waitForTag("pantry_import_cancel").performClick()
         assertHome()
         assertThat(attemptedPhotos).isEmpty()
-        assertThat(ocr.requestedUris).isEmpty()
         assertThat(runBlocking { resources.database!!.pantryItemDao().getAll() }).isEmpty()
     }
 
@@ -443,6 +492,9 @@ class NavigationBaselineUiTest {
     fun orderCanReuseOriginalPhotoForPantryAndCancelWithoutWriting() {
         val uri = "content://demo/paid+%2F.png?x=1&y=2"
         images = listOf(uri)
+        container = buildAiContainer(
+            l2Response = """{"items":[{"name":"挂面","quantity":1,"unitPriceCents":1200}],"totalPaidCents":1200,"courier":"中通","merchantName":"便利店"}""",
+        )
         launch()
         composeRule.waitForTag("capture_kind_order").performClick()
         composeRule.waitForTag("capture_change_purpose").performClick()
@@ -477,6 +529,9 @@ class NavigationBaselineUiTest {
     fun sharedBatches_eachImageReadOnceAcrossRecompositionAndBack() {
         val batches = listOf(listOf("content://demo/a", "content://demo/b"), listOf("content://demo/c", "content://demo/d"))
         images = batches.first()
+        container = buildAiContainer(
+            l2Response = """{"platform":"MEITUAN","merchants":[{"name":"南门糖水铺","confidence":0.9,"evidence":"首页第一行"}]}""",
+        )
         launch()
         for (batch in batches) {
             images = batch
@@ -490,7 +545,6 @@ class NavigationBaselineUiTest {
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("capture_kind_picker").assertDoesNotExist()
         }
-        assertThat(ocr.requestedUris).containsExactlyElementsIn(batches.flatten())
     }
 
     @Test
@@ -526,6 +580,9 @@ class NavigationBaselineUiTest {
             )
         }
         images = listOf("content://demo/paid.png")
+        container = buildAiContainer(
+            l2Response = """{"items":[{"name":"贝果","quantity":1,"unitPriceCents":1800}],"totalPaidCents":1800,"courier":"中通","merchantName":"面包店"}""",
+        )
         launch()
         composeRule.waitForTag("capture_kind_order").performClick()
         val tag = "share_order_activity_${activity.id}"

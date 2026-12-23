@@ -194,6 +194,9 @@ internal fun NavGraphBuilder.mealDestinations(
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
                 onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onDismissVisionEntry = {
+                    scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+                },
                 mealL2State = mealL2State,
                 onRequestMealL2 = { requestMealL2(it) },
                 onApplyMealL2Draft = { applyMealL2Draft(it) },
@@ -224,6 +227,9 @@ internal fun NavGraphBuilder.mealDestinations(
             mealCaptureService = container.mealCaptureService,
             visionDecision = currentVisionDecision(),
             onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onDismissVisionEntry = {
+                    scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+                },
             mealL2State = mealL2State,
             onRequestMealL2 = { requestMealL2(it) },
             onApplyMealL2Draft = { applyMealL2Draft(it) },
@@ -280,6 +286,9 @@ internal fun NavGraphBuilder.mealDestinations(
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
                 onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onDismissVisionEntry = {
+                    scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+                },
                 mealL2State = mealL2State,
                 onRequestMealL2 = { requestMealL2(it) },
                 onApplyMealL2Draft = { applyMealL2Draft(it) },
@@ -430,6 +439,7 @@ internal fun NavGraphBuilder.pantryImportDestination(
         arguments = listOf(navArgument("uri") { type = NavType.StringType }),
     ) { backStackEntry ->
         val imageUri = backStackEntry.arguments?.getString("uri").orEmpty()
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
         PantryScreenshotImportDialog(
             merchants = currentActiveMerchants(),
             todayEpochDay = todayEpochDay,
@@ -437,6 +447,9 @@ internal fun NavGraphBuilder.pantryImportDestination(
             photoPort = container.mealPhotoPort,
             visionDecision = currentVisionDecision(),
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismissVisionEntry = {
+                scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+            },
             onDismiss = { navController.popBackStack() },
             onConfirm = { drafts ->
                 val imported = container.pantryRepository.importPantryItems(drafts)

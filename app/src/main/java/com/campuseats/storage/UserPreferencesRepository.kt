@@ -68,9 +68,20 @@ data class UserPreferences(
     val orderVisionDirectEnabled: Boolean = false,
     /** 首次开启多模态时的隐私提示是否已确认（只弹一次）。 */
     val orderVisionPrivacyAcknowledged: Boolean = false,
-    /** 全局 AI 识图三档；旧布尔开关按兼容规则迁移，默认自动。 */
-    val visionMode: VisionMode = VisionMode.AUTO,
-    /** 首次切到会发图的档位后的一次性隐私确认标记；确认后不再弹。 */
+    /**
+     * 独立 AI 能力开关（Spec 2）：图片识别默认关闭，旧「仅 AI」用户按迁移规则沿用，
+     * 旧「仅本地 / 自动」不会因升级自动获得图片外发授权。
+     */
+    val aiVisionEnabled: Boolean = false,
+    /** 独立 AI 文字解析开关：只影响主动文本导入的 AI 解析，图片授权与之独立。 */
+    val aiTextParseEnabled: Boolean = false,
+    /** 群消息识别 AI 开关：与逐来源 parseMode 叠加，全局关时任何来源都不外发。 */
+    val aiGroupMessageEnabled: Boolean = true,
+    /** 群消息 AI 托管开关：与逐来源 parseMode 叠加。 */
+    val aiHostingEnabled: Boolean = true,
+    /** 用户选择「不再显示」后隐藏全部识图入口，可在「我的 → AI 设置」恢复。 */
+    val aiVisionEntryDismissed: Boolean = false,
+    /** 图片外发一次性隐私确认标记；确认后不再弹。 */
     val visionPrivacyAcknowledged: Boolean = false,
     /** 复制跳转引导：开启后需手动粘贴 / 搜索的渠道不再弹引导窗，直接复制并跳转（默认关闭）。 */
     val copyGuideDirectJump: Boolean = false,
@@ -207,13 +218,11 @@ class UserPreferencesRepository(
             newSourceAtAll = prefs[KEY_NEW_SOURCE_AT_ALL] ?: false,
             orderVisionDirectEnabled = prefs[KEY_ORDER_VISION_ENABLED] ?: false,
             orderVisionPrivacyAcknowledged = prefs[KEY_ORDER_VISION_ACK] ?: false,
-            visionMode = prefs[KEY_VISION_MODE]
-                ?.let { runCatching { VisionMode.valueOf(it) }.getOrNull() }
-                ?: when (prefs[KEY_ORDER_VISION_ENABLED]) {
-                    true -> VisionMode.AUTO
-                    false -> VisionMode.OFFLINE_ONLY
-                    null -> VisionMode.AUTO
-                },
+            aiVisionEnabled = resolveAiCapability(prefs, KEY_AI_VISION_ENABLED, legacyDefault = false),
+            aiTextParseEnabled = resolveAiCapability(prefs, KEY_AI_TEXT_PARSE_ENABLED, legacyDefault = true),
+            aiGroupMessageEnabled = prefs[KEY_AI_GROUP_MESSAGE_ENABLED] ?: true,
+            aiHostingEnabled = prefs[KEY_AI_HOSTING_ENABLED] ?: true,
+            aiVisionEntryDismissed = prefs[KEY_AI_VISION_ENTRY_DISMISSED] ?: false,
             visionPrivacyAcknowledged = prefs[KEY_VISION_ACK] ?: (prefs[KEY_ORDER_VISION_ACK] ?: false),
             copyGuideDirectJump = prefs[KEY_COPY_GUIDE_DIRECT_JUMP] ?: false,
             lastUpdateCheckEpochMillis = prefs[KEY_LAST_UPDATE_CHECK],
@@ -494,7 +503,58 @@ class UserPreferencesRepository(
         }
     }
 
-    /** 写入全局 AI 识图三档；旧布尔 key 名保留不改，兼容映射在读取侧完成。 */
+    /**
+     * 旧三档迁移：仅保存过 `vision_mode=AI_ONLY` 的用户显式选择过 AI 链路，
+     * 沿用图片与文字能力；`AUTO` 最多沿用文字解析，图片保持关闭；`OFFLINE_ONLY` 全部关闭。
+     * 全新安装（无任何旧键）一律关闭。新键写入后以新键为准。
+     */
+    private fun resolveAiCapability(
+        prefs: androidx.datastore.preferences.core.Preferences,
+        key: androidx.datastore.preferences.core.Preferences.Key<Boolean>,
+        legacyDefault: Boolean,
+    ): Boolean {
+        prefs[key]?.let { return it }
+        val legacyMode = prefs[KEY_VISION_MODE]
+            ?.let { runCatching { VisionMode.valueOf(it) }.getOrNull() }
+            ?: when (prefs[KEY_ORDER_VISION_ENABLED]) {
+                true -> VisionMode.AUTO
+                false -> VisionMode.OFFLINE_ONLY
+                null -> null
+            }
+        return when (legacyMode) {
+            VisionMode.AI_ONLY -> true
+            VisionMode.AUTO -> legacyDefault
+            VisionMode.OFFLINE_ONLY -> false
+            null -> false
+        }
+    }
+
+    /**
+     * 写入独立 AI 图片识别开关。开启前界面须完成图片外发确认，
+     * 这里不自动写授权标记，避免关开关 / 升级时误授权。
+     */
+    suspend fun setAiVisionEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_VISION_ENABLED] = enabled }
+    }
+
+    suspend fun setAiTextParseEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_TEXT_PARSE_ENABLED] = enabled }
+    }
+
+    suspend fun setAiGroupMessageEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_GROUP_MESSAGE_ENABLED] = enabled }
+    }
+
+    suspend fun setAiHostingEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_AI_HOSTING_ENABLED] = enabled }
+    }
+
+    suspend fun setAiVisionEntryDismissed(dismissed: Boolean) {
+        dataStore.edit { it[KEY_AI_VISION_ENTRY_DISMISSED] = dismissed }
+    }
+
+    /** 兼容旧调用：三档已取消，仅保留旧键读取迁移测试使用。 */
+    @Deprecated("三档已取消，改用独立 AI 能力开关")
     suspend fun setVisionMode(mode: VisionMode) {
         dataStore.edit { it[KEY_VISION_MODE] = mode.name }
     }
@@ -1301,6 +1361,11 @@ class UserPreferencesRepository(
         private val KEY_ORDER_VISION_ACK = booleanPreferencesKey("order_vision_privacy_acknowledged")
         private val KEY_VISION_MODE = stringPreferencesKey("vision_mode")
         private val KEY_VISION_ACK = booleanPreferencesKey("vision_privacy_acknowledged")
+        private val KEY_AI_VISION_ENABLED = booleanPreferencesKey("ai_vision_enabled")
+        private val KEY_AI_TEXT_PARSE_ENABLED = booleanPreferencesKey("ai_text_parse_enabled")
+        private val KEY_AI_GROUP_MESSAGE_ENABLED = booleanPreferencesKey("ai_group_message_enabled")
+        private val KEY_AI_HOSTING_ENABLED = booleanPreferencesKey("ai_hosting_enabled")
+        private val KEY_AI_VISION_ENTRY_DISMISSED = booleanPreferencesKey("ai_vision_entry_dismissed")
         private val KEY_COPY_GUIDE_DIRECT_JUMP = booleanPreferencesKey("copy_guide_direct_jump")
         private val KEY_LAST_UPDATE_CHECK = longPreferencesKey("last_update_check_epoch_millis")
         private val KEY_DISMISSED_UPDATE_VERSION_CODE = intPreferencesKey("dismissed_update_version_code")
@@ -1406,6 +1471,11 @@ class UserPreferencesRepository(
             "vision_privacy_acknowledged",
             "order_vision_direct_enabled",
             "order_vision_privacy_acknowledged",
+            "ai_vision_enabled",
+            "ai_text_parse_enabled",
+            "ai_group_message_enabled",
+            "ai_hosting_enabled",
+            "ai_vision_entry_dismissed",
             "ai_redact_before_send",
             "ai_include_merchant_notes",
             "usage_input_price_per_million_tokens",

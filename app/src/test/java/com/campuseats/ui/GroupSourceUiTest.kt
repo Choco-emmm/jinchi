@@ -28,6 +28,7 @@ import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.LeadSlot
+import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.WatchSource
@@ -157,8 +158,11 @@ class GroupSourceUiTest {
         composeRule.waitForTag("detail_source_switch_0")
         val sourceCount = composeRule.waitForText("发团来源（1）")
         // The confirmation dialog closes while the new source card changes the scroll range.
-        composeRule.waitUntil(5_000L) { sourceCount.performScrollTo().isDisplayed() }
-        sourceCount.assertIsDisplayed()
+        composeRule.waitUntil(5_000L) {
+            runCatching { sourceCount.performScrollTo().isDisplayed() }.getOrDefault(false)
+        }
+        composeRule.waitForIdle()
+        sourceCount.performScrollTo().assertIsDisplayed()
 
         // 卡片开关即时启停：轮询仓储直到启停态落库，避免异步写库未落地时读到旧快照。
         composeRule.onNodeWithTag("detail_source_switch_0").performScrollTo().performClick()
@@ -406,7 +410,11 @@ class GroupSourceUiTest {
 
     @Test
     fun emptyPantryBlockCollapsesByDefaultAndExpandsOnDemand(): Unit = runBlocking {
-        seedMerchant("团餐店", "栗子泥面包团")
+        val merchantId = seedMerchant("团餐店", "栗子泥面包团")
+        // B08：记录 / 囤货空区随 hasRecords 隐藏；先种子一条用餐记录让记录区出现，再验证空库存区块。
+        container.mealRecordRepository.upsert(
+            MealRecordDraft(merchantId = merchantId, itemNames = listOf("招牌饭")),
+        )
 
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")

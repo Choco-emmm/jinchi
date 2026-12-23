@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.FavoritesImportDecision
 import com.campuseats.capture.FavoritesImportPreviewItem
+import com.campuseats.capture.FavoritesPlatform
 import com.campuseats.storage.MerchantStance
 import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.StancePill
@@ -155,7 +156,7 @@ fun FavoritesImportScreen(
                 ) {
                     CircularProgressIndicator(modifier = Modifier.size(20.dp))
                     Text(
-                        text = "正在离线识别收藏页截图…",
+                        text = "正在用 AI 识别收藏页截图…",
                         style = MaterialTheme.typography.bodyMedium,
                         modifier = Modifier.testTag("favorites_loading"),
                     )
@@ -180,7 +181,7 @@ fun FavoritesImportScreen(
                 is FavoritesImportUiState.Disabled -> Column(
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("当前档位下 AI 识图不可用", style = MaterialTheme.typography.titleSmall)
+                    Text("AI 识图当前不可用", style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = state.message,
                         style = MaterialTheme.typography.bodySmall,
@@ -190,7 +191,7 @@ fun FavoritesImportScreen(
                     OutlinedButton(
                         onClick = onOpenAiSettings,
                         modifier = Modifier.testTag("favorites_open_ai_settings"),
-                    ) { Text("去 AI 模型设置配置") }
+                    ) { Text("去 AI 设置配置") }
                 }
 
                 is FavoritesImportUiState.Ready -> Unit
@@ -215,10 +216,11 @@ private fun FavoritesPreviewContent(
                 state.items.map { item ->
                     FavoritesImportDecision(
                         item = item,
-                        selected = true,
+                        selected = item.defaultSelected,
                         name = item.name,
                         mergeIntoMerchantId = item.existingMerchantId,
                         stance = MerchantStance.TO_EXPLORE,
+                        platform = item.platform,
                     )
                 }
             )
@@ -227,7 +229,8 @@ private fun FavoritesPreviewContent(
     var expandedKeys by remember(state.items) { mutableStateOf<Set<String>>(emptySet()) }
     val selectedCount = decisions.count { it.selected }
     val allSelected = decisions.isNotEmpty() && selectedCount == decisions.size
-    val validSelectedCount = decisions.count { it.selected && it.name.isNotBlank() }
+    val validSelectedCount = decisions.count { it.selected && it.name.isNotBlank() && it.platform != null }
+    val selectedMissingPlatform = decisions.count { it.selected && it.name.isNotBlank() && it.platform == null }
 
     Column(modifier = modifier) {
         Column(
@@ -379,16 +382,30 @@ private fun FavoritesPreviewContent(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 val meta = if (decision.mergeIntoMerchantId != null) {
-                                    "${decision.item.platform.displayName} · 合并已有"
+                                    "${decision.platform?.displayName ?: "平台待确认"} · 合并已有"
                                 } else {
-                                    "${decision.item.platform.displayName} · ${decision.stance.displayName}"
+                                    "${decision.platform?.displayName ?: "平台待确认"} · ${decision.stance.displayName}"
+                                }
+                                val qualityLabel = buildString {
+                                    if (decision.item.lowConfidence) append(" · 低可信")
+                                    if (decision.item.evidence.isNotBlank()) append(" · 有依据")
                                 }
                                 Text(
-                                    text = meta,
+                                    text = meta + qualityLabel,
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
+                                if (decision.item.lowConfidence || decision.platform == null) {
+                                    Text(
+                                        text = "默认不勾选，请展开核对",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        maxLines = 1,
+                                        modifier = Modifier.testTag("favorites_hint_$index"),
+                                    )
+                                }
                             }
                             IconButton(
                                 onClick = ::toggleExpand,
@@ -431,6 +448,44 @@ private fun FavoritesPreviewContent(
                                         .fillMaxWidth()
                                         .testTag("favorites_name_$index"),
                                 )
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        "平台",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    FavoritesPlatform.entries.forEach { platform ->
+                                        FilterChip(
+                                            selected = decision.platform == platform,
+                                            onClick = {
+                                                decisions[index] = decision.copy(platform = platform)
+                                            },
+                                            label = { Text(platform.displayName) },
+                                            modifier = Modifier.testTag(
+                                                "favorites_platform_${platform.name.lowercase()}_$index"
+                                            ),
+                                        )
+                                    }
+                                }
+                                if (decision.item.evidence.isNotBlank()) {
+                                    Text(
+                                        text = "识别依据：${decision.item.evidence}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.testTag("favorites_evidence_$index"),
+                                    )
+                                }
+                                if (decision.item.lowConfidence) {
+                                    Text(
+                                        text = "该候选置信度较低，已默认取消勾选；请核对后手动勾选。",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.tertiary,
+                                        modifier = Modifier.testTag("favorites_low_confidence_$index"),
+                                    )
+                                }
                                 if (decision.mergeIntoMerchantId != null) {
                                     val preserved = decision.item.existingStance ?: MerchantStance.TO_EXPLORE
                                     Row(
@@ -464,7 +519,7 @@ private fun FavoritesPreviewContent(
                                     ) {
                                         Text(
                                             text = if (decision.mergeIntoMerchantId != null) {
-                                                "补充 $existingName 的${decision.item.platform.displayName}入口"
+                                                "补充 $existingName 的${decision.platform?.displayName ?: "待确认平台"}入口"
                                             } else {
                                                 "库内已有 $existingName，改为新建"
                                             },
@@ -493,6 +548,16 @@ private fun FavoritesPreviewContent(
         Surface(tonalElevation = 2.dp, modifier = Modifier.fillMaxWidth()) {
             Column {
                 HorizontalDivider()
+                if (selectedMissingPlatform > 0) {
+                    Text(
+                        text = "有 $selectedMissingPlatform 条已勾选候选尚未确认平台，展开选择后才会导入。",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 6.dp)
+                            .testTag("favorites_missing_platform_hint"),
+                    )
+                }
                 Button(
                     onClick = { onSave(decisions.toList()) },
                     enabled = validSelectedCount > 0,

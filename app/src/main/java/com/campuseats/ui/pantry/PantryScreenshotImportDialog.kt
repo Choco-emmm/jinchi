@@ -60,16 +60,29 @@ import kotlinx.coroutines.launch
 private data class RowDateTarget(val rowIndex: Int?, val target: PantryDateTarget)
 
 @Composable
-internal fun PantryVisionGuidance(decision: VisionDecision.EntryDisabled, onOpenAiSettings: () -> Unit) {
+internal fun PantryVisionGuidance(
+    decision: VisionDecision.EntryDisabled,
+    onOpenAiSettings: () -> Unit,
+    onDismissVisionEntry: (() -> Unit)? = null,
+) {
+    var showGuide by remember { mutableStateOf(false) }
+    if (showGuide) {
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = decision.reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
     Text(
         decision.reason.disabledMessage,
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
     TextButton(
-        onClick = onOpenAiSettings,
+        onClick = { showGuide = true },
         modifier = Modifier.testTag("pantry_import_open_ai_settings"),
-    ) { Text("去 AI 模型设置配置") }
+    ) { Text("去 AI 设置配置") }
 }
 
 /**
@@ -86,6 +99,7 @@ fun PantryScreenshotImportDialog(
     photoPort: MealPhotoPort?,
     visionDecision: VisionDecision?,
     onOpenAiSettings: () -> Unit,
+    onDismissVisionEntry: (() -> Unit)? = null,
     onDismiss: () -> Unit,
     onConfirm: suspend (List<PantryItemDraft>) -> Unit,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
@@ -119,6 +133,7 @@ fun PantryScreenshotImportDialog(
     var privateSourceChosen by remember { mutableStateOf(false) }
     var submitted by remember { mutableStateOf(false) }
     var scanBusy by remember { mutableStateOf(false) }
+    var showVisionGuide by remember { mutableStateOf(false) }
     var imageHint by remember { mutableStateOf<String?>(null) }
     var datePicker by remember { mutableStateOf<RowDateTarget?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -172,7 +187,7 @@ fun PantryScreenshotImportDialog(
         val recognized = result.getOrElse {
             imageHint = when (it) {
                 is VisionEntryDisabledException ->
-                    "当前档位下 AI 识图不可用，可去配置或切换离线识别"
+                    "AI 识图当前不可用，请去 AI 设置配置或手动填写"
                 else -> it.message ?: "识别失败"
             }
             return
@@ -265,6 +280,16 @@ fun PantryScreenshotImportDialog(
     }
 
     val entryDisabled = visionDecision is VisionDecision.EntryDisabled
+    if (showVisionGuide) {
+        val reason = (visionDecision as? VisionDecision.EntryDisabled)?.reason
+            ?: com.campuseats.core.VisionEntryDisabledReason.NOT_CONFIGURED
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
     AlertDialog(
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         modifier = Modifier.fillMaxWidth(0.92f),
@@ -290,18 +315,27 @@ fun PantryScreenshotImportDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                if (recognition != null && photoPort != null) {
+                if (recognition != null && photoPort != null && visionDecision !is VisionDecision.EntryHidden) {
                     OutlinedButton(
-                        onClick = { pickScreenshot.launch("image/*") },
-                        enabled = !submitted && !scanBusy && !entryDisabled,
+                        onClick = {
+                            if (entryDisabled || visionDecision == null) showVisionGuide = true
+                            else pickScreenshot.launch("image/*")
+                        },
+                        enabled = !submitted && !scanBusy,
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("pantry_import_scan"),
                     ) {
-                        Text(if (scanBusy) "识别中…" else "从截图识别订单")
+                        Text(
+                            when {
+                                scanBusy -> "识别中…"
+                                entryDisabled -> "识图暂不可用，点击查看配置"
+                                else -> "从截图识别订单"
+                            }
+                        )
                     }
                     if (visionDecision is VisionDecision.EntryDisabled) {
-                        PantryVisionGuidance(visionDecision, onOpenAiSettings)
+                        PantryVisionGuidance(visionDecision, onOpenAiSettings, onDismissVisionEntry)
                     }
                     scanNotice?.let {
                         Text(

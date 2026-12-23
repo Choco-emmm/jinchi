@@ -99,6 +99,9 @@ fun MerchantEditorScreen(
     onSave: (MerchantDraft) -> Unit,
     /** 菜单截图识别入口：传图片 URI 与结果回调；为空时只保留手动粘贴 / 编辑。 */
     onRecognizeMenuImage: ((String, (Result<MenuRecognition>) -> Unit) -> Unit)? = null,
+    visionDecision: com.campuseats.core.VisionDecision? = null,
+    onOpenAiSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
     /** 从捕获流程带进入的上下文预填；仅初始化表单，取消 / 返回不回写宿主。 */
     prefill: MerchantPrefill = MerchantPrefill(),
     /** 当前已有商家，用于新建 / 编辑时提示疑似重复；只读，不自动合并。 */
@@ -129,6 +132,18 @@ fun MerchantEditorScreen(
     }
     var menuNotice by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
     var menuRecognizing by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    var showVisionGuide by remember { mutableStateOf(false) }
+    val menuEntryDisabled = visionDecision is com.campuseats.core.VisionDecision.EntryDisabled
+    if (showVisionGuide) {
+        val reason = (visionDecision as? com.campuseats.core.VisionDecision.EntryDisabled)?.reason
+            ?: com.campuseats.core.VisionEntryDisabledReason.NOT_CONFIGURED
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
     val pickMenuScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val recognize = onRecognizeMenuImage
         if (uri == null || recognize == null) return@rememberLauncherForActivityResult
@@ -722,12 +737,21 @@ fun MerchantEditorScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (onRecognizeMenuImage != null) OutlinedButton(
-                        onClick = { pickMenuScreenshot.launch("image/*") },
+                    if (onRecognizeMenuImage != null && visionDecision !is com.campuseats.core.VisionDecision.EntryHidden) OutlinedButton(
+                        onClick = {
+                            if (menuEntryDisabled || visionDecision == null) showVisionGuide = true
+                            else pickMenuScreenshot.launch("image/*")
+                        },
                         enabled = !menuRecognizing,
                         modifier = Modifier.testTag("merchant_menu_recognize"),
                     ) {
-                        Text(if (menuRecognizing) "识别中…" else "截图识别菜单")
+                        Text(
+                            when {
+                                menuRecognizing -> "识别中…"
+                                menuEntryDisabled -> "识图暂不可用"
+                                else -> "截图识别菜单"
+                            }
+                        )
                     }
                 }
                 OutlinedTextField(

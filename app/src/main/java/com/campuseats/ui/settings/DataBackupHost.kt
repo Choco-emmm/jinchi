@@ -53,6 +53,7 @@ fun DataBackupHost(
     openedRulePackUri: String? = null,
     onRulePackUriConsumed: () -> Unit = {},
     onUpdate: () -> Unit = {},
+    autoOpenTemplatePicker: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
@@ -215,6 +216,13 @@ fun DataBackupHost(
                 snapshots = container.backupService.listSnapshots(container.backupFileStore)
                 onMessage(importResultMessage(pending, summary))
             }.onFailure { onMessage(it.message ?: "导入失败") }
+        }
+    }
+
+    LaunchedEffect(autoOpenTemplatePicker) {
+        if (autoOpenTemplatePicker) {
+            pendingImport = PendingImport.Template
+            openDocumentLauncher.launch(IMPORT_MIME_TYPES)
         }
     }
 

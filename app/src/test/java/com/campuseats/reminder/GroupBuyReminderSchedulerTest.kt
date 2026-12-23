@@ -36,7 +36,6 @@ import com.campuseats.testutil.FakeCalendarPort
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeGroupBuyReminderPort
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -167,7 +166,7 @@ class GroupBuyReminderSchedulerTest {
             ),
         ))
         val service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(), merchants = merchants, clock = clock, watchSources = sources,
+            merchants = merchants, clock = clock, watchSources = sources,
             leadRepository = CaptureLeadRepository(database, clock, activities), groupBuyRepository = activities,
             activitySavedPort = object : GroupBuyActivitySavePort {
                 override suspend fun onActivitySaved(activityId: String) = scheduler.onActivitySaved(activityId)

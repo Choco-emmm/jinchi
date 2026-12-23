@@ -84,6 +84,7 @@ internal fun NavGraphBuilder.merchantDestinations(
 onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMessage(msg) },
     onOpenSourceWizardForMerchant: (String) -> Unit = {},
     onOpenScopedGroupListImport: (String) -> Unit = { onPickGroupList() },
+    currentVisionDecision: () -> VisionDecision? = { null },
 ) {
     composable(AppRoutes.MERCHANTS) {
         val preferences = currentPreferences()
@@ -113,6 +114,8 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             onImportFavorites = onPickFavorites,
             onImportGroupList = onPickGroupList,
             onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
+            onImportRulePack = { navController.navigate(AppRoutes.BACKUP_TEMPLATE_IMPORT) },
+            visionDecision = currentVisionDecision(),
             onBack = { navController.popBackStack() },
             onMessage = showMessage,
         )
@@ -241,6 +244,11 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             groups = groups,
             existingMerchants = existingMerchants,
             onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
+            visionDecision = currentVisionDecision(),
+            onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismissVisionEntry = {
+                scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+            },
             onBack = { navController.popBackStack() },
             onCreateGroupInline = { groupName, onCreated ->
                 scope.launch {
@@ -617,6 +625,11 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 groups = groups,
                 existingMerchants = existingMerchants,
                 onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
+                visionDecision = currentVisionDecision(),
+                onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onDismissVisionEntry = {
+                    scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+                },
                 onBack = { navController.popBackStack() },
                 onCreateGroupInline = { groupName, onCreated ->
                     scope.launch {
@@ -749,6 +762,9 @@ internal fun NavGraphBuilder.groupListImportDestination(
             photoPort = container.mealPhotoPort,
             visionDecision = visionDecision,
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+            onDismissVisionEntry = {
+                scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+            },
             onDismiss = { navController.popBackStack() },
             onConfirm = { decisions ->
                 scope.launch {

@@ -1,17 +1,10 @@
 package com.campuseats.ui
 
 import android.content.Context
-import android.net.Uri
-import androidx.activity.compose.LocalActivityResultRegistryOwner
-import androidx.activity.result.ActivityResultRegistry
-import androidx.activity.result.ActivityResultRegistryOwner
-import androidx.activity.result.contract.ActivityResultContract
-import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -21,12 +14,10 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
-import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.AppContainer
 import com.campuseats.core.NetworkAvailabilityPort
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.MealPlanningScene
@@ -34,7 +25,6 @@ import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
@@ -67,7 +57,6 @@ class SharePurposeSelectionUiTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
 
     private fun buildContainer(
-        ocr: FakeOcrEngine = FakeOcrEngine(text = ""),
         l2Client: FakeL2ParserClient? = null,
         online: Boolean = l2Client != null,
         photoPort: MealPhotoPort? = null,
@@ -81,7 +70,8 @@ class SharePurposeSelectionUiTest {
             runBlocking {
                 prefs.updateL2Config("https://example.test", "demo-vision")
                 prefs.markVisionPrivacyAcknowledged()
-                prefs.setVisionMode(VisionMode.AUTO)
+                prefs.setAiVisionEnabled(true)
+                prefs.setAiTextParseEnabled(true)
             }
         }
         val container = AppContainer(
@@ -89,7 +79,6 @@ class SharePurposeSelectionUiTest {
             database = db,
             preferencesRepository = prefs,
             externalLaunchPort = FakeExternalLaunchPort(),
-            ocrEngine = ocr,
             l2ClientOverride = l2Client,
             secretStoreOverride = if (l2Client != null) FakeSecretStore("test-key") else FakeSecretStore(null),
             imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
@@ -118,8 +107,7 @@ class SharePurposeSelectionUiTest {
     @Test
     fun sharedImageShowsPreviewBeforeAnyModelCallAndFiltersByScene() {
         val model = FakeL2ParserClient(Result.success("""{"intent":"ORDER","confidence":0.99}"""))
-        val ocr = FakeOcrEngine(text = "")
-        val container = buildContainer(ocr = ocr, l2Client = model, online = true)
+        val container = buildContainer(l2Client = model, online = true)
         var sharedImages by mutableStateOf<List<String>>(emptyList())
 
         compose.setContent {
@@ -147,7 +135,6 @@ class SharePurposeSelectionUiTest {
             compose.onNodeWithTag(tag).assertExists()
         }
         assertThat(model.calls).isEmpty()
-        assertThat(ocr.requestedUris).isEmpty()
 
         compose.onNodeWithTag("capture_kind_cancel").performScrollTo().performClick()
         compose.waitForIdle()
@@ -250,9 +237,9 @@ class SharePurposeSelectionUiTest {
         compose.onNodeWithTag("capture_kind_group_list").assertDoesNotExist()
         compose.onNodeWithTag("capture_kind_pantry").assertDoesNotExist()
 
-        // 离线主动点「智能判断」：留在用途面板提示本地识别，不误写。
+        // 离线 / AI 文字解析未开启：智能判断按本地规则提示，不调用模型，不误写。
         compose.onNodeWithTag("capture_kind_auto").performClick()
-        compose.waitForNode(hasText("当前使用本地识别，请先选择用途。") and hasAnyAncestor(hasTestTag("capture_kind_picker")))
+        compose.waitForText("请先选择用途，将按本地规则解析。")
 
         // 指定「添加或更新商家」进入收藏商家预览，再改选为「记一餐」，返回不写入。
         compose.onNodeWithTag("capture_kind_favorites").performClick()
@@ -272,7 +259,8 @@ class SharePurposeSelectionUiTest {
         val model = FakeL2ParserClient(Result.failure(IllegalStateException("服务暂时不可用")))
         val container = buildContainer(l2Client = model, online = true)
         runBlocking {
-            container.preferencesRepository.setVisionMode(VisionMode.AI_ONLY)
+            container.preferencesRepository.setAiVisionEnabled(true)
+            container.preferencesRepository.setAiTextParseEnabled(true)
         }
         var sharedImages by mutableStateOf<List<String>>(emptyList())
 
@@ -300,50 +288,50 @@ class SharePurposeSelectionUiTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "w320dp-h470dp")
-    fun inAppPlusFallbackSupportsPastingTextAndPickingImageWhenWechatHasNoDirectEntry() {
-        val ocr = FakeOcrEngine(text = "东区老张轻食群")
-        val container = buildContainer(ocr = ocr, online = false, photoPort = passthroughPhotoPort())
-        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
-        val pickedUri = Uri.parse("content://demo/picked-group-list.png")
-        val owner = object : ActivityResultRegistryOwner {
-            override val activityResultRegistry = object : ActivityResultRegistry() {
-                override fun <I, O> onLaunch(
-                    requestCode: Int,
-                    contract: ActivityResultContract<I, O>,
-                    input: I,
-                    options: ActivityOptionsCompat?,
-                ) {
-                    @Suppress("UNCHECKED_CAST")
-                    dispatchResult(requestCode, pickedUri as O)
-                }
-            }
+    fun globalPlusOnlyShowsFiveBusinessEntriesWithoutPasteOrRecognize() {
+        val container = buildContainer(online = false)
+        runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
+            container.preferencesRepository.updateMealPlanningPreferences(
+                MealPlanningPreferences(
+                    enabledScenes = setOf(
+                        MealPlanningScene.DELIVERY,
+                        MealPlanningScene.GROUP_BUYS,
+                        MealPlanningScene.PANTRY,
+                    ),
+                ),
+            )
         }
 
         compose.setContent {
-            CompositionLocalProvider(LocalActivityResultRegistryOwner provides owner) {
-                CampusEatsApp(container = container)
-            }
+            CampusEatsApp(container = container)
         }
         compose.waitForIdle()
 
-        // 路径 1：顶栏「+」粘贴文本，离线环境先选用途再进入既有识图编辑。
         compose.waitForTag("topbar_smart_capture").performClick()
-        compose.onNodeWithTag("quick_add_paste").performScrollTo().performClick()
-        compose.waitForTag("quick_import_input")
-            .performTextInput("订单已完成\n商品费用\n幸福小院 >\n共1件\n卤肉饭\n合计 ¥16\n实付 ¥13.5")
-        compose.onNodeWithTag("quick_import_parse").performClick()
-        compose.waitForTag("capture_kind_picker")
-        compose.onNodeWithTag("capture_kind_meal").performClick()
-        compose.waitForNode(hasTestTag("capture_order_0") and hasText("幸福小院"))
-        compose.onNodeWithTag("capture_back").performClick()
-        compose.waitForIdle()
-
-        // 路径 2：顶栏「+」从「群列表导入」选图，复用既有发团来源契约。
-        compose.waitForTag("topbar_smart_capture").performClick()
-        compose.onNodeWithTag("quick_add_import_group_list").performScrollTo().performClick()
-        compose.waitForText("从微信群列表截图导入")
-        compose.waitForTag("group_list_name_0")
-        compose.onNodeWithTag("group_list_cancel").performClick()
+        // 全局「＋」只保留 5 个业务入口；粘贴文本 / 选图 / 拍照 / 收藏导入 / 群列表导入 / 同校清单
+        // 均已下沉到对应业务表单或商家页「批量添加」，全局不再提供识图与相册按钮。
+        listOf(
+            "quick_add_add_merchant",
+            "quick_add_record_meal",
+            "quick_add_record_group",
+            "quick_add_record_order",
+            "quick_add_add_pantry",
+        ).forEach { tag ->
+            compose.waitForTag(tag)
+        }
+        listOf(
+            "quick_add_paste",
+            "quick_add_pick_image",
+            "quick_add_camera",
+            "quick_add_import_favorites",
+            "quick_add_import_group_list",
+            "quick_add_import_pantry",
+            "quick_add_capture_group",
+        ).forEach { tag ->
+            compose.onNodeWithTag(tag).assertDoesNotExist()
+        }
+        compose.onNodeWithTag("quick_add_cancel").performClick()
         compose.waitForIdle()
 
         assertThat(runBlocking { container.mealRecordRepository.observeAllRecords().first() }).isEmpty()
@@ -369,30 +357,6 @@ class SharePurposeSelectionUiTest {
         compose.waitForIdle()
 
         sharedText = personalBackupJson
-        compose.waitForText("这是个人备份，请从导入全量备份打开")
-        compose.onNodeWithTag("capture_kind_picker").assertDoesNotExist()
-        assertThat(model.calls).isEmpty()
-        assertThat(runBlocking { container.merchantRepository.observeMerchants().first() }).isEmpty()
-    }
-
-    @Test
-    @Config(sdk = [35], qualifiers = "w320dp-h470dp")
-    fun pastedPersonalBackupJsonIsBlockedFromSmartCapture() {
-        val model = FakeL2ParserClient(Result.success("""{"intent":"FAVORITES","confidence":0.99}"""))
-        val container = buildContainer(l2Client = model, online = true)
-        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
-        // 粘贴入口只校验备份 JSON 的识别标记，避免把整份备份逐字灌进输入框拖慢 Compose 文本测量。
-        val personalBackupJson = """{"schemaVersion":1,"exportedAtEpochMillis":1,"mode":"FULL"}"""
-
-        compose.setContent {
-            CampusEatsApp(container = container)
-        }
-        compose.waitForIdle()
-
-        compose.waitForTag("topbar_smart_capture").performClick()
-        compose.onNodeWithTag("quick_add_paste").performScrollTo().performClick()
-        compose.waitForTag("quick_import_input").performTextInput(personalBackupJson)
-        compose.onNodeWithTag("quick_import_parse").performClick()
         compose.waitForText("这是个人备份，请从导入全量备份打开")
         compose.onNodeWithTag("capture_kind_picker").assertDoesNotExist()
         assertThat(model.calls).isEmpty()

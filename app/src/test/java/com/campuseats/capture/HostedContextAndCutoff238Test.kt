@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
@@ -26,7 +25,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -133,7 +131,6 @@ class HostedContextAndCutoff238Test {
             }
         }
         val service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,
@@ -142,7 +139,7 @@ class HostedContextAndCutoff238Test {
             l2Client = fakeL2,
             resolveVision = {
                 VisionEnvironment(
-                    mode = VisionMode.AUTO,
+                    visionEnabled = true,
                     configured = true,
                     support = VisionSupport.SUPPORTED,
                     isOnline = true,
@@ -249,7 +246,6 @@ class HostedContextAndCutoff238Test {
         )
 
         val service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,

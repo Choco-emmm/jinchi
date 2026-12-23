@@ -126,6 +126,7 @@ object AppRoutes {
     const val MEAL_CAPTURE = "capture/meal?uri={uri}"
     const val TASTE_PROFILE = "taste/profile"
     const val BACKUP = "settings/backup"
+    const val BACKUP_TEMPLATE_IMPORT = "settings/backup/template"
     const val CAMPUS_LISTS = "campus-lists/{section}"
     const val CONTACT_REPORT = "settings/contact-report"
     const val CONTACT_EXTRACTION = "settings/contact-extraction"
@@ -364,9 +365,16 @@ private fun CampusEatsContent(
         val notificationHealth by remember {
             container.preferencesRepository.observeNotificationHealth()
         }.collectAsState(initial = NotificationHealthStatus.EMPTY)
-        val visionDecision by produceState<VisionDecision?>(initialValue = null, preferences.visionMode) {
+        val visionDecision by produceState<VisionDecision?>(initialValue = null,
+            preferences.aiVisionEnabled,
+            preferences.aiTextParseEnabled,
+            preferences.visionPrivacyAcknowledged,
+            preferences.aiVisionEntryDismissed,
+            preferences.l2BaseUrl,
+            preferences.l2ModelName,
+        ) {
             value = runCatching { container.visionEnvironmentResolver.current() }
-                .map { VisionRecognitionPolicy.decide(it.mode, it.configured, it.support, it.isOnline) }
+                .map { VisionRecognitionPolicy.decideEntry(it) }
                 .getOrNull()
         }
         val watchSources by remember {
@@ -850,6 +858,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 onOpenScopedGroupListImport = { merchantId ->
                     navController.navigate(AppRoutes.groupListImport(merchantId = merchantId))
                 },
+                currentVisionDecision = { visionDecision },
             )
 
             mealDestinations(
@@ -871,6 +880,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
 
             groupCaptureDestination(
                 currentMerchants = { activeMerchants },
+                currentVisionDecision = { visionDecision },
                 quickCreate = quickCreateMerchant,
                 pickupPoints = ::supportedPickupPoints,
                 addPickup = ::addPickupFavorite,
@@ -1087,5 +1097,5 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
     }
 }
 
-/** 入口禁用原因对应的用户可见文案；离线 OCR 仍可通过切回自动 / 离线档使用，不锁死整条链路。 */
+/** 入口禁用原因对应的用户可见文案；图片识别仅使用已授权的 AI 视觉模型，失败不回退本地 OCR。 */
 internal fun visionDisabledMessage(reason: VisionEntryDisabledReason): String = reason.disabledMessage

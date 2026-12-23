@@ -43,7 +43,6 @@ import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import kotlinx.coroutines.CoroutineScope
@@ -117,7 +116,6 @@ class NotificationOrchestratorTest {
         preferences = UserPreferencesRepository(dataStore, clock)
 
         sink = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,
@@ -463,7 +461,6 @@ class NotificationOrchestratorTest {
     fun pureStatusPhrase_uniqueMatch_closesActivityAndDismissesReminder() = runTest {
         val dismissal = RecordingDismissalPort()
         val stopService = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,
@@ -743,7 +740,6 @@ class NotificationOrchestratorTest {
 
         val l2 = FakeL2ParserClient()
         val aiSink = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,
@@ -923,7 +919,7 @@ class NotificationOrchestratorTest {
             ))
             val saves = RecordingSavePort()
             val capture = GroupBuyCaptureService(
-                FakeOcrEngine(), merchants, leads, groupBuys, clock,
+                merchants, leads, groupBuys, clock,
                 watchSources = watchSources, l2Client = l2, activitySavedPort = saves,
             )
             val messages = listOf(
@@ -977,7 +973,7 @@ class NotificationOrchestratorTest {
         val alerts = RecordingAlertPort()
         val saves = RecordingSavePort()
         val capture = GroupBuyCaptureService(
-            FakeOcrEngine(), merchants, leads, groupBuys, clock,
+            merchants, leads, groupBuys, clock,
             watchSources = watchSources, alerts = alerts, activitySavedPort = saves,
         )
         val listener = NotificationCaptureOrchestrator(capture, auditRepository, preferences)
@@ -1021,7 +1017,7 @@ class NotificationOrchestratorTest {
         val source = watchSources.save(merchantId, "午餐群", WatchSourceType.GROUP_CHAT, parseMode = ParseMode.AI_HOSTED)
         val l2 = FakeL2ParserClient(Result.success("""{"actions":[{"action":"CREATE","summary":"午餐开团"}]}"""))
         val capture = GroupBuyCaptureService(
-            FakeOcrEngine(), merchants, leads, groupBuys, clock, watchSources = watchSources, l2Client = l2,
+            merchants, leads, groupBuys, clock, watchSources = watchSources, l2Client = l2,
         )
         val bodies = listOf(
             "小王：@所有人", "[有人@我]", "阿莉：@我", "群公告", "群公告：禁止发广告",
@@ -1270,7 +1266,6 @@ class NotificationOrchestratorTest {
         savePort: GroupBuyActivitySavePort = NoOpGroupBuyActivitySavePort,
         alertPort: CaptureAlertPort = NoOpCaptureAlertPort,
     ): GroupBuyCaptureService = GroupBuyCaptureService(
-        ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
         groupBuyRepository = groupBuys,
@@ -1780,7 +1775,6 @@ class NotificationOrchestratorTest {
     fun unboundChatWithoutFeature_afterOpenLead_isIgnoredWithoutLeadTextOrAuditLog_zeroAi() = runTest {
         val l2 = FakeL2ParserClient()
         val aiSink = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,
@@ -1819,7 +1813,6 @@ class NotificationOrchestratorTest {
     fun plainChatAlone_isIgnoredWithoutLeadAuditLogOrAiCall() = runTest {
         val l2 = FakeL2ParserClient()
         val aiSink = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,
@@ -1848,7 +1841,6 @@ class NotificationOrchestratorTest {
     fun atAllWithoutFeatureKeywords_stillLandsLead_withoutAiCall() = runTest {
         val l2 = FakeL2ParserClient()
         val aiSink = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leads,
             groupBuyRepository = groupBuys,

@@ -4,10 +4,10 @@ import com.campuseats.core.Clock
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionRecognitionPolicy
-import com.campuseats.core.readVisionImage
 import com.campuseats.core.VisionSupport
+import com.campuseats.core.readVisionImage
+import com.campuseats.core.visionErrorMessage
 import com.campuseats.parser.AiModule
 import com.campuseats.parser.L2ParserClient
 import com.campuseats.parser.ParseInput
@@ -30,7 +30,7 @@ data class MealCaptureResult(
     val rawText: String,
     val candidates: List<MealCaptureCandidate>,
     val warnings: List<String>,
-    /** AI 不可用后回退离线识别的用户可见提示；直传成功时为空。 */
+    /** 保留字段兼容旧调用；本地 OCR 已移除，不再产生回退提示。 */
     val fallbackHint: String? = null,
     val fromAi: Boolean = false,
 ) {
@@ -40,12 +40,10 @@ data class MealCaptureResult(
 }
 
 /**
- * 截屏识别 → 账单解析 → 商家匹配的业务编排。路径决策统一走 [VisionRecognitionPolicy]：
- * 自动档联网且能力支持时直传 AI、跳过 OCR；AI 失败 / 离线 / 不支持回落离线 OCR。
- * OCR 只经 [OcrEngine] 接缝，单测注入 `FakeOcrEngine`。
+ * 截屏识别 → 账单解析 → 商家匹配的业务编排。图片内容识别只由用户授权的视觉模型完成，
+ * 失败如实反馈，不回退本地 OCR；粘贴文本的本地规则解析保持离线可用。
  */
 class MealCaptureService(
-    private val ocrEngine: OcrEngine,
     private val merchants: MerchantRepository,
     private val clock: Clock,
     private val resolveVision: (suspend () -> VisionEnvironment)? = null,
@@ -54,21 +52,14 @@ class MealCaptureService(
 ) {
     suspend fun analyze(imageUri: String): Result<MealCaptureResult> {
         val env = resolveVision?.invoke()
-            ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-        val decision = VisionRecognitionPolicy.decideImage(env)
-        return when (decision) {
+            ?: VisionEnvironment(visionEnabled = false, configured = false, support = VisionSupport.UNKNOWN, isOnline = false)
+        return when (val decision = VisionRecognitionPolicy.decideImage(env)) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
 
-            VisionDecision.OfflineOcr -> runOcr(imageUri)
+            VisionDecision.EntryHidden -> Result.failure(VisionEntryDisabledException(com.campuseats.core.VisionEntryDisabledReason.NOT_ENABLED))
 
-            is VisionDecision.DirectUpload -> {
-                val ai = parseImage(imageUri)
-                ai.exceptionOrNull()?.let { if (it is kotlinx.coroutines.CancellationException) throw it }
-                if (ai.isSuccess) return ai
-                if (!decision.fallbackToOffline) return ai
-                runOcr(imageUri).map { it.copy(fallbackHint = ai.exceptionOrNull()?.localFallbackReason() ?: AI_FALLBACK_HINT) }
-            }
+            VisionDecision.DirectUpload -> parseImage(imageUri).withFriendlyError()
         }
     }
 
@@ -87,21 +78,6 @@ class MealCaptureService(
         }
         return Result.success(
             MealCaptureResult(rawText = rawText, candidates = candidates, warnings = parsed.warnings),
-        )
-    }
-
-    private suspend fun runOcr(imageUri: String): Result<MealCaptureResult> {
-        val recognized = ocrEngine.recognizeBill(imageUri)
-        val text = recognized.getOrElse { error ->
-            return Result.failure(error)
-        }
-        val parsed = BillParser.parse(text)
-        val all = merchants.observeMerchants().first()
-        val candidates = parsed.orders.map { order ->
-            MealCaptureCandidate(order = order, matchedMerchant = matchMerchant(order.merchantName, all))
-        }
-        return Result.success(
-            MealCaptureResult(rawText = text, candidates = candidates, warnings = parsed.warnings),
         )
     }
 
@@ -127,6 +103,16 @@ class MealCaptureService(
         return Result.success(
             MealCaptureResult(fromAi = true, rawText = "", candidates = candidates, warnings = parsed.warnings),
         )
+    }
+
+    private fun Result<MealCaptureResult>.withFriendlyError(): Result<MealCaptureResult> {
+        if (isSuccess) return this
+        val error = exceptionOrNull() ?: return this
+        if (error is kotlinx.coroutines.CancellationException) throw error
+        if (error is VisionEntryDisabledException || error.message == "图片读取失败" || error.message == "AI 客户端未装配") {
+            return this
+        }
+        return Result.failure(IllegalStateException(visionErrorMessage(error), error))
     }
 
     suspend fun rememberAlias(merchantId: String, alias: String) {
@@ -182,8 +168,6 @@ class MealCaptureService(
     }
 
     companion object {
-        const val AI_FALLBACK_HINT = "AI 不可用，已回退离线识别"
-
         private const val MEAL_SYSTEM_PROMPT =
             "从外卖小票 / 账单 / 团购详情截图中提取商家、实付价、优惠、品名与数量。" +
                 "严格按标签逐行输出，不要解释、不要用 Markdown：\n" +

@@ -533,7 +533,7 @@ class EatAndMealRecordUiTest {
             }
         }
 
-        composeRule.onNodeWithText("历史参考价：¥12.50").assertIsDisplayed()
+        composeRule.onNodeWithText("历史参考价：¥12.50（按 1 条有价记录）").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("liked_items_row").assertIsDisplayed()
         composeRule.onNodeWithText("还没有踩雷的品名").assertIsDisplayed()
         composeRule.onAllNodesWithText("招牌菜A").onFirst().assertIsDisplayed()

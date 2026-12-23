@@ -210,17 +210,8 @@ internal fun rememberDefaultHomeSlots(
         }
     }
 
-    // 顶栏「+」囤货入库：截图识别或手填清单，复用囤货入库确认契约。
-    var pantryImportUri by remember { mutableStateOf<String?>(null) }
+    // 顶栏「+」入库：打开统一入库表单（表单内提供截图批量提取与手填），不再提供全局截图入库入口。
     var pantryManualImport by remember { mutableStateOf(false) }
-
-    // 顶栏「+」识图入口：开团截图先验「开团活动」，底层统一走智能捕获路由。
-    val groupCapturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
-        uri?.let { captureHost.runCaptureImage(it.toString(), ContextHint.GROUP_BUY) }
-    }
-    val pantryImportPicker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri != null) pantryImportUri = uri.toString()
-    }
 
     // 食品柜和翻牌共用确认后的结果。即使库存归零或翻牌已隐藏，仍可撤回。
     var editingStock by remember { mutableStateOf<PantryItem?>(null) }
@@ -250,7 +241,7 @@ internal fun rememberDefaultHomeSlots(
             },
         )
     }
-    if (pantryManualImport || pantryImportUri != null) {
+    if (pantryManualImport) {
         PantryScreenshotImportDialog(
             merchants = activeMerchants,
             todayEpochDay = todayEpochDay,
@@ -258,18 +249,17 @@ internal fun rememberDefaultHomeSlots(
             photoPort = container.mealPhotoPort,
             visionDecision = visionDecision,
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
-            onDismiss = {
-                pantryManualImport = false
-                pantryImportUri = null
+            onDismissVisionEntry = {
+                scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
             },
+            onDismiss = { pantryManualImport = false },
             onConfirm = { drafts ->
                 val imported = container.pantryRepository.importPantryItems(drafts)
                 showMessage("已入库 ${imported.size} 条囤货条目")
                 pantryManualImport = false
-                pantryImportUri = null
             },
             onQuickCreateMerchant = quickCreateMerchant,
-            initialImageUri = pantryImportUri,
+            initialImageUri = null,
             manual = pantryManualImport,
             initialRows = if (pantryManualImport) {
                 listOf(
@@ -648,6 +638,9 @@ internal fun rememberDefaultHomeSlots(
                 photoPort = container.mealPhotoPort,
                 visionDecision = visionDecision,
                 onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
+                onDismissVisionEntry = {
+                    scope.launch { container.preferencesRepository.setAiVisionEntryDismissed(true) }
+                },
                 onImportPantryItems = { drafts ->
                     val imported = container.pantryRepository.importPantryItems(drafts)
                     showMessage("已入库 ${imported.size} 条囤货条目")
@@ -686,17 +679,9 @@ onMessage = showMessage,
         quickAdd = QuickAddActions(
             onAddMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
             onRecordMeal = { navController.navigate(AppRoutes.newUnboundMealRecord()) },
-            onCaptureMeal = onPickImage,
             onRecordGroup = { navController.navigate(AppRoutes.newGroupActivity()) },
-            onCaptureGroup = {
-                groupCapturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
-            },
             onRecordOrder = { navController.navigate(AppRoutes.SHARE_ORDER) },
-            onImportFavorites = onPickFavorites,
-            onImportGroupList = onPickGroupList,
-            onImportPantry = { pantryImportPicker.launch("image/*") },
             onAddPantry = { pantryManualImport = true },
-            onOpenLists = { navController.navigate(AppRoutes.campusLists()) },
         ),
     )
 }

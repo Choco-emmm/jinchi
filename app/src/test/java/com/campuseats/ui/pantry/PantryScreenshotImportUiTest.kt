@@ -27,8 +27,8 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
+import com.campuseats.core.NetworkAvailabilityPort
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.order.OrderPrefill
@@ -43,7 +43,7 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
+import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.setThemedContent
@@ -79,9 +79,9 @@ class PantryScreenshotImportUiTest {
 
     private lateinit var database: CampusEatsDatabase
     private lateinit var container: AppContainer
+    private lateinit var l2: FakeL2ParserClient
     private var merchantId: String = ""
     private val picker = ImagePicker()
-    private val ocr = FakeOcrEngine()
 
     private companion object {
         const val TODAY = 20_000
@@ -95,16 +95,22 @@ class PantryScreenshotImportUiTest {
             .build()
         val prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val dataStore = TestFixtures.newTestDataStore(tempFolder.newFolder("import_pantry_prefs"), prefsScope)
+        l2 = FakeL2ParserClient(Result.success(""))
         container = AppContainer(
             clock = FakeClock(1_760_000_000_000L),
             database = database,
             preferencesRepository = UserPreferencesRepository(dataStore),
             externalLaunchPort = FakeExternalLaunchPort(),
+            l2ClientOverride = l2,
+            secretStoreOverride = FakeSecretStore("test-key"),
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+            networkAvailabilityPort = object : NetworkAvailabilityPort {
+                override fun isOnline(): Boolean = true
+            },
             mealPhotoPort = object : MealPhotoPort {
                 override suspend fun importCompressed(imageUri: String) =
                     tempFolder.newFile().apply { writeText(imageUri) }.absolutePath
             },
-            ocrEngine = ocr,
         )
         resourceRule.database = database
         resourceRule.prefsScope = prefsScope
@@ -122,6 +128,20 @@ class PantryScreenshotImportUiTest {
     }
 
     private fun allItems() = runBlocking { database.pantryItemDao().getAll() }
+
+    private fun enableVision() = runBlocking {
+        with(container.preferencesRepository) {
+            updateL2Config("https://example.test", "demo-vision")
+            markVisionPrivacyAcknowledged()
+            setAiVisionEnabled(true)
+        }
+        container.modelSettingsProbeService.setVisionOverride(
+            baseUrl = "https://example.test",
+            modelName = "demo-vision",
+            apiKey = "test-key",
+            support = VisionSupport.SUPPORTED,
+        )
+    }
 
     private class ImagePicker : ActivityResultRegistry(), ActivityResultRegistryOwner {
         override val activityResultRegistry get() = this
@@ -157,31 +177,35 @@ class PantryScreenshotImportUiTest {
     @Test
     fun cancelScreenshotPickerStaysOnHistoryWithoutOpeningChecklist() {
         openPantry()
+        enableVision()
         composeRule.onNodeWithTag("pantry_toggle_depleted").performScrollTo().performClick()
         click("pantry_import_button")
         composeRule.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
         composeRule.runOnIdle { picker.finish(null) }
         composeRule.onNodeWithTag("pantry_toggle_depleted").assertIsSelected()
         composeRule.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
-        assertThat(ocr.requestedUris).isEmpty()
         assertThat(allItems()).isEmpty()
     }
 
     @Test
     fun unavailableAiOnlyShowsSettingsAndKeepsManualEntryAvailable() {
-        runBlocking { container.preferencesRepository.setVisionMode(VisionMode.AI_ONLY) }
+        runBlocking {
+            container.preferencesRepository.setAiVisionEnabled(true)
+            container.preferencesRepository.markVisionPrivacyAcknowledged()
+        }
         openPantry()
+        // EntryDisabled 时识图入口保持可点击并弹出引导；手动入库入口不受影响。
         composeRule.waitForTag("pantry_import_open_ai_settings").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_import_button").assertIsNotEnabled()
+        composeRule.onNodeWithTag("pantry_import_button").assertIsEnabled()
         composeRule.onNodeWithTag("pantry_add_button").performScrollTo().performClick()
         composeRule.waitForTag("pantry_name_input").assertExists()
-        composeRule.onNodeWithTag("pantry_import_scan").assertIsNotEnabled()
         assertThat(picker.pending).isNull()
     }
 
     @Test
     fun manualEntryKeepsPrivateSourceWhenAppendingAMatchedScreenshot() {
         openPantry()
+        enableVision()
         composeRule.onNodeWithTag("pantry_add_button").performScrollTo().performClick()
         composeRule.waitForTag("pantry_name_input").performTextInput("核桃")
         assertThat(picker.pending).isNull()
@@ -189,7 +213,9 @@ class PantryScreenshotImportUiTest {
             .assertTextContains("老家寄的", substring = true)
             .performTextInput("老妈寄的")
 
-        ocr.text = "商家：面包房\n吐司 x1 ¥8.00"
+        l2.response = Result.success(
+            """{"merchantName":"面包房","items":[{"name":"吐司","quantity":1,"unitPriceCents":800}]}""",
+        )
         click("pantry_import_scan")
         composeRule.runOnIdle { picker.finish("content://demo/extra") }
         composeRule.waitForTag("pantry_import_name_1").assertTextContains("吐司")
@@ -208,22 +234,25 @@ class PantryScreenshotImportUiTest {
     @Test
     fun pickedScreenshotPrefillsOnceAndRetryKeepsEditsWithoutDuplicateBatches() {
         openPantry()
-        ocr.text = "贝果 x2 ¥12.00"
+        enableVision()
+        l2.response = Result.success(
+            """{"items":[{"name":"贝果","quantity":2,"unitPriceCents":1200}]}""",
+        )
         pickAndCheckFirstRow("content://demo/first", "贝果")
-        assertThat(ocr.requestedUris).hasSize(1)
         composeRule.onNodeWithTag("pantry_import_name_0").performTextReplacement("红豆贝果")
 
-        ocr.failWith = IllegalStateException("模拟 OCR 失败")
+        l2.response = Result.failure(IllegalStateException("识别异常"))
         click("pantry_import_scan")
         composeRule.runOnIdle { picker.finish("content://demo/second") }
-        composeRule.waitForText("模拟 OCR 失败")
+        composeRule.waitForText("识别异常；可重试或继续手动填写。")
         assertThat(allItems()).isEmpty()
-        ocr.failWith = null
-        ocr.text = "吐司 x1 ¥8.00"
+        l2.response = Result.success(
+            """{"items":[{"name":"吐司","quantity":1,"unitPriceCents":800}]}""",
+        )
         click("pantry_import_scan")
         composeRule.runOnIdle { picker.finish("content://demo/second") }
         composeRule.waitForTag("pantry_import_name_1").assertTextContains("吐司")
-        composeRule.onNodeWithText("模拟 OCR 失败").assertDoesNotExist()
+        composeRule.onNodeWithText("识别异常；可重试或继续手动填写。").assertDoesNotExist()
         composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("红豆贝果")
         click("pantry_import_confirm")
         composeRule.waitForText("当前现货 2")
@@ -301,9 +330,16 @@ class PantryScreenshotImportUiTest {
                 "foodType":"米堡","flavor":"青苹果","specText":"青苹果米堡"}]}""",
         ))
         val recognition = OrderRecognitionService(
-            ocr, client, FakeClock(1_760_000_000_000L),
+            l2Client = client,
+            clock = FakeClock(1_760_000_000_000L),
             resolveVision = {
-                VisionEnvironment(VisionMode.AUTO, true, VisionSupport.SUPPORTED, true, visionPrivacyAcknowledged = true)
+                VisionEnvironment(
+                    visionEnabled = true,
+                    configured = true,
+                    support = VisionSupport.SUPPORTED,
+                    isOnline = true,
+                    visionPrivacyAcknowledged = true,
+                )
             },
             imageDataUrlProvider = { image },
         )
@@ -583,18 +619,26 @@ class PantryScreenshotImportUiTest {
         }
     }
 
-    private fun offlineRecognition(ocr: FakeOcrEngine): OrderRecognitionService = OrderRecognitionService(
-        ocrEngine = ocr,
-        l2Client = FakeL2ParserClient(),
+    private fun aiRecognition(client: FakeL2ParserClient): OrderRecognitionService = OrderRecognitionService(
+        l2Client = client,
         clock = FakeClock(1_760_000_000_000L),
         resolveVision = {
-            VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = true, VisionSupport.SUPPORTED, isOnline = true)
+            VisionEnvironment(
+                visionEnabled = true,
+                configured = true,
+                support = VisionSupport.SUPPORTED,
+                isOnline = true,
+                visionPrivacyAcknowledged = true,
+            )
         },
+        imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
     )
 
     @Test
     fun sharedImageRecognitionPrefillsMultiItemOrder_andConfirmPersistsUnderMerchant() {
-        val ocr = FakeOcrEngine("贝果 x2 ¥12.00\n吐司 x1 ¥8.00")
+        val client = FakeL2ParserClient(Result.success(
+            """{"items":[{"name":"贝果","quantity":2,"unitPriceCents":1200},{"name":"吐司","quantity":1,"unitPriceCents":800}]}""",
+        ))
         val photoPort = RecordingPhotoPort()
         var saved: List<PantryItemDraft>? = null
         val merchants = runBlocking { container.merchantRepository.observeMerchants().first() }
@@ -602,7 +646,7 @@ class PantryScreenshotImportUiTest {
             PantryScreenshotImportDialog(
                 merchants = merchants,
                 todayEpochDay = TODAY,
-                recognition = offlineRecognition(ocr),
+                recognition = aiRecognition(client),
                 photoPort = photoPort,
                 visionDecision = null,
                 onOpenAiSettings = {},
@@ -651,7 +695,7 @@ class PantryScreenshotImportUiTest {
 
     @Test
     fun recognitionFailureKeepsFormAndWritesNothing() {
-        val ocr = FakeOcrEngine(failWith = IllegalStateException("模拟 OCR 失败"))
+        val client = FakeL2ParserClient(Result.failure(IllegalStateException("识别异常")))
         val photoPort = RecordingPhotoPort()
         var saved: List<PantryItemDraft>? = null
         val merchants = runBlocking { container.merchantRepository.observeMerchants().first() }
@@ -659,7 +703,7 @@ class PantryScreenshotImportUiTest {
             PantryScreenshotImportDialog(
                 merchants = merchants,
                 todayEpochDay = TODAY,
-                recognition = offlineRecognition(ocr),
+                recognition = aiRecognition(client),
                 photoPort = photoPort,
                 visionDecision = null,
                 onOpenAiSettings = {},
@@ -669,7 +713,7 @@ class PantryScreenshotImportUiTest {
             )
         }
 
-        composeRule.waitForText("模拟 OCR 失败", timeoutMillis = 30_000L)
+        composeRule.waitForText("识别异常；可重试或继续手动填写。", timeoutMillis = 30_000L)
         assertThat(photoPort.requestedUris).containsExactly("content://demo/order-failed.png")
 
         // 取消不触发确认，也不写入任何囤货条目。
@@ -706,13 +750,15 @@ class PantryScreenshotImportUiTest {
     @Test
     fun sameFileAtDifferentUrisDoesNotAppendAnotherCopy() {
         val uri = androidx.compose.runtime.mutableStateOf("content://demo/1")
-        val ocr = FakeOcrEngine("贝果 x2 ¥12.00")
+        val client = FakeL2ParserClient(Result.success(
+            """{"items":[{"name":"贝果","quantity":2,"unitPriceCents":1200}]}""",
+        ))
         val photos = SameContentPhotoPort(tempFolder.newFile("same-screenshot.jpg"))
         composeRule.setThemedContent {
             PantryScreenshotImportDialog(
                 merchants = emptyList(),
                 todayEpochDay = TODAY,
-                recognition = offlineRecognition(ocr),
+                recognition = aiRecognition(client),
                 photoPort = photos,
                 visionDecision = null,
                 onOpenAiSettings = {},
@@ -728,17 +774,30 @@ class PantryScreenshotImportUiTest {
         composeRule.waitForTag("pantry_import_notice").assertExists()
         composeRule.onNodeWithTag("pantry_import_row_1").assertDoesNotExist()
         assertThat(photos.requestedUris).containsExactly("content://demo/1", "content://demo/copy").inOrder()
-        assertThat(ocr.requestedUris).hasSize(1)
     }
 
     @Test
     fun secondScreenshotKeepsEditedFirstRow() {
         val uri = androidx.compose.runtime.mutableStateOf("content://demo/1")
         var saved = emptyList<PantryItemDraft>()
-        val recognition = offlineRecognition(FakeOcrEngine("贝果 x2 ¥12.00"))
+        val recognition = aiRecognition(
+            FakeL2ParserClient(Result.success(
+                """{"items":[{"name":"贝果","quantity":2,"unitPriceCents":1200}]}""",
+            )),
+        )
         val photos = RecordingPhotoPort()
         composeRule.setThemedContent {
-            PantryScreenshotImportDialog(emptyList(), TODAY, recognition, photos, null, {}, {}, { saved = it }, initialImageUri = uri.value)
+            PantryScreenshotImportDialog(
+                merchants = emptyList(),
+                todayEpochDay = TODAY,
+                recognition = recognition,
+                photoPort = photos,
+                visionDecision = null,
+                onOpenAiSettings = {},
+                onDismiss = {},
+                onConfirm = { saved = it },
+                initialImageUri = uri.value,
+            )
         }
         waitForRecognition("pantry_import_name_0")
         typeField("pantry_import_name_0", "手改")

@@ -1,6 +1,12 @@
 package com.campuseats.core
 
+import com.campuseats.parser.L2HttpException
+import com.campuseats.parser.L2NotConfiguredException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.util.concurrent.TimeoutException
 
 /** 只有带图片数据的 data URL 才能进入识图请求，读取失败时不得以本机路径替代。 */
 internal suspend fun readVisionImage(source: String, provider: suspend (String) -> String?): String? {
@@ -19,51 +25,44 @@ internal suspend fun readVisionImage(source: String, provider: suspend (String) 
 }
 
 /**
- * 全局解析偏好三档：主动识图与主动文本导入两条链路共用同一套判定。
+ * 旧版图片识别档位，仅用于读取历史 `vision_mode` 偏好做迁移；
+ * 新设置页不再暴露三档，改由 [com.campuseats.storage.UserPreferences.aiVisionEnabled] 等独立开关控制。
  */
 enum class VisionMode {
-    /** 自动：联网且能力支持时直传 AI；离线 / 不支持 / 未知 / 失败回退本地规则。 */
     AUTO,
-
-    /** 仅本地：只走离线 OCR / 本地规则，不发起 AI 请求。 */
     OFFLINE_ONLY,
-
-    /** 仅 AI：不跑本地规则；未配置或明确不支持时入口禁用并引导去配置。 */
-    AI_ONLY;
-
-    val label: String
-        get() = when (this) {
-            AUTO -> "自动"
-            OFFLINE_ONLY -> "仅本地"
-            AI_ONLY -> "仅 AI"
-        }
+    AI_ONLY,
 }
 
-/** 入口禁用原因：配置不完整、模型不支持图片或尚未授权发图。 */
+/** 入口禁用原因：开关关闭、配置不完整、模型不支持图片、离线或尚未授权发图。 */
 enum class VisionEntryDisabledReason {
+    NOT_ENABLED,
     NOT_CONFIGURED,
     NOT_SUPPORTED,
-    NOT_AUTHORIZED;
+    NOT_AUTHORIZED,
+    OFFLINE;
 
-    /** 入口禁用时的用户可见文案；离线 OCR 仍可通过切回自动 / 离线档使用，不锁死整条链路。 */
+    /** 入口禁用时的用户可见文案；不再引导切回本地 OCR。 */
     val disabledMessage: String
         get() = when (this) {
-            NOT_CONFIGURED -> "尚未配置 AI 模型：当前档位不能直传，可去配置或切回离线识别。"
-            NOT_AUTHORIZED -> "尚未授权发送图片，请在模型设置中确认识图授权或切换为仅本地。"
-            NOT_SUPPORTED -> "当前模型不支持图片输入：可去配置或切回离线识别。"
+            NOT_ENABLED -> "AI 图片识别已关闭，可在 AI 设置中开启。"
+            NOT_CONFIGURED -> "识图需要先配置视觉模型，可在 AI 设置中完成配置。"
+            NOT_AUTHORIZED -> "尚未授权发送图片，请在 AI 设置中确认图片外发授权。"
+            NOT_SUPPORTED -> "当前模型不支持图片输入，可在 AI 设置中更换支持视觉的模型。"
+            OFFLINE -> "当前网络不可用，联网后重试，或继续手动填写。"
         }
 }
 
 /**
- * 识图链路一次决策的结果：
- * - [DirectUpload]：压缩图片直传 AI；[DirectUpload.fallbackToOffline] 为 true 时 AI 失败可回退离线 OCR。
- * - [OfflineOcr]：只走离线 OCR，不发起 AI 请求。
- * - [EntryDisabled]：当前档位下入口不可用，界面给「去配置」引导；离线 OCR 仍可经切换档位使用。
+ * 图片识别链路一次决策的结果：
+ * - [DirectUpload]：图片直传用户授权的视觉模型，失败如实反馈，不回退本地识别。
+ * - [EntryHidden]：用户选择了「不再显示」，入口整体隐藏；可从 AI 设置恢复。
+ * - [EntryDisabled]：入口展示禁用原因，点击可引导去配置或继续手填。
  */
 sealed interface VisionDecision {
-    data class DirectUpload(val fallbackToOffline: Boolean) : VisionDecision
+    data object DirectUpload : VisionDecision
 
-    data object OfflineOcr : VisionDecision
+    data object EntryHidden : VisionDecision
 
     data class EntryDisabled(val reason: VisionEntryDisabledReason) : VisionDecision
 }
@@ -75,71 +74,66 @@ class VisionEntryDisabledException(
 
 /** 决策所需的当前环境快照；由链路编排层从偏好、密钥、能力探测与联网状态解析。 */
 data class VisionEnvironment(
-    val mode: VisionMode,
+    val visionEnabled: Boolean,
     val configured: Boolean,
     val support: VisionSupport,
     val isOnline: Boolean,
     val visionPrivacyAcknowledged: Boolean = false,
+    val visionEntryDismissed: Boolean = false,
+    val textParseEnabled: Boolean = false,
+    /** 群消息识别 AI 开关；与逐来源授权叠加。 */
+    val groupMessageEnabled: Boolean = true,
+    /** 群消息 AI 托管开关；与逐来源授权叠加。 */
+    val hostingEnabled: Boolean = true,
 )
 
 /**
- * 主动识图 / 主动文本导入路径决策纯函数：两条链路都调这里，不允许各自复制 if-else 分支。
- *
- * 能力判定优先级沿用探测编排：手改标记 > 预设提示 > 实测缓存。仅 AI 档下能力为未知时
- * 仍直接尝试直传，不静默回落本地规则；明确不支持、配置不全或未授权时禁用并引导配置。
+ * 图片识别 / 文本解析能力决策纯函数：图片内容识别只由用户授权的视觉模型完成，
+ * 不静默切模型、不回退本地 OCR；文本解析开关与图片开关相互独立。
  */
 object VisionRecognitionPolicy {
 
-    /** 图片外发需另有识图授权；文本导入不受图片授权影响。 */
+    /** 界面入口判断：用户选过「不再显示」时隐藏全部识图入口；服务执行仍走 [decideImage]。 */
+    fun decideEntry(env: VisionEnvironment): VisionDecision =
+        if (env.visionEntryDismissed) VisionDecision.EntryHidden else decideImage(env)
+
+    /** 图片链路：开关 + 已配置 + 能力支持 + 联网 + 图片外发授权，缺一不可。 */
     fun decideImage(env: VisionEnvironment): VisionDecision {
-        val decision = decide(env.mode, env.configured, env.support, env.isOnline)
-        if (decision !is VisionDecision.DirectUpload || env.visionPrivacyAcknowledged) return decision
-        return if (decision.fallbackToOffline) VisionDecision.OfflineOcr
-        else VisionDecision.EntryDisabled(VisionEntryDisabledReason.NOT_AUTHORIZED)
+        if (!env.visionEnabled) return VisionDecision.EntryDisabled(VisionEntryDisabledReason.NOT_ENABLED)
+        if (!env.configured) return VisionDecision.EntryDisabled(VisionEntryDisabledReason.NOT_CONFIGURED)
+        if (!env.visionPrivacyAcknowledged) {
+            return VisionDecision.EntryDisabled(VisionEntryDisabledReason.NOT_AUTHORIZED)
+        }
+        if (env.support == VisionSupport.NOT_SUPPORTED) {
+            return VisionDecision.EntryDisabled(VisionEntryDisabledReason.NOT_SUPPORTED)
+        }
+        if (!env.isOnline) return VisionDecision.EntryDisabled(VisionEntryDisabledReason.OFFLINE)
+        // 能力未知时允许尝试直传；真实失败会明确反馈给用户，不静默换模型或回退本地。
+        return VisionDecision.DirectUpload
     }
 
-    fun decide(
-        mode: VisionMode,
-        configured: Boolean,
-        support: VisionSupport,
-        isOnline: Boolean,
-    ): VisionDecision {
-        if (mode == VisionMode.OFFLINE_ONLY) return VisionDecision.OfflineOcr
+    /** 文本解析是否允许走 AI；不允许时调用方走本地规则 / 手填，不构造请求。 */
+    fun aiTextAllowed(env: VisionEnvironment): Boolean = env.textParseEnabled && env.configured
+}
 
-        // 入口禁用只发生在「仅 AI」档：未配置或明确不支持时给「去配置」引导；
-        // 自动档遇到未配置 / 不支持 / 未知 / 离线一律回落本地规则，不阻断链路。
-        if (!configured) {
-            return if (mode == VisionMode.AI_ONLY) {
-                VisionDecision.EntryDisabled(VisionEntryDisabledReason.NOT_CONFIGURED)
-            } else {
-                VisionDecision.OfflineOcr
-            }
-        }
-        return when (support) {
-            VisionSupport.NOT_SUPPORTED ->
-                if (mode == VisionMode.AI_ONLY) {
-                    VisionDecision.EntryDisabled(VisionEntryDisabledReason.NOT_SUPPORTED)
-                } else {
-                    VisionDecision.OfflineOcr
-                }
-
-            // 仅 AI 档：能力未知仍直传尝试，不悄悄回退本地规则；自动档未知回落本地。
-            VisionSupport.UNKNOWN ->
-                if (mode == VisionMode.AI_ONLY) {
-                    VisionDecision.DirectUpload(fallbackToOffline = false)
-                } else {
-                    VisionDecision.OfflineOcr
-                }
-
-            VisionSupport.SUPPORTED ->
-                if (isOnline) {
-                    VisionDecision.DirectUpload(fallbackToOffline = mode == VisionMode.AUTO)
-                } else if (mode == VisionMode.AI_ONLY) {
-                    // 仅 AI 档离线不静默跑本地规则：直传失败后由编排层把网络错误如实上抛。
-                    VisionDecision.DirectUpload(fallbackToOffline = false)
-                } else {
-                    VisionDecision.OfflineOcr
-                }
-        }
+/**
+ * 把识别失败归类的用户可见提示：未配置 / 不支持视觉 / 断网 / 超时 / 额度或鉴权 / 其他。
+ * 不包含 API Key 或底层敏感响应；文案都提示可重试或继续手填。
+ */
+fun visionErrorMessage(error: Throwable?): String = when (error) {
+    null -> "AI 识别未返回可用结果，请重试或继续手动填写。"
+    is VisionEntryDisabledException -> error.reason.disabledMessage
+    is L2NotConfiguredException -> "尚未配置 AI 模型，请先在 AI 设置中完成配置，或继续手动填写。"
+    is L2HttpException -> when (error.httpStatus) {
+        400, 415 -> "当前模型不支持图片输入，请更换支持视觉的模型，或继续手动填写。"
+        401, 403 -> "模型鉴权失败，请检查 AI 设置中的 API Key，或继续手动填写。"
+        404 -> "未找到配置的模型，请在 AI 设置中检查模型名，或继续手动填写。"
+        429 -> "模型额度不足或请求过于频繁，请稍后重试，或继续手动填写。"
+        else -> "AI 服务暂时不可用（${error.httpStatus}），请重试或继续手动填写。"
     }
+    is SocketTimeoutException, is TimeoutCancellationException, is TimeoutException ->
+        "识别超时，请检查网络后重试，或继续手动填写。"
+    is IOException -> "网络异常或已断网，请检查网络后重试，或继续手动填写。"
+    else -> error.message?.takeIf { it.isNotBlank() }?.let { "$it；可重试或继续手动填写。" }
+        ?: "AI 识别失败，请重试或继续手动填写。"
 }
