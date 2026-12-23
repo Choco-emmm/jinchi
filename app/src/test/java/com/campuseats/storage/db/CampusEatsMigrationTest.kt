@@ -1683,6 +1683,29 @@ class CampusEatsMigrationTest {
     }
 
     @Test
+    fun migration47To48_addsAdjustReasonColumnAndEmptySnapshotTable() {
+        val name = "migration-47-48-test"
+        helper.createDatabase(name, 47).apply {
+            execSQL(
+                """INSERT INTO pantry_items (id,merchantId,itemName,quantity,unit,storageType,
+                    reminderDaysBefore,createdAtEpochMillis,updatedAtEpochMillis,consumedQuantity)
+                    VALUES ('p-1',NULL,'贝果',3,'袋','FREEZER',7,1,1,1)""",
+            )
+            close()
+        }
+        val db = helper.runMigrationsAndValidate(name, 48, true, CampusEatsDatabase.MIGRATION_47_48)
+        db.query("SELECT lastAdjustReason FROM pantry_items WHERE id='p-1'").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.isNull(0)).isTrue()
+        }
+        db.query("SELECT COUNT(*) FROM pantry_consume_snapshots").use { cursor ->
+            assertThat(cursor.moveToFirst()).isTrue()
+            assertThat(cursor.getInt(0)).isEqualTo(0)
+        }
+        db.close()
+    }
+
+    @Test
     fun migration43To44_keepsMerchantRulesAndBoundSourceWithoutInferringContacts() {
         val name = "migration-43-44-test"
         helper.createDatabase(name, 43).apply {

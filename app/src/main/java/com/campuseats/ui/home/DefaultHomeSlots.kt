@@ -284,7 +284,7 @@ internal fun rememberDefaultHomeSlots(
                     item = current,
                     onUndo = {
                         scope.launch {
-                            if (pantryTracked.undoPantryAndAwait(current.id)) {
+                            if (pantryTracked.undoPantryGroupAndAwait(current.id)) {
                                 consumedPantryNotice = null
                             } else {
                                 showMessage("这次消耗已无法撤回")
@@ -615,8 +615,13 @@ internal fun rememberDefaultHomeSlots(
                 contentPadding = contentPadding,
                 modifier = bodyModifier,
                 onConsume = pantryTracked::consumePantryAndAwait,
-                onUndo = pantryTracked::undoPantryAndAwait,
+                onConsumeGroup = pantryTracked::consumeGroupAndAwait,
+                onUndo = pantryTracked::undoPantryGroupAndAwait,
                 onSaveDraft = pantryTracked::savePantryDraft,
+                onAdjustStock = { item, newQuantity, reason ->
+                    val saved = container.pantryRepository.adjustQuantity(item, newQuantity, reason)
+                    showMessage("已调整“${saved.itemName}”")
+                },
                 onEditStock = { original, draft ->
                     val saved = container.pantryRepository.editStock(original, draft)
                     showMessage("已更新“${saved.itemName}”")

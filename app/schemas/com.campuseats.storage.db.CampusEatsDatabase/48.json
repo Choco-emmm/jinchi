@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 48,
-    "identityHash": "3796848cbe8596b5744689ab9a6f0247",
+    "identityHash": "5c668dbee0451ca1f386711278f085d9",
     "entities": [
       {
         "tableName": "merchants",
@@ -1569,7 +1569,7 @@
       },
       {
         "tableName": "pantry_items",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT, `itemName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `unit` TEXT NOT NULL, `storageType` TEXT NOT NULL, `producedOnEpochDay` INTEGER, `expiresOnEpochDay` INTEGER, `reminderDaysBefore` INTEGER NOT NULL, `referencePriceCents` INTEGER, `sourceOrderId` TEXT, `note` TEXT, `sourceLabel` TEXT, `depletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, `purchasedQuantity` INTEGER, `initialStockQuantity` INTEGER, `allocatedPaidCents` INTEGER, `sourceScreenshotHash` TEXT, `consumedQuantity` INTEGER NOT NULL DEFAULT 0, `recognizedSpec` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT, `itemName` TEXT NOT NULL, `quantity` INTEGER NOT NULL, `unit` TEXT NOT NULL, `storageType` TEXT NOT NULL, `producedOnEpochDay` INTEGER, `expiresOnEpochDay` INTEGER, `reminderDaysBefore` INTEGER NOT NULL, `referencePriceCents` INTEGER, `sourceOrderId` TEXT, `note` TEXT, `sourceLabel` TEXT, `depletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, `purchasedQuantity` INTEGER, `initialStockQuantity` INTEGER, `allocatedPaidCents` INTEGER, `sourceScreenshotHash` TEXT, `consumedQuantity` INTEGER NOT NULL DEFAULT 0, `recognizedSpec` TEXT, `lastAdjustReason` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1690,6 +1690,11 @@
             "fieldPath": "recognizedSpec",
             "columnName": "recognizedSpec",
             "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "lastAdjustReason",
+            "columnName": "lastAdjustReason",
+            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -1738,6 +1743,85 @@
             "referencedColumns": [
               "id"
             ]
+          }
+        ]
+      },
+      {
+        "tableName": "pantry_consume_snapshots",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`groupId` TEXT NOT NULL, `pantryGroupKey` TEXT NOT NULL, `itemId` TEXT NOT NULL, `previousQuantity` INTEGER NOT NULL, `previousDepletedAtEpochMillis` INTEGER, `previousConsumedQuantity` INTEGER NOT NULL, `reason` TEXT, `createdAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`groupId`, `itemId`))",
+        "fields": [
+          {
+            "fieldPath": "groupId",
+            "columnName": "groupId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pantryGroupKey",
+            "columnName": "pantryGroupKey",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "itemId",
+            "columnName": "itemId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "previousQuantity",
+            "columnName": "previousQuantity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "previousDepletedAtEpochMillis",
+            "columnName": "previousDepletedAtEpochMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "previousConsumedQuantity",
+            "columnName": "previousConsumedQuantity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reason",
+            "columnName": "reason",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "createdAtEpochMillis",
+            "columnName": "createdAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "groupId",
+            "itemId"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_pantry_consume_snapshots_itemId",
+            "unique": false,
+            "columnNames": [
+              "itemId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pantry_consume_snapshots_itemId` ON `${TABLE_NAME}` (`itemId`)"
+          },
+          {
+            "name": "index_pantry_consume_snapshots_pantryGroupKey",
+            "unique": false,
+            "columnNames": [
+              "pantryGroupKey"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_pantry_consume_snapshots_pantryGroupKey` ON `${TABLE_NAME}` (`pantryGroupKey`)"
           }
         ]
       },
@@ -2714,7 +2798,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '3796848cbe8596b5744689ab9a6f0247')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5c668dbee0451ca1f386711278f085d9')"
     ]
   }
 }

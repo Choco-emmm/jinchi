@@ -12,6 +12,7 @@ import androidx.room.Query
 import androidx.room.Update
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
+import com.campuseats.storage.PantryConsumeReason
 import com.campuseats.storage.PantryStorageType
 import kotlinx.coroutines.flow.Flow
 
@@ -54,6 +55,8 @@ data class PantryItemEntity(
     val sourceScreenshotHash: String? = null,
     @ColumnInfo(defaultValue = "0") val consumedQuantity: Long = 0,
     val recognizedSpec: String? = null,
+    /** 最近一次扣减 / 改数原因；旧数据为 null，读取按 null 处理。 */
+    val lastAdjustReason: String? = null,
 ) {
     fun toDomain(): PantryItem = PantryItem(
         id = id,
@@ -78,6 +81,7 @@ data class PantryItemEntity(
         depletedAtEpochMillis = depletedAtEpochMillis,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        lastAdjustReason = lastAdjustReason?.let(PantryConsumeReason::fromRaw),
     )
 
     companion object {
@@ -106,6 +110,7 @@ data class PantryItemEntity(
                 sourceOrderId = if (existing == null) draft.sourceOrderId else existing.sourceOrderId,
                 note = draft.note,
                 sourceLabel = draft.sourceLabel,
+                lastAdjustReason = existing?.lastAdjustReason,
                 depletedAtEpochMillis = existing?.depletedAtEpochMillis,
                 createdAtEpochMillis = existing?.createdAtEpochMillis ?: 0L,
                 updatedAtEpochMillis = existing?.updatedAtEpochMillis ?: 0L,
@@ -144,4 +149,60 @@ interface PantryItemDao {
 
     @Query("DELETE FROM pantry_items WHERE id = :id")
     suspend fun delete(id: String)
+}
+
+/**
+ * 待撤销扣减快照行：一次跨批扣减动作按组（[groupId]）落多行，
+ * 每行记录一个批次扣减前的数量 / 耗尽态 / 累计消耗；撤销整组后按组删除。
+ * 快照只用于本地撤销，不随跟团订单或用餐记录双向同步。
+ */
+@Entity(
+    tableName = "pantry_consume_snapshots",
+    primaryKeys = ["groupId", "itemId"],
+    indices = [Index(value = ["itemId"]), Index(value = ["pantryGroupKey"])],
+)
+data class PantryConsumeSnapshotEntity(
+    val groupId: String,
+    /** 同品名 / 商家 / 来源的批次组键：整组撤销据此恢复组内全部批次基线余量。 */
+    val pantryGroupKey: String,
+    val itemId: String,
+    val previousQuantity: Int,
+    val previousDepletedAtEpochMillis: Long?,
+    val previousConsumedQuantity: Long,
+    val reason: String?,
+    val createdAtEpochMillis: Long,
+)
+
+@Dao
+interface PantryConsumeSnapshotDao {
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: PantryConsumeSnapshotEntity)
+
+    @Query("SELECT * FROM pantry_consume_snapshots WHERE groupId = :groupId")
+    suspend fun byGroup(groupId: String): List<PantryConsumeSnapshotEntity>
+
+    @Query("SELECT * FROM pantry_consume_snapshots WHERE pantryGroupKey = :groupKey")
+    suspend fun byPantryGroup(groupKey: String): List<PantryConsumeSnapshotEntity>
+
+    @Query("SELECT * FROM pantry_consume_snapshots")
+    suspend fun all(): List<PantryConsumeSnapshotEntity>
+
+    @Query("SELECT * FROM pantry_consume_snapshots WHERE itemId = :itemId LIMIT 1")
+    suspend fun byItem(itemId: String): PantryConsumeSnapshotEntity?
+
+    @Query("SELECT * FROM pantry_consume_snapshots WHERE itemId = :itemId")
+    suspend fun forItem(itemId: String): List<PantryConsumeSnapshotEntity>
+
+    @Query("SELECT * FROM pantry_consume_snapshots WHERE itemId = :itemId ORDER BY createdAtEpochMillis DESC LIMIT 1")
+    suspend fun latestForItem(itemId: String): PantryConsumeSnapshotEntity?
+
+    @Query("DELETE FROM pantry_consume_snapshots WHERE groupId = :groupId")
+    suspend fun deleteGroup(groupId: String)
+
+    @Query("DELETE FROM pantry_consume_snapshots WHERE pantryGroupKey = :groupKey")
+    suspend fun deletePantryGroup(groupKey: String)
+
+    @Query("DELETE FROM pantry_consume_snapshots WHERE itemId = :itemId")
+    suspend fun deleteForItem(itemId: String)
 }

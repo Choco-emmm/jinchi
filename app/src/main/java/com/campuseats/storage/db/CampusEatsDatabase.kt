@@ -26,6 +26,7 @@ import com.campuseats.storage.ChannelPlatform
         WatchSourceEntity::class,
         TasteProfileEntity::class,
         PantryItemEntity::class,
+        PantryConsumeSnapshotEntity::class,
         TrackedItemEntity::class,
         PickupPointEntity::class,
         SourcePickupPointEntity::class,
@@ -63,7 +64,8 @@ import com.campuseats.storage.ChannelPlatform
     // 现货余量校正新增可追溯消耗累计，升到 41。
     // #499 商家档案补学校/校区/食堂/楼层/具名档口，用餐记录补档口列，升到 46。
     // B08（#502）：商家表补本人评价 / 可分享介绍两列，联系人表补出处说明列，升到 47。
-    // B32：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），升到 48。
+    // B23（#517）：囤货条目补最近扣减 / 改数原因列；新增待撤销整组扣减快照表，升到 48。
+    // B32（#526）：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），同批升到 48。
     version = 48,
     exportSchema = true,
 )
@@ -82,6 +84,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun watchSourceDao(): WatchSourceDao
     abstract fun tasteProfileDao(): TasteProfileDao
     abstract fun pantryItemDao(): PantryItemDao
+    abstract fun pantryConsumeSnapshotDao(): PantryConsumeSnapshotDao
     abstract fun trackedItemDao(): TrackedItemDao
     abstract fun pickupPointDao(): PickupPointDao
     abstract fun sourcePickupPointDao(): SourcePickupPointDao
@@ -1086,9 +1089,40 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
-        /** 47 → 48：外卖待办订单表；旧数据无此表，迁移后为空表，状态默认 PENDING_DELIVERY。 */
+        /**
+         * 47 → 48：B23 连续扣减与整组撤销 + B32 外卖待办订单表。
+         * - `pantry_items` 补可空 `lastAdjustReason`：旧批次为空，读取按 null 处理，不回填历史原因；
+         * - 新增待撤销整组扣减快照表：一次跨批扣减按组落多行，撤销整组后按组删除；
+         *   快照只用于本地撤销，与既有订单 / 用餐记录无外键关联；
+         * - 新增外卖待办订单表 `takeout_orders`：旧数据无此表，迁移后为空表，
+         *   状态默认 PENDING_DELIVERY，平台 + 外部订单号建索引。
+         */
         internal val MIGRATION_47_48 = object : Migration(47, 48) {
             override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `pantry_items` ADD COLUMN `lastAdjustReason` TEXT")
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `pantry_consume_snapshots` (
+                        `groupId` TEXT NOT NULL,
+                        `pantryGroupKey` TEXT NOT NULL,
+                        `itemId` TEXT NOT NULL,
+                        `previousQuantity` INTEGER NOT NULL,
+                        `previousDepletedAtEpochMillis` INTEGER,
+                        `previousConsumedQuantity` INTEGER NOT NULL,
+                        `reason` TEXT,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`groupId`, `itemId`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pantry_consume_snapshots_itemId` " +
+                        "ON `pantry_consume_snapshots` (`itemId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_pantry_consume_snapshots_pantryGroupKey` " +
+                        "ON `pantry_consume_snapshots` (`pantryGroupKey`)"
+                )
                 db.execSQL(
                     """CREATE TABLE IF NOT EXISTS `takeout_orders` (
                         `id` TEXT NOT NULL,

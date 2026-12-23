@@ -4969,6 +4969,55 @@ class BackupServiceTest {
     }
 
     @Test
+    fun pantryAdjustReasonAndPendingSnapshotSurvivePersonalRestore() = runTest {
+        val milk = pantry.importPantryItems(
+            listOf(
+                PantryItemDraft(
+                    itemName = "牛奶", quantity = 4, unit = "盒",
+                    storageType = PantryStorageType.FRIDGE, reminderDaysBefore = 2,
+                ),
+            ),
+        ).first()
+        pantry.consumeOne(milk.id)
+        val milkCurrent = pantry.observeStock().first().single { it.id == milk.id }
+        pantry.adjustQuantity(milkCurrent, 2, com.campuseats.storage.PantryConsumeReason.GIFTED)
+
+        val bread = pantry.importPantryItems(
+            listOf(
+                PantryItemDraft(
+                    itemName = "面包", quantity = 3, unit = "袋",
+                    storageType = PantryStorageType.FRIDGE, reminderDaysBefore = 2,
+                ),
+            ),
+        ).first()
+        pantry.consumeOne(bread.id)
+
+        val text = service.encode(service.exportFull())
+        val db = newInMemoryDb()
+        try {
+            val target = BackupService(db, clock, MerchantRepository(db, clock))
+            target.importFull(
+                target.decode(text),
+                FullImportMode.RESTORE,
+                DirectoryBackupFileStore(File(tempFolder.root, "reason-snapshot")),
+            )
+            val restored = PantryRepository(db, clock)
+            val all = restored.observeAll().first()
+            val milkRow = all.single { it.itemName == "牛奶" }
+            assertThat(milkRow.lastAdjustReason).isEqualTo(com.campuseats.storage.PantryConsumeReason.GIFTED)
+            assertThat(milkRow.quantity).isEqualTo(2)
+
+            val breadRow = all.single { it.itemName == "面包" }
+            // 待撤销快照随全量备份恢复：整组撤销仍可回到扣减前基线。
+            assertThat(restored.undoPantryGroup(breadRow.id)).isTrue()
+            val afterUndo = restored.observeAll().first().single { it.itemName == "面包" }
+            assertThat(afterUndo.quantity).isEqualTo(3)
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun privateBatchSurvivesPersonalRestore() = runTest {
         val row = PantryItemDraft(
             itemName = "苹果", quantity = 3, purchasedQuantity = 5, allocatedPaidCents = 4000, referencePriceCents = 800, unit = "袋", storageType = PantryStorageType.FRIDGE,

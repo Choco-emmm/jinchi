@@ -57,6 +57,8 @@ import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.InflightOrderEntry
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PRIVATE_SOURCE_FALLBACK
+import com.campuseats.storage.PantryConsumeGroupSnapshot
+import com.campuseats.storage.PantryConsumeReason
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantrySpaceSnapshot
@@ -103,9 +105,13 @@ fun PantryTabContent(
     todayEpochDay: Int,
     contentPadding: PaddingValues,
     onConsume: suspend (PantryItem) -> Boolean,
+    /** 组内默认扣减：按最早到期且未过期批次落库，返回被扣减批次所在整组快照。 */
+    onConsumeGroup: suspend (List<PantryItem>) -> PantryConsumeGroupSnapshot?,
     onUndo: suspend (String) -> Boolean,
     onSaveDraft: (PantryItemDraft) -> Unit,
     onEditStock: suspend (PantryItem, PantryItemDraft) -> Unit,
+    /** 批次余量校正并记录原因；送人 / 丢弃不写用餐记录与偏好。 */
+    onAdjustStock: suspend (PantryItem, Int, PantryConsumeReason) -> Unit,
     onDeleteStock: suspend (PantryItem) -> Unit = {},
     onOpenMerchant: (String) -> Unit,
     onOpenActivity: (String) -> Unit = {},
@@ -137,6 +143,7 @@ fun PantryTabContent(
         if (uri != null) screenshotUri = uri.toString()
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
+    var adjustItem by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
     var showVisionGuide by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
@@ -278,6 +285,18 @@ fun PantryTabContent(
                                         if (onConsume(item)) notice = item
                                     }
                                 },
+                                onConsumeGroup = { group ->
+                                    actionScope.launch {
+                                        val snapshot = onConsumeGroup(group.batches)
+                                        snapshot?.let { snap ->
+                                            val touched = stockGroups
+                                                .flatMap { it.batches }
+                                                .firstOrNull { it.id == snap.itemIds.firstOrNull() }
+                                            if (touched != null) notice = touched
+                                        }
+                                    }
+                                },
+                                onAdjust = { adjustItem = it },
                                 onOpenEditor = { editorItem = it },
                                 onOpenMerchant = onOpenMerchant,
                                 onLogMeal = onLogMeal,
@@ -356,6 +375,7 @@ fun PantryTabContent(
                                         if (onConsume(item)) notice = item
                                     }
                                 },
+                                onAdjust = {},
                                 onOpenEditor = { editorItem = item },
                                 onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
                                 onLogMeal = { onLogMeal(item) },
@@ -411,6 +431,18 @@ fun PantryTabContent(
                     onDeleteStock(item)
                     if (notice?.id == item.id) notice = null
                 }
+            },
+        )
+    }
+
+    adjustItem?.let { item ->
+        PantryAdjustDialog(
+            item = item,
+            onDismiss = { adjustItem = null },
+            onSave = { newQuantity, reason ->
+                onAdjustStock(item, newQuantity, reason)
+                if (notice?.id == item.id) notice = null
+                adjustItem = null
             },
         )
     }
@@ -631,6 +663,8 @@ private fun PantryGroupCard(
     depleted: Boolean,
     grid: Boolean,
     onConsume: (PantryItem) -> Unit,
+    onConsumeGroup: (PantryBatchGroup) -> Unit,
+    onAdjust: (PantryItem) -> Unit,
     onOpenEditor: (PantryItem) -> Unit,
     onOpenMerchant: (String) -> Unit,
     onLogMeal: (PantryItem) -> Unit,
@@ -681,14 +715,23 @@ private fun PantryGroupCard(
                 }
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     PantryFreshnessPill(freshness = freshness, semantic = semantic)
-                    IconButton(
-                        onClick = { expanded = !expanded },
-                        modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
-                    ) {
-                        Icon(
-                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = if (expanded) "收起批次" else "展开批次",
-                        )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = { onConsumeGroup(group) },
+                            enabled = group.totalQuantity > 0,
+                            modifier = Modifier.testTag("pantry_group_consume_${firstBatch.id}"),
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "扣减一份")
+                        }
+                        IconButton(
+                            onClick = { expanded = !expanded },
+                            modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
+                        ) {
+                            Icon(
+                                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (expanded) "收起批次" else "展开批次",
+                            )
+                        }
                     }
                 }
             }
@@ -702,6 +745,7 @@ private fun PantryGroupCard(
                         depleted = depleted,
                         grid = grid,
                         onConsume = { onConsume(item) },
+                        onAdjust = { onAdjust(item) },
                         onOpenEditor = { onOpenEditor(item) },
                         onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
                         onLogMeal = { onLogMeal(item) },
@@ -857,6 +901,7 @@ private fun PantryItemCard(
     depleted: Boolean,
     grid: Boolean,
     onConsume: () -> Unit,
+    onAdjust: () -> Unit,
     onOpenEditor: () -> Unit,
     onOpenMerchant: () -> Unit,
     onLogMeal: () -> Unit,
@@ -918,7 +963,8 @@ private fun PantryItemCard(
                 PantryStepper(
                     item = item,
                     onConsume = onConsume,
-                    onAdjust = onOpenEditor,
+                    onAdjust = onAdjust,
+                    onOpenEditor = onOpenEditor,
                 )
                 CardActions(
                     depleted = depleted,
@@ -956,7 +1002,8 @@ private fun PantryItemCard(
                     PantryStepper(
                         item = item,
                         onConsume = onConsume,
-                        onAdjust = onOpenEditor,
+                        onAdjust = onAdjust,
+                        onOpenEditor = onOpenEditor,
                     )
                 }
 
@@ -1009,6 +1056,7 @@ private fun PantryStepper(
     item: PantryItem,
     onConsume: () -> Unit,
     onAdjust: () -> Unit,
+    onOpenEditor: () -> Unit,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1021,17 +1069,23 @@ private fun PantryStepper(
         ) {
             Icon(Icons.Default.Remove, contentDescription = "消耗一份")
         }
-        Text(
-            text = "${item.quantity} ${item.unit}",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.testTag(FoodArtTags.quantity(item.id)),
-        )
+        Box(
+            modifier = Modifier
+                .clickable(onClick = onAdjust)
+                .testTag("pantry_adjust_${item.id}"),
+        ) {
+            Text(
+                text = "${item.quantity} ${item.unit}",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.testTag(FoodArtTags.quantity(item.id)),
+            )
+        }
         IconButton(
-            onClick = onAdjust,
+            onClick = onOpenEditor,
             modifier = Modifier.testTag("pantry_add_${item.id}"),
         ) {
-            Icon(Icons.Default.Add, contentDescription = "调整剩余数量")
+            Icon(Icons.Default.Add, contentDescription = "编辑批次")
         }
     }
 }

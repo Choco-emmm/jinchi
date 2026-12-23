@@ -359,6 +359,24 @@ data class PantryItemDto(
     val initialStockQuantity: Int? = null,
     val allocatedPaidCents: Long? = null,
     val consumedQuantity: Long? = null,
+    /** 最近一次扣减 / 改数原因；旧备份缺省为 null，恢复后按 null 处理。 */
+    val lastAdjustReason: String? = null,
+)
+
+/**
+ * 待撤销扣减快照备份视图：仅个人全量备份携带，按组记录扣减前余量；
+ * 旧备份缺该字段按空列表处理。恢复后仍只用于本机撤销，不回写订单或用餐记录。
+ */
+@Serializable
+data class PantryConsumeSnapshotDto(
+    val groupId: String,
+    val pantryGroupKey: String,
+    val itemId: String,
+    val previousQuantity: Int,
+    val previousDepletedAtEpochMillis: Long? = null,
+    val previousConsumedQuantity: Long,
+    val reason: String? = null,
+    val createdAtEpochMillis: Long,
 )
 
 /** 关注单品及目标好价属于个人偏好，仅随个人全量备份往返。 */
@@ -468,6 +486,8 @@ data class BackupFile(
     val merchantSuspectedRules: List<MerchantSuspectedRuleDto> = emptyList(),
     /** 个人备份内嵌联系人二维码，旧版备份及模板缺省为空。 */
     val merchantContacts: List<MerchantContactDto> = emptyList(),
+    /** 待撤销整组扣减快照：仅全量备份携带；旧备份缺字段按空列表处理，模板导出固定为空。 */
+    val pendingPantryConsumes: List<PantryConsumeSnapshotDto> = emptyList(),
     /** 外卖待办订单：仅个人全量备份携带；旧备份缺字段时按空列表处理，模板导出固定为空。 */
     val takeoutOrders: List<TakeoutOrderDto> = emptyList(),
 )
