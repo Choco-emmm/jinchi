@@ -148,11 +148,13 @@ private fun JsonObject.window(): BookingWindowRule? {
     ).takeIf { it.validatePickupAfterCutoff() == null }
 }
 
-private fun JsonObject.sourceSuggestion(): SourceSuggestion? {
+private fun JsonObject.sourceSuggestion(currentParseMode: ParseMode): SourceSuggestion? {
     val trigger = TriggerMode.entries.find { it.name == this["triggerMode"].text()?.uppercase() } ?: return null
     val parse = when (this["parseMode"].text()?.uppercase()) {
         "LOCAL_ONLY" -> ParseMode.LOCAL_ONLY
-        "AI_ENHANCED", "AI_HOSTED" -> ParseMode.AI_ENHANCED
+        // 智能配置不能授予后台 AI 托管；若来源已是托管，保留托管而不是误降为智能增强。
+        "AI_HOSTED" -> if (currentParseMode == ParseMode.AI_HOSTED) ParseMode.AI_HOSTED else ParseMode.AI_ENHANCED
+        "AI_ENHANCED" -> ParseMode.AI_ENHANCED
         else -> return null
     }
     return SourceSuggestion(
@@ -182,7 +184,7 @@ internal fun parseSourceSmartConfig(
             .filterNot { proposed -> merchant.bookingWindowRules.any { it.hasSameBusinessSemantics(proposed) } }
     } else emptyList()
     val suggestionJson = json["sourceSuggestion"] as? JsonObject
-    var suggestion = suggestionJson?.sourceSuggestion()
+    var suggestion = suggestionJson?.sourceSuggestion(source.parseMode)
     val hasLockedOperatingRules = !merchant.ruleNote.isNullOrBlank() || merchant.bookingWindowRules.isNotEmpty()
     if (hasLockedOperatingRules && source.parseMode.usesAi && suggestion?.parseMode == ParseMode.LOCAL_ONLY) {
         // Smart config supplements manually locked operating rules; it cannot downgrade an AI source.

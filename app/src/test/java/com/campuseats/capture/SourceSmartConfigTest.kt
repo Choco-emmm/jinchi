@@ -295,6 +295,17 @@ class SourceSmartConfigTest {
         assertThat(current.parseMode).isEqualTo(ParseMode.LOCAL_ONLY)
     }
 
+    @Test fun hostedSourceEchoingHostedParseModeIsNotDowngradedToEnhanced() = runBlocking<Unit> {
+        val source = prepare()
+        assertThat(source.parseMode).isEqualTo(ParseMode.AI_HOSTED)
+        client.response = Result.success(
+            """{"sourceSuggestion":{"triggerMode":"${source.triggerMode.name}","triggerAtAll":${source.triggerAtAll},"parseMode":"AI_HOSTED","reason":"保持托管"}}""",
+        )
+        val plan = analyze(source)
+        assertThat(plan.sourceSuggestion).isNull()
+        assertThat(plan.items.none { it.id == "source" }).isTrue()
+    }
+
     @Test fun explicitApprovalRemovesOnlyCoveredActiveRules() = runBlocking {
         val source = prepare()
         val id = source.merchantId
