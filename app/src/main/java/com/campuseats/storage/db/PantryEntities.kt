@@ -191,6 +191,12 @@ interface PantryConsumeSnapshotDao {
     @Query("SELECT * FROM pantry_consume_snapshots WHERE itemId = :itemId LIMIT 1")
     suspend fun byItem(itemId: String): PantryConsumeSnapshotEntity?
 
+    @Query("SELECT * FROM pantry_consume_snapshots WHERE itemId = :itemId")
+    suspend fun forItem(itemId: String): List<PantryConsumeSnapshotEntity>
+
+    @Query("SELECT * FROM pantry_consume_snapshots WHERE itemId = :itemId ORDER BY createdAtEpochMillis DESC LIMIT 1")
+    suspend fun latestForItem(itemId: String): PantryConsumeSnapshotEntity?
+
     @Query("DELETE FROM pantry_consume_snapshots WHERE groupId = :groupId")
     suspend fun deleteGroup(groupId: String)
 

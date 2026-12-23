@@ -38,6 +38,7 @@ import com.campuseats.storage.ChannelPlatform
         DurableInboxEntity::class,
         MerchantLearningSampleEntity::class,
         PublicGroupTemplateEntity::class,
+        TakeoutOrderEntity::class,
     ],
     // #45 订单/备注；#46 物流与日历；#54 特别关注；#55 订单回看附图，升到 11。
     // #78 渠道平台统一「小程序」升到 14；用餐时间可空 + 六档餐段升到 15。
@@ -64,6 +65,7 @@ import com.campuseats.storage.ChannelPlatform
     // #499 商家档案补学校/校区/食堂/楼层/具名档口，用餐记录补档口列，升到 46。
     // B08（#502）：商家表补本人评价 / 可分享介绍两列，联系人表补出处说明列，升到 47。
     // B23（#517）：囤货条目补最近扣减 / 改数原因列；新增待撤销整组扣减快照表，升到 48。
+    // B32（#526）：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），同批升到 48。
     version = 48,
     exportSchema = true,
 )
@@ -94,6 +96,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun durableInboxDao(): DurableInboxDao
     abstract fun merchantLearningSampleDao(): MerchantLearningSampleDao
     abstract fun publicGroupTemplateDao(): PublicGroupTemplateDao
+    abstract fun takeoutOrderDao(): TakeoutOrderDao
 
     companion object {
         private const val DB_NAME = "campus_eats.db"
@@ -1087,10 +1090,12 @@ abstract class CampusEatsDatabase : RoomDatabase() {
         }
 
         /**
-         * 47 → 48：B23 连续扣减与整组撤销。
+         * 47 → 48：B23 连续扣减与整组撤销 + B32 外卖待办订单表。
          * - `pantry_items` 补可空 `lastAdjustReason`：旧批次为空，读取按 null 处理，不回填历史原因；
          * - 新增待撤销整组扣减快照表：一次跨批扣减按组落多行，撤销整组后按组删除；
-         *   快照只用于本地撤销，与既有订单 / 用餐记录无外键关联。
+         *   快照只用于本地撤销，与既有订单 / 用餐记录无外键关联；
+         * - 新增外卖待办订单表 `takeout_orders`：旧数据无此表，迁移后为空表，
+         *   状态默认 PENDING_DELIVERY，平台 + 外部订单号建索引。
          */
         internal val MIGRATION_47_48 = object : Migration(47, 48) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -1117,6 +1122,29 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_pantry_consume_snapshots_pantryGroupKey` " +
                         "ON `pantry_consume_snapshots` (`pantryGroupKey`)"
+                )
+                db.execSQL(
+                    """CREATE TABLE IF NOT EXISTS `takeout_orders` (
+                        `id` TEXT NOT NULL,
+                        `platform` TEXT NOT NULL,
+                        `platformOrderId` TEXT,
+                        `merchantName` TEXT,
+                        `items` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `pickupPointRaw` TEXT,
+                        `acceptedAtEpochMillis` INTEGER,
+                        `droppedAtEpochMillis` INTEGER,
+                        `pickedUpAtEpochMillis` INTEGER,
+                        `cancelledAtEpochMillis` INTEGER,
+                        `aiAssisted` INTEGER NOT NULL,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )""",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_takeout_orders_platform_platformOrderId` " +
+                        "ON `takeout_orders` (`platform`, `platformOrderId`)",
                 )
             }
         }

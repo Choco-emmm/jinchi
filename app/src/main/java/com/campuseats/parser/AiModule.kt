@@ -23,4 +23,7 @@ enum class AiModule(val label: String) {
     MERCHANT_LEARNING("规律提炼"),
 
     SOURCE_CONFIG_SUGGEST("智能配置"),
+
+    /** 外卖待办订单解析（B32）。 */
+    TAKEOUT("外卖待办"),
 }

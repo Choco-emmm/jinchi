@@ -4,6 +4,7 @@ import com.campuseats.core.PlatformPackages
 import com.campuseats.parser.FulfillmentNoticeDetector
 import com.campuseats.parser.OrderStatusKeywords
 import com.campuseats.parser.OrderStatusTemplate
+import com.campuseats.storage.ChannelPlatform
 import java.text.Normalizer
 
 /** 渠道拒绝原因；每条都只做静默丢弃，绝不清除用户系统通知。 */
@@ -70,6 +71,7 @@ class NotificationChannelPolicy {
             WECHAT_PACKAGE -> decideWechat(snapshot)
             WEWORK_PACKAGE -> decideWecom(snapshot)
             WEIDIAN_PACKAGE -> decideWeidian(snapshot)
+            MEITUAN_PACKAGE -> decideTakeout(snapshot)
             else -> ChannelDecision.Rejected(RejectReason.UNKNOWN_PACKAGE)
         }
         if (decision is ChannelDecision.Accepted && isIgnored(decision.sourceKey, policy)) {
@@ -162,6 +164,13 @@ class NotificationChannelPolicy {
         return ChannelDecision.Accepted(NotifySource.WEIDIAN, sourceKey)
     }
 
+    /** 外卖平台通知：渠道放行，交由外卖待办服务按独立授权判定；不与群团餐词表混跑。 */
+    private fun decideTakeout(snapshot: NotificationSnapshot): ChannelDecision {
+        val sourceKey = snapshot.title?.trim().orEmpty()
+            .ifBlank { ChannelPlatform.MEITUAN.displayName }
+        return ChannelDecision.Accepted(NotifySource.TAKEOUT_PLATFORM, sourceKey)
+    }
+
     /** 取 `<名称>: <正文>` 冒号前的名称段；无冒号时返回 null。 */
     private fun prefixName(text: String?): String? {
         val raw = text?.trim().orEmpty()
@@ -184,6 +193,7 @@ class NotificationChannelPolicy {
         const val WECHAT_PACKAGE = PlatformPackages.WECHAT
         const val WEWORK_PACKAGE = PlatformPackages.WEWORK
         const val WEIDIAN_PACKAGE = PlatformPackages.WEIDIAN
+        const val MEITUAN_PACKAGE = PlatformPackages.MEITUAN
 
         private const val WECHAT_SERVICE_NOTICE_TITLE = "服务通知"
 

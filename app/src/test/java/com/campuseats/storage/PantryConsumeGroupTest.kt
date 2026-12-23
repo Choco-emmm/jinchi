@@ -173,12 +173,13 @@ class PantryConsumeGroupTest {
         assertThat(runCatching { pantry.adjustQuantity(item, 0, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
         assertThat(runCatching { pantry.adjustQuantity(item, -1, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
 
-        val stale = item.copy(quantity = 4)
-        assertThat(runCatching { pantry.adjustQuantity(stale, 2, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
+        // 先扣减一份：再传入扣减前的旧快照属于陈旧草稿，事务内应拒绝且不改动现货。
+        pantry.consumeOne(item.id)
+        assertThat(runCatching { pantry.adjustQuantity(item, 2, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
 
         val current = stock("m")
-        assertThat(current.quantity).isEqualTo(4)
-        assertThat(current.consumedQuantity).isEqualTo(0L)
+        assertThat(current.quantity).isEqualTo(3)
+        assertThat(current.consumedQuantity).isEqualTo(1L)
     }
 
     @Test

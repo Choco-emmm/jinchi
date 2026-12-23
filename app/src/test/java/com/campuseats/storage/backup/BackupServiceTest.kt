@@ -32,6 +32,7 @@ import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.storage.GroupBuyOrderRepository
 import com.campuseats.storage.GroupBuyRepository
+import com.campuseats.storage.TakeoutOrderRepository
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantDraft
@@ -112,6 +113,7 @@ class BackupServiceTest {
     private lateinit var tracked: TrackedItemRepository
     private lateinit var pickup: PickupPointRepository
     private lateinit var watchSources: WatchSourceRepository
+    private lateinit var takeout: TakeoutOrderRepository
     private lateinit var service: BackupService
     private lateinit var store: DirectoryBackupFileStore
     private val keywordStore = InMemoryLocalKeywordStore()
@@ -130,6 +132,7 @@ class BackupServiceTest {
         tracked = TrackedItemRepository(database, clock)
         pickup = PickupPointRepository(database, clock)
         watchSources = WatchSourceRepository(database, clock)
+        takeout = TakeoutOrderRepository(database, clock)
         service = BackupService(
             database,
             clock,
@@ -5062,5 +5065,72 @@ class BackupServiceTest {
         // 误清空后可通过自动留存的本地快照完整恢复。
         service.restoreSnapshot(snapshotName, store)
         assertThat(merchants.observeAllMerchants().first()).isNotEmpty()
+    }
+
+    @Test
+    fun fullBackupRoundTripsTakeoutOrdersAndMergeImportIsIdempotent() = runTest {
+        takeout.applySignal(
+            com.campuseats.takeout.TakeoutParsedSignal(
+                com.campuseats.takeout.TakeoutSignalKind.ORDER_ACCEPTED,
+                platformOrderId = "12345678",
+                merchantName = "东门轻食",
+            ),
+        )
+        takeout.applySignal(
+            com.campuseats.takeout.TakeoutParsedSignal(
+                com.campuseats.takeout.TakeoutSignalKind.DROPPED_AT_PICKUP,
+                "12345678", "东门轻食", "南门外卖柜",
+            ),
+        )
+
+        val text = service.encode(service.exportFull())
+
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-takeout")),
+        )
+
+        val rows = targetDb.takeoutOrderDao().getAll()
+        assertThat(rows).hasSize(1)
+        val restored = rows.single()
+        assertThat(restored.platformOrderId).isEqualTo("12345678")
+        assertThat(restored.merchantName).isEqualTo("东门轻食")
+        assertThat(restored.pickupPointRaw).isEqualTo("南门外卖柜")
+        assertThat(restored.status)
+            .isEqualTo(com.campuseats.takeout.TakeoutOrderStatus.AWAITING_PICKUP.name)
+
+        // 再次 MERGE 导入不产生重复行。
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.MERGE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-takeout-merge")),
+        )
+        assertThat(targetDb.takeoutOrderDao().getAll()).hasSize(1)
+        targetDb.close()
+    }
+
+    @Test
+    fun legacyBackupWithoutTakeoutOrders_decodesToEmptyAndImportsSafely() = runTest {
+        val legacy = BackupFile(
+            schemaVersion = 1,
+            mode = BackupMode.FULL,
+            exportedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        val text = service.encode(legacy)
+        val decoded = service.decode(text)
+        assertThat(decoded.takeoutOrders).isEmpty()
+
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            decoded,
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-legacy-takeout")),
+        )
+        assertThat(targetDb.takeoutOrderDao().getAll()).isEmpty()
+        targetDb.close()
     }
 }

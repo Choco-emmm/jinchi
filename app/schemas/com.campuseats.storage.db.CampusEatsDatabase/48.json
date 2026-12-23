@@ -2,7 +2,7 @@
   "formatVersion": 1,
   "database": {
     "version": 48,
-    "identityHash": "07e931d229688a9a36c3d3c6973a6c67",
+    "identityHash": "5c668dbee0451ca1f386711278f085d9",
     "entities": [
       {
         "tableName": "merchants",
@@ -2693,11 +2693,112 @@
             ]
           }
         ]
+      },
+      {
+        "tableName": "takeout_orders",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `platform` TEXT NOT NULL, `platformOrderId` TEXT, `merchantName` TEXT, `items` TEXT NOT NULL, `status` TEXT NOT NULL, `pickupPointRaw` TEXT, `acceptedAtEpochMillis` INTEGER, `droppedAtEpochMillis` INTEGER, `pickedUpAtEpochMillis` INTEGER, `cancelledAtEpochMillis` INTEGER, `aiAssisted` INTEGER NOT NULL, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "platform",
+            "columnName": "platform",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "platformOrderId",
+            "columnName": "platformOrderId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "merchantName",
+            "columnName": "merchantName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "items",
+            "columnName": "items",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "status",
+            "columnName": "status",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pickupPointRaw",
+            "columnName": "pickupPointRaw",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "acceptedAtEpochMillis",
+            "columnName": "acceptedAtEpochMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "droppedAtEpochMillis",
+            "columnName": "droppedAtEpochMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "pickedUpAtEpochMillis",
+            "columnName": "pickedUpAtEpochMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "cancelledAtEpochMillis",
+            "columnName": "cancelledAtEpochMillis",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "aiAssisted",
+            "columnName": "aiAssisted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "createdAtEpochMillis",
+            "columnName": "createdAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "updatedAtEpochMillis",
+            "columnName": "updatedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_takeout_orders_platform_platformOrderId",
+            "unique": false,
+            "columnNames": [
+              "platform",
+              "platformOrderId"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_takeout_orders_platform_platformOrderId` ON `${TABLE_NAME}` (`platform`, `platformOrderId`)"
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '07e931d229688a9a36c3d3c6973a6c67')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '5c668dbee0451ca1f386711278f085d9')"
     ]
   }
 }

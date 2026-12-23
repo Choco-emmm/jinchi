@@ -57,7 +57,12 @@ import com.campuseats.storage.db.PriceCheckPlanEntity
 import com.campuseats.storage.db.PickupPointEntity
 import com.campuseats.storage.db.SourcePickupPointEntity
 import com.campuseats.storage.db.TrackedItemEntity
+import com.campuseats.storage.db.TakeoutOrderEntity
 import com.campuseats.storage.db.WatchSourceEntity
+import com.campuseats.takeout.TakeoutOrder
+import com.campuseats.takeout.TakeoutOrderStatus
+import com.campuseats.storage.db.toDomain
+import com.campuseats.storage.db.toEntity
 import com.campuseats.storage.db.dayMaskToDays
 import com.campuseats.storage.db.daysToDayMask
 import com.campuseats.update.AppVersion
@@ -214,6 +219,7 @@ class BackupService(
     private val activityLinkDao get() = database.activityPickupPointDao()
     private val merchantPickupPointDao get() = database.merchantPickupPointDao()
     private val merchantSuspectedRuleDao get() = database.merchantSuspectedRuleDao()
+    private val takeoutOrderDao get() = database.takeoutOrderDao()
 
     // ---------------------------------------------------------------------
     // 导出
@@ -323,6 +329,7 @@ class BackupService(
             groupBuyOrders = orderDao.getAllOrders()
                 .filter { it.activityId in activityIds }
                 .map { it.toDto() },
+            takeoutOrders = takeoutOrderDao.getAll().map { it.toDto() },
             // 私人来源囤货条目归属为空，同样随全量备份保留；模板导出整段剥离。
             pantryItems = pantryItems,
             trackedItems = trackedDao.getAll()
@@ -1081,6 +1088,15 @@ class BackupService(
             )
             summary.ordersAdded++
         }
+        val existingTakeoutIds = takeoutOrderDao.getAll().map { it.id }.toSet()
+        for (dto in file.takeoutOrders) {
+            if (dto.id in existingTakeoutIds) {
+                summary.skipped++
+                continue
+            }
+            takeoutOrderDao.upsert(dto.toEntity())
+            summary.ordersAdded++
+        }
     }
 
     private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>) {
@@ -1429,6 +1445,7 @@ class BackupService(
                 )
             )
         }
+        file.takeoutOrders.forEach { dto -> takeoutOrderDao.upsert(dto.toEntity()) }
         file.pantryItems.forEach { dto -> pantryDao.insert(dto.toEntity()) }
         val restoredPantryIds = file.pantryItems.map { it.id }.toSet()
         file.pendingPantryConsumes.forEach { dto ->
@@ -1612,6 +1629,43 @@ class BackupService(
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
+
+    private fun TakeoutOrderEntity.toDto(): TakeoutOrderDto = TakeoutOrderDto(
+        id = id,
+        platform = platform,
+        platformOrderId = platformOrderId,
+        merchantName = merchantName,
+        items = items,
+        status = status,
+        pickupPointRaw = pickupPointRaw,
+        acceptedAtEpochMillis = acceptedAtEpochMillis,
+        droppedAtEpochMillis = droppedAtEpochMillis,
+        pickedUpAtEpochMillis = pickedUpAtEpochMillis,
+        cancelledAtEpochMillis = cancelledAtEpochMillis,
+        aiAssisted = aiAssisted,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = updatedAtEpochMillis,
+    )
+
+    private fun TakeoutOrderDto.toDomain(): TakeoutOrder = TakeoutOrder(
+        id = id,
+        platform = ChannelPlatform.fromRaw(platform),
+        platformOrderId = platformOrderId,
+        merchantName = merchantName,
+        items = items,
+        status = runCatching { TakeoutOrderStatus.valueOf(status) }
+            .getOrDefault(TakeoutOrderStatus.PENDING_DELIVERY),
+        pickupPointRaw = pickupPointRaw,
+        acceptedAtEpochMillis = acceptedAtEpochMillis,
+        droppedAtEpochMillis = droppedAtEpochMillis,
+        pickedUpAtEpochMillis = pickedUpAtEpochMillis,
+        cancelledAtEpochMillis = cancelledAtEpochMillis,
+        aiAssisted = aiAssisted,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = updatedAtEpochMillis,
+    )
+
+    private fun TakeoutOrderDto.toEntity(): TakeoutOrderEntity = toDomain().toEntity()
 
     private suspend fun persistProfile(dto: TasteProfileDto?) {
         val repository = profiles ?: return

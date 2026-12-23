@@ -210,7 +210,9 @@ class PantryRepository(
         preferredItemId: String?,
         reason: PantryConsumeReason = PantryConsumeReason.EATEN,
     ): PantryConsumeGroupSnapshot? {
-        val target = pickBatchToConsume(batches, preferredItemId) ?: return null
+        val candidateIds = batches.map { it.id }.toSet()
+        val fresh = dao.getAll().filter { it.id in candidateIds }.map { it.toDomain() }
+        val target = pickBatchToConsume(fresh, preferredItemId) ?: return null
         val groupId = UUID.randomUUID().toString()
         val now = clock.nowEpochMillis()
         return database.withTransaction {
@@ -227,7 +229,6 @@ class PantryRepository(
                 quantity = next,
                 consumedQuantity = existing.consumedQuantity + 1,
                 depletedAtEpochMillis = if (next == 0) now else null,
-                lastAdjustReason = reason.name,
                 updatedAtEpochMillis = now,
             )
             dao.update(updated)
@@ -249,13 +250,17 @@ class PantryRepository(
 
     /** 撤销指定批次最近一次扣减所在的整组：恢复组内全部批次原数量与原耗尽状态。无快照时返回 false。 */
     suspend fun undoLastConsumption(itemId: String): Boolean {
-        val row = snapshotDao.byItem(itemId) ?: return false
+        val row = snapshotDao.latestForItem(itemId) ?: return false
         return undoGroup(row.groupId)
     }
 
-    /** 按快照撤销（兼容单批快照入口）：定位所属组后整组恢复。 */
+    /** 按快照撤销（兼容单批快照入口）：按扣减前基线定位所属组后整组恢复。 */
     suspend fun undoConsumption(snapshot: PantryConsumeSnapshot) {
-        val row = snapshotDao.byItem(snapshot.id) ?: return
+        val row = snapshotDao.forItem(snapshot.id).firstOrNull {
+            it.previousQuantity == snapshot.previousQuantity &&
+                it.previousConsumedQuantity == snapshot.previousConsumedQuantity &&
+                it.previousDepletedAtEpochMillis == snapshot.previousDepletedAtEpochMillis
+        } ?: return
         undoGroup(row.groupId)
     }
 
@@ -290,7 +295,7 @@ class PantryRepository(
      * 仅当当前状态仍与某次扣减后相符才恢复，避免覆盖用户随后的校正。
      */
     suspend fun undoPantryGroup(itemId: String): Boolean = database.withTransaction {
-        val anchor = snapshotDao.byItem(itemId) ?: return@withTransaction false
+        val anchor = snapshotDao.latestForItem(itemId) ?: return@withTransaction false
         val rows = snapshotDao.byPantryGroup(anchor.pantryGroupKey)
         if (rows.isEmpty()) return@withTransaction false
         val now = clock.nowEpochMillis()
