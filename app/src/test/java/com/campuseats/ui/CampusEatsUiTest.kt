@@ -283,9 +283,8 @@ class CampusEatsUiTest {
         // 场景：保留外卖与团餐，取消囤货
         click("scene_option_pantry")
         click("onboarding_next")
-        // 常吃餐次：午餐、晚餐
-        click("usual_meal_slot_lunch")
-        click("usual_meal_slot_dinner")
+        // 默认已勾选早餐/午餐/晚餐；取消早餐，保留午餐、晚餐。
+        click("usual_meal_slot_breakfast")
         click("onboarding_next")
         // 跳过喜好、忌口、预算
         click("onboarding_next")

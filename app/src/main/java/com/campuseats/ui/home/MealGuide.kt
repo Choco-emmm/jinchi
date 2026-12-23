@@ -137,10 +137,10 @@ private val budgetOptions: List<Pair<Long?, String>> = listOf(
 @Composable
 internal fun MealGuide(
     initial: MealPlanningPreferences,
-    draft: OnboardingDraft?,
-    onDraftChange: (OnboardingDraft) -> Unit,
+    draft: OnboardingDraft? = null,
+    onDraftChange: (OnboardingDraft?) -> Unit = {},
     onFinish: (MealPlanningPreferences) -> Unit,
-    onSaveOnboardingTaste: (likes: List<String>, taboos: List<String>, budgetCents: Long?) -> Unit,
+    onSaveOnboardingTaste: (List<String>, List<String>, Long?) -> Unit = { _, _, _ -> },
     onRestore: () -> Unit,
     onSkip: () -> Unit,
     onDiscover: () -> Unit,
@@ -172,7 +172,7 @@ internal fun MealGuide(
     val scenes = selectedOptions.toScenes()
     val plan = OnboardingPlanner.plan(scenes, autoFollow)
 
-    val initialStepName = draft?.activeStep ?: OnboardingStep.SCENES.name
+    val initialStepName = draft?.activeStep ?: OnboardingStep.WELCOME.name
     var stepName by rememberSaveable { mutableStateOf(initialStepName) }
     val step = plan.find { it.name == stepName } ?: plan.first()
     val index = plan.indexOf(step)

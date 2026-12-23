@@ -158,7 +158,7 @@ fun HomeScreen(
     onSkipMealPlanningOnboarding: () -> Unit = {},
     onboardingDraft: OnboardingDraft? = null,
     onSaveOnboardingDraft: (OnboardingDraft?) -> Unit = {},
-    onSaveOnboardingTaste: (likes: List<String>, taboos: List<String>, budgetCents: Long?) -> Unit = {},
+    onSaveOnboardingTaste: (List<String>, List<String>, Long?) -> Unit = { _, _, _ -> },
     keepAlivePending: Boolean = false,
     defaultProvince: String? = null,
     copyGuideDirectJump: Boolean = false,
