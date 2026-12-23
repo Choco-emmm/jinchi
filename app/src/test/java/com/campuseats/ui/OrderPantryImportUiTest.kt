@@ -150,7 +150,7 @@ class OrderPantryImportUiTest {
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("segment_HISTORY").performScrollTo().performClick()
-        composeRule.waitForText("已跟团 · 1 笔 ¥24.00").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已跟团 · 1 笔 2 件 ¥24.00 · 已入库", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("order_summary_${activityId}_0").assertDoesNotExist()
         composeRule.onNodeWithTag("card_main_joined_$activityId").performScrollTo().performClick()
         composeRule.waitForText("开团活动详情").assertIsDisplayed()

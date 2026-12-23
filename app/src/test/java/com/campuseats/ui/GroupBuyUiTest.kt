@@ -905,6 +905,7 @@ class GroupBuyUiTest {
             shipDateEpochDay = null,
             courier = null,
             origin = null,
+            notes = "切半",
             createdAtEpochMillis = now,
             updatedAtEpochMillis = now,
         )
@@ -932,7 +933,8 @@ class GroupBuyUiTest {
         composeRule.onNodeWithTag("joined_compact_summary_${joined.id}", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("已跟团 · 1 笔 ¥36.00").assertIsDisplayed()
+        composeRule.onNodeWithText("已跟团 · 1 笔 2 件 ¥36.00 · 待发货", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("备注：切半", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("跟团订单（1）").assertDoesNotExist()
         composeRule.onNodeWithTag("add_order_${joined.id}").assertDoesNotExist()
         composeRule.onNodeWithTag("card_main_joined_${joined.id}").performScrollTo().performClick()
