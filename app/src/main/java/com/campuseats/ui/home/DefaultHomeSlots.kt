@@ -759,6 +759,10 @@ internal fun rememberDefaultHomeSlots(
                 onImportRulePack = { navController.navigate(AppRoutes.BACKUP_TEMPLATE_IMPORT) },
                 onMessage = showMessage,
                 onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
+                onBringToListEditor = { ids ->
+                    container.merchantListSeed.set(ids)
+                    navController.navigate(AppRoutes.campusLists(creator = true))
+                },
             )
         },
         quickAdd = QuickAddActions(

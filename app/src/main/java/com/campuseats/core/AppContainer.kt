@@ -163,6 +163,8 @@ open class AppContainer(
     val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
+    /** 商家多选带入清单创作的一次性内存传递状态（不落库）。 */
+    val merchantListSeed = MerchantListSeedHolder()
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
     val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
