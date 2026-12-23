@@ -30,5 +30,7 @@ fun buildCopiedDraft(delivery: CatalogDelivery): CampusListDraft {
         sourceVersion = delivery.contentVersion,
         sourceEntryIds = delivery.entryIds.associate { "source:$it" to it },
         sourceBaseline = delivery,
+        themes = delivery.content.themes,
+        cover = delivery.content.cover,
     )
 }
