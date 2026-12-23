@@ -44,7 +44,17 @@ import com.campuseats.campus.select
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackCatalog
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+
+private inline fun <T> runCatchingUnlessCancelled(block: () -> T): Result<T> =
+    try {
+        Result.success(block())
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (failure: Throwable) {
+        Result.failure(failure)
+    }
 
 private enum class Section(val label: String) { DISCOVER("发现"), IMPORTED("已导入"), CREATOR("创作中心") }
 
@@ -82,7 +92,7 @@ internal fun CampusListsHost(
     fun edit(draft: CampusListDraft?) {
         busy = true
         scope.launch {
-            runCatching { container.backupService.rulePackCatalog() }
+            runCatchingUnlessCancelled { container.backupService.rulePackCatalog() }
                 .onSuccess {
                     editing = draft
                     catalog = draft?.resume(it) ?: it
@@ -96,7 +106,7 @@ internal fun CampusListsHost(
         if (busy) return
         busy = true
         scope.launch {
-            runCatching {
+            runCatchingUnlessCancelled {
                 val delivery = container.campusListService.select(work, work.merchants.map { it.id })
                 buildDraftUpdatePreview(draft, delivery)
             }.onSuccess { mergePreview = it }
@@ -115,7 +125,7 @@ internal fun CampusListsHost(
         }
         busy = true
         scope.launch {
-            runCatching {
+            runCatchingUnlessCancelled {
                 val result = applyDraftMerge(current, preview, selection)
                 if (!result.alreadyApplied) {
                     container.campusListDraftStore.save(result.draft)
@@ -156,7 +166,7 @@ internal fun CampusListsHost(
             onSaveDraft = { draft ->
                 busy = true
                 scope.launch {
-                    runCatching { store.save(draft) }
+                    runCatchingUnlessCancelled { store.save(draft) }
                         .onSuccess {
                             catalog = null
                             draftRefresh++
@@ -214,12 +224,20 @@ internal fun CampusListsHost(
                         var login by remember { mutableStateOf(false) }
                         val author by container.authorAccount.author.collectAsState()
                         LaunchedEffect(store, draftRefresh) {
-                            runCatching { store.list() }
+                            runCatchingUnlessCancelled { store.list() }
                                 .onSuccess { drafts = it }
                                 .onFailure { onMessage("无法读取本机草稿，请重试") }
                         }
                         val mine = drafts.filter { it.owner == null || it.owner == author?.id }
                         val hasLocalDraft = mine.isNotEmpty()
+                        val needsCatalog = author != null || hasLocalDraft
+                        LaunchedEffect(store, draftRefresh, needsCatalog) {
+                            if (!needsCatalog) return@LaunchedEffect
+                            catalogCheckFailed = false
+                            runCatchingUnlessCancelled { container.campusListService.catalog() }
+                                .onSuccess { catalogWorks = it; catalogCheckFailed = false }
+                                .onFailure { catalogCheckFailed = true }
+                        }
 
                         AuthorAccountSection(container, login) { login = false }
 
@@ -228,11 +246,6 @@ internal fun CampusListsHost(
                         }
 
                         if (author != null) {
-                            LaunchedEffect(store, section, draftRefresh) {
-                                runCatching { container.campusListService.catalog() }
-                                    .onSuccess { catalogWorks = it; catalogCheckFailed = false }
-                                    .onFailure { catalogCheckFailed = true }
-                            }
                             PendingRuleSyncSection(
                                 account = container.authorAccount,
                                 syncService = container.campusRuleSyncService,
@@ -258,11 +271,15 @@ internal fun CampusListsHost(
                                 onLogin = { login = true },
                                 refreshSignal = publicationRefresh,
                                 onWorksLoaded = { owner, loaded ->
-                                    runCatching { container.campusRuleSyncService.syncWorks(owner, loaded) }
+                                    runCatchingUnlessCancelled {
+                                        container.campusRuleSyncService.syncWorks(owner, loaded)
+                                    }
                                     syncRefresh++
                                 },
                                 onWorkSubmitted = { owner, draft, submitted ->
-                                    runCatching { container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted) }
+                                    runCatchingUnlessCancelled {
+                                        container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted)
+                                    }
                                     syncRefresh++
                                 },
                                 onAdoptFeedback = { ownerId, work, item ->
@@ -275,11 +292,6 @@ internal fun CampusListsHost(
                                 },
                             )
                         } else if (hasLocalDraft) {
-                            LaunchedEffect(store, section, draftRefresh) {
-                                runCatching { container.campusListService.catalog() }
-                                    .onSuccess { catalogWorks = it; catalogCheckFailed = false }
-                                    .onFailure { catalogCheckFailed = true }
-                            }
                             Text("本机草稿", style = MaterialTheme.typography.titleMedium)
                             Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
                             CreatorDraftRows(
