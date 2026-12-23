@@ -222,5 +222,32 @@ class OrderPantryImportUiTest {
         composeRule.waitForIdle()
         assertThat(saved.map { it.referencePriceCents }).containsExactly(334L, 333L).inOrder()
     }
+
+    @Test
+    fun orderImportDialogShowsAlreadyStockedQuantityForLinkedBatches() {
+        val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }
+        val existing = runBlocking {
+            container.pantryRepository.upsert(
+                PantryItemDraft(
+                    merchantId = merchantId,
+                    itemName = "冷冻贝果",
+                    quantity = 2,
+                    unit = "份",
+                    storageType = PantryStorageType.FREEZER,
+                    sourceOrderId = orderId,
+                ),
+            )
+        }
+        var saved = emptyList<PantryItemDraft>()
+        composeRule.setThemedContent {
+            com.campuseats.ui.groupbuy.OrderPantryImportDialog(
+                order, merchantId, "店", 20000, true, {}, { saved = it }, listOf(existing),
+            )
+        }
+        composeRule.onNodeWithText("已入库 2 份", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("import_order_confirm").performClick()
+        composeRule.waitForIdle()
+        assertThat(saved.single().sourceOrderId).isEqualTo(orderId)
+    }
 }
 

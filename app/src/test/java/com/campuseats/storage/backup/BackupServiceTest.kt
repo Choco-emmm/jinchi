@@ -2577,6 +2577,67 @@ class BackupServiceTest {
     }
 
     @Test
+    fun fullBackupRoundTripsOrderReceiptAndPantryOrderLinkage() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "冷冻面包团",
+                supplyMode = SupplyMode.ONLINE_BAKERY,
+                channels = emptyList(),
+            ),
+        )
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                summary = "贝果可颂团",
+                disposition = GroupBuyDisposition.JOINED,
+            ),
+        )
+        val orderRepo = GroupBuyOrderRepository(database, clock)
+        val order = orderRepo.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1200),
+                ),
+            ),
+        )
+        orderRepo.setReceived(order.id, true)
+        pantry.importOrderItems(
+            sourceOrderId = order.id,
+            drafts = order.items.map { item ->
+                PantryItemDraft(
+                    merchantId = merchant.merchant.id,
+                    itemName = item.name,
+                    quantity = item.quantity,
+                    unit = "份",
+                    storageType = PantryStorageType.FREEZER,
+                    referencePriceCents = item.unitPriceCents,
+                )
+            },
+        )
+
+        val text = service.encode(service.exportFull())
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-linkage")),
+        )
+
+        val restoredOrder = GroupBuyOrderRepository(targetDb, clock).observeOrders().first().single()
+        assertThat(restoredOrder.received).isTrue()
+        val restoredPantry = targetDb.pantryItemDao().getAll()
+        assertThat(restoredPantry).hasSize(2)
+        assertThat(restoredPantry.map { it.sourceOrderId })
+            .containsExactly(restoredOrder.id, restoredOrder.id)
+        val restoredPantryRepo = PantryRepository(targetDb, clock)
+        assertThat(restoredPantryRepo.observeImportedOrderIds().first()).containsExactly(restoredOrder.id)
+        targetDb.close()
+    }
+
+    @Test
     fun exportTemplate_stripsPantryAndTrackedItemsIncludingTargetPrices() = runTest {
         val merchant = merchants.createMerchant(
             MerchantDraft(
