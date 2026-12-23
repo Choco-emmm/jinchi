@@ -281,6 +281,47 @@ class AdminUi(CatalogTest):
                 self.assertNotIn("CAMPUS_ADMIN_TOKEN=", (root / "admin" / name).read_text(encoding="utf-8"))
             browser.close()
 
+    def test_download_stats_tab_renders_per_version_website_and_app_counts(self):
+        summary = Path(self.directory_name) / "downloads.json"
+        summary.write_text(json.dumps({
+            "updatedAt": 1766470000,
+            "versions": [
+                {"version": "1.0.2", "web": 1, "app": 2, "total": 3},
+                {"version": "1.0.11", "web": 4, "app": 3, "total": 7},
+            ],
+        }), encoding="utf-8")
+        self.server.download_stats_path = summary
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            page = browser.new_page(viewport={"width": 320, "height": 720})
+            page.set_default_timeout(4000)
+            origin = "http://127.0.0.1:%d/" % self.server.server_port
+            self.open_admin(page, origin)
+            page.locator("#admin-token").fill("admin")
+            page.locator("#gate-submit").click()
+            expect(page.locator("#console")).to_be_visible()
+            page.locator("#tab-downloads").click()
+            expect(page.locator("#downloads-panel")).to_be_visible()
+            expect(page.locator("#works-panel")).to_be_hidden()
+            expect(page.locator("#downloads-summary")).to_contain_text("总下载10")
+            expect(page.locator("#downloads-summary")).to_contain_text("网站下载5")
+            expect(page.locator("#downloads-summary")).to_contain_text("App 下载5")
+            rows = page.locator("#downloads-chart .download-row")
+            expect(rows).to_have_count(2)
+            first = page.locator(".download-row[data-version='1.0.11']")
+            expect(first).to_contain_text("v1.0.11")
+            expect(first).to_contain_text("网站 4 · App 3 · 合计 7")
+            second = page.locator(".download-row[data-version='1.0.2']")
+            expect(second).to_contain_text("网站 1 · App 2 · 合计 3")
+            assert first.locator(".bar-web").get_attribute("style").startswith("width: 57.14")
+            assert first.locator(".bar-app").get_attribute("style").startswith("width: 42.85")
+            expect(page.locator("#downloads-updated")).to_contain_text("采集更新于")
+            assert page.evaluate("document.body.scrollWidth <= innerWidth")
+            page.locator("#tab-works").click()
+            expect(page.locator("#works-panel")).to_be_visible()
+            expect(page.locator("#downloads-panel")).to_be_hidden()
+            browser.close()
+
     def test_pwa_manifest_icons_and_service_worker_boundary(self):
         admin = root / "admin"
         manifest = json.loads((admin / "manifest.webmanifest").read_text(encoding="utf-8"))

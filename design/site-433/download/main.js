@@ -69,6 +69,10 @@
     button.disabled = false;
     const apk = new URL(apkUrl, site);
     apk.searchParams.set('src', 'web');
+    function newDownloadId() {
+      if (window.crypto && typeof window.crypto.randomUUID === 'function') return window.crypto.randomUUID();
+      return Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 10);
+    }
     function download(event) {
       event.preventDefault();
       if (/MicroMessenger|\bQQ\//i.test(navigator.userAgent)) {
@@ -77,8 +81,10 @@
         dialog.showModal();
         return;
       }
+      const target = new URL(apk.href);
+      target.searchParams.set('did', newDownloadId());
       const link = document.createElement('a');
-      link.href = apk.href;
+      link.href = target.href;
       link.download = apk.pathname.split('/').pop();
       link.click();
     }

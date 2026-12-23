@@ -1,6 +1,7 @@
 """Campus list API. Run behind an HTTPS reverse proxy on the same host."""
 import publication
 import catalog
+import downloads
 import import_counts
 import reports
 import restrictions
@@ -118,6 +119,9 @@ class Request:
                 return reports.list_admin(self.db, data)
             if route == "admin/reports/review":
                 return reports.review(self.db, data, self.now, self.outbox)
+            if route == "admin/download-stats":
+                check(data == {})
+                return downloads.admin_view(self.server.download_stats_path)
         if route == "catalog":
             return catalog.catalog(self.db, data)
         if route == "catalog/select":
@@ -237,7 +241,8 @@ class _CampusHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
 
 
-def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1"):
+def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1",
+                download_stats_path=downloads.DEFAULT_STATS_PATH):
     with closing(sqlite3.connect(database)) as db:
         db.executescript(
             SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA
@@ -245,6 +250,7 @@ def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1
         )
     server = _CampusHTTPServer((host, port), Handler)
     server.database = database
+    server.download_stats_path = download_stats_path
     server.admin_token = ""
     server.clock = clock
     server.send_code = send_code
@@ -290,7 +296,9 @@ if __name__ == "__main__":
     parser.add_argument("--database", default=Path(__file__).with_name("campus.sqlite3"))
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--download-stats", default=os.environ.get("JINCHI_DOWNLOAD_STATS", str(downloads.DEFAULT_STATS_PATH)))
     args = parser.parse_args()
-    with make_server(args.database, send_code, port=args.port, host=args.host) as api:
+    with make_server(args.database, send_code, port=args.port, host=args.host,
+                     download_stats_path=args.download_stats) as api:
         api.admin_token = os.environ.get("CAMPUS_ADMIN_TOKEN", "")
         api.serve_forever()

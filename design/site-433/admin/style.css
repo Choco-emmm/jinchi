@@ -74,6 +74,23 @@ article, .panel { padding: 20px; margin-bottom: 18px; border: 1px solid #eddcc8;
 .checks { margin-top: 8px; padding: 10px; border-radius: 12px; background: #fff9eb; border: 1px solid #eddcc8; }
 .checks label { margin-top: 4px; font-weight: normal; }
 .empty { color: #775642; padding: 20px; text-align: center; }
+.stats-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; margin: 16px 0; }
+.stat-card { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; border: 1px solid #eddcc8; border-radius: 16px; background: #fffdf8; }
+.stat-label { color: #775642; font-size: 13px; }
+.stat-value { font-size: 28px; line-height: 1.2; letter-spacing: -.02em; }
+.stat-web .stat-value { color: #af3515; }
+.stat-app .stat-value { color: #2f6b47; }
+.download-chart { padding: 18px 20px; border: 1px solid #eddcc8; border-radius: 22px; background: white; }
+.download-legend { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; color: #775642; font-size: 13px; }
+.legend-item { display: inline-flex; align-items: center; gap: 6px; }
+.legend-dot { display: inline-block; width: 10px; height: 10px; border-radius: 999px; }
+.download-rows { display: flex; flex-direction: column; gap: 14px; }
+.download-row-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 5px; }
+.download-counts { color: #775642; font-size: 13px; text-align: right; }
+.download-bar { display: flex; height: 14px; overflow: hidden; border-radius: 999px; background: #fff3df; }
+.bar-web { display: block; background: #d6542f; }
+.bar-app { display: block; background: #3f7c58; }
+#downloads-updated { margin: 10px 2px 0; }
 @media (max-width: 620px) {
   body { width: auto; margin: 0; padding: 0 12px 28px; font-size: 15px; line-height: 1.6; }
   header { padding: 12px 0 8px; gap: 8px; }
@@ -86,8 +103,8 @@ article, .panel { padding: 20px; margin-bottom: 18px; border: 1px solid #eddcc8;
   .console-head .head-actions { width: 100%; flex-wrap: nowrap; gap: 8px; }
   .console-head .head-actions button { flex: 1 1 0; min-height: 40px; padding: 7px 8px; font-size: 13px; border-radius: 14px; }
   #session-note { margin: 4px 0 0; font-size: 12px; line-height: 1.5; }
-  .tabs { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; margin: 10px -12px 8px; padding: 8px 12px; background: #fff9eb; border-bottom: 1px solid #eddcc8; }
-  .tabs button { min-height: 46px; padding: 5px 4px; border-radius: 14px; flex-direction: column; gap: 2px; font-size: 14px; line-height: 1.25; }
+  .tabs { position: sticky; top: 0; z-index: 20; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 5px; margin: 10px -12px 8px; padding: 8px 12px; background: #fff9eb; border-bottom: 1px solid #eddcc8; }
+  .tabs button { min-height: 46px; padding: 5px 2px; border-radius: 14px; flex-direction: column; gap: 2px; font-size: 12.5px; line-height: 1.25; }
   .tab-count { height: 18px; min-width: 18px; padding: 0 5px; font-size: 11px; }
   .filters { align-items: stretch; gap: 8px; margin-top: 10px; }
   .filters label { flex: 1 1 100%; }
@@ -112,4 +129,11 @@ article, .panel { padding: 20px; margin-bottom: 18px; border: 1px solid #eddcc8;
   .actions button { flex: 1 1 0; min-width: 0; min-height: 44px; padding: 9px 6px; font-size: 13.5px; border-radius: 14px; }
   #gate-form > button { width: 100%; min-height: 48px; margin-top: 12px; }
   .status { font-size: 12px; padding: 2px 8px; }
+  .stats-summary { gap: 8px; margin: 10px 0; }
+  .stat-card { padding: 10px 12px; border-radius: 14px; }
+  .stat-label { font-size: 12px; }
+  .stat-value { font-size: 22px; }
+  .download-chart { padding: 14px; border-radius: 18px; }
+  .download-counts { font-size: 12px; }
+  .download-row-head { gap: 8px; }
 }

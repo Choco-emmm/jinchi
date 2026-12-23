@@ -12,6 +12,7 @@ class ServiceFixture(unittest.TestCase):
     def setUp(self):
         directory = tempfile.TemporaryDirectory()
         self.addCleanup(directory.cleanup)
+        self.directory_name = directory.name
         self.inbox = {}
         self.now = 1000000
         self.server = make_server(Path(directory.name) / "lists.db", self.receive, lambda: self.now, port=0)

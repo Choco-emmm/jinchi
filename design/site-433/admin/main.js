@@ -37,6 +37,7 @@
     reports: [],
     restrictions: [],
     appeals: [],
+    downloads: null,
     workFilter: 'all',
     reportFilter: '',
     tab: 'works',
@@ -228,19 +229,22 @@
     state.loading = true;
     $('refresh-btn').disabled = true;
     try {
-      const [works, reports, restrictionsData] = await Promise.all([
+      const [works, reports, restrictionsData, downloads] = await Promise.all([
         adminPost('admin/works', {}, state.token),
         adminPost('admin/reports', {}, state.token),
         adminPost('admin/contact-restrictions', {}, state.token),
+        adminPost('admin/download-stats', {}, state.token),
       ]);
       state.works = Array.isArray(works.works) ? works.works : [];
       state.reports = Array.isArray(reports.reports) ? reports.reports : [];
       state.restrictions = Array.isArray(restrictionsData.restrictions) ? restrictionsData.restrictions : [];
       state.appeals = Array.isArray(restrictionsData.appeals) ? restrictionsData.appeals : [];
+      state.downloads = downloads || null;
       renderCounts();
       renderWorks();
       renderReports();
       renderRestrictions();
+      renderDownloads();
       if (successMessage) showGlobalMessage(successMessage);
     } catch (error) {
       if (error.status === 403) {
@@ -250,6 +254,7 @@
         state.reports = [];
         state.restrictions = [];
         state.appeals = [];
+        state.downloads = null;
         setConsoleVisible(false);
         showGateError(describeError(error));
       } else {
@@ -272,10 +277,11 @@
     submit.textContent = '正在验证令牌…';
     showGateError('');
     try {
-      const [works, reports, restrictionsData] = await Promise.all([
+      const [works, reports, restrictionsData, downloads] = await Promise.all([
         adminPost('admin/works', {}, trimmed),
         adminPost('admin/reports', {}, trimmed),
         adminPost('admin/contact-restrictions', {}, trimmed),
+        adminPost('admin/download-stats', {}, trimmed),
       ]);
       state.token = trimmed;
       state.remember = Boolean(remember);
@@ -284,6 +290,7 @@
       state.reports = Array.isArray(reports.reports) ? reports.reports : [];
       state.restrictions = Array.isArray(restrictionsData.restrictions) ? restrictionsData.restrictions : [];
       state.appeals = Array.isArray(restrictionsData.appeals) ? restrictionsData.appeals : [];
+      state.downloads = downloads || null;
       $('admin-token').value = '';
       $('remember-token').checked = state.remember;
       showGlobalMessage('');
@@ -293,7 +300,8 @@
       renderWorks();
       renderReports();
       renderRestrictions();
-      if (state.tab === 'reports' || state.tab === 'restrictions') switchTab(state.tab);
+      renderDownloads();
+      if (state.tab !== 'works') switchTab(state.tab);
     } catch (error) {
       if (fromStored) clearStoredToken();
       showGateError(describeError(error));
@@ -321,12 +329,86 @@
 
   function switchTab(tab) {
     state.tab = tab;
-    $('tab-works').setAttribute('aria-selected', tab === 'works' ? 'true' : 'false');
-    $('tab-reports').setAttribute('aria-selected', tab === 'reports' ? 'true' : 'false');
-    $('tab-restrictions').setAttribute('aria-selected', tab === 'restrictions' ? 'true' : 'false');
-    $('works-panel').hidden = tab !== 'works';
-    $('reports-panel').hidden = tab !== 'reports';
-    $('restrictions-panel').hidden = tab !== 'restrictions';
+    ['works', 'reports', 'restrictions', 'downloads'].forEach((name) => {
+      $('tab-' + name).setAttribute('aria-selected', tab === name ? 'true' : 'false');
+      $(name + '-panel').hidden = tab !== name;
+    });
+  }
+
+  function versionParts(version) {
+    return String(version || '').split('.').map((part) => Number(part) || 0);
+  }
+
+  function compareVersionsDesc(a, b) {
+    const left = versionParts(a.version);
+    const right = versionParts(b.version);
+    for (let i = 0; i < Math.max(left.length, right.length, 3); i += 1) {
+      const diff = (right[i] || 0) - (left[i] || 0);
+      if (diff) return diff;
+    }
+    return 0;
+  }
+
+  function renderDownloads() {
+    const summary = $('downloads-summary');
+    const chart = $('downloads-chart');
+    const updated = $('downloads-updated');
+    summary.replaceChildren();
+    chart.replaceChildren();
+    const data = state.downloads;
+    const totals = data && data.totals ? data.totals : { total: 0, web: 0, app: 0 };
+    const versions = data && Array.isArray(data.versions) ? data.versions : [];
+    const statCard = (label, value, className) => {
+      const card = make('div', 'stat-card' + (className ? ' ' + className : ''));
+      card.appendChild(make('span', 'stat-label', label));
+      card.appendChild(make('strong', 'stat-value', String(Number(value) || 0)));
+      return card;
+    };
+    summary.appendChild(statCard('总下载', totals.total));
+    summary.appendChild(statCard('网站下载', totals.web, 'stat-web'));
+    summary.appendChild(statCard('App 下载', totals.app, 'stat-app'));
+    if (!data || !data.available || !versions.length) {
+      chart.appendChild(make('p', 'empty', '暂无下载统计。新的下载会在下次日志采集后显示。'));
+      updated.textContent = '';
+      return;
+    }
+    const sorted = versions.slice().sort(compareVersionsDesc);
+    const maxTotal = Math.max(...sorted.map((item) => Number(item.total) || 0), 1);
+    const legend = make('div', 'download-legend');
+    const legendWeb = make('span', 'legend-item');
+    legendWeb.appendChild(make('i', 'legend-dot bar-web'));
+    legendWeb.appendChild(document.createTextNode(' 网站'));
+    const legendApp = make('span', 'legend-item');
+    legendApp.appendChild(make('i', 'legend-dot bar-app'));
+    legendApp.appendChild(document.createTextNode(' App'));
+    legend.appendChild(legendWeb);
+    legend.appendChild(legendApp);
+    chart.appendChild(legend);
+    const rows = make('div', 'download-rows');
+    sorted.forEach((item) => {
+      const web = Number(item.web) || 0;
+      const app = Number(item.app) || 0;
+      const total = web + app;
+      const row = make('div', 'download-row');
+      row.dataset.version = item.version;
+      const head = make('div', 'download-row-head');
+      head.appendChild(make('strong', '', 'v' + item.version));
+      head.appendChild(make('span', 'download-counts', '网站 ' + web + ' · App ' + app + ' · 合计 ' + total));
+      row.appendChild(head);
+      const bar = make('div', 'download-bar');
+      bar.setAttribute('role', 'img');
+      bar.setAttribute('aria-label', 'v' + item.version + '：网站 ' + web + ' 次，App ' + app + ' 次');
+      const webBar = make('span', 'bar-web');
+      webBar.style.width = (web / maxTotal * 100) + '%';
+      const appBar = make('span', 'bar-app');
+      appBar.style.width = (app / maxTotal * 100) + '%';
+      bar.appendChild(webBar);
+      bar.appendChild(appBar);
+      row.appendChild(bar);
+      rows.appendChild(row);
+    });
+    chart.appendChild(rows);
+    updated.textContent = data.updatedAt ? '采集更新于 ' + formatTime(data.updatedAt) : '';
   }
 
   function setCardBusy(card, busy) {
@@ -1020,11 +1102,15 @@
       state.reports = [];
       state.restrictions = [];
       state.appeals = [];
+      state.downloads = null;
       state.busy = false;
       $('works-list').replaceChildren();
       $('reports-list').replaceChildren();
       $('restrictions-list').replaceChildren();
       $('appeals-list').replaceChildren();
+      $('downloads-summary').replaceChildren();
+      $('downloads-chart').replaceChildren();
+      $('downloads-updated').textContent = '';
       $('admin-token').value = '';
       $('remember-token').checked = false;
       showGlobalMessage('');
@@ -1035,6 +1121,7 @@
     $('tab-works').addEventListener('click', () => switchTab('works'));
     $('tab-reports').addEventListener('click', () => switchTab('reports'));
     $('tab-restrictions').addEventListener('click', () => switchTab('restrictions'));
+    $('tab-downloads').addEventListener('click', () => switchTab('downloads'));
     $('work-filter').addEventListener('change', (event) => {
       state.workFilter = event.target.value;
       renderWorks();

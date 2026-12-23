@@ -5,7 +5,8 @@ import json
 import os
 from pathlib import Path
 from threading import Thread
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
+import re
 
 from playwright.sync_api import sync_playwright, expect
 
@@ -43,6 +44,15 @@ class Preview(SimpleHTTPRequestHandler):
         self.wfile.write(data)
 
 
+def check_download_url(value):
+    parsed = urlsplit(value)
+    assert parsed.scheme and parsed.netloc and parsed.path == "/preview/" + LATEST["apkUrl"], value
+    query = parse_qs(parsed.query)
+    assert query.get("src") == ["web"], value
+    assert re.fullmatch(r"[A-Za-z0-9-]{8,64}", query.get("did", [""])[0]), value
+    return query["did"][0]
+
+
 with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright() as pw:
     Thread(target=server.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{server.server_port}/preview/"
@@ -51,11 +61,13 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
     home = browser.new_page()
     home.goto(base)
     expect(home.get_by_role("button", name="下载 APK")).to_be_enabled(timeout=1500)
+    download_ids = []
     for name in ["下载今吃", "下载 Android 版"]:
         with home.expect_download(timeout=2000) as event:
             home.get_by_role("link", name=name).click()
-        assert event.value.url == base + LATEST["apkUrl"] + "?src=web"
+        download_ids.append(check_download_url(event.value.url))
         assert sha256(event.value.path().read_bytes()).hexdigest() == LATEST["sha256"]
+    assert len(set(download_ids)) == 2
     home.close()
     page = browser.new_page()
     entry = page.get_by_role("link", name="下载 Android 版")
@@ -86,7 +98,7 @@ with ThreadingHTTPServer(("127.0.0.1", 0), Preview) as server, sync_playwright()
     assert download.path().read_bytes() == APK
     with page.expect_download(timeout=2000) as event:
         entry.click()
-    assert event.value.url == base + LATEST["apkUrl"] + "?src=web"
+    check_download_url(event.value.url)
 
     ticket.get_by_role("link", name="更新日志").click()
     expect(page.get_by_role("heading", name="更新日志")).to_be_visible()

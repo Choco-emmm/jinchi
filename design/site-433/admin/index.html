@@ -57,6 +57,7 @@
         <button id="tab-works" type="button" role="tab" aria-selected="true"><span>清单投稿</span><span id="works-count" class="tab-count" hidden></span></button>
         <button id="tab-reports" type="button" role="tab" aria-selected="false"><span>商家举报</span><span id="reports-count" class="tab-count" hidden></span></button>
         <button id="tab-restrictions" type="button" role="tab" aria-selected="false"><span>停用/复核</span><span id="restrictions-count" class="tab-count" hidden></span></button>
+        <button id="tab-downloads" type="button" role="tab" aria-selected="false"><span>下载统计</span></button>
       </div>
       <p id="global-message" class="notice" role="status" hidden></p>
 
@@ -109,6 +110,16 @@
         <div id="restrictions-list"></div>
         <h2>作者复核申请</h2>
         <div id="appeals-list"></div>
+      </section>
+
+      <section id="downloads-panel" role="tabpanel" aria-labelledby="tab-downloads" hidden>
+        <details class="guide">
+          <summary>统计说明</summary>
+          <p class="muted small">统计来自官网 Nginx 访问日志：网站下载按点击去重，App 内更新按完整下载成功一次计数；自动检测和命令行请求不计入。日志只保存聚合数字，不展示访客 IP。</p>
+        </details>
+        <div id="downloads-summary" class="stats-summary"></div>
+        <div id="downloads-chart" class="download-chart"></div>
+        <p id="downloads-updated" class="muted small"></p>
       </section>
     </section>
 

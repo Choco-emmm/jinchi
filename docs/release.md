@@ -168,6 +168,28 @@ HTTPS 证书（腾讯云免费证书或 certbot）签发后把 80 跳转到 443 
 
 - 线上共用宿主机的 Nginx 容器 `moodcopilot-icp-shell`（`nginx:alpine`），站点目录为 `/root/MoodCopilot/nginx/conf.d/choconote-sites/site`，配置文件为 `/root/MoodCopilot/nginx/conf.d/z-choconote.conf`（容器内挂载为 `/etc/nginx/conf.d`）。容器经 Docker 网关 `172.18.0.1` 访问宿主机，因此 `jinchi-campus.service` 以 `python3 -B /opt/jinchi/campus_service/server.py --host 172.18.0.1 --port 8787 --database /var/lib/jinchi/campus.sqlite3` 运行；代码在 `/opt/jinchi/campus_service`，数据目录 `/var/lib/jinchi`，环境文件 `/etc/jinchi/campus-service.env`（`root:root 600`，含 `CAMPUS_ADMIN_TOKEN` 与 SMTP 变量，SMTP 使用隐式 TLS 465）。
 - Nginx 在 http 级配置按 IP 限流：普通 `/v1/` 为 30r/s、burst 60；`/v1/auth/(code|login)` 为 60r/m、burst 15；写接口为 120r/m、burst 30；`/v1/admin/` 为 30r/m、burst 10；单 IP 并发连接上限 100，超限统一返回 429。日志沿用镜像默认格式，只记录来源、时间、请求行、状态码、来源页与 User-Agent，不记录请求体或 `Authorization` 头；后端 `Handler.log_message` 保持空实现。
+- 审核台支持四类操作：清单投稿、商家举报、停用与复核，以及「下载统计」按版本展示网站与 App 下载次数。下载统计由 `campus_service/downloads.py` 增量读取 Nginx 访问日志并写入 `/var/lib/jinchi/apk-downloads.json`，后端提供 `POST /v1/admin/download-stats` 聚合结果，不保存或展示访客 IP。线上用 root 权限的 systemd 定时器每分钟采集一次（`docker inspect` 获取容器日志路径，只解析 `/apk/jinchi-*.apk` 请求，状态保存在 `/var/lib/jinchi/apk-downloads-state.json`）：
+  ```ini
+  # /etc/systemd/system/jinchi-download-stats.service
+  [Unit]
+  Description=Collect Jinchi APK download counts
+  After=docker.service
+  [Service]
+  Type=oneshot
+  ExecStart=/usr/bin/python3 -B /opt/jinchi/campus_service/downloads.py --state /var/lib/jinchi/apk-downloads-state.json --output /var/lib/jinchi/apk-downloads.json --apk-dir /root/MoodCopilot/nginx/conf.d/choconote-sites/site/apk
+  ```
+  ```ini
+  # /etc/systemd/system/jinchi-download-stats.timer
+  [Unit]
+  Description=Collect Jinchi APK download counts every minute
+  [Timer]
+  OnBootSec=30s
+  OnUnitActiveSec=1min
+  Persistent=true
+  [Install]
+  WantedBy=timers.target
+  ```
+  启用 `systemctl daemon-reload && systemctl enable --now jinchi-download-stats.timer`，并执行一次 `systemctl start jinchi-download-stats.service` 处理已有历史日志。
 - 管理员本机令牌仅保存在 `%USERPROFILE%\.jinchi\campus_admin_token.txt`（目录与文件 ACL 仅当前用户和 SYSTEM），线上同一令牌只存在 `/etc/jinchi/campus-service.env`；不要把令牌写入仓库、静态目录或 Nginx 配置。
 - 仓库未配置 `DEPLOY_HOST` Actions Secret，且 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 均已改为仅手动 `workflow_dispatch`，不在 GitHub 自动跑 CI 或部署；正式版统一在本机签名构建（携带 `-PcampusListServiceUrl=https://jinchi.choconote.cn/v1`）后直接执行 `.\scripts\sync-site.ps1 -ApkPath .\app\build\outputs\apk\release\app-release.apk` 同步 APK、静态页与 `latest.json`。
 
