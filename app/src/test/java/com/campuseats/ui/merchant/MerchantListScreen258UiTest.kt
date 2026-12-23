@@ -364,6 +364,35 @@ class MerchantListScreen258UiTest {
     }
 
     @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h891dp")
+    fun batchAddPanel_fileRowInvokesRulePackImport() {
+        var rulePackClicks = 0
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = emptyList(),
+                groups = emptyList(),
+                filter = MerchantFilter(),
+                onFilterChange = {},
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+                onImportRulePack = { rulePackClicks++ },
+                visionDecision = null,
+                showTopBar = false,
+            )
+        }
+
+        composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
+        composeRule.waitForTag("merchant_batch_add_entry").performClick()
+        composeRule.waitForTag("merchant_batch_add_file").performClick()
+
+        assertThat(rulePackClicks).isEqualTo(1)
+    }
+
+    @Test
     fun batchAddPanel_hidesVisionEntriesWhenEntryHidden() {
         composeRule.setThemedContent {
             MerchantListScreen(
