@@ -15,8 +15,10 @@ import com.campuseats.core.UsagePricing
 import com.campuseats.core.UsageThresholdConfig
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.AiModule
+import com.campuseats.parser.ParseMode
 import com.campuseats.parser.TokenUsage
 import com.campuseats.storage.UserPreferences
+import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.AiEgressAuditLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -29,6 +31,11 @@ internal fun ModelSettingsHost(
     aiAuditLogs: List<AiEgressAuditLog>,
     todayUsage: Map<AiModule, TokenUsage>,
     monthUsage: Map<AiModule, TokenUsage>,
+    watchSources: List<WatchSource>,
+    onSetSourceParseMode: (String, ParseMode) -> Unit,
+    onOpenTasteProfile: () -> Unit,
+    onOpenScheduleSettings: () -> Unit,
+    onOpenNotifySettings: () -> Unit,
     onBack: () -> Unit,
     showMessage: (String) -> Unit,
 ) {
@@ -218,6 +225,13 @@ internal fun ModelSettingsHost(
         onSetAutoDailyRecommendation = { enabled ->
             scope.launch { container.preferencesRepository.setAutoDailyRecommendation(enabled) }
         },
+        preferences = preferences,
+        watchSources = watchSources,
+        onSetSourceParseMode = onSetSourceParseMode,
+        adviceAutoGenerateEnabled = preferences.adviceAutoGenerateEnabled,
+        onOpenTasteProfile = onOpenTasteProfile,
+        onOpenScheduleSettings = onOpenScheduleSettings,
+        onOpenNotifySettings = onOpenNotifySettings,
         aiAuditLogs = aiAuditLogs,
         onClearAiAudit = {
             scope.launch {
