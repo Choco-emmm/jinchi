@@ -2507,6 +2507,8 @@ class BackupServiceTest {
             ),
         )
         seedPantryAndTracked(merchant.merchant.id)
+        val seededTracked = tracked.observeAll().first().single()
+        tracked.setLinkedOrder(seededTracked.id, "order-521")
 
         val text = service.encode(service.exportFull())
 
@@ -2534,6 +2536,7 @@ class BackupServiceTest {
         assertThat(restoredTracked.itemName).isEqualTo("生吐司")
         assertThat(restoredTracked.tag).isEqualTo(TrackedItemTag.STAPLE)
         assertThat(restoredTracked.targetPriceNote).isEqualTo("20 元以内")
+        assertThat(restoredTracked.linkedOrderId).isEqualTo("order-521")
         targetDb.close()
     }
 

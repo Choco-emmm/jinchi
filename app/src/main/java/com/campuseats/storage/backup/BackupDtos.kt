@@ -412,6 +412,7 @@ data class TrackedItemDto(
     val itemName: String,
     val tag: String,
     val targetPriceNote: String? = null,
+    val linkedOrderId: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 )

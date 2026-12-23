@@ -9,7 +9,8 @@ import kotlinx.coroutines.flow.combine
  * - 全部「想买」单品入选；
  * - 「常回购」单品仅在当前无现货（囤货现货中没有同商家同品名批次）时入选；
  * - 「单品避雷」绝不出现；
- * - 同一商家、同品名只列一条；常回购待补货排在想买之前。
+ * - 同名 / 同商家同品名只列一条；常回购待补货排在想买之前；
+ * - 已对应一笔在途 / 待发货 / 待入库订单的单品不再重复推荐采购（在途状态取消或撤销后随快照自动恢复）。
  */
 class ReplenishmentListProvider(
     private val tracked: TrackedItemRepository,
@@ -24,14 +25,34 @@ class ReplenishmentListProvider(
             merchants.observeMerchants(MerchantFilter(includeArchived = true)),
         ) { items, stock, profiles -> aggregate(items, stock, profiles) }
 
+    /**
+     * 囤货页想买清单口径：在既有聚合基础上叠加在途快照，把已对应一笔未入库订单的单品
+     * 排除出重复推荐；订单取消 / 撤销 / 收货入库后，快照变化会自动把适用状态恢复回清单。
+     */
+    fun observeReplenishmentList(inflight: Flow<PantrySpaceSnapshot>): Flow<List<ReplenishmentEntry>> =
+        combine(
+            tracked.observeAll(),
+            pantry.observeStock(),
+            merchants.observeMerchants(MerchantFilter(includeArchived = true)),
+            inflight,
+        ) { items, stock, profiles, snapshot ->
+            val entries = snapshot.inflightOrders + snapshot.receivedOrders + snapshot.pendingShipmentOrders
+            aggregate(items, stock, profiles, entries)
+        }
+
     internal fun aggregate(
         items: List<TrackedItem>,
         stock: List<PantryItem>,
         profiles: List<MerchantProfile>,
+        inflight: List<InflightOrderEntry> = emptyList(),
     ): List<ReplenishmentEntry> {
         val stockKeys = stock
             .filterNot { it.isDepleted }
             .mapTo(HashSet()) { ItemKey(it.merchantId, it.itemName.trim()) }
+        val inflightKeys = inflight
+            .flatMap { entry -> entry.itemNames.map { ItemKey(entry.merchantId, it.trim()) } }
+            .toHashSet()
+        val inflightOrderIds = inflight.mapTo(HashSet()) { it.orderId }
         val profilesByMerchant = profiles.associateBy { it.merchant.id }
         val archivedMerchantIds = profiles
             .filter { it.merchant.isArchived }
@@ -44,6 +65,11 @@ class ReplenishmentListProvider(
             if (item.merchantId in archivedMerchantIds) return@forEach
             val key = ItemKey(item.merchantId, item.itemName.trim())
             if (!seen.add(key)) return@forEach
+            val linkedOrderMatched = item.linkedOrderId != null && item.linkedOrderId in inflightOrderIds
+            if (key in inflightKeys || linkedOrderMatched) {
+                // 该单品已在一笔未入库订单里：在途 / 待发货 / 待入库期间不再重复推荐采购。
+                return@forEach
+            }
             val reason = when (item.tag) {
                 TrackedItemTag.AVOID -> return@forEach
                 TrackedItemTag.STAPLE -> {

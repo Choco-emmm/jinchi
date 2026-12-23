@@ -74,7 +74,8 @@ import com.campuseats.storage.ChannelPlatform
     // C01（#559）：新增独立场所表 places（食堂/档口/普通餐厅/饮品店/通用场所），商家与用餐记录
     // 各补可选场所引用列；旧位置文本仅作展示，不回填归属，升到 51。
     // B29（#523）：活动本场变动记录表 activity_change_events（跟团 / 改点 / 延迟 / 取消 / 完成），升到 52。
-    version = 52,
+    // B27（#521）：关注单品补可选 linkedOrderId 列（已确认关联的本地跟团订单），旧行为 null，升到 53。
+    version = 53,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1269,6 +1270,17 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 52 → 53：B27（#521）关注单品补可选 `linkedOrderId` 列。
+         * 仅记录用户确认过的本地跟团订单关联；旧行为 null，渠道跳转 / 打开外部商品不写订单，
+         * 既有关注单品的品名、档位与目标好价备注原样保留。
+         */
+        internal val MIGRATION_52_53 = object : Migration(52, 53) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tracked_items` ADD COLUMN `linkedOrderId` TEXT")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1445,6 +1457,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_49_50,
                     MIGRATION_50_51,
                     MIGRATION_51_52,
+                    MIGRATION_52_53,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)
