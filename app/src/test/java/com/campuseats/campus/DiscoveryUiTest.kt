@@ -164,7 +164,8 @@ class DiscoveryUiTest {
         openSchoolCampus()
 
         compose.waitForCondition("校区偏好已保存") {
-            runBlocking { container.preferencesRepository.observePreferredCampus().first() }?.school == "大学"
+            val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
+            saved?.school == "大学" && saved.campus == "东区"
         }
         val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
         assertThat(saved?.school).isEqualTo("大学")
