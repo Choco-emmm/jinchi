@@ -35,6 +35,7 @@ import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.storage.toLeadSlot
 import com.campuseats.ui.AppRoutes
 import com.campuseats.ui.capture.SmartCaptureHostState
+import com.campuseats.ui.home.HomeMeal
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.pantry.PantryTrackedHost
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +74,8 @@ internal fun rememberGroupBuyHomeSlots(
     deleteActivity: suspend (GroupBuyActivity, () -> Unit) -> Unit,
     mealPrefillState: MutableState<MealRecordDraft?>,
     captureHost: SmartCaptureHostState,
+    /** B18：日历视图「为这顿」回写翻牌目标；浏览不触发。 */
+    onPickCampusMeal: (HomeMeal) -> Unit = {},
 ): GroupBuyHomeSlots {
     val pendingLeads by remember {
         container.captureLeadRepository.observePendingLeads()
@@ -413,6 +416,7 @@ internal fun rememberGroupBuyHomeSlots(
                 },
                 onUpgradeSourceToAiHosted = upgrades.upgrade,
                 onDismissUpgradeHint = upgrades.dismiss,
+                onPickCampusMeal = { day, slot -> onPickCampusMeal(HomeMeal(day, slot)) },
             )
         },
     )

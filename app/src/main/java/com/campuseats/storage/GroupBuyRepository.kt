@@ -190,25 +190,29 @@ class GroupBuyRepository(
         val isCampusMeal = activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
         // 线上团购无午 / 晚餐段与用餐日概念（GLOSSARY.md「开团活动」）：任何草稿、既有脏记录
         // 或时刻推演都不得为其回填用餐日 / 餐段；仅校园团餐允许保留或按锚点时刻推演。
+        val declaredSlot = MealIdentity.declaredMeal(draft.summary)
         val mealDate = if (isCampusMeal) {
-            draft.mealDateEpochDay
-                ?: existing?.mealDateEpochDay
-                ?: draft.takeIf { it.mealDateResolved }?.let {
-                    MealIdentity.mealDateEpochDay(
-                        draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone,
-                    )
-                }
+            val pickup = draft.pickupAtEpochMillis.takeIf { draft.mealDateResolved }
+            MealIdentity.resolveMealDate(
+                draft.mealDateEpochDay,
+                existing?.mealDateEpochDay,
+                pickup,
+                zone,
+            )
         } else {
             null
         }
         val mealSlot = if (isCampusMeal) {
-            draft.mealSlot
-                ?: existing?.mealSlot?.takeIf { draft.mealSlotResolved }
-                ?: draft.takeIf { it.mealSlotResolved }?.let {
-                    MealIdentity.mealSlot(
-                        draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone,
-                    )
-                }
+            val inferred = draft.takeIf { draft.mealSlotResolved }?.let {
+                MealIdentity.mealSlot(
+                    draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone,
+                )
+            }
+            MealIdentity.resolveMealSlot(
+                draft.mealSlot,
+                existing?.mealSlot?.takeIf { draft.mealSlotResolved } ?: declaredSlot,
+                inferred,
+            )
         } else {
             null
         }

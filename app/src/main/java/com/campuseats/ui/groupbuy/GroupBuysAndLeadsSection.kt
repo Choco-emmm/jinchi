@@ -204,6 +204,8 @@ fun GroupBuysAndLeadsSection(
     upgradeHintForActivity: (GroupBuyActivity) -> IrregularSourceUpgradeHint? = { null },
     onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
     onDismissUpgradeHint: (String) -> Unit = {},
+    /** B18：日历视图点「为这顿」后，把选中的日期与餐段交回宿主翻牌目标；浏览不触发。 */
+    onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
 ) {
     var convertingLead by remember { mutableStateOf<CaptureLead?>(null) }
     var bindingLead by remember { mutableStateOf<CaptureLead?>(null) }
@@ -218,6 +220,8 @@ fun GroupBuysAndLeadsSection(
     var selectedMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var segment by rememberSaveable(initialSegment) { mutableStateOf(initialSegment) }
+    // B18：列表 / 日历两种视图切换；日历仅浏览本地活动，不回写系统日历与翻牌目标。
+    var showCalendar by rememberSaveable { mutableStateOf(false) }
     var cutoffExpanded by remember { mutableStateOf(false) }
     var keyword by rememberSaveable { mutableStateOf("") }
     // 团餐日期 + 餐段筛选；null 表示全部。清除团餐筛选不影响翻牌目标。
@@ -445,6 +449,12 @@ fun GroupBuysAndLeadsSection(
                     modifier = Modifier.testTag("group_meal_filter"),
                 )
             }
+            FilterChip(
+                selected = showCalendar,
+                onClick = { showCalendar = !showCalendar },
+                label = { Text("日历") },
+                modifier = Modifier.testTag("section_view_calendar"),
+            )
         }
 
         // 次级标签筛选：轻量胶囊，与类型 / 餐段 / 关键词叠加互不清空。
@@ -506,7 +516,16 @@ fun GroupBuysAndLeadsSection(
 
         val filteredIds = filteredActivities.map { it.id }.toSet()
 
-        if (segment == ActivityListSegment.PENDING_VERIFICATION) {
+        if (showCalendar) {
+            CampusMealCalendarView(
+                activities = activities,
+                merchantNames = merchants.associate { it.merchant.id to it.merchant.name },
+                todayEpochDay = todayEpochDay.toLong(),
+                zoneId = zoneId,
+                onOpenActivity = onOpenActivity,
+                onPickMeal = { meal -> onPickCampusMeal(meal.day, meal.slot) },
+            )
+        } else if (segment == ActivityListSegment.PENDING_VERIFICATION) {
             // 待核实：待补资料 / 待核实活动两级分组（新消息收件箱在列表上方全局区块）。
             val supplement = bucket.pendingSupplement.filter { it.id in filteredIds }
             val pendingNew = bucket.pendingNew.filter { it.id in filteredIds }
