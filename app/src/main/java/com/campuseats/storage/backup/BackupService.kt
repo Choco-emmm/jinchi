@@ -34,6 +34,7 @@ import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TimeSource
@@ -292,6 +293,11 @@ class BackupService(
                     publicIntro = m.publicIntro,
                     menuText = m.menuText,
                     ruleNote = m.ruleNote,
+                    school = m.school,
+                    campus = m.campus,
+                    canteen = m.canteen,
+                    floor = m.floor,
+                    stall = m.stall,
                     lunchBookingWindow = m.lunchBookingWindow.encodeWindow(),
                     dinnerBookingWindow = m.dinnerBookingWindow.encodeWindow(),
                     bookingWindowRules = m.bookingWindowRules.map { it.toDto() },
@@ -329,6 +335,9 @@ class BackupService(
             tentativeMeals = preferences?.readTentativeMeals(),
             mealPlanning = preferences?.readMealPlanning(),
             mealAlternatives = preferences?.readMealAlternatives().orEmpty(),
+            mealTarget = preferences?.readMealTarget()?.let {
+                MealTargetDto(it.epochDay, it.slot?.name)
+            },
             foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
@@ -613,6 +622,11 @@ class BackupService(
             file.tentativeMeals?.let { store.writeTentativeMeals(it) }
             file.mealPlanning?.let { store.writeMealPlanning(it) }
             store.writeMealAlternatives(file.mealAlternatives)
+            file.mealTarget?.let { dto ->
+                store.writeMealTarget(
+                    StoredMealTarget(dto.epochDay, MealSlot.fromRaw(dto.slot)),
+                )
+            }
         }
     }
 
@@ -647,6 +661,7 @@ class BackupService(
             val match = existingMerchants.firstOrNull { it.id == dto.id }
                 ?: existingMerchants.firstOrNull { candidate ->
                     normalizeName(candidate.name) == normalizeName(dto.name) &&
+                        sameCampus(candidate, dto) &&
                         sharesPlatform(candidate.id, dto, file, existingChannels)
                 }
             if (match != null) {
@@ -671,6 +686,11 @@ class BackupService(
                 publicIntro = dto.publicIntro?.trim()?.takeIf { it.isNotEmpty() },
                 menuText = dto.menuText?.trim()?.takeIf { it.isNotEmpty() },
                 ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
+                school = dto.school?.trim()?.takeIf { it.isNotEmpty() },
+                campus = dto.campus?.trim()?.takeIf { it.isNotEmpty() },
+                canteen = dto.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                floor = dto.floor?.trim()?.takeIf { it.isNotEmpty() },
+                stall = dto.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = BookingWindowRulesEnvelope(decodeRules(dto)),
                 dinnerBookingWindow = null,
                 schedule = parseSchedule(dto.schedule),
@@ -912,6 +932,7 @@ class BackupService(
                 photoPaths = photoPaths,
                 excludeFromTasteProfile = dto.excludeFromTasteProfile,
                 merchantNameSnapshot = dto.merchantNameSnapshot,
+                stall = dto.stall,
                 createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
             )
@@ -1218,6 +1239,11 @@ class BackupService(
                     publicIntro = dto.publicIntro?.trim()?.takeIf { it.isNotEmpty() },
                     menuText = dto.menuText?.trim()?.takeIf { it.isNotEmpty() },
                     ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
+                    school = dto.school?.trim()?.takeIf { it.isNotEmpty() },
+                    campus = dto.campus?.trim()?.takeIf { it.isNotEmpty() },
+                    canteen = dto.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                    floor = dto.floor?.trim()?.takeIf { it.isNotEmpty() },
+                    stall = dto.stall?.trim()?.takeIf { it.isNotEmpty() },
                     lunchBookingWindow = BookingWindowRulesEnvelope(decodeRules(dto)),
                     dinnerBookingWindow = null,
                     schedule = parseSchedule(dto.schedule),
@@ -1304,6 +1330,7 @@ class BackupService(
                     photoPaths = mealPhotosById[dto.id].orEmpty(),
                     excludeFromTasteProfile = dto.excludeFromTasteProfile,
                     merchantNameSnapshot = dto.merchantNameSnapshot,
+                    stall = dto.stall,
                     createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                     updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 )
@@ -1398,6 +1425,20 @@ class BackupService(
     // 映射小工具
     // ---------------------------------------------------------------------
 
+    /**
+     * 分校区不串店：两边学校 / 校区都明确填写且不一致时，判定为不同商家；
+     * 任一侧为空视为位置未知，不据位置拆并。
+     */
+    private fun sameCampus(candidate: MerchantEntity, dto: MerchantDto): Boolean {
+        fun matches(left: String?, right: String?): Boolean {
+            val l = left?.trim().orEmpty()
+            val r = right?.trim().orEmpty()
+            if (l.isEmpty() || r.isEmpty()) return true
+            return l == r
+        }
+        return matches(candidate.school, dto.school) && matches(candidate.campus, dto.campus)
+    }
+
     private fun sharesPlatform(
         merchantId: String,
         dto: MerchantDto,
@@ -1470,6 +1511,7 @@ class BackupService(
         reviewNote = reviewNote,
         excludeFromTasteProfile = excludeFromTasteProfile,
         merchantNameSnapshot = merchantNameSnapshot,
+        stall = stall,
     )
 
     private fun PriceCheckPlanEntity.toDto(): PriceCheckPlanDto = PriceCheckPlanDto(

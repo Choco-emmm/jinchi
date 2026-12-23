@@ -6,18 +6,18 @@ import org.junit.Test
 
 /**
  * B08 记录分区价格覆盖：金额缺失时必须明确说明参考价基于多少条有价记录，
- * 不能把未录价的记录按 0 元计入；全量有价或全无价时不重复提示。
+ * 不能把未录价的记录按 0 计入；无有价记录时给出明确空态。
  */
 class MealInsightsCoverageTest {
 
-    private fun record(id: String, price: Long?) = TestFixtures.makeMealRecord(
+    private fun record(id: String, price: Long?) = TestFixtures.mealRecord(
         id = id,
         merchantId = "m-1",
         paidPriceCents = price,
     )
 
     @Test
-    fun mixedPricedRecords_reportPricedCountAndCoverageNote() {
+    fun mixedPricedRecords_reportPricedCountAndBasisText() {
         val insights = MealInsights.from(
             "m-1",
             listOf(record("r-1", 1200), record("r-2", null), record("r-3", 1380)),
@@ -25,22 +25,22 @@ class MealInsightsCoverageTest {
 
         assertThat(insights.totalRecords).isEqualTo(3)
         assertThat(insights.pricedRecordCount).isEqualTo(2)
-        assertThat(insights.coverageNote).isEqualTo("基于 2 条有价记录（共 3 条）")
+        assertThat(insights.referencePriceCoverageText).isEqualTo("按 2 条有价记录")
     }
 
     @Test
-    fun allPricedRecords_omitCoverageNote() {
+    fun allPricedRecords_reportPricedCount() {
         val insights = MealInsights.from(
             "m-1",
             listOf(record("r-1", 1200), record("r-2", 1380)),
         )
 
         assertThat(insights.pricedRecordCount).isEqualTo(2)
-        assertThat(insights.coverageNote).isNull()
+        assertThat(insights.referencePriceCoverageText).isEqualTo("按 2 条有价记录")
     }
 
     @Test
-    fun noPricedRecords_pricedCountStaysZeroAndNoPriceBasisNote() {
+    fun noPricedRecords_pricedCountStaysZeroAndShowsEmptyBasis() {
         val insights = MealInsights.from(
             "m-1",
             listOf(record("r-1", null), record("r-2", null)),
@@ -48,6 +48,6 @@ class MealInsightsCoverageTest {
 
         assertThat(insights.totalRecords).isEqualTo(2)
         assertThat(insights.pricedRecordCount).isEqualTo(0)
-        assertThat(insights.coverageNote).isNull()
+        assertThat(insights.referencePriceCoverageText).isEqualTo("暂无有价记录")
     }
 }

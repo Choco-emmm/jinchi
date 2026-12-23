@@ -33,12 +33,14 @@ class MerchantDetailSectionsTest {
     }
 
     @Test
-    fun emptyDataOnlyShowsOverview() {
+    fun emptyGroupMeal_hidesRecordsAndContactsButKeepsConfig() {
         val sections = resolveDetailSections(
             SupplyMode.CAMPUS_GROUP_MEAL, hasRecords = false, hasContacts = false,
         )
 
-        assertThat(sections.visible).containsExactly(DetailSection.OVERVIEW)
+        assertThat(sections.has(DetailSection.RECORDS)).isFalse()
+        assertThat(sections.has(DetailSection.CONTACTS)).isFalse()
+        assertThat(sections.visible).containsExactly(DetailSection.OVERVIEW, DetailSection.CONFIG)
     }
 
     @Test

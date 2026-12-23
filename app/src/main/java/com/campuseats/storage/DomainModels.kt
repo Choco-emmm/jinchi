@@ -231,6 +231,16 @@ data class Merchant(
     val menuText: String? = null,
     /** 发团规律说明（锁定规则，供 AI 托管、AI 识图与智能配置参考，不被提炼结果改写）。 */
     val ruleNote: String? = null,
+    /** 学校（如 广东工业大学），可空。 */
+    val school: String? = null,
+    /** 校区（如 大学城校区），可空；与学校一起区分不同校区的同名商家。 */
+    val campus: String? = null,
+    /** 食堂/园所（如 三饭），可空。 */
+    val canteen: String? = null,
+    /** 楼层（如 二楼），可空。 */
+    val floor: String? = null,
+    /** 具名档口（如 泰岛蛋），不要求编号；可空。 */
+    val stall: String? = null,
     /** 午餐常用预订窗口；未配置时为空窗口，不参与场次推断。 */
     val lunchBookingWindow: MealBookingWindow = MealBookingWindow(),
     /** 晚餐常用预订窗口；未配置时为空窗口，不参与场次推断。 */
@@ -347,6 +357,16 @@ data class MerchantDraft(
     val menuText: String? = null,
     /** 发团规律说明（锁定规则）；为空时沿用既有值（捕获链路只改其他字段时不清空）。 */
     val ruleNote: String? = null,
+    /** 学校；为空沿用既有值，空串清空。 */
+    val school: String? = null,
+    /** 校区；为空沿用既有值，空串清空。 */
+    val campus: String? = null,
+    /** 食堂/园所；为空沿用既有值，空串清空。 */
+    val canteen: String? = null,
+    /** 楼层；为空沿用既有值，空串清空。 */
+    val floor: String? = null,
+    /** 具名档口；为空沿用既有值，空串清空。 */
+    val stall: String? = null,
     val lunchBookingWindow: MealBookingWindow = MealBookingWindow(),
     val dinnerBookingWindow: MealBookingWindow = MealBookingWindow(),
     /** 常用预订窗口规则集合；为空时退回旧午 / 晚窗口兼容转换。 */

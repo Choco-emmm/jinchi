@@ -421,24 +421,32 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         }
         val packSourceLabel = preview.pack.name?.takeIf { it.isNotBlank() }
             ?: preview.pack.author?.takeIf { it.isNotBlank() }
-            ?: "确认导入"
         val incomingPublicIntro = row.publicIntro?.trim()?.takeIf { it.isNotEmpty() }
         if (local == null) {
             merchantDao().insertMerchant(MerchantEntity(
                 id = id, name = row.name, aliases = row.aliases, supplyMode = SupplyMode.fromCode(row.supplyMode),
                 stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, personalReview = null,
                 publicIntro = incomingPublicIntro, menuText = null, ruleNote = diff.missingRuleNote,
+                canteen = row.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                floor = row.floor?.trim()?.takeIf { it.isNotEmpty() },
+                stall = row.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = windows, dinnerBookingWindow = null, schedule = MerchantSchedule.PERMANENT,
                 openOnEpochDay = null, isArchived = false, deletedAtEpochMillis = null,
                 createdAtEpochMillis = now, updatedAtEpochMillis = now,
             ))
             summary.merchantsAdded++
         } else if (additions.isNotEmpty() || diff.missingRuleNote != null ||
-            (local.publicIntro == null && incomingPublicIntro != null)
+            (local.publicIntro == null && incomingPublicIntro != null) ||
+            local.canteen == null && row.canteen?.trim().orEmpty().isNotEmpty() ||
+            local.floor == null && row.floor?.trim().orEmpty().isNotEmpty() ||
+            local.stall == null && row.stall?.trim().orEmpty().isNotEmpty()
         ) {
             merchantDao().updateMerchant(local.copy(
                 ruleNote = diff.missingRuleNote ?: local.ruleNote,
                 publicIntro = incomingPublicIntro ?: local.publicIntro,
+                canteen = local.canteen ?: row.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                floor = local.floor ?: row.floor?.trim()?.takeIf { it.isNotEmpty() },
+                stall = local.stall ?: row.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = windows, updatedAtEpochMillis = now,
             ))
         }

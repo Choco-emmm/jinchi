@@ -39,6 +39,16 @@ data class MerchantEntity(
     val menuText: String? = null,
     /** 发团规律说明（锁定规则）；旧库为空，读取按 null 处理。 */
     val ruleNote: String?,
+    /** 学校；旧库为空，读取按 null 处理。 */
+    val school: String? = null,
+    /** 校区；旧库为空，读取按 null 处理。 */
+    val campus: String? = null,
+    /** 食堂/园所；旧库为空，读取按 null 处理。 */
+    val canteen: String? = null,
+    /** 楼层；旧库为空，读取按 null 处理。 */
+    val floor: String? = null,
+    /** 具名档口；旧库为空，读取按 null 处理。 */
+    val stall: String? = null,
     /** 常用预订窗口规则集合的 JSON 信封；旧库该列存单餐段午餐窗口 JSON，读取兼容转换。 */
     val lunchBookingWindow: BookingWindowRulesEnvelope?,
     /** 旧晚餐窗口 JSON；仅用于读取旧库数据，新数据晚餐规则并入 [lunchBookingWindow] 信封。 */
@@ -62,6 +72,11 @@ data class MerchantEntity(
         publicIntro = publicIntro,
         menuText = menuText,
         ruleNote = ruleNote,
+        school = school,
+        campus = campus,
+        canteen = canteen,
+        floor = floor,
+        stall = stall,
         lunchBookingWindow = combinedRules().projection(CampusMealSlot.LUNCH),
         dinnerBookingWindow = combinedRules().projection(CampusMealSlot.DINNER),
         bookingWindowRules = combinedRules(),

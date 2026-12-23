@@ -495,6 +495,39 @@ class RuleSyncTest {
             .containsExactly(RulePackContact(wechatId = "boss_keep"), RulePackContact(wechatId = "boss_new"))
     }
 
+    @Test
+    fun rejectedSubmissionReportsServerFieldAndDetail() = runBlocking {
+        val merchantId = container.merchantRepository.createMerchant(
+            MerchantDraft(
+                name = "早茶",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                channels = emptyList(),
+            ),
+        ).merchant.id
+        val work = publishWorkFromLocal("校验清单", listOf(merchantId))
+        container.merchantRepository.updateRuleNote(merchantId, "下午出摊")
+
+        val pending = container.campusRuleSyncService.pendingDiffs(OWNER_ID).associateBy { it.work.id }
+        val entry = pending.getValue(work.id).merchants.single().entryId
+        container.campusRuleSyncService.stageIntoDrafts(
+            OWNER_ID,
+            setOf(SyncSelectionKey(work.id, entry, ShareableField.RULE_NOTE)),
+        )
+        val reviews = container.campusRuleSyncService.stagedWorkReviews(OWNER_ID)
+
+        fakeService.rejectSubmit = CampusServiceError(
+            400, "invalid_content", "merchants[0].ruleNote", "contact_or_link",
+        )
+        val results = container.campusRuleSyncService.submitStagedWorks(
+            OWNER_ID, "作者甲", reviews.map { it.draft.id }.toSet(),
+        )
+
+        val result = results.single()
+        assertThat(result.outcome).isEqualTo(BatchSubmitItemResult.Outcome.FAILED)
+        assertThat(result.message).contains("merchants[0].ruleNote")
+        assertThat(result.message).contains("contact_or_link")
+    }
+
     private suspend fun publishWorkFromLocal(
         name: String,
         merchantIds: List<String>,
@@ -549,6 +582,7 @@ private class FakeAuthorWorksService : CampusListService {
     private var nextId = 1
     private val latest = linkedMapOf<String, AuthorWork>()
     private val published = linkedMapOf<String, AuthorWork>()
+    var rejectSubmit: CampusServiceError? = null
 
     fun approvePending(workId: String): AuthorWork {
         val current = latest.getValue(workId)
@@ -572,6 +606,7 @@ private class FakeAuthorWorksService : CampusListService {
             put("works", wire.encodeToJsonElement(latest.values.toList()))
         }
         "works/submit" -> {
+            rejectSubmit?.let { throw it }
             val content = wire.decodeFromJsonElement(Submission.serializer(), body.getValue("content"))
             val workId = body["id"]?.jsonPrimitive?.content
             val result = if (workId == null) {

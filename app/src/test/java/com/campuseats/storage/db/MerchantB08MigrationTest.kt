@@ -10,7 +10,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * B08（#502）45 → 46 迁移：商家表补本人评价 / 可分享介绍，联系人表补出处说明。
+ * B08（#502）46 → 47 迁移：商家表补本人评价 / 可分享介绍，联系人表补出处说明。
  * 旧库三列均为空，读取按 null 处理；不回填历史备注或评价。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -24,8 +24,8 @@ class MerchantB08MigrationTest {
     )
 
     @Test
-    fun migrate45To46_addsProfileColumnsAndKeepsOldRowsNull() {
-        helper.createDatabase(DB_NAME, 45).apply {
+    fun migrate46To47_addsProfileColumnsAndKeepsOldRowsNull() {
+        helper.createDatabase(DB_NAME, 46).apply {
             execSQL(
                 "INSERT INTO merchants (id, name, aliases, supplyMode, stance, noteUrl, notes, " +
                     "menuText, ruleNote, lunchBookingWindow, dinnerBookingWindow, schedule, " +
@@ -40,7 +40,7 @@ class MerchantB08MigrationTest {
             close()
         }
 
-        val db = helper.runMigrationsAndValidate(DB_NAME, 46, true, CampusEatsDatabase.MIGRATION_45_46)
+        val db = helper.runMigrationsAndValidate(DB_NAME, 47, true, CampusEatsDatabase.MIGRATION_46_47)
 
         db.query("SELECT personalReview, publicIntro FROM merchants WHERE id = 'm-1'").use { cursor ->
             assertThat(cursor.moveToFirst()).isTrue()

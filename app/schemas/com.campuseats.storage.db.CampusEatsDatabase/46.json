@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 46,
-    "identityHash": "1e525dabb990abeea1bcb477d07a4d6e",
+    "identityHash": "e067106e7ab6127f6f386931faa2fb6b",
     "entities": [
       {
         "tableName": "merchants",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `aliases` TEXT NOT NULL, `supplyMode` TEXT NOT NULL, `stance` TEXT NOT NULL, `noteUrl` TEXT, `notes` TEXT, `personalReview` TEXT, `publicIntro` TEXT, `menuText` TEXT, `ruleNote` TEXT, `lunchBookingWindow` TEXT, `dinnerBookingWindow` TEXT, `schedule` TEXT NOT NULL, `openOnEpochDay` INTEGER, `isArchived` INTEGER NOT NULL, `deletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `aliases` TEXT NOT NULL, `supplyMode` TEXT NOT NULL, `stance` TEXT NOT NULL, `noteUrl` TEXT, `notes` TEXT, `menuText` TEXT, `ruleNote` TEXT, `school` TEXT, `campus` TEXT, `canteen` TEXT, `floor` TEXT, `stall` TEXT, `lunchBookingWindow` TEXT, `dinnerBookingWindow` TEXT, `schedule` TEXT NOT NULL, `openOnEpochDay` INTEGER, `isArchived` INTEGER NOT NULL, `deletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -49,16 +49,6 @@
             "affinity": "TEXT"
           },
           {
-            "fieldPath": "personalReview",
-            "columnName": "personalReview",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "publicIntro",
-            "columnName": "publicIntro",
-            "affinity": "TEXT"
-          },
-          {
             "fieldPath": "menuText",
             "columnName": "menuText",
             "affinity": "TEXT"
@@ -66,6 +56,31 @@
           {
             "fieldPath": "ruleNote",
             "columnName": "ruleNote",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "school",
+            "columnName": "school",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "campus",
+            "columnName": "campus",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "canteen",
+            "columnName": "canteen",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "floor",
+            "columnName": "floor",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stall",
+            "columnName": "stall",
             "affinity": "TEXT"
           },
           {
@@ -213,7 +228,7 @@
       },
       {
         "tableName": "merchant_contacts",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`merchantId` TEXT NOT NULL, `id` TEXT NOT NULL, `wechatId` TEXT NOT NULL, `phone` TEXT NOT NULL, `qrBase64` TEXT NOT NULL, `joinInstructions` TEXT NOT NULL, `sourceLabel` TEXT, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`merchantId` TEXT NOT NULL, `id` TEXT NOT NULL, `wechatId` TEXT NOT NULL, `phone` TEXT NOT NULL, `qrBase64` TEXT NOT NULL, `joinInstructions` TEXT NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "merchantId",
@@ -250,11 +265,6 @@
             "columnName": "joinInstructions",
             "affinity": "TEXT",
             "notNull": true
-          },
-          {
-            "fieldPath": "sourceLabel",
-            "columnName": "sourceLabel",
-            "affinity": "TEXT"
           }
         ],
         "primaryKey": {
@@ -484,7 +494,7 @@
       },
       {
         "tableName": "meal_records",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT, `channelEntryId` TEXT, `eatenAtEpochMillis` INTEGER, `mealSlot` TEXT, `itemNames` TEXT NOT NULL, `paidPriceCents` INTEGER, `couponNote` TEXT, `sentiment` TEXT, `reviewNote` TEXT, `photoPaths` TEXT NOT NULL, `excludeFromTasteProfile` INTEGER NOT NULL, `merchantNameSnapshot` TEXT, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT, `channelEntryId` TEXT, `eatenAtEpochMillis` INTEGER, `mealSlot` TEXT, `itemNames` TEXT NOT NULL, `paidPriceCents` INTEGER, `couponNote` TEXT, `sentiment` TEXT, `reviewNote` TEXT, `photoPaths` TEXT NOT NULL, `excludeFromTasteProfile` INTEGER NOT NULL, `merchantNameSnapshot` TEXT, `stall` TEXT, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -553,6 +563,11 @@
           {
             "fieldPath": "merchantNameSnapshot",
             "columnName": "merchantNameSnapshot",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stall",
+            "columnName": "stall",
             "affinity": "TEXT"
           },
           {
@@ -2583,7 +2598,7 @@
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '1e525dabb990abeea1bcb477d07a4d6e')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e067106e7ab6127f6f386931faa2fb6b')"
     ]
   }
 }

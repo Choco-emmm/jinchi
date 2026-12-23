@@ -119,7 +119,7 @@ class SmartConfigUiTest {
         ui.onNodeWithTag("smart_config_info").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
         ui.waitForText("智能配置说明")
         ui.onNodeWithText("本地识别按条件匹配", substring = true).assertExists()
-        ui.onNodeWithText("免打扰群聊仍可能按 @我、@所有人或关注群成员发送通知", substring = true).assertExists()
+        ui.onNodeWithText("免打扰群聊仍可能按 @我、@所有人、群公告或关注群成员发送通知", substring = true).assertExists()
         ui.onNodeWithText("知道了").performClick()
         ui.onNodeWithText("近期没有可用通知样本", substring = true).performScrollTo().assertIsDisplayed()
         ui.onNodeWithText("配置模型后可用").assertExists()

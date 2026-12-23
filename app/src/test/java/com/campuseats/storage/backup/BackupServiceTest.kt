@@ -79,6 +79,7 @@ import kotlinx.coroutines.job
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
@@ -1066,6 +1067,84 @@ class BackupServiceTest {
         val restored = GroupBuyRepository(targetDb, clock).getActivity(activity.id)!!
         assertThat(restored.tags).containsExactly("面包", "饭团")
         targetDb.close()
+    }
+
+    @Test
+    fun fullBackupRoundTripsMerchantLocationAndMealStall() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                id = "m-location",
+                name = "三饭",
+                supplyMode = SupplyMode.ON_SITE,
+                school = "广东工业大学",
+                campus = "大学城校区",
+                canteen = "三饭",
+                floor = "二楼",
+                stall = "泰岛蛋",
+                channels = emptyList(),
+            )
+        )
+        val meal = meals.upsert(
+            MealRecordDraft(
+                merchantId = merchant.merchant.id,
+                itemNames = listOf("泰式打抛饭"),
+                stall = "泰岛蛋",
+                paidPriceCents = 1200,
+            )
+        )
+
+        val file = service.exportFull()
+        val text = service.encode(file)
+
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        val targetStore = DirectoryBackupFileStore(File(tempFolder.root, "location-target"))
+        targetService.importFull(targetService.decode(text), FullImportMode.RESTORE, targetStore)
+
+        val restoredMerchant = MerchantRepository(targetDb, clock).observeMerchant(merchant.merchant.id).first()!!
+        assertThat(restoredMerchant.merchant.school).isEqualTo("广东工业大学")
+        assertThat(restoredMerchant.merchant.campus).isEqualTo("大学城校区")
+        assertThat(restoredMerchant.merchant.canteen).isEqualTo("三饭")
+        assertThat(restoredMerchant.merchant.floor).isEqualTo("二楼")
+        assertThat(restoredMerchant.merchant.stall).isEqualTo("泰岛蛋")
+
+        val restoredMeal = MealRecordRepository(targetDb, clock).observeRecord(meal.id).first()!!
+        assertThat(restoredMeal.stall).isEqualTo("泰岛蛋")
+        targetDb.close()
+    }
+
+    @Test
+    fun legacyBackupWithoutLocationFields_decodesToNullDefaults() = runTest {
+        // 旧版备份 JSON 不含学校 / 校区 / 食堂 / 楼层 / 档口列：解析按 null 回退，不报错。
+        val legacyJson = """
+            {
+              "schemaVersion": 1,
+              "mode": "FULL",
+              "exportedAtEpochMillis": 1760000000000,
+              "merchants": [
+                {"id": "m-old", "name": "老食堂", "aliases": [], "supplyMode": "ON_SITE"}
+              ],
+              "channels": [],
+              "groups": [],
+              "meals": [
+                {"id": "meal-old", "merchantId": "m-old", "itemNames": ["旧菜"]}
+              ]
+            }
+        """.trimIndent()
+        val file = service.decode(legacyJson)
+        assertThat(file.merchants.single().school).isNull()
+        assertThat(file.merchants.single().campus).isNull()
+        assertThat(file.merchants.single().canteen).isNull()
+        assertThat(file.merchants.single().floor).isNull()
+        assertThat(file.merchants.single().stall).isNull()
+        assertThat(file.meals.single().stall).isNull()
+
+        service.importFull(file, FullImportMode.RESTORE, store)
+        val restored = merchants.observeMerchant("m-old").first()!!
+        assertThat(restored.merchant.school).isNull()
+        assertThat(restored.merchant.stall).isNull()
+        val restoredMeal = meals.observeRecord("meal-old").first()
+        assertThat(restoredMeal?.stall).isNull()
     }
 
     @Test
@@ -4751,6 +4830,33 @@ class BackupServiceTest {
         prefs.updateMealPlanningPreferences(local)
         backup.importFull(backup.decode(legacy), FullImportMode.RESTORE, store)
         assertThat(prefs.observePreferences().first().mealPlanning).isEqualTo(local)
+    }
+
+    @Test
+    fun mealTargetSurvivesPersonalBackupRoundTripAndLegacyFileKeepsLocalTarget() = runTest {
+        val data = com.campuseats.testutil.TestFixtures.newTestDataStore(tempFolder.root, backgroundScope)
+        fun reopen() = com.campuseats.storage.UserPreferencesRepository(data, clock)
+        val prefs = reopen()
+        val backup = BackupService(database, clock, merchants, preferences = prefs)
+        val day = clock.today().toEpochDay() + 2
+        val lateNight = com.campuseats.storage.MealSlot.LATE_NIGHT
+        prefs.setMealTarget(day, lateNight)
+
+        val saved = backup.encode(backup.exportFull())
+        assertThat(backup.encode(backup.exportTemplate())).doesNotContain("LATE_NIGHT")
+
+        prefs.setMealTarget(null, null)
+        backup.importFull(backup.decode(saved), FullImportMode.RESTORE, store)
+        assertThat(reopen().readMealTarget())
+            .isEqualTo(com.campuseats.storage.StoredMealTarget(day, lateNight))
+
+        // 旧备份缺 mealTarget 字段：保留本机现有目标，不清空。
+        val json = Json.parseToJsonElement(saved) as JsonObject
+        val legacy = JsonObject(json - "mealTarget").toString()
+        prefs.setMealTarget(day + 1, com.campuseats.storage.MealSlot.DINNER)
+        backup.importFull(backup.decode(legacy), FullImportMode.RESTORE, store)
+        assertThat(reopen().readMealTarget())
+            .isEqualTo(com.campuseats.storage.StoredMealTarget(day + 1, com.campuseats.storage.MealSlot.DINNER))
     }
 
     @Test

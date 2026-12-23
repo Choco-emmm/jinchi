@@ -126,7 +126,62 @@ class MessageAccessAdviceTest {
         // Display labels are human-readable and include the supplement; options are fixed codes only.
         assertThat(MessageAccessAdviceOptions.label("MUTE_ALLOW_ALL")).contains("@所有人")
         assertThat(MessageAccessAdviceOptions.all.map { it.code })
-            .containsExactly("NO_MUTE_ALL", "MUTE_ALLOW_ALL", "MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS")
+            .containsExactly(
+                "NO_MUTE_ALL", "MUTE_ALLOW_ME", "MUTE_ALLOW_ALL", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS",
+            )
             .inOrder()
+    }
+
+    @Test
+    fun comboPresetIsDefaultAndClassifiesSelectionState() {
+        // 推荐默认组合：@我 + @所有人 + 群公告，顺序即建议优先级。
+        assertThat(MessageAccessAdviceOptions.defaultOptions())
+            .containsExactly("MUTE_ALLOW_ME", "MUTE_ALLOW_ALL", "GROUP_ANNOUNCEMENT")
+            .inOrder()
+        val combo = MessageAccessAdviceOptions.comboCodes
+        assertThat(combo.all { MessageAccessAdviceOptions.isComboCode(it) }).isTrue()
+        assertThat(MessageAccessAdviceOptions.isComboCode("FOLLOW_MEMBERS")).isFalse()
+        assertThat(MessageAccessAdviceOptions.comboState(combo))
+            .isEqualTo(MessageAccessAdviceOptions.ComboState.ALL)
+        assertThat(MessageAccessAdviceOptions.comboState(listOf("MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT")))
+            .isEqualTo(MessageAccessAdviceOptions.ComboState.PARTIAL)
+        assertThat(MessageAccessAdviceOptions.comboState(listOf("FOLLOW_MEMBERS")))
+            .isEqualTo(MessageAccessAdviceOptions.ComboState.NONE)
+    }
+
+    @Test
+    fun displayRowsGroupComboPresetAndKeepIndependentsSeparate() {
+        val all = MessageAccessAdviceOptions.defaultOptions() +
+            listOf("NO_MUTE_ALL", "FOLLOW_MEMBERS")
+        val rows = MessageAccessAdviceOptions.displayRows(all)
+        assertThat(rows.map { it.code }).containsExactly(
+            "NO_MUTE_ALL", MessageAccessAdviceOptions.COMBO_PRESET, "FOLLOW_MEMBERS",
+        ).inOrder()
+        assertThat(rows.first { it.isComboPreset }.label)
+            .isEqualTo(MessageAccessAdviceOptions.COMBO_PRESET_LABEL)
+
+        val partial = MessageAccessAdviceOptions.displayRows(listOf("MUTE_ALLOW_ME", "FOLLOW_MEMBERS"))
+        assertThat(partial.map { it.code }).containsExactly("MUTE_ALLOW_ME", "FOLLOW_MEMBERS").inOrder()
+
+        assertThat(MessageAccessAdviceOptions.displayRows(emptyList())).isEmpty()
+    }
+
+    @Test
+    fun defaultComboAdvicePersistsAndLegacyDataStaysCompatible() {
+        val advice = MessageAccessAdvice(MessageAccessAdviceOptions.defaultOptions(), "优先接收 @我 和 @所有人")
+        val normalized = advice.normalized()!!
+        assertThat(normalized.options)
+            .containsExactly("MUTE_ALLOW_ME", "MUTE_ALLOW_ALL", "GROUP_ANNOUNCEMENT")
+            .inOrder()
+        val encoded = Json.encodeToString(shop("老张", normalized))
+        val decoded = Json { ignoreUnknownKeys = true }.decodeFromString<RulePackMerchant>(encoded)
+        assertThat(decoded.messageAccess).isEqualTo(normalized)
+
+        // 旧清单缺少该字段仍为 null；历史选项原样保留，不被升级成默认组合。
+        val oldJson = """{"name":"老张","supplyMode":"CAMPUS_GROUP_MEAL"}"""
+        assertThat(Json { ignoreUnknownKeys = true }.decodeFromString<RulePackMerchant>(oldJson).messageAccess)
+            .isNull()
+        val legacy = MessageAccessAdvice(listOf("MUTE_ALLOW_ALL"), "历史建议").normalized()!!
+        assertThat(legacy.options).containsExactly("MUTE_ALLOW_ALL")
     }
 }
