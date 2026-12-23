@@ -489,16 +489,20 @@ fun MerchantListScreen(
                         ) {
                             FilterChip(
                                 selected = filter.supplyMode == null,
-                                onClick = { onFilterChange(filter.copy(supplyMode = null)) },
+                                onClick = {
+                                    onFilterChange(filter.copy(supplyMode = null, venueKind = null))
+                                },
                                 label = { Text("全部形态") },
                             )
                             SupplyMode.all.forEach { mode ->
                                 FilterChip(
                                     selected = filter.supplyMode == mode,
                                     onClick = {
+                                        val nextMode = if (filter.supplyMode == mode) null else mode
                                         onFilterChange(
                                             filter.copy(
-                                                supplyMode = if (filter.supplyMode == mode) null else mode,
+                                                supplyMode = nextMode,
+                                                venueKind = if (nextMode == SupplyMode.ON_SITE) filter.venueKind else null,
                                             ),
                                         )
                                     },
@@ -508,29 +512,31 @@ fun MerchantListScreen(
                         }
 
                         // 到店子类型（仅到店形态有意义）：食堂 / 普通餐厅 / 饮品店 / 通用实体店。
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            FilterChip(
-                                selected = filter.venueKind == null,
-                                onClick = { onFilterChange(filter.copy(venueKind = null)) },
-                                label = { Text("全部类型") },
-                            )
-                            OnSiteKind.entries.forEach { kind ->
+                        if (filter.supplyMode == SupplyMode.ON_SITE) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
                                 FilterChip(
-                                    selected = filter.venueKind == kind,
-                                    onClick = {
-                                        onFilterChange(
-                                            filter.copy(
-                                                venueKind = if (filter.venueKind == kind) null else kind,
-                                            ),
-                                        )
-                                    },
-                                    label = { Text(kind.displayName) },
+                                    selected = filter.venueKind == null,
+                                    onClick = { onFilterChange(filter.copy(venueKind = null)) },
+                                    label = { Text("全部类型") },
                                 )
+                                OnSiteKind.entries.forEach { kind ->
+                                    FilterChip(
+                                        selected = filter.venueKind == kind,
+                                        onClick = {
+                                            onFilterChange(
+                                                filter.copy(
+                                                    venueKind = if (filter.venueKind == kind) null else kind,
+                                                ),
+                                            )
+                                        },
+                                        label = { Text(kind.displayName) },
+                                    )
+                                }
                             }
                         }
 
