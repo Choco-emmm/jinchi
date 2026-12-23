@@ -255,6 +255,11 @@ open class AppContainer(
         MerchantRepository(database, clock)
     }
 
+    /** 场所仓库（食堂 / 档口 / 餐厅 / 饮品店 / 通用场所，ADR-0029）。 */
+    val placeRepository: com.campuseats.storage.PlaceRepository by lazy {
+        com.campuseats.storage.PlaceRepository(database, clock)
+    }
+
     val merchantContactRepository: MerchantContactRepository by lazy {
         MerchantContactRepository(database)
     }

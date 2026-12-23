@@ -125,6 +125,8 @@ data class MealRecord(
      * 已绑定商家的记录该字段为 null（商家名取自身份关联的商家）。
      */
     val merchantNameSnapshot: String? = null,
+    /** 可选挂靠的场所 ID（食堂或档口，ADR-0029）；只记食堂餐次时可直接引用食堂场所，不创建虚拟商家。 */
+    val placeId: String? = null,
     /** 本餐所在具名档口（如 泰岛蛋）；可空，为空时沿用商家档案上的档口。 */
     val stall: String? = null,
     val createdAtEpochMillis: Long,
@@ -151,6 +153,8 @@ data class MealRecordDraft(
     val excludeFromTasteProfile: Boolean = false,
     /** 未归属餐的商家名纯文本快照，语义同 [MealRecord.merchantNameSnapshot]。 */
     val merchantNameSnapshot: String? = null,
+    /** 可选挂靠的场所 ID；可空。 */
+    val placeId: String? = null,
     /** 本餐所在具名档口（如 泰岛蛋）；可空。 */
     val stall: String? = null,
     /** 从截屏记一餐时带入的源截图内容 URI；仅在编辑器内暂存，保存时按需压缩，不落库。 */

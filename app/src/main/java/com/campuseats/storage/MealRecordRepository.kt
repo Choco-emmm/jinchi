@@ -21,12 +21,19 @@ class MealRecordRepository(
 ) {
     private val mealDao = database.mealRecordDao()
     private val merchantDao = database.merchantDao()
+    private val placeDao = database.placeDao()
 
     fun observeAllRecords(): Flow<List<MealRecord>> =
         mealDao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
     fun observeRecords(merchantId: String): Flow<List<MealRecord>> =
         mealDao.observeForMerchant(merchantId).map { rows -> rows.map { it.toDomain() } }
+
+    fun observeRecordsForPlace(placeId: String): Flow<List<MealRecord>> =
+        mealDao.observeForPlace(placeId).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun recordsForPlace(placeId: String): List<MealRecord> =
+        mealDao.getForPlace(placeId).map { it.toDomain() }
 
     fun observeInsights(merchantId: String): Flow<MealInsights> =
         observeRecords(merchantId).map { records -> MealInsights.from(merchantId, records) }
@@ -58,9 +65,13 @@ class MealRecordRepository(
 
     suspend fun upsert(draft: MealRecordDraft): MealRecord {
         val boundMerchantId = draft.merchantId?.trim()?.takeIf { it.isNotEmpty() }
+        val boundPlaceId = draft.placeId?.trim()?.takeIf { it.isNotEmpty() }
         var snapshot = draft.merchantNameSnapshot?.trim()?.takeIf { it.isNotEmpty() }
         if (boundMerchantId != null) {
             requireNotNull(merchantDao.getMerchantWithRelations(boundMerchantId)) { "商家不存在，无法记录用餐" }
+        }
+        if (boundPlaceId != null) {
+            requireNotNull(placeDao.getById(boundPlaceId)) { "场所不存在，无法挂靠用餐" }
         }
 
         val now = clock.nowEpochMillis()
@@ -97,6 +108,7 @@ class MealRecordRepository(
             photoPaths = photos,
             excludeFromTasteProfile = draft.excludeFromTasteProfile,
             merchantNameSnapshot = snapshot,
+            placeId = boundPlaceId,
             stall = draft.stall?.trim()?.takeIf { it.isNotEmpty() },
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
             updatedAtEpochMillis = now,

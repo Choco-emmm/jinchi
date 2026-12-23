@@ -42,6 +42,7 @@ data class MealRecordEntity(
     val photoPaths: List<String>,
     val excludeFromTasteProfile: Boolean = false,
     val merchantNameSnapshot: String? = null,
+    val placeId: String? = null,
     val stall: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
@@ -60,6 +61,7 @@ data class MealRecordEntity(
         photoPaths = photoPaths,
         excludeFromTasteProfile = excludeFromTasteProfile,
         merchantNameSnapshot = merchantNameSnapshot,
+        placeId = placeId,
         stall = stall,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
@@ -77,6 +79,12 @@ interface MealRecordDao {
 
     @Query("SELECT * FROM meal_records WHERE merchantId = :merchantId ORDER BY eatenAtEpochMillis DESC")
     fun observeForMerchant(merchantId: String): Flow<List<MealRecordEntity>>
+
+    @Query("SELECT * FROM meal_records WHERE placeId = :placeId ORDER BY eatenAtEpochMillis DESC")
+    fun observeForPlace(placeId: String): Flow<List<MealRecordEntity>>
+
+    @Query("SELECT * FROM meal_records WHERE placeId = :placeId")
+    suspend fun getForPlace(placeId: String): List<MealRecordEntity>
 
     @Query("SELECT * FROM meal_records WHERE merchantId = :merchantId ORDER BY eatenAtEpochMillis DESC LIMIT 1")
     suspend fun getLatestForMerchant(merchantId: String): MealRecordEntity?

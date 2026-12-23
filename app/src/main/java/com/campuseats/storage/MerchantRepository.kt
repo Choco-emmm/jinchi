@@ -182,6 +182,8 @@ class MerchantRepository(
             else draft.school.trim().takeIf { it.isNotEmpty() }
         val cleanedCampus = if (draft.campus == null) existing.merchant.campus
             else draft.campus.trim().takeIf { it.isNotEmpty() }
+        val cleanedPlaceId = if (draft.placeId == null) existing.merchant.placeId
+            else draft.placeId.trim().takeIf { it.isNotEmpty() }
         val cleanedCanteen = if (draft.canteen == null) existing.merchant.canteen
             else draft.canteen.trim().takeIf { it.isNotEmpty() }
         val cleanedFloor = if (draft.floor == null) existing.merchant.floor
@@ -213,6 +215,7 @@ class MerchantRepository(
             ruleNote = cleanedRuleNote,
             school = cleanedSchool,
             campus = cleanedCampus,
+            placeId = cleanedPlaceId,
             canteen = cleanedCanteen,
             floor = cleanedFloor,
             stall = cleanedStall,
@@ -443,6 +446,7 @@ class MerchantRepository(
         val cleanedPublicIntro = draft.publicIntro?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedSchool = draft.school?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedCampus = draft.campus?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanedPlaceId = draft.placeId?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedCanteen = draft.canteen?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedFloor = draft.floor?.trim()?.takeIf { it.isNotEmpty() }
         val cleanedStall = draft.stall?.trim()?.takeIf { it.isNotEmpty() }
@@ -462,6 +466,7 @@ class MerchantRepository(
             ruleNote = cleanedRuleNote,
             school = cleanedSchool,
             campus = cleanedCampus,
+            placeId = cleanedPlaceId,
             canteen = cleanedCanteen,
             floor = cleanedFloor,
             stall = cleanedStall,
