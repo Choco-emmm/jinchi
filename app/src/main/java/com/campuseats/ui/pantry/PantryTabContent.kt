@@ -820,7 +820,7 @@ private fun PantryInflightList(
     onOpenActivity: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (snapshot.inflightOrders.isEmpty() && snapshot.receivedOrders.isEmpty()) {
+        if (!snapshot.hasPendingOrders) {
             JinchiCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -837,14 +837,24 @@ private fun PantryInflightList(
             }
         }
 
+        if (snapshot.pendingShipmentOrders.isNotEmpty()) {
+            Text(
+                "待发货（${snapshot.pendingShipmentOrders.size}）",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            snapshot.pendingShipmentOrders.forEach { entry ->
+                InflightEntryRow(entry, onClick = { onOpenActivity(entry.activityId) })
+            }
+        }
         if (snapshot.inflightOrders.isNotEmpty()) {
             Text(
-                "在途（${snapshot.inflightOrders.size}）",
+                "运输中（${snapshot.inflightOrders.size}）",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
             snapshot.inflightOrders.forEach { entry ->
-                InflightEntryRow(entry, awaitingImport = false, onClick = { onOpenActivity(entry.activityId) })
+                InflightEntryRow(entry, onClick = { onOpenActivity(entry.activityId) })
             }
         }
         if (snapshot.receivedOrders.isNotEmpty()) {
@@ -854,14 +864,14 @@ private fun PantryInflightList(
                 fontWeight = FontWeight.SemiBold,
             )
             snapshot.receivedOrders.forEach { entry ->
-                InflightEntryRow(entry, awaitingImport = true, onClick = { onOpenActivity(entry.activityId) })
+                InflightEntryRow(entry, onClick = { onOpenActivity(entry.activityId) })
             }
         }
     }
 }
 
 @Composable
-private fun InflightEntryRow(entry: InflightOrderEntry, awaitingImport: Boolean, onClick: () -> Unit) {
+private fun InflightEntryRow(entry: InflightOrderEntry, onClick: () -> Unit) {
     Card(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -883,13 +893,13 @@ private fun InflightEntryRow(entry: InflightOrderEntry, awaitingImport: Boolean,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusPill(
-                        text = if (awaitingImport) "待入库" else "在途",
-                        containerColor = if (awaitingImport) {
+                        text = entry.state.shortLabel,
+                        containerColor = if (entry.awaitingImport) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         },
-                        contentColor = if (awaitingImport) {
+                        contentColor = if (entry.awaitingImport) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -910,6 +920,13 @@ private fun InflightEntryRow(entry: InflightOrderEntry, awaitingImport: Boolean,
             entry.shipLabel?.let { label ->
                 Text(
                     label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!entry.notes.isNullOrBlank()) {
+                Text(
+                    "备注：${entry.notes}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

@@ -81,16 +81,22 @@ internal fun pendingReceiptContent(
         orders.mapNotNull { order -> online[order.activityId]?.let { it to order } }
     }
     if (entries.isEmpty()) return null
-    val pending = entries
-        .filter { (_, order) -> order.isInTransit(imported) }
-        .map { (activity, order) -> entry(activity, order, names) }
+    fun classify(activity: GroupBuyActivity, order: GroupBuyOrder) =
+        entry(activity, order, names, imported)
+    val pendingShipment = entries
+        .filter { (_, order) -> order.fulfillmentState(imported) == OrderFulfillmentState.PENDING_SHIPMENT }
+        .map { (activity, order) -> classify(activity, order) }
+    val inTransit = entries
+        .filter { (_, order) -> order.fulfillmentState(imported) == OrderFulfillmentState.IN_TRANSIT }
+        .map { (activity, order) -> classify(activity, order) }
     val awaiting = entries
         .filter { (_, order) -> order.awaitingPantryImport(imported) }
-        .map { (activity, order) -> entry(activity, order, names) }
-    if (pending.isEmpty() && awaiting.isEmpty()) return null
+        .map { (activity, order) -> classify(activity, order) }
+    if (pendingShipment.isEmpty() && inTransit.isEmpty() && awaiting.isEmpty()) return null
     return {
         PendingReceiptsSection(
-            pendingReceipts = pending,
+            pendingShipment = pendingShipment,
+            pendingReceipts = inTransit,
             awaitingImport = awaiting,
             onOpenActivity = open,
             onMarkReceived = { id ->
@@ -108,6 +114,7 @@ private fun entry(
     activity: GroupBuyActivity,
     order: GroupBuyOrder,
     names: Map<String, String>,
+    imported: Set<String>,
 ) = PendingReceiptEntry(
     activityId = activity.id,
     orderId = order.id,
@@ -115,4 +122,7 @@ private fun entry(
     summary = activity.summary,
     itemNames = order.items.map { it.name },
     itemCount = order.itemCount,
+    notes = order.notes,
+    state = order.fulfillmentState(imported),
+    nextAction = order.nextActionLabel(imported),
 )

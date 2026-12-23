@@ -90,6 +90,7 @@ import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.GroupBuyTimes
+import com.campuseats.storage.OrderFulfillmentState
 import com.campuseats.storage.LeadSlot
 import com.campuseats.storage.LeadSlotSelection
 import com.campuseats.storage.LeadTimeField
@@ -486,6 +487,7 @@ fun GroupBuysAndLeadsSection(
                 onSetReminder = onSetReminder,
                 onLaunchChannel = onLaunchChannel,
                 ordersByActivity = ordersByActivity,
+                importedOrderIds = importedOrderIds,
                 defaultDestinationProvince = defaultDestinationProvince,
                 orderPhotoPort = orderPhotoPort,
                 orderRecognition = orderRecognition,
@@ -1557,6 +1559,7 @@ private fun ActivityTimeline(
     onSetReminder: (GroupBuyActivity, Int?, Long?) -> Unit,
     onLaunchChannel: (GroupBuyActivity) -> Unit,
     ordersByActivity: Map<String, List<GroupBuyOrder>>,
+    importedOrderIds: Set<String> = emptySet(),
     defaultDestinationProvince: String?,
     orderPhotoPort: com.campuseats.capture.MealPhotoPort?,
     orderRecognition: com.campuseats.order.OrderRecognitionService?,
@@ -1610,6 +1613,7 @@ private fun ActivityTimeline(
                     onLaunchChannel = { onLaunchChannel(activity) },
                     channelEntry = activity.resolveChannelEntry(channelsByMerchant[activity.merchantId].orEmpty()),
                     orders = ordersByActivity[activity.id].orEmpty(),
+                    importedOrderIds = importedOrderIds,
                     defaultDestinationProvince = defaultDestinationProvince,
                     orderPhotoPort = orderPhotoPort,
                     orderRecognition = orderRecognition,
@@ -1649,6 +1653,7 @@ private fun ActivityCard(
     /** 活动三态选择解析出的可跳转入口；null 表示无入口，不显示跳转操作。 */
     channelEntry: ChannelEntry?,
     orders: List<GroupBuyOrder>,
+    importedOrderIds: Set<String> = emptySet(),
     defaultDestinationProvince: String?,
     orderPhotoPort: com.campuseats.capture.MealPhotoPort?,
     orderRecognition: com.campuseats.order.OrderRecognitionService?,
@@ -1981,6 +1986,7 @@ private fun ActivityCard(
                     text = joinedCompactSummary(
                         activity = activity,
                         orders = orders,
+                        importedOrderIds = importedOrderIds,
                         pickupPointName = pickupPointName,
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -2102,6 +2108,7 @@ private fun ActivityCard(
 private fun joinedCompactSummary(
     activity: GroupBuyActivity,
     orders: List<GroupBuyOrder>,
+    importedOrderIds: Set<String>,
     pickupPointName: (String?) -> String?,
 ): String {
     if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
@@ -2113,6 +2120,7 @@ private fun joinedCompactSummary(
     }
     if (orders.isEmpty()) return "已跟团 · 暂无订单"
     val totalCents = orders.sumOf { it.effectiveTotalCents }
+    val totalItems = orders.sumOf { it.itemCount }
     val fmt = DateTimeFormatter.ofPattern("M/d")
     val earliestEta = orders.mapNotNull { it.etaStartEpochDay }.minOrNull()
     val earliestShip = orders.mapNotNull { it.shipDateEpochDay }.minOrNull()
@@ -2121,7 +2129,16 @@ private fun joinedCompactSummary(
         earliestShip != null -> " · ${LocalDate.ofEpochDay(earliestShip).format(fmt)} 发货"
         else -> ""
     }
-    return "已跟团 · ${orders.size} 笔 ${Money.formatYuan(totalCents)}$suffix"
+    val states = orders.map { it.fulfillmentState(importedOrderIds) }
+    val stateLabel = when {
+        states.all { it == OrderFulfillmentState.IMPORTED } -> OrderFulfillmentState.IMPORTED.displayName
+        states.any { it == OrderFulfillmentState.AWAITING_IMPORT } -> OrderFulfillmentState.AWAITING_IMPORT.displayName
+        states.any { it == OrderFulfillmentState.PENDING_SHIPMENT } -> OrderFulfillmentState.PENDING_SHIPMENT.displayName
+        else -> OrderFulfillmentState.IN_TRANSIT.displayName
+    }
+    val note = orders.firstOrNull { !it.notes.isNullOrBlank() }?.notes?.take(12)
+    return "已跟团 · ${orders.size} 笔 ${totalItems} 件 ${Money.formatYuan(totalCents)} · $stateLabel$suffix" +
+        (note?.let { " · 备注：$it" } ?: "")
 }
 
 /**

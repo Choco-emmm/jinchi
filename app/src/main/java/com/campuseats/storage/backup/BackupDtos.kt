@@ -322,6 +322,10 @@ data class GroupBuyOrderDto(
     val totalPaidCents: Long? = null,
     val totalManuallyOverridden: Boolean = false,
     val shipDateEpochDay: Long? = null,
+    /** 预计收货区间（手动覆盖或自动推演）；旧版备份缺字段时按 null 恢复。 */
+    val etaStartEpochDay: Long? = null,
+    val etaEndEpochDay: Long? = null,
+    val etaManuallyOverridden: Boolean = false,
     val courier: String? = null,
     val origin: String? = null,
     /** 订单备注随全量备份保留；本机附图二进制不入 JSON。 */

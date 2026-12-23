@@ -315,4 +315,125 @@ class GroupBuyOrderRepositoryTest {
         )
         assertThat(saved.pickupPointId).isEqualTo("pp-1")
     }
+
+    @Test
+    fun fulfillmentState_derivedFromRealEvidenceWithoutForwardJump() = runTest {
+        val target = activity()
+        suspend fun save(
+            shipDate: Long? = null,
+            eta: Long? = null,
+            received: Boolean? = null,
+            manualEta: Boolean = false,
+        ): GroupBuyOrder {
+            val saved = orders.upsert(
+                GroupBuyOrderDraft(
+                    activityId = target.id,
+                    items = listOf(GroupBuyOrderItem("吐司", 1, 800)),
+                    shipDateEpochDay = shipDate,
+                    etaStartEpochDay = eta,
+                    etaEndEpochDay = eta,
+                    etaManuallyOverridden = manualEta,
+                ),
+            )
+            return orders.getOrder(saved.id)!!.copy(received = received)
+        }
+
+        val none = save()
+        assertThat(none.fulfillmentState(emptySet())).isEqualTo(OrderFulfillmentState.PENDING_SHIPMENT)
+        assertThat(none.nextActionLabel(emptySet())).isEqualTo("等待发货")
+
+        val shipOnly = save(shipDate = 20_000L)
+        assertThat(shipOnly.fulfillmentState(emptySet())).isEqualTo(OrderFulfillmentState.IN_TRANSIT)
+
+        val etaOnly = save(eta = 20_001L, manualEta = true)
+        assertThat(etaOnly.fulfillmentState(emptySet())).isEqualTo(OrderFulfillmentState.IN_TRANSIT)
+
+        val received = save(received = true)
+        assertThat(received.fulfillmentState(emptySet())).isEqualTo(OrderFulfillmentState.AWAITING_IMPORT)
+        assertThat(received.nextActionLabel(emptySet())).isEqualTo("一键入库")
+
+        val imported = save(received = true)
+        assertThat(imported.fulfillmentState(setOf(imported.id))).isEqualTo(OrderFulfillmentState.IMPORTED)
+        assertThat(imported.nextActionLabel(setOf(imported.id))).isEqualTo("已入库")
+    }
+
+    @Test
+    fun twoOrders_sameActivity_receiptUndoAndDeleteStayIsolated() = runTest {
+        val target = activity()
+        val a = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = target.id,
+                items = listOf(GroupBuyOrderItem("贝果", 1, 900)),
+                notes = "A 单备注",
+            ),
+        )
+        val b = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = target.id,
+                items = listOf(GroupBuyOrderItem("吐司", 1, 800)),
+                notes = "B 单备注",
+            ),
+        )
+
+        // 收到 A 单：B 单保持未收货、明细与备注不变。
+        orders.setReceived(a.id, true)
+        val aAfter = orders.getOrder(a.id)!!
+        val bAfter = orders.getOrder(b.id)!!
+        assertThat(aAfter.isReceived).isTrue()
+        assertThat(bAfter.isReceived).isFalse()
+        assertThat(bAfter.items.single().name).isEqualTo("吐司")
+        assertThat(bAfter.notes).isEqualTo("B 单备注")
+        assertThat(aAfter.fulfillmentState(emptySet())).isEqualTo(OrderFulfillmentState.AWAITING_IMPORT)
+        assertThat(bAfter.fulfillmentState(emptySet())).isEqualTo(OrderFulfillmentState.PENDING_SHIPMENT)
+
+        // 撤销 A 单收货：不影响 B 单。
+        orders.setReceived(a.id, false)
+        assertThat(orders.getOrder(a.id)!!.isReceived).isFalse()
+        assertThat(orders.getOrder(b.id)!!.isReceived).isFalse()
+
+        // 删除 A 单：B 单仍在。
+        orders.delete(a.id)
+        assertThat(orders.getOrder(a.id)).isNull()
+        val bSurvived = orders.getOrder(b.id)!!
+        assertThat(bSurvived.items.single().name).isEqualTo("吐司")
+        assertThat(bSurvived.notes).isEqualTo("B 单备注")
+    }
+
+    @Test
+    fun lateUpsert_keepsTerminalReceiptAndDoesNotReviveFinishedOrder() = runTest {
+        val target = activity()
+        val existing = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = target.id,
+                items = listOf(GroupBuyOrderItem("吐司", 1, 800)),
+                notes = "原始备注",
+            ),
+        )
+        orders.setReceived(existing.id, true)
+
+        // 迟到的重复更新：重写商品与备注，不能把已收货事实冲掉。
+        val revived = orders.upsert(
+            GroupBuyOrderDraft(
+                id = existing.id,
+                activityId = target.id,
+                items = listOf(GroupBuyOrderItem("迟到商品", 1, 100)),
+                notes = "迟到更新",
+            ),
+        )
+        assertThat(revived.isReceived).isTrue()
+        assertThat(revived.fulfillmentState(emptySet())).isEqualTo(OrderFulfillmentState.AWAITING_IMPORT)
+
+        // 已删除订单按 id 迟到补录不会复活。
+        orders.delete(existing.id)
+        assertThat(runCatching {
+            orders.upsert(
+                GroupBuyOrderDraft(
+                    id = existing.id,
+                    activityId = target.id,
+                    items = listOf(GroupBuyOrderItem("复活商品", 1, 100)),
+                ),
+            )
+        }.isFailure).isTrue()
+        assertThat(orders.getOrder(existing.id)).isNull()
+    }
 }

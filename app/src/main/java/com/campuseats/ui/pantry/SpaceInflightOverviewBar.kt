@@ -87,7 +87,11 @@ fun SpaceInflightOverviewBar(
                     )
                     Text(
                         text = buildString {
-                            append("现货 $totalStock 件 · 在途 ${snapshot.inflightItemCount} 件")
+                            append("现货 $totalStock 件")
+                            if (snapshot.pendingShipmentItemCount > 0) {
+                                append(" · 待发货 ${snapshot.pendingShipmentItemCount} 件")
+                            }
+                            append(" · 运输中 ${snapshot.inflightItemCount} 件")
                             if (snapshot.awaitingImportItemCount > 0) {
                                 append(" · 待入库 ${snapshot.awaitingImportItemCount} 件")
                             }
@@ -117,9 +121,19 @@ fun SpaceInflightOverviewBar(
                     )
                 }
 
+                if (snapshot.pendingShipmentOrders.isNotEmpty()) {
+                    Text(
+                        text = "待发货（${snapshot.pendingShipmentOrders.size}）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    snapshot.pendingShipmentOrders.forEach { entry ->
+                        InflightOrderCard(entry) { onOpenActivity(entry.activityId) }
+                    }
+                }
                 if (snapshot.inflightOrders.isNotEmpty()) {
                     Text(
-                        text = "在途（${snapshot.inflightOrders.size}）",
+                        text = "运输中（${snapshot.inflightOrders.size}）",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -312,7 +326,7 @@ private fun InflightOrderCard(entry: InflightOrderEntry, onClick: () -> Unit) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusPill(
-                        text = if (entry.awaitingImport) "待入库" else "在途",
+                        text = entry.state.shortLabel,
                         containerColor = if (entry.awaitingImport) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
@@ -340,6 +354,13 @@ private fun InflightOrderCard(entry: InflightOrderEntry, onClick: () -> Unit) {
             entry.shipLabel?.let { label ->
                 Text(
                     text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!entry.notes.isNullOrBlank()) {
+                Text(
+                    text = "备注：${entry.notes}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
