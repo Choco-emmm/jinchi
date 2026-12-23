@@ -42,9 +42,27 @@ class TrackedItemRepository(
         // 同商家同品名并入既有记录，避免清单重复列同一单品。
         val existing = draft.id?.takeIf { it.isNotBlank() }?.let { dao.getById(it) }
             ?: dao.getByMerchantAndName(merchantId, itemName)
-        val note = draft.targetPriceNote?.trim().orEmpty().ifEmpty { null }
+        val incomingNote = draft.targetPriceNote?.trim().orEmpty().ifEmpty { null }
+        // 避雷是高优先级人工标记：后续由建议 / 导入 / 合并等非显式降档写入不得覆盖 AVOID，
+        // 只有用户在编辑器里显式选择其它档位（setTag）才会改变。
+        val preservedAvoid = existing?.tag == TrackedItemTag.AVOID && draft.tag != TrackedItemTag.AVOID
+        val resolvedTag = if (preservedAvoid) TrackedItemTag.AVOID else draft.tag
+        val resolvedNote = when {
+            preservedAvoid && incomingNote == null -> existing!!.targetPriceNote
+            else -> incomingNote
+        }
+        val resolvedLinkedOrderId = when {
+            existing != null && draft.linkedOrderId == null -> existing.linkedOrderId
+            else -> draft.linkedOrderId?.trim().orEmpty().ifEmpty { null }
+        }
         val entity = TrackedItemEntity.fromDraft(
-            draft = draft.copy(merchantId = merchantId, itemName = itemName, targetPriceNote = note),
+            draft = draft.copy(
+                merchantId = merchantId,
+                itemName = itemName,
+                tag = resolvedTag,
+                targetPriceNote = resolvedNote,
+                linkedOrderId = resolvedLinkedOrderId,
+            ),
             existing = existing,
         ).copy(
             id = existing?.id ?: draft.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
@@ -55,7 +73,7 @@ class TrackedItemRepository(
         return entity.toDomain()
     }
 
-    /** 切换单品状态（想买 / 常回购 / 单品避雷）。 */
+    /** 切换单品状态（想买 / 常回购 / 单品避雷）。显式操作优先于既有避雷标记。 */
     suspend fun setTag(id: String, tag: TrackedItemTag): TrackedItem {
         val existing = requireNotNull(dao.getById(id)) { "关注单品不存在" }
         val updated = existing.copy(tag = tag, updatedAtEpochMillis = clock.nowEpochMillis())
@@ -69,6 +87,21 @@ class TrackedItemRepository(
         val cleaned = note?.trim().orEmpty().ifEmpty { null }
         val updated = existing.copy(
             targetPriceNote = cleaned,
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        dao.update(updated)
+        return updated.toDomain()
+    }
+
+    /**
+     * 记录 / 解除单品与一笔本地跟团订单的确认关联。
+     * 传入 null 取消关联（同名歧义或不再需要时可撤销）；关联只存订单 ID，不生成订单 / 库存 / 餐次。
+     */
+    suspend fun setLinkedOrder(id: String, linkedOrderId: String?): TrackedItem {
+        val existing = requireNotNull(dao.getById(id)) { "关注单品不存在" }
+        val cleaned = linkedOrderId?.trim().orEmpty().ifEmpty { null }
+        val updated = existing.copy(
+            linkedOrderId = cleaned,
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
         dao.update(updated)

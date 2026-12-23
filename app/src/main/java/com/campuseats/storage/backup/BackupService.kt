@@ -1841,6 +1841,7 @@ class BackupService(
         itemName = itemName,
         tag = tag.name,
         targetPriceNote = targetPriceNote,
+        linkedOrderId = linkedOrderId,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -1969,6 +1970,7 @@ class BackupService(
         itemName = itemName,
         tag = TrackedItemTag.fromRaw(tag),
         targetPriceNote = targetPriceNote,
+        linkedOrderId = linkedOrderId,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )

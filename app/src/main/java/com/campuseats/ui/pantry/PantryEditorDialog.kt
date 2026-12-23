@@ -55,6 +55,7 @@ fun PantryEditorDialog(
     onDismiss: () -> Unit,
     onSave: suspend (PantryItemDraft) -> Unit,
     initialMerchantId: String? = null,
+    initialItemName: String? = null,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     restockSource: PantryItem? = null,
     onDelete: (suspend () -> Unit)? = null,
@@ -63,7 +64,7 @@ fun PantryEditorDialog(
     val isRestock = restockSource != null && existing == null
     var merchantId by remember { mutableStateOf(preset?.merchantId ?: initialMerchantId) }
     var sourceLabel by remember { mutableStateOf(if (isRestock) "" else existing?.sourceLabel.orEmpty()) }
-    var itemName by remember { mutableStateOf(preset?.itemName.orEmpty()) }
+    var itemName by remember { mutableStateOf(preset?.itemName ?: initialItemName.orEmpty()) }
     var quantityText by remember { mutableStateOf(existing?.quantity?.toString() ?: "1") }
     var purchasedQuantityText by remember { mutableStateOf(existing?.purchasedQuantity?.toString().orEmpty()) }
     var unit by remember { mutableStateOf(existing?.unit ?: restockSource?.unit ?: "份") }

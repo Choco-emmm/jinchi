@@ -167,4 +167,45 @@ class TrackedItemRepositoryTest {
 
         assertThat(tracked.observeAll().first()).isEmpty()
     }
+
+    @Test
+    fun upsert_doesNotDowngradeExistingAvoidTag() = runTest {
+        val mid = merchant()
+        tracked.upsert(draft(mid, "踩雷款", TrackedItemTag.AVOID, "太咸"))
+
+        // 后续由建议 / 合并带入的非避雷档位不得覆盖既有避雷标记。
+        tracked.upsert(draft(mid, "踩雷款", TrackedItemTag.WANT_TO_TRY))
+
+        val record = tracked.observeAll().first().single()
+        assertThat(record.tag).isEqualTo(TrackedItemTag.AVOID)
+        assertThat(record.targetPriceNote).isEqualTo("太咸")
+    }
+
+    @Test
+    fun setLinkedOrder_persistsAssociationAndClear() = runTest {
+        val mid = merchant()
+        val saved = tracked.upsert(draft(mid, "团购单品", TrackedItemTag.WANT_TO_TRY))
+
+        val linked = tracked.setLinkedOrder(saved.id, "order-77")
+        assertThat(linked.linkedOrderId).isEqualTo("order-77")
+        assertThat(tracked.observeAll().first().single().linkedOrderId).isEqualTo("order-77")
+
+        val cleared = tracked.setLinkedOrder(saved.id, "  ")
+        assertThat(cleared.linkedOrderId).isNull()
+        assertThat(tracked.observeAll().first().single().linkedOrderId).isNull()
+    }
+
+    @Test
+    fun upsert_mergeKeepsExistingLinkedOrder() = runTest {
+        val mid = merchant()
+        val saved = tracked.upsert(draft(mid, "团购单品", TrackedItemTag.WANT_TO_TRY))
+        tracked.setLinkedOrder(saved.id, "order-99")
+
+        // 普通 upsert 不传关联订单时保留既有关联，避免重复录入把已确认关联清掉。
+        tracked.upsert(draft(mid, "团购单品", TrackedItemTag.STAPLE))
+
+        val record = tracked.observeAll().first().single()
+        assertThat(record.linkedOrderId).isEqualTo("order-99")
+        assertThat(record.tag).isEqualTo(TrackedItemTag.STAPLE)
+    }
 }
