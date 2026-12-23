@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Unarchive
@@ -120,6 +121,7 @@ fun MerchantListScreen(
     filter: MerchantFilter,
     onFilterChange: (MerchantFilter) -> Unit,
     onCreateMerchant: () -> Unit,
+    onOpenPlaces: () -> Unit = {},
     onOpenDetail: (String) -> Unit,
     onLaunchPreferred: (MerchantProfile) -> Unit,
     onEditMerchant: (String) -> Unit,
@@ -466,6 +468,10 @@ fun MerchantListScreen(
             } else if (!useInlineCreateAction) {
                 // Keep the creation action outside the scrolling cards, never over their actions.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onOpenPlaces, modifier = Modifier.testTag("merchant_open_places")) {
+                        Icon(Icons.Default.Place, contentDescription = null)
+                        Text("场所")
+                    }
                     TextButton(onClick = onCreateMerchant, modifier = Modifier.testTag("fab_create_merchant")) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Text("新建商家")
@@ -473,16 +479,26 @@ fun MerchantListScreen(
                 }
             }
             if (!selectionMode && useInlineCreateAction) {
-                FilledTonalButton(
-                    onClick = onCreateMerchant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag("merchant_create_inline_action"),
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("新建商家")
+                    FilledTonalButton(
+                        onClick = onCreateMerchant,
+                        modifier = Modifier.weight(1f).testTag("merchant_create_inline_action"),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("新建商家")
+                    }
+                    OutlinedButton(
+                        onClick = onOpenPlaces,
+                        modifier = Modifier.testTag("merchant_open_places"),
+                    ) {
+                        Icon(Icons.Default.Place, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("场所")
+                    }
                 }
             }
 

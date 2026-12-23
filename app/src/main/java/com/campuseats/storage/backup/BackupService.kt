@@ -36,6 +36,7 @@ import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.OnSiteKind
+import com.campuseats.storage.PlaceKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TimeSource
@@ -55,6 +56,7 @@ import com.campuseats.storage.db.MerchantSuspectedRuleEntity
 import com.campuseats.storage.db.PantryItemEntity
 import com.campuseats.storage.db.PantryConsumeSnapshotEntity
 import com.campuseats.storage.db.PriceCheckPlanEntity
+import com.campuseats.storage.db.PlaceEntity
 import com.campuseats.storage.db.PickupPointEntity
 import com.campuseats.storage.db.SourcePickupPointEntity
 import com.campuseats.storage.db.TrackedItemEntity
@@ -222,6 +224,7 @@ class BackupService(
     private val merchantPickupPointDao get() = database.merchantPickupPointDao()
     private val merchantSuspectedRuleDao get() = database.merchantSuspectedRuleDao()
     private val takeoutOrderDao get() = database.takeoutOrderDao()
+    private val placeDao get() = database.placeDao()
 
     // ---------------------------------------------------------------------
     // 导出
@@ -257,6 +260,8 @@ class BackupService(
                     // 同校模板不携带个人归档标记：不写该字段，导入方按未归档处理。
                 )
             },
+            // 同校清单模板剥离场所：places 固定为空，导入方不据此挂靠。
+            places = emptyList(),
             channels = channels.map {
                 it.toDto().copy(
                     rawTarget = templateChannelTarget(it.platform, it.rawTarget),
@@ -307,6 +312,7 @@ class BackupService(
                     ruleNote = m.ruleNote,
                     school = m.school,
                     campus = m.campus,
+                    placeId = m.placeId,
                     canteen = m.canteen,
                     floor = m.floor,
                     stall = m.stall,
@@ -321,6 +327,7 @@ class BackupService(
                 )
             },
             channels = channels.map { it.toDto() },
+            places = placeDao.getAll().map { it.toDto() },
             groups = groups.map { GroupDto(id = it.id, name = it.name, sortOrder = it.sortOrder) },
             meals = mealDao.getAllRecords()
                 // 未归属餐不挂商家，必须随全量备份一起带走（#208）。
@@ -678,6 +685,8 @@ class BackupService(
     ): ImportSummary {
         val summary = ImportSummary()
         val groupIdMap = mergeGroups(file.groups, summary)
+        val knownPlaceIds = placeDao.getAll().map { it.id }.toMutableSet()
+        mergePlaces(file.places, knownPlaceIds)
 
         val existingMerchants = merchantDao.getAllMerchants().toMutableList()
         val existingChannels = channelDao.getAllChannels().toMutableList()
@@ -716,6 +725,7 @@ class BackupService(
                 ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
                 school = dto.school?.trim()?.takeIf { it.isNotEmpty() },
                 campus = dto.campus?.trim()?.takeIf { it.isNotEmpty() },
+                placeId = dto.placeId?.takeIf { it in knownPlaceIds },
                 canteen = dto.canteen?.trim()?.takeIf { it.isNotEmpty() },
                 floor = dto.floor?.trim()?.takeIf { it.isNotEmpty() },
                 stall = dto.stall?.trim()?.takeIf { it.isNotEmpty() },
@@ -743,7 +753,7 @@ class BackupService(
                 contacts.save(contact.toContact(target))
             }
         }
-        mergeMeals(file, merchantIdMap, archiveImages, summary)
+        mergeMeals(file, merchantIdMap, archiveImages, summary, knownPlaceIds)
         mergePlans(file, merchantIdMap, summary)
         // 父表先于子表：先合并取餐点，再补商家默认取餐点、推测规律与发团来源，最后合并活动 / 订单。
         mergePickupPoints(file, summary)
@@ -872,6 +882,21 @@ class BackupService(
         return map
     }
 
+    /** 增量合并场所：已存在的保留本地编辑，补缺缺失；先非档口后档口以满足自引用外键。 */
+    private suspend fun mergePlaces(dtos: List<PlaceDto>, knownPlaceIds: MutableSet<String>) {
+        suspend fun insertOne(dto: PlaceDto) {
+            val entity = dto.toEntity()
+            if (placeDao.exists(entity.id)) {
+                knownPlaceIds += entity.id
+                return
+            }
+            placeDao.insert(entity)
+            knownPlaceIds += entity.id
+        }
+        dtos.filter { it.kind != "STALL" }.forEach { insertOne(it) }
+        dtos.filter { it.kind == "STALL" }.forEach { insertOne(it) }
+    }
+
     private suspend fun insertMissingChannels(
         merchantDto: MerchantDto,
         targetMerchantId: String,
@@ -931,6 +956,7 @@ class BackupService(
         merchantIdMap: Map<String, String>,
         archiveImages: Map<String, ByteArray>,
         summary: ImportSummary,
+        knownPlaceIds: Set<String>,
     ) {
         val existing = mealDao.getAllRecords().map { it.id }.toSet()
         for (dto in file.meals) {
@@ -960,6 +986,7 @@ class BackupService(
                 photoPaths = photoPaths,
                 excludeFromTasteProfile = dto.excludeFromTasteProfile,
                 merchantNameSnapshot = dto.merchantNameSnapshot,
+                placeId = dto.placeId?.takeIf { it in knownPlaceIds },
                 stall = dto.stall,
                 createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
@@ -1261,6 +1288,7 @@ class BackupService(
     ) {
         val restoredPointIds = file.pickupPoints.map { it.id }.toSet()
         val restoredMerchantIds = file.merchants.map { it.id }.toSet()
+        val restoredPlaceIds = file.places.map { it.id }.toSet()
         file.groups.forEach { dto ->
             groupDao.insertGroup(
                 CustomGroupEntity(
@@ -1288,6 +1316,7 @@ class BackupService(
                     ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
                     school = dto.school?.trim()?.takeIf { it.isNotEmpty() },
                     campus = dto.campus?.trim()?.takeIf { it.isNotEmpty() },
+                    placeId = dto.placeId?.takeIf { it in restoredPlaceIds },
                     canteen = dto.canteen?.trim()?.takeIf { it.isNotEmpty() },
                     floor = dto.floor?.trim()?.takeIf { it.isNotEmpty() },
                     stall = dto.stall?.trim()?.takeIf { it.isNotEmpty() },
@@ -1302,6 +1331,9 @@ class BackupService(
                 )
             )
         }
+        // 场所：先非档口后档口，满足档口自引用父食堂；挂靠商家为普通索引引用，不建跨表外键。
+        file.places.filter { it.kind != "STALL" }.forEach { dto -> placeDao.insert(dto.toEntity()) }
+        file.places.filter { it.kind == "STALL" }.forEach { dto -> placeDao.insert(dto.toEntity()) }
         file.channels.forEach { dto ->
             channelDao.insertChannels(
                 listOf(
@@ -1377,6 +1409,7 @@ class BackupService(
                     photoPaths = mealPhotosById[dto.id].orEmpty(),
                     excludeFromTasteProfile = dto.excludeFromTasteProfile,
                     merchantNameSnapshot = dto.merchantNameSnapshot,
+                    placeId = dto.placeId?.takeIf { it in restoredPlaceIds },
                     stall = dto.stall,
                     createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                     updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
@@ -1569,7 +1602,34 @@ class BackupService(
         reviewNote = reviewNote,
         excludeFromTasteProfile = excludeFromTasteProfile,
         merchantNameSnapshot = merchantNameSnapshot,
+        placeId = placeId,
         stall = stall,
+    )
+
+    private fun PlaceDto.toEntity(): PlaceEntity = PlaceEntity(
+        id = id,
+        name = name.trim(),
+        kind = PlaceKind.fromCode(kind),
+        school = school?.trim()?.takeIf { it.isNotEmpty() },
+        campus = campus?.trim()?.takeIf { it.isNotEmpty() },
+        floor = floor?.trim()?.takeIf { it.isNotEmpty() },
+        parentCanteenId = parentCanteenId,
+        merchantId = merchantId,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = updatedAtEpochMillis,
+    )
+
+    private fun PlaceEntity.toDto(): PlaceDto = PlaceDto(
+        id = id,
+        name = name,
+        kind = kind.code,
+        school = school,
+        campus = campus,
+        floor = floor,
+        parentCanteenId = parentCanteenId,
+        merchantId = merchantId,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = updatedAtEpochMillis,
     )
 
     private fun PriceCheckPlanEntity.toDto(): PriceCheckPlanDto = PriceCheckPlanDto(

@@ -268,6 +268,8 @@ data class Merchant(
     val school: String? = null,
     /** 校区（如 大学城校区），可空；与学校一起区分不同校区的同名商家。 */
     val campus: String? = null,
+    /** 到店商家可选挂靠的场所 ID（ADR-0029）；未挂靠为 null。 */
+    val placeId: String? = null,
     /** 食堂/园所（如 三饭），可空。 */
     val canteen: String? = null,
     /** 楼层（如 二楼），可空。 */
@@ -396,6 +398,8 @@ data class MerchantDraft(
     val school: String? = null,
     /** 校区；为空沿用既有值，空串清空。 */
     val campus: String? = null,
+    /** 挂靠场所 ID；为空沿用既有值，空串清空。 */
+    val placeId: String? = null,
     /** 食堂/园所；为空沿用既有值，空串清空。 */
     val canteen: String? = null,
     /** 楼层；为空沿用既有值，空串清空。 */

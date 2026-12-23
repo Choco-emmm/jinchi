@@ -44,7 +44,13 @@ class HomeTakeoutCollapseUiTest {
         )
 
         rule.setScrollableThemedContent {
-            HomeTakeoutSection(orders = orders, onMarkedPickedUp = {})
+            HomeTakeoutSection(
+                orders = orders,
+                onMarkedPickedUp = {},
+                onConfirmOwnMeal = {},
+                onMarkOtherPerson = {},
+                onMarkDrink = {},
+            )
         }
 
         rule.onNodeWithTag("home_takeout_t-2").assertIsDisplayed()
@@ -66,6 +72,9 @@ class HomeTakeoutCollapseUiTest {
             HomeTakeoutSection(
                 orders = listOf(order("t-only", "一号外卖", TakeoutOrderStatus.AWAITING_PICKUP)),
                 onMarkedPickedUp = {},
+                onConfirmOwnMeal = {},
+                onMarkOtherPerson = {},
+                onMarkDrink = {},
             )
         }
 
@@ -76,7 +85,13 @@ class HomeTakeoutCollapseUiTest {
     @Test
     fun emptyList_hidesEntireSection() {
         rule.setScrollableThemedContent {
-            HomeTakeoutSection(orders = emptyList(), onMarkedPickedUp = {})
+            HomeTakeoutSection(
+                orders = emptyList(),
+                onMarkedPickedUp = {},
+                onConfirmOwnMeal = {},
+                onMarkOtherPerson = {},
+                onMarkDrink = {},
+            )
         }
 
         rule.onNodeWithTag("home_takeout").assertDoesNotExist()
