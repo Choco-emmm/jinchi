@@ -32,6 +32,10 @@ import com.campuseats.recommend.MealCompareContext
 import com.campuseats.recommend.RecommendationSource
 import com.campuseats.reminder.PriceCheckChainLauncher
 import com.campuseats.storage.CustomGroup
+import com.campuseats.storage.DishAlternative
+import com.campuseats.storage.MealRecordDraft
+import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.MealPlanningSource
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealTargetWindow
@@ -107,6 +111,7 @@ internal fun rememberDefaultHomeSlots(
     onPickGroupList: () -> Unit,
     onOpenPoolRules: () -> Unit,
     captureHost: SmartCaptureHostState,
+    onPrefillMeal: (MealRecordDraft) -> Unit = {},
 ): HomeScreenSlots {
     val urgentActivities by remember {
         container.groupBuyRepository.observeUrgentActivities()
@@ -141,6 +146,12 @@ internal fun rememberDefaultHomeSlots(
     val scopedAlternativeKeys = mealAlternativeKeysForTarget(
         alternatives, mealTargetEpochDay, mealTargetSlot,
     ).toSet()
+    val dishAlternatives by remember(container) {
+        container.preferencesRepository.observeDishAlternatives()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val scopedDishAlternatives = dishAlternatives.filter {
+        it.day == mealTargetEpochDay && it.slot == mealTargetSlot
+    }
     val latestAlternativeKeys by rememberUpdatedState(scopedAlternativeKeys + deck.kept.map { it.profile.merchant.id to it.activityId })
     val recommendations = androidx.compose.runtime.key(eatFilters, mealTargetEpochDay, mealTargetSlot) {
         val flow = remember { container.recommendationService.observeRecommendations(eatFilters, mealTargetEpochDay, mealTargetSlot) }
@@ -161,6 +172,59 @@ internal fun rememberDefaultHomeSlots(
             outcomes.firstOrNull { it.status == ChannelLaunchStatus.AWAITING_CONFIRMATION }
                 ?.let { guide.presentOutcome(it) }
             showMessage("已按顺序拉起 ${targets.size} 家商家")
+        }
+    }
+
+    fun logDishAlternativeMeal(alt: DishAlternative) {
+        val draft = MealRecordDraft(
+            merchantId = alt.merchantId,
+            merchantNameSnapshot = alt.merchantName?.takeIf { alt.merchantId == null },
+            itemNames = listOf(alt.dishName),
+            stall = alt.stall,
+        )
+        onPrefillMeal(draft)
+        if (alt.merchantId != null) {
+            navController.navigate(AppRoutes.newMealRecord(alt.merchantId))
+        } else {
+            navController.navigate(AppRoutes.newUnboundMealRecord())
+        }
+    }
+
+    /** 实际选定临时备选时可按快照保存商家，再把备选关联到新商家（不重复建店）。 */
+    fun saveDishAlternativeMerchant(alt: DishAlternative) {
+        val name = alt.merchantName?.trim()?.takeIf { it.isNotEmpty() }
+            ?: alt.stall?.trim()?.takeIf { it.isNotEmpty() }
+            ?: alt.canteen?.trim()?.takeIf { it.isNotEmpty() }
+        if (name == null) {
+            showMessage("这条备选没有可保存的商家名")
+            return
+        }
+        val isCanteenLocation = !alt.canteen.isNullOrBlank() || !alt.stall.isNullOrBlank()
+        scope.launch {
+            runCatching {
+                container.merchantRepository.createMerchant(
+                    MerchantDraft(
+                        name = name,
+                        supplyMode = if (isCanteenLocation) SupplyMode.ON_SITE else SupplyMode.DELIVERY,
+                        venueKind = if (isCanteenLocation) OnSiteKind.CANTEEN else null,
+                        canteen = alt.canteen,
+                        floor = alt.floor,
+                        stall = alt.stall,
+                        channels = emptyList(),
+                    ),
+                )
+            }.onSuccess { created ->
+                runCatching {
+                    container.preferencesRepository.removeDishAlternative(alt)
+                    container.preferencesRepository.addDishAlternative(
+                        alt.copy(
+                            merchantId = created.merchant.id,
+                            merchantName = created.merchant.name,
+                        ),
+                    )
+                }
+                showMessage("已保存商家“${created.merchant.name}”")
+            }.onFailure { showMessage(it.message ?: "保存商家失败") }
         }
     }
 
@@ -426,6 +490,21 @@ internal fun rememberDefaultHomeSlots(
                 state = deck,
                 zone = container.clock.zoneId(),
                 alternatives = mealAlternativeKeysForTarget(alternatives, targetEpochDay, targetSlot),
+                dishAlternatives = dishAlternatives.filter {
+                    it.day == targetEpochDay && it.slot == targetSlot
+                },
+                onRemoveDishAlternative = { alt ->
+                    scope.launch {
+                        runCatching { container.preferencesRepository.removeDishAlternative(alt) }
+                            .onFailure { showMessage("移除备选失败，请重试") }
+                    }
+                },
+                onChooseDishAlternative = ::logDishAlternativeMeal,
+                onSaveDishMerchant = ::saveDishAlternativeMerchant,
+                onOpenDish = { dishName, merchantId ->
+                    navController.navigate(AppRoutes.dishDetail(dishName, merchantId))
+                },
+                onOpenCanteen = { id -> navController.navigate(AppRoutes.canteenPicker(id)) },
                 onFlip = {
                     scope.launch {
                         container.preferencesRepository.recordHomeSectionUse(com.campuseats.storage.MealHomeSection.FLIP_CARDS)

@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import com.campuseats.foodart.FoodArtChoice
+import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.MealAlternative
 import com.campuseats.storage.TentativeMeal
 import com.campuseats.storage.MealPlanningPreferences
@@ -479,6 +480,8 @@ data class BackupFile(
     val notifyHosting: NotifyHostingDto? = null,
     val tentativeMeals: List<TentativeMeal>? = null,
     val mealAlternatives: List<MealAlternative> = emptyList(),
+    /** 单品临时餐次备选：仅个人全量备份携带；旧备份缺字段时按空列表处理，模板导出固定为空。 */
+    val dishAlternatives: List<DishAlternative> = emptyList(),
     /** 翻牌目标（用餐日 + 餐次）：仅个人全量备份携带；旧备份缺字段时保留本机现有目标。 */
     val mealTarget: MealTargetDto? = null,
     val foodArtChoices: List<FoodArtChoice> = emptyList(),

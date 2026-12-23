@@ -1086,6 +1086,45 @@ class UserPreferencesRepository(
         }
     }
 
+    private fun dishAlternatives(raw: String?): List<DishAlternative> =
+        raw?.let { runCatching { backupJson.decodeFromString<List<DishAlternative>>(it) }.getOrNull() }.orEmpty()
+            .dedupedDishAlternatives()
+
+    fun observeDishAlternatives(): Flow<List<DishAlternative>> =
+        dataStore.data.map { dishAlternatives(it[KEY_DISH_ALTERNATIVES]) }.distinctUntilChanged()
+
+    override suspend fun readDishAlternatives() = observeDishAlternatives().first()
+
+    override suspend fun writeDishAlternatives(values: List<DishAlternative>) {
+        dataStore.edit {
+            it[KEY_DISH_ALTERNATIVES] = backupJson.encodeToString(values.dedupedDishAlternatives())
+        }
+    }
+
+    /**
+     * 把单品临时加入指定用餐日与餐次的备选：只写本备选键，不改偏好、候选池、用餐记录、库存或商家表。
+     * 同身份重复添加时更新快照资料，不产生重复条目。
+     */
+    suspend fun addDishAlternative(alternative: DishAlternative): DishAlternative {
+        val normalized = alternative.copy(dishName = alternative.dishName.trim())
+        dataStore.edit { prefs ->
+            val saved = dishAlternatives(prefs[KEY_DISH_ALTERNATIVES])
+            val updated = saved.filterNot { it.identity == normalized.identity } + normalized
+            prefs[KEY_DISH_ALTERNATIVES] = backupJson.encodeToString(updated.dedupedDishAlternatives())
+        }
+        return normalized
+    }
+
+    suspend fun removeDishAlternative(alternative: DishAlternative) {
+        dataStore.edit { prefs ->
+            val saved = dishAlternatives(prefs[KEY_DISH_ALTERNATIVES])
+            val remaining = saved.filterNot { it.identity == alternative.identity }
+            if (remaining.size != saved.size) {
+                prefs[KEY_DISH_ALTERNATIVES] = backupJson.encodeToString(remaining)
+            }
+        }
+    }
+
     override suspend fun readSpaceConfigs(): List<PantrySpaceConfigDto> {
         val prefs = observePreferences().first()
         return PantryStorageType.entries.mapNotNull { type ->
@@ -1611,6 +1650,7 @@ class UserPreferencesRepository(
         private val KEY_POOL_TOMORROW_LUNCH = booleanPreferencesKey("pool_tomorrow_lunch")
         private val KEY_POOL_TOMORROW_DINNER = booleanPreferencesKey("pool_tomorrow_dinner")
         private val KEY_ALTERNATIVES = stringPreferencesKey("meal_alternatives")
+        private val KEY_DISH_ALTERNATIVES = stringPreferencesKey("meal_dish_alternatives")
         private val KEY_MEAL_SCENES = stringSetPreferencesKey("meal_planning_scenes")
         private val KEY_MEAL_HOME_SECTIONS = stringSetPreferencesKey("meal_home_sections")
         private val KEY_MEAL_HOME_ORDER = stringPreferencesKey("meal_home_order")
@@ -1648,6 +1688,7 @@ class UserPreferencesRepository(
             "startup_pending",
             "pantry_grid",
             "meal_alternatives",
+            "meal_dish_alternatives",
             "last_update_check_epoch_millis",
             "dismissed_update_version_code",
             "cached_update_manifest_json",

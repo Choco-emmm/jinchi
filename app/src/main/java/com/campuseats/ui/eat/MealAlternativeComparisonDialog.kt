@@ -22,6 +22,7 @@ import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationReason
 import com.campuseats.recommend.isPantrySyntheticMerchantId
+import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.PantryFreshness
 import com.campuseats.storage.PantryItem
 import java.time.Instant
@@ -46,6 +47,11 @@ internal fun MealAlternativeComparisonDialog(
     onReviewSession: (String) -> Unit,
     onChoose: (Recommendation) -> Unit,
     onClose: () -> Unit,
+    dishAlternatives: List<DishAlternative> = emptyList(),
+    onRemoveDishAlternative: (DishAlternative) -> Unit = {},
+    onChooseDishAlternative: (DishAlternative) -> Unit = {},
+    onSaveDishMerchant: (DishAlternative) -> Unit = {},
+    onOpenDish: ((String, String?) -> Unit)? = null,
 ) {
     AlertDialog(
         modifier = Modifier.testTag("meal_alternative_comparison"),
@@ -53,13 +59,22 @@ internal fun MealAlternativeComparisonDialog(
         title = { Text("比较本餐备选（$savedCount）") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (alternatives.isEmpty() && unavailableKeys.isEmpty()) {
+                if (alternatives.isEmpty() && unavailableKeys.isEmpty() && dishAlternatives.isEmpty()) {
                     Text("本餐还没有备选。")
                 }
-                if (alternatives.isNotEmpty() || unavailableKeys.isNotEmpty()) {
+                if (alternatives.isNotEmpty() || unavailableKeys.isNotEmpty() || dishAlternatives.isNotEmpty()) {
                     LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(alternatives, key = { "${it.profile.merchant.id}:${it.activityId}" }) { item ->
                             MealAlternativeRow(item, zone, item.activityId?.let(pickupLocations::get), onRemove, onOpenMerchant) { onChoose(item) }
+                        }
+                        items(dishAlternatives, key = { "dish:${it.identity}" }) { dish ->
+                            DishAlternativeRow(
+                                dish = dish,
+                                onChoose = { onChooseDishAlternative(dish) },
+                                onRemove = { onRemoveDishAlternative(dish) },
+                                onSaveMerchant = { onSaveDishMerchant(dish) },
+                                onOpenDish = onOpenDish?.let { open -> { open(dish.dishName, dish.merchantId) } },
+                            )
                         }
                         items(unavailableKeys, key = { "stale:${it.first}:${it.second}" }) { key ->
                             val pantry = isPantrySyntheticMerchantId(key.first)
@@ -142,6 +157,53 @@ private fun MealAlternativeRow(
             Button(onClick = onChoose, enabled = item.activityId == null || item.session != null) { Text("查看并选择") }
             TextButton(onClick = { onOpenMerchant(item.profile.merchant.id) }) { Text("商家详情") }
             TextButton(onClick = { onRemove(item) }) { Text("移除") }
+        }
+    }
+}
+
+@Composable
+private fun DishAlternativeRow(
+    dish: DishAlternative,
+    onChoose: () -> Unit,
+    onRemove: () -> Unit,
+    onSaveMerchant: () -> Unit,
+    onOpenDish: (() -> Unit)?,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("meal_alternative_dish_row"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(dish.dishName, style = MaterialTheme.typography.titleSmall)
+        val location = listOfNotNull(
+            dish.canteen?.takeIf { it.isNotBlank() },
+            dish.floor?.takeIf { it.isNotBlank() },
+            dish.stall?.takeIf { it.isNotBlank() },
+            dish.merchantName?.takeIf { it.isNotBlank() },
+            dish.sourceLabel?.takeIf { it.isNotBlank() },
+        ).distinct().joinToString(" · ")
+        if (location.isNotBlank()) {
+            Text("位置与来源：$location", style = MaterialTheme.typography.bodySmall)
+        }
+        dish.referencePriceCents?.let { price ->
+            Text("参考价：${Money.formatYuan(price)}", style = MaterialTheme.typography.bodySmall)
+        }
+        Text(
+            text = "临时备选 · 未加入候选池",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(onClick = onChoose, modifier = Modifier.testTag("meal_alternative_dish_log")) { Text("记一餐") }
+            if (dish.merchantId == null && !dish.merchantName.isNullOrBlank()) {
+                TextButton(
+                    onClick = onSaveMerchant,
+                    modifier = Modifier.testTag("meal_alternative_dish_save_merchant"),
+                ) { Text("保存商家") }
+            }
+            onOpenDish?.let { open ->
+                TextButton(onClick = open, modifier = Modifier.testTag("meal_alternative_dish_detail")) { Text("详情") }
+            }
+            TextButton(onClick = onRemove, modifier = Modifier.testTag("meal_alternative_dish_remove")) { Text("移除") }
         }
     }
 }

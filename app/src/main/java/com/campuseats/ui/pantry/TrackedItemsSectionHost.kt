@@ -38,6 +38,7 @@ fun TrackedItemsSectionHost(
     onSaveDraft: (TrackedItemDraft) -> Unit,
     onSetTag: (String, TrackedItemTag) -> Unit,
     onDelete: (String) -> Unit,
+    onOpenDish: ((TrackedItem) -> Unit)? = null,
 ) {
     TrackedItemsSection(
         items = items,
@@ -45,6 +46,7 @@ fun TrackedItemsSectionHost(
         onCycleTag = { item -> onSetTag(item.id, item.tag.nextInCycle()) },
         onEdit = { controller.openEdit(it) },
         onDelete = { onDelete(it.id) },
+        onOpenDish = onOpenDish,
     )
 }
 

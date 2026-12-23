@@ -110,6 +110,8 @@ object AppRoutes {
     const val MERCHANT_NEW = "merchant/new?supplyMode={supplyMode}"
     const val MERCHANT_DETAIL = "merchant/{merchantId}?smart={smart}"
     const val MERCHANT_EDIT = "merchant/{merchantId}/edit"
+    const val CANTEEN_PICKER = "canteen/{merchantId}"
+    const val DISH_DETAIL = "dish/{dishName}?merchantId={merchantId}"
     const val MEAL_NEW = "meal/new?merchantId={merchantId}"
     const val MEAL_NEW_UNBOUND = "meal/new/unbound"
     const val MEAL_EDIT = "meal/{recordId}/edit?merchantId={merchantId}"
@@ -149,6 +151,9 @@ object AppRoutes {
     /** 同校清单宿主分区：`discover` 发现、`imported` 已导入与关注、`create` 创作中心。路由模式不变。 */
     fun campusListsSection(section: String) = "campus-lists/$section"
     fun merchantEdit(merchantId: String): String = "merchant/$merchantId/edit"
+    fun canteenPicker(merchantId: String): String = "canteen/$merchantId"
+    fun dishDetail(dishName: String, merchantId: String? = null): String =
+        "dish/${Uri.encode(dishName)}?merchantId=${Uri.encode(merchantId.orEmpty())}"
     fun newMealRecord(merchantId: String): String = "meal/new?merchantId=$merchantId"
     fun newUnboundMealRecord(): String = MEAL_NEW_UNBOUND
     fun editMealRecord(recordId: String, merchantId: String?): String =
@@ -657,6 +662,7 @@ private fun CampusEatsContent(
             onPickGroupList = pickers.pickGroupList,
             onOpenPoolRules = { showPoolRules = true },
             captureHost = captureHost,
+            onPrefillMeal = { mealPrefillState.value = it },
         )
         val currentHomeSlots by rememberUpdatedState(homeSlots ?: defaultSlots)
 
@@ -871,6 +877,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                     navController.navigate(AppRoutes.groupListImport(merchantId = merchantId))
                 },
                 currentVisionDecision = { visionDecision },
+                onPrefillMeal = { mealPrefillState.value = it },
             )
 
             mealDestinations(

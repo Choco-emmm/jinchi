@@ -52,6 +52,7 @@ fun TrackedItemsSection(
     onCycleTag: (TrackedItem) -> Unit,
     onEdit: (TrackedItem) -> Unit,
     onDelete: (TrackedItem) -> Unit,
+    onOpenDish: ((TrackedItem) -> Unit)? = null,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(
@@ -97,7 +98,20 @@ fun TrackedItemsSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .then(
+                                if (onOpenDish != null) {
+                                    Modifier
+                                        .clickable { onOpenDish(item) }
+                                        .testTag("detail_tracked_open_${item.id}")
+                                } else {
+                                    Modifier
+                                },
+                            ),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(
                                 text = item.itemName,

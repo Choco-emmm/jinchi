@@ -596,4 +596,53 @@ class UserPreferencesRepositoryTest {
         assertThat(wipedAi.l2ModelName).isEmpty()
         scope.cancel()
     }
+
+    @Test
+    fun dishAlternatives_dedupeAndDoNotTouchOtherPreferences() = runTest {
+        val (repository, scope) = buildRepository()
+        val before = repository.observePreferences().first()
+        assertThat(repository.readDishAlternatives()).isEmpty()
+
+        val tomorrowDinner = DishAlternative(
+            day = 200L,
+            slot = MealSlot.DINNER,
+            dishName = "泰式打抛饭",
+            merchantName = "泰岛蛋",
+            canteen = "三饭",
+            stall = "泰岛蛋",
+            referencePriceCents = 1800,
+            sourceLabel = "同学推荐",
+            createdAtEpochMillis = 1,
+        )
+        repository.addDishAlternative(tomorrowDinner)
+        // 同身份（同日同餐次同菜名同来源）重复添加：只更新快照，不重复。
+        repository.addDishAlternative(tomorrowDinner.copy(dishName = " 泰式打抛饭 ", referencePriceCents = 1900))
+        // 另一餐次是独立的一条备选。
+        repository.addDishAlternative(tomorrowDinner.copy(slot = MealSlot.LUNCH))
+
+        val saved = repository.readDishAlternatives()
+        assertThat(saved).hasSize(2)
+        assertThat(saved.single { it.slot == MealSlot.DINNER }.referencePriceCents).isEqualTo(1900L)
+
+        repository.removeDishAlternative(tomorrowDinner)
+        assertThat(repository.readDishAlternatives()).hasSize(1)
+
+        // 备选只写自己的键：不改偏好、不改本餐备选与暂定餐、不改翻牌目标。
+        assertThat(repository.observePreferences().first()).isEqualTo(before)
+        assertThat(repository.readMealAlternatives()).isEmpty()
+        assertThat(repository.readTentativeMeals()).isEmpty()
+        assertThat(repository.readMealTarget()).isNull()
+        scope.cancel()
+    }
+
+    @Test
+    fun dishAlternatives_writeDedupesAndDefaultsEmptyForOldData() = runTest {
+        val (repository, scope) = buildRepository()
+        assertThat(repository.observeDishAlternatives().first()).isEmpty()
+
+        val a = DishAlternative(day = 1L, slot = MealSlot.LUNCH, dishName = "A")
+        repository.writeDishAlternatives(listOf(a, a.copy(dishName = " a "), a.copy(slot = MealSlot.DINNER)))
+        assertThat(repository.readDishAlternatives()).hasSize(2)
+        scope.cancel()
+    }
 }

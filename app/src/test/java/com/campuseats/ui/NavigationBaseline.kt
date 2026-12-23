@@ -29,6 +29,10 @@ private val baseline = listOf(
         "merchantId" to Argument(), "smart" to Argument(hasDefault = true, value = "false"),
     )),
     required("merchant/{merchantId}/edit", "merchantId"),
+    required("canteen/{merchantId}", "merchantId"),
+    Destination("dish/{dishName}?merchantId={merchantId}", mapOf(
+        "dishName" to Argument(), "merchantId" to Argument(hasDefault = true, value = ""),
+    )),
     Destination("meals"),
     required("meal/new?merchantId={merchantId}", "merchantId"),
     Destination("meal/new/unbound"),
