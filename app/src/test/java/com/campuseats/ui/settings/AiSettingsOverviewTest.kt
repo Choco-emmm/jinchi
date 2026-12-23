@@ -1,6 +1,5 @@
 package com.campuseats.ui.settings
 
-import com.campuseats.core.VisionMode
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.WatchSourceType
 import com.campuseats.storage.UserPreferences
@@ -82,18 +81,42 @@ class AiSettingsOverviewTest {
     }
 
     @Test
-    fun `vision section follows vision mode`() {
-        val offline = summarize(prefs = UserPreferences(visionMode = VisionMode.OFFLINE_ONLY))
+    fun `vision section reflects independent image and text toggles`() {
+        val bothOff = summarize(prefs = UserPreferences())
             .single { it.section == AiSettingsSection.VISION }
-        val auto = summarize(prefs = UserPreferences(visionMode = VisionMode.AUTO))
-            .single { it.section == AiSettingsSection.VISION }
+        assertThat(bothOff.enabled).isFalse()
+        assertThat(bothOff.statusLabel).isEqualTo("图片识别与文字解析已关闭")
 
-        assertThat(offline.enabled).isFalse()
-        assertThat(auto.enabled).isTrue()
+        val imageOn = summarize(
+            prefs = UserPreferences(aiVisionEnabled = true),
+        ).single { it.section == AiSettingsSection.VISION }
+        assertThat(imageOn.enabled).isTrue()
+        assertThat(imageOn.statusLabel).isEqualTo("图片识别已开启；文字解析关闭")
+
+        val textOn = summarize(
+            prefs = UserPreferences(aiTextParseEnabled = true),
+        ).single { it.section == AiSettingsSection.VISION }
+        assertThat(textOn.enabled).isTrue()
+        assertThat(textOn.statusLabel).isEqualTo("文字解析已开启；图片识别关闭")
+
+        val bothOn = summarize(
+            prefs = UserPreferences(aiVisionEnabled = true, aiTextParseEnabled = true),
+        ).single { it.section == AiSettingsSection.VISION }
+        assertThat(bothOn.statusLabel).isEqualTo("图片识别 · 文字解析已开启")
     }
 
     @Test
-    fun `group section counts authorized sources and treats revoked as local`() {
+    fun `vision section notes hidden entry when user dismissed`() {
+        val dismissed = summarize(
+            prefs = UserPreferences(aiVisionEntryDismissed = true),
+        ).single { it.section == AiSettingsSection.VISION }
+
+        assertThat(dismissed.statusLabel).contains("识图入口已隐藏")
+        assertThat(dismissed.statusLabel).contains("恢复")
+    }
+
+    @Test
+    fun `group section counts authorized sources and honors global switch`() {
         val mixed = summarize(
             sources = listOf(source("w-a", ParseMode.AI_ENHANCED), source("w-b", ParseMode.LOCAL_ONLY)),
         ).single { it.section == AiSettingsSection.GROUP_MESSAGE }
@@ -102,8 +125,20 @@ class AiSettingsOverviewTest {
 
         assertThat(mixed.enabled).isTrue()
         assertThat(mixed.statusLabel).contains("1")
+        assertThat(mixed.statusLabel).contains("AI 托管已开启")
         assertThat(allLocal.enabled).isFalse()
-        assertThat(allLocal.statusLabel).contains("纯本地")
+        assertThat(allLocal.statusLabel).contains("暂无已授权来源")
+    }
+
+    @Test
+    fun `group section disables when global group switch off`() {
+        val off = summarize(
+            prefs = UserPreferences(aiGroupMessageEnabled = false),
+            sources = listOf(source("w-a", ParseMode.AI_HOSTED)),
+        ).single { it.section == AiSettingsSection.GROUP_MESSAGE }
+
+        assertThat(off.enabled).isFalse()
+        assertThat(off.statusLabel).contains("群消息识别已全局关闭")
     }
 
     @Test
@@ -145,7 +180,12 @@ class AiSettingsOverviewTest {
     @Test
     fun `fresh preferences are local-safe for old-data defaults`() {
         val prefs = UserPreferences()
-        assertThat(prefs.visionMode).isEqualTo(VisionMode.AUTO)
+        // 全新安装不自动获得图片 / 文字外发授权；群消息与托管沿用既有默认开启。
+        assertThat(prefs.aiVisionEnabled).isFalse()
+        assertThat(prefs.aiTextParseEnabled).isFalse()
+        assertThat(prefs.aiGroupMessageEnabled).isTrue()
+        assertThat(prefs.aiHostingEnabled).isTrue()
+        assertThat(prefs.aiVisionEntryDismissed).isFalse()
         assertThat(prefs.autoDailyRecommendation).isFalse()
         assertThat(prefs.adviceAutoGenerateEnabled).isFalse()
         assertThat(prefs.aiRedactBeforeSend).isTrue()

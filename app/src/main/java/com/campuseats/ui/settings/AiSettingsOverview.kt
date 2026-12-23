@@ -1,6 +1,5 @@
 package com.campuseats.ui.settings
 
-import com.campuseats.core.VisionMode
 import com.campuseats.parser.ParseMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
@@ -10,6 +9,9 @@ import com.campuseats.storage.WatchSource
  *
  * 六个分组对应规格 135：模型连接、识图、群消息识别、每日推荐、偏好分析、采购建议。
  * 这里只做状态汇总与文案派生，不新增持久化；授权状态仍来自既有偏好与来源 `parseMode`。
+ *
+ * Spec 2：旧全局三档已拆除，能力按独立开关汇总——AI 图片识别、文字解析、群消息识别、
+ * AI 托管；图片识别与文字解析互不替代，未配置 / 关闭时不外发。
  */
 enum class AiSettingsSection(
     val title: String,
@@ -21,7 +23,7 @@ enum class AiSettingsSection(
     ),
     VISION(
         title = "识图",
-        scopeNote = "手动识图会把压缩截图发给当前模型；仅本地识别不发起外发。测试只发内置测试图，不读取你的截图或群消息。",
+        scopeNote = "手动触发的图片会发给当前配置的视觉模型；文字解析与图片识别各自独立。未配置或关闭时不外发，可继续手动填写、粘贴文字本地解析与使用本地通知规则。",
     ),
     GROUP_MESSAGE(
         title = "群消息识别",
@@ -81,7 +83,26 @@ object AiSettingsOverview {
         adviceAutoGenerateEnabled: Boolean,
     ): List<AiSectionSummary> {
         val authorizedCount = sources.count { it.parseMode.usesAi }
-        val visionOffline = preferences.visionMode == VisionMode.OFFLINE_ONLY
+
+        val visionOn = preferences.aiVisionEnabled
+        val textOn = preferences.aiTextParseEnabled
+        val visionStatus = when {
+            visionOn && textOn -> "图片识别 · 文字解析已开启"
+            visionOn -> "图片识别已开启；文字解析关闭"
+            textOn -> "文字解析已开启；图片识别关闭"
+            else -> "图片识别与文字解析已关闭"
+        }
+        val dismissedNote = if (preferences.aiVisionEntryDismissed) "（识图入口已隐藏，可在本页恢复）" else ""
+
+        val globalGroupOn = preferences.aiGroupMessageEnabled
+        val hostingOn = preferences.aiHostingEnabled
+        val groupStatus = when {
+            !globalGroupOn -> "群消息识别已全局关闭"
+            authorizedCount == 0 -> "已开启群消息识别；暂无已授权来源"
+            else -> "已授权 $authorizedCount 个来源"
+        }
+        val hostingStatus = if (hostingOn) "AI 托管已开启" else "AI 托管已关闭"
+
         return listOf(
             AiSectionSummary(
                 section = AiSettingsSection.MODEL_CONNECTION,
@@ -91,18 +112,14 @@ object AiSettingsOverview {
             ),
             AiSectionSummary(
                 section = AiSettingsSection.VISION,
-                enabled = !visionOffline,
-                statusLabel = when (preferences.visionMode) {
-                    VisionMode.OFFLINE_ONLY -> "仅本地规则"
-                    VisionMode.AUTO -> VisionMode.AUTO.label
-                    VisionMode.AI_ONLY -> VisionMode.AI_ONLY.label
-                },
-                localFallback = "仅本地模式下截图 / 消息由本地规则解析；离线 OCR 不可用时可切回自动档。",
+                enabled = visionOn || textOn,
+                statusLabel = visionStatus + dismissedNote,
+                localFallback = "图片 / 文字解析关闭时，截图与消息仍可手动录入、粘贴文字走本地规则；通知捕获、本地规则与历史数据始终可用。",
             ),
             AiSectionSummary(
                 section = AiSettingsSection.GROUP_MESSAGE,
-                enabled = authorizedCount > 0,
-                statusLabel = if (authorizedCount > 0) "已授权 $authorizedCount 个来源" else "全部纯本地",
+                enabled = globalGroupOn && authorizedCount > 0,
+                statusLabel = "$groupStatus · $hostingStatus",
                 localFallback = "未授权来源不调用模型，可继续用本地开团词与规则识别；外卖订单不随群授权外发。",
             ),
             AiSectionSummary(
