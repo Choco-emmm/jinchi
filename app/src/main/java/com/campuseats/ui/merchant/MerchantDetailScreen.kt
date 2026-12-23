@@ -1608,96 +1608,121 @@ private fun WatchSourceAddDialog(
         title = { Text("绑定发团来源") },
         text = {
             Column(
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
+                    .heightIn(max = 520.dp),
             ) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    WatchSourceType.entries.forEach { option ->
-                        FilterChip(
-                            selected = type == option,
-                            onClick = { type = option },
-                            label = { Text(option.displayName) },
-                            modifier = Modifier.testTag("detail_source_type_${option.name}"),
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WatchSourceType.entries.forEach { option ->
+                            FilterChip(
+                                selected = type == option,
+                                onClick = { type = option },
+                                label = { Text(option.displayName) },
+                                modifier = Modifier.testTag("detail_source_type_${option.name}"),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = {
+                            name = it
+                            error = null
+                        },
+                        label = { Text("通知里的群名 / 好友名") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("detail_source_name_input"),
+                    )
+                    if (prefills.isNotEmpty()) {
+                        TextButton(
+                            onClick = { name = prefills.first() },
+                            modifier = Modifier.testTag("detail_source_prefill_button"),
+                        ) {
+                            Text("从微信群渠道入口带入")
+                        }
+                    }
+                    if (onOpenNotificationWizard != null || onOpenGroupListImport != null) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            onOpenNotificationWizard?.let { open ->
+                                OutlinedButton(
+                                    onClick = open,
+                                    modifier = Modifier.testTag("detail_source_add_from_notifications"),
+                                ) { Text("从最近通知选群") }
+                            }
+                            onOpenGroupListImport?.let { open ->
+                                OutlinedButton(
+                                    onClick = open,
+                                    modifier = Modifier.testTag("detail_source_add_from_screenshot"),
+                                ) { Text("从群列表截图导入") }
+                            }
+                        }
+                    }
+                    Text(
+                        "默认跟随全局词表（${globalKeywords.totalCount()} 个词），新群从纯本地识别开始。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (publicTemplates.isNotEmpty()) {
+                        PublicTemplatePicker(
+                            templates = publicTemplates,
+                            selectedId = selectedTemplateId,
+                            onSelect = { id ->
+                                selectedTemplateId = id
+                                confirmTriggerExpansion = false
+                                error = null
+                            },
+                            tagPrefix = "detail_source_add_template",
+                            globalKeywords = globalKeywords,
+                            defaultTriggerAtAll = defaultTriggerAtAll,
+                            confirmTriggerExpansion = confirmTriggerExpansion,
+                            onConfirmTriggerExpansionChange = null,
+                        )
+                    }
+                    SourcePickupPointPicker(
+                        points = points,
+                        selectedIds = selectedPointIds,
+                        onToggle = { id ->
+                            selectedPointIds = if (id in selectedPointIds) selectedPointIds - id else selectedPointIds + id
+                        },
+                        onAddPickupPoint = onAddPickupPoint,
+                        tagPrefix = "detail_source_add",
+                        merchantDefaultPointIds = merchantDefaultPointIds,
+                        onRestoreMerchantDefault = { selectedPointIds = emptySet() },
+                    )
+                }
+                if (templatePreview?.expandsTriggerScope == true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = confirmTriggerExpansion,
+                            onCheckedChange = {
+                                confirmTriggerExpansion = it
+                                error = null
+                            },
+                            modifier = Modifier.testTag("detail_source_add_template_confirm_expand"),
+                        )
+                        Text(
+                            text = "确认扩大触发范围",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
                         )
                     }
                 }
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = {
-                        name = it
-                        error = null
-                    },
-                    label = { Text("通知里的群名 / 好友名") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("detail_source_name_input"),
-                )
-                if (prefills.isNotEmpty()) {
-                    TextButton(
-                        onClick = { name = prefills.first() },
-                        modifier = Modifier.testTag("detail_source_prefill_button"),
-                    ) {
-                        Text("从微信群渠道入口带入")
-                    }
-                }
-                if (onOpenNotificationWizard != null || onOpenGroupListImport != null) {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        onOpenNotificationWizard?.let { open ->
-                            OutlinedButton(
-                                onClick = open,
-                                modifier = Modifier.testTag("detail_source_add_from_notifications"),
-                            ) { Text("从最近通知选群") }
-                        }
-                        onOpenGroupListImport?.let { open ->
-                            OutlinedButton(
-                                onClick = open,
-                                modifier = Modifier.testTag("detail_source_add_from_screenshot"),
-                            ) { Text("从群列表截图导入") }
-                        }
-                    }
-                }
-                Text(
-                    "默认跟随全局词表（${globalKeywords.totalCount()} 个词），新群从纯本地识别开始。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (publicTemplates.isNotEmpty()) {
-                    PublicTemplatePicker(
-                        templates = publicTemplates,
-                        selectedId = selectedTemplateId,
-                        onSelect = { id ->
-                            selectedTemplateId = id
-                            confirmTriggerExpansion = false
-                            error = null
-                        },
-                        tagPrefix = "detail_source_add_template",
-                        globalKeywords = globalKeywords,
-                        defaultTriggerAtAll = defaultTriggerAtAll,
-                        confirmTriggerExpansion = confirmTriggerExpansion,
-                        onConfirmTriggerExpansionChange = {
-                            confirmTriggerExpansion = it
-                            error = null
-                        },
-                    )
-                }
-                SourcePickupPointPicker(
-                    points = points,
-                    selectedIds = selectedPointIds,
-                    onToggle = { id ->
-                        selectedPointIds = if (id in selectedPointIds) selectedPointIds - id else selectedPointIds + id
-                    },
-                    onAddPickupPoint = onAddPickupPoint,
-                    tagPrefix = "detail_source_add",
-                    merchantDefaultPointIds = merchantDefaultPointIds,
-                    onRestoreMerchantDefault = { selectedPointIds = emptySet() },
-                )
                 error?.let {
                     Text(
                         text = it,

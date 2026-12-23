@@ -263,13 +263,15 @@ class MerchantDetailCrossGroupReuseUiTest {
         composeRule.onNode(addPreview and hasText("附件条件：小程序、图片", substring = true)).performScrollTo().assertIsDisplayed()
 
         // Confirm without checking trigger expansion must fail and write nothing.
+        // The required checkbox and validation error must be visible without manual scrolling.
+        composeRule.onNodeWithTag("detail_source_add_template_confirm_expand").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_source_add_confirm").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("detail_source_add_error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_source_add_error").assertIsDisplayed()
         assertThat(runBlocking { container.watchSourceRepository.observeAll().first() }).isEmpty()
 
         // Check confirmation and submit.
-        composeRule.onNodeWithTag("detail_source_add_template_confirm_expand").performScrollTo().performClick()
+        composeRule.onNodeWithTag("detail_source_add_template_confirm_expand").performClick()
         composeRule.onNodeWithTag("detail_source_add_confirm").performClick()
         composeRule.waitForIdle()
 
@@ -352,16 +354,17 @@ class MerchantDetailCrossGroupReuseUiTest {
         composeRule.onNode(applyPreview and hasText("保留本群发送人限制：八群团长", substring = true)).performScrollTo().assertIsDisplayed()
         composeRule.onNode(applyPreview and hasText("保留原有识别模式（智能增强）", substring = true)).performScrollTo().assertIsDisplayed()
 
-        // Confirm without checking trigger expansion is rejected.
+        // Confirm without checking trigger expansion is rejected; error and checkbox stay visible without scrolling.
+        composeRule.onNodeWithTag("apply_template_confirm_expand").assertIsDisplayed()
         composeRule.onNodeWithTag("apply_template_confirm").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("apply_template_error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("apply_template_error").assertIsDisplayed()
         val before = runBlocking { container.watchSourceRepository.listForMerchant(merchantAId).single() }
         assertThat(before.keywordList.open).containsExactly("开团")
         assertThat(before.triggerAtAll).isFalse()
 
         // Confirm after checking expansion.
-        composeRule.onNodeWithTag("apply_template_confirm_expand").performScrollTo().performClick()
+        composeRule.onNodeWithTag("apply_template_confirm_expand").performClick()
         composeRule.onNodeWithTag("apply_template_confirm").performClick()
         composeRule.waitForIdle()
 
@@ -482,7 +485,7 @@ class MerchantDetailCrossGroupReuseUiTest {
         // Without checking expansion confirm, submit fails and writes nothing.
         composeRule.onNodeWithTag("group_list_confirm").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("group_list_error").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("group_list_error").assertIsDisplayed()
         assertThat(decisions).isNull()
 
         // After checking expansion confirm, submit binds 老张轻食八群 locally.

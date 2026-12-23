@@ -193,11 +193,6 @@ internal fun PublicTemplatePicker(
             val preview = remember(template, existingSource, globalKeywords, defaultTriggerAtAll) {
                 previewPublicTemplate(existingSource, template, globalKeywords, defaultTriggerAtAll)
             }
-            PublicTemplatePreviewCard(
-                preview = preview,
-                isNewSource = existingSource == null,
-                modifier = Modifier.testTag("${tagPrefix}_preview"),
-            )
             if (preview.expandsTriggerScope && onConfirmTriggerExpansionChange != null) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -215,6 +210,11 @@ internal fun PublicTemplatePicker(
                     )
                 }
             }
+            PublicTemplatePreviewCard(
+                preview = preview,
+                isNewSource = existingSource == null,
+                modifier = Modifier.testTag("${tagPrefix}_preview"),
+            )
         }
     }
 }
@@ -377,82 +377,89 @@ internal fun ApplyPublicTemplateDialog(
         title = { Text("给已有群补套参考规则") },
         text = {
             Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 520.dp)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .heightIn(max = 520.dp),
             ) {
-                Text(
-                    text = "选择目标发团来源",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    watchSources.forEach { source ->
-                        FilterChip(
-                            selected = source.id == selectedSourceId,
-                            onClick = {
-                                selectedSourceId = source.id
-                                error = null
-                            },
-                            label = { Text(source.sourceName) },
-                            modifier = Modifier.testTag("apply_template_source_${source.id}"),
-                        )
-                    }
-                }
-
-                Text(
-                    text = "选择当前商家的参考规则",
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    templates.forEach { template ->
-                        FilterChip(
-                            selected = template.id == selectedTemplateId,
-                            onClick = {
-                                selectedTemplateId = template.id
-                                error = null
-                            },
-                            label = { Text(template.referenceName) },
-                            modifier = Modifier.testTag("apply_template_option_${template.id}"),
-                        )
-                    }
-                }
-
-                preview?.let { currentPreview ->
-                    PublicTemplatePreviewCard(
-                        preview = currentPreview,
-                        isNewSource = false,
-                        modifier = Modifier.testTag("apply_template_preview"),
+                    Text(
+                        text = "选择目标发团来源",
+                        style = MaterialTheme.typography.labelLarge,
                     )
-                    if (currentPreview.expandsTriggerScope) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Checkbox(
-                                checked = confirmExpansion,
-                                onCheckedChange = {
-                                    confirmExpansion = it
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        watchSources.forEach { source ->
+                            FilterChip(
+                                selected = source.id == selectedSourceId,
+                                onClick = {
+                                    selectedSourceId = source.id
                                     error = null
                                 },
-                                modifier = Modifier.testTag("apply_template_confirm_expand"),
-                            )
-                            Text(
-                                text = "确认扩大触发范围",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Medium,
+                                label = { Text(source.sourceName) },
+                                modifier = Modifier.testTag("apply_template_source_${source.id}"),
                             )
                         }
                     }
-                }
 
+                    Text(
+                        text = "选择当前商家的参考规则",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        templates.forEach { template ->
+                            FilterChip(
+                                selected = template.id == selectedTemplateId,
+                                onClick = {
+                                    selectedTemplateId = template.id
+                                    error = null
+                                },
+                                label = { Text(template.referenceName) },
+                                modifier = Modifier.testTag("apply_template_option_${template.id}"),
+                            )
+                        }
+                    }
+
+                    preview?.let { currentPreview ->
+                        PublicTemplatePreviewCard(
+                            preview = currentPreview,
+                            isNewSource = false,
+                            modifier = Modifier.testTag("apply_template_preview"),
+                        )
+                    }
+                }
+                if (preview?.expandsTriggerScope == true) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Checkbox(
+                            checked = confirmExpansion,
+                            onCheckedChange = {
+                                confirmExpansion = it
+                                error = null
+                            },
+                            modifier = Modifier.testTag("apply_template_confirm_expand"),
+                        )
+                        Text(
+                            text = "确认扩大触发范围",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
                 error?.let {
                     Text(
                         text = it,

@@ -347,7 +347,13 @@ fun GroupListImportDialog(
                     onClick = { rows = rows + manualRow() },
                     modifier = Modifier.testTag("group_list_add_row"),
                 ) { Text("＋ 添加会话") }
-
+            }
+        },
+        confirmButton = {
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 error?.let {
                     Text(
                         it,
@@ -356,13 +362,11 @@ fun GroupListImportDialog(
                         modifier = Modifier.testTag("group_list_error"),
                     )
                 }
+                TextButton(
+                    onClick = ::submit,
+                    modifier = Modifier.testTag("group_list_confirm"),
+                ) { Text("确认导入") }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = ::submit,
-                modifier = Modifier.testTag("group_list_confirm"),
-            ) { Text("确认导入") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss, modifier = Modifier.testTag("group_list_cancel")) {
