@@ -40,9 +40,9 @@ import com.campuseats.takeout.TakeoutOrderStatus
 fun HomeTakeoutSection(
     orders: List<TakeoutOrder>,
     onMarkedPickedUp: (String) -> Unit,
-    onConfirmOwnMeal: (String) -> Unit,
-    onMarkOtherPerson: (String) -> Unit,
-    onMarkDrink: (String) -> Unit,
+    onConfirmOwnMeal: (String) -> Unit = {},
+    onMarkOtherPerson: (String) -> Unit = {},
+    onMarkDrink: (String) -> Unit = {},
 ) {
     if (orders.isEmpty()) return
 
