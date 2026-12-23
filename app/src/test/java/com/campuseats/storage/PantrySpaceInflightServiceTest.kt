@@ -184,6 +184,92 @@ class PantrySpaceInflightServiceTest {
     }
 
     @Test
+    fun unsetStorageType_isExcludedFromPhysicalZoneCounts() = runTest {
+        val merchantId = createMerchant("未归位店")
+        stockItem(merchantId, "未归位干货", 2, PantryStorageType.UNSET)
+        stockItem(merchantId, "冷藏奶", 1, PantryStorageType.FRIDGE)
+
+        val snapshot = service.observeSnapshot().first()
+
+        // 未设置不属于任何物理温区，三温区汇总只覆盖常温 / 冷藏 / 冷冻。
+        assertThat(snapshot.zones.map { it.storageType })
+            .containsExactly(PantryStorageType.ROOM_TEMP, PantryStorageType.FRIDGE, PantryStorageType.FREEZER)
+        assertThat(snapshotZone(snapshot, PantryStorageType.ROOM_TEMP).currentItemCount).isEqualTo(0)
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(1)
+        assertThat(snapshotZone(snapshot, PantryStorageType.FREEZER).currentItemCount).isEqualTo(0)
+    }
+
+    @Test
+    fun zoneCountsRefreshAfterImportConsumeRezoneUndoAndCapClear() = runTest {
+        val merchantId = createMerchant("联动汇总店")
+        val saved = pantry.upsert(
+            PantryItemDraft(
+                merchantId = merchantId,
+                itemName = "冷藏奶",
+                quantity = 2,
+                unit = "份",
+                storageType = PantryStorageType.FRIDGE,
+            ),
+        )
+
+        // 入库后：冷藏 2 件。
+        var snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(2)
+
+        // 扣减一件：冷藏 1 件。
+        pantry.consumeOne(saved.id)
+        snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(1)
+
+        // 恢复（撤销扣减）：冷藏回到 2 件。
+        pantry.undoLastConsumption(saved.id)
+        snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(2)
+
+        // 换温区到常温：冷藏清零，常温 2 件。
+        val current = pantry.observeStock().first().single()
+        pantry.editStock(
+            current,
+            PantryItemDraft(
+                id = current.id,
+                merchantId = current.merchantId,
+                itemName = current.itemName,
+                quantity = current.quantity,
+                unit = current.unit,
+                storageType = PantryStorageType.ROOM_TEMP,
+            ),
+        )
+        snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(0)
+        assertThat(snapshotZone(snapshot, PantryStorageType.ROOM_TEMP).currentItemCount).isEqualTo(2)
+
+        // 设上限后给出剩余件数；清除上限后剩余与推导状态一并回退为未设置。
+        prefs.setPantrySoftItemCap(PantryStorageType.ROOM_TEMP, 5)
+        snapshot = service.observeSnapshot().first()
+        val roomWithCap = snapshotZone(snapshot, PantryStorageType.ROOM_TEMP)
+        assertThat(roomWithCap.softItemCap).isEqualTo(5)
+        assertThat(roomWithCap.remainingAgainstCap).isEqualTo(3)
+
+        prefs.setPantrySoftItemCap(PantryStorageType.ROOM_TEMP, null)
+        snapshot = service.observeSnapshot().first()
+        val roomCleared = snapshotZone(snapshot, PantryStorageType.ROOM_TEMP)
+        assertThat(roomCleared.softItemCap).isNull()
+        assertThat(roomCleared.remainingAgainstCap).isNull()
+        assertThat(roomCleared.effectiveStatus).isEqualTo(PantrySpaceStatus.UNSET)
+    }
+
+    @Test
+    fun capacityNoteFlowsThroughToZoneSummary() = runTest {
+        val merchantId = createMerchant("备注店")
+        stockItem(merchantId, "冷藏货", 1, PantryStorageType.FRIDGE)
+        prefs.setPantryCapacityNote(PantryStorageType.FRIDGE, "两层搁架，勿叠高")
+
+        val snapshot = service.observeSnapshot().first()
+
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).capacityNote).isEqualTo("两层搁架，勿叠高")
+    }
+
+    @Test
     fun inflight_listsOnlyOnlineGroupBuyNotImported() = runTest {
         val onlineMerchantId = createMerchant("线上面包房")
         val campusMerchantId = createMerchant("食堂团餐")

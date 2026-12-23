@@ -164,7 +164,7 @@ class A10InflightReceiptVisualProofTest {
         composeRule.onNodeWithTag("detail_order_card_0").performScrollTo()
     }
 
-    private fun emptyZones() = PantryStorageType.entries.map { storageType ->
+    private fun emptyZones() = PantryStorageType.physicalZones.map { storageType ->
         ZoneSpaceSummary(
             storageType = storageType,
             currentItemCount = 0,

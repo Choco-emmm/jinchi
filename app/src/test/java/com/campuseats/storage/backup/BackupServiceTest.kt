@@ -2536,6 +2536,42 @@ class BackupServiceTest {
     }
 
     @Test
+    fun pantryItemBackup_roundTripsUnsetStorageType() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "未归位店",
+                supplyMode = SupplyMode.RETAIL_BRAND,
+                channels = emptyList(),
+            ),
+        )
+        pantry.upsert(
+            PantryItemDraft(
+                merchantId = merchant.merchant.id,
+                itemName = "散装干货",
+                quantity = 2,
+                unit = "袋",
+                storageType = PantryStorageType.UNSET,
+            ),
+        )
+
+        val file = service.exportFull()
+        val dto = file.pantryItems.single()
+        assertThat(dto.storageType).isEqualTo(PantryStorageType.UNSET.name)
+
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(service.encode(file)),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-unset-zone")),
+        )
+
+        val restored = targetDb.pantryItemDao().getAll().single()
+        assertThat(restored.storageType).isEqualTo(PantryStorageType.UNSET)
+        targetDb.close()
+    }
+
+    @Test
     fun exportTemplate_stripsPantryAndTrackedItemsIncludingTargetPrices() = runTest {
         val merchant = merchants.createMerchant(
             MerchantDraft(
