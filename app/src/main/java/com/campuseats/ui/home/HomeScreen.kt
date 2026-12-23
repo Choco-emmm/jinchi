@@ -65,6 +65,7 @@ import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.HomeGroupSummary
+import com.campuseats.storage.LocalProfile
 import com.campuseats.storage.MealHomeSection
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.OnboardingDraft
@@ -117,6 +118,12 @@ data class HomeScreenSlots(
     val tasteProfileEntry: @Composable () -> Unit = {},
     val authorAccountEntry: @Composable () -> Unit = {},
     val myListsEntry: (@Composable () -> Unit)? = null,
+    val profile: LocalProfile? = null,
+    val hideAmounts: Boolean = false,
+    val onOpenReview: () -> Unit = {},
+    val onOpenCalendar: () -> Unit = {},
+    val onSaveProfile: (LocalProfile) -> Unit = {},
+    val onToggleHideAmounts: (Boolean) -> Unit = {},
     val quickAdd: QuickAddActions = QuickAddActions(),
 )
 
@@ -174,6 +181,7 @@ fun HomeScreen(
     pantryStock: List<PantryItem> = emptyList(),
     pantryMerchantNames: Map<String, String> = emptyMap(),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    nowEpochMillis: Long = 0L,
     bookableActivities: List<GroupBuyActivity> = emptyList(),
     onlineGroupBuyActivities: List<GroupBuyActivity> = emptyList(),
     pendingVerificationActivities: List<GroupBuyActivity> = emptyList(),
@@ -469,6 +477,14 @@ fun HomeScreen(
                         myListsEntry = slots.myListsEntry,
                         authorAccountEntry = slots.authorAccountEntry,
                         mealRecords = mealRecords,
+                        profile = slots.profile,
+                        hideAmounts = slots.hideAmounts,
+                        zoneId = zoneId,
+                        nowEpochMillis = nowEpochMillis,
+                        onOpenReview = slots.onOpenReview,
+                        onOpenCalendar = slots.onOpenCalendar,
+                        onSaveProfile = slots.onSaveProfile,
+                        onToggleHideAmounts = slots.onToggleHideAmounts,
                         copyGuideDirectJump = copyGuideDirectJump,
                         onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
                         onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,

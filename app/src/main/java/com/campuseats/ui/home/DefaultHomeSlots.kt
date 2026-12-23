@@ -407,6 +407,16 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
+        profile = preferences.localProfile,
+        hideAmounts = preferences.hideAmounts,
+        onOpenReview = { navController.navigate(AppRoutes.MEAL_REVIEW) },
+        onOpenCalendar = { navController.navigate(AppRoutes.MEAL_CALENDAR) },
+        onSaveProfile = { value ->
+            scope.launch { container.preferencesRepository.setLocalProfile(value) }
+        },
+        onToggleHideAmounts = { enabled ->
+            scope.launch { container.preferencesRepository.setHideAmounts(enabled) }
+        },
         myListsEntry = {
             ProfileEntryCard(
                 title = "已导入与关注",

@@ -146,6 +146,47 @@ internal fun NavGraphBuilder.mealDestinations(
         )
     }
 
+    composable(AppRoutes.MEAL_REVIEW) {
+        val hideAmounts by remember {
+            container.preferencesRepository.observeHideAmounts()
+        }.collectAsState(initial = false)
+        MealReviewScreen(
+            records = currentMealRecords(),
+            merchantNames = currentMerchantNames(),
+            zoneId = container.clock.zoneId(),
+            nowEpochMillis = container.clock.nowEpochMillis(),
+            hideAmounts = hideAmounts,
+            onEditRecord = { record ->
+                navController.navigate(AppRoutes.editMealRecord(record.id, record.merchantId))
+            },
+            onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable(AppRoutes.MEAL_CALENDAR) {
+        val hideAmounts by remember {
+            container.preferencesRepository.observeHideAmounts()
+        }.collectAsState(initial = false)
+        MealCalendarScreen(
+            records = currentMealRecords(),
+            merchantNames = currentMerchantNames(),
+            zoneId = container.clock.zoneId(),
+            nowEpochMillis = container.clock.nowEpochMillis(),
+            hideAmounts = hideAmounts,
+            onEditRecord = { record ->
+                navController.navigate(AppRoutes.editMealRecord(record.id, record.merchantId))
+            },
+            onCreateRecordForDay = { day ->
+                val zone = container.clock.zoneId()
+                mealPrefill = MealRecordDraft(
+                    eatenAtEpochMillis = day.atStartOfDay(zone).toInstant().toEpochMilli(),
+                )
+                navController.navigate(AppRoutes.newUnboundMealRecord())
+            },
+            onBack = { navController.popBackStack() },
+        )
+    }
+
     fun saveNewMeal(draft: MealRecordDraft) {
         scope.launch {
             runCatching { container.mealRecordRepository.upsert(draft) }

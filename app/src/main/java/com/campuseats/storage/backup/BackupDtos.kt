@@ -5,6 +5,7 @@ import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.MealAlternative
 import com.campuseats.storage.TentativeMeal
 import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.LocalProfile
 
 import com.campuseats.storage.AiInferredProfile
 import com.campuseats.storage.ActivityCustomEntryDto
@@ -485,6 +486,10 @@ data class BackupFile(
     /** 翻牌目标（用餐日 + 餐次）：仅个人全量备份携带；旧备份缺字段时保留本机现有目标。 */
     val mealTarget: MealTargetDto? = null,
     val foodArtChoices: List<FoodArtChoice> = emptyList(),
+    /** 可选本地个人资料（B35）；缺省（旧备份 / 模板）表示不覆盖本机资料。 */
+    val localProfile: LocalProfile? = null,
+    /** 概览 / 账本 / 复盘隐藏金额开关（B35）；缺省表示不覆盖本机开关。 */
+    val hideAmounts: Boolean? = null,
     /** 发团来源及其支持取餐点集合：仅全量备份携带；旧备份缺该字段时按空列表处理，模板导出固定为空。 */
     val watchSources: List<WatchSourceDto> = emptyList(),
     /** 商家 AI 推测规律（含已屏蔽墓碑）：仅全量备份携带；模板导出固定为空。 */

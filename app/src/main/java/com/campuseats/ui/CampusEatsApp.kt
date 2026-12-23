@@ -143,6 +143,8 @@ object AppRoutes {
     const val UPDATE = "settings/update"
     const val GROUP_CAPTURE = "capture/groupbuy?uri={uri}"
     const val MEAL_LEDGER = "meals"
+    const val MEAL_REVIEW = "meals/review"
+    const val MEAL_CALENDAR = "meals/calendar"
 
     fun newMerchant(supplyMode: SupplyMode = SupplyMode.DELIVERY): String =
         "merchant/new?supplyMode=${supplyMode.code}"
@@ -806,6 +808,7 @@ private fun CampusEatsContent(
                     pantryMerchantNames = activeMerchants.associate { it.merchant.id to it.merchant.name },
                     todayEpochDay = todayEpochDay,
                     zoneId = container.clock.zoneId(),
+                    nowEpochMillis = container.clock.nowEpochMillis(),
                     bookableActivities = homeBookableActivities,
                     onlineGroupBuyActivities = homeOnlineGroupBuyActivities,
                     pendingVerificationActivities = homePendingVerificationActivities,

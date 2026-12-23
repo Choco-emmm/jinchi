@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -17,7 +18,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,10 +36,14 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.campuseats.R
 import com.campuseats.core.Money
+import com.campuseats.storage.LocalProfile
 import com.campuseats.storage.MealRecord
+import com.campuseats.storage.ProfileGreetingGenerator
 import com.campuseats.ui.components.JinchiCard
+import java.time.ZoneId
 
 /**
  * 「我的」Tab：问候概览与快捷入口在上，「我的清单」「常用管理」分区罗列。
@@ -71,8 +78,17 @@ fun ProfileTabBody(
     onResetCopyGuideDirectJump: () -> Unit = {},
     authorAccountEntry: @Composable () -> Unit = {},
     mealRecords: List<MealRecord> = emptyList(),
+    profile: LocalProfile? = null,
+    hideAmounts: Boolean = false,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    nowEpochMillis: Long = 0L,
+    onOpenReview: () -> Unit = {},
+    onOpenCalendar: () -> Unit = {},
+    onSaveProfile: (LocalProfile) -> Unit = {},
+    onToggleHideAmounts: (Boolean) -> Unit = {},
 ) {
     var privacyDisclosureOpen by remember { mutableStateOf(false) }
+    var profileEditorOpen by remember { mutableStateOf(false) }
     if (privacyDisclosureOpen) {
         PrivacyDisclosureDialog(
             onDismiss = { privacyDisclosureOpen = false },
@@ -86,6 +102,16 @@ fun ProfileTabBody(
             },
         )
     }
+    if (profileEditorOpen) {
+        ProfileEditorDialog(
+            initial = profile,
+            onDismiss = { profileEditorOpen = false },
+            onSave = {
+                onSaveProfile(it)
+                profileEditorOpen = false
+            },
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -95,7 +121,14 @@ fun ProfileTabBody(
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        ProfileGreetingCard(records = mealRecords)
+        ProfileGreetingCard(
+            records = mealRecords,
+            profile = profile,
+            zoneId = zoneId,
+            nowEpochMillis = nowEpochMillis,
+            hideAmounts = hideAmounts,
+            onEditProfile = { profileEditorOpen = true },
+        )
 
         Row(
             modifier = Modifier
@@ -151,6 +184,58 @@ fun ProfileTabBody(
 
         SectionLabel("常用管理")
         LocalHelpEntry(onOpenByokSettings, onOpenNotifySettings)
+        ProfileEntryCard(
+            title = "个人资料",
+            description = profile?.let { if (it.isEmpty) "未填写" else it.displayName.ifBlank { it.subtitleLine() } } ?: "可选昵称、学校与校区",
+            tag = "profile_edit",
+            onClick = { profileEditorOpen = true },
+        )
+        if (dailyEnabled) ProfileEntryCard(
+            title = "用餐复盘",
+            description = "周 / 月 / 年支出、均价与常吃商家单品",
+            tag = "profile_meal_review",
+            onClick = onOpenReview,
+        )
+        if (dailyEnabled) ProfileEntryCard(
+            title = "饮食日历",
+            description = "按日历回顾每天吃过的餐，可补记",
+            tag = "profile_meal_calendar",
+            onClick = onOpenCalendar,
+        )
+        JinchiCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("profile_hide_amounts"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        "隐藏金额",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        "概览、账本与复盘不显示价格",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = hideAmounts,
+                    onCheckedChange = onToggleHideAmounts,
+                    modifier = Modifier.testTag("profile_hide_amounts_switch"),
+                )
+            }
+        }
         ProfileEntryCard(
             title = "从图文补充联系人",
             description = "核对老板发来的微信、电话或入群说明",
@@ -265,24 +350,38 @@ fun ProfileTabBody(
 @Composable
 private fun SectionLabel(text: String) {
     Text(
-        text,
+        text = text,
         style = MaterialTheme.typography.labelLarge,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = Modifier.padding(top = 4.dp),
     )
 }
 
-/** 问候概览：橘饱问候在上；只有存在真实用餐记录时才展示餐数、支出与店数。 */
+/** 问候概览：问候由真实记录推导；只有存在真实用餐记录时才展示餐数、支出与店数。 */
 @Composable
-private fun ProfileGreetingCard(records: List<MealRecord>) {
+private fun ProfileGreetingCard(
+    records: List<MealRecord>,
+    profile: LocalProfile?,
+    zoneId: ZoneId,
+    nowEpochMillis: Long,
+    hideAmounts: Boolean,
+    onEditProfile: () -> Unit,
+) {
+    val greeting = remember(records, profile, nowEpochMillis, zoneId) {
+        ProfileGreetingGenerator.generate(records, profile, nowEpochMillis, zoneId)
+    }
     val mealCount = records.size
     val spentCents = records.mapNotNull { it.paidPriceCents }.sum()
     val shopCount = records
         .mapNotNull { it.merchantId ?: it.merchantNameSnapshot?.takeIf(String::isNotBlank) }
         .distinct()
         .size
+    val subtitleLine = profile?.subtitleLine().orEmpty()
+    // 未填写昵称时回退通用问候；有昵称才把时段称呼 + 昵称作为标题。
+    val headline = if (!profile?.displayName.isNullOrBlank()) greeting.title else "今天也要好好吃饭呀"
 
     JinchiCard(
+        onClick = onEditProfile,
         modifier = Modifier
             .fillMaxWidth()
             .testTag("profile_greeting"),
@@ -305,15 +404,22 @@ private fun ProfileGreetingCard(records: List<MealRecord>) {
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
-                        "今天也要好好吃饭呀",
+                        headline,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Black,
                     )
                     Text(
-                        "记一餐、看复盘，偏好和取餐点都在这里",
+                        greeting.subtitle,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (subtitleLine.isNotBlank()) {
+                        Text(
+                            subtitleLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
             }
             if (records.isNotEmpty()) {
@@ -328,7 +434,7 @@ private fun ProfileGreetingCard(records: List<MealRecord>) {
                         modifier = Modifier.weight(1f),
                     )
                     ProfileStatTile(
-                        value = Money.formatYuan(spentCents),
+                        value = if (hideAmounts) "—" else Money.formatYuan(spentCents),
                         label = "已记支出",
                         tag = "profile_stat_spent",
                         modifier = Modifier.weight(1f),
@@ -378,4 +484,87 @@ private fun ProfileStatTile(
             )
         }
     }
+}
+
+/** 可选个人资料编辑：昵称 / 学校 / 校区 / 备注；留空即清除，不保留残留字段。 */
+@Composable
+internal fun ProfileEditorDialog(
+    initial: LocalProfile?,
+    onDismiss: () -> Unit,
+    onSave: (LocalProfile) -> Unit,
+) {
+    var nickname by remember { mutableStateOf(initial?.nickname ?: "") }
+    var school by remember { mutableStateOf(initial?.school ?: "") }
+    var campus by remember { mutableStateOf(initial?.campus ?: "") }
+    var note by remember { mutableStateOf(initial?.greetingNote ?: "") }
+    var pickupLabels by remember {
+        mutableStateOf(initial?.pickupPointLabels?.joinToString("、") ?: "")
+    }
+
+    AlertDialog(
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+        modifier = Modifier.fillMaxWidth(0.92f),
+        onDismissRequest = onDismiss,
+        title = { Text("个人资料") },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 520.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = nickname,
+                    onValueChange = { nickname = it },
+                    label = { Text("昵称（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("profile_field_nickname"),
+                )
+                OutlinedTextField(
+                    value = school,
+                    onValueChange = { school = it },
+                    label = { Text("学校（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("profile_field_school"),
+                )
+                OutlinedTextField(
+                    value = campus,
+                    onValueChange = { campus = it },
+                    label = { Text("校区 / 楼栋（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("profile_field_campus"),
+                )
+                OutlinedTextField(
+                    value = note,
+                    onValueChange = { note = it },
+                    label = { Text("备注问候（可选）") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("profile_field_note"),
+                )
+                OutlinedTextField(
+                    value = pickupLabels,
+                    onValueChange = { pickupLabels = it },
+                    label = { Text("常用取餐点（顿号分隔，可选）") },
+                    singleLine = true,
+                    modifier = Modifier.testTag("profile_field_pickup"),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val labels = pickupLabels.split("、", ",").map { it.trim() }.filter { it.isNotBlank() }
+                onSave(
+                    LocalProfile(
+                        nickname = nickname.trim().ifBlank { null },
+                        school = school.trim().ifBlank { null },
+                        campus = campus.trim().ifBlank { null },
+                        greetingNote = note.trim().ifBlank { null },
+                        pickupPointLabels = labels,
+                    ),
+                )
+            }) { Text("保存") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
+    )
 }
