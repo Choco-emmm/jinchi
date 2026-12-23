@@ -410,4 +410,59 @@ class DiscoveryUiTest {
         compose.waitForTag("merchant_campus_open").performClick()
         compose.waitForText("大学").assertIsDisplayed()
     }
+
+    @Test
+    fun authorCanEditOwnListFromDetailAndCreatorTopWhileOtherListHasNoEditEntry() {
+        val liveSubmission = deliveryFor(work, entries.map { it.id }).content
+        val live = AuthorWork("work-1", "published", "", work.contentVersion, liveSubmission, entries.map { it.id })
+        val service = CampusListService { path, body, token ->
+            when (path) {
+                "auth/login" -> buildJsonObject {
+                    put("id", "1")
+                    put("nickname", "甲")
+                    put("token", "token")
+                }
+                "works/mine" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(live))) }
+                "works/contact-restrictions" -> buildJsonObject {
+                    put("restrictions", JsonArray(emptyList()))
+                    put("emailNotifications", true)
+                }
+                "works/feedback" -> buildJsonObject { put("feedback", JsonArray(emptyList())) }
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work, otherWork))) }
+                "catalog/select" -> {
+                    val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
+                    Json.encodeToJsonElement(deliveryFor(work, ids)).jsonObject
+                }
+                else -> error("unexpected path $path")
+            }
+        }
+        val container = newContainer(service)
+        runBlocking { container.authorAccount.login("a@example.org", "123456") }
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = false,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+
+        compose.waitForText("大学").assertIsDisplayed()
+        openGuideCard("work-2")
+        compose.waitForText("夜宵").assertIsDisplayed()
+        compose.onNodeWithText("编辑我的清单").assertDoesNotExist()
+        compose.onNodeWithTag("campus_detail_back").performClick()
+
+        openGuideCard("work-1")
+        compose.waitForTag("campus_detail_edit_own_work").assertIsDisplayed().performClick()
+        compose.waitForText("同校规则包").assertIsDisplayed()
+
+        compose.onNodeWithContentDescription("返回").performClick()
+        compose.waitForTag("creator_my_published_works").assertIsDisplayed()
+        compose.onNodeWithText("我的已发布清单").assertIsDisplayed()
+        compose.onNodeWithTag("creator_edit_work_work-1").performClick()
+        compose.waitForText("同校规则包").assertIsDisplayed()
+    }
 }
