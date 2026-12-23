@@ -25,6 +25,8 @@ import com.campuseats.storage.ActivityTags
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrderItem
+import com.campuseats.storage.ActivityChangeKind
+import com.campuseats.storage.ChangeEvidenceSource
 import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
@@ -42,6 +44,7 @@ import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.TasteProfileRepository
 import com.campuseats.storage.TrackedItemTag
+import com.campuseats.storage.db.ActivityChangeEventEntity
 import com.campuseats.storage.db.ActivityPickupPointEntity
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.ChannelEntryEntity
@@ -213,6 +216,7 @@ class BackupService(
     private val mealDao get() = database.mealRecordDao()
     private val activityDao get() = database.groupBuyActivityDao()
     private val orderDao get() = database.groupBuyOrderDao()
+    private val changeEventDao get() = database.activityChangeEventDao()
     private val planDao get() = database.priceCheckPlanDao()
     private val pantryDao get() = database.pantryItemDao()
     private val snapshotDao get() = database.pantryConsumeSnapshotDao()
@@ -288,6 +292,7 @@ class BackupService(
         val activities = activityDao.getAllActivities().filter { it.merchantId in merchantIds }
         val activityIds = activities.map { it.id }.toSet()
         val activityLinks = activityLinkDao.listAll().groupBy { it.activityId }
+        val activityChanges = changeEventDao.listAll().groupBy { it.activityId }
         val pantryItems = pantryDao.getAll()
             .filter { it.merchantId == null || it.merchantId in merchantIds }
             .map { it.toDto() }
@@ -335,7 +340,10 @@ class BackupService(
                 .map { it.toDto() },
             priceCheckPlans = planDao.getAllPlans().map { it.toDto() },
             groupBuyActivities = activities.map { activity ->
-                activity.toDto(activityLinks[activity.id].orEmpty().map { it.pickupPointId })
+                activity.toDto(
+                    providedPointIds = activityLinks[activity.id].orEmpty().map { it.pickupPointId },
+                    changes = activityChanges[activity.id].orEmpty().map { it.toDto() },
+                )
             },
             groupBuyOrders = orderDao.getAllOrders()
                 .filter { it.activityId in activityIds }
@@ -1035,6 +1043,7 @@ class BackupService(
         val existingPointIds = pickupPointDao.getAll().map { it.id }.toSet()
         val activityIdMap = mutableMapOf<String, String>()
         val linkRows = mutableListOf<ActivityPickupPointEntity>()
+        val changeRows = mutableListOf<ActivityChangeEventEntity>()
         for (dto in file.groupBuyActivities) {
             val targetMerchantId = merchantIdMap[dto.merchantId]
             if (targetMerchantId == null) {
@@ -1084,9 +1093,11 @@ class BackupService(
                 .distinct()
                 .filter { it in existingPointIds }
             linkRows += providedIds.map { ActivityPickupPointEntity(entity.id, it) }
+            changeRows += dto.changes.map { it.toEntity(entity.id) }
             summary.activitiesAdded++
         }
         if (linkRows.isNotEmpty()) activityLinkDao.insertAll(linkRows)
+        changeRows.forEach { changeEventDao.insertIgnore(it) }
         return activityIdMap
     }
 
@@ -1434,6 +1445,7 @@ class BackupService(
             )
         }
         val restoredActivityLinks = mutableListOf<ActivityPickupPointEntity>()
+        val restoredActivityChanges = mutableListOf<ActivityChangeEventEntity>()
         file.groupBuyActivities.forEach { dto ->
             activityDao.insertActivity(
                 GroupBuyActivityEntity(
@@ -1474,8 +1486,10 @@ class BackupService(
                 .distinct()
                 .filter { it in restoredPointIds }
             restoredActivityLinks += providedIds.map { ActivityPickupPointEntity(dto.id, it) }
+            restoredActivityChanges += dto.changes.map { it.toEntity(dto.id) }
         }
         if (restoredActivityLinks.isNotEmpty()) activityLinkDao.insertAll(restoredActivityLinks)
+        restoredActivityChanges.forEach { changeEventDao.insertIgnore(it) }
         file.groupBuyOrders.forEach { dto ->
             orderDao.upsert(
                 GroupBuyOrderEntity(
@@ -1646,6 +1660,7 @@ class BackupService(
 
     private fun GroupBuyActivityEntity.toDto(
         providedPointIds: List<String> = emptyList(),
+        changes: List<ActivityChangeEventDto> = emptyList(),
     ): GroupBuyActivityDto {
         val choice = ActivityChannelChoiceCodec.decode(channelEntryId)
         val custom = (choice as? ActivityChannelChoice.Custom)?.entry
@@ -1683,8 +1698,31 @@ class BackupService(
         pickupNote = normalizePickupRaw(pickupNote),
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        changes = changes,
     )
     }
+
+    /** 备份 DTO 还原为活动变动记录；枚举名非法时按安全回退，不丢记录。 */
+    private fun ActivityChangeEventDto.toEntity(activityId: String): ActivityChangeEventEntity =
+        ActivityChangeEventEntity(
+            id = id,
+            activityId = activityId,
+            kind = ActivityChangeKind.fromName(kind),
+            recordedAtEpochMillis = recordedAtEpochMillis,
+            evidenceSource = ChangeEvidenceSource.fromName(evidenceSource),
+            detail = detail,
+            pointId = pointId,
+        )
+
+    /** 活动变动记录实体转备份 DTO。 */
+    private fun ActivityChangeEventEntity.toDto(): ActivityChangeEventDto = ActivityChangeEventDto(
+        id = id,
+        kind = kind.name,
+        recordedAtEpochMillis = recordedAtEpochMillis,
+        evidenceSource = evidenceSource.name,
+        detail = detail,
+        pointId = pointId,
+    )
 
     /** 备份 DTO 还原为活动三态编码串：专用态优先，其次引用态；旧备份缺字段按 null。 */
     private fun encodedActivityChannel(dto: GroupBuyActivityDto): String? {

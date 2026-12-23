@@ -248,6 +248,7 @@ internal fun PublicationSection(
                 with(work.content) {
                     derivedFrom?.let { Text("派生自《${it.name}》· ${it.author} · 第${it.version}版") }
                     Text("$school · $campus · $author")
+                    if (themes.isNotEmpty()) Text("主题：${themes.joinToString("、")}")
                     Text(note)
                     merchants.forEach { PublicMerchantCard(it) }
                 }
@@ -410,6 +411,7 @@ private fun SubmissionDialog(
                 OutlinedTextField(content.name, { content = content.copy(name = it) }, label = { Text("标题") })
                 OutlinedTextField(content.author, { content = content.copy(author = it) }, label = { Text("署名") })
                 OutlinedTextField(content.note, { content = content.copy(note = it) }, label = { Text("简介") })
+                if (content.themes.isNotEmpty()) Text("主题：${content.themes.joinToString("、")}")
                 content.merchants.forEachIndexed { index, merchant ->
                     val expanded = index in expandedIndexes
                     val selected = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
@@ -422,7 +424,8 @@ private fun SubmissionDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         Text(merchant.name)
-                        Text("联系方式 ${selected.size} · 取餐点 ${merchant.pickupPoints.size}")
+                        if (merchant.isPlaceEntry) Text("场所收录")
+                        else Text("联系方式 ${selected.size} · 取餐点 ${merchant.pickupPoints.size}")
                         Text(
                             if (expanded) "收起" else "详情",
                             color = MaterialTheme.colorScheme.primary,
@@ -430,6 +433,7 @@ private fun SubmissionDialog(
                     }
                     if (expanded) {
                         PublicMerchantCard(merchant)
+                        if (!merchant.isPlaceEntry) {
                         PackContactPicker(
                             available = availableContacts.getOrElse(index) { emptyList() } +
                                 extraContacts[index].orEmpty(),
@@ -441,11 +445,12 @@ private fun SubmissionDialog(
                             selectedContacts = selectedContacts + (index to chosenAvailable.toSet())
                             extraContacts = extraContacts + (index to extras.toSet())
                         }
-                        QuickContactAdder(tagPrefix = "$index") { contact ->
-                            val existing = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
-                            if (contact !in existing) {
-                                extraContacts = extraContacts +
-                                    (index to extraContacts[index].orEmpty() + contact)
+                            QuickContactAdder(tagPrefix = "$index") { contact ->
+                                val existing = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
+                                if (contact !in existing) {
+                                    extraContacts = extraContacts +
+                                        (index to extraContacts[index].orEmpty() + contact)
+                                }
                             }
                         }
                     }

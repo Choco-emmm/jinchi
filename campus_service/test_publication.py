@@ -371,3 +371,89 @@ class PublicationTest(test_auth.ServiceFixture):
         with self.assertRaises(ApiError):
             publication.validate(bad)
 
+
+class MixedListContentTest(test_auth.ServiceFixture):
+    def setUp(self):
+        super().setUp()
+        self.server.admin_token = "admin"
+        self.author = self.login("alice@example.org")["token"]
+
+    def publish(self, **changes):
+        content = dict(sample(), **changes)
+        work = self.post("works/submit", self.author, content=content)
+        return self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
+                         action="approve")
+
+    def test_themes_cover_and_dish_pass_validation_and_project_to_snapshot(self):
+        dish = dict(name="泰式打抛饭", price="12 元", location="二楼 · 泰岛蛋",
+                    mealPeriods=["LUNCH", "DINNER"], reason="现做锅气足")
+        content = dict(
+            themes=["午餐", "清淡"],
+            cover=dict(kind="ILLUSTRATION", illustration="rice"),
+            merchants=[dict(name="饭团", supplyMode="CAMPUS_GROUP_MEAL", recommendedDish=dish)],
+        )
+        work = self.publish(**content)
+        selected = self.post("catalog/select", id=work["id"], contentVersion=1,
+                             entryIds=work["entryIds"])
+        self.assertEqual(["午餐", "清淡"], selected["content"]["themes"])
+        self.assertEqual(dict(kind="ILLUSTRATION", illustration="rice"), selected["content"]["cover"])
+        self.assertEqual(dish, selected["content"]["merchants"][0]["recommendedDish"])
+
+    def test_place_entries_reference_stable_ids_and_project_to_snapshot(self):
+        canteen = dict(name="三饭", entryKind="PLACE", supplyMode="PLACE",
+                       placeId="place-canteen-1", placeKind="CANTEEN")
+        stall = dict(name="泰岛蛋", entryKind="PLACE", supplyMode="PLACE",
+                     placeId="place-stall-1", placeKind="STALL", parentCanteenId="place-canteen-1")
+        work = self.publish(merchants=[canteen, stall])
+        selected = self.post("catalog/select", id=work["id"], contentVersion=1,
+                             entryIds=work["entryIds"])
+        public = selected["content"]["merchants"]
+        self.assertEqual("place-canteen-1", public[0]["placeId"])
+        self.assertEqual("CANTEEN", public[0]["placeKind"])
+        self.assertEqual("place-stall-1", public[1]["placeId"])
+        self.assertEqual("place-canteen-1", public[1]["parentCanteenId"])
+        # 场所身份不回退到名称文本匹配；私有位置字段不进入公开快照。
+        self.assertNotIn("canteen", public[0])
+
+    def test_old_content_without_new_fields_still_validates(self):
+        self.publish()
+
+    def test_reject_too_many_themes(self):
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), themes=["a", "b", "c", "d", "e", "f"]))
+
+    def test_reject_invalid_cover(self):
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), cover=dict(kind="SCREENSHOT")))
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), cover=dict(kind="COLLAGE", extra="x")))
+
+    def test_reject_invalid_dish(self):
+        bad = dict(name="打抛饭", mealPeriods=["MIDNIGHT"])
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), merchants=[dict(name="饭团", supplyMode="DELIVERY", recommendedDish=bad)]))
+        unknown = dict(name="打抛饭", secret="x")
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), merchants=[dict(name="饭团", supplyMode="DELIVERY", recommendedDish=unknown)]))
+        contact = dict(name="打抛饭", reason="加微信进群")
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), merchants=[dict(name="饭团", supplyMode="DELIVERY", recommendedDish=contact)]))
+
+    def test_reject_invalid_place_entry(self):
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), merchants=[dict(name="三饭", entryKind="PLACE",
+                                                        supplyMode="PLACE", placeId="", placeKind="CANTEEN")]))
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), merchants=[dict(name="三饭", entryKind="PLACE",
+                                                        supplyMode="PLACE", placeId="p1", placeKind="NO_SUCH")]))
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), merchants=[dict(name="档口", entryKind="PLACE",
+                                                        supplyMode="PLACE", placeId="p2", placeKind="STALL")]))
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), merchants=[dict(name="三饭", entryKind="BOT",
+                                                        supplyMode="CAMPUS_GROUP_MEAL")]))
+
+    def test_reject_unknown_top_level_field(self):
+        self.post("works/submit", self.author, 400,
+                  content=dict(sample(), privateProfile="x"))
+

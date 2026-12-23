@@ -1,9 +1,11 @@
 package com.campuseats.campus
 
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListCover
 import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.normalizeThemes
 import com.campuseats.update.AppVersion
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -29,6 +31,8 @@ data class Submission(
     val senderAppVersion: AppVersion,
     val derivedFrom: DerivedOrigin? = null,
     val entrySources: List<String> = emptyList(),
+    val themes: List<String> = emptyList(),
+    val cover: ListCover? = null,
 )
 
 fun CampusListDraft.forReview(
@@ -52,6 +56,8 @@ fun CampusListDraft.forReview(
     derivedFrom = sourceWorkId?.let { DerivedOrigin(it, sourceVersion, sourceAuthor.orEmpty(), sourceName.orEmpty()) },
     entrySources = if (sourceEntryIds.isEmpty()) emptyList()
     else merchants.keys.map { sourceEntryIds[it].orEmpty() },
+    themes = normalizeThemes(themes),
+    cover = cover,
 )
 
 @Serializable
@@ -76,6 +82,8 @@ data class AuthorWork(
             sourceName = content.derivedFrom?.name,
             sourceVersion = content.derivedFrom?.version ?: 0,
             sourceEntryIds = sources,
+            themes = content.themes,
+            cover = content.cover,
         )
     }
 }

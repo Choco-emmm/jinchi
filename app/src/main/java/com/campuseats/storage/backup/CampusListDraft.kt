@@ -31,6 +31,10 @@ data class CampusListDraft(
     val sourceVersion: Int = 0,
     val sourceEntryIds: Map<String, String> = emptyMap(),
     val sourceBaseline: CatalogDelivery? = null,
+    /** 清单主题标签（最多五个）；旧草稿缺字段回落空列表。 */
+    val themes: List<String> = emptyList(),
+    /** 清单封面；旧草稿缺字段回落 null（客户端生成拼图）。 */
+    val cover: ListCover? = null,
 ) {
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }

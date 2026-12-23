@@ -51,16 +51,22 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PlaceKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListCover
+import com.campuseats.storage.backup.MAX_LIST_THEMES
 import com.campuseats.storage.backup.MessageAccessAdvice
 import com.campuseats.storage.backup.MessageAccessAdviceOptions
+import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.ui.merchant.ContactQrPreview
 import com.campuseats.storage.backup.RulePackFilter
 import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.normalizeThemes
+import com.campuseats.storage.backup.normalized
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -81,6 +87,9 @@ fun RulePackExportScreen(
     var name by remember { mutableStateOf(draft?.name.orEmpty()) }
     var author by remember { mutableStateOf(draft?.author.orEmpty()) }
     var note by remember { mutableStateOf(draft?.note.orEmpty()) }
+    var themesText by remember { mutableStateOf(draft?.themes?.joinToString("、").orEmpty()) }
+    var coverKind by remember { mutableStateOf(draft?.cover?.kind ?: ListCover.KIND_COLLAGE) }
+    var coverIllustration by remember { mutableStateOf(draft?.cover?.illustration.orEmpty()) }
     var selected by remember {
         mutableStateOf(draft?.merchants?.keys.orEmpty().ifEmpty { initialSelectedIds })
     }
@@ -95,6 +104,12 @@ fun RulePackExportScreen(
     var expandedIds by remember { mutableStateOf(emptySet<String>()) }
     var extraContacts by remember { mutableStateOf(emptyMap<String, Set<RulePackContact>>()) }
     var preview by remember { mutableStateOf<RulePack?>(null) }
+    val themes = normalizeThemes(themesText.split("、", ",", "，", " ", "　"))
+    val cover = run {
+        val illustration = coverIllustration.trim().ifBlank { null }
+        if (coverKind == ListCover.KIND_COLLAGE && illustration == null) null
+        else ListCover(kind = coverKind, illustration = illustration)
+    }
 
     var query by remember { mutableStateOf("") }
     var supplyMode by remember { mutableStateOf<SupplyMode?>(null) }
@@ -189,6 +204,28 @@ fun RulePackExportScreen(
                     OutlinedTextField(author, { author = it }, Modifier.fillMaxWidth().testTag("pack_author"),
                         label = { Text("署名（选填）") })
                     OutlinedTextField(note, { note = it }, Modifier.fillMaxWidth(), label = { Text("备注（选填）") })
+                    OutlinedTextField(
+                        themesText, { themesText = it }, Modifier.fillMaxWidth().testTag("pack_themes"),
+                        label = { Text("主题标签（选填，最多 ${MAX_LIST_THEMES} 个，用顿号分隔）") },
+                    )
+                    if (themes.size > 1) Text("已选主题：${themes.joinToString("、")}", style = MaterialTheme.typography.bodySmall)
+                    Text("清单封面", style = MaterialTheme.typography.labelLarge)
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ListCover.KINDS.forEach { kind ->
+                            FilterChip(
+                                selected = coverKind == kind,
+                                onClick = { coverKind = kind },
+                                label = { Text(coverLabel(kind)) },
+                                modifier = Modifier.testTag("pack_cover_$kind"),
+                            )
+                        }
+                    }
+                    if (coverKind != ListCover.KIND_COLLAGE) {
+                        OutlinedTextField(
+                            coverIllustration, { coverIllustration = it }, Modifier.fillMaxWidth().testTag("pack_cover_illustration"),
+                            label = { Text("代表食品插画编码（选填）") },
+                        )
+                    }
                     Text("已选 ${selected.size} 家商家", style = MaterialTheme.typography.titleSmall)
                     if (catalog.choices.isEmpty()) {
                         Text("暂无可分享的商家，请先添加商家。")
@@ -240,7 +277,11 @@ fun RulePackExportScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
-                                        Text("联系方式 $selectedContactCount · 取餐点 $pointCount")
+                                        if (choice.merchant.isPlaceEntry) {
+                                            Text("场所 · 推荐菜可在对外资料中补充")
+                                        } else {
+                                            Text("联系方式 $selectedContactCount · 取餐点 $pointCount")
+                                        }
                                         Text(
                                             if (expanded) "收起" else "详情",
                                             color = MaterialTheme.colorScheme.primary,
@@ -256,6 +297,7 @@ fun RulePackExportScreen(
                                                 edits = edits + (id to it)
                                             }
                                         }
+                                        if (!choice.merchant.isPlaceEntry) {
                                         val available = choice.availableContacts + extraContacts[id].orEmpty()
                                         PackContactPicker(
                                             available,
@@ -277,11 +319,12 @@ fun RulePackExportScreen(
                                                 }
                                             }
                                         }
-                                        QuickContactAdder(tagPrefix = id) { contact ->
-                                            val existing = contacts[id].orEmpty() + extraContacts[id].orEmpty()
-                                            if (contact !in existing) {
-                                                extraContacts = extraContacts +
-                                                    (id to extraContacts[id].orEmpty() + contact)
+                                            QuickContactAdder(tagPrefix = id) { contact ->
+                                                val existing = contacts[id].orEmpty() + extraContacts[id].orEmpty()
+                                                if (contact !in existing) {
+                                                    extraContacts = extraContacts +
+                                                        (id to extraContacts[id].orEmpty() + contact)
+                                                }
                                             }
                                         }
                                     }
@@ -291,7 +334,7 @@ fun RulePackExportScreen(
                     }
                     Button(
                         onClick = {
-                            preview = catalog.preview(selected, points, name, author, note, edits, contacts, extraContacts)
+                            preview = catalog.preview(selected, points, name, author, note, edits, contacts, extraContacts, themes, cover)
                         },
                         enabled = !busy && selected.isNotEmpty(),
                         modifier = Modifier.fillMaxWidth(),
@@ -306,10 +349,12 @@ fun RulePackExportScreen(
                                         existing.copy(
                                             name = name, author = author, note = note, merchants = merchants,
                                             school = existing.school, campus = existing.campus,
+                                            themes = themes, cover = cover,
                                         )
                                     } else {
                                         CampusListDraft(
                                             UUID.randomUUID().toString(), name, author, note, merchants,
+                                            themes = themes, cover = cover,
                                         )
                                     },
                                 )
@@ -331,6 +376,8 @@ fun RulePackExportScreen(
                 val date = Instant.ofEpochMilli(pack.updatedAtEpochMillis).atZone(ZoneId.systemDefault())
                 Text(pack.name ?: "同校规则包", style = MaterialTheme.typography.titleLarge)
                 Text("共 ${pack.merchants.size} 家商家 · 更新时间 ${date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
+                if (pack.themes.isNotEmpty()) Text("主题：${pack.themes.joinToString("、")}")
+                pack.cover?.let { Text("封面：${coverLabel(it.kind)}") }
                 pack.author?.let { Text("署名 $it") }
                 pack.note?.let { Text("备注 $it") }
                 Text("请核对群名、说明、词表和外链，确保没有私人信息。参考群名不会绑定发团来源。")
@@ -736,7 +783,67 @@ private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, chan
             label = { Text("补充说明（选填，最多 ${MessageAccessAdviceOptions.MAX_NOTE_LENGTH} 字）") },
             modifier = Modifier.fillMaxWidth().testTag("pack_message_access_note"),
         )
+        DishEditor(value) { change(value.copy(recommendedDish = it)) }
     }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun DishEditor(value: RulePackMerchant, change: (RecommendedDish?) -> Unit) {
+    val dish = value.recommendedDish ?: RecommendedDish(name = "")
+    var name by remember { mutableStateOf(dish.name) }
+    var price by remember { mutableStateOf(dish.price) }
+    var location by remember { mutableStateOf(dish.location) }
+    var reason by remember { mutableStateOf(dish.reason) }
+    var periods by remember { mutableStateOf(dish.mealPeriods.toSet()) }
+    fun persist() {
+        val next = dish.copy(name = name, price = price, location = location, reason = reason,
+            mealPeriods = periods.toList()).normalized()
+        change(next)
+    }
+    Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text("推荐菜（选填）", style = MaterialTheme.typography.labelLarge)
+        OutlinedTextField(
+            name, { name = it; persist() }, Modifier.fillMaxWidth().testTag("pack_dish_name"),
+            label = { Text("菜名") },
+        )
+        OutlinedTextField(
+            price, { price = it; persist() }, Modifier.fillMaxWidth().testTag("pack_dish_price"),
+            label = { Text("价格（选填）") },
+        )
+        OutlinedTextField(
+            location, { location = it; persist() }, Modifier.fillMaxWidth().testTag("pack_dish_location"),
+            label = { Text("所在位置（选填）") },
+        )
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            RecommendedDish.PERIODS.forEach { period ->
+                FilterChip(
+                    selected = period in periods,
+                    onClick = { periods = if (period in periods) periods - period else periods + period; persist() },
+                    label = { Text(periodLabel(period)) },
+                    modifier = Modifier.testTag("pack_dish_period_$period"),
+                )
+            }
+        }
+        OutlinedTextField(
+            reason, { reason = it; persist() }, Modifier.fillMaxWidth().testTag("pack_dish_reason"),
+            label = { Text("推荐理由（选填，最多 500 字）") }, minLines = 2,
+        )
+    }
+}
+
+private fun periodLabel(period: String): String = when (period) {
+    "BREAKFAST" -> "早餐"
+    "LUNCH" -> "午餐"
+    "DINNER" -> "晚餐"
+    else -> period
+}
+
+private fun coverLabel(kind: String): String = when (kind) {
+    ListCover.KIND_COLLAGE -> "拼图"
+    ListCover.KIND_ILLUSTRATION -> "食品插画"
+    ListCover.KIND_PHOTO -> "照片"
+    else -> kind
 }
 
 @Composable
@@ -780,12 +887,28 @@ internal fun PackContactReview(contact: RulePackContact) {
     }
 }
 
+private fun entryLabel(shop: RulePackMerchant): String = when {
+    shop.isPlaceEntry -> runCatching { PlaceKind.fromCode(shop.placeKind.orEmpty()) }.getOrNull()?.displayName
+        ?: "场所"
+    else -> SupplyMode.fromCode(shop.supplyMode).displayName
+}
+
 @Composable
 internal fun PublicMerchantCard(shop: RulePackMerchant) {
     Card(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(shop.name, style = MaterialTheme.typography.titleMedium)
-            Text(SupplyMode.fromCode(shop.supplyMode).displayName)
+            Text(entryLabel(shop))
+            shop.recommendedDish?.normalized()?.let { dish ->
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("推荐菜 · ${dish.name}", style = MaterialTheme.typography.titleSmall)
+                    listOf(dish.price, dish.location).filter(String::isNotEmpty).let {
+                        if (it.isNotEmpty()) Text(it.joinToString(" · "))
+                    }
+                    if (dish.mealPeriods.isNotEmpty()) Text("供应 ${dish.mealPeriods.joinToString("、") { periodLabel(it) }}")
+                    if (dish.reason.isNotBlank()) Text(dish.reason)
+                }
+            }
             PublicList("别名", shop.aliases)
             PublicList("分组", shop.groups)
             shop.channels.forEach {

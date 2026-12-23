@@ -240,8 +240,12 @@ class GroupBuyActiveImportService(
             deliveryStartEpochMillis = draft.deliveryStartEpochMillis,
             deliveryEndEpochMillis = draft.deliveryEndEpochMillis,
             pickupAtEpochMillis = draft.pickupAtEpochMillis,
-            mealDateEpochDay = MealIdentity.mealDateEpochDay(draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone),
-            mealSlot = MealIdentity.declaredMeal(rawText.orEmpty()) ?: MealIdentity.mealSlot(null, null, draft.pickupAtEpochMillis, zone),
+            mealDateEpochDay = MealIdentity.confirmedMealDateEpochDay(draft.pickupAtEpochMillis, zone),
+            mealSlot = MealIdentity.resolveMealSlot(
+                null,
+                MealIdentity.declaredMeal(rawText.orEmpty()),
+                MealIdentity.mealSlot(null, null, draft.pickupAtEpochMillis, zone),
+            ),
             summary = draft.summary ?: draft.itemNames.joinToString("、"),
         )
         return result.copy(
@@ -405,7 +409,8 @@ class GroupBuyActiveImportService(
             )
             if (match?.slot == slot) return match.mealDateEpochDay
         }
-        return (pickup ?: cutoff ?: open)?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
+        // B18：已确认用餐日只认取餐时刻；截单 / 开团时刻不补造用餐日。
+        return pickup?.let { Instant.ofEpochMilli(it).atZone(zone).toLocalDate().toEpochDay() }
     }
 
     private fun inferSlot(
