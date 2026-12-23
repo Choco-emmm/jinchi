@@ -233,8 +233,10 @@ class GroupBuyUiTest {
             }
         }
 
-        composeRule.onNodeWithText("捕获线索收件箱").assertIsDisplayed()
-        composeRule.onNodeWithText("待核实 0 条").assertIsDisplayed()
+        // 空收件箱：待核实标签隐藏条数，列表上方不再放空收件箱。
+        composeRule.onNodeWithText("待核实").assertIsDisplayed()
+        composeRule.onNodeWithText("待核实 0 条").assertDoesNotExist()
+        composeRule.onNodeWithText("捕获线索收件箱").assertDoesNotExist()
         composeRule.onAllNodesWithText("暂无开团活动，点记跟团新建或从线索转化。")
             .onFirst()
             .performScrollTo()
@@ -268,7 +270,8 @@ class GroupBuyUiTest {
             }
         }
 
-        composeRule.onNodeWithText("未匹配到商家").assertIsDisplayed()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithText("未匹配到商家").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForText("绑定到哪个商家？").assertIsDisplayed()
         composeRule.onNodeWithTag("lead_merchant_picker_row_m-a").performClick()
@@ -312,6 +315,7 @@ class GroupBuyUiTest {
         }
 
         // 默认不勾别名：确认后回调 rememberAlias = false
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForTag("lead_alias_checkbox").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
@@ -352,6 +356,7 @@ class GroupBuyUiTest {
         }
 
         // 显式勾选后确认：回调 rememberAlias = true
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_alias_checkbox").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
@@ -390,8 +395,9 @@ class GroupBuyUiTest {
             }
         }
 
-        composeRule.onNodeWithText("2 个候选场次").assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_batch_0").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithText("2 个候选场次").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.waitForText("批量转为开团活动").assertExists()
         // 默认只勾第一场，避免一次误触把整周的场次都建出来
@@ -442,6 +448,7 @@ class GroupBuyUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lead_slot_date_0_1").performScrollTo().performClick()
@@ -485,6 +492,7 @@ class GroupBuyUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lead_slot_date_0_unknown").performScrollTo().performClick()

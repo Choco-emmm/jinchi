@@ -136,6 +136,7 @@ class LeadConvertPrefillIntegrationTest {
                 onDeleteActivity = { _ -> },
             )
         }
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
     }
 
     @Test

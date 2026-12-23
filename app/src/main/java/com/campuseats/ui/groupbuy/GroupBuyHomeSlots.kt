@@ -267,6 +267,25 @@ internal fun rememberGroupBuyHomeSlots(
                         }.onFailure { showMessage(it.message ?: "收货记录失败") }
                     }
                 },
+                onCompleteCampus = { activity ->
+                    scope.launch {
+                        runCatching {
+                            container.groupBuyRepository.completeCampusActivity(activity.id)
+                        }.onSuccess {
+                            container.groupBuyReminderScheduler.onActivityDismissed(activity.id)
+                            showMessage("已取餐，本场结束")
+                        }.onFailure { showMessage(it.message ?: "取餐记录失败") }
+                    }
+                },
+                onDiscardLeads = { leadIds ->
+                    scope.launch {
+                        runCatching {
+                            container.captureLeadRepository.discardMany(leadIds)
+                        }.onSuccess { discarded ->
+                            showMessage("已丢弃 ${discarded.size} 条线索")
+                        }.onFailure { showMessage(it.message ?: "批量丢弃失败") }
+                    }
+                },
                 onDeleteActivity = { activity ->
                     scope.launch { deleteActivity(activity) {} }
                 },

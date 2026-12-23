@@ -1470,6 +1470,27 @@ class CaptureLeadRepository(
     }
 
     /**
+     * 批量丢弃待核实线索：单事务内把所选线索标记为已丢弃；不存在 / 已处置的 id 忽略，
+     * 不影响其他线索。返回实际被丢弃的线索 id 列表。
+     */
+    suspend fun discardMany(leadIds: List<String>): List<String> = database.withTransaction {
+        val now = clock.nowEpochMillis()
+        val discarded = mutableListOf<String>()
+        leadIds.forEach { id ->
+            val existing = leadDao.getById(id) ?: return@forEach
+            if (existing.status != CaptureLeadStatus.PENDING) return@forEach
+            leadDao.upsert(
+                existing.copy(
+                    status = CaptureLeadStatus.DISCARDED,
+                    updatedAtEpochMillis = now,
+                ),
+            )
+            discarded += id
+        }
+        discarded
+    }
+
+    /**
      * 人工确认停接归属：只关闭所选场次，同商家其他场次与独立接龙保持原状态；
      * 线索记为已处理离开收件箱。所选场次已跟团 / 跳过 / 已停接时拒绝关闭并返回 null。
      */

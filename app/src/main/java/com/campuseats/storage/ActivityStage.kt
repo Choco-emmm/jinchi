@@ -143,6 +143,37 @@ object ActivityStageRules {
     }
 
     /**
+     * 校园团餐已跟团且尚未结束：仍在「待取餐」，等用户标记已取餐。
+     * 结束（已取餐 / 已停接）后进入历史，不再停留待取餐。
+     */
+    fun isAwaitingPickup(
+        activity: GroupBuyActivity,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean =
+        activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
+            activity.disposition == GroupBuyDisposition.JOINED &&
+            !activity.isClosed &&
+            derive(activity, nowMillis, zone) != ActivityStage.ENDED
+
+    /**
+     * 线上团购已跟团且仍有未收货 / 未入库订单：留在「待收货」。
+     * 没有订单但满足收货确认条件（已截单 / 未结团）也保留待收货入口。
+     */
+    fun hasAwaitingReceipt(
+        activity: GroupBuyActivity,
+        orders: List<GroupBuyOrder>,
+        importedOrderIds: Set<String>,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Boolean =
+        activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY &&
+            activity.disposition == GroupBuyDisposition.JOINED &&
+            (orders.any { it.awaitsReceipt(importedOrderIds) } ||
+                // 收货确认入口仅在没有订单记录时保留；订单已全部收货 / 入库后归入其他已跟团。
+                (orders.isEmpty() && shouldShowReceiptConfirm(activity, nowMillis, zone)))
+
+    /**
      * 还没有收货时刻时，已截单活动和未结团的线上已跟团活动均可确认收货。
      */
     fun shouldShowReceiptConfirm(
@@ -175,20 +206,34 @@ object ActivityStageRules {
     }
 }
 
-/** 开团列表视图分区：可订中 / 待核实 / 全部 / 历史；默认只看可订中。 */
+/** 开团列表视图分区：可订中 / 我跟的 / 待核实 / 历史为一级标签；「全部活动」保留在筛选菜单。 */
 enum class ActivityListSegment(val displayName: String) {
     BOOKABLE("可订中"),
+    JOINED("我跟的"),
     PENDING_VERIFICATION("待核实"),
-    ALL("全部"),
     HISTORY("历史"),
+    ALL("全部活动"),
 }
 
-/** 列表分区结果：可订中 / 待核实 / 全部（未归档，含待核实）/ 历史。 */
+/** 列表分区结果：可订中 / 我跟的 / 待核实（含待补资料与新消息两组）/ 全部（未归档）/ 历史。 */
 data class ActivityListBucket(
     val bookable: List<GroupBuyActivity>,
+    val joined: List<GroupBuyActivity>,
     val pending: List<GroupBuyActivity>,
+    val pendingSupplement: List<GroupBuyActivity>,
+    val pendingNew: List<GroupBuyActivity>,
     val all: List<GroupBuyActivity>,
     val history: List<GroupBuyActivity>,
+)
+
+/**
+ * 「我跟的」分组：待取餐（校园团餐已跟团未结束）/ 待收货（线上团购有待收订单）/ 其他已跟团。
+ * 分组为纯派生，不落库；已截单但仍有待取餐 / 待收货的场次继续保留在对应分组。
+ */
+data class JoinedSessions(
+    val awaitingPickup: List<GroupBuyActivity>,
+    val awaitingReceipt: List<GroupBuyActivity>,
+    val other: List<GroupBuyActivity>,
 )
 
 /**
@@ -222,6 +267,8 @@ object ActivityListAssembler {
                     { it.pickupAtEpochMillis ?: Long.MAX_VALUE },
                 ),
             )
+        // 我跟的：未归档且处置为已跟团；已截单但仍有待取餐 / 待收货的场次保留在这里。
+        val joined = active.filter { it.disposition == GroupBuyDisposition.JOINED }
         // 待核实与可订中互斥；「全部」保留全部未归档活动（含待核实）。
         val pending = active
             .filter { ActivityStageRules.derive(it, nowMillis, zone) == ActivityStage.PENDING_VERIFICATION }
@@ -229,7 +276,46 @@ object ActivityListAssembler {
                 { ActivityStageRules.waitingForSupplement(it) },
                 { if (it.cutoffIsEstimated) Long.MAX_VALUE else it.cutoffAtEpochMillis ?: Long.MAX_VALUE },
             ))
-        return ActivityListBucket(bookable = bookable, pending = pending, all = active, history = history)
+        // 待核实两级分组：等待群里补充资料（AI 已定位场次、只缺本期时间）与新识别、信息不全的活动。
+        val pendingSupplement = pending.filter { ActivityStageRules.waitingForSupplement(it) }
+        val pendingNew = pending.filterNot { ActivityStageRules.waitingForSupplement(it) }
+        return ActivityListBucket(
+            bookable = bookable,
+            joined = joined,
+            pending = pending,
+            pendingSupplement = pendingSupplement,
+            pendingNew = pendingNew,
+            all = active,
+            history = history,
+        )
+    }
+
+    /** 「我跟的」按待取餐 / 待收货 / 其他已跟团分组，供一级标签内分组展示。 */
+    fun groupJoined(
+        activities: List<GroupBuyActivity>,
+        ordersByActivity: Map<String, List<GroupBuyOrder>>,
+        importedOrderIds: Set<String>,
+        nowMillis: Long,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): JoinedSessions {
+        val awaitingPickup = mutableListOf<GroupBuyActivity>()
+        val awaitingReceipt = mutableListOf<GroupBuyActivity>()
+        val other = mutableListOf<GroupBuyActivity>()
+        activities.forEach { activity ->
+            val orders = ordersByActivity[activity.id].orEmpty()
+            when {
+                ActivityStageRules.isAwaitingPickup(activity, nowMillis, zone) -> awaitingPickup += activity
+                ActivityStageRules.hasAwaitingReceipt(
+                    activity, orders, importedOrderIds, nowMillis, zone,
+                ) -> awaitingReceipt += activity
+                else -> other += activity
+            }
+        }
+        return JoinedSessions(
+            awaitingPickup = awaitingPickup,
+            awaitingReceipt = awaitingReceipt,
+            other = other,
+        )
     }
 }
 

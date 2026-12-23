@@ -155,10 +155,12 @@ class ActivityCardActionUiTest {
     fun joinedCard_mainActionOpensOrderAndPickup() {
         mount(
             listOf(
-                activity("a-joined", GroupBuyDisposition.JOINED, BookingState.ACCEPTING, now - 3_600_000L),
+                activity("a-joined", GroupBuyDisposition.JOINED, BookingState.ACCEPTING, now - 3_600_000L)
+                    .copy(activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY),
             ),
         )
 
+        rule.onNodeWithTag("segment_JOINED").performScrollTo().performClick()
         shown("card_main_joined_a-joined")
         rule.onNodeWithTag("card_main_joined_a-joined").performClick()
         assertThat(openedActivityIds).containsExactly("a-joined")

@@ -509,9 +509,9 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("meal_tab_add").assertIsDisplayed()
         composeRule.onNodeWithTag("ledger_back").performClick()
 
-        // 开团 Tab
+        // 开团 Tab：分段与待核实入口可见；空收件箱不再置顶展示。
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
-        composeRule.waitForText("捕获线索收件箱").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().assertIsDisplayed()
 
         // 回到今日
         composeRule.onNodeWithTag("tab_TODAY").performClick()
