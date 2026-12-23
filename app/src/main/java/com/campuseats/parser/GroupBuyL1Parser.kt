@@ -52,6 +52,14 @@ class GroupBuyL1Parser {
         if (keywords.hitBlock(cleaned) != null) {
             return L1ParseResult(emptyList(), CaptureAction.NEUTRAL, false, false, null, isNoise = true)
         }
+        // 履约 / 物流状态由系统事件路由词识别，不依赖用户屏蔽词表；仍按原有规则不误杀带开团信号的公告。
+        val openWords = keywords.open.map { it.keyword }
+        val systemEventNoise = (OrderStatusKeywords.FULFILLMENT + OrderStatusKeywords.LOGISTICS).any { word ->
+            cleaned.contains(word) && FulfillmentNoticeDetector.shouldBlockKeywordApply(word, cleaned, openWords)
+        }
+        if (systemEventNoise) {
+            return L1ParseResult(emptyList(), CaptureAction.NEUTRAL, false, false, null, isNoise = true)
+        }
 
         val slots = GroupBuyTimeParser.parse(cleaned, clock)
         val watchSignal = watchType != null && WatchSignals.matches(watchType, cleaned, clock, keywords)

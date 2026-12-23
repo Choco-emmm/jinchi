@@ -1,5 +1,6 @@
 package com.campuseats.capture
 
+import com.campuseats.parser.OrderStatusKeywords
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.SourceTriggerPolicy
 import com.campuseats.parser.StoredKeywordList
@@ -256,10 +257,12 @@ private fun JsonObject.senderAdditions(
         .distinctBy { it.lowercase() }
 }
 
-/** Business status signals must never become whole-message noise filters, including via a crafted model result. */
+/** Business status signals and delivery routing terms must never become whole-message noise filters, including via a crafted model result. */
 internal fun containsProtectedBookingSignal(keyword: String): Boolean =
     listOf("停止接龙", "停止接单", "截单", "截团", "取消", "继续接单", "继续接龙", "重新开放", "开团", "开订", "预订", "停接", "接龙", "截止", "售罄", "开售", "接单")
-        .any { keyword.contains(it, ignoreCase = true) }
+        .any { keyword.contains(it, ignoreCase = true) } ||
+        (OrderStatusKeywords.FULFILLMENT + OrderStatusKeywords.LOGISTICS + OrderStatusKeywords.ORDER_CONFIRMATION)
+            .any { keyword.trim().equals(it, ignoreCase = true) }
 
 private val nonOpenAnnouncementMarkers = listOf("配送", "取餐", "自提", "抽奖", "促销", "优惠", "活动", "延迟", "地址", "付款", "到货", "发货", "物流", "放假")
 private val openAnnouncementMarkers = listOf("开团", "接龙", "预订", "预定", "报名", "开卖", "下单")

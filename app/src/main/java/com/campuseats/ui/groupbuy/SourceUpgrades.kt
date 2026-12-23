@@ -26,7 +26,11 @@ internal fun rememberSourceUpgrades(
     message: (String) -> Unit,
 ): SourceUpgrades {
     val scope = rememberCoroutineScope()
-    var dismissed by remember(app) { mutableStateOf(emptySet<String>()) }
+    var locallyDismissed by remember(app) { mutableStateOf(emptySet<String>()) }
+    val snoozed by remember(app) {
+        app.preferencesRepository.observeSnoozedSourceUpgradeHints()
+    }.collectAsState(initial = emptySet())
+    val dismissed = snoozed + locallyDismissed
     val counts by remember(app) {
         app.preferencesRepository.observeFalsePositiveDeleteCounts()
     }.collectAsState(initial = emptyMap())
@@ -62,6 +66,9 @@ internal fun rememberSourceUpgrades(
     return SourceUpgrades(
         hints,
         upgrade = { pending = it },
-        dismiss = { dismissed = dismissed + it },
+        dismiss = { sourceId ->
+            locallyDismissed = locallyDismissed + sourceId
+            scope.launch { app.preferencesRepository.snoozeSourceUpgradeHint(sourceId) }
+        },
     )
 }

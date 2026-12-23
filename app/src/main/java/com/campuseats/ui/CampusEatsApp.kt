@@ -224,6 +224,7 @@ private fun CampusEatsContent(
         val scope = rememberCoroutineScope()
 
         LaunchedEffect(Unit) {
+            runCatching { container.preferencesRepository.migrateLegacyDeliveryBlockKeywords() }
             if (openedRulePackUri == null && container.pendingListImports.readyFile() != null) {
                 navController.currentBackStackEntryFlow.first()
                 if (navController.currentDestination?.route != AppRoutes.BACKUP) {

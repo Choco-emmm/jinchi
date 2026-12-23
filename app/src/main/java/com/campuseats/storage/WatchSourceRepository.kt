@@ -1,6 +1,9 @@
 package com.campuseats.storage
 
 import androidx.room.withTransaction
+import com.campuseats.parser.GroupBuyKeywords
+import com.campuseats.parser.LocalKeywordCategory
+import com.campuseats.parser.OrderStatusKeywords
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerAttachmentKind
@@ -15,9 +18,16 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.distinctUntilChanged
-import com.campuseats.parser.LocalKeywordCategory
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+
+/** 旧版内置屏蔽词里的配送 / 履约 / 物流词；升级后不再作为用户屏蔽词保留。 */
+private val LEGACY_DELIVERY_EVENT_WORDS: Set<String> =
+    (OrderStatusKeywords.FULFILLMENT + OrderStatusKeywords.LOGISTICS).map { it.trim() }.toSet()
+
+/** 旧版完整默认屏蔽词快照（含配送 / 履约 / 物流词），用于识别曾复制默认词表的旧群配置。 */
+private val LEGACY_SEED_BLOCK_WORDS: Set<String> =
+    (GroupBuyKeywords.builtInNoiseActions.toList() + LEGACY_DELIVERY_EVENT_WORDS).map { it.trim() }.toSet()
 
 /**
  * 发团来源：把某个微信群 / 商家私聊名称绑定到商家，命中后放宽动作信号要求。
@@ -143,12 +153,15 @@ class WatchSourceRepository(
         val local = if (legacy && keywordList.open.isEmpty()) {
             keywordList.copy(open = triggerKeywords)
         } else keywordList
-        if (global == null) return local.copy(block = local.block + ignoredKeywords).normalized()
+        // 旧版历史屏蔽词列可能复制过旧内置配送 / 履约 / 物流词；这些词已改由系统事件路由处理。
+        val legacyIgnored = ignoredKeywords.filterNot { it.trim() in LEGACY_DELIVERY_EVENT_WORDS }
+        if (global == null) return local.copy(block = local.block + legacyIgnored).normalized()
         // 旧版可能只存触发词。补齐缺失的截团和屏蔽词，保留清空的触发条件。
         val inherited = local.followsGlobal ?: LocalKeywordCategory.entries.filter {
             val words = local.words(it)
             if (words.isEmpty()) it != LocalKeywordCategory.OPEN
-            else words == StoredKeywordList.seed().words(it) || words == global.words(it)
+            else words == StoredKeywordList.seed().words(it) || words == global.words(it) ||
+                (it == LocalKeywordCategory.BLOCK && words.map(String::trim).toSet() == LEGACY_SEED_BLOCK_WORDS)
         }
         fun resolveCategory(category: LocalKeywordCategory): List<String> {
             if (category !in inherited) return local.words(category)
@@ -159,10 +172,10 @@ class WatchSourceRepository(
         return local.copy(
             open = resolveCategory(LocalKeywordCategory.OPEN),
             stop = resolveCategory(LocalKeywordCategory.STOP),
-            block = resolveCategory(LocalKeywordCategory.BLOCK) + ignoredKeywords,
+            block = resolveCategory(LocalKeywordCategory.BLOCK) + legacyIgnored,
             followsGlobal = inherited.toSet(),
             globalAdditions = if (LocalKeywordCategory.BLOCK in inherited) {
-                local.globalAdditions.copy(block = local.globalAdditions.block + ignoredKeywords)
+                local.globalAdditions.copy(block = local.globalAdditions.block + legacyIgnored)
             } else local.globalAdditions,
         ).normalized()
     }

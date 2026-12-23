@@ -17,14 +17,14 @@ object GroupBuyKeywords {
         "停接", "截单", "满员", "截团", "已满", "报满", "结束", "停了", "没有了", "报不上了",
     )
 
-    /** 内置群内噪声 / 平台运营消息；履约 / 物流词表见 [OrderStatusKeywords] 单一来源。 */
+    /** 内置群内噪声 / 平台运营消息；履约 / 物流词属于系统事件路由词，不再放进用户可编辑屏蔽词种子。 */
     val builtInNoiseActions: List<String> = listOf(
         "[转账]", "已收款", "邀请", "加入了群聊", "不是朋友关系", "服务通知",
         "大包菜驾到", "订单状态提醒",
         // 食安通知与团购广告：与开团无关，命中即静默丢弃（ADR-0007）。
         "已消毒", "食品安全", "食品留样", "留样", "餐具", "后厨",
         "好评返现", "刷单", "招募代理", "招代理", "团购达人", "抽奖", "点赞",
-    ) + OrderStatusKeywords.FULFILLMENT + OrderStatusKeywords.LOGISTICS
+    )
 
     fun builtInKeywords(category: LocalKeywordCategory): List<String> = when (category) {
         LocalKeywordCategory.OPEN -> builtInOpenActions

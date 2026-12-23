@@ -87,6 +87,18 @@ class SourceSmartConfigTest {
         Unit
     }
 
+    @Test fun deliveryAndLogisticsRoutingWordsNeverBecomeUserBlockSuggestions() = runBlocking {
+        val source = prepare()
+        client.response = Result.success(
+            """{"addBlockKeywords":["到了","取餐了","已送达","送达了","付款成功","派送中","已签收","已发货","物流","泰国留学"]}""",
+        )
+        val plan = analyze(source)
+        assertThat(plan.addBlockKeywords).containsExactly("泰国留学")
+        assertThat(
+            runCatching { app.sourceSmartConfigService.addBlockKeyword(source.merchantId, source.id, "取餐了") }.isFailure,
+        ).isTrue()
+    }
+
     @Test fun threeRecentDeletesOfferHostingOnlyForTheAffectedLocalSource() = runBlocking {
         val source = prepare()
         app.watchSourceRepository.setParseMode(source.id, ParseMode.LOCAL_ONLY)

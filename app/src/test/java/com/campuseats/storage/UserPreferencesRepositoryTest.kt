@@ -7,11 +7,16 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import com.campuseats.core.Clock
+import com.campuseats.core.SystemClock
 import com.campuseats.core.VisionSupport
+import com.campuseats.parser.GroupBuyKeywords
 import com.campuseats.parser.LocalKeywordCategory
+import com.campuseats.parser.StoredKeywordList
 import com.campuseats.storage.CampusPickupWindow
 import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.backup.LocalKeywordDto
+import com.campuseats.testutil.FakeClock
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.cancel
@@ -19,12 +24,16 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
 import java.io.File
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class UserPreferencesRepositoryTest {
@@ -241,7 +250,7 @@ class UserPreferencesRepositoryTest {
         scope.cancel()
     }
 
-    private fun buildRepository(): Pair<UserPreferencesRepository, TestScope> {
+    private fun buildRepository(clock: Clock = SystemClock()): Pair<UserPreferencesRepository, TestScope> {
         val prefsDir = tempFolder.newFolder("keyword_prefs")
         val dataStoreScope = TestScope(UnconfinedTestDispatcher())
         val dataStore = DataStoreFactory.create(
@@ -252,7 +261,92 @@ class UserPreferencesRepositoryTest {
             ),
             scope = dataStoreScope,
         )
-        return UserPreferencesRepository(dataStore) to dataStoreScope
+        return UserPreferencesRepository(dataStore, clock) to dataStoreScope
+    }
+
+    @Test
+    fun builtInBlockSeed_excludesDeliveryAndLogisticsRoutingWords() {
+        val seedBlock = GroupBuyKeywords.builtInNoiseActions
+        assertThat(seedBlock).contains("[转账]")
+        assertThat(seedBlock).containsNoneOf(
+            "到了", "取餐了", "已送达", "送达了",
+            "付款成功", "派送中", "已签收", "已发货", "物流",
+        )
+    }
+
+    @Test
+    fun legacyDeliveryBlockWords_migrateOutWhileCustomAndModifiedWordsSurvive() = runTest {
+        val prefsDir = tempFolder.newFolder("legacy_keywords")
+        val dataStoreScope = TestScope(UnconfinedTestDispatcher(testScheduler))
+        val dataStore: DataStore<Preferences> = DataStoreFactory.create(
+            storage = OkioStorage(
+                fileSystem = FileSystem.SYSTEM,
+                serializer = PreferencesSerializer,
+                producePath = { File(prefsDir, "campus_eats.preferences_pb").toOkioPath() },
+            ),
+            scope = dataStoreScope,
+        )
+        val legacy = StoredKeywordList(
+            open = listOf("开团"),
+            stop = listOf("截单"),
+            block = listOf(
+                "[转账]", "到了", "取餐了", "已送达", "送达了",
+                "付款成功", "派送中", "已签收", "已发货", "物流",
+                "广告", "到了取餐",
+            ),
+        )
+        dataStore.edit {
+            it[stringPreferencesKey("global_keywords_json")] = Json.encodeToString(legacy)
+        }
+        val repository = UserPreferencesRepository(dataStore, FakeClock(1_760_000_000_000L))
+
+        // 迁移前读取即按新语义隐藏旧配送词；用户自定义与改过的词保留。
+        assertThat(repository.observePreferences().first().globalKeywords.block)
+            .containsExactly("[转账]", "广告", "到了取餐")
+
+        repository.migrateLegacyDeliveryBlockKeywords()
+        assertThat(repository.readKeywords().block).containsExactly("[转账]", "广告", "到了取餐")
+
+        // 迁移完成后用户仍可主动把某个配送词重新加回自己的自定义屏蔽词。
+        repository.addGlobalKeyword(LocalKeywordCategory.BLOCK, "到了")
+        assertThat(repository.observeGlobalKeywords().first().block).contains("到了")
+        dataStoreScope.cancel()
+    }
+
+    @Test
+    fun smartConfigReminderSnoozesForSevenDaysThenReturns() = runTest {
+        val clock = FakeClock(1_760_000_000_000L)
+        val (repository, scope) = buildRepository(clock)
+        try {
+            repository.dismissSmartConfig("m-1")
+            assertThat(repository.observeSmartConfigDismissed("m-1").first()).isTrue()
+            clock.advanceByMillis(UserPreferencesRepository.SMART_CONFIG_REMINDER_SNOOZE_MILLIS - 1)
+            assertThat(repository.observeSmartConfigDismissed("m-1").first()).isTrue()
+            clock.advanceByMillis(1)
+            assertThat(repository.observeSmartConfigDismissed("m-1").first()).isFalse()
+
+            repository.dismissSmartConfigAll(listOf("m-1", "m-2"))
+            assertThat(repository.observeSmartConfigDismissed("m-1").first()).isTrue()
+            assertThat(repository.observeSmartConfigDismissed("m-2").first()).isTrue()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    fun sourceUpgradeHintSnoozesForSevenDaysThenReturns() = runTest {
+        val clock = FakeClock(1_760_000_000_000L)
+        val (repository, scope) = buildRepository(clock)
+        try {
+            repository.snoozeSourceUpgradeHint("ws-1")
+            assertThat(repository.observeSnoozedSourceUpgradeHints().first()).containsExactly("ws-1")
+            clock.advanceByMillis(UserPreferencesRepository.SOURCE_UPGRADE_HINT_SNOOZE_MILLIS - 1)
+            assertThat(repository.observeSnoozedSourceUpgradeHints().first()).containsExactly("ws-1")
+            clock.advanceByMillis(1)
+            assertThat(repository.observeSnoozedSourceUpgradeHints().first()).isEmpty()
+        } finally {
+            scope.cancel()
+        }
     }
 
     @Test
