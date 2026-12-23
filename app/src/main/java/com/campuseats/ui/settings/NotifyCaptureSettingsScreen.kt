@@ -113,6 +113,8 @@ fun NotifyCaptureSettingsScreen(
     pickupPoints: List<PickupPoint> = emptyList(),
     captureAlertsEnabled: Boolean = true,
     onToggleCaptureAlerts: (Boolean) -> Unit = {},
+    takeoutPlatformEnabled: Boolean = false,
+    onToggleTakeoutPlatform: (Boolean) -> Unit = {},
     onAddWatchSource: WatchSourceAddCallback = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback = { _, _, _, _, _, _, _ -> },
     onRemoveWatchSource: (String) -> Unit = {},
@@ -231,6 +233,29 @@ fun NotifyCaptureSettingsScreen(
                     TextButton(onClick = { manual = !manual }, modifier = Modifier.testTag("source_manual_entry")) {
                         Text(if (manual) "收起手动添加" else "手动添加")
                     }
+                }
+            }
+
+            SettingsCard(title = "外卖待办") {
+                Text(
+                    "外卖平台的接单、入柜、取餐通知单独跟踪，默认关闭；不与群团购识别混用，也不继承群 AI 权限。AI 文字解析在「AI 设置 → 文字解析」独立开关中授权。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("美团外卖通知跟踪", style = MaterialTheme.typography.bodyMedium)
+                        Text(
+                            "识别到明确接单 / 配送 / 入柜证据才形成待办；缺可读证据不猜单，抓不到通知时仍走原有手动记餐",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = takeoutPlatformEnabled,
+                        onCheckedChange = onToggleTakeoutPlatform,
+                        modifier = Modifier.testTag("takeout_platform_switch"),
+                    )
                 }
             }
             WatchSourceCard(

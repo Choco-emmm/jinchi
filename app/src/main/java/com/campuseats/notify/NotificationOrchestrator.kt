@@ -4,6 +4,7 @@ import com.campuseats.capture.GroupBuyCaptureOutcome
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.InboxEnqueueRequest
 import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.takeout.TakeoutOrderService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 
@@ -33,6 +34,8 @@ class NotificationCaptureOrchestrator(
     private val healthRecorder: NotificationHealthRecorder = NotificationHealthRecorder(preferences),
     /** 持久化收件箱入队接缝；注入后采集段只入队并释放唤醒锁，不等网络 / 模型响应。 */
     private val inboxEnqueuer: NotificationInboxEnqueuer? = null,
+    /** 外卖待办编排；注入后美团等平台通知走独立授权链路，不入群团餐收件箱。 */
+    private val takeoutService: TakeoutOrderService? = null,
 ) {
 
     /**
@@ -59,6 +62,12 @@ class NotificationCaptureOrchestrator(
         val accepted = decision as? ChannelDecision.Accepted
         if (accepted == null) {
             recordFilteredNoise(snapshot.packageName)
+            return NotificationHandleResult(decision, outcome = null)
+        }
+
+        // 外卖平台通知：独立授权链路，不进群团餐收件箱，也不混入群词表识别。
+        if (accepted.source == NotifySource.TAKEOUT_PLATFORM) {
+            takeoutService?.handle(snapshot)
             return NotificationHandleResult(decision, outcome = null)
         }
 

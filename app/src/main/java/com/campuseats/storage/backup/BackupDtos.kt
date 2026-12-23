@@ -13,6 +13,7 @@ import com.campuseats.storage.DEFAULT_ADVICE_DAILY_MINUTE
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.UserLockedProfile
+import com.campuseats.takeout.TakeoutOrderItem
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
@@ -446,6 +447,29 @@ data class BackupFile(
     val merchantSuspectedRules: List<MerchantSuspectedRuleDto> = emptyList(),
     /** 个人备份内嵌联系人二维码，旧版备份及模板缺省为空。 */
     val merchantContacts: List<MerchantContactDto> = emptyList(),
+    /** 外卖待办订单：仅个人全量备份携带；旧备份缺字段时按空列表处理，模板导出固定为空。 */
+    val takeoutOrders: List<TakeoutOrderDto> = emptyList(),
+)
+
+/**
+ * 外卖待办订单备份行。状态为本地枚举名；旧数据 / 缺省解析时按进行中保留。
+ */
+@Serializable
+data class TakeoutOrderDto(
+    val id: String,
+    val platform: String,
+    val platformOrderId: String? = null,
+    val merchantName: String? = null,
+    val items: List<TakeoutOrderItem> = emptyList(),
+    val status: String,
+    val pickupPointRaw: String? = null,
+    val acceptedAtEpochMillis: Long? = null,
+    val droppedAtEpochMillis: Long? = null,
+    val pickedUpAtEpochMillis: Long? = null,
+    val cancelledAtEpochMillis: Long? = null,
+    val aiAssisted: Boolean = false,
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long,
 )
 
 @Serializable

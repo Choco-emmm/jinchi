@@ -208,6 +208,10 @@ enum class ChannelPlatform(
 
         /** 遗留小程序平台原始值对应的旧展示名；非遗留值返回 null。 */
         fun legacyDisplayName(raw: String): String? = LEGACY_MINI_PROGRAM[raw]
+
+        /** 按包名反查平台；未收录包名返回 null。 */
+        fun byPackage(packageName: String?): ChannelPlatform? =
+            entries.firstOrNull { it.targetPackage != null && it.targetPackage == packageName }
     }
 }
 
