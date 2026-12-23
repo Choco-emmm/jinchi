@@ -80,6 +80,44 @@ internal data class MatchContext(
     val decisions: Map<String, MatchDecision> = emptyMap(),
 )
 
+/**
+ * 首次清单导入结果汇总：实际新增商家数、识别到的规则数，
+ * 以及确认后才可见联系方式、可直接联系老板进群的商家名单。
+ */
+data class CatalogImportOutcome(
+    val merchantCount: Int,
+    val ruleCount: Int,
+    val contactableMerchants: List<String>,
+)
+
+/**
+ * 从确认后的预览与导入汇总构建结果：商家数取实际落库计数；
+ * 规则数按预览中补缺的餐次窗口、开团模板和规则说明统计；
+ * 联系方式只在确认后的交付包内读取，预览阶段不展示。
+ */
+fun buildCatalogImportOutcome(
+    preview: TemplateImportPreview,
+    summary: ImportSummary,
+): CatalogImportOutcome {
+    val selectable = preview.merchants.filter { it.selectable }
+    val ruleCount = selectable.sumOf { diff ->
+        diff.missingWindows.size + diff.missingGroupTemplates.size +
+            if (diff.missingRuleNote != null) 1 else 0
+    }
+    val contactable = selectable.mapNotNull { diff ->
+        val usable = diff.incoming.contacts.any { contact ->
+            contact.phone.isNotBlank() || contact.wechatId.isNotBlank() ||
+                contact.joinInstructions.isNotBlank() || contact.qrBase64.isNotBlank()
+        }
+        if (usable) diff.incoming.name else null
+    }
+    return CatalogImportOutcome(
+        merchantCount = summary.merchantsAdded,
+        ruleCount = ruleCount,
+        contactableMerchants = contactable,
+    )
+}
+
 class TemplateImportPreview internal constructor(
     val pack: RulePack,
     val merchants: List<TemplateMerchantDiff>,
@@ -419,18 +457,34 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         val windows = if (additions.isEmpty()) local?.lunchBookingWindow else {
             BookingWindowRulesEnvelope(local?.lunchBookingWindow?.rules.orEmpty() + additions)
         }
+        val packSourceLabel = preview.pack.name?.takeIf { it.isNotBlank() }
+            ?: preview.pack.author?.takeIf { it.isNotBlank() }
+        val incomingPublicIntro = row.publicIntro?.trim()?.takeIf { it.isNotEmpty() }
         if (local == null) {
             merchantDao().insertMerchant(MerchantEntity(
                 id = id, name = row.name, aliases = row.aliases, supplyMode = SupplyMode.fromCode(row.supplyMode),
-                stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, menuText = null, ruleNote = diff.missingRuleNote,
+                stance = MerchantStance.TO_EXPLORE, noteUrl = null, notes = null, personalReview = null,
+                publicIntro = incomingPublicIntro, menuText = null, ruleNote = diff.missingRuleNote,
+                canteen = row.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                floor = row.floor?.trim()?.takeIf { it.isNotEmpty() },
+                stall = row.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = windows, dinnerBookingWindow = null, schedule = MerchantSchedule.PERMANENT,
                 openOnEpochDay = null, isArchived = false, deletedAtEpochMillis = null,
                 createdAtEpochMillis = now, updatedAtEpochMillis = now,
             ))
             summary.merchantsAdded++
-        } else if (additions.isNotEmpty() || diff.missingRuleNote != null) {
+        } else if (additions.isNotEmpty() || diff.missingRuleNote != null ||
+            (local.publicIntro == null && incomingPublicIntro != null) ||
+            local.canteen == null && row.canteen?.trim().orEmpty().isNotEmpty() ||
+            local.floor == null && row.floor?.trim().orEmpty().isNotEmpty() ||
+            local.stall == null && row.stall?.trim().orEmpty().isNotEmpty()
+        ) {
             merchantDao().updateMerchant(local.copy(
                 ruleNote = diff.missingRuleNote ?: local.ruleNote,
+                publicIntro = incomingPublicIntro ?: local.publicIntro,
+                canteen = local.canteen ?: row.canteen?.trim()?.takeIf { it.isNotEmpty() },
+                floor = local.floor ?: row.floor?.trim()?.takeIf { it.isNotEmpty() },
+                stall = local.stall ?: row.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = windows, updatedAtEpochMillis = now,
             ))
         }
@@ -438,6 +492,7 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
             merchantContactDao().insert(MerchantContact(
                 merchantId = id, wechatId = contact.wechatId, phone = contact.phone,
                 qrBase64 = contact.qrBase64, joinInstructions = contact.joinInstructions,
+                sourceLabel = packSourceLabel,
             ))
         }
         merchantDao().insertChannels(diff.channels.map {

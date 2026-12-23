@@ -35,7 +35,6 @@ import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2Transport
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -129,7 +128,6 @@ class GroupBuyAutofillAndHosted268Test {
         ignored: () -> List<String> = { emptyList() },
     ) = GroupBuyCaptureService(
         ignoredSourcesProvider = { ignored() },
-        ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
         groupBuyRepository = groupBuys,

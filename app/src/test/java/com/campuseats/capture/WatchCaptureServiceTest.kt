@@ -25,7 +25,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -70,7 +69,6 @@ class WatchCaptureServiceTest {
         pickupPoints = PickupPointRepository(database, clock)
         alerts = FakeCaptureAlertPort()
         service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -387,7 +385,6 @@ class WatchCaptureServiceTest {
         val target = merchant("甜品商家A", supplyMode = SupplyMode.ONLINE_BAKERY)
         saveSignalSource(target.merchant.id, "甜品商家A客服", WatchSourceType.MERCHANT_DM)
         service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = CaptureLeadRepository(database, clock, groupBuys),
             groupBuyRepository = groupBuys,
@@ -715,7 +712,6 @@ class WatchCaptureServiceTest {
             triggerMode = TriggerMode.CONDITIONAL,
         )
         val serviceWithEmptyLexicon = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,
@@ -933,7 +929,7 @@ class WatchCaptureServiceTest {
         sources.updateKeywordList(source.id, source.keywordList.copy(block = listOf("报饭")))
         global.value = StoredKeywordList(open = listOf("报饭"))
         val capture = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(), merchants = merchants, leadRepository = leadRepository,
+            merchants = merchants, leadRepository = leadRepository,
             groupBuyRepository = groupBuys, clock = clock, watchSources = sources,
             globalKeywordsProvider = { global.value },
         )

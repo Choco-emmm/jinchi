@@ -5,15 +5,25 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="robots" content="noindex,nofollow,noarchive">
   <meta name="referrer" content="no-referrer">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'">
+  <meta name="theme-color" content="#af3515">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="今吃审核">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <title>管理员审核台 · 今吃</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+  <link rel="apple-touch-icon" href="icon-192.png">
   <link rel="stylesheet" href="style.css">
   <script defer src="main.js"></script>
 </head>
 <body>
   <header>
     <a href="../index.html">← 今吃 Jinchi</a>
-    <span class="tag">管理员审核台</span>
+    <div class="header-right">
+      <span class="tag">管理员审核台</span>
+      <button id="install-btn" type="button" class="secondary install-btn" hidden>安装到桌面</button>
+    </div>
   </header>
   <main>
     <section id="gate">
@@ -25,6 +35,7 @@
         </label>
         <label class="check"><input id="remember-token" type="checkbox"> 在本机浏览器记住令牌（仅限可信设备）</label>
         <p class="muted small">令牌仅随 <code>Authorization: Bearer</code> 请求头发往本站 <code>/v1/admin/*</code>，不会写入网址、Cookie、页面源码或日志。关闭页面后会话令牌会自动清除。</p>
+        <p class="muted small pwa-hint">在手机浏览器菜单选择「添加到主屏幕」，即可像 App 一样从桌面打开审核台。</p>
         <p id="gate-error" class="error" role="alert" hidden></p>
         <button id="gate-submit" type="submit">验证并进入审核台</button>
       </form>
@@ -43,9 +54,9 @@
       </div>
 
       <div class="tabs" role="tablist" aria-label="审核类型">
-        <button id="tab-works" type="button" role="tab" aria-selected="true">清单投稿 <span id="works-count"></span></button>
-        <button id="tab-reports" type="button" role="tab" aria-selected="false">商家举报 <span id="reports-count"></span></button>
-        <button id="tab-restrictions" type="button" role="tab" aria-selected="false">停用与复核 <span id="restrictions-count"></span></button>
+        <button id="tab-works" type="button" role="tab" aria-selected="true"><span>清单投稿</span><span id="works-count" class="tab-count" hidden></span></button>
+        <button id="tab-reports" type="button" role="tab" aria-selected="false"><span>商家举报</span><span id="reports-count" class="tab-count" hidden></span></button>
+        <button id="tab-restrictions" type="button" role="tab" aria-selected="false"><span>停用/复核</span><span id="restrictions-count" class="tab-count" hidden></span></button>
       </div>
       <p id="global-message" class="notice" role="status" hidden></p>
 
@@ -61,7 +72,10 @@
             </select>
           </label>
         </div>
-        <p class="muted small">按最近更新排序。通过含联系方式的稿件前，必须逐项核对联系方式并勾选确认；修订稿沿用服务端版本校验，数据过期时刷新后重审。</p>
+        <details class="guide">
+          <summary>审核说明</summary>
+          <p class="muted small">按最近更新排序。通过含联系方式的稿件前，必须逐项核对联系方式并勾选确认；修订稿沿用服务端版本校验，数据过期时刷新后重审。</p>
+        </details>
         <div id="works-list"></div>
       </section>
 
@@ -79,12 +93,18 @@
             </select>
           </label>
         </div>
-        <p class="muted small">举报人身份、联系方式和举证材料仅管理员可见，不会出现在公开目录或作者接口。勾选涉事项并填写处理理由与后续建议后，将立即停止这些联系方式字段的在线分发，并按作者邮件偏好通知受影响的作者；不会向作者泄露举报人信息。</p>
+        <details class="guide">
+          <summary>审核说明</summary>
+          <p class="muted small">举报人身份、联系方式和举证材料仅管理员可见，不会出现在公开目录或作者接口。勾选涉事项并填写处理理由与后续建议后，将立即停止这些联系方式字段的在线分发，并按作者邮件偏好通知受影响的作者；不会向作者泄露举报人信息。</p>
+        </details>
         <div id="reports-list"></div>
       </section>
 
       <section id="restrictions-panel" role="tabpanel" aria-labelledby="tab-restrictions" hidden>
-        <p class="muted small">这里列出当前停止在线分发的单项联系方式（作者端仅显示脱敏值与理由）和作者提交的复核申请。批准复核后该项恢复在线分发；驳回则继续保持停用。</p>
+        <details class="guide">
+          <summary>处理说明</summary>
+          <p class="muted small">这里列出当前停止在线分发的单项联系方式（作者端仅显示脱敏值与理由）和作者提交的复核申请。批准复核后该项恢复在线分发；驳回则继续保持停用。</p>
+        </details>
         <h2>当前停用项</h2>
         <div id="restrictions-list"></div>
         <h2>作者复核申请</h2>

@@ -1,6 +1,8 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -8,6 +10,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantPrefill
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.setThemedContent
 import org.junit.Rule
@@ -76,5 +79,40 @@ class MerchantEditorLayoutUiTest {
         composeRule.onNodeWithTag("save_merchant_button").performClick()
         composeRule.onNodeWithText("请输入商家主名").assertIsDisplayed()
         assertThat(saved).isNull()
+    }
+
+    @Test
+    fun prefill_seedsNameMenuChannel_andSourceHint_onlyNameRequired() {
+        var saved: MerchantDraft? = null
+        var backInvoked = false
+
+        composeRule.setThemedContent {
+            MerchantEditorScreen(
+                existingProfile = null,
+                initialSupplyMode = SupplyMode.ON_SITE,
+                groups = emptyList(),
+                onBack = { backInvoked = true },
+                onCreateGroupInline = { _, _ -> },
+                onSave = { saved = it },
+                prefill = MerchantPrefill(
+                    name = "三饭",
+                    aliases = listOf("第三食堂"),
+                    menuText = "今日套餐",
+                    channelTarget = "学校第三食堂",
+                    sourceKind = "来自群通知",
+                ),
+            )
+        }
+
+        composeRule.onNodeWithTag("merchant_name_input").assert(hasText("三饭"))
+        composeRule.onNodeWithTag("merchant_menu").assert(hasText("今日套餐"))
+        composeRule.onNodeWithTag("channel_0_target_input").assert(hasText("学校第三食堂"))
+        composeRule.onNodeWithTag("merchant_source_hint").assert(hasText("来自群通知"))
+
+        // 仅名称即可保存；未保存前取消返回不写商家。
+        composeRule.onNodeWithTag("save_merchant_button").performClick()
+        assertThat(saved?.name).isEqualTo("三饭")
+        assertThat(saved?.supplyMode).isEqualTo(SupplyMode.ON_SITE)
+        assertThat(backInvoked).isFalse()
     }
 }

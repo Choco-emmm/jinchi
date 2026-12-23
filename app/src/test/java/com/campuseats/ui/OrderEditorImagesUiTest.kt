@@ -2,7 +2,7 @@ package com.campuseats.ui
 
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
@@ -12,7 +12,6 @@ import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledReason
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.GroupBuyOrder
@@ -20,7 +19,6 @@ import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.ui.groupbuy.GroupBuyOrderEditorDialog
 import com.google.common.truth.Truth.assertThat
@@ -61,11 +59,15 @@ class OrderEditorImagesUiTest {
     }
 
     private fun recognition() = OrderRecognitionService(
-        ocrEngine = FakeOcrEngine("吐司 x1 ¥13.80"),
         l2Client = FakeL2ParserClient(Result.success("""{"totalPaidCents":1380}""")),
         clock = FakeClock(now),
         resolveVision = {
-            VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = true, VisionSupport.SUPPORTED, isOnline = true)
+            VisionEnvironment(
+                visionEnabled = true,
+                configured = true,
+                support = VisionSupport.SUPPORTED,
+                isOnline = true,
+            )
         },
     )
 
@@ -153,8 +155,9 @@ class OrderEditorImagesUiTest {
         }
 
         composeRule.onNodeWithTag("order_scan_screenshot").assertIsDisplayed()
-        composeRule.onNodeWithTag("order_scan_screenshot").assertIsNotEnabled()
-        composeRule.onNodeWithTag("order_open_ai_settings").performClick()
+        composeRule.onNodeWithTag("order_scan_screenshot").assertIsEnabled()
+        composeRule.onNodeWithTag("order_scan_screenshot").performClick()
+        composeRule.onNodeWithTag("vision_guide_open_settings").assertIsDisplayed().performClick()
 
         assertThat(opened).isTrue()
     }

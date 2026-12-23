@@ -115,8 +115,6 @@ fun NotifyCaptureSettingsScreen(
     onToggleCaptureAlerts: (Boolean) -> Unit = {},
     takeoutPlatformEnabled: Boolean = false,
     onToggleTakeoutPlatform: (Boolean) -> Unit = {},
-    takeoutAiAssistedEnabled: Boolean = false,
-    onToggleTakeoutAiAssisted: (Boolean) -> Unit = {},
     onAddWatchSource: WatchSourceAddCallback = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback = { _, _, _, _, _, _, _ -> },
     onRemoveWatchSource: (String) -> Unit = {},
@@ -220,7 +218,7 @@ fun NotifyCaptureSettingsScreen(
             var manual by remember { mutableStateOf(false) }
             SettingsCard(title = "绑定发团来源") {
                 Text(
-                    "群可开免打扰：在微信群把团长设为“关注的群成员”或靠 @所有人，攒够 5 条通知就能一键自动配置。",
+                    "群可开免打扰：在微信群开启 @我、@所有人、群公告通知，或把团长设为“关注的群成员”，攒够 5 条通知就能一键自动配置。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -240,7 +238,7 @@ fun NotifyCaptureSettingsScreen(
 
             SettingsCard(title = "外卖待办") {
                 Text(
-                    "外卖平台的接单、入柜、取餐通知单独跟踪，默认关闭；不与群团购识别混用，也不继承群 AI 权限。",
+                    "外卖平台的接单、入柜、取餐通知单独跟踪，默认关闭；不与群团购识别混用，也不继承群 AI 权限。AI 文字解析在「AI 设置 → 文字解析」独立开关中授权。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -257,21 +255,6 @@ fun NotifyCaptureSettingsScreen(
                         checked = takeoutPlatformEnabled,
                         onCheckedChange = onToggleTakeoutPlatform,
                         modifier = Modifier.testTag("takeout_platform_switch"),
-                    )
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("AI 辅助补全订单号", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "本地缺可靠订单号时，另行授权才交模型补全；失败回落本地",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = takeoutAiAssistedEnabled,
-                        onCheckedChange = onToggleTakeoutAiAssisted,
-                        modifier = Modifier.testTag("takeout_ai_assisted_switch"),
                     )
                 }
             }
@@ -1085,7 +1068,7 @@ internal fun SourceFilterGuidance() {
 internal fun SourceParseModeExplanation(mode: ParseMode) {
     if (mode == ParseMode.LOCAL_ONLY) SourceFilterGuidance()
     val summary = when (mode) {
-        ParseMode.LOCAL_ONLY -> "纯本机离线识别，不产生模型费用。"
+        ParseMode.LOCAL_ONLY -> "纯本机本地规则解析，不产生模型费用。"
         ParseMode.AI_ENHANCED -> "本机初筛后再发给 AI（可能收费）。"
         ParseMode.AI_HOSTED -> "直接发给 AI 判断开团与截单（无需触发词，可能产生更多费用）。"
     }

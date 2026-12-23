@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -58,10 +59,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.MenuRecognition
 import com.campuseats.core.PlatformSchemes
+import com.campuseats.parser.DuplicateCandidate
+import com.campuseats.parser.DuplicateReason
+import com.campuseats.parser.MerchantDuplicateDetector
+import com.campuseats.parser.MerchantIdentityDraft
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantPrefill
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
@@ -93,9 +99,18 @@ fun MerchantEditorScreen(
     onSave: (MerchantDraft) -> Unit,
     /** 菜单截图识别入口：传图片 URI 与结果回调；为空时只保留手动粘贴 / 编辑。 */
     onRecognizeMenuImage: ((String, (Result<MenuRecognition>) -> Unit) -> Unit)? = null,
+    visionDecision: com.campuseats.core.VisionDecision? = null,
+    onOpenAiSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
+    /** 从捕获流程带进入的上下文预填；仅初始化表单，取消 / 返回不回写宿主。 */
+    prefill: MerchantPrefill = MerchantPrefill(),
+    /** 当前已有商家，用于新建 / 编辑时提示疑似重复；只读，不自动合并。 */
+    existingMerchants: List<MerchantProfile> = emptyList(),
+    /** 「查看已有」跳转到已有商家详情；为空时不展示该入口。 */
+    onViewExistingMerchant: ((String) -> Unit)? = null,
 ) {
     var name by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.name ?: "")
+        mutableStateOf(existingProfile?.merchant?.name ?: prefill.name)
     }
     var supplyMode by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.supplyMode ?: initialSupplyMode)
@@ -113,10 +128,22 @@ fun MerchantEditorScreen(
         mutableStateOf(existingProfile?.merchant?.notes ?: "")
     }
     var menuText by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.menuText ?: "")
+        mutableStateOf(existingProfile?.merchant?.menuText ?: prefill.menuText ?: "")
     }
     var menuNotice by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
     var menuRecognizing by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    var showVisionGuide by remember { mutableStateOf(false) }
+    val menuEntryDisabled = visionDecision is com.campuseats.core.VisionDecision.EntryDisabled
+    if (showVisionGuide) {
+        val reason = (visionDecision as? com.campuseats.core.VisionDecision.EntryDisabled)?.reason
+            ?: com.campuseats.core.VisionEntryDisabledReason.NOT_CONFIGURED
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
     val pickMenuScreenshot = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val recognize = onRecognizeMenuImage
         if (uri == null || recognize == null) return@rememberLauncherForActivityResult
@@ -135,10 +162,31 @@ fun MerchantEditorScreen(
     var ruleNote by remember(existingProfile?.merchant?.id) {
         mutableStateOf(existingProfile?.merchant?.ruleNote ?: "")
     }
+    var personalReview by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.personalReview ?: "")
+    }
+    var publicIntro by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.publicIntro ?: "")
+    }
+    var school by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.school ?: "")
+    }
+    var campus by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.campus ?: "")
+    }
+    var canteen by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.canteen ?: "")
+    }
+    var floor by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.floor ?: "")
+    }
+    var stall by remember(existingProfile?.merchant?.id) {
+        mutableStateOf(existingProfile?.merchant?.stall ?: "")
+    }
     var aliasInput by remember { mutableStateOf("") }
     val aliases = remember(existingProfile?.merchant?.id) {
         mutableStateListOf<String>().apply {
-            existingProfile?.merchant?.aliases?.let { addAll(it) }
+            existingProfile?.merchant?.aliases?.let { addAll(it) } ?: addAll(prefill.aliases)
         }
     }
     var selectedGroupIds by remember(existingProfile?.merchant?.id) {
@@ -164,12 +212,14 @@ fun MerchantEditorScreen(
                     SupplyMode.CAMPUS_GROUP_MEAL -> ChannelPlatform.WECHAT_GROUP
                     SupplyMode.ONLINE_BAKERY -> ChannelPlatform.WEIDIAN
                     SupplyMode.RETAIL_BRAND -> ChannelPlatform.TAOBAO_TMALL
+                    SupplyMode.ON_SITE -> ChannelPlatform.OFFLINE_MARKET
                 }
                 add(
                     EditableChannelRow(
                         platform = defaultPlatform,
+                        rawTarget = prefill.channelTarget ?: "",
                         isPreferred = true,
-                        bindAsSource = defaultBindAsSource(defaultPlatform, ""),
+                        bindAsSource = defaultBindAsSource(defaultPlatform, prefill.channelTarget ?: ""),
                     )
                 )
             }
@@ -178,41 +228,142 @@ fun MerchantEditorScreen(
 
     var validationError by remember { mutableStateOf<String?>(null) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
+    val duplicateDetector = remember { MerchantDuplicateDetector() }
+    var duplicateAcknowledgedSignature by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
+    var showDuplicateSaveDialog by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    val duplicateIdentity = MerchantIdentityDraft(
+        name = name.trim(),
+        aliases = aliases.toList(),
+        channelTargets = channelRows.map { it.rawTarget },
+        school = school.trim().takeIf { it.isNotEmpty() },
+        campus = campus.trim().takeIf { it.isNotEmpty() },
+    )
+    val duplicateSignature = listOf(
+        duplicateIdentity.name,
+        duplicateIdentity.aliases.joinToString("\u0001"),
+        duplicateIdentity.channelTargets.joinToString("\u0001"),
+        duplicateIdentity.school.orEmpty(),
+        duplicateIdentity.campus.orEmpty(),
+    ).joinToString("\u0002")
+    val duplicateCandidates = remember(duplicateIdentity, existingMerchants, existingProfile?.merchant?.id) {
+        duplicateDetector.findCandidates(
+            draft = duplicateIdentity,
+            merchants = existingMerchants,
+            selfId = existingProfile?.merchant?.id,
+        )
+    }
+    val showDuplicateWarning = duplicateCandidates.isNotEmpty() && duplicateAcknowledgedSignature != duplicateSignature
 
-    val onSaveClicked: () -> Unit = {
+    val submitDraft: () -> Unit = {
         val trimmedName = name.trim()
         val validChannels = channelRows.filter { it.rawTarget.isNotBlank() }
+        validationError = null
+        onSave(
+            MerchantDraft(
+                id = existingProfile?.merchant?.id,
+                name = trimmedName,
+                aliases = aliases.toList(),
+                supplyMode = supplyMode,
+                schedule = schedule,
+                stance = stance,
+                noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
+                notes = notes.trim().takeIf { it.isNotEmpty() },
+                personalReview = personalReview.trim().takeIf { it.isNotEmpty() },
+                publicIntro = publicIntro.trim().takeIf { it.isNotEmpty() },
+                menuText = menuText.trim(),
+                ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
+                school = school.trim().takeIf { it.isNotEmpty() },
+                campus = campus.trim().takeIf { it.isNotEmpty() },
+                canteen = canteen.trim().takeIf { it.isNotEmpty() },
+                floor = floor.trim().takeIf { it.isNotEmpty() },
+                stall = stall.trim().takeIf { it.isNotEmpty() },
+                groupIds = selectedGroupIds,
+                channels = validChannels.map { row ->
+                    ChannelEntryDraft(
+                        id = row.id,
+                        platform = row.platform,
+                        label = row.label,
+                        rawTarget = row.rawTarget,
+                        isPreferred = row.isPreferred,
+                        bindAsWatchSource = row.bindAsSource,
+                    )
+                },
+            ),
+        )
+    }
+    val onSaveClicked: () -> Unit = {
         when {
-            trimmedName.isEmpty() -> validationError = "请输入商家主名"
-            else -> {
-                validationError = null
-                onSave(
-                    MerchantDraft(
-                        id = existingProfile?.merchant?.id,
-                        name = trimmedName,
-                        aliases = aliases.toList(),
-                        supplyMode = supplyMode,
-                        schedule = schedule,
-                        stance = stance,
-                        noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
-                        notes = notes.trim().takeIf { it.isNotEmpty() },
-                        menuText = menuText.trim(),
-                        ruleNote = ruleNote.trim().takeIf { it.isNotEmpty() },
-                        groupIds = selectedGroupIds,
-                        channels = validChannels.map { row ->
-                            ChannelEntryDraft(
-                                id = row.id,
-                                platform = row.platform,
-                                label = row.label,
-                                rawTarget = row.rawTarget,
-                                isPreferred = row.isPreferred,
-                                bindAsWatchSource = row.bindAsSource,
-                            )
-                        },
-                    ),
-                )
+            name.trim().isEmpty() -> {
+                showDuplicateSaveDialog = false
+                validationError = "请输入商家主名"
             }
+            showDuplicateWarning -> {
+                validationError = null
+                showDuplicateSaveDialog = true
+            }
+            else -> submitDraft()
         }
+    }
+
+    if (showDuplicateSaveDialog && duplicateCandidates.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { showDuplicateSaveDialog = false },
+            title = { Text("疑似重复商家") },
+            text = {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier
+                        .heightIn(max = 320.dp)
+                        .verticalScroll(rememberScrollState()),
+                ) {
+                    Text(
+                        "已有商家与本条记录相似，不会自动合并。你可以查看已有商家，或确认后仍然保存。",
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                    duplicateCandidates.forEach { candidate ->
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.testTag("merchant_duplicate_candidate_${candidate.profile.merchant.id}"),
+                        ) {
+                            Text(
+                                text = candidate.profile.merchant.name,
+                                style = MaterialTheme.typography.titleSmall,
+                            )
+                            Text(
+                                text = duplicateCandidateDetail(candidate),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            onViewExistingMerchant?.let { viewExisting ->
+                                TextButton(
+                                    onClick = {
+                                        showDuplicateSaveDialog = false
+                                        viewExisting(candidate.profile.merchant.id)
+                                    },
+                                    modifier = Modifier.testTag("merchant_duplicate_view_existing_${candidate.profile.merchant.id}"),
+                                ) { Text("查看已有") }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        duplicateAcknowledgedSignature = duplicateSignature
+                        showDuplicateSaveDialog = false
+                        submitDraft()
+                    },
+                    modifier = Modifier.testTag("merchant_duplicate_save_anyway"),
+                ) { Text(if (existingProfile == null) "仍要另建并保存" else "仍然保存") }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showDuplicateSaveDialog = false },
+                    modifier = Modifier.testTag("merchant_duplicate_back"),
+                ) { Text("返回修改") }
+            },
+        )
     }
 
     Scaffold(
@@ -290,6 +441,53 @@ fun MerchantEditorScreen(
                         .fillMaxWidth()
                         .testTag("merchant_name_input"),
                 )
+                prefill.sourceKind?.takeIf { it.isNotBlank() }?.let { source ->
+                    Text(
+                        text = source,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.testTag("merchant_source_hint"),
+                    )
+                }
+                if (showDuplicateWarning) {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.errorContainer),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("merchant_duplicate_warning"),
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(12.dp),
+                        ) {
+                            Text(
+                                text = "疑似已存在相似商家，不会自动合并：",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            duplicateCandidates.forEach { candidate ->
+                                Text(
+                                    text = "· ${candidate.profile.merchant.name}（${duplicateCandidateDetail(candidate)}）",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            }
+                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                onViewExistingMerchant?.let { viewExisting ->
+                                    TextButton(
+                                        onClick = { viewExisting(duplicateCandidates.first().profile.merchant.id) },
+                                        modifier = Modifier.testTag("merchant_duplicate_view_existing"),
+                                    ) { Text("查看已有") }
+                                }
+                                TextButton(
+                                    onClick = { duplicateAcknowledgedSignature = duplicateSignature },
+                                    modifier = Modifier.testTag("merchant_duplicate_create_anyway"),
+                                ) { Text(if (existingProfile == null) "仍要另建" else "仍然保存") }
+                            }
+                        }
+                    }
+                }
 
             // 供给形态
             SectionHeader("供给形态")
@@ -437,6 +635,25 @@ fun MerchantEditorScreen(
                         .testTag("merchant_notes"),
                 )
 
+                OutlinedTextField(
+                    value = personalReview,
+                    onValueChange = { personalReview = it },
+                    label = {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text("本人评价（选填）")
+                            NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
+                        }
+                    },
+                    placeholder = { Text("只记在本机：口味、份量、值不值；不进清单与分享") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_personal_review"),
+                )
+
                 // 发团规律说明（锁定规则：用于 AI 托管、AI 识图与智能配置，不被提炼结果改写）
                 OutlinedTextField(
                     value = ruleNote,
@@ -447,6 +664,64 @@ fun MerchantEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("merchant_rule_note"),
+                )
+            }
+
+            EditorFormCard("位置（选填）") {
+                OutlinedTextField(
+                    value = school,
+                    onValueChange = { school = it },
+                    label = { Text("学校") },
+                    placeholder = { Text("如：广东工业大学") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_school"),
+                )
+                OutlinedTextField(
+                    value = campus,
+                    onValueChange = { campus = it },
+                    label = { Text("校区") },
+                    placeholder = { Text("如：大学城校区") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_campus"),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    OutlinedTextField(
+                        value = canteen,
+                        onValueChange = { canteen = it },
+                        label = { Text("食堂 / 园所") },
+                        placeholder = { Text("如：三饭") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("merchant_canteen"),
+                    )
+                    OutlinedTextField(
+                        value = floor,
+                        onValueChange = { floor = it },
+                        label = { Text("楼层") },
+                        placeholder = { Text("如：二楼") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("merchant_floor"),
+                    )
+                }
+                OutlinedTextField(
+                    value = stall,
+                    onValueChange = { stall = it },
+                    label = { Text("具名档口（不要求编号）") },
+                    placeholder = { Text("如：泰岛蛋") },
+                    singleLine = true,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_stall"),
                 )
             }
 
@@ -462,12 +737,21 @@ fun MerchantEditorScreen(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    if (onRecognizeMenuImage != null) OutlinedButton(
-                        onClick = { pickMenuScreenshot.launch("image/*") },
+                    if (onRecognizeMenuImage != null && visionDecision !is com.campuseats.core.VisionDecision.EntryHidden) OutlinedButton(
+                        onClick = {
+                            if (menuEntryDisabled || visionDecision == null) showVisionGuide = true
+                            else pickMenuScreenshot.launch("image/*")
+                        },
                         enabled = !menuRecognizing,
                         modifier = Modifier.testTag("merchant_menu_recognize"),
                     ) {
-                        Text(if (menuRecognizing) "识别中…" else "截图识别菜单")
+                        Text(
+                            when {
+                                menuRecognizing -> "识别中…"
+                                menuEntryDisabled -> "识图暂不可用"
+                                else -> "截图识别菜单"
+                            }
+                        )
                     }
                 }
                 OutlinedTextField(
@@ -483,6 +767,17 @@ fun MerchantEditorScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("merchant_menu"),
+                )
+
+                OutlinedTextField(
+                    value = publicIntro,
+                    onValueChange = { publicIntro = it },
+                    label = { Text("可分享的商家介绍（选填）") },
+                    placeholder = { Text("对外展示：主打口味、适合人群；私人备注与本人评价不进分享") },
+                    minLines = 2,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("merchant_public_intro"),
                 )
 
                 // 攻略 / 菜单链接
@@ -720,6 +1015,21 @@ private fun SectionHeader(title: String) {
         fontWeight = FontWeight.SemiBold,
         color = MaterialTheme.colorScheme.onSurface,
     )
+}
+
+private fun duplicateCandidateDetail(candidate: DuplicateCandidate): String {
+    val reason = candidate.reasons.joinToString("、") { item ->
+        when (item) {
+            DuplicateReason.NAME -> "名称"
+            DuplicateReason.ALIAS -> "别名"
+            DuplicateReason.CHANNEL -> "渠道"
+        }
+    }
+    return if (DuplicateReason.CHANNEL in candidate.reasons && candidate.matchedOn.isNotBlank()) {
+        "按${reason}匹配：${candidate.matchedOn}"
+    } else {
+        "按${reason}匹配"
+    }
 }
 
 private fun channelHint(platform: ChannelPlatform): String = when (platform) {

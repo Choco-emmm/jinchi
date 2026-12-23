@@ -5,14 +5,17 @@ import com.campuseats.capture.ContactExtractionCandidate
 import com.campuseats.capture.ContactExtractionParser
 import com.campuseats.capture.ContactExtractionService
 import com.campuseats.capture.ContactExtractionSaver
-import com.campuseats.capture.OcrEngine
 import com.campuseats.core.AppContainer
+import com.campuseats.core.VisionEntryDisabledException
+import com.campuseats.core.VisionEnvironment
+import com.campuseats.core.VisionSupport
 import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
+import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -32,10 +35,13 @@ import org.robolectric.annotation.Config
 class ContactExtractionTest {
     @get:Rule val temp = TemporaryFolder()
 
-    private class FakeOcr(private val text: String, private val fail: Boolean = false) : OcrEngine {
-        override suspend fun recognizeText(imageUri: String): Result<String> =
-            if (fail) Result.failure(IllegalStateException("read failed")) else Result.success(text)
-    }
+    private fun aiEnv() = VisionEnvironment(
+        visionEnabled = true,
+        configured = true,
+        support = VisionSupport.SUPPORTED,
+        isOnline = true,
+        visionPrivacyAcknowledged = true,
+    )
 
     @Test fun extractsMultipleContactsAndInstructionsWithoutInventingValues() {
         val raw = "1. 张三 微信：zhangsan_88 电话 13800138000 加我备注张三\n2. 李四 wxid_lisi_12345 扫码进群，备注李四\n3. 王五 有二维码"
@@ -71,13 +77,42 @@ class ContactExtractionTest {
     }
 
     @Test fun screenshotAndTextUseSameParserAndFailClearly() = runBlocking {
-        val service = ContactExtractionService(FakeOcr("微信：shot_boss88 进群备注姓名", fail = false))
+        val l2 = FakeL2ParserClient(Result.success("微信：shot_boss88 进群备注姓名"))
+        val service = ContactExtractionService(
+            l2Client = l2,
+            resolveVision = { aiEnv() },
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+        )
         val fromImage = service.analyzeImage("content://screenshot").getOrThrow()
         assertThat(fromImage.candidates.single().wechatId).isEqualTo("shot_boss88")
         assertThat(service.analyzeText("微信：shot_boss88 进群备注姓名").getOrThrow()).isEqualTo(fromImage)
-        assertThat(ContactExtractionService(FakeOcr("")).analyzeImage("x").isFailure).isTrue()
-        assertThat(ContactExtractionService(FakeOcr("", fail = true)).analyzeImage("x").isFailure).isTrue()
+
+        val missingImage = ContactExtractionService(l2, resolveVision = { aiEnv() }, imageDataUrlProvider = { null })
+        assertThat(missingImage.analyzeImage("x").isFailure).isTrue()
+
+        val failingL2 = FakeL2ParserClient(Result.failure(java.net.SocketTimeoutException("read timed out")))
+        val failingService = ContactExtractionService(
+            l2Client = failingL2,
+            resolveVision = { aiEnv() },
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+        )
+        assertThat(failingService.analyzeImage("x").isFailure).isTrue()
         assertThat(service.analyzeText(" ").isFailure).isTrue()
+    }
+
+    @Test fun entryDisabled_doesNotCallAi() = runBlocking {
+        val l2 = FakeL2ParserClient(Result.success("微信：shot_boss88"))
+        val disabled = ContactExtractionService(
+            l2Client = l2,
+            resolveVision = { aiEnv().copy(visionEnabled = false) },
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+        )
+
+        val result = disabled.analyzeImage("x")
+
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
+        assertThat(l2.callCount).isEqualTo(0)
     }
 
     @Test fun saveAndCorrectNeverSilentlyOverwriteExistingContacts() = runBlocking {

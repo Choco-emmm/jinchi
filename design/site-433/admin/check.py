@@ -1,5 +1,7 @@
 """Run with python -B design/site-433/admin/check.py and Playwright."""
+import json
 import os
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -28,7 +30,16 @@ class AdminUi(CatalogTest):
         )
 
     def open_admin(self, page, origin):
-        for path in ("index.html", "main.js", "style.css"):
+        assets = (
+            "index.html",
+            "main.js",
+            "style.css",
+            "manifest.webmanifest",
+            "sw.js",
+            "icon-192.png",
+            "icon-512.png",
+        )
+        for path in assets:
             page.route(
                 origin + "admin/" + path,
                 lambda route: route.fulfill(path=root / "admin" / route.request.url.split("/")[-1]),
@@ -102,9 +113,33 @@ class AdminUi(CatalogTest):
             assert "Bearer admin" not in page.locator("body").inner_text()
             assert page.evaluate("document.body.scrollWidth <= innerWidth")
 
-            # Review pending contacts work: approve requires explicit contact confirmation.
+            # PWA metadata is linked and the install button only appears when the browser offers installation.
+            assert page.evaluate("document.querySelector('link[rel=manifest]').href.endsWith('/admin/manifest.webmanifest')")
+            expect(page.locator("#install-btn")).to_be_hidden()
+            page.evaluate("""() => {
+              const event = new Event('beforeinstallprompt');
+              event.prompt = () => { window.__installPrompted = true; };
+              event.userChoice = Promise.resolve({ outcome: 'accepted' });
+              window.dispatchEvent(event);
+            }""")
+            expect(page.locator("#install-btn")).to_be_visible()
+            page.locator("#install-btn").click()
+            expect(page.locator("#install-btn")).to_be_hidden()
+            assert page.evaluate("window.__installPrompted === true")
+
+            # On a narrow phone screen, pending cards are collapsed by default with a compact summary.
             card = page.locator("article", has_text="待审联系方式清单")
+            toggle = card.get_by_role("button", name="展开核对")
+            expect(toggle).to_be_visible()
+            expect(card.locator(".card-body")).to_be_hidden()
+            expect(card.locator(".card-summary")).to_contain_text("1 家商家")
+            expect(card.locator(".card-summary")).to_contain_text("1 条联系方式")
+            toggle.click()
+            expect(card.locator(".card-body")).to_be_visible()
+            expect(card.locator(".card-toggle")).to_have_text("收起")
             expect(card).to_contain_text("wx_admin_secret")
+
+            # Review pending contacts work: approve requires explicit contact confirmation.
             approve = card.get_by_role("button", name="通过并发布")
             expect(approve).to_be_disabled()
             card.locator("input[data-role=work-contact-confirm]").check()
@@ -119,6 +154,7 @@ class AdminUi(CatalogTest):
 
             # Return requires a reason; after filling it succeeds.
             card = page.locator("article", has_text="待退回空白说明清单")
+            card.get_by_role("button", name="展开核对").click()
             card.get_by_role("button", name="退回修改").click()
             expect(card.locator(".error")).to_contain_text("必须填写处理原因")
             card.locator("textarea[data-role=work-reason]").fill("简介缺少有效说明")
@@ -130,6 +166,8 @@ class AdminUi(CatalogTest):
             # Report review: require reason/nextStep; request supplement then verify with selected ref.
             page.locator("#tab-reports").click()
             rcard = page.locator("article[data-report-id]", has_text="举报商家")
+            expect(rcard.locator(".card-body")).to_be_hidden()
+            rcard.get_by_role("button", name="展开核对").click()
             expect(rcard).to_contain_text("张老板")
             expect(rcard).to_contain_text("13900001234")
             rcard.get_by_role("button", name="要求举报人补件").click()
@@ -141,6 +179,7 @@ class AdminUi(CatalogTest):
             expect(page.locator("#reports-list")).to_contain_text("待补充材料")
 
             rcard = page.locator("article[data-report-id]", has_text="举报商家")
+            rcard.get_by_role("button", name="展开核对").click()
             # targetField=wechatId matches one ref; explicit selection is still validated.
             check = rcard.locator("input[data-role=report-contact-item][data-field=wechatId]")
             check.uncheck()
@@ -168,6 +207,8 @@ class AdminUi(CatalogTest):
             expect(page.locator("#restrictions-list")).to_contain_text("微信号 · wx***et")
             expect(page.locator("#restrictions-list")).to_contain_text("已停用")
             acard = page.locator("article[data-appeal-id]", has_text="举报商家")
+            expect(acard.locator(".card-body")).to_be_hidden()
+            acard.get_by_role("button", name="展开核对").click()
             expect(acard).to_contain_text("已获商家授权")
             expect(acard).to_contain_text("wx***et")
             expect(acard).not_to_contain_text("商家老板")
@@ -225,6 +266,9 @@ class AdminUi(CatalogTest):
             assert page.evaluate("sessionStorage.getItem('jinchi.admin.token') === 'admin'")
             assert page.evaluate("localStorage.getItem('jinchi.admin.token') === null")
             card = page.locator("article", has_text="待下架作品")
+            # Desktop keeps cards expanded and hides the phone-only collapse control.
+            expect(card.locator(".card-body")).to_be_visible()
+            expect(card.locator(".card-toggle")).to_be_hidden()
             card.get_by_role("button", name="确认下架并停止公开").click()
             expect(card.locator(".error")).to_contain_text("必须填写处理原因")
             card.locator("textarea[data-role=work-reason]").fill("商家申请下架")
@@ -233,9 +277,37 @@ class AdminUi(CatalogTest):
             row = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
             self.assertEqual(("removed", "商家申请下架"), (row["status"], row["reason"]))
             # Page source/scripts never contain the admin token.
-            for name in ("index.html", "main.js", "style.css"):
+            for name in ("index.html", "main.js", "style.css", "manifest.webmanifest", "sw.js"):
                 self.assertNotIn("CAMPUS_ADMIN_TOKEN=", (root / "admin" / name).read_text(encoding="utf-8"))
             browser.close()
+
+    def test_pwa_manifest_icons_and_service_worker_boundary(self):
+        admin = root / "admin"
+        manifest = json.loads((admin / "manifest.webmanifest").read_text(encoding="utf-8"))
+        self.assertEqual("今吃审核台", manifest["name"])
+        self.assertEqual("standalone", manifest["display"])
+        self.assertEqual("./index.html", manifest["start_url"])
+        self.assertEqual("./", manifest["scope"])
+        self.assertEqual("#af3515", manifest["theme_color"])
+        for icon in manifest["icons"]:
+            expected = int(icon["sizes"].split("x")[0])
+            data = (admin / icon["src"].lstrip("./")).read_bytes()
+            self.assertEqual(b"\x89PNG\r\n\x1a\n", data[:8])
+            self.assertEqual((expected, expected), struct.unpack(">II", data[16:24]))
+
+        sw = (admin / "sw.js").read_text(encoding="utf-8")
+        shell = sw.split("const SHELL_ASSETS = [", 1)[1].split("];", 1)[0]
+        self.assertIn("./index.html", shell)
+        self.assertIn("./main.js", shell)
+        self.assertNotIn("/v1/", shell)
+        self.assertIn("url.pathname.startsWith('/v1/')", sw)
+        self.assertIn("request.headers.has('authorization')", sw)
+        self.assertIn("request.method !== 'GET'", sw)
+        main_js = (admin / "main.js").read_text(encoding="utf-8")
+        self.assertIn("navigator.serviceWorker.register('./sw.js', { scope: './' })", main_js)
+        index = (admin / "index.html").read_text(encoding="utf-8")
+        self.assertIn('rel="manifest" href="manifest.webmanifest"', index)
+        self.assertIn('rel="apple-touch-icon" href="icon-192.png"', index)
 
 
 if __name__ == "__main__":

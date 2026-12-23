@@ -620,6 +620,7 @@ fun GroupBuysAndLeadsSection(
             quickCreate = onQuickCreateMerchant,
             tagPrefix = "lead_merchant_picker",
             title = if (bindTarget.merchantId == null) "绑定到哪个商家？" else "改绑到哪个商家？",
+            quickCreateDefaultName = bindTarget.candidateMerchantName.orEmpty(),
             bindAsSource = rebindBindAsSource,
             onBindAsSourceChange = { rebindBindAsSource = it },
             rememberAlias = rebindRememberAlias,

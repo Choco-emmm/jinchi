@@ -1,5 +1,15 @@
 package com.campuseats.capture
 
+import com.campuseats.core.VisionDecision
+import com.campuseats.core.VisionEntryDisabledException
+import com.campuseats.core.VisionEnvironment
+import com.campuseats.core.VisionRecognitionPolicy
+import com.campuseats.core.VisionSupport
+import com.campuseats.core.readVisionImage
+import com.campuseats.core.visionErrorMessage
+import com.campuseats.parser.AiModule
+import com.campuseats.parser.L2ParserClient
+import com.campuseats.parser.ParseInput
 import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantContactRepository
 import kotlinx.coroutines.CancellationException
@@ -105,9 +115,14 @@ object ContactExtractionParser {
         .trim()
 }
 
-/** OCR 或手工文本进入同一解析器；不调用模型，也不写数据库。 */
+/**
+ * 联系人提取：手工文本走本地正则；截图只由用户授权的视觉模型转写文字后走同一解析器。
+ * 不保留本地 OCR，不写数据库，读不清时不猜。
+ */
 class ContactExtractionService(
-    private val ocrEngine: OcrEngine,
+    private val l2Client: L2ParserClient? = null,
+    private val resolveVision: (suspend () -> VisionEnvironment)? = null,
+    private val imageDataUrlProvider: suspend (String) -> String? = { null },
 ) {
     fun analyzeText(text: String): Result<ContactExtractionResult> {
         if (text.isBlank()) return Result.failure(IllegalArgumentException("请先粘贴或输入老板发来的文字"))
@@ -115,15 +130,45 @@ class ContactExtractionService(
     }
 
     suspend fun analyzeImage(imageUri: String): Result<ContactExtractionResult> {
-        val text = try {
-            ocrEngine.recognizeText(imageUri).getOrThrow()
-        } catch (cancelled: CancellationException) {
-            throw cancelled
-        } catch (failure: Exception) {
-            return Result.failure(IllegalStateException("这张截图识别失败，可以换一张清晰截图或手工填写"))
+        val env = resolveVision?.invoke()
+            ?: VisionEnvironment(visionEnabled = false, configured = false, support = VisionSupport.UNKNOWN, isOnline = false)
+        return when (val decision = VisionRecognitionPolicy.decideImage(env)) {
+            is VisionDecision.EntryDisabled ->
+                Result.failure(VisionEntryDisabledException(decision.reason))
+
+            VisionDecision.EntryHidden ->
+                Result.failure(VisionEntryDisabledException(com.campuseats.core.VisionEntryDisabledReason.NOT_ENABLED))
+
+            VisionDecision.DirectUpload -> extractWithAi(imageUri)
         }
+    }
+
+    private suspend fun extractWithAi(imageUri: String): Result<ContactExtractionResult> {
+        val client = l2Client ?: return Result.failure(IllegalStateException("AI 客户端未装配"))
+        val dataUrl = readVisionImage(imageUri, imageDataUrlProvider)
+            ?: return Result.failure(IllegalStateException("这张截图读取失败，可以换一张清晰截图或手工填写"))
+        val text = runCatching {
+            client.parse(
+                ParseInput(
+                    systemPrompt = CONTACT_SYSTEM_PROMPT,
+                    imageUri = dataUrl,
+                    text = "",
+                    module = AiModule.VISION,
+                ),
+            ).getOrThrow()
+        }.getOrElse { error ->
+            if (error is CancellationException) throw error
+            return Result.failure(IllegalStateException(visionErrorMessage(error), error))
+        }.trim()
         if (text.isBlank()) return Result.failure(IllegalStateException("没有识别到文字，可以换一张清晰截图或手工填写"))
         return Result.success(ContactExtractionParser.parse(text))
+    }
+
+    private companion object {
+        const val CONTACT_SYSTEM_PROMPT =
+            "你是截图文案转写器。逐字提取这张截图中与联系人有关的文字：" +
+                "微信号、微信、手机号、电话、入群 / 拉群 / 备注 / 扫码说明、二维码相关文字。" +
+                "每段联系人之间空一行，保留原文，不要解释、不要编造、不要补全缺失号码。没有相关内容时输出空。"
     }
 }
 

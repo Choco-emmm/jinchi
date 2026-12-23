@@ -2,7 +2,6 @@ package com.campuseats.ui.pantry
 
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,8 +23,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -51,6 +54,7 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.VisionDecision
 import com.campuseats.order.OrderRecognitionService
+import com.campuseats.storage.InflightOrderEntry
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PRIVATE_SOURCE_FALLBACK
 import com.campuseats.storage.PantryItem
@@ -64,16 +68,31 @@ import com.campuseats.storage.expiryRelativeLabel
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.components.FoodArtTags
 import com.campuseats.ui.components.JinchiCard
+import com.campuseats.ui.components.StatusPill
 import com.campuseats.ui.components.foodArtInput
 import com.campuseats.ui.theme.LocalSemanticColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
+/** 囤货页一级分区：食品柜 / 在途 / 想买 / 历史。 */
+private enum class PantryPartition(val label: String, val tag: String) {
+    PANTRY("食品柜", "pantry_partition_pantry"),
+    INFLIGHT("在途", "pantry_partition_inflight"),
+    WANT("想买", "pantry_partition_want"),
+    HISTORY("历史", "pantry_partition_history"),
+    ;
+
+    companion object {
+        fun fromName(name: String): PantryPartition = entries.firstOrNull { it.name == name } ?: PANTRY
+    }
+}
+
 /**
- * 「囤货」页签主体：现货 / 历史批次双列插画网格与紧凑列表可切换，
- * 批次卡片提供相邻加减数量控件；单次扣减后以非阻断浮条给出撤回与记一笔，
- * 不遮挡连续操作。历史批次保留补货入库与加入常回购。
+ * 「囤货」页签主体：食品柜 / 在途 / 想买 / 历史四个一级分区可切换；食品柜内双列插画网格
+ * 与紧凑列表可切换并记住选择，同来源 / 温区 / 单位的批次聚合展示总量、批次数与最近到期日，
+ * 每批数量、日期与价格可下钻查看。批次卡片保留相邻加减数量控件；单次扣减后以非阻断浮条
+ * 给出撤回与记一笔，不遮挡连续操作。历史批次保留补货入库与加入常回购。
  */
 @Composable
 fun PantryTabContent(
@@ -105,6 +124,7 @@ fun PantryTabContent(
     photoPort: MealPhotoPort? = null,
     visionDecision: VisionDecision? = null,
     onOpenAiSettings: () -> Unit = {},
+    onDismissVisionEntry: (() -> Unit)? = null,
     onImportPantryItems: suspend (List<PantryItemDraft>) -> Unit = {},
 ) {
     var showDepleted by rememberSaveable { mutableStateOf(false) }
@@ -118,7 +138,28 @@ fun PantryTabContent(
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
+    var showVisionGuide by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
+    if (showVisionGuide) {
+        val reason = (visionDecision as? VisionDecision.EntryDisabled)?.reason
+            ?: com.campuseats.core.VisionEntryDisabledReason.NOT_CONFIGURED
+        com.campuseats.ui.components.VisionEntryGuidanceDialog(
+            reason = reason,
+            onOpenSettings = onOpenAiSettings,
+            onDismiss = { showVisionGuide = false },
+            onDontShowAgain = onDismissVisionEntry,
+        )
+    }
+
+    var partitionName by rememberSaveable { mutableStateOf(PantryPartition.PANTRY.name) }
+    val partition = PantryPartition.fromName(partitionName)
+    var sortName by rememberSaveable { mutableStateOf(PantrySortOption.DEFAULT.name) }
+    val sortOption = PantrySortOption.entries.firstOrNull { it.name == sortName } ?: PantrySortOption.DEFAULT
+
+    fun choosePartition(next: PantryPartition) {
+        partitionName = next.name
+        showDepleted = next == PantryPartition.HISTORY
+    }
 
     // 短时反馈自动收起：新的扣减会重置计时，浮条不拦截列表连续操作。
     LaunchedEffect(notice) {
@@ -147,7 +188,9 @@ fun PantryTabContent(
         filterPantryItems(depleted, searchQuery, merchantSearchInfo)
             .filter { zoneFilter == null || it.storageType == zoneFilter }
     }
-    val list = if (showDepleted) filteredDepleted else filteredStock
+    val stockGroups = remember(filteredStock, sortOption, todayEpochDay) {
+        sortPantryGroups(groupPantryBatches(filteredStock), sortOption, todayEpochDay)
+    }
     val searchActive = searchQuery.isNotBlank()
 
     Box(
@@ -163,163 +206,164 @@ fun PantryTabContent(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
-                SpaceInflightOverviewBar(
-                    onOpenActivity = onOpenActivity,
-                    snapshot = spaceSnapshot,
-                    onSetStatus = onSetSpaceStatus,
-                    onSetCap = onSetSpaceCap,
-                    onSetNote = onSetSpaceNote,
+                PantryPartitionRow(
+                    partition = partition,
+                    onSelect = ::choosePartition,
                 )
             }
 
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                ReplenishmentSection(
-                    entries = replenishment,
-                    onLaunch = onLaunchReplenishment,
-                )
-            }
-
-            item(span = { GridItemSpan(maxLineSpan) }) {
-                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = !showDepleted,
-                            onClick = { showDepleted = false },
-                            label = { Text("当前现货 ${filteredStock.size}") },
-                            modifier = Modifier.testTag("pantry_toggle_stock"),
-                        )
-                        FilterChip(
-                            selected = showDepleted,
-                            onClick = { showDepleted = true },
-                            label = { Text("历史批次 ${filteredDepleted.size}") },
-                            modifier = Modifier.testTag("pantry_toggle_depleted"),
+            when (partition) {
+                PantryPartition.PANTRY -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        SpaceInflightOverviewBar(
+                            onOpenActivity = onOpenActivity,
+                            snapshot = spaceSnapshot,
+                            onSetStatus = onSetSpaceStatus,
+                            onSetCap = onSetSpaceCap,
+                            onSetNote = onSetSpaceNote,
                         )
                     }
-
-                    OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pantry_search_input"),
-                        singleLine = true,
-                        label = { Text("搜索囤货") },
-                        placeholder = { Text("商品名、商家、别名或私人来源") },
-                        trailingIcon = {
-                            if (searchQuery.isNotEmpty()) {
-                                IconButton(
-                                    onClick = { searchQuery = "" },
-                                    modifier = Modifier.testTag("pantry_search_clear"),
-                                ) {
-                                    Icon(Icons.Default.Clear, contentDescription = "清除搜索")
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        PantryControls(
+                            searchQuery = searchQuery,
+                            onSearchChange = { searchQuery = it },
+                            zoneFilter = zoneFilter,
+                            onZoneChange = { zoneFilter = it },
+                            grid = grid,
+                            onGridChange = onGridChange,
+                            sortOption = sortOption,
+                            onSortChange = { sortName = it.name },
+                            showDepleted = showDepleted,
+                            stockCount = filteredStock.size,
+                            depletedCount = filteredDepleted.size,
+                            onToggleStock = { choosePartition(PantryPartition.PANTRY) },
+                            onToggleDepleted = { choosePartition(PantryPartition.HISTORY) },
+                            recognition = recognition,
+                            photoPort = photoPort,
+                            visionDecision = visionDecision,
+                            onImportClick = {
+                                if (visionDecision is VisionDecision.EntryDisabled || visionDecision == null) {
+                                    showVisionGuide = true
+                                } else {
+                                    pickScreenshot.launch("image/*")
                                 }
-                            }
-                        },
-                    )
-
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        ZoneFilterChip(
-                            label = "全部温区",
-                            selected = zoneFilter == null,
-                            tag = "pantry_zone_all",
-                            onClick = { zoneFilter = null },
-                        )
-                        PantryStorageType.entries.forEach { type ->
-                            ZoneFilterChip(
-                                label = type.displayName,
-                                selected = zoneFilter == type,
-                                tag = "pantry_zone_${type.name}",
-                                onClick = { zoneFilter = type },
-                            )
-                        }
-                        TextButton(onClick = { onGridChange(!grid) }) {
-                            Text(if (grid) "列表" else "网格")
-                        }
-                    }
-
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OutlinedButton(
-                            onClick = { pickScreenshot.launch("image/*") },
-                            enabled = recognition != null && photoPort != null && visionDecision !is VisionDecision.EntryDisabled,
-                            modifier = Modifier.testTag("pantry_import_button"),
-                        ) {
-                            Text("截图识别")
-                        }
-                        TextButton(
-                            onClick = { manual = true },
-                            modifier = Modifier.testTag("pantry_add_button"),
-                        ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("入库")
-                        }
-                    }
-
-                    if (visionDecision is VisionDecision.EntryDisabled) {
-                        PantryVisionGuidance(visionDecision, onOpenAiSettings)
-                    }
-                }
-            }
-
-            if (list.isEmpty()) {
-                item(span = { GridItemSpan(maxLineSpan) }) {
-                    JinchiCard(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pantry_empty_state"),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(24.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Text(
-                                text = when {
-                                    searchActive -> "没有匹配的囤货"
-                                    showDepleted -> "还没有已耗尽的批次"
-                                    else -> "当前没有现货"
-                                },
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
-                            )
-                            Text(
-                                text = when {
-                                    searchActive -> "清除搜索可查看全部囤货。"
-                                    showDepleted -> "耗尽批次会收在这里，可一键补货。"
-                                    else -> "记录零售与团购到货，到期前提醒。"
-                                },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            if (searchActive) {
-                                TextButton(
-                                    onClick = { searchQuery = "" },
-                                    modifier = Modifier.testTag("pantry_search_clear_empty"),
-                                ) {
-                                    Text("清除搜索")
+                            },
+                            onManualClick = { manual = true },
+                            visionGuidance = {
+                                if (visionDecision is VisionDecision.EntryDisabled) {
+                                    PantryVisionGuidance(visionDecision, onOpenAiSettings, onDismissVisionEntry)
                                 }
-                            }
+                            },
+                        )
+                    }
+
+                    if (filteredStock.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            PantryEmptyState(
+                                searchActive = searchActive,
+                                depleted = false,
+                                onClearSearch = { searchQuery = "" },
+                            )
+                        }
+                    } else {
+                        items(stockGroups, key = { group -> group.batches.first().id }) { group ->
+                            PantryGroupCard(
+                                group = group,
+                                merchantNames = merchantNames,
+                                todayEpochDay = todayEpochDay,
+                                depleted = false,
+                                grid = grid,
+                                onConsume = { item ->
+                                    actionScope.launch {
+                                        if (onConsume(item)) notice = item
+                                    }
+                                },
+                                onOpenEditor = { editorItem = it },
+                                onOpenMerchant = onOpenMerchant,
+                                onLogMeal = onLogMeal,
+                                onStapleFromPantry = onStapleFromPantry,
+                            )
                         }
                     }
                 }
-            }
 
-            items(list, key = { it.id }) { item ->
-                PantryItemCard(
-                    item = item,
-                    merchantName = item.merchantId?.let { merchantNames[it] },
-                    todayEpochDay = todayEpochDay,
-                    depleted = showDepleted,
-                    grid = grid,
-                    onConsume = {
-                        actionScope.launch {
-                            if (onConsume(item)) notice = item
+                PantryPartition.INFLIGHT -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        PantryInflightList(
+                            snapshot = spaceSnapshot,
+                            onOpenActivity = onOpenActivity,
+                        )
+                    }
+                }
+
+                PantryPartition.WANT -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        ReplenishmentSection(
+                            entries = replenishment,
+                            onLaunch = onLaunchReplenishment,
+                        )
+                    }
+                }
+
+                PantryPartition.HISTORY -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) {
+                        PantryControls(
+                            searchQuery = searchQuery,
+                            onSearchChange = { searchQuery = it },
+                            zoneFilter = zoneFilter,
+                            onZoneChange = { zoneFilter = it },
+                            grid = grid,
+                            onGridChange = onGridChange,
+                            sortOption = sortOption,
+                            onSortChange = { sortName = it.name },
+                            showDepleted = showDepleted,
+                            stockCount = filteredStock.size,
+                            depletedCount = filteredDepleted.size,
+                            onToggleStock = { choosePartition(PantryPartition.PANTRY) },
+                            onToggleDepleted = { choosePartition(PantryPartition.HISTORY) },
+                            recognition = recognition,
+                            photoPort = photoPort,
+                            visionDecision = visionDecision,
+                            onImportClick = {
+                                if (visionDecision is VisionDecision.EntryDisabled || visionDecision == null) {
+                                    showVisionGuide = true
+                                } else {
+                                    pickScreenshot.launch("image/*")
+                                }
+                            },
+                            onManualClick = { manual = true },
+                            visionGuidance = null,
+                        )
+                    }
+                    if (filteredDepleted.isEmpty()) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            PantryEmptyState(
+                                searchActive = searchActive,
+                                depleted = true,
+                                onClearSearch = { searchQuery = "" },
+                            )
                         }
-                    },
-                    onOpenEditor = { editorItem = item },
-                    onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
-                    onLogMeal = { onLogMeal(item) },
-                    onStapleFromPantry = { onStapleFromPantry(item) },
-                )
+                    } else {
+                        items(filteredDepleted, key = { it.id }) { item ->
+                            PantryItemCard(
+                                item = item,
+                                merchantName = item.merchantId?.let { merchantNames[it] },
+                                todayEpochDay = todayEpochDay,
+                                depleted = true,
+                                grid = grid,
+                                onConsume = {
+                                    actionScope.launch {
+                                        if (onConsume(item)) notice = item
+                                    }
+                                },
+                                onOpenEditor = { editorItem = item },
+                                onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
+                                onLogMeal = { onLogMeal(item) },
+                                onStapleFromPantry = { onStapleFromPantry(item) },
+                            )
+                        }
+                    }
+                }
             }
         }
 
@@ -376,7 +420,13 @@ fun PantryTabContent(
             manual = manual,
             initialImageUri = screenshotUri,
             initialRows = if (manual) listOf(
-                com.campuseats.storage.PantryImportRow(name = "", quantityText = "1", unit = "份", priceText = "", storageType = PantryStorageType.FRIDGE),
+                com.campuseats.storage.PantryImportRow(
+                    name = "",
+                    quantityText = "1",
+                    unit = "份",
+                    priceText = "",
+                    storageType = PantryStorageType.FRIDGE,
+                ),
             ) else emptyList(),
             merchants = merchants,
             todayEpochDay = todayEpochDay,
@@ -384,6 +434,7 @@ fun PantryTabContent(
             photoPort = photoPort,
             visionDecision = visionDecision,
             onOpenAiSettings = onOpenAiSettings,
+            onDismissVisionEntry = onDismissVisionEntry,
             onDismiss = {
                 manual = false
                 screenshotUri = null
@@ -391,6 +442,395 @@ fun PantryTabContent(
             onConfirm = onImportPantryItems,
             onQuickCreateMerchant = onQuickCreateMerchant,
         )
+    }
+}
+
+@Composable
+private fun PantryPartitionRow(
+    partition: PantryPartition,
+    onSelect: (PantryPartition) -> Unit,
+) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PantryPartition.entries.forEach { next ->
+            FilterChip(
+                selected = partition == next,
+                onClick = { onSelect(next) },
+                label = { Text(next.label) },
+                modifier = Modifier.testTag(next.tag),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PantryControls(
+    searchQuery: String,
+    onSearchChange: (String) -> Unit,
+    zoneFilter: PantryStorageType?,
+    onZoneChange: (PantryStorageType?) -> Unit,
+    grid: Boolean,
+    onGridChange: (Boolean) -> Unit,
+    sortOption: PantrySortOption,
+    onSortChange: (PantrySortOption) -> Unit,
+    showDepleted: Boolean,
+    stockCount: Int,
+    depletedCount: Int,
+    onToggleStock: () -> Unit,
+    onToggleDepleted: () -> Unit,
+    recognition: OrderRecognitionService?,
+    photoPort: MealPhotoPort?,
+    visionDecision: VisionDecision?,
+    onImportClick: () -> Unit,
+    onManualClick: () -> Unit,
+    visionGuidance: (@Composable () -> Unit)?,
+) {
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = !showDepleted,
+                onClick = onToggleStock,
+                label = { Text("当前现货 $stockCount") },
+                modifier = Modifier.testTag("pantry_toggle_stock"),
+            )
+            FilterChip(
+                selected = showDepleted,
+                onClick = onToggleDepleted,
+                label = { Text("历史批次 $depletedCount") },
+                modifier = Modifier.testTag("pantry_toggle_depleted"),
+            )
+        }
+
+        OutlinedTextField(
+            value = searchQuery,
+            onValueChange = onSearchChange,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("pantry_search_input"),
+            singleLine = true,
+            label = { Text("搜索囤货") },
+            placeholder = { Text("商品名、商家、别名或私人来源") },
+            trailingIcon = {
+                if (searchQuery.isNotEmpty()) {
+                    IconButton(
+                        onClick = { onSearchChange("") },
+                        modifier = Modifier.testTag("pantry_search_clear"),
+                    ) {
+                        Icon(Icons.Default.Clear, contentDescription = "清除搜索")
+                    }
+                }
+            },
+        )
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ZoneFilterChip(
+                label = "全部温区",
+                selected = zoneFilter == null,
+                tag = "pantry_zone_all",
+                onClick = { onZoneChange(null) },
+            )
+            PantryStorageType.entries.forEach { type ->
+                ZoneFilterChip(
+                    label = type.displayName,
+                    selected = zoneFilter == type,
+                    tag = "pantry_zone_${type.name}",
+                    onClick = { onZoneChange(type) },
+                )
+            }
+            TextButton(onClick = { onGridChange(!grid) }) {
+                Text(if (grid) "列表" else "网格")
+            }
+        }
+
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            PantrySortOption.entries.forEach { option ->
+                FilterChip(
+                    selected = sortOption == option,
+                    onClick = { onSortChange(option) },
+                    label = { Text(option.displayName) },
+                    modifier = Modifier.testTag("pantry_sort_${option.name}"),
+                )
+            }
+        }
+
+        val entryDisabled = visionDecision is VisionDecision.EntryDisabled
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (visionDecision !is VisionDecision.EntryHidden) {
+                OutlinedButton(
+                    onClick = onImportClick,
+                    enabled = recognition != null && photoPort != null,
+                    modifier = Modifier.testTag("pantry_import_button"),
+                ) {
+                    Text(if (entryDisabled) "识图暂不可用" else "截图识别")
+                }
+            }
+            TextButton(
+                onClick = onManualClick,
+                modifier = Modifier.testTag("pantry_add_button"),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(4.dp))
+                Text("入库")
+            }
+        }
+
+        visionGuidance?.invoke()
+    }
+}
+
+@Composable
+private fun PantryEmptyState(
+    searchActive: Boolean,
+    depleted: Boolean,
+    onClearSearch: () -> Unit,
+) {
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("pantry_empty_state"),
+    ) {
+        Column(
+            modifier = Modifier.padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = when {
+                    searchActive -> "没有匹配的囤货"
+                    depleted -> "还没有已耗尽的批次"
+                    else -> "当前没有现货"
+                },
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = when {
+                    searchActive -> "清除搜索可查看全部囤货。"
+                    depleted -> "耗尽批次会收在这里，可一键补货。"
+                    else -> "记录零售与团购到货，到期前提醒。"
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (searchActive) {
+                TextButton(
+                    onClick = onClearSearch,
+                    modifier = Modifier.testTag("pantry_search_clear_empty"),
+                ) {
+                    Text("清除搜索")
+                }
+            }
+        }
+    }
+}
+
+/** 聚合组卡片：头部展示总量、批次数与最近到期日；展开后逐批查看数量、日期与价格。 */
+@Composable
+private fun PantryGroupCard(
+    group: PantryBatchGroup,
+    merchantNames: Map<String, String>,
+    todayEpochDay: Int,
+    depleted: Boolean,
+    grid: Boolean,
+    onConsume: (PantryItem) -> Unit,
+    onOpenEditor: (PantryItem) -> Unit,
+    onOpenMerchant: (String) -> Unit,
+    onLogMeal: (PantryItem) -> Unit,
+    onStapleFromPantry: (PantryItem) -> Unit,
+) {
+    val firstBatch = group.batches.first()
+    val groupTag = "pantry_group_${firstBatch.id}"
+    // 默认展开：单批也保留既有批次卡片与扣减/编辑/记餐入口，旧稳定 tag 保持可达。
+    var expanded by rememberSaveable(groupTag) { mutableStateOf(true) }
+    val freshness = group.freshness(todayEpochDay)
+    val semantic = LocalSemanticColors.current
+
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(groupTag),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = group.itemName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = groupSourceLine(group, merchantNames),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        text = buildString {
+                            append("共 ${group.totalQuantity} ${firstBatch.unit}")
+                            append(" · ${group.batchCount} 批")
+                            append(" · ${groupExpiryLabel(group, todayEpochDay)}")
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    PantryFreshnessPill(freshness = freshness, semantic = semantic)
+                    IconButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = if (expanded) "收起批次" else "展开批次",
+                        )
+                    }
+                }
+            }
+
+            if (expanded) {
+                group.batches.forEach { item ->
+                    PantryItemCard(
+                        item = item,
+                        merchantName = item.merchantId?.let { merchantNames[it] },
+                        todayEpochDay = todayEpochDay,
+                        depleted = depleted,
+                        grid = grid,
+                        onConsume = { onConsume(item) },
+                        onOpenEditor = { onOpenEditor(item) },
+                        onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
+                        onLogMeal = { onLogMeal(item) },
+                        onStapleFromPantry = { onStapleFromPantry(item) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun groupSourceLine(group: PantryBatchGroup, merchantNames: Map<String, String>): String {
+    val first = group.batches.first()
+    val affiliation = when {
+        first.merchantId != null -> merchantNames[first.merchantId]
+        else -> first.sourceLabel?.takeIf { it.isNotBlank() } ?: PRIVATE_SOURCE_FALLBACK
+    }
+    return buildString {
+        append(first.storageType.displayName)
+        affiliation?.let { append(" · $it") }
+    }
+}
+
+private fun groupExpiryLabel(group: PantryBatchGroup, todayEpochDay: Int): String {
+    val nearest = group.nearestExpiryEpochDay ?: return "无到期日"
+    return expiryRelativeLabel(nearest - todayEpochDay)
+}
+
+@Composable
+private fun PantryInflightList(
+    snapshot: PantrySpaceSnapshot,
+    onOpenActivity: (String) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        if (snapshot.inflightOrders.isEmpty() && snapshot.receivedOrders.isEmpty()) {
+            JinchiCard(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        "暂无在途订单",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        "跟团下单后的排单会在这里跟踪，到货后可一键入库。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+
+        if (snapshot.inflightOrders.isNotEmpty()) {
+            Text(
+                "在途（${snapshot.inflightOrders.size}）",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            snapshot.inflightOrders.forEach { entry ->
+                InflightEntryRow(entry, awaitingImport = false, onClick = { onOpenActivity(entry.activityId) })
+            }
+        }
+        if (snapshot.receivedOrders.isNotEmpty()) {
+            Text(
+                "待入库（${snapshot.receivedOrders.size}）",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            snapshot.receivedOrders.forEach { entry ->
+                InflightEntryRow(entry, awaitingImport = true, onClick = { onOpenActivity(entry.activityId) })
+            }
+        }
+    }
+}
+
+@Composable
+private fun InflightEntryRow(entry: InflightOrderEntry, awaitingImport: Boolean, onClick: () -> Unit) {
+    Card(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag("pantry_inflight_card_${entry.orderId}"),
+    ) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    entry.merchantName ?: "未知商家",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    StatusPill(
+                        text = if (awaitingImport) "待入库" else "在途",
+                        containerColor = if (awaitingImport) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainerHighest
+                        },
+                        contentColor = if (awaitingImport) {
+                            MaterialTheme.colorScheme.onSecondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                    Text(
+                        "${entry.totalItemCount} 件",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                    )
+                }
+            }
+            Text(
+                entry.itemNames.joinToString("、"),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            entry.shipLabel?.let { label ->
+                Text(
+                    label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
     }
 }
 

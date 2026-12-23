@@ -275,7 +275,8 @@ class NotifySettingsUiTest {
         gateway.settingsAvailable = false
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("meal_planning_onboarding_setup").performClick()
-        repeat(3) { composeRule.waitForTag("onboarding_next").performClick() }
+        repeat(6) { composeRule.waitForTag("onboarding_next").performClick() }
+        composeRule.waitForTag("onboarding_auto_follow").performClick()
         composeRule.waitForTag("onboarding_notify").performScrollTo().performClick()
         composeRule.waitForTag("notify_permission_button").performScrollTo().performClick()
         composeRule.waitForText("请在系统设置中搜索通知使用权，找到今吃").assertIsDisplayed()

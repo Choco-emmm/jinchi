@@ -17,6 +17,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -80,6 +81,7 @@ class RuleSyncUiTest {
     private lateinit var scope: CoroutineScope
     private lateinit var container: AppContainer
     private lateinit var fakeService: UiFakeWorksService
+    private lateinit var tokenStore: FakeSecretStore
 
     @Before
     fun setUp() {
@@ -92,13 +94,14 @@ class RuleSyncUiTest {
             clock,
         )
         fakeService = UiFakeWorksService()
+        tokenStore = FakeSecretStore()
         container = AppContainer(
             clock = clock,
             database = db,
             preferencesRepository = prefs,
             externalLaunchPort = FakeExternalLaunchPort(),
             campusListService = fakeService,
-            authorTokenStore = FakeSecretStore(),
+            authorTokenStore = tokenStore,
             campusDraftsDir = tempFolder.newFolder("drafts"),
             campusSyncDir = tempFolder.newFolder("sync"),
         )
@@ -251,6 +254,9 @@ class RuleSyncUiTest {
         compose.waitUntil(10_000) {
             fakeService.currentVersion(w1.id) == 2 && fakeService.currentVersion(w2.id) == 2
         }
+        compose.waitUntil(10_000) {
+            compose.onAllNodesWithText("确认批量提交").fetchSemanticsNodes().isEmpty()
+        }
         compose.waitForIdle()
         // w1 & w2 updated to v2 with 10:30 cutoff, block keywords untouched; w3 stayed v1 untouched.
         assertThat(fakeService.currentVersion(w1.id)).isEqualTo(2)
@@ -313,6 +319,92 @@ class RuleSyncUiTest {
             .containsExactly(RulePackContact(wechatId = "breakfast_wx"))
     }
 
+    @Test
+    fun reenteringCreatorWithRestoredAuthorDoesNotRepeatRestoreOrCatalogOrShowFalseErrors(): Unit = runBlocking {
+        val m1 = container.merchantRepository.createMerchant(
+            MerchantDraft(name = "老张轻食", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        publishWork("广工团餐", listOf(m1))
+        saveLocalDraft("广工团餐", listOf(m1))
+        val messages = mutableListOf<String>()
+        compose.setContent {
+            CampusEatsTheme {
+                CampusListsHost(
+                    container = container,
+                    startInCreator = true,
+                    onMerchant = {},
+                    onUpdate = {},
+                    onBack = {},
+                    onMessage = { messages += it },
+                )
+            }
+        }
+
+        compose.waitForNode(hasText("本机资料与已提交清单一致，暂无待同步修改。"))
+        compose.waitForIdle()
+        // 已恢复会话再次进入创作中心：不重复调用 auth/me，也不因临时清空作者状态重发 catalog。
+        assertThat(fakeService.authMeCalls).isEqualTo(0)
+        assertThat(fakeService.catalogCalls).isEqualTo(1)
+        assertThat(messages.filter { it.contains("无法读取待同步修改") }).isEmpty()
+        assertThat(compose.onAllNodesWithText("无法检查原清单更新，请检查网络后重试。").fetchSemanticsNodes()).isEmpty()
+    }
+
+    @Test
+    fun restoringAuthorDuringCreatorLoadDoesNotCancelCatalogOrLeaveStaleError(): Unit = runBlocking {
+        container.authorAccount.logout()
+        tokenStore.write("tok-1")
+        val m1 = container.merchantRepository.createMerchant(
+            MerchantDraft(name = "老张轻食", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        ).merchant.id
+        saveLocalDraft("广工团餐", listOf(m1))
+
+        val authGate = java.util.concurrent.CountDownLatch(1)
+        val catalogGate = java.util.concurrent.CountDownLatch(1)
+        fakeService.authGate = authGate
+        fakeService.catalogGate = catalogGate
+        val messages = mutableListOf<String>()
+        compose.setContent {
+            CampusEatsTheme {
+                CampusListsHost(
+                    container = container,
+                    startInCreator = true,
+                    onMerchant = {},
+                    onUpdate = {},
+                    onBack = {},
+                    onMessage = { messages += it },
+                )
+            }
+        }
+
+        // 访客态先看到本机草稿并发出首个 catalog 请求（阻塞模拟慢网络）。
+        compose.waitUntil(5_000) { fakeService.catalogCalls >= 1 }
+        authGate.countDown()
+        compose.waitForNode(hasText("待同步修改"))
+        // 作者恢复完成后，同一个创作中心只保留一次共享的 catalog 请求，不再走双分支重复加载。
+        assertThat(fakeService.catalogCalls).isEqualTo(1)
+        catalogGate.countDown()
+        compose.waitUntil(5_000) { fakeService.catalogCompleted >= 1 }
+        compose.waitForIdle()
+        assertThat(messages.filter { it.contains("无法读取待同步修改") }).isEmpty()
+        assertThat(compose.onAllNodesWithText("无法检查原清单更新，请检查网络后重试。").fetchSemanticsNodes()).isEmpty()
+    }
+
+    private suspend fun saveLocalDraft(name: String, merchantIds: List<String>) {
+        val catalog = container.backupService.rulePackCatalog()
+        val selected = catalog.selectedMerchants(merchantIds.toSet(), emptyMap(), emptyMap(), emptyMap())
+        container.campusListDraftStore.save(
+            CampusListDraft(
+                id = java.util.UUID.randomUUID().toString(),
+                name = name,
+                author = "作者甲",
+                note = "清单说明",
+                merchants = selected,
+                school = "测试大学",
+                campus = "东校区",
+            ),
+        )
+    }
+
     private suspend fun publishWork(name: String, merchantIds: List<String>): AuthorWork {
         val catalog = container.backupService.rulePackCatalog()
         val selected = catalog.selectedMerchants(merchantIds.toSet(), emptyMap(), emptyMap(), emptyMap())
@@ -347,6 +439,14 @@ private class UiFakeWorksService : CampusListService {
     private var nextId = 1
     private val latest = linkedMapOf<String, AuthorWork>()
     private val published = linkedMapOf<String, AuthorWork>()
+    var authMeCalls = 0
+        private set
+    var catalogCalls = 0
+        private set
+    var catalogCompleted = 0
+        private set
+    var authGate: java.util.concurrent.CountDownLatch? = null
+    var catalogGate: java.util.concurrent.CountDownLatch? = null
 
     fun approvePending(workId: String): AuthorWork {
         val current = latest.getValue(workId)
@@ -366,12 +466,27 @@ private class UiFakeWorksService : CampusListService {
             put("nickname", "作者甲")
             put("token", "tok-1")
         }
-        "auth/me" -> buildJsonObject {
-            put("id", "author-1")
-            put("nickname", "作者甲")
+        "auth/me" -> {
+            authMeCalls++
+            authGate?.let { gate -> kotlinx.coroutines.withContext(Dispatchers.IO) { gate.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
+            buildJsonObject {
+                put("id", "author-1")
+                put("nickname", "作者甲")
+            }
+        }
+        "auth/logout" -> buildJsonObject {}
+        "catalog" -> {
+            catalogCalls++
+            catalogGate?.let { gate -> kotlinx.coroutines.withContext(Dispatchers.IO) { gate.await(5, java.util.concurrent.TimeUnit.SECONDS) } }
+            catalogCompleted++
+            buildJsonObject { put("works", kotlinx.serialization.json.buildJsonArray {}) }
         }
         "works/mine" -> buildJsonObject {
             put("works", wire.encodeToJsonElement(latest.values.toList()))
+        }
+        "works/contact-restrictions" -> buildJsonObject {}
+        "works/feedback" -> buildJsonObject {
+            put("feedback", kotlinx.serialization.json.buildJsonArray {})
         }
         "works/submit" -> {
             val content = wire.decodeFromJsonElement(Submission.serializer(), body.getValue("content"))

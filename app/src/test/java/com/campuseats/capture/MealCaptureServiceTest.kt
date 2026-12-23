@@ -3,20 +3,18 @@ package com.campuseats.capture
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.core.VisionEnvironment
+import com.campuseats.core.VisionEntryDisabledException
+import com.campuseats.core.VisionSupport
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
-import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionEntryDisabledException
-import com.campuseats.core.VisionMode
-import com.campuseats.core.VisionSupport
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -34,7 +32,6 @@ class MealCaptureServiceTest {
     private lateinit var database: CampusEatsDatabase
     private lateinit var clock: FakeClock
     private lateinit var merchants: MerchantRepository
-    private lateinit var ocr: FakeOcrEngine
     private lateinit var service: MealCaptureService
 
     @Before
@@ -45,8 +42,7 @@ class MealCaptureServiceTest {
             .build()
         clock = FakeClock()
         merchants = MerchantRepository(database, clock)
-        ocr = FakeOcrEngine()
-        service = MealCaptureService(ocr, merchants, clock)
+        service = MealCaptureService(merchants = merchants, clock = clock)
     }
 
     @After
@@ -73,9 +69,9 @@ class MealCaptureServiceTest {
         )
 
     @Test
-    fun analyze_matchesMerchantByAliasAndBuildsDraft() = runTest {
+    fun analyzeText_matchesMerchantByAliasAndBuildsDraft() = runTest {
         val merchant = merchant("甜品商家A", aliases = listOf("甜品商家A(分店A)"))
-        ocr.text = """
+        val billText = """
             订单已送达
             闪购 甜品商家A(分店A)(分店A) >
             总优惠 ¥2.5
@@ -83,9 +79,8 @@ class MealCaptureServiceTest {
             招牌菜A
         """.trimIndent()
 
-        val result = service.analyze("content://shot/1").getOrThrow()
+        val result = service.analyzeText(billText).getOrThrow()
 
-        assertThat(ocr.requestedUris).containsExactly("content://shot/1")
         assertThat(result.needsSelection).isFalse()
         val candidate = result.selectable.single()
         assertThat(candidate.matchedMerchant?.merchant?.id).isEqualTo(merchant.merchant.id)
@@ -99,9 +94,9 @@ class MealCaptureServiceTest {
     }
 
     @Test
-    fun analyze_multiOrderScreenshotNeedsSelectionAndFlagsUnmatched() = runTest {
+    fun analyzeText_multiOrderNeedsSelectionAndFlagsUnmatched() = runTest {
         merchant("甜品商家A")
-        ocr.text = """
+        val billText = """
             全部订单
             甜品商家A >
             已完成
@@ -113,7 +108,7 @@ class MealCaptureServiceTest {
             ¥9.9
         """.trimIndent()
 
-        val result = service.analyze("content://shot/2").getOrThrow()
+        val result = service.analyzeText(billText).getOrThrow()
 
         assertThat(result.needsSelection).isTrue()
         assertThat(result.selectable).hasSize(2)
@@ -123,13 +118,10 @@ class MealCaptureServiceTest {
     }
 
     @Test
-    fun analyze_propagatesOcrFailure() = runTest {
-        ocr.failWith = IllegalStateException("OCR 崩了")
-
-        val result = service.analyze("content://shot/3")
+    fun analyzeText_blankTextFails() = runTest {
+        val result = service.analyzeText("   ")
 
         assertThat(result.isFailure).isTrue()
-        assertThat(result.exceptionOrNull()?.message).isEqualTo("OCR 崩了")
     }
 
     @Test
@@ -147,13 +139,13 @@ class MealCaptureServiceTest {
     @Test
     fun toDraft_carriesSourceScreenshotUriForLaterAttachedPreview() = runTest {
         val merchant = merchant("甜品商家A")
-        ocr.text = """
+        val billText = """
             订单已送达
             甜品商家A >
             招牌菜A
             ¥8.5
         """.trimIndent()
-        val order = service.analyze("content://shot/1").getOrThrow().selectable.single().order
+        val order = service.analyzeText(billText).getOrThrow().selectable.single().order
 
         val draft = service.toDraft(order, merchant.merchant.id, sourcePhotoUri = "content://shot/1")
 
@@ -172,18 +164,23 @@ class MealCaptureServiceTest {
         assertThat(service.matchMerchant("陌生商家D", all)).isNull()
     }
 
-    // ---------- 三档识图策略 ----------
+    // ---------- 图片 AI 识图策略 ----------
 
     private fun visionEnv(
-        mode: VisionMode,
+        visionEnabled: Boolean = true,
         configured: Boolean = true,
         support: VisionSupport = VisionSupport.SUPPORTED,
         online: Boolean = true,
-    ) = VisionEnvironment(mode, configured, support, online, visionPrivacyAcknowledged = true)
+    ) = VisionEnvironment(
+        visionEnabled = visionEnabled,
+        configured = configured,
+        support = support,
+        isOnline = online,
+        visionPrivacyAcknowledged = true,
+    )
 
-    private fun visionService(env: VisionEnvironment, l2: FakeL2ParserClient, ocr: FakeOcrEngine = this.ocr) =
+    private fun visionService(env: VisionEnvironment, l2: FakeL2ParserClient) =
         MealCaptureService(
-            ocrEngine = ocr,
             merchants = merchants,
             clock = clock,
             resolveVision = { env },
@@ -199,61 +196,55 @@ class MealCaptureServiceTest {
     """.trimIndent()
 
     @Test
-    fun autoSupportedOnline_directUploadSkipsOcr() = runTest {
+    fun directUpload_sendsImageAndMatchesMerchantWithoutLocalFallback() = runTest {
         merchant("甜品商家A")
         val l2 = FakeL2ParserClient(Result.success(aiBillText))
-        val subject = visionService(visionEnv(VisionMode.AUTO), l2)
+        val subject = visionService(visionEnv(), l2)
 
         val result = subject.analyze("content://shot/vision").getOrThrow()
 
-        assertThat(ocr.requestedUris).isEmpty()
         assertThat(l2.callCount).isEqualTo(1)
         assertThat(result.selectable).isNotEmpty()
+        assertThat(result.fromAi).isTrue()
         assertThat(result.fallbackHint).isNull()
     }
 
     @Test
-    fun autoOffline_fallsBackToOcrWithoutAiCall() = runTest {
+    fun offlineEntryDisabled_doesNotCallAi() = runTest {
         merchant("甜品商家A")
-        ocr.text = aiBillText
         val l2 = FakeL2ParserClient(Result.success(aiBillText))
-        val subject = visionService(visionEnv(VisionMode.AUTO, online = false), l2)
+        val subject = visionService(visionEnv(online = false), l2)
 
-        val result = subject.analyze("content://shot/offline").getOrThrow()
+        val result = subject.analyze("content://shot/offline")
 
         assertThat(l2.callCount).isEqualTo(0)
-        assertThat(ocr.requestedUris).containsExactly("content://shot/offline")
-        assertThat(result.selectable).isNotEmpty()
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
     }
 
     @Test
-    fun autoAiFailure_fallsBackToOcrWithVisibleHint() = runTest {
+    fun aiFailure_returnsFailureWithoutSilentLocalFallback() = runTest {
         merchant("甜品商家A")
-        ocr.text = aiBillText
         val l2 = FakeL2ParserClient(Result.failure(java.net.SocketTimeoutException("read timed out")))
-        val subject = visionService(visionEnv(VisionMode.AUTO), l2)
+        val subject = visionService(visionEnv(), l2)
 
-        val result = subject.analyze("content://shot/fallback").getOrThrow()
+        val result = subject.analyze("content://shot/fallback")
 
         assertThat(l2.callCount).isEqualTo(1)
-        assertThat(ocr.requestedUris).containsExactly("content://shot/fallback")
-        assertThat(result.selectable).isNotEmpty()
-        assertThat(result.fallbackHint).isEqualTo("网络异常，已改用本地识别")
+        assertThat(result.isFailure).isTrue()
+        // 失败如实反馈，不回退本地规则、不编造订单。
+        assertThat(result.getOrNull()).isNull()
     }
 
     @Test
-    fun aiOnlyNotConfigured_disablesEntryWithoutOcr() = runTest {
+    fun notConfigured_disablesEntryWithoutAiCall() = runTest {
         val l2 = FakeL2ParserClient(Result.success(aiBillText))
-        val subject = visionService(
-            visionEnv(VisionMode.AI_ONLY, configured = false),
-            l2,
-        )
+        val subject = visionService(visionEnv(configured = false), l2)
 
         val result = subject.analyze("content://shot/disabled")
 
         assertThat(result.isFailure).isTrue()
         assertThat(result.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
-        assertThat(ocr.requestedUris).isEmpty()
         assertThat(l2.callCount).isEqualTo(0)
     }
 }

@@ -1,7 +1,6 @@
 package com.campuseats.order
 
 import com.campuseats.core.VisionEnvironment
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.parser.ByokConfig
 import com.campuseats.parser.HttpUrlConnectionL2Transport
@@ -11,7 +10,6 @@ import com.campuseats.parser.OpenAiCompatibleL2Client
 import com.campuseats.parser.Redactor
 import com.campuseats.storage.CourierType
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.runBlocking
 import org.junit.Assume.assumeTrue
@@ -51,20 +49,30 @@ class ManualOrderAiSmokeTest {
         return value!!
     }
 
-    private fun service(transport: L2Transport) = OrderRecognitionService(
-        ocrEngine = FakeOcrEngine(""),
-        l2Client = OpenAiCompatibleL2Client(
-            configProvider = { ByokConfig(baseUrl, model, key()) },
-            transport = transport,
-        ),
+    private fun service(transport: L2Transport): OrderRecognitionService {
+        val key = key()
+        return OrderRecognitionService(
+            l2Client = OpenAiCompatibleL2Client(
+                configProvider = { ByokConfig(baseUrl, model, key) },
+                transport = transport,
+            ),
         clock = FakeClock(1_760_000_000_000L),
-        resolveVision = { VisionEnvironment(VisionMode.AUTO, configured = true, VisionSupport.SUPPORTED, isOnline = true, visionPrivacyAcknowledged = true) },
+        resolveVision = {
+            VisionEnvironment(
+                visionEnabled = true,
+                configured = true,
+                support = VisionSupport.SUPPORTED,
+                isOnline = true,
+                visionPrivacyAcknowledged = true,
+                textParseEnabled = true,
+            )
+        },
         imageDataUrlProvider = { path ->
             val bytes = File(path).readBytes()
             "data:image/png;base64," + Base64.getEncoder().encodeToString(bytes)
         },
     )
-
+    }
     /** 限流时退避重试；真实网络错误直接返回。 */
     private suspend fun <T> retry(times: Int = 12, block: suspend () -> Result<T>): Result<T> {
         var last: Result<T>? = null
@@ -201,7 +209,7 @@ class ManualOrderAiSmokeTest {
 
     /**
      * 纯文本模型（如 glm-4.7-flash）会拒收 image_url 内容块。此用例确认：
-     * 图片请求被干净拒绝、错误可读，方便界面回退到「本地 OCR + 脱敏文本」路径。
+     * 图片请求被干净拒绝、错误可读；失败如实反馈，不回退本地 OCR，用户可继续手填。
      * 用 AI_SMOKE_VISION=0 启用。
      */
     @Test

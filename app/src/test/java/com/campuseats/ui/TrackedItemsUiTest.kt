@@ -148,6 +148,8 @@ class TrackedItemsUiTest {
         composeRule.waitForTag("tab_TODAY")
 
         composeRule.waitForTag("tab_PANTRY").performClick()
+        // 待补货 / 想买清单收纳在「想买」一级分区。
+        composeRule.waitForTag("pantry_partition_want").performClick()
 
         // 囤货子页的待补货卡片来自 Room Flow 首帧，慢机上晚于点击渲染：
         // 等真实终态出现再断言，避免把「还没渲染」读成「没显示」。

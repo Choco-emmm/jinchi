@@ -3,7 +3,7 @@ package com.campuseats.ui.meal
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performScrollTo
 import com.campuseats.capture.MealCaptureService
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledReason
+import com.campuseats.core.VisionEnvironment
+import com.campuseats.core.VisionSupport
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantProfile
@@ -18,7 +20,7 @@ import com.campuseats.storage.MerchantRepository
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
+import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
@@ -43,16 +45,30 @@ class MealRecordEditorCaptureEntryUiTest {
 
     private lateinit var db: com.campuseats.storage.db.CampusEatsDatabase
     private lateinit var merchants: MerchantRepository
-    private lateinit var ocr: FakeOcrEngine
     private lateinit var service: MealCaptureService
+    private lateinit var l2: FakeL2ParserClient
 
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         db = TestFixtures.newInMemoryDb(context)
         merchants = MerchantRepository(db, clock)
-        ocr = FakeOcrEngine()
-        service = MealCaptureService(ocr, merchants, clock)
+        l2 = FakeL2ParserClient(Result.success(""))
+        service = MealCaptureService(
+            merchants = merchants,
+            clock = clock,
+            resolveVision = {
+                VisionEnvironment(
+                    visionEnabled = true,
+                    configured = true,
+                    support = VisionSupport.SUPPORTED,
+                    isOnline = true,
+                    visionPrivacyAcknowledged = true,
+                )
+            },
+            l2Client = l2,
+            imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+        )
     }
 
     @After
@@ -122,23 +138,24 @@ class MealRecordEditorCaptureEntryUiTest {
             onOpenSettings = { opened = true },
         )
 
-        // 禁用档按钮仍在，但置灰；同时给出「去配置」引导，而不是静默隐藏入口。
+        // 禁用档按钮仍可点击，弹出「去配置」引导，而不是静默隐藏入口或置灰。
         composeRule.onNodeWithTag("meal_capture_entry").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("meal_capture_entry").assertIsNotEnabled()
-        composeRule.onNodeWithTag("meal_capture_open_settings").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("meal_capture_entry").assertIsEnabled()
+        composeRule.onNodeWithTag("meal_capture_entry").performClick()
+        composeRule.onNodeWithTag("vision_guide_open_settings").assertIsDisplayed().performClick()
         assertThat(opened).isTrue()
     }
 
     @Test
     fun capturedOrder_fillsBlankDraftFields() = runTest {
         val profile = seedMerchant("甜品商家A", aliases = listOf("甜品商家A(分店A)"))
-        ocr.text = """
+        l2.response = Result.success("""
             订单已送达
             闪购 甜品商家A(分店A)(分店A) >
             总优惠 ¥2.5
             实付 ¥8.5
             招牌菜A
-        """.trimIndent()
+        """.trimIndent())
 
         var saved: MealRecordDraft? = null
         mount(
@@ -162,13 +179,13 @@ class MealRecordEditorCaptureEntryUiTest {
     @Test
     fun capturedOrder_preservesManualFields() = runTest {
         val profile = seedMerchant("甜品商家A", aliases = listOf("甜品商家A(分店A)"))
-        ocr.text = """
+        l2.response = Result.success("""
             订单已送达
             闪购 甜品商家A(分店A)(分店A) >
             总优惠 ¥2.5
             实付 ¥8.5
             招牌菜A
-        """.trimIndent()
+        """.trimIndent())
         val prefill = MealRecordDraft(
             paidPriceCents = 2000,
             reviewNote = "我的备注",
@@ -197,12 +214,12 @@ class MealRecordEditorCaptureEntryUiTest {
 
     @Test
     fun cancelCapture_leavesDraftUntouched() = runTest {
-        ocr.text = """
+        l2.response = Result.success("""
             订单已送达
             闪购 甜品商家A(分店A)(分店A) >
             实付 ¥8.5
             招牌菜A
-        """.trimIndent()
+        """.trimIndent())
         val prefill = MealRecordDraft(
             paidPriceCents = 2000,
             reviewNote = "我的备注",

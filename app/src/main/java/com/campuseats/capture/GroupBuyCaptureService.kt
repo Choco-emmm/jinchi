@@ -211,7 +211,6 @@ private const val MAX_HOSTED_ATTEMPTS = 3
  * L2 / BYOK、通知监听与闹钟不在本工单范围。
  */
 class GroupBuyCaptureService(
-    private val ocrEngine: OcrEngine,
     private val merchants: MerchantRepository,
     private val leadRepository: CaptureLeadRepository,
     private val groupBuyRepository: GroupBuyRepository,
@@ -257,44 +256,19 @@ class GroupBuyCaptureService(
         """(?:[^：:\n]+[：:])?\s*(?:今天|今日|明天|明日|后天|(?:周|星期)[一二三四五六日天])\s*[早午晚][餐饭]\s*接龙[。！!]?""",
     )
 
-    /** 截屏快捷导入：按三档策略直传 AI 或走离线 OCR，识别文本后进入与通知消息相同的解析 / 入库管线。 */
+    /** 截屏快捷导入：图片只由用户授权的视觉模型识别，失败如实反馈、不回退本地 OCR。 */
     suspend fun analyzeScreenshot(imageUri: String): Result<GroupBuyCaptureResult> {
         val env = resolveVision?.invoke()
-            ?: VisionEnvironment(VisionMode.OFFLINE_ONLY, configured = false, VisionSupport.UNKNOWN, isOnline = false)
-        val decision = VisionRecognitionPolicy.decideImage(env)
-        return when (decision) {
+            ?: VisionEnvironment(visionEnabled = false, configured = false, support = VisionSupport.UNKNOWN, isOnline = false)
+        return when (val decision = VisionRecognitionPolicy.decideImage(env)) {
             is VisionDecision.EntryDisabled ->
                 Result.failure(VisionEntryDisabledException(decision.reason))
 
-            VisionDecision.OfflineOcr -> runOcr(imageUri)
+            VisionDecision.EntryHidden ->
+                Result.failure(VisionEntryDisabledException(com.campuseats.core.VisionEntryDisabledReason.NOT_ENABLED))
 
-            is VisionDecision.DirectUpload -> {
-                val ai = parseImage(imageUri)
-                if (ai.isSuccess) return ai
-                if (!decision.fallbackToOffline) return ai
-                runOcr(imageUri).map { it.copy(fallbackHint = AI_FALLBACK_HINT) }
-            }
+            VisionDecision.DirectUpload -> parseImage(imageUri)
         }
-    }
-
-    private suspend fun runOcr(imageUri: String): Result<GroupBuyCaptureResult> {
-        val recognized = ocrEngine.recognizeText(imageUri)
-        val text = recognized.getOrElse { return Result.failure(it) }
-        val outcome = process(
-            text = text,
-            source = CaptureLeadSource.SCREENSHOT_OCR,
-            channelTarget = null,
-            imageUri = imageUri,
-            requireActionSignal = false,
-            activeImport = true,
-        )
-        val suggestion = evaluateSuggestionForOutcome(outcome, fromActiveVision = false)
-        return Result.success(
-            GroupBuyCaptureResult(
-                outcome = outcome,
-                windowSuggestion = suggestion,
-            ),
-        )
     }
 
     private suspend fun parseImage(imageUri: String, merchantId: String? = null): Result<GroupBuyCaptureResult> {
@@ -2573,8 +2547,6 @@ class GroupBuyCaptureService(
     }
 
     private companion object {
-        const val AI_FALLBACK_HINT = "AI 不可用，已回退离线识别"
-
         private const val GROUPBUY_SYSTEM_PROMPT =
             "从团购 / 接龙 / 开团截图中提取商家名、开团时间、截单时间、取餐时间、商品与数量。" +
                 "只输出可被本地解析器识别的纯文本；不要编造价格、时间或商家名。"

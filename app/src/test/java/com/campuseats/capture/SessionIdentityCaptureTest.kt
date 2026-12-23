@@ -17,7 +17,6 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -63,7 +62,6 @@ class SessionIdentityCaptureTest {
         leadRepository = CaptureLeadRepository(database, clock, groupBuys)
         watchSources = WatchSourceRepository(database, clock)
         service = GroupBuyCaptureService(
-            ocrEngine = FakeOcrEngine(),
             merchants = merchants,
             leadRepository = leadRepository,
             groupBuyRepository = groupBuys,

@@ -116,9 +116,8 @@ sealed interface SmartCaptureResult {
  * 统一「智能捕获」意图路由（ADR-0017 §3）：纯 Kotlin 编排，不持有 Android 依赖。
  *
  * 职责边界：
- * - 先按 [VisionRecognitionPolicy] 判定本轮是否允许走大模型链路；
- * - AI 可用时先做一次轻量意图分类，高置信跨类型结果自动纠偏并记录可切回的先验；
- * - 未配置模型 / 「仅本地」档位 / 分类失败时，按 [ContextHint] 走既有离线 OCR / 本地规则链路；
+ * - 图片输入按 [VisionRecognitionPolicy.decideImage] 判定是否允许走视觉模型；未配置/关闭时只保留用途选择与手填，不回退 OCR；
+ * - 文本输入按独立文字解析开关决定是否先做 AI 意图分类，否则按 [ContextHint] 走本地规则；
  * - 四类结构化解析分别复用既有服务，不在本路由内重写解析规则。
  *
  * @param groupBuyService 开团活动主动导入编排。
@@ -156,8 +155,11 @@ class SmartCaptureRouter(
         if (decision is VisionDecision.EntryDisabled) {
             return SmartCaptureResult.NeedsKindSelection(hint, decision.reason.disabledMessage, canRecognize = false)
         }
-        val aiAllowed = decision is VisionDecision.DirectUpload
-        val classified = if (aiAllowed && !explicit) {
+        if (decision !is VisionDecision.DirectUpload) {
+            return SmartCaptureResult.NeedsKindSelection(hint, "请先选择用途后手动填写，或到 AI 设置开启图片识别。", canRecognize = false)
+        }
+        val aiAllowed = true
+        val classified = if (!explicit) {
             val image = readVisionImage(first, imageDataUrlProvider)
                 ?: return SmartCaptureResult.NeedsKindSelection(hint, "图片读取失败，可以手动填写或重新选图。")
             stage("正在判断用途")
@@ -184,8 +186,7 @@ class SmartCaptureRouter(
             return SmartCaptureResult.Rejected(PERSONAL_BACKUP_MESSAGE)
         }
         val env = resolveVision()
-        val decision = VisionRecognitionPolicy.decide(env.mode, env.configured, env.support, env.isOnline)
-        val aiAllowed = decision is VisionDecision.DirectUpload
+        val aiAllowed = VisionRecognitionPolicy.aiTextAllowed(env)
         if (aiAllowed && !explicit) stage("正在判断用途")
         val classified = if (aiAllowed && !explicit) classify(image = null, text = text) else null
         return resolveTarget(aiAllowed, classified, hint) { kind ->
@@ -221,7 +222,7 @@ class SmartCaptureRouter(
             hint = hint,
             reason = when (classification?.exceptionOrNull()) {
                 is SocketTimeoutException, is TimeoutException, is TimeoutCancellationException -> "判断用途超时。"
-                null -> if (aiAllowed) "未能判断用途。" else "当前使用本地识别，请先选择用途。"
+                null -> if (aiAllowed) "未能判断用途。" else "请先选择用途，将按本地规则解析。"
                 else -> "智能判断暂时不可用。"
             },
         )
@@ -255,25 +256,16 @@ class SmartCaptureRouter(
     }
 
     private fun originFor(kind: CaptureKind, payload: SmartCapturePayload?, aiAllowed: Boolean): ParseOrigin {
-        val local = ParseOrigin.local(
-            reason = if (aiAllowed) GroupBuyActiveImportService.AI_FALLBACK_REASON else null,
-        )
+        val local = ParseOrigin.local(reason = null)
         return when (kind) {
             CaptureKind.GROUP_BUY -> payload?.groupBuy?.origin ?: local
-            CaptureKind.MEAL -> when {
-                !aiAllowed -> local
-                payload?.meal?.fromAi != true -> ParseOrigin.local(payload?.meal?.fallbackHint)
-                payload?.meal?.fallbackHint != null -> ParseOrigin.local(GroupBuyActiveImportService.AI_FALLBACK_REASON)
+            CaptureKind.MEAL -> if (!aiAllowed) local else when {
+                payload?.meal?.fromAi != true -> local
                 else -> ParseOrigin.ai()
             }
-            CaptureKind.ORDER -> when {
-                payload?.order?.aiPrefill != null -> ParseOrigin.ai()
-                else -> local
-            }
-            CaptureKind.FAVORITES -> when {
-                !aiAllowed -> local
-                payload?.favorites?.fallbackHint != null ->
-                    ParseOrigin.local(GroupBuyActiveImportService.AI_FALLBACK_REASON)
+            CaptureKind.ORDER -> if (payload?.order?.aiPrefill != null) ParseOrigin.ai() else local
+            CaptureKind.FAVORITES -> if (!aiAllowed) local else when {
+                payload?.favorites?.fromAi != true -> local
                 else -> ParseOrigin.ai()
             }
         }

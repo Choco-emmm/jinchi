@@ -1,0 +1,221 @@
+package com.campuseats.ui.pantry
+
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assert
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import com.campuseats.storage.InflightOrderEntry
+import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
+import com.campuseats.storage.PantrySpaceSnapshot
+import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.ReplenishmentEntry
+import com.campuseats.storage.ReplenishmentReason
+import com.campuseats.storage.TrackedItem
+import com.campuseats.storage.TrackedItemTag
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.testutil.setThemedContent
+import com.google.common.truth.Truth.assertThat
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w411dp-h1900dp")
+class PantryBatchingUiTest {
+
+    @get:Rule
+    val composeRule = createComposeRule()
+
+    private val bakery: MerchantProfile = TestFixtures.merchantProfile(id = "bakery", name = "山谷面包房")
+    private val today = 20_000
+
+    private val stock = listOf(
+        pantryItem(
+            id = "a", name = "原味贝果", merchantId = "bakery", unit = "袋",
+            zone = PantryStorageType.FREEZER, quantity = 3, expiresOn = today + 5, createdAt = 100L,
+        ),
+        pantryItem(
+            id = "b", name = "原味贝果", merchantId = "bakery", unit = "袋",
+            zone = PantryStorageType.FREEZER, quantity = 2, expiresOn = today + 12, createdAt = 200L,
+        ),
+        pantryItem(
+            id = "c", name = "核桃", merchantId = null, unit = "份", sourceLabel = "老家寄的",
+            zone = PantryStorageType.ROOM_TEMP, quantity = 1, expiresOn = null,
+        ),
+    )
+    private val depleted = listOf(
+        pantryItem(
+            id = "old", name = "贝果旧批次", merchantId = "bakery", unit = "份",
+            zone = PantryStorageType.FRIDGE, quantity = 0, expiresOn = today - 2,
+        ),
+    )
+    private val replenishment = listOf(
+        ReplenishmentEntry(
+            tracked = TrackedItem(
+                id = "wish-1",
+                merchantId = "bakery",
+                itemName = "想尝鲜奶",
+                tag = TrackedItemTag.WANT_TO_TRY,
+                targetPriceNote = null,
+                createdAtEpochMillis = 1L,
+                updatedAtEpochMillis = 1L,
+            ),
+            profile = bakery,
+            reason = ReplenishmentReason.WANT_TO_TRY,
+        ),
+    )
+    private val snapshot = PantrySpaceSnapshot(
+        zones = emptyList(),
+        inflightOrders = listOf(
+            InflightOrderEntry(
+                orderId = "o-1", activityId = "a-1", merchantId = "bakery",
+                merchantName = "线上面包房", itemNames = listOf("贝果"), totalItemCount = 2,
+                shipLabel = "预计收货 12/15", awaitingImport = false,
+            ),
+        ),
+        receivedOrders = listOf(
+            InflightOrderEntry(
+                orderId = "o-2", activityId = "a-2", merchantId = "bakery",
+                merchantName = "待入库吐司社", itemNames = listOf("吐司"), totalItemCount = 1,
+                shipLabel = null, awaitingImport = true,
+            ),
+        ),
+    )
+
+    @Test
+    fun partitionsSwitchBetweenPantryInflightWantHistory() {
+        mount()
+
+        composeRule.onNodeWithTag("pantry_partition_inflight").performClick()
+        composeRule.onNodeWithTag("pantry_inflight_card_o-1").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_inflight_card_o-2").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("pantry_partition_want").performClick()
+        composeRule.onNodeWithTag("replenishment_header").assertIsDisplayed()
+        composeRule.onNodeWithText("想尝鲜奶").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("pantry_partition_history").performClick()
+        composeRule.onNodeWithTag("pantry_card_old").assertIsDisplayed()
+    }
+
+    @Test
+    fun sameSpecBatchesAggregateIntoGroupWithTotalsAndExpandedBatches() {
+        mount()
+
+        composeRule.onNodeWithTag("pantry_group_a").assertIsDisplayed()
+        // 组头部汇总文案为单一节点，避免与批次卡片上的到期日文案重复命中。
+        composeRule.onNodeWithText("共 5 袋 · 2 批 · 5 天后到期", substring = true).assertIsDisplayed()
+        // 展开后逐批数量 / 日期 / 价格可查。
+        composeRule.onNodeWithTag("pantry_card_a").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_card_b").assertIsDisplayed()
+        // 不同来源 / 品名不强并，独立成组。
+        composeRule.onNodeWithTag("pantry_group_c").assertIsDisplayed()
+    }
+
+    @Test
+    fun nameSortOrdersGroupsByDisplayName() {
+        mount()
+
+        composeRule.onNodeWithTag("pantry_sort_NAME").performClick()
+
+        val expectedFirst = listOf("核桃", "原味贝果").minBy { it.lowercase() }
+        val firstTag = if (expectedFirst == "核桃") "pantry_group_c" else "pantry_group_a"
+        val otherTag = if (firstTag == "pantry_group_c") "pantry_group_a" else "pantry_group_c"
+        val first = composeRule.onNodeWithTag(firstTag).fetchSemanticsNode().boundsInRoot
+        val other = composeRule.onNodeWithTag(otherTag).fetchSemanticsNode().boundsInRoot
+        assertThat(first.top).isLessThan(other.top)
+    }
+
+    @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun longNameInEditorDialogIsFullyReadableWithoutOverflow() {
+        val longName = "手工烘焙低糖少油早餐家庭分享装独立包装每日现做限量供应斑斓素米".repeat(2)
+        val item = pantryItem(
+            id = "long", name = longName, merchantId = "bakery", unit = "份",
+            zone = PantryStorageType.FRIDGE, quantity = 3, expiresOn = today + 9,
+        )
+        composeRule.setThemedContent {
+            PantryEditorDialog(
+                existing = item,
+                merchants = listOf(bakery),
+                todayEpochDay = today,
+                onDismiss = {},
+                onSave = {},
+            )
+        }
+
+        val name = composeRule.onNodeWithTag("pantry_name_input").assert(hasText(longName))
+        val layouts = mutableListOf<TextLayoutResult>()
+        name.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layouts) }
+        val layout = layouts.single()
+        assertThat(layout.lineCount).isGreaterThan(1)
+        assertThat(layout.getLineEnd(layout.lineCount - 1)).isEqualTo(longName.length)
+        assertThat(layout.hasVisualOverflow).isFalse()
+    }
+
+    private fun mount() {
+        composeRule.setThemedContent {
+            PantryTabContent(
+                stock = stock,
+                depleted = depleted,
+                merchants = listOf(bakery),
+                replenishment = replenishment,
+                todayEpochDay = today,
+                contentPadding = PaddingValues(0.dp),
+                onConsume = { false },
+                onUndo = { false },
+                onSaveDraft = {},
+                onEditStock = { _, _ -> },
+                onOpenMerchant = {},
+                onOpenActivity = {},
+                onLogMeal = {},
+                onLaunchReplenishment = {},
+                onStapleFromPantry = {},
+                spaceSnapshot = snapshot,
+                onSetSpaceStatus = { _, _ -> },
+                onSetSpaceCap = { _, _ -> },
+                onSetSpaceNote = { _, _ -> },
+            )
+        }
+    }
+
+    private fun pantryItem(
+        id: String,
+        name: String,
+        merchantId: String?,
+        unit: String,
+        zone: PantryStorageType,
+        quantity: Int,
+        expiresOn: Int?,
+        createdAt: Long = 1L,
+        sourceLabel: String? = null,
+    ) = PantryItem(
+        id = id,
+        merchantId = merchantId,
+        itemName = name,
+        quantity = quantity,
+        unit = unit,
+        storageType = zone,
+        producedOnEpochDay = null,
+        expiresOnEpochDay = expiresOn,
+        referencePriceCents = null,
+        sourceOrderId = null,
+        note = null,
+        sourceLabel = sourceLabel,
+        depletedAtEpochMillis = null,
+        createdAtEpochMillis = createdAt,
+        updatedAtEpochMillis = createdAt,
+    )
+}

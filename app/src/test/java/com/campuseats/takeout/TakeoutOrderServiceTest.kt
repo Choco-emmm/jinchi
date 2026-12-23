@@ -134,7 +134,7 @@ class TakeoutOrderServiceTest {
     @Test
     fun `AI on enriches missing order id and flags assisted`() = runTest {
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
-        preferences.setTakeoutAiAssistedEnabled(true)
+        preferences.setAiTextParseEnabled(true)
 
         service().handle(snapshot("东门轻食", "商家已接单"))
 
@@ -149,7 +149,7 @@ class TakeoutOrderServiceTest {
     @Test
     fun `AI failure falls back to local result without assisted flag`() = runTest {
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
-        preferences.setTakeoutAiAssistedEnabled(true)
+        preferences.setAiTextParseEnabled(true)
         fakeL2.result = Result.failure(RuntimeException("boom"))
 
         service().handle(snapshot("东门轻食", "商家已接单"))
@@ -172,9 +172,9 @@ class TakeoutOrderServiceTest {
     }
 
     @Test
-    fun `preference defaults keep platform and AI assist off`() = runTest {
+    fun `preference defaults keep platform and text AI off`() = runTest {
         val prefs = preferences.observePreferences().first()
         assertThat(prefs.takeoutEnabledPlatforms).isEmpty()
-        assertThat(prefs.takeoutAiAssistedEnabled).isFalse()
+        assertThat(prefs.aiTextParseEnabled).isFalse()
     }
 }

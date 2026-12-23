@@ -12,10 +12,10 @@ class SupplyModeTest {
     @Test
     fun all_keepsFixedOrderAndDisplayNames() {
         assertThat(SupplyMode.all.map { it.code })
-            .containsExactly("DELIVERY", "CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "RETAIL_BRAND")
+            .containsExactly("DELIVERY", "CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "RETAIL_BRAND", "ON_SITE")
             .inOrder()
         assertThat(SupplyMode.all.map { it.displayName })
-            .containsExactly("常驻外卖", "校园团餐", "线上团购", "零售品牌")
+            .containsExactly("常驻外卖", "校园团餐", "线上团购", "零售品牌", "实体店")
             .inOrder()
     }
 
@@ -52,12 +52,21 @@ class SupplyModeTest {
         assertThat(SupplyMode.RETAIL_BRAND.supportsMealSlot).isFalse()
         assertThat(SupplyMode.RETAIL_BRAND.defaultFulfillmentLabel)
             .isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY.fulfillmentLabel)
+
+        assertThat(SupplyMode.ON_SITE.feedsDailyRecommendation).isTrue()
+        assertThat(SupplyMode.ON_SITE.feedsPurchaseAdvice).isFalse()
+        assertThat(SupplyMode.ON_SITE.defaultActivityMode)
+            .isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
+        assertThat(SupplyMode.ON_SITE.supportsMealSlot).isTrue()
+        assertThat(SupplyMode.ON_SITE.supportsGroupBuyActivity).isFalse()
+        assertThat(SupplyMode.ON_SITE.defaultFulfillmentLabel)
+            .isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY.fulfillmentLabel)
     }
 
     @Test
     fun pools_areDefinedOnlyOnMode() {
         assertThat(SupplyMode.all.filter { it.feedsDailyRecommendation }.map { it.code })
-            .containsExactly("DELIVERY", "CAMPUS_GROUP_MEAL")
+            .containsExactly("DELIVERY", "CAMPUS_GROUP_MEAL", "ON_SITE")
         assertThat(SupplyMode.all.filter { it.feedsPurchaseAdvice }.map { it.code })
             .containsExactly("ONLINE_BAKERY", "RETAIL_BRAND")
     }
@@ -86,6 +95,8 @@ class SupplyModeTest {
         assertThat(GroupBuyActivityMode.fromSupplyMode(SupplyMode.ONLINE_BAKERY))
             .isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
         assertThat(GroupBuyActivityMode.fromSupplyMode(SupplyMode.RETAIL_BRAND))
+            .isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
+        assertThat(GroupBuyActivityMode.fromSupplyMode(SupplyMode.ON_SITE))
             .isEqualTo(GroupBuyActivityMode.ONLINE_GROUP_BUY)
     }
 }

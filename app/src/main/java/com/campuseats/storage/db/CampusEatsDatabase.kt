@@ -61,9 +61,10 @@ import com.campuseats.storage.ChannelPlatform
     // #236 发团来源两层配置瘦身：旧「信号即开团」开关平滑迁入「收到即触发」，升到 33。
     // ADR-0019：活动补实选取餐点与取餐速记列，新增商家默认常用取餐点关联表，升到 34。
     // 现货余量校正新增可追溯消耗累计，升到 41。
-    // B32：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），升到 46。
-    // 并行分支规则：集成分支合并后统一收口为单一合并版本与 schema（docs/architecture.md）。
-    version = 46,
+    // #499 商家档案补学校/校区/食堂/楼层/具名档口，用餐记录补档口列，升到 46。
+    // B08（#502）：商家表补本人评价 / 可分享介绍两列，联系人表补出处说明列，升到 47。
+    // B32：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），升到 48。
+    version = 48,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1054,8 +1055,39 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
-        /** 45 → 46：外卖待办订单表；旧数据无此表，迁移后为空表，状态默认 PENDING_DELIVERY。 */
+        /**
+         * 45 → 46：#499 食堂 / 具名档口归属。
+         * - 商家表追加可空的学校、校区、食堂、楼层、具名档口列；旧库为空，读取按 null 处理，不回填猜测；
+         * - 用餐记录追加可空的档口列；旧记录为空，沿用商家档案上的档口。
+         * 既有商家、用餐记录及其余表数据原样保留。
+         */
         internal val MIGRATION_45_46 = object : Migration(45, 46) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `school` TEXT")
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `campus` TEXT")
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `canteen` TEXT")
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `floor` TEXT")
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `stall` TEXT")
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `stall` TEXT")
+            }
+        }
+
+        /**
+         * 46 → 47：B08 商家详情边界字段。
+         * - `merchants` 补可空 `personalReview`（本人评价，本机私有）与 `publicIntro`（可分享介绍）；
+         *   旧库为空，读取按 null 处理，不回填历史备注或评价。
+         * - `merchant_contacts` 补可空 `sourceLabel`（出处说明）；旧库为空即「本机维护」。
+         */
+        internal val MIGRATION_46_47 = object : Migration(46, 47) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `personalReview` TEXT")
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `publicIntro` TEXT")
+                db.execSQL("ALTER TABLE `merchant_contacts` ADD COLUMN `sourceLabel` TEXT")
+            }
+        }
+
+        /** 47 → 48：外卖待办订单表；旧数据无此表，迁移后为空表，状态默认 PENDING_DELIVERY。 */
+        internal val MIGRATION_47_48 = object : Migration(47, 48) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """CREATE TABLE IF NOT EXISTS `takeout_orders` (
@@ -1253,6 +1285,8 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_43_44,
                     MIGRATION_44_45,
                     MIGRATION_45_46,
+                    MIGRATION_46_47,
+                    MIGRATION_47_48,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

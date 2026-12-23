@@ -5,7 +5,6 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.VisionEnvironment
 import com.campuseats.core.VisionEntryDisabledException
-import com.campuseats.core.VisionMode
 import com.campuseats.core.VisionSupport
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.CaptureLeadRepository
@@ -19,7 +18,6 @@ import com.campuseats.storage.TimeSource
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -39,7 +37,6 @@ class GroupBuyActiveImportServiceTest {
     private lateinit var merchants: MerchantRepository
     private lateinit var groupBuys: GroupBuyRepository
     private lateinit var leadRepository: CaptureLeadRepository
-    private lateinit var ocrEngine: FakeOcrEngine
     private val reminders = mutableListOf<String>()
     private val recordedActiveImports = mutableListOf<String>()
 
@@ -57,7 +54,7 @@ class GroupBuyActiveImportServiceTest {
             disposition = com.campuseats.storage.GroupBuyDisposition.JOINED,
         )
         val old = groupBuys.upsert(base)
-        val subject = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val subject = service(visionEnv(), FakeL2ParserClient())
         val orders = com.campuseats.storage.GroupBuyOrderRepository(database, clock)
         val order = orders.upsert(com.campuseats.storage.GroupBuyOrderDraft(
             activityId = old.id, pickupPointId = a,
@@ -99,7 +96,7 @@ class GroupBuyActiveImportServiceTest {
 
     @Test
     fun deliveryRangeCannotSetAnOpeningOrCutoff() = runTest {
-        val result = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val result = service(visionEnv(visionEnabled = false, configured = false), FakeL2ParserClient())
             .analyzeText("12.16 午餐接龙开始啦，配送时间 11:10–11:50").getOrThrow() as GroupBuyActiveOutcome.LocalRule
         val draft = result.draft
         assertThat(draft.deliveryStartEpochMillis).isEqualTo(requireNotNull(draft.pickupAtEpochMillis) - 40 * 60_000L)
@@ -128,7 +125,6 @@ class GroupBuyActiveImportServiceTest {
         merchants = MerchantRepository(database, clock)
         groupBuys = GroupBuyRepository(database, clock)
         leadRepository = CaptureLeadRepository(database, clock, groupBuys)
-        ocrEngine = FakeOcrEngine()
     }
 
     @After
@@ -137,19 +133,24 @@ class GroupBuyActiveImportServiceTest {
     }
 
     private fun visionEnv(
-        mode: VisionMode,
+        visionEnabled: Boolean = true,
         configured: Boolean = true,
         support: VisionSupport = VisionSupport.SUPPORTED,
         online: Boolean = true,
-    ) = VisionEnvironment(mode, configured, support, online, visionPrivacyAcknowledged = true)
+    ) = VisionEnvironment(
+        visionEnabled = visionEnabled,
+        configured = configured,
+        support = support,
+        isOnline = online,
+        visionPrivacyAcknowledged = true,
+        textParseEnabled = visionEnabled,
+    )
 
     private fun service(
         env: VisionEnvironment,
         l2: FakeL2ParserClient,
-        ocr: FakeOcrEngine = ocrEngine,
         failReminder: Boolean = false,
     ) = GroupBuyActiveImportService(
-        ocrEngine = ocr,
         merchants = merchants,
         groupBuys = groupBuys,
         clock = clock,
@@ -195,7 +196,7 @@ class GroupBuyActiveImportServiceTest {
         )
         val profile = shop.copy(merchant = shop.merchant.copy(bookingWindowRules = listOf(rule)))
         val response = """{"merchantName":"校餐","openAt":"2026-12-17 20:00","summary":"早餐"}"""
-        val subject = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(response)))
+        val subject = service(visionEnv(), FakeL2ParserClient(Result.success(response)))
         val pending = subject.analyzeImage("/images/group.jpg").getOrThrow() as GroupBuyActiveOutcome.NewMerchantPending
         val draft = subject.reviewDraft(pending.copy(candidates = listOf(profile), matchedMerchantId = profile.merchant.id))
         val day = java.time.LocalDate.of(2026, 12, 18)
@@ -206,7 +207,7 @@ class GroupBuyActiveImportServiceTest {
     @Test
     fun manualReviewKeepsConflictingTime() = runTest {
         seedMerchant("校餐", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL)
-        val subject = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val subject = service(visionEnv(visionEnabled = false, configured = false), FakeL2ParserClient())
         val review = subject.reviewDraft(subject.analyzeText("校餐 午餐 18:00取餐").getOrThrow())
         assertThat(review.pickupAtEpochMillis).isNotNull()
     }
@@ -214,8 +215,8 @@ class GroupBuyActiveImportServiceTest {
     @Test
     fun reviewKeepsSeparateDeliveryAndPickup() = runTest {
         val json = """{"merchantName":"校餐","deliveryStart":"2026-12-18 11:10","deliveryEnd":"2026-12-18 11:50","pickupAt":"2026-12-18 12:00"}"""
-        val remote = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(json)))
-        val local = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val remote = service(visionEnv(), FakeL2ParserClient(Result.success(json)))
+        val local = service(visionEnv(visionEnabled = false, configured = false), FakeL2ParserClient())
         val text = "校餐 明天午餐 配送11:10–11:50，12:00取餐"
         for (subject in listOf(remote, local)) {
             val review = subject.reviewDraft(subject.analyzeText(text).getOrThrow())
@@ -228,7 +229,7 @@ class GroupBuyActiveImportServiceTest {
 
     @Test
     fun separateDatesKeepPreviousEveningOpening() = runTest {
-        val subject = service(visionEnv(VisionMode.OFFLINE_ONLY), FakeL2ParserClient())
+        val subject = service(visionEnv(visionEnabled = false, configured = false), FakeL2ParserClient())
         val text = "今天20:00开团，明天早餐7:30取餐"
         val review = subject.reviewDraft(subject.analyzeText(text).getOrThrow())
         val duration = requireNotNull(review.pickupAtEpochMillis) - requireNotNull(review.openAtEpochMillis)
@@ -246,17 +247,16 @@ class GroupBuyActiveImportServiceTest {
         }
     """.trimIndent()
 
-    // 验收 3：仅 AI 档视觉能力未知时仍直传图片，不静默回退本地规则。
+    // 视觉能力未知时仍直传图片，不静默回退本地规则。
     @Test
-    fun aiOnlyUnknown_analyzeImageAndTextBothDirectUploadWithoutOcr() = runTest {
+    fun unknownSupport_analyzeImageAndTextBothDirectUploadWithoutLocalFallback() = runTest {
         val l2 = FakeL2ParserClient(Result.success(aiJson))
-        val subject = service(visionEnv(VisionMode.AI_ONLY, support = VisionSupport.UNKNOWN), l2)
+        val subject = service(visionEnv(support = VisionSupport.UNKNOWN), l2)
 
         val imageOutcome = subject.analyzeImage("/images/group.jpg").getOrThrow()
         val textOutcome = subject.analyzeText("老板发的团购文案").getOrThrow()
 
         assertThat(l2.callCount).isEqualTo(2)
-        assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(imageOutcome.origin.label).isEqualTo("AI 解析")
         assertThat(textOutcome.origin.label).isEqualTo("AI 解析")
     }
@@ -264,7 +264,7 @@ class GroupBuyActiveImportServiceTest {
     @Test
     fun reminderFailureAfterCommitStillReturnsSavedActivity() = runTest {
         seedMerchant("酷奇KUQI")
-        val subject = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(aiJson)), failReminder = true)
+        val subject = service(visionEnv(), FakeL2ParserClient(Result.success(aiJson)), failReminder = true)
         val review = subject.reviewDraft(subject.analyzeImage("/images/group.jpg").getOrThrow())
         val warnings = mutableListOf<String>()
         val saved = subject.saveReviewed(review) { warnings += it }
@@ -275,7 +275,7 @@ class GroupBuyActiveImportServiceTest {
     @Test
     fun familiarMerchant_requiresReviewBeforeAnyWriteOrReminder() = runTest {
         val seeded = seedMerchant("酷奇KUQI")
-        val subject = service(visionEnv(VisionMode.AUTO), FakeL2ParserClient(Result.success(aiJson)))
+        val subject = service(visionEnv(), FakeL2ParserClient(Result.success(aiJson)))
         val outcome = subject.analyzeImage("/images/group.jpg").getOrThrow()
         assertThat(groupBuys.observeActivities().first()).isEmpty()
         assertThat(recordedActiveImports).isEmpty()
@@ -296,11 +296,11 @@ class GroupBuyActiveImportServiceTest {
         assertThat(leadRepository.observePendingLeads().first()).isEmpty()
     }
 
-    // 验收 5：未收录商家 → 预填确认卡；一键建店并落活动，捕获线索不新增。
+    // 未收录商家 → 预填确认卡；一键建店并落活动，捕获线索不新增。
     @Test
     fun unmatchedMerchant_pendingConfirmCreatesMerchantAndActivityWithoutLead() = runTest {
         val l2 = FakeL2ParserClient(Result.success(aiJson))
-        val subject = service(visionEnv(VisionMode.AUTO), l2)
+        val subject = service(visionEnv(), l2)
 
         val outcome = subject.analyzeText("老板发的团购文案").getOrThrow()
 
@@ -326,78 +326,64 @@ class GroupBuyActiveImportServiceTest {
         assertThat(leadRepository.observeAllLeads().first()).isEmpty()
     }
 
-    // 验收 6：三档设置在识图与文本导入两条入口行为一致。
+    // 图片与文本两条入口行为一致：图片禁用时识图返回失败；文本仍按本地规则或 AI。
     @Test
-    fun threeTier_behavesIdenticallyAcrossImageAndTextEntries() = runTest {
-        // 仅本地：两条入口都不发起 AI 请求，只走本地规则。
+    fun visionDisabled_blocksImageWhileTextFollowsTextParseSwitch() = runTest {
+        // 图片禁用：识图不发起 AI 请求，也不回退本地规则。
         val offlineL2 = FakeL2ParserClient(Result.success(aiJson))
-        val offlineSubject = service(visionEnv(VisionMode.OFFLINE_ONLY), offlineL2)
-        val offlineImage = offlineSubject.analyzeImage("/images/group.jpg").getOrThrow()
-        val offlineText = offlineSubject.analyzeText("团购文案").getOrThrow()
+        val offlineSubject = service(visionEnv(visionEnabled = false, configured = false), offlineL2)
+        val offlineImage = offlineSubject.analyzeImage("/images/group.jpg")
         assertThat(offlineL2.callCount).isEqualTo(0)
-        assertThat(offlineImage.origin.label).isEqualTo("本地规则")
+        assertThat(offlineImage.isFailure).isTrue()
+        // 文本在文字解析关闭时走本地规则。
+        val offlineText = offlineSubject.analyzeText("团购文案").getOrThrow()
         assertThat(offlineText.origin.label).isEqualTo("本地规则")
 
-        // 自动 + 联网 + 支持：两条入口都直传 AI。
+        // 文字解析开启且已配置：两条入口都直传 AI。
         val autoL2 = FakeL2ParserClient(Result.success(aiJson))
-        val autoSubject = service(visionEnv(VisionMode.AUTO), autoL2)
+        val autoSubject = service(visionEnv(), autoL2)
         val autoImage = autoSubject.analyzeImage("/images/group.jpg").getOrThrow()
         val autoText = autoSubject.analyzeText("团购文案").getOrThrow()
         assertThat(autoL2.callCount).isEqualTo(2)
         assertThat(autoImage.origin.label).isEqualTo("AI 解析")
         assertThat(autoText.origin.label).isEqualTo("AI 解析")
-
-        // 仅 AI：两条入口都直传 AI。
-        val aiL2 = FakeL2ParserClient(Result.success(aiJson))
-        val aiSubject = service(visionEnv(VisionMode.AI_ONLY), aiL2)
-        val aiImage = aiSubject.analyzeImage("/images/group.jpg").getOrThrow()
-        val aiText = aiSubject.analyzeText("团购文案").getOrThrow()
-        assertThat(aiL2.callCount).isEqualTo(2)
-        assertThat(aiImage.origin.label).isEqualTo("AI 解析")
-        assertThat(aiText.origin.label).isEqualTo("AI 解析")
     }
 
-    // 验收 2：自动档 AI 失败回退本地规则，结果卡片标注降级原因，不允许静默降级。
     @Test
-    fun rateLimitedImageRunsOcrInsteadOfReturningEmptyDraft() = runTest {
+    fun rateLimitedImage_returnsFailureInsteadOfSilentLocalFallback() = runTest {
         val l2 = FakeL2ParserClient(Result.failure(com.campuseats.parser.L2HttpException(429, "HTTP 429")))
-        val ocr = FakeOcrEngine("测试餐厅 明天午餐 配送时间11:10–11:50")
-        val subject = service(visionEnv(VisionMode.AUTO), l2, ocr)
-        val result = subject.analyzeImage("content://local/1").getOrThrow() as GroupBuyActiveOutcome.LocalRule
-        assertThat(ocr.requestedUris).containsExactly("content://local/1")
-        assertThat(result.draft.pickupAtEpochMillis).isNotNull()
-        assertThat(result.origin.label).contains("限流")
+        val subject = service(visionEnv(), l2)
+        val result = subject.analyzeImage("content://local/1")
+
+        assertThat(l2.callCount).isEqualTo(1)
+        assertThat(result.isFailure).isTrue()
+        assertThat(result.getOrNull()).isNull()
         assertThat(groupBuys.getAllActivities()).isEmpty()
     }
 
     @Test
-    fun autoAiFailure_fallsBackToLocalRuleWithDegradationReason() = runTest {
+    fun textAiFailure_returnsFailureWithoutLocalDegradation() = runTest {
         val l2 = FakeL2ParserClient(Result.failure(IllegalStateException("read timed out")))
-        val subject = service(visionEnv(VisionMode.AUTO), l2)
+        val subject = service(visionEnv(), l2)
 
-        val outcome = subject.analyzeText("甜品商家A：明天 12:00 开团下单").getOrThrow()
+        val outcome = subject.analyzeText("甜品商家A：明天 12:00 开团下单")
 
-        assertThat(outcome).isInstanceOf(GroupBuyActiveOutcome.LocalRule::class.java)
-        val local = outcome as GroupBuyActiveOutcome.LocalRule
-        assertThat(local.origin.kind).isEqualTo(ParseOriginKind.LOCAL_RULE)
-        assertThat(local.origin.label).isEqualTo(
-            "本地规则（降级原因：AI 不可用，已回退本地规则识别）",
-        )
-        assertThat(local.origin.degradedReason).isEqualTo(GroupBuyActiveImportService.AI_FALLBACK_REASON)
+        assertThat(outcome.isFailure).isTrue()
+        assertThat(outcome.getOrNull()).isNull()
     }
 
     @Test
-    fun aiOnlyNotConfigured_disablesEntryWithoutOcrOrAi() = runTest {
+    fun visionNotConfigured_disablesEntryWithoutAiCall() = runTest {
         val l2 = FakeL2ParserClient(Result.success(aiJson))
-        val subject = service(visionEnv(VisionMode.AI_ONLY, configured = false), l2)
+        val subject = service(visionEnv(configured = false), l2)
 
         val image = subject.analyzeImage("/images/group.jpg")
         val text = subject.analyzeText("团购文案")
 
         assertThat(image.isFailure).isTrue()
-        assertThat(text.isFailure).isTrue()
+        // 文本路径未启用 AI 时回退本地规则，不视为失败。
+        assertThat(text.isSuccess).isTrue()
         assertThat(image.exceptionOrNull()).isInstanceOf(VisionEntryDisabledException::class.java)
-        assertThat(ocrEngine.requestedUris).isEmpty()
         assertThat(l2.callCount).isEqualTo(0)
     }
 }

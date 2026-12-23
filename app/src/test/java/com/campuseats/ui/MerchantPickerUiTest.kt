@@ -17,6 +17,7 @@ import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.setScrollableThemedContent
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.waitForTag
+import com.campuseats.ui.components.MerchantPickerSheet
 import com.campuseats.ui.groupbuy.GroupBuyActivityEditorScreen
 import com.campuseats.ui.groupbuy.GroupBuysAndLeadsSection
 import com.google.common.truth.Truth.assertThat
@@ -152,5 +153,128 @@ class MerchantPickerUiTest {
         composeRule.onNodeWithTag("lead_convert_0").performClick()
         composeRule.onNodeWithTag("lead_merchant_picker_row_m-2").performClick()
         assertThat(convertedMerchantId).isEqualTo("m-2")
+    }
+
+    @Test
+    fun quickCreate_onSiteModeChip_isSelectableAndSaved() {
+        var createdMode: SupplyMode? = null
+        composeRule.setThemedContent {
+            MerchantPickerSheet(
+                merchants = emptyList(),
+                selectedMerchantId = null,
+                onSelect = {},
+                onDismiss = {},
+                quickCreate = { _, mode ->
+                    createdMode = mode
+                    "m-new"
+                },
+                tagPrefix = "site_picker",
+            )
+        }
+
+        composeRule.onNodeWithTag("site_picker_quick_create").performClick()
+        composeRule.onNodeWithTag("site_picker_new_mode_ON_SITE").assertIsDisplayed()
+        composeRule.onNodeWithTag("site_picker_new_mode_ON_SITE").performClick()
+        composeRule.onNodeWithTag("site_picker_new_name").performTextInput("三饭")
+        composeRule.onNodeWithTag("site_picker_new_confirm").performClick()
+        composeRule.waitForIdle()
+
+        assertThat(createdMode).isEqualTo(SupplyMode.ON_SITE)
+    }
+
+    @Test
+    fun quickCreate_duplicateName_offersViewExistingWithoutAutoMerge() {
+        val existing = TestFixtures.merchantProfile(
+            id = "m-1",
+            name = "老张轻食",
+            supplyMode = SupplyMode.ON_SITE,
+        )
+        var selectedId: String? = null
+        var createCalled = false
+
+        composeRule.setThemedContent {
+            MerchantPickerSheet(
+                merchants = listOf(existing),
+                selectedMerchantId = null,
+                onSelect = { selectedId = it },
+                onDismiss = {},
+                quickCreate = { _, _ ->
+                    createCalled = true
+                    "m-new"
+                },
+                tagPrefix = "dup_picker",
+            )
+        }
+
+        composeRule.onNodeWithTag("dup_picker_quick_create").performClick()
+        composeRule.onNodeWithTag("dup_picker_new_name").performTextInput("老张轻食")
+        composeRule.onNodeWithTag("dup_picker_duplicate_warning").assertIsDisplayed()
+
+        // 查看已有：只选中已有商家，不自动合并、不触发新建。
+        composeRule.onNodeWithTag("dup_picker_duplicate_view_existing").performClick()
+        assertThat(selectedId).isEqualTo("m-1")
+        assertThat(createCalled).isFalse()
+    }
+
+    @Test
+    fun quickCreate_duplicateName_createAnyway_proceedsToCreateNew() {
+        val existing = TestFixtures.merchantProfile(
+            id = "m-1",
+            name = "老张轻食",
+            supplyMode = SupplyMode.ON_SITE,
+        )
+        var selectedId: String? = null
+        var createdName: String? = null
+
+        composeRule.setThemedContent {
+            MerchantPickerSheet(
+                merchants = listOf(existing),
+                selectedMerchantId = null,
+                onSelect = { selectedId = it },
+                onDismiss = {},
+                quickCreate = { name, _ ->
+                    createdName = name
+                    "m-new"
+                },
+                tagPrefix = "dup_picker",
+            )
+        }
+
+        composeRule.onNodeWithTag("dup_picker_quick_create").performClick()
+        composeRule.onNodeWithTag("dup_picker_new_name").performTextInput("老张轻食")
+        composeRule.onNodeWithTag("dup_picker_duplicate_warning").assertIsDisplayed()
+
+        // 仍要另建：关闭提示后显式确认，才新建一条独立商家。
+        composeRule.onNodeWithTag("dup_picker_duplicate_create_anyway").performClick()
+        composeRule.onNodeWithTag("dup_picker_new_confirm").performClick()
+        composeRule.waitForIdle()
+
+        assertThat(createdName).isEqualTo("老张轻食")
+        assertThat(selectedId).isEqualTo("m-new")
+    }
+
+    @Test
+    fun quickCreate_cancel_doesNotCreateMerchant() {
+        var createCalled = false
+        composeRule.setThemedContent {
+            MerchantPickerSheet(
+                merchants = emptyList(),
+                selectedMerchantId = null,
+                onSelect = {},
+                onDismiss = {},
+                quickCreate = { _, _ ->
+                    createCalled = true
+                    "m-new"
+                },
+                tagPrefix = "cancel_picker",
+            )
+        }
+
+        composeRule.onNodeWithTag("cancel_picker_quick_create").performClick()
+        composeRule.onNodeWithTag("cancel_picker_new_name").performTextInput("未保存的店")
+        composeRule.onNodeWithTag("cancel_picker_new_cancel").performClick()
+        composeRule.waitForIdle()
+
+        assertThat(createCalled).isFalse()
     }
 }

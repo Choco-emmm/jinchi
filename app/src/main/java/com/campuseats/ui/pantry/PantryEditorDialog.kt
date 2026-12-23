@@ -254,6 +254,7 @@ fun PantryEditorDialog(
                         value = itemName,
                         onValueChange = { itemName = it; error = null },
                         label = { Text("品名") },
+                        maxLines = 3,
                         modifier = Modifier
                             .weight(1f)
                             .testTag("pantry_name_input"),

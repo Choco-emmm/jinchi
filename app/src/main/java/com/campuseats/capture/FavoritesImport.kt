@@ -2,43 +2,64 @@ package com.campuseats.capture
 
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantStance
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 
 /**
- * 收藏清单截图可识别的平台（ADR-0007）：只支持美团与淘宝闪购的离线批量导入。
+ * 收藏清单截图可识别的平台（ADR-0007 / ADR-0028）：美团与淘宝闪购；
+ * 平台不明时保持 null，不根据截图里的模糊词猜测。
  */
 enum class FavoritesPlatform(
     val displayName: String,
     val channelPlatform: ChannelPlatform,
 ) {
     MEITUAN("美团", ChannelPlatform.MEITUAN),
-    TAOBAO_SHANGOU("淘宝闪购", ChannelPlatform.TAOBAO_SHANGOU),
+    TAOBAO_SHANGOU("淘宝闪购", ChannelPlatform.TAOBAO_SHANGOU)
 }
 
 data class FavoritesCandidate(
     val name: String,
-    val platform: FavoritesPlatform,
+    val platform: FavoritesPlatform?,
+    /** 视觉模型给出的候选置信度（0..1）；缺失或不可解析按低可信处理。 */
+    val confidence: Float = 0f,
+    /** 可选的图中位置 / 上下文证据，供人工复核。 */
+    val evidence: String = "",
 )
 
 data class FavoritesImportAnalysis(
     val candidates: List<FavoritesCandidate>,
     val warnings: List<String>,
     val rawText: String,
-    /** AI 不可用后回退离线识别的用户可见提示；直传成功时为空。 */
+    /** 保留字段兼容旧调用；本地 OCR 已移除，不再产生回退提示。 */
     val fallbackHint: String? = null,
+    val fromAi: Boolean = false,
 )
 
 /**
  * 预览条目：命中库内商家时给出「合并补充平台入口」建议。
+ * 默认只勾选「库内未命中且高可信、平台明确」的安全新增候选。
  */
 data class FavoritesImportPreviewItem(
     val key: String,
     val name: String,
-    val platform: FavoritesPlatform,
+    val platform: FavoritesPlatform?,
     val existingMerchantId: String? = null,
     val existingMerchantName: String? = null,
     val existingStance: MerchantStance? = null,
+    val confidence: Float = 1f,
+    val evidence: String = "",
 ) {
     val mergeSuggestion: Boolean get() = existingMerchantId != null
+    val lowConfidence: Boolean get() = confidence < SAFE_CONFIDENCE
+    val defaultSelected: Boolean get() = existingMerchantId == null && platform != null && !lowConfidence
+
+    companion object {
+        const val SAFE_CONFIDENCE = 0.7f
+    }
 }
 
 /**
@@ -51,6 +72,8 @@ data class FavoritesImportDecision(
     val name: String,
     val mergeIntoMerchantId: String?,
     val stance: MerchantStance = MerchantStance.TO_EXPLORE,
+    /** 最终平台：默认沿用 AI 识别结果，平台不明时可在预览页由用户手动选择。 */
+    val platform: FavoritesPlatform? = item.platform,
 )
 
 data class FavoritesImportSummary(
@@ -62,9 +85,8 @@ data class FavoritesImportSummary(
 }
 
 /**
- * 收藏页截图的离线解析：只依赖 OCR 文本行，平台识别 + 店名抽取 + 去噪均在本地完成。
- *
- * 解析是启发式的，最终以用户在预览页的勾选 / 改名 / 删除为准（ADR-0007）。
+ * 收藏页截图的本地后置处理：只做规范化、去重与噪音兜底，不再逐行正则抽取店名。
+ * 候选店名由视觉模型直出结构化 JSON（ADR-0028）；纯文本辅助解析同样复用该协议。
  */
 object FavoritesImportParser {
 
@@ -97,32 +119,125 @@ object FavoritesImportParser {
         return when {
             hasMeituan && !hasTaobao -> FavoritesPlatform.MEITUAN
             hasTaobao && !hasMeituan -> FavoritesPlatform.TAOBAO_SHANGOU
-            hasMeituan && hasTaobao -> FavoritesPlatform.TAOBAO_SHANGOU
             else -> null
         }
     }
 
+    /**
+     * 解析视觉模型返回的结构化 JSON：
+     * `{"platform":"MEITUAN|TAOBAO_SHANGOU|null","merchants":[{"name":"...","confidence":0.9,"evidence":"..."}]}`。
+     * 宽容处理 Markdown 代码块与首尾解释；结构不可用时返回 null，由调用方按失败处理，绝不回退 OCR。
+     */
+    fun parseAiJson(raw: String, fallbackPlatform: FavoritesPlatform? = null): FavoritesImportAnalysis? {
+        val content = raw.trim()
+            .removePrefix("```json").removePrefix("```JSON").removePrefix("```")
+            .removeSuffix("```").trim()
+        val start = content.indexOf('{')
+        val end = content.lastIndexOf('}')
+        if (start < 0 || end <= start) return null
+        val root = runCatching {
+            Json.parseToJsonElement(content.substring(start, end + 1)) as? JsonObject
+        }.getOrNull() ?: return null
+        val platform = parsePlatform(root["platform"], fallbackPlatform)
+        val merchants = root["merchants"] as? JsonArray ?: return null
+        val warnings = mutableListOf<String>()
+        val candidates = LinkedHashMap<String, FavoritesCandidate>()
+        merchants.forEach { element ->
+            val item = element as? JsonObject ?: return@forEach
+            val name = (item["name"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            if (!isStoreName(name)) return@forEach
+            val itemPlatform = parsePlatform(item["platform"], platform)
+            val confidence = (item["confidence"] as? JsonPrimitive)?.contentOrNull?.toFloatOrNull()
+                ?.coerceIn(0f, 1f) ?: 0f
+            val evidence = (item["evidence"] as? JsonPrimitive)?.contentOrNull?.trim().orEmpty()
+            val key = "${itemPlatform?.name ?: "UNKNOWN"}|${normalizeName(name)}"
+            if (key !in candidates) {
+                candidates[key] = FavoritesCandidate(
+                    name = name,
+                    platform = itemPlatform,
+                    confidence = confidence,
+                    evidence = evidence,
+                )
+            }
+        }
+        if (platform == null && candidates.values.any { it.platform == null }) {
+            warnings += "未识别出平台，可在预览页为候选确认平台"
+        }
+        if (candidates.isEmpty()) {
+            warnings += "没有提取到可信商家，可重试或手动录入"
+        }
+        return FavoritesImportAnalysis(
+            candidates = candidates.values.toList(),
+            warnings = warnings,
+            rawText = raw,
+            fromAi = true,
+        )
+    }
+
+    private fun parsePlatform(element: kotlinx.serialization.json.JsonElement?, fallback: FavoritesPlatform?): FavoritesPlatform? {
+        val raw = (element as? JsonPrimitive)?.contentOrNull?.trim()?.uppercase()
+        return when (raw) {
+            "MEITUAN", "美团" -> FavoritesPlatform.MEITUAN
+            "TAOBAO_SHANGOU", "TAOBAO", "淘宝闪购", "闪购" -> FavoritesPlatform.TAOBAO_SHANGOU
+            else -> fallback
+        }
+    }
+
+    /** 合并多张截图的解析结果：跨图按「平台 + 规范化店名」去重，保留更高置信度。 */
+    fun merge(analyses: List<FavoritesImportAnalysis>): FavoritesImportAnalysis {
+        val merged = LinkedHashMap<String, FavoritesCandidate>()
+        val warnings = mutableListOf<String>()
+        analyses.forEach { analysis ->
+            warnings += analysis.warnings
+            analysis.candidates.forEach { candidate ->
+                val key = "${candidate.platform?.name ?: "UNKNOWN"}|${normalizeName(candidate.name)}"
+                val existing = merged[key]
+                if (existing == null || candidate.confidence > existing.confidence) {
+                    merged[key] = candidate
+                }
+            }
+        }
+        return FavoritesImportAnalysis(
+            candidates = merged.values.toList(),
+            warnings = warnings.distinct(),
+            rawText = analyses.joinToString("\n---\n") { it.rawText },
+            fromAi = analyses.any { it.fromAi },
+        )
+    }
+
+    /** 模型输出兜底过滤：精确排除满减 / 导航 / 分类等标签噪音，避免再次默认全选脏数据。 */
+    fun isStoreName(raw: String): Boolean {
+        val line = cleanLine(raw)
+        if (line.length < 2 || line.length > 24) return false
+        if (PURE_NUMBER.matches(line) || RATING_ONLY.matches(line) || RATING_MIXED.matches(line)) return false
+        if (SALES_LINE.matches(line) || DISTANCE_LINE.matches(line) || PRICE_LINE.matches(line)) return false
+        if (PROMO_LINE.matches(line) || TIME_RANGE.matches(line)) return false
+        if (NOISE_KEYWORDS.any { line.contains(it) }) return false
+        val cjkCount = CJK.findAll(line).count()
+        if (cjkCount < 2) return false
+        val digits = line.count { it.isDigit() }
+        if (digits >= 4 && cjkCount <= 3) return false
+        return true
+    }
+
+    /** 纯文本辅助解析（兼容旧文本导入测试）：逐行抽取候选店名并做同一套噪音过滤。 */
     fun parse(texts: List<String>, platformHint: FavoritesPlatform? = null): FavoritesImportAnalysis {
         val warnings = mutableListOf<String>()
         if (texts.isEmpty()) {
             return FavoritesImportAnalysis(emptyList(), listOf("没有可解析的截图文本"), "")
         }
         val candidates = LinkedHashMap<String, FavoritesCandidate>()
-        texts.forEachIndexed { index, text ->
+        texts.forEach { text ->
             val platform = platformHint ?: detectPlatform(text)
-            if (platform == null) {
-                warnings += "第 ${index + 1} 张截图未识别出平台，已按美团处理"
-            }
-            val resolvedPlatform = platform ?: FavoritesPlatform.MEITUAN
             extractNames(text).forEach { name ->
-                val key = "${resolvedPlatform.name}|${normalizeName(name)}"
+                val key = "${platform?.name ?: "UNKNOWN"}|${normalizeName(name)}"
                 if (key !in candidates) {
-                    candidates[key] = FavoritesCandidate(name = name, platform = resolvedPlatform)
+                    candidates[key] = FavoritesCandidate(name = name, platform = platform, confidence = 1f)
                 }
             }
         }
         if (candidates.isEmpty()) {
-            warnings += "没有提取到候选店名，可手动改名或用 AI 辅助解析兜底"
+            warnings += "没有提取到候选店名，可手动改名或重试"
         }
         return FavoritesImportAnalysis(
             candidates = candidates.values.toList(),
@@ -148,20 +263,6 @@ object FavoritesImportParser {
         }
         line = line.trimEnd('…', '.', '。', ',', '，')
         return line.trim()
-    }
-
-    private fun isStoreName(line: String): Boolean {
-        if (line.length < 2 || line.length > 24) return false
-        if (PURE_NUMBER.matches(line) || RATING_ONLY.matches(line) || RATING_MIXED.matches(line)) return false
-        if (SALES_LINE.matches(line) || DISTANCE_LINE.matches(line) || PRICE_LINE.matches(line)) return false
-        if (PROMO_LINE.matches(line) || TIME_RANGE.matches(line)) return false
-        if (NOISE_KEYWORDS.any { line.contains(it) }) return false
-        val cjkCount = CJK.findAll(line).count()
-        if (cjkCount < 2) return false
-        // 评分 / 销量 / 距离混排的长行（例如「4.8 月售1200 1.2km」）不是店名。
-        val digits = line.count { it.isDigit() }
-        if (digits >= 4 && cjkCount <= 3) return false
-        return true
     }
 
     /** 规范化店名用于跨平台去重与库内同名合并：只保留中文、字母与数字。 */

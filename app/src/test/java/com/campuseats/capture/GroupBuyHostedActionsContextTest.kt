@@ -48,7 +48,6 @@ import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
 import com.campuseats.testutil.FakeL2Transport
-import com.campuseats.testutil.FakeOcrEngine
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
@@ -151,7 +150,6 @@ class GroupBuyHostedActionsContextTest {
         l2: L2ParserClient,
         saved: GroupBuyActivitySavePort = NoOpGroupBuyActivitySavePort,
     ) = GroupBuyCaptureService(
-        ocrEngine = FakeOcrEngine(),
         merchants = merchants,
         leadRepository = leads,
         groupBuyRepository = groupBuys,

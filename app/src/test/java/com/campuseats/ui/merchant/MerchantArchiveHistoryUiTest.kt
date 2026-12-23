@@ -110,6 +110,7 @@ class MerchantArchiveHistoryUiTest {
         composeRule.setThemedContent {
             MerchantDetailScreen(
                 profile = profile,
+                hasRecords = true,
                 onBack = {},
                 onEdit = {},
                 onUpdateStance = {},
@@ -127,6 +128,32 @@ class MerchantArchiveHistoryUiTest {
         assertThat(orders.observeOrders().first()).hasSize(1)
         assertThat(pantry.observeForMerchant(merchantId).first().map { it.itemName }).containsExactly("挂面")
         assertThat(watchSources.observeAll().first().map { it.merchantId }).containsExactly(merchantId)
+    }
+
+    @Test
+    fun hasRecordsFalse_hidesRecordsAndPantrySlots() = runTest {
+        val merchantId = seedArchivedMerchant()
+        val profile = merchants.observeMerchant(merchantId).first()
+
+        composeRule.setThemedContent {
+            MerchantDetailScreen(
+                profile = profile,
+                hasRecords = false,
+                onBack = {},
+                onEdit = {},
+                onUpdateStance = {},
+                onToggleArchive = {},
+                onSoftDelete = {},
+                onLaunchChannel = {},
+                onLaunchNoteUrl = {},
+                pantrySlot = { mid -> Text("囤货条目：$mid") },
+                recordsSlot = { mid -> Text("用餐记录：$mid") },
+            )
+        }
+
+        // B08：无记录 / 囤货 / 活动 / 关注单品时，记录分区及其插槽整体隐藏。
+        composeRule.onNodeWithText("用餐记录：$merchantId").assertDoesNotExist()
+        composeRule.onNodeWithText("囤货条目：$merchantId").assertDoesNotExist()
     }
 
     @Test

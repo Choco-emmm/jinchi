@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 46,
-    "identityHash": "042593fb95d13d44e3698bbcb1dc91dc",
+    "identityHash": "e067106e7ab6127f6f386931faa2fb6b",
     "entities": [
       {
         "tableName": "merchants",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `aliases` TEXT NOT NULL, `supplyMode` TEXT NOT NULL, `stance` TEXT NOT NULL, `noteUrl` TEXT, `notes` TEXT, `menuText` TEXT, `ruleNote` TEXT, `lunchBookingWindow` TEXT, `dinnerBookingWindow` TEXT, `schedule` TEXT NOT NULL, `openOnEpochDay` INTEGER, `isArchived` INTEGER NOT NULL, `deletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `aliases` TEXT NOT NULL, `supplyMode` TEXT NOT NULL, `stance` TEXT NOT NULL, `noteUrl` TEXT, `notes` TEXT, `menuText` TEXT, `ruleNote` TEXT, `school` TEXT, `campus` TEXT, `canteen` TEXT, `floor` TEXT, `stall` TEXT, `lunchBookingWindow` TEXT, `dinnerBookingWindow` TEXT, `schedule` TEXT NOT NULL, `openOnEpochDay` INTEGER, `isArchived` INTEGER NOT NULL, `deletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -56,6 +56,31 @@
           {
             "fieldPath": "ruleNote",
             "columnName": "ruleNote",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "school",
+            "columnName": "school",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "campus",
+            "columnName": "campus",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "canteen",
+            "columnName": "canteen",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "floor",
+            "columnName": "floor",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stall",
+            "columnName": "stall",
             "affinity": "TEXT"
           },
           {
@@ -469,7 +494,7 @@
       },
       {
         "tableName": "meal_records",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT, `channelEntryId` TEXT, `eatenAtEpochMillis` INTEGER, `mealSlot` TEXT, `itemNames` TEXT NOT NULL, `paidPriceCents` INTEGER, `couponNote` TEXT, `sentiment` TEXT, `reviewNote` TEXT, `photoPaths` TEXT NOT NULL, `excludeFromTasteProfile` INTEGER NOT NULL, `merchantNameSnapshot` TEXT, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT, `channelEntryId` TEXT, `eatenAtEpochMillis` INTEGER, `mealSlot` TEXT, `itemNames` TEXT NOT NULL, `paidPriceCents` INTEGER, `couponNote` TEXT, `sentiment` TEXT, `reviewNote` TEXT, `photoPaths` TEXT NOT NULL, `excludeFromTasteProfile` INTEGER NOT NULL, `merchantNameSnapshot` TEXT, `stall` TEXT, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -538,6 +563,11 @@
           {
             "fieldPath": "merchantNameSnapshot",
             "columnName": "merchantNameSnapshot",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stall",
+            "columnName": "stall",
             "affinity": "TEXT"
           },
           {
@@ -2564,112 +2594,11 @@
             ]
           }
         ]
-      },
-      {
-        "tableName": "takeout_orders",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `platform` TEXT NOT NULL, `platformOrderId` TEXT, `merchantName` TEXT, `items` TEXT NOT NULL, `status` TEXT NOT NULL, `pickupPointRaw` TEXT, `acceptedAtEpochMillis` INTEGER, `droppedAtEpochMillis` INTEGER, `pickedUpAtEpochMillis` INTEGER, `cancelledAtEpochMillis` INTEGER, `aiAssisted` INTEGER NOT NULL, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
-        "fields": [
-          {
-            "fieldPath": "id",
-            "columnName": "id",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "platform",
-            "columnName": "platform",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "platformOrderId",
-            "columnName": "platformOrderId",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "merchantName",
-            "columnName": "merchantName",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "items",
-            "columnName": "items",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "status",
-            "columnName": "status",
-            "affinity": "TEXT",
-            "notNull": true
-          },
-          {
-            "fieldPath": "pickupPointRaw",
-            "columnName": "pickupPointRaw",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "acceptedAtEpochMillis",
-            "columnName": "acceptedAtEpochMillis",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "droppedAtEpochMillis",
-            "columnName": "droppedAtEpochMillis",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "pickedUpAtEpochMillis",
-            "columnName": "pickedUpAtEpochMillis",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "cancelledAtEpochMillis",
-            "columnName": "cancelledAtEpochMillis",
-            "affinity": "INTEGER"
-          },
-          {
-            "fieldPath": "aiAssisted",
-            "columnName": "aiAssisted",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "createdAtEpochMillis",
-            "columnName": "createdAtEpochMillis",
-            "affinity": "INTEGER",
-            "notNull": true
-          },
-          {
-            "fieldPath": "updatedAtEpochMillis",
-            "columnName": "updatedAtEpochMillis",
-            "affinity": "INTEGER",
-            "notNull": true
-          }
-        ],
-        "primaryKey": {
-          "autoGenerate": false,
-          "columnNames": [
-            "id"
-          ]
-        },
-        "indices": [
-          {
-            "name": "index_takeout_orders_platform_platformOrderId",
-            "unique": false,
-            "columnNames": [
-              "platform",
-              "platformOrderId"
-            ],
-            "orders": [],
-            "createSql": "CREATE INDEX IF NOT EXISTS `index_takeout_orders_platform_platformOrderId` ON `${TABLE_NAME}` (`platform`, `platformOrderId`)"
-          }
-        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '042593fb95d13d44e3698bbcb1dc91dc')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e067106e7ab6127f6f386931faa2fb6b')"
     ]
   }
 }

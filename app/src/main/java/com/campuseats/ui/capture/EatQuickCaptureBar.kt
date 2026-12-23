@@ -47,7 +47,7 @@ fun EatQuickCaptureBar(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "选一张订单截屏离线识别店名与实付价，或粘贴团购口令自动认出店铺入口。",
+                text = "选一张订单截屏用 AI 识别店名与实付价，或粘贴团购口令自动认出店铺入口。",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

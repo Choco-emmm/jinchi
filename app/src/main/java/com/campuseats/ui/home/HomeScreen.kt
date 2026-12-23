@@ -67,6 +67,7 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealHomeSection
 import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.OnboardingDraft
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSlot
@@ -155,6 +156,9 @@ fun HomeScreen(
     mealPlanningOnboardingPending: Boolean = false,
     onFinishMealPlanningOnboarding: (MealPlanningPreferences) -> Unit = {},
     onSkipMealPlanningOnboarding: () -> Unit = {},
+    onboardingDraft: OnboardingDraft? = null,
+    onSaveOnboardingDraft: (OnboardingDraft?) -> Unit = {},
+    onSaveOnboardingTaste: (List<String>, List<String>, Long?) -> Unit = { _, _, _ -> },
     keepAlivePending: Boolean = false,
     defaultProvince: String? = null,
     copyGuideDirectJump: Boolean = false,
@@ -187,7 +191,10 @@ fun HomeScreen(
     if (mealPlanningOnboardingPending) {
         MealGuide(
             initial = mealPlanningPreferences,
+            draft = onboardingDraft,
+            onDraftChange = onSaveOnboardingDraft,
             onFinish = onFinishMealPlanningOnboarding,
+            onSaveOnboardingTaste = onSaveOnboardingTaste,
             onDiscover = onOpenCampusLists,
             onAddMerchant = onCreateMerchant,
             onNotify = onOpenNotifySettings,
@@ -468,9 +475,6 @@ fun HomeScreen(
     if (quickAddOpen) {
         QuickAddSheet(
             entries = buildQuickAddEntries(selectedTab, mealPlanningPreferences.enabledScenes, slots.quickAdd),
-            onPickImage = onPickCaptureImage,
-            onCaptureCamera = onCaptureCamera,
-            onPasteText = onPasteCaptureText,
             onDismiss = { quickAddOpen = false },
         )
     }

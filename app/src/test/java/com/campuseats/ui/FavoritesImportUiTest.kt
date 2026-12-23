@@ -1,6 +1,8 @@
 package com.campuseats.ui
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -85,6 +87,8 @@ class FavoritesImportUiTest {
         composeRule.onNodeWithTag("favorites_name_0").assertDoesNotExist()
         composeRule.onNodeWithTag("favorites_expand_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("favorites_name_0").performScrollTo().performTextReplacement("甜品商家A（新店）")
+        // 库内命中项默认不勾选，需手动勾选；再取消勾选第 2 条新候选。
+        composeRule.onNodeWithTag("favorites_check_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("favorites_check_1").performScrollTo().performClick()
         // 默认按同名合并；关掉开关应改为新建。
         composeRule.onNodeWithTag("favorites_merge_0").performScrollTo().performClick()
@@ -126,7 +130,8 @@ class FavoritesImportUiTest {
         }
 
         composeRule.onNodeWithTag("favorites_summary").assertIsDisplayed()
-        composeRule.onNodeWithText("共 2 家候选，已选 2 家（点击行展开编辑）").assertExists()
+        // 库内命中项默认不勾选，仅新候选默认选中，故已选 1 家。
+        composeRule.onNodeWithText("共 2 家候选，已选 1 家（点击行展开编辑）").assertExists()
         composeRule.onAllNodesWithText("常驻外卖 + 收藏").fetchSemanticsNodes().isEmpty().let { assertThat(it).isTrue() }
     }
 
@@ -233,8 +238,7 @@ class FavoritesImportUiTest {
             )
         }
 
-        // 取消勾选第 0 项，然后反选，只选中第 0 项，批量删除后剩余 2 项。
-        composeRule.onNodeWithTag("favorites_check_0").performScrollTo().performClick()
+        // 库内命中项默认不勾选；反选后只选中它，批量删除后剩余 2 条新候选。
         composeRule.onNodeWithTag("favorites_invert_selection").performScrollTo().performClick()
         composeRule.onNodeWithTag("favorites_batch_delete").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -259,6 +263,43 @@ class FavoritesImportUiTest {
         composeRule.onNodeWithTag("favorites_disabled_hint").assertIsDisplayed()
         composeRule.onNodeWithTag("favorites_open_ai_settings").performClick()
         assertThat(opened).isTrue()
+    }
+
+    @Test
+    fun missingPlatformCandidateStaysDisabledUntilPlatformSelected() {
+        val unknownPlatform = FavoritesImportPreviewItem(
+            key = "k-unknown",
+            name = "南门糖水铺",
+            platform = null,
+            confidence = 0.9f,
+            evidence = "首页第一行",
+        )
+        var saved: List<FavoritesImportDecision>? = null
+        composeRule.setThemedContent {
+            FavoritesImportScreen(
+                state = FavoritesImportUiState.Ready(items = listOf(unknownPlatform)),
+                onBack = {},
+                onRetry = {},
+                onSave = { saved = it },
+            )
+        }
+
+        // 平台不明：默认不勾选；勾选后仍因缺少平台被禁用，并提示需手动确认平台。
+        composeRule.onNodeWithTag("favorites_save").assertIsNotEnabled()
+        composeRule.onNodeWithTag("favorites_check_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_missing_platform_hint").assertIsDisplayed()
+        composeRule.onNodeWithTag("favorites_save").assertIsNotEnabled()
+
+        // 展开选择平台后，保存才可用，且决定带上所选平台。
+        composeRule.onNodeWithTag("favorites_expand_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_platform_meituan_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("favorites_save").assertIsEnabled()
+        composeRule.onNodeWithTag("favorites_save").performClick()
+        composeRule.waitForIdle()
+
+        val decisions = requireNotNull(saved)
+        assertThat(decisions.single().selected).isTrue()
+        assertThat(decisions.single().platform).isEqualTo(FavoritesPlatform.MEITUAN)
     }
 
     @Test
