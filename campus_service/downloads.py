@@ -21,8 +21,10 @@ DEFAULT_STATE_PATH = Path("/var/lib/jinchi/apk-downloads-state.json")
 DEFAULT_APK_DIR = Path("/root/MoodCopilot/nginx/conf.d/choconote-sites/site/apk")
 DEFAULT_CONTAINER = "moodcopilot-icp-shell"
 LEGACY_WEB_SESSION_SECONDS = 900
-STATE_VERSION = 2
+STATE_VERSION = 3
 LOCAL_TZ = timezone(timedelta(hours=8))
+AUTOMATION_UA_MARKERS = ("curl/", "go-http-client/", "python-requests/", "wget/", "powershell/")
+EXCLUDED_UA_MARKERS = ("hma-al00",)
 
 _APK_PATH = re.compile(r"^/apk/jinchi-v([0-9]+\.[0-9]+\.[0-9]+)\.apk$")
 _DATE = re.compile(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}$")
@@ -114,7 +116,7 @@ def _parse_combined(line):
     return parsed
 
 
-def _classify(entry):
+def _classify(entry, excluded_ua_markers=EXCLUDED_UA_MARKERS):
     request = entry["request"].split(" ", 2)
     if len(request) < 2 or request[0] != "GET":
         return None
@@ -130,7 +132,8 @@ def _classify(entry):
         return None
     ua = entry["ua"].strip()
     ua_lower = ua.lower()
-    if not ua or ua_lower.startswith(("curl/", "go-http-client/", "python-requests/", "wget/")):
+    excluded = AUTOMATION_UA_MARKERS + tuple(marker.lower() for marker in excluded_ua_markers)
+    if not ua or any(marker in ua_lower for marker in excluded):
         return None
     is_dalvik = ua.startswith("Dalvik/")
     is_browser = "mozilla/" in ua_lower or "applewebkit" in ua_lower
@@ -186,12 +189,14 @@ def _apk_sizes(apk_dir):
 
 
 class DownloadCollector:
-    def __init__(self, log_path, state_path, output_path, apk_dir=None, clock=time.time):
+    def __init__(self, log_path, state_path, output_path, apk_dir=None, clock=time.time,
+                 excluded_ua_markers=EXCLUDED_UA_MARKERS):
         self.log_path = Path(log_path)
         self.state_path = Path(state_path)
         self.output_path = Path(output_path)
         self.apk_sizes = _apk_sizes(apk_dir)
         self.clock = clock
+        self.excluded_ua_markers = tuple(excluded_ua_markers)
 
     def _new_state(self):
         return {
@@ -251,7 +256,7 @@ class DownloadCollector:
         day[source] = int(day.get(source, 0)) + 1
 
     def _record(self, state, entry, seen_dids, seen_sessions):
-        classified = _classify(entry)
+        classified = _classify(entry, self.excluded_ua_markers)
         if not classified:
             return False
         version, source, did, ua = classified
@@ -360,9 +365,13 @@ def main():
     parser.add_argument("--state", default=str(DEFAULT_STATE_PATH))
     parser.add_argument("--output", default=str(DEFAULT_STATS_PATH))
     parser.add_argument("--apk-dir", default=str(DEFAULT_APK_DIR))
+    parser.add_argument("--exclude-ua", action="append", default=None,
+                        help="UA substring to exclude (repeatable; defaults to backup phone HMA-AL00)")
     args = parser.parse_args()
     log_path = Path(args.log_path) if args.log_path else discover_log_path(args.container)
-    DownloadCollector(log_path, args.state, args.output, args.apk_dir).update()
+    markers = tuple(args.exclude_ua) if args.exclude_ua else EXCLUDED_UA_MARKERS
+    DownloadCollector(log_path, args.state, args.output, args.apk_dir,
+                      excluded_ua_markers=markers).update()
 
 
 if __name__ == "__main__":

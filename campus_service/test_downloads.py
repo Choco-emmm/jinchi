@@ -100,6 +100,14 @@ class DownloadCollectorTest(unittest.TestCase):
             nginx_line("/apk/jinchi-v1.0.11.apk", 200, 400, DALVIK),
             nginx_line("/apk/jinchi-v1.0.11.apk?src=web", 200, 1000, "Go-http-client/2.0"),
             nginx_line("/apk/jinchi-v1.0.11.apk?src=web", 200, 1000, "curl/8.22.0"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=web", 200, 1000,
+                       "Mozilla/5.0 (Windows NT; Windows NT 10.0; zh-CN) WindowsPowerShell/5.1.26100.9818"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=web", 200, 1000,
+                       "Mozilla/5.0 (Windows NT 10.0; zh-CN) PowerShell/7.6.4"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000,
+                       "Dalvik/2.1.0 (Linux; U; Android 10; HMA-AL00 Build/HUAWEIHMA-AL00)"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=web", 200, 1000,
+                       "Mozilla/5.0 (Linux; Android 10; HMA-AL00) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36"),
         )
         self.assertTrue(self.collector().update())
         self.assertEqual({
@@ -160,6 +168,28 @@ class DownloadCollectorTest(unittest.TestCase):
             {"date": "2026-12-23", "web": 1, "app": 1, "total": 2},
             {"date": "2026-12-22", "web": 1, "app": 0, "total": 1},
         ], result["versions"][0]["dates"])
+
+    def test_excluded_ua_markers_are_configurable(self):
+        self.append(
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000,
+                       "Dalvik/2.1.0 (Linux; U; Android 16; 25067PYE3C Build/BP2A.250605.031.A3)"),
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000,
+                       "Dalvik/2.1.0 (Linux; U; Android 10; HMA-AL00 Build/HUAWEIHMA-AL00)"),
+        )
+        collector = DownloadCollector(self.log, self.state, self.output, self.apk_dir,
+                                      clock=lambda: 2000000, excluded_ua_markers=("25067PYE3C", "HMA-AL00"))
+        self.assertTrue(collector.update())
+        self.assertEqual({"total": 0, "web": 0, "app": 0}, self.summary()["totals"])
+        self.log.unlink()
+        self.append(
+            nginx_line("/apk/jinchi-v1.0.11.apk?src=app", 200, 1000,
+                       "Dalvik/2.1.0 (Linux; U; Android 16; 25067PYE3C Build/BP2A.250605.031.A3)"),
+        )
+        self.assertEqual({"total": 1, "web": 0, "app": 1},
+                         DownloadCollector(self.log, self.root / "state2.json",
+                                           self.root / "stats2.json", self.apk_dir,
+                                           clock=lambda: 2000000).update() and
+                         json.loads((self.root / "stats2.json").read_text(encoding="utf-8"))["totals"])
 
     def test_old_state_is_replayed_to_backfill_dates(self):
         self.append(nginx_line("/apk/jinchi-v1.0.11.apk?src=web&did=one", 200, 1000, BROWSER))
