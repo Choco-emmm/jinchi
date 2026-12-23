@@ -1,16 +1,19 @@
 package com.campuseats.ui.home
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -116,11 +119,20 @@ fun HomeBookableMealsSection(
             Text("其他餐次可订 $otherCount 场", style = MaterialTheme.typography.labelMedium)
         }
         if (visible.isEmpty()) HomeBookableMealsFoldedEmpty(targetLabel)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            items(visible, key = { it.id }) { activity ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Max)
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            visible.forEach { activity ->
                 Card(
                     onClick = { onOpenActivity(activity) },
-                    modifier = Modifier.width(216.dp).testTag("home_bookable_meal_${activity.id}"),
+                    modifier = Modifier
+                        .width(216.dp)
+                        .fillMaxHeight()
+                        .testTag("home_bookable_meal_${activity.id}"),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                     shape = RoundedCornerShape(18.dp),
                 ) {

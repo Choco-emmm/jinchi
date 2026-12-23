@@ -308,6 +308,30 @@ class HomeBookableMealsUiTest {
     }
 
     @Test
+    fun homeBookable_cardsShareSameHeightWhenContentVaries() {
+        val short = activity(
+            "short", "m-a", today, CampusMealSlot.LUNCH,
+            cutoffAt = millis(today, 18, 0),
+        )
+        val tall = activity(
+            "tall", "m-b", today.plusDays(1), CampusMealSlot.DINNER,
+            cutoffAt = millis(today, 19, 0),
+            pickupAt = millis(today.plusDays(1), 12, 0),
+            summary = "今晚十二点截单",
+        ).copy(pickupPointRaw = "广工三饭")
+
+        mountBookable(
+            activities = listOf(short, tall),
+            names = mapOf("m-a" to "觅轻食", "m-b" to "米神恰巴塔"),
+        )
+
+        val shortBounds = composeRule.onNodeWithTag("home_bookable_meal_short").fetchSemanticsNode().boundsInRoot
+        val tallBounds = composeRule.onNodeWithTag("home_bookable_meal_tall").fetchSemanticsNode().boundsInRoot
+        assertThat(shortBounds.top).isEqualTo(tallBounds.top)
+        assertThat(shortBounds.height).isEqualTo(tallBounds.height)
+    }
+
+    @Test
     fun onlineGroupBuysHaveIndependentHorizontalCardsWithoutMealLabels() {
         val online = activity(
             "online", "m-online", today, CampusMealSlot.LUNCH,
