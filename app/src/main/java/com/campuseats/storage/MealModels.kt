@@ -125,6 +125,8 @@ data class MealRecord(
      * 已绑定商家的记录该字段为 null（商家名取自身份关联的商家）。
      */
     val merchantNameSnapshot: String? = null,
+    /** 本餐所在具名档口（如 泰岛蛋）；可空，为空时沿用商家档案上的档口。 */
+    val stall: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -149,6 +151,8 @@ data class MealRecordDraft(
     val excludeFromTasteProfile: Boolean = false,
     /** 未归属餐的商家名纯文本快照，语义同 [MealRecord.merchantNameSnapshot]。 */
     val merchantNameSnapshot: String? = null,
+    /** 本餐所在具名档口（如 泰岛蛋）；可空。 */
+    val stall: String? = null,
     /** 从截屏记一餐时带入的源截图内容 URI；仅在编辑器内暂存，保存时按需压缩，不落库。 */
     val sourcePhotoUri: String? = null,
 )
@@ -167,8 +171,14 @@ data class MealInsights(
     val lastEatenAtEpochMillis: Long?,
     val totalRecords: Int,
     val latestSentiment: MealSentiment?,
+    /** 其中有明确实付金额的记录数；未知金额保持为空，不计入覆盖。 */
+    val pricedRecordCount: Int = 0,
 ) {
     val referencePriceText: String get() = Money.formatYuan(referencePriceCents)
+
+    /** 参考价覆盖说明：标出按几条有价记录汇总；无有价记录时给出明确空态。 */
+    val referencePriceCoverageText: String
+        get() = if (pricedRecordCount > 0) "按 $pricedRecordCount 条有价记录" else "暂无有价记录"
 
     companion object {
         const val MAX_PHOTOS = 3
@@ -197,6 +207,7 @@ data class MealInsights(
                 lastEatenAtEpochMillis = records.mapNotNull { it.eatenAtEpochMillis }.maxOrNull(),
                 totalRecords = records.size,
                 latestSentiment = ordered.firstOrNull()?.sentiment,
+                pricedRecordCount = records.count { it.paidPriceCents != null },
             )
         }
     }

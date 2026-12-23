@@ -204,7 +204,12 @@ def validate(content):
         check(all(isinstance(value, str) and len(value) <= 128 for value in sources))
     for merchant_index, merchant in enumerate(merchants):
         prefix = f"merchants[{merchant_index}]"
-        fields(merchant, "name supplyMode aliases groups ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess", "name", prefix)
+        fields(
+            merchant,
+            "name supplyMode aliases groups canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess publicIntro",
+            "name",
+            prefix,
+        )
         if "messageAccess" in merchant:
             advice = merchant["messageAccess"]
             check(isinstance(advice, dict) and advice.keys() <= {"options", "note"})
@@ -230,6 +235,10 @@ def validate(content):
                 check(re.search(r"\d", contact["phone"]))
         check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND", "ON_SITE"))
         text(merchant.get("ruleNote", ""), f"{prefix}.ruleNote")
+        for key in ("canteen", "floor", "stall"):
+            text(merchant.get(key, ""), f"{prefix}.{key}")
+        text(merchant.get("publicIntro", ""), f"{prefix}.publicIntro")
+        check(len(merchant.get("publicIntro", "")) <= 1000)
         for key in ("aliases", "groups", "pickupPoints"):
             for value_index, value in enumerate(items(merchant, key)):
                 text(value, f"{prefix}.{key}[{value_index}]")

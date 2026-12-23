@@ -128,6 +128,12 @@ data class RulePackMerchant(
     val aliases: List<String> = emptyList(),
     val groups: List<String> = emptyList(),
     val channels: List<RulePackChannel> = emptyList(),
+    /** 食堂/园所（如 三饭）；可选，旧清单缺字段为 null。 */
+    val canteen: String? = null,
+    /** 楼层（如 二楼）；可选，旧清单缺字段为 null。 */
+    val floor: String? = null,
+    /** 具名档口（如 泰岛蛋）；可选，旧清单缺字段为 null。 */
+    val stall: String? = null,
     val ruleNote: String? = null,
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
@@ -135,6 +141,8 @@ data class RulePackMerchant(
     val contacts: List<RulePackContact> = emptyList(),
     /** 可选；旧清单缺少该字段时为 null，正常导入且不展示。 */
     val messageAccess: MessageAccessAdvice? = null,
+    /** 可分享的商家介绍；私人备注 / 本人评价不进入本结构。旧清单缺字段为 null。 */
+    val publicIntro: String? = null,
 )
 
 /** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
@@ -275,12 +283,16 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
             merchant = RulePackMerchant(
                 name = merchant.name, supplyMode = merchant.supplyMode.code, aliases = merchant.aliases,
                 groups = memberships[id].orEmpty().mapNotNull { link -> groups[link.groupId] },
+                canteen = merchant.canteen,
+                floor = merchant.floor,
+                stall = merchant.stall,
                 channels = channels[id].orEmpty().map { channel ->
                     RulePackChannel(
                         channel.platform, channel.label, templateChannelTarget(channel.platform, channel.rawTarget),
                     )
                 },
                 ruleNote = merchant.ruleNote,
+                publicIntro = merchant.publicIntro,
                 bookingWindowRules = merchant.bookingWindowRules.mapIndexed { index, rule ->
                     rule.copy(id = "window-$index")
                 },

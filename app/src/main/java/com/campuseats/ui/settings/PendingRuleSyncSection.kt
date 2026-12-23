@@ -67,11 +67,9 @@ internal fun PendingRuleSyncSection(
     var lastResults by remember(owner) { mutableStateOf<List<BatchSubmitItemResult>>(emptyList()) }
 
     LaunchedEffect(owner, refreshSignal, localRefresh) {
-        runCatching {
+        try {
             val diffs = syncService.pendingDiffs(owner)
             val staged = syncService.stagedWorkReviews(owner)
-            diffs to staged
-        }.onSuccess { (diffs, staged) ->
             pendingDiffs = diffs
             stagedReviews = staged
             val validKeys = diffs.flatMap { workDiff ->
@@ -82,7 +80,9 @@ internal fun PendingRuleSyncSection(
                 }
             }.toSet()
             selected = selected intersect validKeys
-        }.onFailure {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             onMessage("无法读取待同步修改，请重试")
         }
     }
