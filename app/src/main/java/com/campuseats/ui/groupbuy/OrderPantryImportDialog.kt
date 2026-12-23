@@ -2,11 +2,12 @@ package com.campuseats.ui.groupbuy
 
 import androidx.compose.runtime.Composable
 import com.campuseats.core.Money
-import com.campuseats.storage.purchasePrices
-import com.campuseats.storage.purchaseShares
 import com.campuseats.storage.PantryImportRow
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.purchasePrices
+import com.campuseats.storage.purchaseShares
 import com.campuseats.ui.pantry.PantryScreenshotImportDialog
 import com.campuseats.storage.GroupBuyOrder
 
@@ -19,10 +20,17 @@ fun OrderPantryImportDialog(
     alreadyImported: Boolean,
     onDismiss: () -> Unit,
     onConfirm: suspend (List<PantryItemDraft>) -> Unit,
+    existingItems: List<PantryItem> = emptyList(),
 ) {
     val prices = order.purchasePrices()
     val shares = order.purchaseShares()
+    // 已从本单入库的批次按品名汇总，供入库前核对；只读展示，不回写订单。
+    val stockedByName = existingItems
+        .filter { it.sourceOrderId == order.id }
+        .groupBy { it.itemName.trim() }
+        .mapValues { (_, linked) -> linked.sumOf { it.quantity } }
     val rows = order.items.mapIndexed { index, item ->
+        val name = item.name.trim()
         PantryImportRow(
             name = item.name,
             orderRowIndex = index,
@@ -32,6 +40,7 @@ fun OrderPantryImportDialog(
             priceText = Money.formatYuanPlain(prices[index]),
             purchasedText = item.quantity.coerceAtLeast(1).toString(),
             storageType = PantryStorageType.FREEZER,
+            alreadyStockedQuantity = stockedByName[name],
         )
     }
     PantryScreenshotImportDialog(

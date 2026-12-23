@@ -466,8 +466,11 @@ fun PantryScreenshotImportDialog(
                                         style = MaterialTheme.typography.titleSmall,
                                         color = if (row.name.isBlank()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
                                     )
+                                    val stockedLabel = row.alreadyStockedQuantity
+                                        ?.takeIf { it > 0 }
+                                        ?.let { " · 已入库 $it ${row.unit.ifBlank { "份" }}" } ?: ""
                                     Text(
-                                        "${row.quantityText.ifBlank { "0" }} ${row.unit.ifBlank { "件" }} · ${if (row.priceText.isBlank()) "未填写价格" else "¥${row.priceText}"}",
+                                        "${row.quantityText.ifBlank { "0" }} ${row.unit.ifBlank { "件" }} · ${if (row.priceText.isBlank()) "未填写价格" else "¥${row.priceText}"}$stockedLabel",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

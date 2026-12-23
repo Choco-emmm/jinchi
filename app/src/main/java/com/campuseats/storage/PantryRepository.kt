@@ -67,6 +67,13 @@ class PantryRepository(
         dao.observeDistinctSourceOrderIds().map { it.toSet() }
 
     /**
+     * 已关联到指定跟团订单的囤货批次（含已耗尽），供收货入库前核对已入库量；
+     * 只读快照，不回写订单。
+     */
+    suspend fun itemsForOrder(orderId: String): List<PantryItem> =
+        dao.getForOrder(orderId).map { it.toDomain() }
+
+    /**
      * 跟团订单单向一键入库：把订单商品清单一次性写入多条囤货条目，统一打上
      * 来源订单 ID。本方法只写囤货表，不回写、不更新、不删除原跟团订单记录。
      */

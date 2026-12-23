@@ -67,6 +67,7 @@ import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
@@ -172,6 +173,7 @@ fun GroupBuyActivityDetailHost(
         pickupPoints = pickupPoints,
         rememberedPickupPointId = activity?.let { pickupMemory(it)?.lastPickupPointId },
         importedOrderIds = importedOrderIds,
+        lookupExistingItems = { container.pantryRepository.itemsForOrder(it) },
         zoneId = container.clock.zoneId(),
         nowEpochMillis = container.clock.nowEpochMillis(),
         todayEpochDay = container.clock.today().toEpochDay().toInt(),
@@ -311,6 +313,8 @@ fun GroupBuyActivityDetailScreen(
     pickupPoints: List<PickupPoint>,
     rememberedPickupPointId: String?,
     importedOrderIds: Set<String>,
+    /** 查询已关联到指定跟团订单的囤货批次，供收货入库前核对已入库量。 */
+    lookupExistingItems: suspend (String) -> List<PantryItem> = { emptyList() },
     zoneId: ZoneId,
     nowEpochMillis: Long,
     todayEpochDay: Int,
@@ -610,12 +614,16 @@ fun GroupBuyActivityDetailScreen(
 
     importTarget?.let { order ->
         val current = activity ?: return@let
+        val existingItems by produceState<List<PantryItem>>(emptyList(), order.id) {
+            value = lookupExistingItems(order.id)
+        }
         OrderPantryImportDialog(
             order = order,
             merchantId = current.merchantId,
             merchantName = merchantName,
             todayEpochDay = todayEpochDay,
             alreadyImported = order.id in importedOrderIds,
+            existingItems = existingItems,
             onDismiss = { importTarget = null },
             onConfirm = { drafts ->
                 onImportOrder(order, drafts)
