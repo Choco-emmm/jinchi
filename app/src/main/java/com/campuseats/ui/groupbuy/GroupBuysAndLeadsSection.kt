@@ -220,6 +220,8 @@ fun GroupBuysAndLeadsSection(
     var segment by rememberSaveable(initialSegment) { mutableStateOf(initialSegment) }
     var cutoffExpanded by remember { mutableStateOf(false) }
     var keyword by rememberSaveable { mutableStateOf("") }
+    // #514：列表 / 线上日历两种视图；各自浏览位置与筛选在切换间保留。
+    var calendarView by rememberSaveable { mutableStateOf(false) }
     // 团餐日期 + 餐段筛选；null 表示全部。清除团餐筛选不影响翻牌目标。
     var mealDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var mealSlot by rememberSaveable { mutableStateOf<CampusMealSlot?>(null) }
@@ -370,7 +372,19 @@ fun GroupBuysAndLeadsSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             SectionHeader(title = "开团活动时间线", subtitle = "共 ${activities.size} 场")
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(
+                    selected = !calendarView,
+                    onClick = { calendarView = false },
+                    label = { Text("列表") },
+                    modifier = Modifier.testTag("group_view_list"),
+                )
+                FilterChip(
+                    selected = calendarView,
+                    onClick = { calendarView = true },
+                    label = { Text("日历") },
+                    modifier = Modifier.testTag("group_view_calendar"),
+                )
                 var moreMenuOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
@@ -404,6 +418,7 @@ fun GroupBuysAndLeadsSection(
             }
         }
 
+        if (!calendarView) {
         // 主分区下划线标签：可订中 / 待核实 / 全部 / 历史。
         SegmentTabRow(
             segment = segment,
@@ -471,6 +486,7 @@ fun GroupBuysAndLeadsSection(
                 .fillMaxWidth()
                 .testTag("activity_search"),
         )
+        }
 
         val timeline: @Composable (List<GroupBuyActivity>) -> Unit = { list ->
             ActivityTimeline(
@@ -506,7 +522,23 @@ fun GroupBuysAndLeadsSection(
 
         val filteredIds = filteredActivities.map { it.id }.toSet()
 
-        if (segment == ActivityListSegment.PENDING_VERIFICATION) {
+        val calendarMerchantNames = remember(merchants) {
+            merchants.associate { it.merchant.id to it.merchant.name }
+        }
+        val calendarOrders = remember(ordersByActivity) {
+            ordersByActivity.values.flatten()
+        }
+
+        if (calendarView) {
+            OnlineGroupBuyCalendarView(
+                activities = activities,
+                orders = calendarOrders,
+                merchantNames = calendarMerchantNames,
+                todayEpochDay = todayEpochDay.toLong(),
+                zoneId = zoneId,
+                onOpenActivity = onOpenActivity,
+            )
+        } else if (segment == ActivityListSegment.PENDING_VERIFICATION) {
             // 待核实：待补资料 / 待核实活动两级分组（新消息收件箱在列表上方全局区块）。
             val supplement = bucket.pendingSupplement.filter { it.id in filteredIds }
             val pendingNew = bucket.pendingNew.filter { it.id in filteredIds }
