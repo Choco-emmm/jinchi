@@ -345,6 +345,26 @@ class HomeGroupSummaryTest {
         assertThat(legacyEntries.map { it.order.id }).containsExactly("o-closed")
     }
 
+    @Test
+    fun pendingPickupEntries_ordersMostUrgentPickupBeforeLaterOnes() {
+        val early = activity("early", disposition = GroupBuyDisposition.JOINED, pickupAt = nowMillis - 60_000L)
+        val late = activity("late", disposition = GroupBuyDisposition.JOINED, pickupAt = nowMillis + 3_600_000L)
+
+        val entries = HomeGroupSummary.pendingPickupEntries(listOf(late, early), emptyList(), emptyMap())
+
+        assertThat(entries.map { it.activity?.id }).containsExactly("early", "late").inOrder()
+    }
+
+    @Test
+    fun pendingPickupEntries_usesCutoffWhenPickupTimeMissing() {
+        val early = activity("early", disposition = GroupBuyDisposition.JOINED, pickupAt = null, cutoffAt = nowMillis - 3_600_000L)
+        val late = activity("late", disposition = GroupBuyDisposition.JOINED, pickupAt = null, cutoffAt = nowMillis + 3_600_000L)
+
+        val entries = HomeGroupSummary.pendingPickupEntries(listOf(late, early), emptyList(), emptyMap())
+
+        assertThat(entries.map { it.activity?.id }).containsExactly("early", "late").inOrder()
+    }
+
     // ---- 首页待核实兜底 ----
 
     @Test

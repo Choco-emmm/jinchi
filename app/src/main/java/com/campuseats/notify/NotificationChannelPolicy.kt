@@ -72,6 +72,7 @@ class NotificationChannelPolicy {
             WEWORK_PACKAGE -> decideWecom(snapshot)
             WEIDIAN_PACKAGE -> decideWeidian(snapshot)
             MEITUAN_PACKAGE -> decideTakeout(snapshot)
+            TAOBAO_PACKAGE -> decideTakeout(snapshot)
             else -> ChannelDecision.Rejected(RejectReason.UNKNOWN_PACKAGE)
         }
         if (decision is ChannelDecision.Accepted && isIgnored(decision.sourceKey, policy)) {
@@ -166,8 +167,9 @@ class NotificationChannelPolicy {
 
     /** 外卖平台通知：渠道放行，交由外卖待办服务按独立授权判定；不与群团餐词表混跑。 */
     private fun decideTakeout(snapshot: NotificationSnapshot): ChannelDecision {
-        val sourceKey = snapshot.title?.trim().orEmpty()
-            .ifBlank { ChannelPlatform.MEITUAN.displayName }
+        val fallback = ChannelPlatform.byPackage(snapshot.packageName)?.displayName
+            ?: ChannelPlatform.MEITUAN.displayName
+        val sourceKey = snapshot.title?.trim().orEmpty().ifBlank { fallback }
         return ChannelDecision.Accepted(NotifySource.TAKEOUT_PLATFORM, sourceKey)
     }
 
@@ -194,6 +196,7 @@ class NotificationChannelPolicy {
         const val WEWORK_PACKAGE = PlatformPackages.WEWORK
         const val WEIDIAN_PACKAGE = PlatformPackages.WEIDIAN
         const val MEITUAN_PACKAGE = PlatformPackages.MEITUAN
+        const val TAOBAO_PACKAGE = PlatformPackages.TAOBAO
 
         private const val WECHAT_SERVICE_NOTICE_TITLE = "服务通知"
 

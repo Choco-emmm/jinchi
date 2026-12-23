@@ -540,6 +540,11 @@ data class TakeoutOrderDto(
     val pickedUpAtEpochMillis: Long? = null,
     val cancelledAtEpochMillis: Long? = null,
     val aiAssisted: Boolean = false,
+    val manual: Boolean = false,
+    val mealDateEpochDay: Long? = null,
+    val mealSlot: String? = null,
+    val mealConfirmed: Boolean = false,
+    val role: String = "UNCONFIRMED",
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 )

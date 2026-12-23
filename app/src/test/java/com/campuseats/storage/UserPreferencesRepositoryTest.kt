@@ -261,6 +261,21 @@ class UserPreferencesRepositoryTest {
         scope.cancel()
     }
 
+    @Test
+    fun merchantSort_persistsNameAndDefaultsEmpty() = runTest {
+        val (repository, scope) = buildRepository()
+
+        assertThat(repository.observeMerchantSortName().first()).isEmpty()
+
+        repository.setMerchantSortName("RECENT")
+        assertThat(repository.observeMerchantSortName().first()).isEqualTo("RECENT")
+
+        repository.setMerchantSortName("")
+        assertThat(repository.observeMerchantSortName().first()).isEmpty()
+
+        scope.cancel()
+    }
+
     private fun buildRepository(clock: Clock = SystemClock()): Pair<UserPreferencesRepository, TestScope> {
         val prefsDir = tempFolder.newFolder("keyword_prefs")
         val dataStoreScope = TestScope(UnconfinedTestDispatcher())

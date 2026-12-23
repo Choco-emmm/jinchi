@@ -273,4 +273,35 @@ class NotificationChannelPolicyTest {
         val chat = policy.decide(snapshot(title = "闲聊群", text = "我刚才下单成功了"))
         assertThat(chat).isInstanceOf(ChannelDecision.Accepted::class.java)
     }
+
+    @Test
+    fun meituanPackage_isAcceptedToTakeoutChannel() {
+        val decision = policy.decide(
+            snapshot(packageName = "com.sankuai.meituan", title = "北门粥铺", text = "已接单"),
+        )
+        assertThat(decision).isInstanceOf(ChannelDecision.Accepted::class.java)
+        val accepted = decision as ChannelDecision.Accepted
+        assertThat(accepted.source).isEqualTo(NotifySource.TAKEOUT_PLATFORM)
+        assertThat(accepted.sourceKey).isEqualTo("北门粥铺")
+    }
+
+    @Test
+    fun taobaoShangouPackage_isAcceptedToTakeoutChannel() {
+        val decision = policy.decide(
+            snapshot(packageName = "com.taobao.taobao", title = "奶茶店", text = "已接单"),
+        )
+        assertThat(decision).isInstanceOf(ChannelDecision.Accepted::class.java)
+        val accepted = decision as ChannelDecision.Accepted
+        assertThat(accepted.source).isEqualTo(NotifySource.TAKEOUT_PLATFORM)
+        assertThat(accepted.sourceKey).isEqualTo("奶茶店")
+    }
+
+    @Test
+    fun takeoutFallbackSourceKeyUsesPlatformDisplayName() {
+        val decision = policy.decide(
+            snapshot(packageName = "com.taobao.taobao", title = null, text = "已接单"),
+        )
+        val accepted = decision as ChannelDecision.Accepted
+        assertThat(accepted.sourceKey).isEqualTo("淘宝闪购")
+    }
 }

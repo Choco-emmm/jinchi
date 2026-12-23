@@ -10,12 +10,12 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
 /**
- * C01（#559）49 → 50 迁移：新增独立场所表 `places`，商家与用餐记录各补可选 `placeId` 引用列。
+ * C01（#559）50 → 51 迁移：新增独立场所表 `places`，商家与用餐记录各补可选 `placeId` 引用列。
  * 旧商家的 canteen / floor / stall 文本保留为展示字段，不回填到 places，也不凭名称猜测归属。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
-class Migration49To50Test {
+class Migration50To51Test {
 
     @get:Rule
     val helper = MigrationTestHelper(
@@ -24,8 +24,8 @@ class Migration49To50Test {
     )
 
     @Test
-    fun migrate49To50_addsPlacesTableAndOptionalPlaceRefs_keepsLegacyText() {
-        helper.createDatabase(DB_NAME, 49).apply {
+    fun migrate50To51_addsPlacesTableAndOptionalPlaceRefs_keepsLegacyText() {
+        helper.createDatabase(DB_NAME, 50).apply {
             execSQL(
                 "INSERT INTO merchants (id, name, aliases, supplyMode, venueKind, stance, noteUrl, notes, " +
                     "personalReview, publicIntro, menuText, ruleNote, school, campus, canteen, floor, stall, " +
@@ -45,7 +45,7 @@ class Migration49To50Test {
             close()
         }
 
-        val db = helper.runMigrationsAndValidate(DB_NAME, 50, true, CampusEatsDatabase.MIGRATION_49_50)
+        val db = helper.runMigrationsAndValidate(DB_NAME, 51, true, CampusEatsDatabase.MIGRATION_50_51)
 
         // 场所表已建，但旧数据不会被回填成场所。
         db.query("SELECT COUNT(*) FROM places").use { count ->
@@ -69,6 +69,6 @@ class Migration49To50Test {
     }
 
     private companion object {
-        const val DB_NAME = "place-49-50-migration-test"
+        const val DB_NAME = "place-50-51-migration-test"
     }
 }

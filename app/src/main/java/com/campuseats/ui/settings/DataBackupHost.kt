@@ -437,6 +437,7 @@ internal fun RulePackExportHost(
     draft: CampusListDraft? = null,
     savingDraft: Boolean = false,
     onSaveDraft: ((CampusListDraft) -> Unit)? = null,
+    initialSelectedIds: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -461,6 +462,7 @@ internal fun RulePackExportHost(
         busy = pending != null || savingDraft,
         draft = draft,
         onSaveDraft = onSaveDraft,
+        initialSelectedIds = initialSelectedIds,
         onSave = { pack ->
             pending = pack
             runCatching { save.launch("jinchi-rules.json") }.onFailure {

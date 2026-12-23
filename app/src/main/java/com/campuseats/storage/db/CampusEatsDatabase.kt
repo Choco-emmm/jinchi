@@ -69,9 +69,10 @@ import com.campuseats.storage.ChannelPlatform
     // B32（#526）：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），同批升到 48。
     // Spec2-9：商家表补 ON_SITE 场所子类型 venueKind（CANTEEN/RESTAURANT/DRINK_SHOP/GENERIC），
     // 旧库缺省 GENERIC，不凭 canteen 字段反推，升到 49。
+    // B34（#528）：外卖单补人工标记、归属餐 / 餐次、确认标记与归属角色，升到 50。
     // C01（#559）：新增独立场所表 places（食堂/档口/普通餐厅/饮品店/通用场所），商家与用餐记录
-    // 各补可选场所引用列；旧位置文本仅作展示，不回填归属，升到 50。
-    version = 50,
+    // 各补可选场所引用列；旧位置文本仅作展示，不回填归属，升到 51。
+    version = 51,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1169,14 +1170,34 @@ abstract class CampusEatsDatabase : RoomDatabase() {
         }
 
         /**
-         * 49 → 50：C01 场所实体与食堂 / 档口拆分（ADR-0029 / #559）。
+         * 49 → 50：B34 外卖单归属本人餐次字段。
+         * - `manual`：人工登记标记，旧单一律 0（来自通知回执）；
+         * - `mealDateEpochDay` / `mealSlot`：归属餐日 / 餐次，旧单为空（归属含糊保留）；
+         * - `mealConfirmed`：是否已确认归属本人餐，旧单一律 0；
+         * - `role`：归属角色，旧单一律回退 UNCONFIRMED，不凭历史数据猜测。
+         * 既有外卖单的状态、时间线等字段原样保留，不回填归属。
+         */
+        internal val MIGRATION_49_50 = object : Migration(49, 50) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `manual` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealDateEpochDay` INTEGER")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealSlot` TEXT")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealConfirmed` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "ALTER TABLE `takeout_orders` ADD COLUMN `role` TEXT NOT NULL DEFAULT 'UNCONFIRMED'"
+                )
+            }
+        }
+
+        /**
+         * 50 → 51：C01 场所实体与食堂 / 档口拆分（ADR-0029 / #559）。
          * - 新建 `places` 表：食堂 / 档口 / 普通餐厅 / 饮品店 / 通用场所；档口的 `parentCanteenId`
          *   自引用指向食堂场所，`merchantId` 可选挂靠商家；
          * - `merchants` 与 `meal_records` 各补可选 `placeId` 引用列；
          * - 旧商家的 canteen / floor / stall 文本保留为展示字段，**不**回填到 places，
          *   不凭名称文本猜测归属；既有商家、用餐记录及其余表数据原样保留。
          */
-        internal val MIGRATION_49_50 = object : Migration(49, 50) {
+        internal val MIGRATION_50_51 = object : Migration(50, 51) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
                     """
@@ -1385,6 +1406,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_47_48,
                     MIGRATION_48_49,
                     MIGRATION_49_50,
+                    MIGRATION_50_51,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

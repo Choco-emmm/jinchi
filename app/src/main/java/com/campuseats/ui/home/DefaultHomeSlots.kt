@@ -15,6 +15,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -239,7 +240,12 @@ internal fun rememberDefaultHomeSlots(
         }
     }
 
-    val keepAliveHintSlot: (@Composable () -> Unit)? = if (!keepAlivePending) {
+    // 保活配置提示本会话内可关闭；底层状态完成后提示自动消失，重要异常（监听修复等）不走此提示。
+    var keepAliveHintDismissed by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(keepAlivePending) {
+        if (!keepAlivePending) keepAliveHintDismissed = false
+    }
+    val keepAliveHintSlot: (@Composable () -> Unit)? = if (!keepAlivePending || keepAliveHintDismissed) {
         null
     } else {
         {
@@ -248,6 +254,7 @@ internal fun rememberDefaultHomeSlots(
                     refreshBatteryState()
                     navController.navigate(AppRoutes.SETTINGS_NOTIFY)
                 },
+                onDismiss = { keepAliveHintDismissed = true },
             )
         }
     }
@@ -759,6 +766,10 @@ internal fun rememberDefaultHomeSlots(
                 onImportRulePack = { navController.navigate(AppRoutes.BACKUP_TEMPLATE_IMPORT) },
                 onMessage = showMessage,
                 onOpenCampusLists = { navController.navigate(AppRoutes.campusLists()) },
+                onBringToListEditor = { ids ->
+                    container.merchantListSeed.set(ids)
+                    navController.navigate(AppRoutes.campusLists(creator = true))
+                },
             )
         },
         quickAdd = QuickAddActions(

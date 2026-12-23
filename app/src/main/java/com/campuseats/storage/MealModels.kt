@@ -62,6 +62,48 @@ object MealTargetWindow {
 }
 
 /**
+ * 外卖确认归属本人餐次后，默认翻牌的推进规则（B34）。
+ *
+ * 纯函数、零 Android 依赖；只在订单被确认属于本人餐时由上层调用。
+ * - 无当前目标（null）：不推进，回到今天的第一个常吃餐次；
+ * - 有当前餐次：在常吃餐次内向后挪一档；已是今天最后一餐时翻到明天第一餐；
+ * - 用户仍可通过既有目标选择器手动切回，推进只改默认目标，不锁死。
+ */
+object MealTargetAdvancer {
+
+    fun advance(
+        current: StoredMealTarget?,
+        usualSlots: Set<MealSlot>,
+        today: Long,
+    ): ResolvedMealTarget {
+        val usual = usualSlots
+            .ifEmpty { setOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER) }
+            .sortedBy { it.ordinal }
+        val currentSlot = current?.slot
+        if (currentSlot == null) {
+            return ResolvedMealTarget(epochDay = today, slot = usual.first(), wasOutOfRange = false)
+        }
+        val index = usual.indexOf(currentSlot)
+        if (index < 0) {
+            return ResolvedMealTarget(epochDay = today, slot = usual.first(), wasOutOfRange = false)
+        }
+        if (index + 1 < usual.size) {
+            val next = usual[index + 1]
+            return ResolvedMealTarget(
+                epochDay = current.epochDay ?: today,
+                slot = next,
+                wasOutOfRange = false,
+            )
+        }
+        return ResolvedMealTarget(
+            epochDay = (current.epochDay ?: today) + 1,
+            slot = usual.first(),
+            wasOutOfRange = false,
+        )
+    }
+}
+
+/**
  * 三档体感（GLOSSARY.md「用餐记录」）：先录价格后可留空，餐后再补录。
  */
 enum class MealSentiment(val displayName: String) {

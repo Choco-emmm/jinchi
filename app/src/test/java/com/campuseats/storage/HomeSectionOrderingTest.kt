@@ -5,6 +5,18 @@ import org.junit.Test
 
 class HomeSectionOrderingTest {
     @Test
+    fun defaultWithoutUsageOrManualOrderKeepsFlipCardsFirst() {
+        val visible = orderHomeSections(
+            enabled = MealHomeSection.entries.toSet(),
+            savedOrder = emptyList(),
+            usage = emptyMap(),
+            smart = false,
+        )
+        assertThat(visible).isEqualTo(MealHomeSection.entries)
+        assertThat(visible.first()).isEqualTo(MealHomeSection.FLIP_CARDS)
+    }
+
+    @Test
     fun pinOverridesManualPositionAndUnpinRestoresTheUsersSequence() {
         val flip = MealHomeSection.FLIP_CARDS
         val manual = MealHomeSection.entries.filterNot { it == flip }.reversed() + flip

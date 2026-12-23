@@ -31,7 +31,11 @@ class TakeoutOrderService(
         val platform = ChannelPlatform.byPackage(snapshot.packageName) ?: return null
         if (platform.name !in prefs.takeoutEnabledPlatforms) return null
 
-        var signal = TakeoutNotificationParser.classify(snapshot.title, snapshot.resolvableBody)
+        var signal = TakeoutNotificationParser.classify(
+            snapshot.title,
+            snapshot.resolvableBody,
+            platform,
+        )
         var aiAssisted = false
 
         if (prefs.aiTextParseEnabled && l2Client != null && signal.platformOrderId == null) {
@@ -41,7 +45,7 @@ class TakeoutOrderService(
                 aiAssisted = true
             }
         }
-        return repository.applySignal(signal, aiAssisted = aiAssisted)
+        return repository.applySignal(signal, aiAssisted = aiAssisted, platform = platform)
     }
 
     /** 经授权的 AI 兜底：只补全可校验的订单号；模型不可用 / 无订单号时返回 null，沿用本地结果。 */
@@ -55,7 +59,7 @@ class TakeoutOrderService(
             ParseInput(
                 text = snapshot.resolvableBody,
                 module = AiModule.TAKEOUT,
-                sourceLabel = ChannelPlatform.MEITUAN.displayName,
+                sourceLabel = platform.displayName,
                 // 外发前再次确认授权：平台跟踪与文字解析开关任一关闭即不外发。
                 stillAuthorized = {
                     platform.name in prefs.takeoutEnabledPlatforms && prefs.aiTextParseEnabled

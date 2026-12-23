@@ -48,8 +48,10 @@ import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MealTargetAdvancer
 import com.campuseats.storage.MealTargetWindow
 import com.campuseats.storage.PickupPoint
+import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteBudget
 import com.campuseats.storage.UserPreferences
@@ -817,6 +819,41 @@ private fun CampusEatsContent(
                         scope.launch {
                             runCatching { container.takeoutOrderRepository.confirmPickedUp(orderId) }
                                 .onSuccess { showMessage("已标记取走") }
+                                .onFailure { showMessage(it.message ?: "操作失败") }
+                        }
+                    },
+                    onConfirmTakeoutOwnMeal = { orderId ->
+                        scope.launch {
+                            runCatching {
+                                container.takeoutOrderRepository.confirmOwnMeal(
+                                    orderId,
+                                    mealTargetEpochDay,
+                                    mealTargetSlot,
+                                )
+                            }.onSuccess { updated ->
+                                // 仅确认属于本人餐次的订单推进默认翻牌；其余归类不推进，仍可手动切回。
+                                if (updated != null && updated.advancesToNextMeal) {
+                                    val next = MealTargetAdvancer.advance(
+                                        current = StoredMealTarget(mealTargetEpochDay, mealTargetSlot),
+                                        usualSlots = preferences.mealPlanning.usualMealSlots,
+                                        today = todayEpochDay.toLong(),
+                                    )
+                                    mealTargetEpochDay = next.epochDay
+                                    mealTargetSlot = next.slot
+                                    container.preferencesRepository.setMealTarget(next.epochDay, next.slot)
+                                }
+                            }.onFailure { showMessage(it.message ?: "操作失败") }
+                        }
+                    },
+                    onMarkTakeoutOtherPerson = { orderId ->
+                        scope.launch {
+                            runCatching { container.takeoutOrderRepository.markOtherPerson(orderId) }
+                                .onFailure { showMessage(it.message ?: "操作失败") }
+                        }
+                    },
+                    onMarkTakeoutDrink = { orderId ->
+                        scope.launch {
+                            runCatching { container.takeoutOrderRepository.markDrink(orderId) }
                                 .onFailure { showMessage(it.message ?: "操作失败") }
                         }
                     },
