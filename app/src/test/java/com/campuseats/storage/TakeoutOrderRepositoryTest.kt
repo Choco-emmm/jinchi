@@ -44,6 +44,14 @@ class TakeoutOrderRepositoryTest {
     private fun accepted(orderId: String? = "12345678", merchant: String? = "东门轻食") =
         TakeoutParsedSignal(TakeoutSignalKind.ORDER_ACCEPTED, orderId, merchant)
 
+    private fun acceptedTaobao(orderId: String? = "12345678", merchant: String? = "东门轻食") =
+        TakeoutParsedSignal(
+            TakeoutSignalKind.ORDER_ACCEPTED,
+            orderId,
+            merchant,
+            platform = ChannelPlatform.TAOBAO_SHANGOU,
+        )
+
     @Test
     fun `accepted signal persists an active pending delivery order`() = runTest {
         val result = repository.applySignal(accepted())
@@ -81,6 +89,37 @@ class TakeoutOrderRepositoryTest {
         val second = repository.applySignal(accepted(orderId = null))
         assertThat(second).isInstanceOf(com.campuseats.takeout.TakeoutApplyResult.Updated::class.java)
         assertThat(repository.getAll()).hasSize(1)
+    }
+
+    @Test
+    fun `taobao accepted order persists with taobao platform`() = runTest {
+        val result = repository.applySignal(acceptedTaobao())
+        val order = (result as com.campuseats.takeout.TakeoutApplyResult.Created).order
+        assertThat(order.platform).isEqualTo(ChannelPlatform.TAOBAO_SHANGOU)
+        assertThat(order.status).isEqualTo(TakeoutOrderStatus.PENDING_DELIVERY)
+    }
+
+    @Test
+    fun `cross-platform same store orders are not merged when order id is missing`() = runTest {
+        // 同店、都缺可靠订单号：美团一笔、淘宝闪购一笔，不得按商家名跨平台串单。
+        repository.applySignal(accepted(orderId = null, merchant = "连锁同店"))
+        repository.applySignal(acceptedTaobao(orderId = null, merchant = "连锁同店"))
+
+        val orders = repository.getAll()
+        assertThat(orders).hasSize(2)
+        assertThat(orders.map { it.platform }).containsExactly(
+            ChannelPlatform.MEITUAN, ChannelPlatform.TAOBAO_SHANGOU,
+        )
+    }
+
+    @Test
+    fun `active counts are reported separately by platform`() = runTest {
+        repository.applySignal(accepted(orderId = null, merchant = "连锁同店"))
+        repository.applySignal(acceptedTaobao(orderId = null, merchant = "连锁同店"))
+
+        val counts = repository.activeCountByPlatform().first()
+        assertThat(counts[ChannelPlatform.MEITUAN]).isEqualTo(1)
+        assertThat(counts[ChannelPlatform.TAOBAO_SHANGOU]).isEqualTo(1)
     }
 
     @Test

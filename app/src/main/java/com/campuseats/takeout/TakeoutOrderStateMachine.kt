@@ -1,7 +1,5 @@
 package com.campuseats.takeout
 
-import com.campuseats.storage.ChannelPlatform
-
 /**
  * 状态机对一条新通知的处理结果。
  *
@@ -55,7 +53,7 @@ object TakeoutOrderStateMachine {
                     TakeoutApplyResult.Created(
                         TakeoutOrder(
                             id = idGenerator(),
-                            platform = ChannelPlatform.MEITUAN,
+                            platform = signal.platform,
                             platformOrderId = signal.platformOrderId,
                             merchantName = signal.merchantName,
                             status = TakeoutOrderStatus.PENDING_DELIVERY,
@@ -75,7 +73,7 @@ object TakeoutOrderStateMachine {
                     TakeoutApplyResult.Created(
                         TakeoutOrder(
                             id = idGenerator(),
-                            platform = ChannelPlatform.MEITUAN,
+                            platform = signal.platform,
                             platformOrderId = signal.platformOrderId,
                             merchantName = signal.merchantName,
                             status = TakeoutOrderStatus.PENDING_DELIVERY,
@@ -89,7 +87,7 @@ object TakeoutOrderStateMachine {
             TakeoutSignalKind.DROPPED_AT_PICKUP -> {
                 val base = existingActive ?: TakeoutOrder(
                     id = idGenerator(),
-                    platform = ChannelPlatform.MEITUAN,
+                    platform = signal.platform,
                     platformOrderId = signal.platformOrderId,
                     merchantName = signal.merchantName,
                     status = TakeoutOrderStatus.PENDING_DELIVERY,

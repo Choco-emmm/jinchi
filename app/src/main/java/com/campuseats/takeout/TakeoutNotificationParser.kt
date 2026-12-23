@@ -1,16 +1,20 @@
 package com.campuseats.takeout
 
+import com.campuseats.storage.ChannelPlatform
+
 /**
  * 一条平台通知的本地规则解析结果：信号类别 + 可提取的平台订单号 / 商家名 / 取餐点原文。
  *
  * 纯 Kotlin、零 Android 依赖；不读取通知历史，只对当前到达的单条通知做存在性匹配。
- * 平台真实字段以真机脱敏样本为准，本解析器的关键词骨架供 B33 复用与后续校准。
+ * 平台真实字段以真机脱敏样本为准，本解析器的关键词骨架供后续校准。
  */
 data class TakeoutParsedSignal(
     val kind: TakeoutSignalKind,
     val platformOrderId: String? = null,
     val merchantName: String? = null,
     val pickupPointRaw: String? = null,
+    /** 信号归属平台；缺省沿用美团以兼容 B32 既有调用方与测试。 */
+    val platform: ChannelPlatform = ChannelPlatform.MEITUAN,
 )
 
 /**
@@ -49,10 +53,25 @@ object TakeoutNotificationParser {
         "([一-龥]{2,10}(?:外卖柜|取餐柜|取餐架|餐架|自提点|南门|北门|东门|西门|门口|楼下))",
     )
 
-    /** 平台前缀噪声：通知标题里的「美团外卖」品牌名不作为商家名。 */
-    private val platformNoisePrefixes = listOf("【美团外卖】", "美团外卖", "【美团】", "美团")
+    /** 平台前缀噪声：通知标题里的品牌名不作为商家名；按平台各自维护。 */
+    private val noisePrefixesByPlatform: Map<ChannelPlatform, List<String>> = mapOf(
+        ChannelPlatform.MEITUAN to listOf("【美团外卖】", "美团外卖", "【美团】", "美团"),
+        ChannelPlatform.TAOBAO_SHANGOU to listOf(
+            "【淘宝闪购】", "淘宝闪购", "【闪购】", "闪购", "【淘宝】", "淘宝",
+        ),
+    )
 
-    fun classify(title: String?, text: String?): TakeoutParsedSignal {
+    /**
+     * 本地规则识别一条平台通知。[platform] 用于选择品牌前缀噪声词表，并把归属平台带到信号上，
+     * 供状态机 / 仓储按平台隔离订单。
+     *
+     * 注意：淘宝闪购真实通知字段尚未在真机脱敏样本上校准；当前关键词骨架仅作合成通知行为回归。
+     */
+    fun classify(
+        title: String?,
+        text: String?,
+        platform: ChannelPlatform = ChannelPlatform.MEITUAN,
+    ): TakeoutParsedSignal {
         val body = listOfNotNull(title?.trim(), text?.trim())
             .filter { it.isNotEmpty() }
             .joinToString(" ")
@@ -60,7 +79,7 @@ object TakeoutNotificationParser {
         val orderId = orderIdRegex.find(body)?.groupValues?.get(1)
         val pickup = pickupAfterActionRegex.find(body)?.groupValues?.get(1)
             ?: pickupPointRegex.find(body)?.groupValues?.get(1)
-        val merchant = cleanMerchant(title, text)
+        val merchant = cleanMerchant(title, text, platform)
 
         val kind = when {
             cancelledKeywords.any { body.contains(it) } -> TakeoutSignalKind.CANCELLED
@@ -71,15 +90,19 @@ object TakeoutNotificationParser {
             inTransitKeywords.any { body.contains(it) } -> TakeoutSignalKind.DELIVERY_IN_TRANSIT
             else -> TakeoutSignalKind.UNKNOWN
         }
-        return TakeoutParsedSignal(kind, orderId, merchant, pickup)
+        return TakeoutParsedSignal(kind, orderId, merchant, pickup, platform)
     }
 
-    private fun cleanMerchant(title: String?, text: String?): String? {
+    private fun cleanMerchant(
+        title: String?,
+        text: String?,
+        platform: ChannelPlatform,
+    ): String? {
         val raw = title?.trim()?.takeIf { it.isNotEmpty() }
             ?: text?.trim()?.takeIf { it.isNotEmpty() }
             ?: return null
         var cleaned = raw
-        for (prefix in platformNoisePrefixes) {
+        for (prefix in noisePrefixesByPlatform[platform].orEmpty()) {
             cleaned = cleaned.removePrefix(prefix)
         }
         // 去掉常见的「：您的订单…」尾巴，标题段才是商家名。

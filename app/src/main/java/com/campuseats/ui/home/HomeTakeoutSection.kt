@@ -100,6 +100,7 @@ private fun TakeoutOrderRow(
     ) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(order.platform.displayName, style = MaterialTheme.typography.labelMedium)
                 Text(statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 order.pickupPointRaw?.let { point ->
                     Text("取餐点：$point", style = MaterialTheme.typography.labelMedium)
