@@ -67,11 +67,10 @@ class MerchantDetailSectionsTest {
 
         assertThat(sections.sections).containsExactly(
             DetailSection.OVERVIEW,
-            DetailSection.STALLS,
             DetailSection.RECOMMENDED_DISHES,
             DetailSection.RECORDS,
         )
-        assertThat(sections.stallsVisible).isTrue()
+        assertThat(sections.stallsVisible).isFalse()
         assertThat(sections.recommendedDishesVisible).isTrue()
         assertThat(sections.menuVisible).isFalse()
         assertThat(sections.configVisible).isFalse()

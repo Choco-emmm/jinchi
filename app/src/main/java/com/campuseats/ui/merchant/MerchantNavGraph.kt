@@ -32,7 +32,6 @@ import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DishDetailComposer
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealTargetWindow
-import com.campuseats.storage.OnSiteKind
 import com.campuseats.ui.dish.CanteenPickerScreen
 import com.campuseats.ui.dish.DishDetailScreen
 import com.campuseats.ui.home.HomeMeal
@@ -618,23 +617,6 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                         navController.navigate(AppRoutes.dishDetail(item.itemName, mid))
                     },
                 )
-            },
-            stallsSlot = { detail ->
-                Column {
-                    MerchantStallsSection(
-                        parent = detail,
-                        stalls = stallsUnder(detail, activeMerchants),
-                        onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
-                    )
-                    if (detail.merchant.supplyMode == SupplyMode.ON_SITE &&
-                        detail.merchant.venueKind == OnSiteKind.CANTEEN
-                    ) {
-                        TextButton(
-                            onClick = { navController.navigate(AppRoutes.canteenPicker(detail.merchant.id)) },
-                            modifier = Modifier.testTag("canteen_open_picker"),
-                        ) { Text("在本食堂选档口和菜品") }
-                    }
-                }
             },
         )
 

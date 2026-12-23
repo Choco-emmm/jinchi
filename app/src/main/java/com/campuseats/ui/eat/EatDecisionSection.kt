@@ -647,7 +647,7 @@ fun EatDecisionSection(
                     onClick = { onOpenCanteen(current.profile.merchant.id) },
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("eat_open_canteen_picker"),
                 ) {
-                    Text("在本食堂选档口和菜品", fontWeight = FontWeight.SemiBold)
+                    Text("按档口选菜", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
