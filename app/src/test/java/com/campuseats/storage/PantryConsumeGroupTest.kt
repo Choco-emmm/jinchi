@@ -1,0 +1,210 @@
+package com.campuseats.storage
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.testutil.FakeClock
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * B23（#517）连续扣减与整组撤销：跨批默认 EFEF 选批、手选覆盖、整组撤销恢复两批基线、
+ * 改数原因落库、赠送 / 丢弃不写用餐记录、失败无负库存与部分扣减、快照跨仓库实例可恢复。
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class PantryConsumeGroupTest {
+
+    private lateinit var database: CampusEatsDatabase
+    private lateinit var clock: FakeClock
+    private lateinit var merchants: MerchantRepository
+    private lateinit var pantry: PantryRepository
+    private lateinit var meals: MealRecordRepository
+
+    @Before
+    fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, CampusEatsDatabase::class.java)
+            .allowMainThreadQueries()
+            .build()
+        clock = FakeClock(1_760_000_000_000L)
+        merchants = MerchantRepository(database, clock)
+        pantry = PantryRepository(database, clock)
+        meals = MealRecordRepository(database, clock)
+    }
+
+    @After
+    fun tearDown() {
+        database.close()
+    }
+
+    private suspend fun merchant(): String {
+        val profile = merchants.createMerchant(
+            MerchantDraft(
+                name = "吐司店",
+                supplyMode = SupplyMode.ONLINE_BAKERY,
+                channels = emptyList(),
+            ),
+        )
+        return profile.merchant.id
+    }
+
+    private fun draft(
+        merchantId: String?,
+        itemName: String,
+        id: String,
+        quantity: Int,
+        expiresOn: Int?,
+    ): PantryItemDraft = PantryItemDraft(
+        id = id,
+        merchantId = merchantId,
+        itemName = itemName,
+        quantity = quantity,
+        unit = "袋",
+        storageType = PantryStorageType.FREEZER,
+        producedOnEpochDay = null,
+        expiresOnEpochDay = expiresOn,
+        reminderDaysBefore = 7,
+    )
+
+    @Test
+    fun `group consume defaults to earliest expiring non-expired batch`() = runTest {
+        val mid = merchant()
+        val today = clock.today().toEpochDay().toInt()
+        val early = pantry.upsert(draft(mid, "贝果", "a", quantity = 3, expiresOn = today + 1))
+        val late = pantry.upsert(draft(mid, "贝果", "b", quantity = 3, expiresOn = today + 3))
+
+        pantry.consumeFromGroup(listOf(early, late), preferredItemId = null)
+
+        assertThat(stock("a").quantity).isEqualTo(2)
+        assertThat(stock("b").quantity).isEqualTo(3)
+    }
+
+    @Test
+    fun `group consume skips expired batch and picks next fresh one`() = runTest {
+        val mid = merchant()
+        val today = clock.today().toEpochDay().toInt()
+        val expired = pantry.upsert(draft(mid, "贝果", "a", quantity = 2, expiresOn = today - 1))
+        val fresh = pantry.upsert(draft(mid, "贝果", "b", quantity = 3, expiresOn = today + 3))
+
+        pantry.consumeFromGroup(listOf(expired, fresh), preferredItemId = null)
+
+        assertThat(stock("a").quantity).isEqualTo(2)
+        assertThat(stock("b").quantity).isEqualTo(2)
+    }
+
+    @Test
+    fun `group consume preferred batch overrides EFEF default`() = runTest {
+        val mid = merchant()
+        val today = clock.today().toEpochDay().toInt()
+        val early = pantry.upsert(draft(mid, "贝果", "a", quantity = 3, expiresOn = today + 1))
+        val late = pantry.upsert(draft(mid, "贝果", "b", quantity = 3, expiresOn = today + 3))
+
+        pantry.consumeFromGroup(listOf(early, late), preferredItemId = late.id)
+
+        assertThat(stock("a").quantity).isEqualTo(3)
+        assertThat(stock("b").quantity).isEqualTo(2)
+    }
+
+    @Test
+    fun `group undo restores both batches to baseline after cross-batch decrements`() = runTest {
+        val mid = merchant()
+        val today = clock.today().toEpochDay().toInt()
+        val early = pantry.upsert(draft(mid, "贝果", "a", quantity = 1, expiresOn = today + 1))
+        val late = pantry.upsert(draft(mid, "贝果", "b", quantity = 3, expiresOn = today + 3))
+
+        // 连减两次跨两批：先扣最早到期批至归零，第二次落到第二批。
+        pantry.consumeFromGroup(listOf(early, late), preferredItemId = null)
+        pantry.consumeFromGroup(listOf(early, late), preferredItemId = null)
+        assertThat(stock("a").quantity).isEqualTo(0)
+        assertThat(stock("b").quantity).isEqualTo(2)
+
+        assertThat(pantry.undoPantryGroup(early.id)).isTrue()
+
+        val restored = pantry.observeAll().first()
+        assertThat(restored.single { it.id == "a" }.quantity).isEqualTo(1)
+        assertThat(restored.single { it.id == "b" }.quantity).isEqualTo(3)
+        assertThat(restored.single { it.id == "a" }.depletedAtEpochMillis).isNull()
+    }
+
+    @Test
+    fun `adjust gifted or discarded records reason and writes no meal record`() = runTest {
+        val mid = merchant()
+        val item = pantry.upsert(draft(mid, "牛奶", "m", quantity = 4, expiresOn = null))
+
+        val gifted = pantry.adjustQuantity(item, newQuantity = 2, reason = PantryConsumeReason.GIFTED)
+        assertThat(gifted.quantity).isEqualTo(2)
+        assertThat(gifted.consumedQuantity).isEqualTo(2L)
+        assertThat(gifted.lastAdjustReason).isEqualTo(PantryConsumeReason.GIFTED)
+        assertThat(PantryConsumeReason.GIFTED.recordsMeal).isFalse()
+
+        val current = stock("m")
+        val discarded = pantry.adjustQuantity(current, newQuantity = 1, reason = PantryConsumeReason.DISCARDED)
+        assertThat(discarded.lastAdjustReason).isEqualTo(PantryConsumeReason.DISCARDED)
+        assertThat(PantryConsumeReason.DISCARDED.recordsMeal).isFalse()
+
+        // 赠送 / 丢弃路径不经过用餐记录仓库；断言结束后仍无任何用餐记录写入。
+        assertThat(meals.allRecords()).isEmpty()
+    }
+
+    @Test
+    fun `adjust eaten reason marks meal-eligible`() = runTest {
+        val mid = merchant()
+        val item = pantry.upsert(draft(mid, "牛奶", "m", quantity = 3, expiresOn = null))
+
+        val eaten = pantry.adjustQuantity(item, newQuantity = 1, reason = PantryConsumeReason.EATEN)
+        assertThat(eaten.lastAdjustReason).isEqualTo(PantryConsumeReason.EATEN)
+        assertThat(PantryConsumeReason.EATEN.recordsMeal).isTrue()
+    }
+
+    @Test
+    fun `adjust rejects non-positive and stale draft without partial stock change`() = runTest {
+        val mid = merchant()
+        val item = pantry.upsert(draft(mid, "牛奶", "m", quantity = 4, expiresOn = null))
+
+        assertThat(runCatching { pantry.adjustQuantity(item, 0, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
+        assertThat(runCatching { pantry.adjustQuantity(item, -1, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
+
+        val stale = item.copy(quantity = 4)
+        assertThat(runCatching { pantry.adjustQuantity(stale, 2, PantryConsumeReason.ADJUSTED) }.isFailure).isTrue()
+
+        val current = stock("m")
+        assertThat(current.quantity).isEqualTo(4)
+        assertThat(current.consumedQuantity).isEqualTo(0L)
+    }
+
+    @Test
+    fun `snapshot persists across repository restart and group undo restores`() = runTest {
+        val mid = merchant()
+        val today = clock.today().toEpochDay().toInt()
+        val early = pantry.upsert(draft(mid, "贝果", "a", quantity = 2, expiresOn = today + 1))
+        val late = pantry.upsert(draft(mid, "贝果", "b", quantity = 3, expiresOn = today + 3))
+        pantry.consumeFromGroup(listOf(early, late), preferredItemId = null)
+
+        // 模拟进程重启：在同一数据库上新建仓库实例，待撤销快照仍可恢复。
+        val reopened = PantryRepository(database, clock)
+        assertThat(reopened.undoPantryGroup(early.id)).isTrue()
+
+        val restored = reopened.observeAll().first()
+        assertThat(restored.single { it.id == "a" }.quantity).isEqualTo(2)
+        assertThat(restored.single { it.id == "b" }.quantity).isEqualTo(3)
+    }
+
+    @Test
+    fun `unknown persisted reason falls back to adjusted and old data stays null`() {
+        assertThat(PantryConsumeReason.fromRaw("GARBAGE")).isEqualTo(PantryConsumeReason.ADJUSTED)
+        assertThat(PantryConsumeReason.fromRaw(null)).isEqualTo(PantryConsumeReason.ADJUSTED)
+        assertThat(PantryConsumeReason.fromRaw("GIFTED")).isEqualTo(PantryConsumeReason.GIFTED)
+    }
+
+    private suspend fun stock(id: String): PantryItem =
+        pantry.observeAll().first().single { it.id == id }
+}

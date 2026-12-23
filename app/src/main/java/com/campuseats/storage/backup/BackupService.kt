@@ -52,6 +52,7 @@ import com.campuseats.storage.db.MerchantGroupCrossRef
 import com.campuseats.storage.db.MerchantPickupPointEntity
 import com.campuseats.storage.db.MerchantSuspectedRuleEntity
 import com.campuseats.storage.db.PantryItemEntity
+import com.campuseats.storage.db.PantryConsumeSnapshotEntity
 import com.campuseats.storage.db.PriceCheckPlanEntity
 import com.campuseats.storage.db.PickupPointEntity
 import com.campuseats.storage.db.SourcePickupPointEntity
@@ -205,6 +206,7 @@ class BackupService(
     private val orderDao get() = database.groupBuyOrderDao()
     private val planDao get() = database.priceCheckPlanDao()
     private val pantryDao get() = database.pantryItemDao()
+    private val snapshotDao get() = database.pantryConsumeSnapshotDao()
     private val trackedDao get() = database.trackedItemDao()
     private val pickupPointDao get() = database.pickupPointDao()
     private val watchSourceDao get() = database.watchSourceDao()
@@ -346,6 +348,10 @@ class BackupService(
                     it.id, it.merchantId, it.wechatId, it.phone, it.qrBase64, it.joinInstructions,
                     sourceLabel = it.sourceLabel,
                 )
+            },
+            pendingPantryConsumes = run {
+                val exportedIds = pantryItems.map { it.id }.toSet()
+                snapshotDao.all().filter { it.itemId in exportedIds }.map { it.toDto() }
             },
         )
     }
@@ -1079,10 +1085,16 @@ class BackupService(
 
     private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>) {
         val existingIds = pantryDao.getAll().map { it.id }.toSet()
+        val importedIds = mutableSetOf<String>()
         for (dto in file.pantryItems) {
             if (dto.id in existingIds) continue
             val localId = if (dto.merchantId == null) null else merchantIdMap[dto.merchantId] ?: continue
             pantryDao.insert(dto.copy(merchantId = localId).toEntity())
+            importedIds += dto.id
+        }
+        // 仅恢复本次新入库批次的待撤销快照；既有批次与旧快照不覆盖、不复活。
+        file.pendingPantryConsumes.forEach { dto ->
+            if (dto.itemId in importedIds) snapshotDao.insert(dto.toEntity())
         }
     }
 
@@ -1418,6 +1430,10 @@ class BackupService(
             )
         }
         file.pantryItems.forEach { dto -> pantryDao.insert(dto.toEntity()) }
+        val restoredPantryIds = file.pantryItems.map { it.id }.toSet()
+        file.pendingPantryConsumes.forEach { dto ->
+            if (dto.itemId in restoredPantryIds) snapshotDao.insert(dto.toEntity())
+        }
         file.trackedItems.forEach { dto -> trackedDao.insert(dto.toEntity(dto.merchantId)) }
     }
 
@@ -1626,6 +1642,7 @@ class BackupService(
         depletedAtEpochMillis = depletedAtEpochMillis,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        lastAdjustReason = lastAdjustReason,
     )
 
     private fun TrackedItemEntity.toDto(): TrackedItemDto = TrackedItemDto(
@@ -1662,6 +1679,29 @@ class BackupService(
         depletedAtEpochMillis = depletedAtEpochMillis,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        lastAdjustReason = lastAdjustReason,
+    )
+
+    private fun PantryConsumeSnapshotEntity.toDto(): PantryConsumeSnapshotDto = PantryConsumeSnapshotDto(
+        groupId = groupId,
+        pantryGroupKey = pantryGroupKey,
+        itemId = itemId,
+        previousQuantity = previousQuantity,
+        previousDepletedAtEpochMillis = previousDepletedAtEpochMillis,
+        previousConsumedQuantity = previousConsumedQuantity,
+        reason = reason,
+        createdAtEpochMillis = createdAtEpochMillis,
+    )
+
+    private fun PantryConsumeSnapshotDto.toEntity(): PantryConsumeSnapshotEntity = PantryConsumeSnapshotEntity(
+        groupId = groupId,
+        pantryGroupKey = pantryGroupKey,
+        itemId = itemId,
+        previousQuantity = previousQuantity,
+        previousDepletedAtEpochMillis = previousDepletedAtEpochMillis,
+        previousConsumedQuantity = previousConsumedQuantity,
+        reason = reason,
+        createdAtEpochMillis = createdAtEpochMillis,
     )
 
     private fun PickupPointEntity.toDto(): PickupPointDto = PickupPointDto(

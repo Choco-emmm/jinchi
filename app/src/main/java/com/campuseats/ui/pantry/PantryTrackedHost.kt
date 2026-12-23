@@ -13,6 +13,8 @@ import com.campuseats.core.AppContainer
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
+import com.campuseats.storage.PantryConsumeGroupSnapshot
+import com.campuseats.storage.PantryConsumeReason
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
@@ -70,12 +72,29 @@ class PantryTrackedHost internal constructor(
     suspend fun consumePantryAndAwait(item: PantryItem): Boolean =
         container.pantryRepository.consumeOne(item.id) != null
 
+    /** 组内默认扣减：仓库按最早到期且未过期批次选批；返回被扣减批次所在整组快照。 */
+    suspend fun consumeGroupAndAwait(batches: List<PantryItem>): PantryConsumeGroupSnapshot? =
+        container.pantryRepository.consumeFromGroup(batches, preferredItemId = null)
+
+    /** 批次余量校正并记录原因；送人 / 丢弃不写用餐记录与偏好。失败返回 false，库存不被部分改动。 */
+    suspend fun adjustStockAndAwait(
+        item: PantryItem,
+        newQuantity: Int,
+        reason: PantryConsumeReason,
+    ): Boolean = runCatching {
+        container.pantryRepository.adjustQuantity(item, newQuantity, reason)
+    }.isSuccess
+
     fun undoPantry(itemId: String) {
         scope.launch { container.pantryRepository.undoLastConsumption(itemId) }
     }
 
     suspend fun undoPantryAndAwait(itemId: String): Boolean =
         container.pantryRepository.undoLastConsumption(itemId)
+
+    /** 整组撤销：恢复批次组内全部批次的基线余量。 */
+    suspend fun undoPantryGroupAndAwait(itemId: String): Boolean =
+        container.pantryRepository.undoPantryGroup(itemId)
 
     fun logPantryMeal(item: PantryItem) {
         val merchantId = item.merchantId

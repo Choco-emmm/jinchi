@@ -36,6 +36,26 @@ enum class PantryFreshness(val displayName: String) {
 const val PRIVATE_SOURCE_FALLBACK = "私人来源"
 
 /**
+ * 囤货扣减 / 改数原因。
+ * [recordsMeal] 为 true 时该处置属于自用消耗，可顺手带入用餐记录；
+ * 赠送、丢弃等非自用处置恒不写入用餐记录，也不进入饮食偏好提炼。
+ */
+enum class PantryConsumeReason(val displayName: String, val recordsMeal: Boolean) {
+    EATEN("吃掉", recordsMeal = true),
+    GIFTED("送人", recordsMeal = false),
+    DISCARDED("丢弃", recordsMeal = false),
+    ADJUSTED("数量修正", recordsMeal = false),
+    OTHER("其他", recordsMeal = false),
+    ;
+
+    companion object {
+        /** 备份 / 旧数据 / 未知枚举回退：无法识别时按「数量修正」处理，不抛异常。 */
+        fun fromRaw(raw: String?): PantryConsumeReason =
+            runCatching { valueOf(raw ?: "") }.getOrDefault(ADJUSTED)
+    }
+}
+
+/**
  * 囤货条目：一批具体实物存货，按独立批次存储，允许同商家、同品名存在多个不同
  * 生产日期 / 到期日的独立批次；也可标记为无商家私人来源，此时可选填一句话来源说明。
  */
@@ -65,6 +85,8 @@ data class PantryItem(
     val consumedQuantity: Long = 0,
     val sourceScreenshotHash: String? = null,
     val recognizedSpec: String? = null,
+    /** 最近一次扣减 / 改数原因；旧数据与入库未处置过的批次为 null。 */
+    val lastAdjustReason: PantryConsumeReason? = null,
 ) {
     /** 归零或显式写入耗尽时间后即移出现货列表。 */
     val isDepleted: Boolean
@@ -122,6 +144,19 @@ data class PantryConsumeSnapshot(
     val previousDepletedAtEpochMillis: Long?,
     val previousConsumedQuantity: Long,
 )
+
+/**
+ * 整组扣减快照：一次跨批扣减动作（默认先扣最早到期批，连减可跨两批）涉及的全部批次快照。
+ * 一键撤销按组恢复所有条目原数量与原耗尽态；持久化到 Room，进程重启后仍可撤销。
+ */
+data class PantryConsumeGroupSnapshot(
+    val groupId: String,
+    val entries: List<PantryConsumeSnapshot>,
+    val createdAtEpochMillis: Long,
+) {
+    /** 快照涉及的批次 ID 集合。 */
+    val itemIds: Set<String> get() = entries.map { it.id }.toSet()
+}
 
 /**
  * 由生产日期 + 保质期推算到期日：天数直接叠加；月数按真实日历月推进
