@@ -626,6 +626,11 @@ private fun CampusEatsContent(
             deleteActivity = deleteActivity,
             mealPrefillState = mealPrefillState,
             captureHost = captureHost,
+            onPickCampusMeal = { meal ->
+                mealTargetEpochDay = meal.day
+                mealTargetSlot = meal.slot
+                scope.launch { container.preferencesRepository.setMealTarget(meal.day, meal.slot) }
+            },
         )
         val defaultSlots = rememberDefaultHomeSlots(
             container = container,
