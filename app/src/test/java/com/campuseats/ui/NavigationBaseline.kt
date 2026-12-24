@@ -65,6 +65,7 @@ private val baseline = listOf(
     Destination("settings/l2"),
     Destination("settings/update"),
     Destination("settings/notify"),
+    Destination("settings/notify-health"),
     Destination("settings/schedule"),
     Destination("settings/pickup-points"),
     Destination("settings/keywords"),

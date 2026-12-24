@@ -141,6 +141,7 @@ object AppRoutes {
     const val CONTACT_EXTRACTION = "settings/contact-extraction"
     const val BYOK_SETTINGS = "settings/l2"
     const val SETTINGS_NOTIFY = "settings/notify"
+    const val SETTINGS_MESSAGE_HEALTH = "settings/notify-health"
     const val SETTINGS_SCHEDULE = "settings/schedule"
     const val SETTINGS_PICKUP_POINTS = "settings/pickup-points"
     const val MEAL_PLANNING_PREFERENCES = "settings/meal-planning"

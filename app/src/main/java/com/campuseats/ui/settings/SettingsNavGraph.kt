@@ -457,6 +457,75 @@ onOpenTriggerEditor = onOpenTriggerEditor,
             },
             onOpenSourceWizard = onOpenSourceWizard,
             onOpenScreenshotImport = onOpenScreenshotImport,
+            onOpenMessageHealth = { navController.navigate(AppRoutes.SETTINGS_MESSAGE_HEALTH) },
+        )
+    }
+
+    composable(AppRoutes.SETTINGS_MESSAGE_HEALTH) {
+        val preferences = currentPreferences()
+        val gateway = container.notificationGateway
+        val connection = container.notificationListenerConnectionController
+        var granted by remember(gateway) { mutableStateOf(gateway.isPermissionGranted()) }
+        val connected by connection.connectionState.collectAsState()
+        var settingsUnavailable by remember(gateway, granted) { mutableStateOf(false) }
+        fun openListenerSettings(repair: Boolean) {
+            val opened = if (repair) gateway.openListenerRepairSettings() else gateway.openPermissionSettings()
+            settingsUnavailable = !opened
+        }
+        LaunchedEffect(gateway) { granted = gateway.isPermissionGranted() }
+
+        val sources = currentWatchSources()
+        val inbox = currentInboxEntries()
+        val audits = currentAuditLogs()
+        val overview = com.campuseats.notify.MessageHealthDiagnostics.evaluate(
+            permissionGranted = granted,
+            listenerConnected = connected,
+            batteryOptimizationIgnored = batteryOptimizationIgnored(),
+            hostingPaused = preferences.notifyHostingPaused,
+            sources = sources,
+            inboxEntries = inbox,
+            auditLogs = audits,
+            healthStatus = currentNotificationHealth(),
+            nowMillis = container.clock.nowEpochMillis(),
+        )
+        MessageHealthScreen(
+            overview = overview,
+            watchSources = sources,
+            merchants = currentActiveMerchants(),
+            permissionGranted = granted,
+            listenerConnected = connected,
+            settingsUnavailable = settingsUnavailable,
+            zoneId = container.clock.zoneId(),
+            onBack = {
+                refreshBatteryState()
+                navController.popBackStack()
+            },
+            onOpenPermissionSettings = {
+                granted = gateway.isPermissionGranted()
+                refreshBatteryState()
+                if (!granted) openListenerSettings(repair = false)
+            },
+            onRepairListener = { openListenerSettings(repair = true) },
+            onRequestBatteryOptimization = {
+                if (!container.batteryOptimizationPort.requestIgnoreBatteryOptimizations()) {
+                    showMessage("请在系统设置中搜索电池优化，找到今吃")
+                }
+                refreshBatteryState()
+            },
+            onOpenAppSettings = {
+                if (!container.batteryOptimizationPort.openAppDetailsSettings()) {
+                    showMessage("请在系统设置的应用列表里找到今吃")
+                }
+            },
+            onRefreshBatteryStatus = { refreshBatteryState() },
+            onToggleHostingPaused = { paused ->
+                scope.launch { container.preferencesRepository.setNotifyHostingPaused(paused) }
+            },
+            onToggleSourceEnabled = { id, enabled ->
+                scope.launch { container.watchSourceRepository.setEnabled(id, enabled) }
+            },
+            onOpenMerchant = { merchantId -> navController.navigate(AppRoutes.merchantDetail(merchantId)) },
+            onOpenNotifySettings = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
         )
     }
 }
