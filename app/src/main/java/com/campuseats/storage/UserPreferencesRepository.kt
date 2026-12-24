@@ -179,6 +179,8 @@ data class UserPreferences(
     val catalogInAppMarkersEnabled: Boolean = true,
     /** 上次成功联网核对清单更新的时间戳（毫秒）；失败不回写。 */
     val lastCatalogCheckEpochMillis: Long? = null,
+    /** 上次成功导出个人全量备份的时间戳（毫秒）；失败路径不回写，仅本机状态不外传。 */
+    val lastBackupEpochMillis: Long? = null,
 )
 
 class UserPreferencesRepository(
@@ -353,6 +355,7 @@ class UserPreferencesRepository(
             catalogDefaultFollowOnImport = prefs[KEY_CATALOG_DEFAULT_FOLLOW_ON_IMPORT] ?: true,
             catalogInAppMarkersEnabled = prefs[KEY_CATALOG_IN_APP_MARKERS_ENABLED] ?: true,
             lastCatalogCheckEpochMillis = prefs[KEY_LAST_CATALOG_CHECK_EPOCH_MILLIS],
+            lastBackupEpochMillis = prefs[KEY_LAST_BACKUP_EPOCH_MILLIS],
             poolPolicy = RecommendationPoolPolicy(
                 includeDelivery = prefs[KEY_POOL_INCLUDE_DELIVERY] ?: true,
                 includeActiveCampusGroupMeal = prefs[KEY_POOL_INCLUDE_ACTIVE_CAMPUS] ?: true,
@@ -432,6 +435,11 @@ class UserPreferencesRepository(
     /** 记录一次成功的清单更新核对时间戳；失败路径不回写，避免被误判为已是最新。 */
     internal suspend fun recordCatalogCheck(nowMillis: Long) {
         dataStore.edit { it[KEY_LAST_CATALOG_CHECK_EPOCH_MILLIS] = nowMillis }
+    }
+
+    /** 记录一次成功的个人全量备份导出时间戳；仅导出成功后回写，失败路径不更新。 */
+    suspend fun recordBackup(nowMillis: Long) {
+        dataStore.edit { it[KEY_LAST_BACKUP_EPOCH_MILLIS] = nowMillis }
     }
 
     /** 开启 / 关闭某平台的外卖待办跟踪；独立于群 AI 托管 / 识图授权。 */
@@ -1760,6 +1768,7 @@ class UserPreferencesRepository(
         private val KEY_CATALOG_DEFAULT_FOLLOW_ON_IMPORT = booleanPreferencesKey("catalog_default_follow_on_import")
         private val KEY_CATALOG_IN_APP_MARKERS_ENABLED = booleanPreferencesKey("catalog_in_app_markers_enabled")
         private val KEY_LAST_CATALOG_CHECK_EPOCH_MILLIS = longPreferencesKey("last_catalog_check_epoch_millis")
+        private val KEY_LAST_BACKUP_EPOCH_MILLIS = longPreferencesKey("last_backup_epoch_millis")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
@@ -1798,6 +1807,7 @@ class UserPreferencesRepository(
             "catalog_default_follow_on_import",
             "catalog_in_app_markers_enabled",
             "last_catalog_check_epoch_millis",
+            "last_backup_epoch_millis",
         )
 
         private val SYSTEM_PRESERVED_KEYS = setOf(

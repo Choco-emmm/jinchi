@@ -34,6 +34,7 @@ import com.campuseats.storage.backup.classifyReceivedShare
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private class ReceivedDocument(val name: String, val bytes: ByteArray)
@@ -63,6 +64,7 @@ fun DataBackupHost(
     var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
     var exportSummary by remember { mutableStateOf<ExportSummary?>(null) }
     var lastImportSummary by remember { mutableStateOf<ImportSummary?>(null) }
+    var lastBackupEpochMillis by remember { mutableStateOf<Long?>(null) }
     var snapshots by remember { mutableStateOf<List<String>>(emptyList()) }
     var templatePreview by remember { mutableStateOf<TemplateImportPreview?>(null) }
     var selectedTemplateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -85,6 +87,7 @@ fun DataBackupHost(
 
     LaunchedEffect(Unit) {
         snapshots = container.backupService.listSnapshots(container.backupFileStore)
+        lastBackupEpochMillis = container.preferencesRepository.observePreferences().first().lastBackupEpochMillis
     }
 
     fun receiveDocument(uri: String) {
@@ -163,6 +166,12 @@ fun DataBackupHost(
         onRulePackUriConsumed()
     }
 
+    fun markBackupSucceeded() {
+        val now = container.clock.nowEpochMillis()
+        lastBackupEpochMillis = now
+        scope.launch { runCatching { container.preferencesRepository.recordBackup(now) } }
+    }
+
     val createZipLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
@@ -175,6 +184,7 @@ fun DataBackupHost(
                 result.summary
             }.onSuccess { summary ->
                 exportSummary = summary
+                markBackupSucceeded()
                 onMessage(exportResultMessage(BackupMode.FULL, summary))
             }.onFailure { onMessage(it.message ?: "导出失败") }
         }
@@ -193,6 +203,7 @@ fun DataBackupHost(
                 ExportSummary.from(file)
             }.onSuccess { summary ->
                 exportSummary = summary
+                markBackupSucceeded()
                 onMessage(exportResultMessage(summary.mode, summary))
             }.onFailure { onMessage(it.message ?: "导出失败") }
         }
@@ -395,6 +406,7 @@ fun DataBackupHost(
         onExportFullJson = {
             createJsonLauncher.launch("campus-eats-backup.json")
         },
+        lastBackupEpochMillis = lastBackupEpochMillis,
         onImportFull = { mode ->
             pendingImport = PendingImport.Full(mode)
             openDocumentLauncher.launch(IMPORT_MIME_TYPES)

@@ -261,6 +261,19 @@ class CampusFollowStore(private val directory: File) {
         fileFor(workId).delete()
         Unit
     }
+
+    /** 清空本机全部追更清单（清空恢复 / 回滚路径使用）；空目录安全返回。 */
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        directory.listFiles().orEmpty().filter { it.extension == "json" }.forEach { it.delete() }
+        Unit
+    }
+
+    /** 用给定清单整体替换本机追更记录（清空恢复路径）；先清空再逐条落盘，保持去重。 */
+    suspend fun replaceAll(entries: List<FollowedList>) = withContext(Dispatchers.IO) {
+        clearAll()
+        entries.forEach { save(it) }
+        Unit
+    }
 }
 
 data class CatalogFieldChange(
