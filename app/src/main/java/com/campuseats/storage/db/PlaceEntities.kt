@@ -44,6 +44,11 @@ data class PlaceEntity(
     /** 档口所属食堂场所 ID；仅档口非空。挂靠商家仅为普通索引引用，不建跨表外键，避免与商家表循环引用。 */
     val parentCanteenId: String?,
     val merchantId: String?,
+    /** 档口号；可空，可跨食堂 / 楼层重复，不做唯一约束。 */
+    val stallNumber: String? = null,
+    /** 位置说明；可空。 */
+    val locationNote: String? = null,
+    val aliases: List<String> = emptyList(),
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -56,6 +61,9 @@ data class PlaceEntity(
         floor = floor,
         parentCanteenId = parentCanteenId,
         merchantId = merchantId,
+        stallNumber = stallNumber,
+        locationNote = locationNote,
+        aliases = aliases,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )

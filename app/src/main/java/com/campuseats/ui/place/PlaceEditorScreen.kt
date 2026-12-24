@@ -28,9 +28,12 @@ import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceDraft
 import com.campuseats.storage.PlaceKind
 
+private val FLOOR_QUICK_OPTIONS = listOf("一楼", "二楼", "三楼")
+
 /**
- * 场所录入 / 编辑（ADR-0029 / #559）：名称、类型、学校、校区、楼层；
- * 档口必须从已有食堂中选择所属食堂（稳定 ID），不能手填食堂名；档口不可下辖档口。
+ * 场所录入 / 编辑（ADR-0029 / #560）：从食堂页进入时默认「添加档口」，
+ * 名称、所属食堂、楼层、档口号、位置说明、别名；档口名称与档口号至少一项，
+ * 只填档口号由系统生成展示名，保存档口不要求先有菜品。
  */
 @Composable
 fun PlaceEditorScreen(
@@ -39,19 +42,28 @@ fun PlaceEditorScreen(
     canteens: List<Place>,
     onBack: () -> Unit,
     onSave: (PlaceDraft) -> Unit,
+    onAddMenuItem: (() -> Unit)? = null,
 ) {
     var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
-    var kind by remember(existing?.id) { mutableStateOf(existing?.kind ?: PlaceKind.GENERIC) }
+    var kind by remember(existing?.id) {
+        mutableStateOf(existing?.kind ?: if (initialParentCanteenId.isNullOrBlank()) PlaceKind.GENERIC else PlaceKind.STALL)
+    }
     var school by remember(existing?.id) { mutableStateOf(existing?.school ?: "") }
     var campus by remember(existing?.id) { mutableStateOf(existing?.campus ?: "") }
     var floor by remember(existing?.id) { mutableStateOf(existing?.floor ?: "") }
     var parentCanteenId by remember(existing?.id) {
         mutableStateOf(existing?.parentCanteenId ?: initialParentCanteenId)
     }
+    var stallNumber by remember(existing?.id) { mutableStateOf(existing?.stallNumber ?: "") }
+    var locationNote by remember(existing?.id) { mutableStateOf(existing?.locationNote ?: "") }
+    var aliases by remember(existing?.id) { mutableStateOf(existing?.aliases.joinToString("、")) }
 
     val isStall = kind == PlaceKind.STALL
     val trimmedName = name.trim()
-    val valid = trimmedName.isNotEmpty() && (!isStall || !parentCanteenId.isNullOrBlank())
+    val trimmedNumber = stallNumber.trim()
+    // 档口名称与档口号至少一项；档口必须归属食堂。
+    val valid = (trimmedName.isNotEmpty() || trimmedNumber.isNotEmpty()) &&
+        (!isStall || !parentCanteenId.isNullOrBlank())
 
     Column(
         modifier = Modifier
@@ -60,7 +72,11 @@ fun PlaceEditorScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = if (existing == null) "新增场所" else "编辑场所",
+            text = when {
+                existing != null -> "编辑场所"
+                isStall -> "添加档口"
+                else -> "新增场所"
+            },
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.testTag("place_editor_title"),
@@ -79,7 +95,7 @@ fun PlaceEditorScreen(
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
-                    label = { Text("场所名称") },
+                    label = { Text(if (isStall) "档口名称" else "场所名称") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -124,6 +140,56 @@ fun PlaceEditorScreen(
                             }
                         }
                     }
+
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("楼层", style = MaterialTheme.typography.labelMedium)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FLOOR_QUICK_OPTIONS.forEach { option ->
+                                FilterChip(
+                                    selected = floor == option,
+                                    onClick = { floor = if (floor == option) "" else option },
+                                    label = { Text(option) },
+                                    modifier = Modifier.testTag("place_floor_$option"),
+                                )
+                            }
+                            FilterChip(
+                                selected = floor !in FLOOR_QUICK_OPTIONS && floor.isNotEmpty(),
+                                onClick = { floor = "" },
+                                label = { Text("其他") },
+                                modifier = Modifier.testTag("place_floor_other"),
+                            )
+                        }
+                        OutlinedTextField(
+                            value = floor,
+                            onValueChange = { floor = it },
+                            label = { Text("楼层（自定义）") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("place_field_floor"),
+                        )
+                    }
+
+                    OutlinedTextField(
+                        value = stallNumber,
+                        onValueChange = { stallNumber = it },
+                        label = { Text("档口号") },
+                        placeholder = { Text("例如 12、A03") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("place_field_stall_number"),
+                    )
+                    OutlinedTextField(
+                        value = locationNote,
+                        onValueChange = { locationNote = it },
+                        label = { Text("位置说明（选填）") },
+                        placeholder = { Text("上扶梯左手边") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("place_field_location_note"),
+                    )
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -147,14 +213,23 @@ fun PlaceEditorScreen(
                     )
                 }
                 OutlinedTextField(
-                    value = floor,
-                    onValueChange = { floor = it },
-                    label = { Text("楼层") },
+                    value = aliases,
+                    onValueChange = { aliases = it },
+                    label = { Text("别名（顿号分隔，选填）") },
                     singleLine = true,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .testTag("place_field_floor"),
+                        .testTag("place_field_aliases"),
                 )
+            }
+        }
+
+        if (onAddMenuItem != null && isStall) {
+            TextButton(
+                onClick = onAddMenuItem,
+                modifier = Modifier.testTag("place_add_menu_item"),
+            ) {
+                Text("＋ 添加菜品")
             }
         }
 
@@ -174,6 +249,9 @@ fun PlaceEditorScreen(
                             campus = campus.trim().takeIf { it.isNotEmpty() },
                             floor = floor.trim().takeIf { it.isNotEmpty() },
                             parentCanteenId = parentCanteenId,
+                            stallNumber = trimmedNumber.takeIf { it.isNotEmpty() },
+                            locationNote = locationNote.trim().takeIf { it.isNotEmpty() },
+                            aliases = aliases.split("、", ",", "，").map { it.trim() }.filter { it.isNotEmpty() },
                         ),
                     )
                 },

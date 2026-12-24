@@ -8,6 +8,7 @@ import com.campuseats.storage.db.CustomGroupEntity
 import com.campuseats.storage.db.MerchantEntity
 import com.campuseats.storage.db.MerchantGroupCrossRef
 import com.campuseats.storage.db.MerchantPickupPointEntity
+import com.campuseats.storage.db.PlaceEntity
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
@@ -41,6 +42,77 @@ class MerchantRepository(
         } else {
             merchantDao.insertMerchant(entity)
         }
+    }
+
+    /**
+     * 一次调用完成「建 / 挂档口场所 + 商家 placeId 指向该档口 + 档口 merchantId 指向商家」。
+     * 复用已有档口时旧挂靠商家解绑；搬迁时旧档口保留但 merchantId 置空，旧用餐记录快照不变。
+     * 不只凭「食堂 + 楼层」自动认定同一铺位：同层多档口由用户显式选择已有档口或新建。
+     * 返回挂靠后的场所 ID。
+     */
+    private suspend fun bindMerchantToPlace(
+        merchantId: String,
+        proposal: MerchantPlaceProposal,
+        merchantName: String,
+        previousPlaceId: String?,
+    ): String {
+        val placeDao = database.placeDao()
+        val now = clock.nowEpochMillis()
+        val existing = proposal.existingPlaceId?.trim()?.takeIf { it.isNotBlank() }
+            ?.let { placeDao.getById(it) }
+
+        val target = if (existing != null) {
+            existing.merchantId?.let { oldMerchantId ->
+                if (oldMerchantId != merchantId) {
+                    merchantDao.getMerchantWithRelations(oldMerchantId)?.let { old ->
+                        merchantDao.updateMerchant(old.merchant.copy(placeId = null, updatedAtEpochMillis = now))
+                    }
+                }
+            }
+            val updated = existing.copy(
+                name = proposal.stallName?.trim()?.takeIf { it.isNotEmpty() } ?: existing.name,
+                floor = proposal.floor?.trim()?.takeIf { it.isNotEmpty() } ?: existing.floor,
+                stallNumber = proposal.stallNumber?.trim()?.takeIf { it.isNotEmpty() } ?: existing.stallNumber,
+                locationNote = proposal.locationNote?.trim()?.takeIf { it.isNotEmpty() } ?: existing.locationNote,
+                aliases = proposal.aliases.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+                    .ifEmpty { existing.aliases },
+                merchantId = merchantId,
+                updatedAtEpochMillis = now,
+            )
+            placeDao.update(updated)
+            updated
+        } else {
+            val canteenId = proposal.canteenPlaceId.trim()
+            val canteen = requireNotNull(placeDao.getById(canteenId)) { "所属食堂不存在" }
+            require(canteen.kind == PlaceKind.CANTEEN) { "档口只能隶属于食堂" }
+            val entity = PlaceEntity(
+                id = UUID.randomUUID().toString(),
+                name = proposal.stallName?.trim()?.takeIf { it.isNotEmpty() } ?: merchantName.trim(),
+                kind = PlaceKind.STALL,
+                school = canteen.school,
+                campus = canteen.campus,
+                floor = proposal.floor?.trim()?.takeIf { it.isNotEmpty() },
+                parentCanteenId = canteen.id,
+                merchantId = merchantId,
+                stallNumber = proposal.stallNumber?.trim()?.takeIf { it.isNotEmpty() },
+                locationNote = proposal.locationNote?.trim()?.takeIf { it.isNotEmpty() },
+                aliases = proposal.aliases.map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
+                createdAtEpochMillis = now,
+                updatedAtEpochMillis = now,
+            )
+            placeDao.insert(entity)
+            entity
+        }
+
+        // 搬迁：旧档口保留，仅解绑 merchantId；旧用餐记录的 placeId / stall 快照不动。
+        if (previousPlaceId != null && previousPlaceId != target.id) {
+            placeDao.getById(previousPlaceId)?.let { old ->
+                if (old.merchantId == merchantId) {
+                    placeDao.update(old.copy(merchantId = null, updatedAtEpochMillis = now))
+                }
+            }
+        }
+        return target.id
     }
 
     fun observeMerchant(merchantId: String): Flow<MerchantProfile?> {
@@ -262,6 +334,10 @@ class MerchantRepository(
                 merchantDao.insertGroupCrossRefs(
                     draft.groupIds.map { groupId -> MerchantGroupCrossRef(merchantId, groupId) }
                 )
+            }
+            draft.placeProposal?.let { proposal ->
+                val targetPlaceId = bindMerchantToPlace(merchantId, proposal, cleanedName, existing.merchant.placeId)
+                merchantDao.updateMerchant(updatedEntity.copy(placeId = targetPlaceId, updatedAtEpochMillis = now))
             }
         }
 
@@ -588,6 +664,10 @@ class MerchantRepository(
                 merchantDao.insertGroupCrossRefs(
                     draft.groupIds.map { groupId -> MerchantGroupCrossRef(merchantId, groupId) }
                 )
+            }
+            draft.placeProposal?.let { proposal ->
+                val targetPlaceId = bindMerchantToPlace(merchantId, proposal, cleanedName, null)
+                merchantDao.updateMerchant(merchantEntity.copy(placeId = targetPlaceId, updatedAtEpochMillis = now))
             }
         }
 

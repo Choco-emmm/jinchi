@@ -50,6 +50,12 @@ data class Place(
     val parentCanteenId: String? = null,
     /** 档口挂靠的可选商家 ID；空表示该场所未关联商家。 */
     val merchantId: String? = null,
+    /** 档口号（字母数字，如 12、A03）；可跨食堂 / 楼层重复，不作为唯一键。 */
+    val stallNumber: String? = null,
+    /** 位置说明（自由文字，如「上扶梯左手边」）；仅档口使用。 */
+    val locationNote: String? = null,
+    /** 场所别名，用于检索与相似提示；不凭别名合并场所。 */
+    val aliases: List<String> = emptyList(),
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -69,6 +75,12 @@ data class PlaceDraft(
     val parentCanteenId: String? = null,
     /** 档口挂靠的可选商家 ID；空表示不关联商家。 */
     val merchantId: String? = null,
+    /** 档口号；可空，不作为唯一键。 */
+    val stallNumber: String? = null,
+    /** 位置说明；可空。 */
+    val locationNote: String? = null,
+    /** 场所别名；缺省空列表。 */
+    val aliases: List<String> = emptyList(),
 )
 
 /** 场所列表筛选；[kind] 为 null 表示不按场所类型区分。 */
@@ -77,6 +89,8 @@ data class PlaceFilter(
     val kind: PlaceKind? = null,
     /** 仅保留隶属于该食堂场所的档口；非空时 [kind] 视为 [PlaceKind.STALL]。 */
     val parentCanteenId: String? = null,
+    /** 按档口号精确 / 模糊定位；仅档口列表使用。 */
+    val stallNumber: String? = null,
 )
 
 /** 归一分校 / 校区身份键：同名场所跨校区不合并。 */

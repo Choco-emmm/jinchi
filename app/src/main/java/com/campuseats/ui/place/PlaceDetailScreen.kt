@@ -14,11 +14,17 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
@@ -50,6 +56,7 @@ fun PlaceDetailScreen(
     onPickStall: () -> Unit,
     onEdit: () -> Unit,
     onAddRecord: () -> Unit,
+    linkedMerchantNames: Map<String, String> = emptyMap(),
 ) {
     Column(
         modifier = Modifier
@@ -65,6 +72,7 @@ fun PlaceDetailScreen(
                 onOpenPlace = onOpenPlace,
                 onAddStall = onAddStall,
                 onPickStall = onPickStall,
+                linkedMerchantNames = linkedMerchantNames,
             )
         }
 
@@ -143,7 +151,19 @@ private fun CanteenStallsSection(
     onOpenPlace: (String) -> Unit,
     onAddStall: () -> Unit,
     onPickStall: () -> Unit,
+    linkedMerchantNames: Map<String, String>,
 ) {
+    var selectedFloor by remember { mutableStateOf<String?>(null) }
+    var stallNumberQuery by remember { mutableStateOf("") }
+
+    val knownFloors = stalls.mapNotNull { it.floor?.takeIf { floor -> floor.isNotBlank() } }.distinct()
+    val filtered = stalls.filter { stall ->
+        val floorMatch = selectedFloor == null || stall.floor == selectedFloor
+        val query = stallNumberQuery.trim()
+        val numberMatch = query.isEmpty() || (stall.stallNumber?.contains(query, ignoreCase = true) == true)
+        floorMatch && numberMatch
+    }
+
     Text(
         text = "档口（${stalls.size}）",
         style = MaterialTheme.typography.titleMedium,
@@ -165,7 +185,34 @@ private fun CanteenStallsSection(
             Text("按档口选菜")
         }
     }
-    if (stalls.isEmpty()) {
+    if (knownFloors.size > 1) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = selectedFloor == null,
+                onClick = { selectedFloor = null },
+                label = { Text("全部楼层") },
+                modifier = Modifier.testTag("place_floor_all"),
+            )
+            knownFloors.forEach { floor ->
+                FilterChip(
+                    selected = selectedFloor == floor,
+                    onClick = { selectedFloor = floor },
+                    label = { Text(floor) },
+                    modifier = Modifier.testTag("place_floor_$floor"),
+                )
+            }
+        }
+    }
+    OutlinedTextField(
+        value = stallNumberQuery,
+        onValueChange = { stallNumberQuery = it },
+        label = { Text("按档口号搜索") },
+        singleLine = true,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("place_stall_number_query"),
+    )
+    if (filtered.isEmpty()) {
         Card(
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -179,7 +226,7 @@ private fun CanteenStallsSection(
             )
         }
     } else {
-        stalls.forEachIndexed { index, stall ->
+        filtered.forEachIndexed { index, stall ->
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -202,10 +249,21 @@ private fun CanteenStallsSection(
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                         )
-                        val meta = listOfNotNull(stall.floor).filter { it.isNotBlank() }
+                        val meta = listOfNotNull(
+                            stall.floor,
+                            stall.stallNumber,
+                            stall.locationNote,
+                        ).filter { it.isNotBlank() }
                         if (meta.isNotEmpty()) {
                             Text(
                                 text = meta.joinToString(" · "),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        linkedMerchantNames[stall.merchantId]?.takeIf { it.isNotBlank() }?.let { merchantName ->
+                            Text(
+                                text = "关联商家：$merchantName",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

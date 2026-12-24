@@ -416,6 +416,26 @@ data class MerchantDraft(
     val onlineScheduleRule: OnlineScheduleRule? = null,
     val groupIds: Set<String> = emptySet(),
     val channels: List<ChannelEntryDraft>,
+    /** 一次录入的商家 ↔ 档口挂靠方案；null 表示不改动既有场所挂靠。 */
+    val placeProposal: MerchantPlaceProposal? = null,
+)
+
+/**
+ * 商家 ↔ 档口场所一次录入方案（ADR-0029 / ADR-0031）。
+ * 选所属食堂稳定 ID；可选已有档口 [existingPlaceId] 复用（换店场景），否则在该食堂下新建档口。
+ * 不只凭「食堂 + 楼层」自动认定同一铺位：同层可有多个档口，必须由用户选择已有档口或新建。
+ */
+data class MerchantPlaceProposal(
+    /** 所属食堂场所 ID（必选，稳定标识）。 */
+    val canteenPlaceId: String,
+    /** 用户主动选择复用的已有档口 ID；null 表示新建档口。 */
+    val existingPlaceId: String? = null,
+    /** 档口名称；缺省沿用商家名。 */
+    val stallName: String? = null,
+    val floor: String? = null,
+    val stallNumber: String? = null,
+    val locationNote: String? = null,
+    val aliases: List<String> = emptyList(),
 )
 
 /**

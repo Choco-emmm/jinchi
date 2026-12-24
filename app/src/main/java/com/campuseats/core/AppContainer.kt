@@ -282,6 +282,11 @@ open class AppContainer(
         com.campuseats.storage.PlaceRepository(database, clock)
     }
 
+    /** 单品档案仓库（ADR-0031）：商家可选菜单、规格与参考价历史。 */
+    val menuItemRepository: com.campuseats.storage.MenuItemRepository by lazy {
+        com.campuseats.storage.MenuItemRepository(database, clock)
+    }
+
     val merchantContactRepository: MerchantContactRepository by lazy {
         MerchantContactRepository(database)
     }

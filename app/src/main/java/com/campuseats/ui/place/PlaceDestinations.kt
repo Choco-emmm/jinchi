@@ -83,6 +83,10 @@ internal fun NavGraphBuilder.placeDestinations(
             val parentId = place?.parentCanteenId
             value = if (parentId == null) null else container.placeRepository.getPlace(parentId)?.name
         }
+        val merchants by remember(placeId) {
+            container.merchantRepository.observeMerchants()
+        }.collectAsState(initial = emptyList())
+        val linkedMerchantNames = merchants.associate { it.merchant.id to it.merchant.name }
 
         val current = place
         if (current != null) {
@@ -100,6 +104,7 @@ internal fun NavGraphBuilder.placeDestinations(
                     onPrefillMeal(MealRecordDraft(placeId = current.id))
                     navController.navigate(AppRoutes.MEAL_NEW_UNBOUND)
                 },
+                linkedMerchantNames = linkedMerchantNames,
             )
         }
     }
