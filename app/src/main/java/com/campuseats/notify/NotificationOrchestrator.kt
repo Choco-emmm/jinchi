@@ -160,7 +160,9 @@ class NotificationCaptureOrchestrator(
         // 纯履约到货 / 存柜通知：忽略且不新建活动；B30 另归到本场已跟团活动记配送进展，
         // 命中本人点位将到 / 已到才提醒，其余形态保留原通知，不收起、不猜测图内地点。
         if (outcome == GroupBuyCaptureOutcome.FulfillmentIgnored) {
-            recordDeliveryProgress(accepted.sourceKey, bodyText, snapshot.postTimeMillis)
+            val deliveryFailure = recordDeliveryProgress(
+                accepted.sourceKey, bodyText, snapshot.postTimeMillis,
+            )
             auditRepository.record(
                 sourceName = accepted.source.name,
                 channelId = snapshot.channelId,
@@ -168,7 +170,11 @@ class NotificationCaptureOrchestrator(
                 bodyPreview = snapshot.text,
                 outcome = "Ignored",
                 cleaned = false,
-                rejectReason = "纯履约到货 / 存柜通知",
+                rejectReason = if (deliveryFailure == null) {
+                    "纯履约到货 / 存柜通知"
+                } else {
+                    "纯履约到货 / 存柜通知；配送进展落库失败：$deliveryFailure"
+                },
             )
             return NotificationHandleResult(decision, outcome)
         }
@@ -229,15 +235,16 @@ class NotificationCaptureOrchestrator(
     /**
      * 配送进展归并：把纯履约通知交给配送跟踪服务归类落库。通知快照不单独携带发送人昵称，
      * 从正文开头「昵称：」前缀解析可读发送人（解析不到则为 null，按不限制发送人处理）；
-     * 附件集合为空，纯图片由正文里的图片占位标记识别；任何异常只留静默失败，不触碰原通知。
+     * 附件集合为空，纯图片由正文里的图片占位标记识别；异常时返回可写入审计的失败原因，
+     * 由调用方保留原通知并在消息记录里留下可见诊断。
      */
     private suspend fun recordDeliveryProgress(
         sourceKey: String,
         bodyText: String,
         epochMillis: Long,
-    ) {
-        val service = deliveryTrackingService ?: return
-        try {
+    ): String? {
+        val service = deliveryTrackingService ?: return null
+        return try {
             service.handleDeliveryNotice(
                 sourceKey = sourceKey,
                 notice = DeliveryNotice(
@@ -248,10 +255,12 @@ class NotificationCaptureOrchestrator(
                 ),
                 reminderPort = groupBuyReminderPort,
             )
+            null
         } catch (c: CancellationException) {
             throw c
-        } catch (_: Throwable) {
-            // 配送跟踪失败不影响既有捕获链路；原通知保留，不收起。
+        } catch (t: Throwable) {
+            // 配送跟踪失败不影响既有捕获链路；原通知保留，不收起，同时留下可见诊断。
+            t.message?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: "存储或解析异常"
         }
     }
 
