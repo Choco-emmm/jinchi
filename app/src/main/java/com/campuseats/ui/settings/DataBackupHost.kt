@@ -24,11 +24,13 @@ import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
 import com.campuseats.storage.backup.PendingListImport
 import com.campuseats.storage.backup.PendingListImports.Entry
+import com.campuseats.storage.backup.ReceivedShare
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackFileError
 import com.campuseats.storage.backup.RulePackUpgradeRequired
 import com.campuseats.storage.backup.TemplateImportPreview
+import com.campuseats.storage.backup.classifyReceivedShare
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -227,24 +229,52 @@ fun DataBackupHost(
     }
 
     document?.let { file ->
-        AlertDialog(
-            onDismissRequest = { document = null },
-            title = { Text("选择文件用途") },
-            text = {
-                Column {
-                    Text(file.name, maxLines = 2)
-                    Text("${file.bytes.size} 字节")
-                    Text("先预览商家变化，确认后仅新增商家或补缺。个人备份请从备份入口恢复。")
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    document = null
-                    documentJob = scope.launch { previewTemplate(file) }
-                }) { Text("同校清单增量导入") }
-            },
-            dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
-        )
+        val share = remember(file.bytes) { classifyReceivedShare(file.bytes) }
+        when (share) {
+            is ReceivedShare.CampusList -> AlertDialog(
+                onDismissRequest = { document = null },
+                title = { Text("选择文件用途") },
+                text = {
+                    Column {
+                        Text(file.name, maxLines = 2)
+                        Text("${file.bytes.size} 字节")
+                        Text("先预览商家变化，确认后仅新增商家或补缺。个人备份请从备份入口恢复。")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        document = null
+                        documentJob = scope.launch { previewTemplate(file) }
+                    }) { Text("同校清单增量导入") }
+                },
+                dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
+            )
+            ReceivedShare.PersonalBackup -> AlertDialog(
+                onDismissRequest = { document = null },
+                title = { Text("这是个人全量备份") },
+                text = {
+                    Column {
+                        Text(file.name, maxLines = 2)
+                        Text("个人备份包含商家、记录、联系方式与偏好，不能作为同校清单导入。请从备份入口选择增量合并或清空恢复。")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        document = null
+                        pendingImport = PendingImport.Full(FullImportMode.RESTORE)
+                        openDocumentLauncher.launch(IMPORT_MIME_TYPES)
+                    }) { Text("前往备份恢复") }
+                },
+                dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
+            )
+            is ReceivedShare.Invalid -> AlertDialog(
+                onDismissRequest = { document = null },
+                title = { Text("无法识别这份文件") },
+                text = { Column { Text(share.message) } },
+                confirmButton = { TextButton(onClick = { document = null }) { Text("知道了") } },
+                dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
+            )
+        }
     }
 
     upgradeRequired?.let { error ->

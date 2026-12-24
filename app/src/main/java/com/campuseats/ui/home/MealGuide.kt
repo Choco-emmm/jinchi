@@ -186,6 +186,7 @@ internal fun MealGuide(
     onNotify: () -> Unit,
     onModel: () -> Unit,
     replay: Boolean = false,
+    pendingShareCount: Int = 0,
 ) {
     val allOptions = SceneOption.entries
     val initialOptionNames = remember(draft, initial) {
@@ -347,6 +348,12 @@ internal fun MealGuide(
                                 }
                             }
                             OnboardingStep.LISTS -> {
+                                if (pendingShareCount > 0) {
+                                    Button(
+                                        onClick = onDiscover,
+                                        modifier = Modifier.fillMaxWidth().testTag("onboarding_pending_share"),
+                                    ) { Text("先处理待处理清单（$pendingShareCount）") }
+                                }
                                 OutlinedButton(onClick = onDiscover, modifier = Modifier.fillMaxWidth().testTag("onboarding_campus_lists")) {
                                     Text("在线选校，导入同校清单")
                                 }
