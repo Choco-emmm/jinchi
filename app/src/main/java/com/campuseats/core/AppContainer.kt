@@ -171,6 +171,11 @@ open class AppContainer(
     val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
         com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)
     }
+    val catalogFollowCheckService: com.campuseats.campus.CatalogFollowCheckService by lazy {
+        com.campuseats.campus.CatalogFollowCheckService(
+            campusFollowStore, campusListService, preferencesRepository, clock,
+        )
+    }
     private val campusRuleSyncStore = com.campuseats.campus.CampusRuleSyncStore(campusSyncDir)
     val campusRuleSyncService: com.campuseats.campus.CampusRuleSyncService by lazy {
         com.campuseats.campus.CampusRuleSyncService(

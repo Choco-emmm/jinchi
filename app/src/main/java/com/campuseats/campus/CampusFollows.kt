@@ -39,6 +39,60 @@ data class FollowHistoryEntry(
     val skipped: List<String> = emptyList(),
 )
 
+/**
+ * 关注关系模式（spec 102、105、140）。
+ *
+ * - [FOLLOW_ONLY]：只关注、不导入本机，仅接收后续版本提示。
+ * - [FOLLOW_AND_IMPORT]：已导入本机且继续追更；普通更新提示与已采用基线均生效。
+ * - [IMPORT_ONLY]：仅导入本机、不追更；不产生普通更新提示，资料与出处保留。
+ */
+enum class FollowMode {
+    FOLLOW_ONLY,
+    FOLLOW_AND_IMPORT,
+    IMPORT_ONLY,
+}
+
+/** 追更范围粒度（spec 140）：整份作品、指定商家/场所条目、指定单品。 */
+enum class FollowScopeKind {
+    WHOLE_WORK,
+    SELECTED_ENTRIES,
+    SELECTED_DISHES,
+}
+
+/** 单品级追更标记：条目 + 单品名；同名单品挂靠不同条目时独立记录。 */
+@Serializable
+data class FollowedDish(
+    val entryId: String,
+    val dishName: String,
+)
+
+/**
+ * 追更范围。旧版关注记录缺省为整份作品；条目/单品集合仅在对应粒度下生效。
+ * 单店入口默认范围限于该店，由调用方在选择时填入对应条目，不跨店推断。
+ */
+@Serializable
+data class FollowScope(
+    val kind: FollowScopeKind = FollowScopeKind.WHOLE_WORK,
+    val entryIds: List<String> = emptyList(),
+    val dishes: List<FollowedDish> = emptyList(),
+) {
+    /** 该范围是否覆盖指定条目；单品比对时还需单品名一致。 */
+    fun covers(entryId: String, dishName: String?): Boolean = when (kind) {
+        FollowScopeKind.WHOLE_WORK -> true
+        FollowScopeKind.SELECTED_ENTRIES -> entryId in entryIds
+        FollowScopeKind.SELECTED_DISHES -> dishes.any {
+            it.entryId == entryId && it.dishName == dishName
+        }
+    }
+
+    /** 范围涉及的条目 ID（单品粒度按挂靠条目取并集）。 */
+    fun coveredEntryIds(): Set<String> = when (kind) {
+        FollowScopeKind.WHOLE_WORK -> emptySet()
+        FollowScopeKind.SELECTED_ENTRIES -> entryIds.toSet()
+        FollowScopeKind.SELECTED_DISHES -> dishes.map { it.entryId }.toSet()
+    }
+}
+
 /** 一个访客本地关注的清单。关注按作品 ID 绑定，不会随复制或导入转移。 */
 @Serializable
 data class FollowedList(
@@ -51,7 +105,14 @@ data class FollowedList(
     val followedAtEpochMillis: Long,
     val baseline: CatalogDelivery,
     val history: List<FollowHistoryEntry> = emptyList(),
-)
+    /** 关注/导入模式；旧版文件缺省为仅关注。 */
+    val mode: FollowMode = FollowMode.FOLLOW_ONLY,
+    /** 追更范围；旧版文件缺省为整份作品。 */
+    val scope: FollowScope = FollowScope(),
+) {
+    /** 是否参与普通更新追更：仅导入与已取消关注的记录不提示。 */
+    val followsUpdates: Boolean get() = mode != FollowMode.IMPORT_ONLY
+}
 
 class CampusFollowStore(private val directory: File) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -88,7 +149,13 @@ class CampusFollowStore(private val directory: File) {
         Unit
     }
 
-    suspend fun follow(work: CatalogWork, baseline: CatalogDelivery, now: Long): FollowedList {
+    suspend fun follow(
+        work: CatalogWork,
+        baseline: CatalogDelivery,
+        now: Long,
+        mode: FollowMode = FollowMode.FOLLOW_ONLY,
+        scope: FollowScope = FollowScope(),
+    ): FollowedList {
         require(baseline.id == work.id && baseline.contentVersion == work.contentVersion)
         val existing = get(work.id)
         val value = FollowedList(
@@ -96,6 +163,40 @@ class CampusFollowStore(private val directory: File) {
             author = work.author, adoptedVersion = work.contentVersion,
             followedAtEpochMillis = existing?.followedAtEpochMillis ?: now,
             baseline = baseline, history = existing?.history.orEmpty(),
+            mode = mode, scope = scope,
+        )
+        save(value)
+        return value
+    }
+
+    /**
+     * 从确认导入响应落一条关注记录；原始目录作品缺失时按交付内容回填元数据。
+     * 仅用于导入后顺带追更的场景；follow-only 走 [follow]。
+     */
+    suspend fun followFromDelivery(
+        work: CatalogWork?,
+        delivery: CatalogDelivery,
+        now: Long,
+        mode: FollowMode = FollowMode.FOLLOW_AND_IMPORT,
+        scope: FollowScope = FollowScope(),
+    ): FollowedList {
+        val meta = work ?: CatalogWork(
+            id = delivery.id, school = delivery.content.school, campus = delivery.content.campus,
+            name = delivery.content.name, author = delivery.content.author, note = delivery.content.note,
+            contentVersion = delivery.contentVersion, updated = delivery.updated,
+            schemaVersion = delivery.content.schemaVersion,
+            senderAppVersion = delivery.content.senderAppVersion,
+            merchants = delivery.content.merchants.mapIndexed { i, m -> CatalogMerchant("m$i", m.name) },
+        )
+        return follow(meta, delivery, now, mode, scope)
+    }
+
+    /** 调整已有关注记录的模式/范围；不存在时不创建空记录。 */
+    suspend fun update(workId: String, mode: FollowMode? = null, scope: FollowScope? = null): FollowedList? {
+        val current = get(workId) ?: return null
+        val value = current.copy(
+            mode = mode ?: current.mode,
+            scope = scope ?: current.scope,
         )
         save(value)
         return value

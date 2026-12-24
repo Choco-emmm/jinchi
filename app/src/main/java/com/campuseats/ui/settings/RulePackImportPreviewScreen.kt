@@ -40,6 +40,8 @@ fun RulePackImportPreviewScreen(
     contactsChecked: Boolean = false,
     onDecide: ((String, MatchDecision) -> Unit)? = null,
     onConfirm: () -> Unit,
+    followUpdates: Boolean = false,
+    onFollowUpdatesChange: ((Boolean) -> Unit)? = null,
 ) {
     Scaffold(topBar = { TopAppBar(title = { Text("同校清单增量导入") }) }) { insets ->
         Column(
@@ -133,6 +135,17 @@ fun RulePackImportPreviewScreen(
                             }
                         }
                     }
+                }
+            }
+            if (onFollowUpdatesChange != null) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(
+                        followUpdates, !confirming, Role.Checkbox,
+                    ) { onFollowUpdatesChange(!followUpdates) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = followUpdates, onCheckedChange = null, enabled = !confirming)
+                    Text("有更新时提醒我（关注后续版本；不勾选则仅导入、不追更）")
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

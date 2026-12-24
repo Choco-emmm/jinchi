@@ -171,6 +171,14 @@ data class UserPreferences(
     val localProfile: LocalProfile? = null,
     /** 概览 / 账本 / 复盘是否隐藏金额（B35 / 规格 128）；开启后用「—」替代价格。 */
     val hideAmounts: Boolean = false,
+    /** 同校清单更新：是否在冷启动 / 回前台时自动联网检查（spec 109、101）。 */
+    val catalogAutoCheckEnabled: Boolean = true,
+    /** 从官网导入时是否默认勾选「有更新时提醒我」（spec 102、109）。 */
+    val catalogDefaultFollowOnImport: Boolean = true,
+    /** 是否在应用内显示清单更新标记 / 未读提醒（spec 109）。 */
+    val catalogInAppMarkersEnabled: Boolean = true,
+    /** 上次成功联网核对清单更新的时间戳（毫秒）；失败不回写。 */
+    val lastCatalogCheckEpochMillis: Long? = null,
 )
 
 class UserPreferencesRepository(
@@ -341,6 +349,10 @@ class UserPreferencesRepository(
             takeoutEnabledPlatforms = prefs[KEY_TAKEOUT_ENABLED_PLATFORMS].orEmpty().toSet(),
             localProfile = decodeLocalProfile(prefs[KEY_LOCAL_PROFILE_JSON]),
             hideAmounts = prefs[KEY_HIDE_AMOUNTS] ?: false,
+            catalogAutoCheckEnabled = prefs[KEY_CATALOG_AUTO_CHECK_ENABLED] ?: true,
+            catalogDefaultFollowOnImport = prefs[KEY_CATALOG_DEFAULT_FOLLOW_ON_IMPORT] ?: true,
+            catalogInAppMarkersEnabled = prefs[KEY_CATALOG_IN_APP_MARKERS_ENABLED] ?: true,
+            lastCatalogCheckEpochMillis = prefs[KEY_LAST_CATALOG_CHECK_EPOCH_MILLIS],
             poolPolicy = RecommendationPoolPolicy(
                 includeDelivery = prefs[KEY_POOL_INCLUDE_DELIVERY] ?: true,
                 includeActiveCampusGroupMeal = prefs[KEY_POOL_INCLUDE_ACTIVE_CAMPUS] ?: true,
@@ -401,6 +413,26 @@ class UserPreferencesRepository(
     /** 观察推荐候选池规则；规则变更后推荐编排下次取数即生效。 */
     fun observePoolPolicy(): Flow<RecommendationPoolPolicy> =
         observePreferences().map { it.poolPolicy }
+
+    /** 同校清单更新自动检查开关（spec 109）；与默认关注、应用内标记彼此独立。 */
+    suspend fun setCatalogAutoCheckEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_CATALOG_AUTO_CHECK_ENABLED] = enabled }
+    }
+
+    /** 导入时默认勾选追更的开关（spec 102）；只影响后续导入，不改动已有关注关系。 */
+    suspend fun setCatalogDefaultFollowOnImport(enabled: Boolean) {
+        dataStore.edit { it[KEY_CATALOG_DEFAULT_FOLLOW_ON_IMPORT] = enabled }
+    }
+
+    /** 应用内清单更新标记开关（spec 109）；关闭后不在列表 / 商家入口显示未读标记。 */
+    suspend fun setCatalogInAppMarkersEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_CATALOG_IN_APP_MARKERS_ENABLED] = enabled }
+    }
+
+    /** 记录一次成功的清单更新核对时间戳；失败路径不回写，避免被误判为已是最新。 */
+    internal suspend fun recordCatalogCheck(nowMillis: Long) {
+        dataStore.edit { it[KEY_LAST_CATALOG_CHECK_EPOCH_MILLIS] = nowMillis }
+    }
 
     /** 开启 / 关闭某平台的外卖待办跟踪；独立于群 AI 托管 / 识图授权。 */
     suspend fun setTakeoutPlatformEnabled(platform: ChannelPlatform, enabled: Boolean) {
@@ -1724,6 +1756,10 @@ class UserPreferencesRepository(
         private val KEY_ONBOARDING_DRAFT_JSON = stringPreferencesKey("onboarding_draft_json")
         private val KEY_LOCAL_PROFILE_JSON = stringPreferencesKey("local_profile_json")
         private val KEY_HIDE_AMOUNTS = booleanPreferencesKey("hide_amounts")
+        private val KEY_CATALOG_AUTO_CHECK_ENABLED = booleanPreferencesKey("catalog_auto_check_enabled")
+        private val KEY_CATALOG_DEFAULT_FOLLOW_ON_IMPORT = booleanPreferencesKey("catalog_default_follow_on_import")
+        private val KEY_CATALOG_IN_APP_MARKERS_ENABLED = booleanPreferencesKey("catalog_in_app_markers_enabled")
+        private val KEY_LAST_CATALOG_CHECK_EPOCH_MILLIS = longPreferencesKey("last_catalog_check_epoch_millis")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
@@ -1758,6 +1794,10 @@ class UserPreferencesRepository(
             "last_balance_refresh_epoch_millis",
             "local_profile_json",
             "hide_amounts",
+            "catalog_auto_check_enabled",
+            "catalog_default_follow_on_import",
+            "catalog_in_app_markers_enabled",
+            "last_catalog_check_epoch_millis",
         )
 
         private val SYSTEM_PRESERVED_KEYS = setOf(

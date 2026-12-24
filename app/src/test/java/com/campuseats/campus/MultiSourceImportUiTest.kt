@@ -206,6 +206,8 @@ class MultiSourceImportUiTest {
         compose.waitForCondition("committed") {
             runBlocking { container.database.catalogImportDao().all() }.isNotEmpty()
         }
+        // 导入结果提示在本地关注记录落盘之后发出；等待消息入列再核对本机个人资料。
+        compose.waitForCondition("import message") { messages.isNotEmpty() }
 
         val imported = runBlocking { container.database.catalogImportDao().all() }
         assertThat(imported.map { it.entryId }).containsAtLeast("e1", "e3")
