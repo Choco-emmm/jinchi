@@ -9,6 +9,7 @@ import kotlinx.coroutines.flow.first
  *
  * 条目级 / 单品级范围各自记录；同一对象被多份关注范围重叠覆盖时，
  * [dedupeKey] 去重后只提醒一次。仅导入与已取消关注的来源不进入普通更新提醒。
+ * [ended] 为 true 表示该条目/单品已被作者移除、追更结束，仅提醒一次。
  */
 data class CatalogFollowNotice(
     val workId: String,
@@ -19,6 +20,7 @@ data class CatalogFollowNotice(
     val scopeKind: FollowScopeKind,
     val entryId: String? = null,
     val dishName: String? = null,
+    val ended: Boolean = false,
 ) {
     val dedupeKey: String get() = "$workId|$entryId|$dishName"
 }
@@ -81,7 +83,7 @@ class CatalogFollowCheckService(
         return CatalogCheckOutcome.Checked(notices, now)
     }
 
-    private fun buildNotices(
+    private suspend fun buildNotices(
         follows: List<FollowedList>,
         works: List<CatalogWork>,
     ): List<CatalogFollowNotice> {
@@ -90,6 +92,13 @@ class CatalogFollowCheckService(
         follows.filter { it.followsUpdates }.forEach { followed ->
             val work = byWork[followed.workId] ?: return@forEach
             if (work.contentVersion <= followed.adoptedVersion) return@forEach
+            // 「跳过此版本」只停该清单这一版的普通更新提示：不改已采用版本、不取消关注，
+            // 也不影响其他清单；后续版本与联系方式停用核对照常进行。
+            if (followed.isSkipped(work.contentVersion)) return@forEach
+            val latestEntryIds = work.merchants.map { it.id }.toSet()
+            val latestDishes = work.items.mapNotNull { entry ->
+                entry.recommendedDish?.let { entry.id to it.name }
+            }
             val scope = followed.scope
             when (scope.kind) {
                 FollowScopeKind.WHOLE_WORK -> {
@@ -100,19 +109,42 @@ class CatalogFollowCheckService(
                     deduped.putIfAbsent(notice.dedupeKey, notice)
                 }
                 FollowScopeKind.SELECTED_ENTRIES -> scope.entryIds.forEach { entryId ->
-                    val notice = CatalogFollowNotice(
-                        work.id, work.name, work.author,
-                        followed.adoptedVersion, work.contentVersion, scope.kind, entryId = entryId,
-                    )
-                    deduped.putIfAbsent(notice.dedupeKey, notice)
+                    if (entryId in followed.endedEntries) return@forEach
+                    if (entryId !in latestEntryIds) {
+                        // 作者已移除：结束该条目追更，只提醒一次；本机资料与绑定保留。
+                        followStore.markEnded(work.id, listOf(entryId))
+                        val notice = CatalogFollowNotice(
+                            work.id, work.name, work.author, followed.adoptedVersion,
+                            work.contentVersion, scope.kind, entryId = entryId, ended = true,
+                        )
+                        deduped.putIfAbsent(notice.dedupeKey, notice)
+                    } else {
+                        val notice = CatalogFollowNotice(
+                            work.id, work.name, work.author,
+                            followed.adoptedVersion, work.contentVersion, scope.kind, entryId = entryId,
+                        )
+                        deduped.putIfAbsent(notice.dedupeKey, notice)
+                    }
                 }
                 FollowScopeKind.SELECTED_DISHES -> scope.dishes.forEach { dish ->
-                    val notice = CatalogFollowNotice(
-                        work.id, work.name, work.author,
-                        followed.adoptedVersion, work.contentVersion, scope.kind,
-                        entryId = dish.entryId, dishName = dish.dishName,
-                    )
-                    deduped.putIfAbsent(notice.dedupeKey, notice)
+                    if (followed.hasEndedDish(dish)) return@forEach
+                    val stillThere = latestDishes.any { it.first == dish.entryId && it.second == dish.dishName }
+                    if (!stillThere) {
+                        followStore.markEnded(work.id, emptyList(), listOf(dish))
+                        val notice = CatalogFollowNotice(
+                            work.id, work.name, work.author, followed.adoptedVersion,
+                            work.contentVersion, scope.kind, entryId = dish.entryId,
+                            dishName = dish.dishName, ended = true,
+                        )
+                        deduped.putIfAbsent(notice.dedupeKey, notice)
+                    } else {
+                        val notice = CatalogFollowNotice(
+                            work.id, work.name, work.author,
+                            followed.adoptedVersion, work.contentVersion, scope.kind,
+                            entryId = dish.entryId, dishName = dish.dishName,
+                        )
+                        deduped.putIfAbsent(notice.dedupeKey, notice)
+                    }
                 }
             }
         }

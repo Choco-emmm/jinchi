@@ -2,6 +2,7 @@ package com.campuseats.campus
 
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.update.AppVersion
@@ -210,6 +211,98 @@ class CatalogFollowCheckServiceTest {
         val forced = check.check(force = true)
         assertThat(forced).isInstanceOf(CatalogCheckOutcome.Checked::class.java)
         assertThat((forced as CatalogCheckOutcome.Checked).notices).hasSize(1)
+    }
+
+    @Test
+    fun skippedVersionDoesNotBlockOtherWorkAndResumesOnNextVersion(): Unit = runBlocking {
+        initStore()
+        // A、B 同时关注；只跳过 A 的第 9 版，不影响 B，也不改 A 的已采用版本。
+        val worksAt9 = listOf(work("w-a", 9, listOf("e1")), work("w-b", 9, listOf("e2")))
+        val check = service(worksAt9)
+        val a8 = work("w-a", 8, listOf("e1"))
+        followStore.follow(a8, delivery(a8), clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY)
+        val b8 = work("w-b", 8, listOf("e2"))
+        followStore.follow(b8, delivery(b8), clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY)
+        followStore.skipVersion("w-a", 9)
+
+        val first = check.check() as CatalogCheckOutcome.Checked
+        assertThat(first.notices.map { it.workId }).containsExactly("w-b")
+
+        // A 进到第 10 版：跳过只停第 9 版，第 10 版仍按本机实际采用的第 8 版比较并提醒。
+        val worksAt10 = listOf(work("w-a", 10, listOf("e1")), work("w-b", 9, listOf("e2")))
+        val resumed = service(worksAt10).check(force = true) as CatalogCheckOutcome.Checked
+        assertThat(resumed.notices.map { it.workId }).containsExactly("w-a", "w-b")
+        val a = resumed.notices.single { it.workId == "w-a" }
+        assertThat(a.adoptedVersion).isEqualTo(8)
+        assertThat(a.latestVersion).isEqualTo(10)
+
+        val persisted = followStore.get("w-a")!!
+        assertThat(persisted.adoptedVersion).isEqualTo(8)
+        assertThat(persisted.isSkipped(9)).isTrue()
+        assertThat(persisted.isSkipped(10)).isFalse()
+    }
+
+    @Test
+    fun removedEntryRemindsOnceAndEndsFollowWithoutInheritingRebuiltEntry(): Unit = runBlocking {
+        initStore()
+        val v9 = listOf(work("w-a", 9, listOf("e1")))
+        val check = service(v9)
+        val base = work("w-a", 8, listOf("e1", "e2"))
+        followStore.follow(
+            base, delivery(base), clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY,
+            scope = FollowScope(kind = FollowScopeKind.SELECTED_ENTRIES, entryIds = listOf("e1", "e2")),
+        )
+
+        // 第 9 版 e2 被移除：结束 e2 追更并提醒一次。
+        val first = check.check() as CatalogCheckOutcome.Checked
+        val ended = first.notices.filter { it.ended }
+        assertThat(ended.map { it.entryId }).containsExactly("e2")
+        assertThat(first.notices.filter { !it.ended }.map { it.entryId }).containsExactly("e1")
+        assertThat(followStore.get("w-a")!!.endedEntries).containsExactly("e2")
+
+        // 再次核对：已结束的 e2 不再提醒，也不重复落库。
+        val again = service(v9).check(force = true) as CatalogCheckOutcome.Checked
+        assertThat(again.notices.filter { it.ended }).isEmpty()
+        assertThat(followStore.get("w-a")!!.endedEntries).containsExactly("e2")
+
+        // 同名重建但服务端分配新标识 e2x：新对象不在已结束集合内，不继承旧关注；
+        // 选择范围仍只含 e1、e2，e2x 不在关注范围内，不产生提醒。
+        val rebuilt = listOf(work("w-a", 10, listOf("e1", "e2x")))
+        val afterRebuild = service(rebuilt).check(force = true) as CatalogCheckOutcome.Checked
+        assertThat(afterRebuild.notices.map { it.entryId }).containsExactly("e1")
+        assertThat(followStore.get("w-a")!!.endedEntries).containsExactly("e2")
+    }
+
+    @Test
+    fun removedDishRemindsOnceAndEndsDishFollow(): Unit = runBlocking {
+        initStore()
+        fun dishWork(version: Int, dishes: List<Pair<String, String>>) = CatalogWork(
+            id = "w-a", school = "大学", campus = "东区", name = "清单 w-a", author = "作者 w-a",
+            note = "", contentVersion = version, updated = 1_760_000_000L,
+            schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current,
+            merchants = dishes.map { CatalogMerchant(it.first, "商家 ${it.first}") },
+            items = dishes.map { (entryId, name) ->
+                CatalogEntry(id = entryId, name = "商家 $entryId", recommendedDish = RecommendedDish(name))
+            },
+        )
+        val base = dishWork(8, listOf("e3" to "招牌奶茶"))
+        followStore.follow(
+            base, delivery(base), clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY,
+            scope = FollowScope(
+                kind = FollowScopeKind.SELECTED_DISHES,
+                dishes = listOf(FollowedDish("e3", "招牌奶茶")),
+            ),
+        )
+
+        // 第 9 版单品已下架：提醒一次并结束该单品追更。
+        val first = service(listOf(dishWork(9, listOf("e3" to "其他单品")))).check() as CatalogCheckOutcome.Checked
+        assertThat(first.notices.single().ended).isTrue()
+        assertThat(first.notices.single().dishName).isEqualTo("招牌奶茶")
+        val persisted = followStore.get("w-a")!!
+        assertThat(persisted.endedDishes).containsExactly(FollowedDish("e3", "招牌奶茶"))
+
+        val again = service(listOf(dishWork(10, listOf("e3" to "其他单品")))).check(force = true) as CatalogCheckOutcome.Checked
+        assertThat(again.notices).isEmpty()
     }
 
     @Test
