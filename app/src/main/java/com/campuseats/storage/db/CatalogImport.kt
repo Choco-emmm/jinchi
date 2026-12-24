@@ -37,4 +37,7 @@ interface CatalogImportDao {
 
     @Query("DELETE FROM catalog_imports WHERE workId = :workId AND entryId = :entryId")
     suspend fun delete(workId: String, entryId: String)
+
+    @Query("DELETE FROM catalog_imports")
+    suspend fun clearAll()
 }

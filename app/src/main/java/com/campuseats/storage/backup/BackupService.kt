@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import com.campuseats.campus.CampusFollowStore
 import com.campuseats.core.Clock
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.foodart.foodPictures
@@ -48,6 +49,7 @@ import com.campuseats.storage.db.ActivityChangeEventEntity
 import com.campuseats.storage.db.DeliveryEventEntity
 import com.campuseats.storage.db.ActivityPickupPointEntity
 import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.storage.db.CatalogImport
 import com.campuseats.storage.db.ChannelEntryEntity
 import com.campuseats.storage.db.CustomGroupEntity
 import com.campuseats.storage.db.GroupBuyActivityEntity
@@ -127,6 +129,8 @@ data class ExportSummary(
     val orders: Int = 0,
     val pickupPoints: Int = 0,
     val watchSources: Int = 0,
+    val followedLists: Int = 0,
+    val catalogImports: Int = 0,
     val images: Int = 0,
 ) {
     companion object {
@@ -145,6 +149,8 @@ data class ExportSummary(
             orders = file.groupBuyOrders.size,
             pickupPoints = file.pickupPoints.size,
             watchSources = file.watchSources.size,
+            followedLists = file.followedLists.size,
+            catalogImports = file.catalogImports.size,
             images = images,
         )
     }
@@ -208,6 +214,8 @@ class BackupService(
     private val preferences: PersonalPreferencesBackupStore? = null,
     /** 本地回看图字节读写端口；为 null 时仅做结构化 JSON 往返，不读写图片文件。 */
     private val photoPort: BackupPhotoPort? = null,
+    /** 个人追更清单读写端口；为 null 时备份文件不携带也不写回追更记录。 */
+    private val followStore: CampusFollowStore? = null,
     private val currentVersion: AppVersion = AppVersion.current,
 ) {
     private val merchantDao get() = database.merchantDao()
@@ -231,6 +239,7 @@ class BackupService(
     private val merchantSuspectedRuleDao get() = database.merchantSuspectedRuleDao()
     private val takeoutOrderDao get() = database.takeoutOrderDao()
     private val placeDao get() = database.placeDao()
+    private val catalogImportDao get() = database.catalogImportDao()
 
     // ---------------------------------------------------------------------
     // 导出
@@ -388,6 +397,9 @@ class BackupService(
                 val exportedIds = pantryItems.map { it.id }.toSet()
                 snapshotDao.all().filter { it.itemId in exportedIds }.map { it.toDto() }
             },
+            // 个人追更清单与多来源采纳出处随全量备份带走；模板导出两段均为空，不外发。
+            followedLists = followStore?.list().orEmpty(),
+            catalogImports = catalogImportDao.all().map { it.toDto() },
         )
     }
 
@@ -778,6 +790,8 @@ class BackupService(
         mergeOrders(file, activityIdMap, archiveImages, summary)
         mergePantry(file, merchantIdMap)
         mergeTracked(file, merchantIdMap, summary)
+        mergeCatalogImports(file, merchantIdMap, summary)
+        mergeFollowedLists(file)
         preferences?.let { store ->
             val incoming = file.foodArtChoices.validChoices(merchantIdMap.keys, file.pantryItems).map { choice ->
                 val target = choice.target
@@ -833,7 +847,9 @@ class BackupService(
             database.clearAllTables()
             insertAll(file, mealPhotosById, orderPhotosById)
             persistProfile(file.tasteProfile)
+            restoreCatalogImports(file)
         }
+        restoreFollowedLists(file)
         preferences?.writeFoodArtChoices(
             file.foodArtChoices.validChoices(file.merchants.map { it.id }.toSet(), file.pantryItems),
         )
@@ -1200,6 +1216,51 @@ class BackupService(
             }
             trackedDao.insert(dto.toEntity(targetMerchantId))
         }
+    }
+
+    /**
+     * 增量合并多来源采纳出处（B12）：按作品 + 条目去重，商家经 [merchantIdMap] 重映射；
+     * 商家在本机缺失时记为冲突并放弃，避免外键悬空。重复合并不产生重复出处行。
+     */
+    private suspend fun mergeCatalogImports(
+        file: BackupFile,
+        merchantIdMap: Map<String, String>,
+        summary: ImportSummary,
+    ) {
+        if (file.catalogImports.isEmpty()) return
+        val existing = catalogImportDao.all().map { it.workId to it.entryId }.toSet()
+        val rows = mutableListOf<CatalogImport>()
+        for (dto in file.catalogImports) {
+            val targetMerchantId = merchantIdMap[dto.merchantId]
+            if (targetMerchantId == null) {
+                summary.conflicts++
+                continue
+            }
+            if ((dto.workId to dto.entryId) in existing) {
+                summary.skipped++
+                continue
+            }
+            rows += dto.toEntity(targetMerchantId)
+        }
+        if (rows.isNotEmpty()) catalogImportDao.save(rows)
+    }
+
+    /** 增量合并个人追更清单（B13）：按作品 ID 覆盖本机记录；端口缺失时跳过。 */
+    private suspend fun mergeFollowedLists(file: BackupFile) {
+        val store = followStore ?: return
+        file.followedLists.forEach { store.save(it) }
+    }
+
+    /** 清空恢复时整体替换多来源采纳出处；商家 ID 在恢复路径保持不变，直接落地。 */
+    private suspend fun restoreCatalogImports(file: BackupFile) {
+        if (file.catalogImports.isEmpty()) return
+        catalogImportDao.clearAll()
+        catalogImportDao.save(file.catalogImports.map { it.toEntity(it.merchantId) })
+    }
+
+    /** 清空恢复时整体替换个人追更清单；端口缺失时跳过。 */
+    private suspend fun restoreFollowedLists(file: BackupFile) {
+        followStore?.replaceAll(file.followedLists)
     }
 
     private suspend fun mergePickupPoints(file: BackupFile, summary: ImportSummary) {
@@ -2032,6 +2093,30 @@ class BackupService(
         userLocked = userLocked,
         aiInferred = aiInferred,
         suppressedTags = suppressedTags,
+    )
+
+    private fun CatalogImport.toDto(): CatalogImportDto = CatalogImportDto(
+        workId = workId,
+        entryId = entryId,
+        merchantId = merchantId,
+        contentVersion = contentVersion,
+        school = school,
+        campus = campus,
+        name = name,
+        author = author,
+        snapshot = snapshot,
+    )
+
+    private fun CatalogImportDto.toEntity(targetMerchantId: String): CatalogImport = CatalogImport(
+        workId = workId,
+        entryId = entryId,
+        merchantId = targetMerchantId,
+        contentVersion = contentVersion,
+        school = school,
+        campus = campus,
+        name = name,
+        author = author,
+        snapshot = snapshot,
     )
 
     private fun MerchantSuspectedRuleEntity.toDto(): MerchantSuspectedRuleDto =

@@ -64,6 +64,7 @@ fun DataBackupScreen(
     onImportFull: (FullImportMode) -> Unit,
     onExportFullJson: () -> Unit = {},
     exportSummary: ExportSummary? = null,
+    lastBackupEpochMillis: Long? = null,
     snapshots: List<String> = emptyList(),
     lastImportSummary: ImportSummary? = null,
     onRollback: (String) -> Unit = {},
@@ -130,6 +131,8 @@ fun DataBackupScreen(
                 secondaryExportLabel = "仅导纯文本 JSON",
                 onSecondaryExport = onExportFullJson,
                 secondaryExportTag = "export_full_json_button",
+                statusLine = formatLastBackup(lastBackupEpochMillis),
+                statusTag = "last_backup_time",
             )
 
             JinchiCard(
@@ -451,6 +454,8 @@ private fun BackupCard(
     secondaryExportLabel: String? = null,
     onSecondaryExport: (() -> Unit)? = null,
     secondaryExportTag: String? = null,
+    statusLine: String? = null,
+    statusTag: String? = null,
 ) {
     JinchiCard(
         modifier = Modifier.fillMaxWidth(),
@@ -473,6 +478,14 @@ private fun BackupCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 InfoHintIcon(title = title, text = infoHint, tag = "${exportTag}_info")
+            }
+            if (statusLine != null) {
+                Text(
+                    statusLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = statusTag?.let { Modifier.testTag(it) } ?: Modifier,
+                )
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -497,4 +510,12 @@ private fun BackupCard(
             }
         }
     }
+}
+
+/** 格式化最近成功备份时间；未导出过时给出空态文案。 */
+internal fun formatLastBackup(epochMillis: Long?): String? {
+    if (epochMillis == null) return "尚未导出过个人备份"
+    val formatted = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+        .format(java.util.Date(epochMillis))
+    return "最近成功备份：$formatted"
 }

@@ -1,5 +1,6 @@
 package com.campuseats.storage.backup
 
+import com.campuseats.campus.FollowedList
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.MealAlternative
@@ -570,6 +571,10 @@ data class BackupFile(
     val pendingPantryConsumes: List<PantryConsumeSnapshotDto> = emptyList(),
     /** 外卖待办订单：仅个人全量备份携带；旧备份缺字段时按空列表处理，模板导出固定为空。 */
     val takeoutOrders: List<TakeoutOrderDto> = emptyList(),
+    /** 个人追更清单（B13，含模式 / 范围 / 跳版 / 已结束条目单品）：仅全量备份携带；模板导出固定为空。 */
+    val followedLists: List<FollowedList> = emptyList(),
+    /** 多来源采纳出处（B12）：仅全量备份携带；模板导出固定为空，同校清单导入时忽略。 */
+    val catalogImports: List<CatalogImportDto> = emptyList(),
 )
 
 /**
@@ -596,6 +601,24 @@ data class TakeoutOrderDto(
     val role: String = "UNCONFIRMED",
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+)
+
+/**
+ * 多来源采纳出处备份行（B12）：记录每条公开条目来自哪份作品、哪个版本、哪个本机商家，
+ * 以及学校 / 校区 / 作者 / 快照。仅个人全量备份携带；同校清单模板不导出。
+ * 旧备份缺省为空列表，导入时按「无出处」处理，不凭名称补认作者。
+ */
+@Serializable
+data class CatalogImportDto(
+    val workId: String,
+    val entryId: String,
+    val merchantId: String,
+    val contentVersion: Int,
+    val school: String = "",
+    val campus: String = "",
+    val name: String = "",
+    val author: String = "",
+    val snapshot: String = "",
 )
 
 @Serializable
