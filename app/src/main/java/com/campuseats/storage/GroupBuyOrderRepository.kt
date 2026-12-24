@@ -42,19 +42,24 @@ class GroupBuyOrderRepository(
             }
         }
 
+        val existing = draft.id?.takeIf { it.isNotBlank() }?.let { orderDao.getById(it) }
+        if (draft.id != null) requireNotNull(existing) { "跟团订单不存在" }
+
+        // 商品行重存时按「品名 + 单价」对齐保留既有实收量；对不上的新行从 0 起算。
+        val previousByKey = existing?.items.orEmpty().associateBy { it.lineKey() }
         val items = draft.items
             .map {
+                val ordered = it.quantity.coerceAtLeast(1)
+                val prior = previousByKey[it.lineKey()]?.receivedQuantity ?: 0
                 GroupBuyOrderItem(
                     name = it.name.trim(),
-                    quantity = it.quantity.coerceAtLeast(1),
+                    quantity = ordered,
                     unitPriceCents = it.unitPriceCents.coerceAtLeast(0),
+                    receivedQuantity = prior.coerceIn(0, ordered),
                 )
             }
             .filter { it.name.isNotEmpty() }
         require(items.isNotEmpty()) { "请至少填写一个商品" }
-
-        val existing = draft.id?.takeIf { it.isNotBlank() }?.let { orderDao.getById(it) }
-        if (draft.id != null) requireNotNull(existing) { "跟团订单不存在" }
 
         val autoTotal = items.sumOf { it.subtotalCents }
         val manualTotal = draft.totalPaidCents?.takeIf { it >= 0 && it != autoTotal }
@@ -103,6 +108,31 @@ class GroupBuyOrderRepository(
         entity.toDomain()
     }
 
+    /**
+     * 记录本次实收数量（按商品行与 [items] 对齐）。实收量逐行累计、夹取在购买量之内；
+     * 短于商品行的清单只补前列，后列保留既有实收。整单撤销收货走 [setReceived]。
+     */
+    suspend fun recordReceipt(orderId: String, receivedQuantities: List<Int>) {
+        database.withTransaction {
+            val order = requireNotNull(orderDao.getById(orderId)) { "订单已删除" }
+            require(activityDao.getById(order.activityId)?.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY)
+            val merged = order.items.mapIndexed { index, item ->
+                val ordered = item.quantity.coerceAtLeast(1)
+                val thisTime = receivedQuantities.getOrNull(index)?.coerceAtLeast(0) ?: 0
+                val next = (item.receivedQuantity.coerceIn(0, ordered) + thisTime).coerceIn(0, ordered)
+                item.copy(receivedQuantity = next)
+            }
+            val received = merged.any { it.receivedQuantity > 0 }
+            orderDao.upsert(
+                order.copy(
+                    items = merged,
+                    received = received,
+                    updatedAtEpochMillis = clock.nowEpochMillis(),
+                ),
+            )
+        }
+    }
+
     suspend fun setReceived(orderId: String, received: Boolean, removeStock: Boolean = false) {
         database.withTransaction {
             val order = requireNotNull(orderDao.getById(orderId)) { "订单已删除" }
@@ -119,7 +149,14 @@ class GroupBuyOrderRepository(
                 }
                 items.forEach { pantry.delete(it.id) }
             }
-            orderDao.setReceived(orderId, received, clock.nowEpochMillis())
+            // 撤销收货时逐行清空实收量；整单收货（快捷入口）按购买量补齐实收；
+            // 保留的囤货批次与来源关联仍按 removeStock 规则保留。
+            val items = if (received) {
+                order.items.map { it.copy(receivedQuantity = it.quantity.coerceAtLeast(1)) }
+            } else {
+                order.items.map { it.copy(receivedQuantity = 0) }
+            }
+            orderDao.upsert(order.copy(items = items, received = received, updatedAtEpochMillis = clock.nowEpochMillis()))
         }
     }
 

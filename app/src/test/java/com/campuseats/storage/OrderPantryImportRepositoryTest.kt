@@ -340,8 +340,131 @@ class OrderPantryImportRepositoryTest {
     }
 
     @Test
-    fun undoReceiptRetainingStock_receiptAndReimportKeepSingleBatch() = runTest {
-        val (activity, order) = setupMerchantActivityAndOrder()
+    fun multiRoundReceipt_importsOnlyUnimportedDelta_withoutDuplicatingBatches() = runTest {
+        val (activity, _) = setupMerchantActivityAndOrder()
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1200),
+                ),
+            ),
+        )
+        val meals = MealRecordRepository(database, clock)
+        assertThat(meals.allRecords()).isEmpty()
+
+        // 第一轮：实收 2+2，入库 4（贝果 2 + 可颂 2）。
+        orders.recordReceipt(order.id, listOf(2, 2))
+        val freshOne = requireNotNull(orders.getOrder(order.id))
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "可颂", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 1200),
+            ),
+            freshOne.items,
+        )
+        assertThat(pantry.observeStock().first().sumOf { it.quantity }).isEqualTo(4)
+
+        // 第二轮：补收 1 个贝果，只入库这 1 件；既有贝果批次补足，不新建重复批次。
+        orders.recordReceipt(order.id, listOf(1, 0))
+        val freshTwo = requireNotNull(orders.getOrder(order.id))
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 1, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+            ),
+            freshTwo.items,
+        )
+        val stock = pantry.observeStock().first()
+        assertThat(stock).hasSize(2)
+        assertThat(stock.sumOf { it.quantity }).isEqualTo(5)
+        val byName = stock.associateBy { it.itemName }
+        assertThat(byName["贝果"]!!.quantity).isEqualTo(3)
+        assertThat(byName["可颂"]!!.quantity).isEqualTo(2)
+
+        // 重复提交第二轮：幂等，不再加库存，也不产生用餐记录。
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 1, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+            ),
+            freshTwo.items,
+        )
+        assertThat(pantry.observeStock().first().sumOf { it.quantity }).isEqualTo(5)
+        assertThat(meals.allRecords()).isEmpty()
+    }
+
+    @Test
+    fun overQtyImport_isClampedToUnimportedDelta() = runTest {
+        val (activity, _) = setupMerchantActivityAndOrder()
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("贝果", 3, 900)),
+            ),
+        )
+        orders.recordReceipt(order.id, listOf(2))
+        val fresh = requireNotNull(orders.getOrder(order.id))
+
+        // 超额草稿夹到本次实收未入库的 2 件，不能超量入库。
+        pantry.importOrderItems(
+            order.id,
+            listOf(PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 99, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900)),
+            fresh.items,
+        )
+        val stock = pantry.observeStock().first()
+        assertThat(stock).hasSize(1)
+        assertThat(stock.single().quantity).isEqualTo(2)
+    }
+
+    @Test
+    fun secondRoundFailure_leavesPriorBatchesAndReceiptIntact() = runTest {
+        val (activity, _) = setupMerchantActivityAndOrder()
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1200),
+                ),
+            ),
+        )
+        orders.recordReceipt(order.id, listOf(2, 2))
+        val freshOne = requireNotNull(orders.getOrder(order.id))
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "可颂", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 1200),
+            ),
+            freshOne.items,
+        )
+
+        // 第二轮夹带空白品名：事务整体回滚，第一轮批次与实收量都不丢。
+        orders.recordReceipt(order.id, listOf(1, 0))
+        val freshTwo = requireNotNull(orders.getOrder(order.id))
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                pantry.importOrderItems(
+                    order.id,
+                    listOf(
+                        PantryItemDraft(merchantId = activity.merchantId, itemName = "   ", quantity = 1, unit = "份", storageType = PantryStorageType.FREEZER),
+                    ),
+                    freshTwo.items,
+                )
+            }
+        }
+        val stock = pantry.observeStock().first()
+        assertThat(stock).hasSize(2)
+        assertThat(stock.sumOf { it.quantity }).isEqualTo(4)
+        val restored = requireNotNull(orders.getOrder(order.id))
+        assertThat(restored.items.map { it.receivedQuantity }).containsExactly(3, 2)
+    }
+
+    @Test
+    fun undoReceiptRetainingStock_receiptAndReimportKeepSingleBatch() = runTest {        val (activity, order) = setupMerchantActivityAndOrder()
         pantry.importOrderItems(order.id, draftsOf(activity, order))
         val beforeUndo = pantry.observeStock().first()
 

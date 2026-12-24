@@ -523,6 +523,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     .onSuccess { showMessage("已清空全部推测规律") }
             },
             globalKeywords = preferences.globalKeywords,
+            trialMerchants = activeMerchants,
             onAddWatchSource = { mid, name, type, keywordList, pointIds ->
                 watchSourceBinding.addSource(mid, name, type, keywordList, pointIds)
             },

@@ -2697,6 +2697,63 @@ class BackupServiceTest {
     }
 
     @Test
+    fun fullBackupRoundTripsPartialReceiptQuantities() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "冷冻面包团",
+                supplyMode = SupplyMode.ONLINE_BAKERY,
+                channels = emptyList(),
+            ),
+        )
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                summary = "贝果可颂团",
+                disposition = GroupBuyDisposition.JOINED,
+            ),
+        )
+        val orderRepo = GroupBuyOrderRepository(database, clock)
+        val order = orderRepo.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1200),
+                ),
+            ),
+        )
+        orderRepo.recordReceipt(order.id, listOf(2, 2))
+
+        val text = service.encode(service.exportFull())
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-partial-receipt")),
+        )
+
+        val restoredOrder = GroupBuyOrderRepository(targetDb, clock).observeOrders().first().single()
+        assertThat(restoredOrder.items.map { it.receivedQuantity }).containsExactly(2, 2)
+        assertThat(restoredOrder.receivedCount).isEqualTo(4)
+        assertThat(restoredOrder.remainingCount).isEqualTo(1)
+        targetDb.close()
+    }
+
+    @Test
+    fun legacyOrderBackupWithoutReceivedQuantity_decodesToZero() {
+        val dto = GroupBuyOrderDto(
+            id = "legacy-order",
+            activityId = "activity",
+            items = listOf(GroupBuyOrderItemDto("贝果", 3, 900)),
+            createdAtEpochMillis = 1L,
+            updatedAtEpochMillis = 2L,
+        )
+        val restored = decodeOrderDtoItems(dto)
+        assertThat(restored.single().receivedQuantity).isEqualTo(0)
+    }
+
+    @Test
     fun exportTemplate_stripsPantryAndTrackedItemsIncludingTargetPrices() = runTest {
         val merchant = merchants.createMerchant(
             MerchantDraft(

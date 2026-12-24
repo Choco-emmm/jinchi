@@ -73,11 +73,20 @@ private enum class CatalogStatus { Loading, Loaded, Failed }
 /** 清单更新核对状态：本地先展示，再异步联网核对；失败保留本机结果。 */
 private enum class FollowCheckStatus { Idle, Loading, Checked, Reused, Failed, Skipped }
 
-private data class CatalogReviewState(
-    val previewDelivery: CatalogDelivery,
-    val preview: TemplateImportPreview,
-    val contactsDelivery: CatalogDelivery? = null,
-)
+/** 待处理分享的预览状态：在线目录交付与保留的本地规则包文件共用差异预览与确认入口。 */
+private sealed interface PendingReview {
+    val preview: TemplateImportPreview
+
+    /** 在线目录交付：确认后需按已预览的作品版次与商家范围单独换取联系方式。 */
+    data class Catalog(
+        val delivery: CatalogDelivery,
+        override val preview: TemplateImportPreview,
+        val contactsDelivery: CatalogDelivery? = null,
+    ) : PendingReview
+
+    /** 保留的本地规则包文件：确认后直接按所选条目合并，不再联网换取联系方式。 */
+    data class Template(val entry: PendingListImports.Entry, override val preview: TemplateImportPreview) : PendingReview
+}
 
 @Composable
 internal fun DiscoverLists(
@@ -124,7 +133,7 @@ internal fun DiscoverLists(
     var pending by remember { mutableStateOf(emptyList<PendingListImports.Entry>()) }
     var active by remember { mutableStateOf<PendingListImports.Entry?>(null) }
     var upgrade by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
-    var review by remember { mutableStateOf<CatalogReviewState?>(null) }
+    var review by remember { mutableStateOf<PendingReview?>(null) }
     var followUpdates by remember { mutableStateOf(true) }
     var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
     var busy by remember { mutableStateOf(false) }
@@ -136,7 +145,8 @@ internal fun DiscoverLists(
     val imports = container.pendingListImports
 
     suspend fun reloadPending() {
-        pending = imports.entries().filter { it.info?.catalog != null }
+        // 在线版次、保留的本地文件与无法解析的失效项都在「我的清单」承接；失效项可单独清理。
+        pending = imports.entries()
     }
 
     fun runAction(action: suspend () -> Unit) {
@@ -229,18 +239,46 @@ internal fun DiscoverLists(
     }
     LaunchedEffect(container) { refreshCatalog() }
 
-    suspend fun preview(delivery: CatalogDelivery, entry: PendingListImports.Entry? = null) {
+    suspend fun previewCatalog(delivery: CatalogDelivery, entry: PendingListImports.Entry? = null) {
         try {
             followUpdates = prefs.catalogDefaultFollowOnImport
-            review = CatalogReviewState(previewDelivery = delivery, preview = container.previewCatalog(delivery))
+            review = PendingReview.Catalog(delivery, container.previewCatalog(delivery))
             active = entry
         } catch (e: RulePackUpgradeRequired) {
             if (entry == null) {
                 val revision = CatalogRevision(delivery.id, delivery.contentVersion, delivery.entryIds)
-                imports.retain(PendingListImport(delivery.content.name, e.sender, revision))
+                imports.retain(
+                    PendingListImport(delivery.content.name, e.sender, revision, reason = PENDING_REASON_UPGRADE),
+                )
                 reloadPending()
             }
             upgrade = e
+        }
+    }
+
+    /** 续接保留的本地规则包文件：重新读取并校验兼容性，进入差异预览，不自动提交。 */
+    suspend fun resumeTemplate(entry: PendingListImports.Entry) {
+        try {
+            val bytes = imports.read(entry)
+            val initial = container.backupService.previewTemplate(bytes)
+            val selected = container.backupService.reviewTemplate(initial, initial.selectableIds)
+            review = PendingReview.Template(entry, selected)
+            active = entry
+        } catch (e: RulePackUpgradeRequired) {
+            upgrade = e
+        }
+    }
+
+    /** 离线或瞬时服务错误：保留所选在线版次与商家范围，稍后重新校验；格式类错误不保留。 */
+    suspend fun retainOfflineRevision(work: CatalogWork) {
+        runCatching {
+            imports.retain(
+                PendingListImport(
+                    work.name, work.senderAppVersion,
+                    CatalogRevision(work.id, work.contentVersion, selected.toList()),
+                    reason = PENDING_REASON_OFFLINE,
+                ),
+            )
         }
     }
 
@@ -259,7 +297,7 @@ internal fun DiscoverLists(
         Dialog(onDismissRequest = { if (!busy) { review = null; active = null } }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             RulePackImportPreviewScreen(
                 preview = diff, selectedIds = ids, onToggle = {}, confirming = busy,
-                contactsChecked = current.contactsDelivery != null,
+                contactsChecked = current is PendingReview.Catalog && current.contactsDelivery != null,
                 onCancel = { review = null; active = null },
                 followUpdates = followUpdates,
                 onFollowUpdatesChange = { followUpdates = it },
@@ -269,66 +307,84 @@ internal fun DiscoverLists(
                         val updated = container.backupService.reviewTemplate(
                             diff, ids, diff.decisions + (id to decision),
                         )
-                        review = latest.copy(preview = updated)
+                        review = when (latest) {
+                            is PendingReview.Catalog -> latest.copy(preview = updated)
+                            is PendingReview.Template -> latest.copy(preview = updated)
+                        }
                     }
                 },
                 onConfirm = {
                     runAction {
                         val latest = review ?: return@runAction
-                        var delivered = latest.contactsDelivery
-                        var checked = latest.preview
-                        if (delivered == null) {
-                            // 联系方式只在用户确认导入后按已预览的作品版次与商家范围单独获取。
-                            delivered = container.campusListService.deliverContacts(latest.previewDelivery)
-                            checked = container.recheckCatalogDelivery(checked, delivered)
-                            review = latest.copy(preview = checked, contactsDelivery = delivered)
-                            if (checked.needsDecision) {
-                                // 联系方式命中多个本机候选商家：等待用户于本对话框选择合并或保留独立商家。
-                                return@runAction
-                            }
-                        }
-                        val result = container.commitCatalog(delivered, checked)
-                        val outcome = buildCatalogImportOutcome(checked, result.summary)
-                        if (result.rows.isNotEmpty()) {
-                            try {
-                                container.campusListService.recordCatalogImport(delivered.id, container.catalogDeviceId)
-                            } catch (cancelled: CancellationException) {
-                                throw cancelled
-                            } catch (_: Exception) {
-                                // 统计失败不影响本机已完成的导入；只影响官网与作者看到的导入次数。
-                            }
-                            // 真实新增计数回写到未完成的引导草稿；无草稿（已完成或已放弃）时不重复计数。
-                            container.preferencesRepository.recordCatalogImportOutcome(
-                                outcome.merchantCount,
-                                outcome.ruleCount,
-                                outcome.contactableMerchants,
-                            )
-                        }
-                        if (followUpdates && result.rows.isNotEmpty()) {
-                            // 导入后顺带追更：整份作品范围；不勾选则仅导入、不产生更新提示。
-                            // 关注记录独立于导入事务，落盘失败不回滚已导入资料，也不阻塞结果提示。
-                            runCatching {
-                                container.campusFollowStore.followFromDelivery(
-                                    null, delivered, container.clock.nowEpochMillis(),
-                                    FollowMode.FOLLOW_AND_IMPORT, FollowScope(),
+                        when (latest) {
+                            is PendingReview.Template -> {
+                                val summary = container.backupService.confirmTemplate(
+                                    latest.preview, checkNotNull(latest.preview.reviewedIds),
                                 )
+                                imports.discard(latest.entry)
+                                active = null
+                                reloadPending()
+                                review = null
+                                onMessage(summary.listImportResult())
+                                onImported()
                             }
-                        }
-                        active?.let { imports.discard(it) }
-                        active = null
-                        reloadPending()
-                        review = null
-                        if (result.rows.isEmpty()) {
-                            onMessage("已跳过全部商家")
-                        } else {
-                            onMessage(buildString {
-                                append(result.summary.listImportResult())
-                                if (outcome.contactableMerchants.isNotEmpty()) {
-                                    append("；其中 ${outcome.contactableMerchants.size} 家可联系老板进群：")
-                                    append(outcome.contactableMerchants.joinToString("、"))
+                            is PendingReview.Catalog -> {
+                                var delivered = latest.contactsDelivery
+                                var checked = latest.preview
+                                if (delivered == null) {
+                                    // 联系方式只在用户确认导入后按已预览的作品版次与商家范围单独获取。
+                                    delivered = container.campusListService.deliverContacts(latest.delivery)
+                                    checked = container.recheckCatalogDelivery(checked, delivered)
+                                    review = latest.copy(preview = checked, contactsDelivery = delivered)
+                                    if (checked.needsDecision) {
+                                        // 联系方式命中多个本机候选商家：等待用户于本对话框选择合并或保留独立商家。
+                                        return@runAction
+                                    }
                                 }
-                            })
-                            onImported()
+                                val result = container.commitCatalog(delivered, checked)
+                                val outcome = buildCatalogImportOutcome(checked, result.summary)
+                                if (result.rows.isNotEmpty()) {
+                                    try {
+                                        container.campusListService.recordCatalogImport(delivered.id, container.catalogDeviceId)
+                                    } catch (cancelled: CancellationException) {
+                                        throw cancelled
+                                    } catch (_: Exception) {
+                                        // 统计失败不影响本机已完成的导入；只影响官网与作者看到的导入次数。
+                                    }
+                                    // 真实新增计数回写到未完成的引导草稿；无草稿（已完成或已放弃）时不重复计数。
+                                    container.preferencesRepository.recordCatalogImportOutcome(
+                                        outcome.merchantCount,
+                                        outcome.ruleCount,
+                                        outcome.contactableMerchants,
+                                    )
+                                }
+                                if (followUpdates && result.rows.isNotEmpty()) {
+                                    // 导入后顺带追更：整份作品范围；不勾选则仅导入、不产生更新提示。
+                                    // 关注记录独立于导入事务，落盘失败不回滚已导入资料，也不阻塞结果提示。
+                                    runCatching {
+                                        container.campusFollowStore.followFromDelivery(
+                                            null, delivered, container.clock.nowEpochMillis(),
+                                            FollowMode.FOLLOW_AND_IMPORT, FollowScope(),
+                                        )
+                                    }
+                                }
+                                active?.let { imports.discard(it) }
+                                active = null
+                                reloadPending()
+                                review = null
+                                if (result.rows.isEmpty()) {
+                                    onMessage("已跳过全部商家")
+                                } else {
+                                    onMessage(buildString {
+                                        append(result.summary.listImportResult())
+                                        if (outcome.contactableMerchants.isNotEmpty()) {
+                                            append("；其中 ${outcome.contactableMerchants.size} 家可联系老板进群：")
+                                            append(outcome.contactableMerchants.joinToString("、"))
+                                        }
+                                    })
+                                    onImported()
+                                }
+                            }
                         }
                     }
                 },
@@ -357,15 +413,55 @@ internal fun DiscoverLists(
     } else {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
+    if (pending.isNotEmpty()) {
+        Text("待处理的同校清单分享", style = MaterialTheme.typography.titleMedium)
+    }
     pending.forEach { entry ->
-        val revision = checkNotNull(entry.info?.catalog)
-        Row {
-            TextButton(enabled = !busy, onClick = {
-                runAction {
-                    preview(container.campusListService.resumeCatalog(imports, entry), entry)
+        val info = entry.info
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(entry.name, style = MaterialTheme.typography.bodyLarge)
+                Text(
+                    pendingReasonLabel(entry, imports),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            when {
+                entry.isInvalid -> TextButton(
+                    enabled = !busy,
+                    onClick = { runAction { imports.discard(entry); reloadPending() } },
+                ) { Text("清理失效项") }
+                info!!.isOnlineRevision -> {
+                    val revision = checkNotNull(info.catalog)
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            runAction {
+                                previewCatalog(container.campusListService.resumeCatalog(imports, entry), entry)
+                            }
+                        },
+                    ) { Text("继续导入 ${entry.name} · 第${revision.contentVersion}版") }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { runAction { imports.discard(entry); reloadPending() } },
+                    ) { Text("放弃") }
                 }
-            }) { Text("继续导入 ${entry.name} · 第${revision.contentVersion}版") }
-            TextButton(enabled = !busy, onClick = { runAction { imports.discard(entry); reloadPending() } }) { Text("放弃") }
+                else -> {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { runAction { resumeTemplate(entry) } },
+                    ) { Text("继续导入 ${entry.name}") }
+                    TextButton(
+                        enabled = !busy,
+                        onClick = { runAction { imports.discard(entry); reloadPending() } },
+                    ) { Text("放弃") }
+                }
+            }
         }
     }
 
@@ -418,7 +514,27 @@ internal fun DiscoverLists(
             },
             onPreview = {
                 runAction {
-                    preview(container.campusListService.select(work, selected.toList()))
+                    try {
+                        val delivery = container.campusListService.select(work, selected.toList())
+                        previewCatalog(delivery)
+                    } catch (e: RulePackUpgradeRequired) {
+                        throw e
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: RulePackFileError) {
+                        // 格式损坏或版本不受支持：属于不可继续项，不进入待处理分享。
+                        throw e
+                    } catch (e: CampusServiceError) {
+                        if (e.status == 404 || e.reason.startsWith("confirmation_")) throw e
+                        retainOfflineRevision(work)
+                        reloadPending()
+                        throw e
+                    } catch (e: Exception) {
+                        // 暂时离线或在线暂不可用：保留所选版次与范围，稍后从「我的清单」重新校验，不重复写入。
+                        retainOfflineRevision(work)
+                        reloadPending()
+                        throw e
+                    }
                 }
             },
             onEditOwnWork = if (activeAuthor != null && ownWork != null) {
@@ -1271,6 +1387,13 @@ private fun followScopeLabel(scope: FollowScope): String = when (scope.kind) {
     FollowScopeKind.WHOLE_WORK -> "整份清单"
     FollowScopeKind.SELECTED_ENTRIES -> "所选 ${scope.entryIds.size} 家"
     FollowScopeKind.SELECTED_DISHES -> "所选 ${scope.dishes.size} 个单品"
+}
+
+private fun pendingReasonLabel(entry: PendingListImports.Entry, imports: PendingListImports): String = when {
+    entry.isInvalid -> "文件已损坏或无法识别，可清理后请对方重新分享"
+    imports.needsUpgrade(entry.info!!) -> "分享者版本更高，需要升级今吃后继续"
+    entry.info!!.reason == PENDING_REASON_OFFLINE -> "暂时无法联网，恢复网络后从这里重新校验"
+    else -> "待处理的同校清单分享"
 }
 
 private fun noticeFieldLabel(field: String): String = when (field) {

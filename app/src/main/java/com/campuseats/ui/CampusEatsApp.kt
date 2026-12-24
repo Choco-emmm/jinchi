@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -141,6 +142,7 @@ object AppRoutes {
     const val CONTACT_EXTRACTION = "settings/contact-extraction"
     const val BYOK_SETTINGS = "settings/l2"
     const val SETTINGS_NOTIFY = "settings/notify"
+    const val SETTINGS_MESSAGE_HEALTH = "settings/notify-health"
     const val SETTINGS_SCHEDULE = "settings/schedule"
     const val SETTINGS_PICKUP_POINTS = "settings/pickup-points"
     const val MEAL_PLANNING_PREFERENCES = "settings/meal-planning"
@@ -733,6 +735,10 @@ private fun CampusEatsContent(
                     monitoring = connected && watchSources.any { it.enabled },
                     showMessage = ::showMessage,
                 )
+                var pendingShareCount by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(Unit) {
+                    pendingShareCount = runCatching { container.pendingListImports.entries().size }.getOrDefault(0)
+                }
                 if (!preferences.mealPlanning.onboardingCompleted && !firstSteps.welcome) return@composable
                 HomeScreen(
                     startupPending = firstSteps.next,
@@ -783,6 +789,7 @@ private fun CampusEatsContent(
                         scope.launch { container.preferencesRepository.saveOnboardingDraft(null) }
                     },
                     onboardingDraft = onboardingDraft,
+                    pendingShareCount = pendingShareCount,
                     onSaveOnboardingDraft = { draft ->
                         scope.launch { container.preferencesRepository.saveOnboardingDraft(draft) }
                     },

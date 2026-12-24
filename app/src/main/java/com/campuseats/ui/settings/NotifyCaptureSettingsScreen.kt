@@ -168,6 +168,7 @@ fun NotifyCaptureSettingsScreen(
     onClearAuditLogs: () -> Unit,
     onOpenSourceWizard: () -> Unit = {},
     onOpenScreenshotImport: () -> Unit = {},
+    onOpenMessageHealth: () -> Unit = {},
 ) {
     val sourceCheckups: Map<String, List<SourceCheckupFinding>> = remember(
         watchSources, inboxEntries, globalKeywords, ignoredSources, nowMillis,
@@ -232,6 +233,10 @@ fun NotifyCaptureSettingsScreen(
             )
 
             var manual by remember { mutableStateOf(false) }
+            OutlinedButton(
+                onClick = onOpenMessageHealth,
+                modifier = Modifier.fillMaxWidth().testTag("open_message_health"),
+            ) { Text("消息与提醒健康排查") }
             SettingsCard(title = "绑定发团来源") {
                 Text(
                     "群可开免打扰：在微信群开启 @我、@所有人、群公告通知，或把团长设为“关注的群成员”，攒够 5 条通知就能一键自动配置。",

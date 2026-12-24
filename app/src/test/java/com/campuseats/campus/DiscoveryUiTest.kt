@@ -7,7 +7,10 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.backup.RULE_PACK_TYPE
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.PendingListImport
+import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
@@ -506,5 +509,50 @@ class DiscoveryUiTest {
         compose.onNodeWithText("我的已发布清单").assertIsDisplayed()
         compose.onNodeWithTag("creator_edit_work_work-1").performClick()
         compose.waitForText("同校规则包").assertIsDisplayed()
+    }
+
+    @Test
+    fun retainedLocalTemplateResumesFromDiscoverListsCancelsThenCommitsWithoutDuplicate() {
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(emptyList<CatalogWork>())) }
+                else -> error("unexpected path $path")
+            }
+        }
+        val container = newContainer(service)
+        val pack = RulePack(
+            type = RULE_PACK_TYPE,
+            schemaVersion = RULE_PACK_VERSION,
+            updatedAtEpochMillis = 1,
+            merchants = listOf(RulePackMerchant("午餐档", "DELIVERY")),
+            senderAppVersion = AppVersion.current,
+            contentVersion = 1,
+        )
+        runBlocking {
+            container.pendingListImports.retain(
+                PendingListImport("rules.json", AppVersion.current),
+                pack.encode().toByteArray(),
+            )
+        }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+
+        // 保留的本地规则包文件在「我的清单」承接：先进入差异预览，取消不写入，条目仍保留。
+        compose.waitForText("继续导入 rules.json").performClick()
+        compose.waitForText("确认导入").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.waitForIdle()
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
+        assertThat(runBlocking { container.pendingListImports.entries() }).hasSize(1)
+
+        // 重新进入预览并确认：只提交一次，导入后待处理条目清除，不产生重复商家。
+        compose.waitForText("继续导入 rules.json").performClick()
+        compose.waitForText("确认导入").performClick()
+        compose.waitForCondition("本地规则包已合并到商家") {
+            runBlocking { container.backupService.exportFull().merchants }.singleOrNull()?.name == "午餐档"
+        }
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).hasSize(1)
+        assertThat(runBlocking { container.pendingListImports.entries() }).isEmpty()
     }
 }

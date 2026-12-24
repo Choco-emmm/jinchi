@@ -147,6 +147,8 @@ fun MerchantDetailScreen(
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
     pickupPoints: List<PickupPoint> = emptyList(),
     globalKeywords: StoredKeywordList = StoredKeywordList(),
+    /** B16：识别试跑可比对的本机商家清单；为空时回退到当前商家。 */
+    trialMerchants: List<MerchantProfile> = emptyList(),
     onAddWatchSource: (merchantId: String, name: String, type: WatchSourceType, keywordList: StoredKeywordList, pickupPointIds: List<String>) -> Unit = { _, _, _, _, _ -> },
     onAddWatchSourceWithTemplate: ((merchantId: String, name: String, type: WatchSourceType, keywordList: StoredKeywordList, pickupPointIds: List<String>, publicTemplateId: String?, confirmTriggerExpansion: Boolean) -> Unit)? = null,
     onApplyPublicTemplate: (sourceId: String, templateId: String, confirmTriggerExpansion: Boolean) -> Unit = { _, _, _ -> },
@@ -206,6 +208,7 @@ fun MerchantDetailScreen(
     var showMoreMenu by remember { mutableStateOf(false) }
     var showAddSource by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WatchSource?>(null) }
+    var trialSource by remember { mutableStateOf<WatchSource?>(null) }
     var applyingTemplateForSourceId by remember { mutableStateOf<String?>(null) }
     var showApplyTemplateDialog by remember { mutableStateOf(false) }
     var showRuleDialog by remember { mutableStateOf(false) }
@@ -859,6 +862,12 @@ fun MerchantDetailScreen(
                                         Text("套用参考规则")
                                     }
                                 }
+                                TextButton(
+                                    onClick = { trialSource = source },
+                                    modifier = Modifier.testTag("detail_source_trial_$index"),
+                                ) {
+                                    Text("识别试跑")
+                                }
                             }
                             Checkbox(
                                 checked = source.enabled,
@@ -1037,6 +1046,14 @@ fun MerchantDetailScreen(
             onSaveDeliveryConvention = { mode, courier ->
                 onUpdateDeliveryConvention(source.id, mode, courier)
             },
+        )
+    }
+
+    trialSource?.let { trial ->
+        MessageTrialDialog(
+            merchants = trialMerchants.ifEmpty { listOfNotNull(profile) },
+            source = trial,
+            onDismiss = { trialSource = null },
         )
     }
 

@@ -427,4 +427,42 @@ class RulePackImportUiTest {
         assertThat(afterMerge.groups.map { it.name }).containsExactly("未提交分组")
         assertThat(afterMerge.merchantContacts).hasSize(1)
     }
+
+    @Test
+    fun personalBackupShareIsRoutedToRestoreEntryNotTemplateImport() {
+        val uri = Uri.parse("content://example.test/files/backup.json")
+        val container = newContainer()
+        shadowOf(context.contentResolver).registerInputStream(
+            uri,
+            """{"schemaVersion":2,"mode":"FULL","exportedAtEpochMillis":1,"merchants":[]}""".byteInputStream(),
+        )
+        val pending = mutableStateOf<String?>(uri.toString())
+        compose.setThemedContent {
+            CampusEatsApp(container, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+        }
+
+        // 个人全量备份与清单入口分开：不出现清单增量导入，只引导到备份恢复入口。
+        compose.waitForText("这是个人全量备份").assertIsDisplayed()
+        compose.onNodeWithText("同校清单增量导入").assertDoesNotExist()
+        compose.onNodeWithText("前往备份恢复").performClick()
+        compose.waitForIdle()
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
+    }
+
+    @Test
+    fun unrecognizedShareOpensInvalidDialogWithoutPreviewOrImport() {
+        val uri = Uri.parse("content://example.test/files/garbage.json")
+        val container = newContainer()
+        shadowOf(context.contentResolver).registerInputStream(uri, "这不是 JSON 文件".byteInputStream())
+        val pending = mutableStateOf<String?>(uri.toString())
+        compose.setThemedContent {
+            CampusEatsApp(container, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+        }
+
+        compose.waitForText("无法识别这份文件").assertIsDisplayed()
+        compose.onNodeWithText("确认导入").assertDoesNotExist()
+        compose.onNodeWithText("知道了").performClick()
+        compose.waitForIdle()
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
+    }
 }

@@ -74,20 +74,65 @@ class PantryRepository(
         dao.getForOrder(orderId).map { it.toDomain() }
 
     /**
-     * 跟团订单单向一键入库：把订单商品清单一次性写入多条囤货条目，统一打上
-     * 来源订单 ID。本方法只写囤货表，不回写、不更新、不删除原跟团订单记录。
+     * 跟团订单单向一键入库：把订单商品清单写入囤货条目并打上来源订单 ID。本方法只写囤货表，
+     * 不回写、不更新、不删除原跟团订单记录。
+     *
+     * 多轮部分收货（B25）：传入订单商品行后，按品名逐行计算「已实收 − 已入库」增量，已入库部分
+     * 不重复写；既有批次补足增量，尚未入库的品名才新建批次。未传入商品行（旧路径 / 旧订单）时
+     * 沿用整单幂等口径：订单一旦已有关联批次，重复提交不再写入。
      */
     suspend fun importOrderItems(
         sourceOrderId: String,
         drafts: List<PantryItemDraft>,
+        orderLines: List<GroupBuyOrderItem> = emptyList(),
     ): List<PantryItem> {
         require(sourceOrderId.isNotBlank()) { "来源订单 ID 不能为空" }
         require(drafts.isNotEmpty()) { "请至少保留一个入库商品" }
         return database.withTransaction {
             val existing = dao.getAll().filter { it.sourceOrderId == sourceOrderId }
-            if (existing.isNotEmpty()) return@withTransaction existing.map { it.toDomain() }
-            importPantryItems(drafts.map { it.copy(sourceOrderId = sourceOrderId) })
+            val receipted = orderLines.any { it.receivedQuantity > 0 }
+            if (!receipted) {
+                if (existing.isNotEmpty()) return@withTransaction existing.map { it.toDomain() }
+                return@withTransaction importPantryItems(drafts.map { it.copy(sourceOrderId = sourceOrderId) })
+            }
+
+            val existingByName = existing.groupBy { it.itemName.trim() }
+            val linesByName = orderLines.associateBy { it.name.trim() }
+            val toInsert = mutableListOf<PantryItemDraft>()
+            val topUps = mutableListOf<Pair<String, Int>>()
+            drafts.forEach { raw ->
+                val draft = validateAndNormalize(raw)
+                val line = linesByName[draft.itemName] ?: return@forEach
+                val ordered = line.quantity.coerceAtLeast(1)
+                val received = line.receivedQuantity.coerceIn(0, ordered)
+                val already = existingByName[draft.itemName]?.sumOf { it.quantity } ?: 0
+                val unimported = (received - already).coerceAtLeast(0)
+                val qty = draft.quantity.coerceAtLeast(0).coerceAtMost(unimported)
+                if (qty <= 0) return@forEach
+                val existingBatch = existingByName[draft.itemName]?.firstOrNull()
+                if (existingBatch != null) {
+                    topUps.add(existingBatch.id to qty)
+                } else {
+                    toInsert.add(draft.copy(quantity = qty, sourceOrderId = sourceOrderId))
+                }
+            }
+            val inserted = if (toInsert.isEmpty()) emptyList() else importPantryItems(toInsert)
+            topUps.forEach { (id, delta) -> topUpExistingBatch(id, delta) }
+            existing.map { it.toDomain() } + inserted
         }
+    }
+
+    /** 既有批次补足本次增量：只抬升现货与初始基线，保留已消耗量与扣减快照。 */
+    private suspend fun topUpExistingBatch(id: String, delta: Int) {
+        val entity = dao.getById(id) ?: return
+        if (entity.depletedAtEpochMillis != null || delta <= 0) return
+        dao.update(
+            entity.copy(
+                quantity = entity.quantity + delta,
+                initialStockQuantity = (entity.initialStockQuantity ?: entity.quantity) + delta,
+                updatedAtEpochMillis = clock.nowEpochMillis(),
+            ),
+        )
     }
 
     suspend fun upsert(draft: PantryItemDraft): PantryItem = save(draft, original = null)

@@ -746,7 +746,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithText("开团活动详情").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_confirm_receipt").assertDoesNotExist()
         composeRule.waitForTag("detail_order_receipt_0").performScrollTo().performClick()
-        composeRule.waitForTag("detail_order_receipt_0").performScrollTo()
+        composeRule.waitForTag("receipt_confirm").performClick()
         composeRule.waitForText("已收货 · 撤销").performClick()
         composeRule.onNodeWithTag("detail_order_card_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("全麦贝果 ×2").assertIsDisplayed()
