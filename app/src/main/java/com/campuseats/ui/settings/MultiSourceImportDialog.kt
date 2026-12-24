@@ -19,6 +19,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -34,6 +35,8 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.campuseats.campus.CatalogCommitResult
 import com.campuseats.campus.CatalogWork
+import com.campuseats.campus.FollowMode
+import com.campuseats.campus.FollowScope
 import com.campuseats.campus.ImportDiffKind
 import com.campuseats.campus.ImportSourceRef
 import com.campuseats.campus.MultiSourceImportPlanner
@@ -44,6 +47,7 @@ import com.campuseats.campus.MultiSourceImportRow
 import com.campuseats.campus.ProtectedImportField
 import com.campuseats.campus.recordCatalogImport
 import com.campuseats.core.AppContainer
+import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.backup.MatchDecision
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -69,8 +73,10 @@ internal fun MultiSourceImportDialog(
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var decisions by remember { mutableStateOf<Map<String, MatchDecision>>(emptyMap()) }
     var onlyNotImported by remember { mutableStateOf(false) }
+    var followUpdates by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
 
     LaunchedEffect(works) {
         busy = true
@@ -86,6 +92,7 @@ internal fun MultiSourceImportDialog(
                 deliveries = prepared
                 preview = aggregated
                 selected = aggregated.defaultSelected()
+                followUpdates = prefs.catalogDefaultFollowOnImport
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -164,6 +171,16 @@ internal fun MultiSourceImportDialog(
                     }
                 }
 
+                Row(
+                    Modifier.fillMaxWidth().toggleable(followUpdates, !busy, Role.Checkbox) {
+                        followUpdates = !followUpdates
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = followUpdates, onCheckedChange = null, enabled = !busy)
+                    Text("有更新时提醒我（关注后续版本；不勾选则仅导入、不追更）")
+                }
+
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -185,6 +202,18 @@ internal fun MultiSourceImportDialog(
                                             throw cancelled
                                         } catch (_: Exception) {
                                             // 统计失败不影响本机已完成的导入。
+                                        }
+                                        if (followUpdates) {
+                                            // 勾选后按整份作品追更；不勾选则仅导入、不产生更新提示。
+                                            // 关注记录是独立于导入事务的本地落盘，失败不回滚已导入资料，
+                                            // 也不阻塞导入结果提示。
+                                            runCatching {
+                                                container.campusFollowStore.followFromDelivery(
+                                                    delivery.work, delivery.delivery,
+                                                    container.clock.nowEpochMillis(),
+                                                    FollowMode.FOLLOW_AND_IMPORT, FollowScope(),
+                                                )
+                                            }
                                         }
                                     }
                                     val total = results.sumOf { it.rows.size }

@@ -33,6 +33,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -55,6 +56,7 @@ import androidx.compose.ui.window.DialogProperties
 import com.campuseats.campus.*
 import com.campuseats.core.AppContainer
 import com.campuseats.foodart.FoodArtInput
+import com.campuseats.storage.UserPreferences
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.storage.backup.*
 import kotlinx.coroutines.CancellationException
@@ -67,6 +69,9 @@ private const val STALE = "原版次已失效或下架，请刷新目录后重�
  * 不能把空列表推断成网络失败）；[Failed] 请求失败或超时，才显示连接失败与重试。
  */
 private enum class CatalogStatus { Loading, Loaded, Failed }
+
+/** 清单更新核对状态：本地先展示，再异步联网核对；失败保留本机结果。 */
+private enum class FollowCheckStatus { Idle, Loading, Checked, Reused, Failed, Skipped }
 
 private data class CatalogReviewState(
     val previewDelivery: CatalogDelivery,
@@ -84,6 +89,7 @@ internal fun DiscoverLists(
     onImported: () -> Unit,
 ) {
     val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState(initial = null)
+    val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
     val author by container.authorAccount.author.collectAsState()
     var myWorks by remember { mutableStateOf(emptyList<AuthorWork>()) }
     var myWorksOwner by remember { mutableStateOf<String?>(null) }
@@ -119,6 +125,7 @@ internal fun DiscoverLists(
     var active by remember { mutableStateOf<PendingListImports.Entry?>(null) }
     var upgrade by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
     var review by remember { mutableStateOf<CatalogReviewState?>(null) }
+    var followUpdates by remember { mutableStateOf(true) }
     var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -159,6 +166,36 @@ internal fun DiscoverLists(
         }
     }
 
+    fun followDish(rec: CatalogRecommendation) {
+        runAction {
+            val work = works.firstOrNull { it.id == rec.workId } ?: return@runAction
+            val dishName = rec.dish?.name ?: return@runAction
+            val existing = container.campusFollowStore.get(rec.workId)
+            if (existing != null) {
+                val dishes = (existing.scope.dishes + FollowedDish(rec.entryId, dishName)).distinct()
+                val kind = if (existing.scope.kind == FollowScopeKind.WHOLE_WORK) {
+                    FollowScopeKind.SELECTED_DISHES
+                } else existing.scope.kind
+                container.campusFollowStore.update(
+                    rec.workId,
+                    scope = FollowScope(kind = kind, entryIds = existing.scope.entryIds, dishes = dishes),
+                )
+            } else {
+                val delivery = container.campusListService.select(work, listOf(rec.entryId))
+                container.campusFollowStore.follow(
+                    work, delivery, container.clock.nowEpochMillis(),
+                    FollowMode.FOLLOW_ONLY,
+                    FollowScope(
+                        kind = FollowScopeKind.SELECTED_DISHES,
+                        dishes = listOf(FollowedDish(rec.entryId, dishName)),
+                    ),
+                )
+            }
+            follows = container.campusFollowStore.list()
+            onMessage("已关注单品《$dishName》")
+        }
+    }
+
     fun refreshCatalog() {
         if (busy) return
         busy = true
@@ -194,6 +231,7 @@ internal fun DiscoverLists(
 
     suspend fun preview(delivery: CatalogDelivery, entry: PendingListImports.Entry? = null) {
         try {
+            followUpdates = prefs.catalogDefaultFollowOnImport
             review = CatalogReviewState(previewDelivery = delivery, preview = container.previewCatalog(delivery))
             active = entry
         } catch (e: RulePackUpgradeRequired) {
@@ -223,6 +261,8 @@ internal fun DiscoverLists(
                 preview = diff, selectedIds = ids, onToggle = {}, confirming = busy,
                 contactsChecked = current.contactsDelivery != null,
                 onCancel = { review = null; active = null },
+                followUpdates = followUpdates,
+                onFollowUpdatesChange = { followUpdates = it },
                 onDecide = { id, decision ->
                     runAction {
                         val latest = review ?: return@runAction
@@ -263,6 +303,16 @@ internal fun DiscoverLists(
                                 outcome.ruleCount,
                                 outcome.contactableMerchants,
                             )
+                        }
+                        if (followUpdates && result.rows.isNotEmpty()) {
+                            // 导入后顺带追更：整份作品范围；不勾选则仅导入、不产生更新提示。
+                            // 关注记录独立于导入事务，落盘失败不回滚已导入资料，也不阻塞结果提示。
+                            runCatching {
+                                container.campusFollowStore.followFromDelivery(
+                                    null, delivered, container.clock.nowEpochMillis(),
+                                    FollowMode.FOLLOW_AND_IMPORT, FollowScope(),
+                                )
+                            }
                         }
                         active?.let { imports.discard(it) }
                         active = null
@@ -335,10 +385,17 @@ internal fun DiscoverLists(
             onToggleMerchant = { id ->
                 selected = if (id in selected) selected - id else selected + id
             },
-            onFollow = {
+            onFollow = { scope ->
                 runAction {
-                    val delivery = container.campusListService.select(work, work.merchants.map { it.id })
-                    container.campusFollowStore.follow(work, delivery, container.clock.nowEpochMillis())
+                    val entryIds = when (scope.kind) {
+                        FollowScopeKind.WHOLE_WORK -> work.merchants.map { it.id }
+                        else -> scope.entryIds
+                    }
+                    val delivery = container.campusListService.select(work, entryIds)
+                    container.campusFollowStore.follow(
+                        work, delivery, container.clock.nowEpochMillis(),
+                        FollowMode.FOLLOW_ONLY, scope,
+                    )
                     follows = container.campusFollowStore.list()
                     onMessage("已关注《${work.name}》")
                 }
@@ -523,9 +580,11 @@ internal fun DiscoverLists(
     when (mode) {
         DiscoveryMode.LISTS -> matches.forEach { work ->
             val followed = follows.firstOrNull { it.workId == work.id }
+            val showUpdateMarker = prefs.catalogInAppMarkersEnabled &&
+                followed != null && work.contentVersion > followed.adoptedVersion
             val badge = when {
                 followed == null -> null
-                work.contentVersion > followed.adoptedVersion -> "有更新"
+                showUpdateMarker -> "有更新"
                 else -> "已关注"
             }
             if (bulkMode) {
@@ -546,7 +605,9 @@ internal fun DiscoverLists(
             }
         }
         DiscoveryMode.MERCHANTS -> aggregation.merchants.forEach { AggregatedPlaceCard(it) }
-        DiscoveryMode.DISHES -> aggregation.dishes.forEach { AggregatedDishCard(it) }
+        DiscoveryMode.DISHES -> aggregation.dishes.forEach { dish ->
+            AggregatedDishCard(dish, onFollowDish = { rec -> followDish(rec) })
+        }
     }
 }
 
@@ -592,7 +653,7 @@ private fun AggregatedPlaceCard(place: AggregatedPlace) {
 }
 
 @Composable
-private fun AggregatedDishCard(dish: AggregatedDish) {
+private fun AggregatedDishCard(dish: AggregatedDish, onFollowDish: (CatalogRecommendation) -> Unit) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -608,14 +669,18 @@ private fun AggregatedDishCard(dish: AggregatedDish) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             dish.recommenders.forEach { recommendation ->
-                RecommendationLine(recommendation, dishLine = true)
+                RecommendationLine(recommendation, dishLine = true, onFollowDish = onFollowDish)
             }
         }
     }
 }
 
 @Composable
-private fun RecommendationLine(recommendation: CatalogRecommendation, dishLine: Boolean = false) {
+private fun RecommendationLine(
+    recommendation: CatalogRecommendation,
+    dishLine: Boolean = false,
+    onFollowDish: ((CatalogRecommendation) -> Unit)? = null,
+) {
     val reason = if (dishLine) recommendation.dishReason else recommendation.storeReason
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
@@ -635,6 +700,9 @@ private fun RecommendationLine(recommendation: CatalogRecommendation, dishLine: 
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
+        if (recommendation.dish != null && onFollowDish != null) {
+            TextButton(onClick = { onFollowDish(recommendation) }) { Text("关注单品") }
+        }
     }
 }
 
@@ -715,7 +783,7 @@ private fun GuideDetailPane(
     busy: Boolean,
     onBack: () -> Unit,
     onToggleMerchant: (String) -> Unit,
-    onFollow: () -> Unit,
+    onFollow: (FollowScope) -> Unit,
     onUnfollow: () -> Unit,
     onCopyDraft: () -> Unit,
     onPreview: () -> Unit,
@@ -769,7 +837,25 @@ private fun GuideDetailPane(
         }
 
         if (followed == null) {
-            OutlinedButton(enabled = !busy, onClick = onFollow) { Text("关注清单") }
+            OutlinedButton(
+                enabled = !busy,
+                onClick = { onFollow(FollowScope()) },
+                modifier = Modifier.testTag("campus_follow_whole"),
+            ) { Text("关注整份清单") }
+            if (selected.isNotEmpty()) {
+                OutlinedButton(
+                    enabled = !busy,
+                    onClick = {
+                        onFollow(
+                            FollowScope(
+                                kind = FollowScopeKind.SELECTED_ENTRIES,
+                                entryIds = selected.toList(),
+                            ),
+                        )
+                    },
+                    modifier = Modifier.testTag("campus_follow_selected"),
+                ) { Text("只关注所选 ${selected.size} 家") }
+            }
             Text(
                 "关注后可在已导入列表查看后续版本变化；不会自动改动本机商家。",
                 style = MaterialTheme.typography.bodySmall,
@@ -777,7 +863,8 @@ private fun GuideDetailPane(
             )
         } else {
             Text(
-                "已关注 · 已采用第 ${followed.adoptedVersion} 版，原版次已保留。",
+                "已关注 · ${followModeLabel(followed.mode)} · ${followScopeLabel(followed.scope)}，" +
+                    "已采用第 ${followed.adoptedVersion} 版，原版次已保留。",
                 style = MaterialTheme.typography.bodyMedium,
             )
             OutlinedButton(enabled = !busy, onClick = onUnfollow) { Text("取消关注") }
@@ -829,8 +916,12 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
     var preview by remember { mutableStateOf<CatalogUpdatePreview?>(null) }
     var selection by remember { mutableStateOf(CatalogUpdateSelection()) }
     var notices by remember { mutableStateOf(emptyList<CatalogContactNotice>()) }
+    var catalogNotices by remember { mutableStateOf(emptyList<CatalogFollowNotice>()) }
+    var checkStatus by remember { mutableStateOf(FollowCheckStatus.Idle) }
+    var checkError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
     val scope = rememberCoroutineScope()
 
     suspend fun loadNotice() {
@@ -871,6 +962,51 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
         } catch (_: Exception) {
             // 网络失败时保留上次联网检查得到的提醒，不影响本机已导入资料查看。
         }
+    }
+
+    fun runCheck(force: Boolean) {
+        if (busy) return
+        busy = true
+        scope.launch {
+            try {
+                val outcome = container.catalogFollowCheckService.check(force)
+                when (outcome) {
+                    is CatalogCheckOutcome.Checked -> {
+                        catalogNotices = outcome.notices
+                        checkStatus = FollowCheckStatus.Checked
+                        checkError = null
+                    }
+                    is CatalogCheckOutcome.Reused -> {
+                        catalogNotices = outcome.notices
+                        checkStatus = FollowCheckStatus.Reused
+                    }
+                    is CatalogCheckOutcome.Failed -> {
+                        catalogNotices = outcome.notices
+                        checkStatus = FollowCheckStatus.Failed
+                        checkError = outcome.reason
+                    }
+                    is CatalogCheckOutcome.Skipped -> checkStatus = FollowCheckStatus.Skipped
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                checkStatus = FollowCheckStatus.Failed
+                checkError = "检查失败，已保留本机资料。"
+            } finally {
+                busy = false
+            }
+        }
+    }
+
+    LaunchedEffect(container) { runCheck(false) }
+
+    fun checkStatusLabel(): String = when (checkStatus) {
+        FollowCheckStatus.Idle, FollowCheckStatus.Loading -> "正在核对…"
+        FollowCheckStatus.Checked ->
+            if (catalogNotices.isEmpty()) "已核对，暂无更新" else "发现 ${catalogNotices.size} 条更新"
+        FollowCheckStatus.Reused -> "沿用近期核对结果"
+        FollowCheckStatus.Failed -> checkError?.ifBlank { "检查失败，已保留本机资料" } ?: "检查失败，已保留本机资料"
+        FollowCheckStatus.Skipped -> "自动检查已停用，可手动检查"
     }
 
     fun runAction(action: suspend () -> Unit) {
@@ -961,6 +1097,36 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { if (preview == null) Text(it, color = MaterialTheme.colorScheme.error) }
     TextButton(enabled = !busy, onClick = { runAction { load() } }) { Text("刷新已导入与停用提醒") }
+
+    Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("清单更新", style = MaterialTheme.typography.titleMedium)
+            CatalogSettingToggle(
+                label = "自动检查更新",
+                checked = prefs.catalogAutoCheckEnabled,
+                onChange = { scope.launch { container.preferencesRepository.setCatalogAutoCheckEnabled(it) } },
+            )
+            CatalogSettingToggle(
+                label = "导入时默认关注后续版本",
+                checked = prefs.catalogDefaultFollowOnImport,
+                onChange = { scope.launch { container.preferencesRepository.setCatalogDefaultFollowOnImport(it) } },
+            )
+            CatalogSettingToggle(
+                label = "应用内显示更新标记",
+                checked = prefs.catalogInAppMarkersEnabled,
+                onChange = { scope.launch { container.preferencesRepository.setCatalogInAppMarkersEnabled(it) } },
+            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TextButton(enabled = !busy, onClick = { runCheck(true) }) { Text("手动检查全部清单更新") }
+                Text(
+                    checkStatusLabel(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+
     if (notices.isNotEmpty()) {
         Text("联系方式停用提醒", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
         Text("以下提醒来自联网核对；今吃不会自动修改或删除本机已保存的联系方式、来源配置或实际群绑定，请自行查看处理。")
@@ -977,40 +1143,83 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             }
         }
     }
-    if (follows.isNotEmpty()) {
+    val activeFollows = follows.filter { it.followsUpdates }
+    if (prefs.catalogInAppMarkersEnabled && catalogNotices.isNotEmpty()) {
+        Text("更新提醒", style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.error)
+        catalogNotices.forEach { notice ->
+            val scopeDesc = when (notice.scopeKind) {
+                FollowScopeKind.WHOLE_WORK -> ""
+                FollowScopeKind.SELECTED_ENTRIES -> " · 条目 ${notice.entryId}"
+                FollowScopeKind.SELECTED_DISHES -> " · ${notice.entryId} · ${notice.dishName}"
+            }
+            Text(
+                "《${notice.workName}》 · 第${notice.latestVersion}版（已采用第${notice.adoptedVersion}版）$scopeDesc",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+    }
+    // 同时已导入本机的追更记录并入下方分组展示，避免标题、校区与条目重复出现；
+    // 这里只列尚未导入本机的仅关注记录。
+    val importedWorkIds = imports.map { it.workId }.toSet()
+    val standaloneFollows = activeFollows.filter { it.workId !in importedWorkIds }
+    if (standaloneFollows.isNotEmpty()) {
         Text("已关注清单", style = MaterialTheme.typography.titleMedium)
-        follows.forEach { followed ->
+        standaloneFollows.forEach { followed ->
             val latest = works.firstOrNull { it.id == followed.workId }
             Text("${followed.name} · ${followed.author}", style = MaterialTheme.typography.titleMedium)
-            Text("${followed.school} ${followed.campus} · 已关注 · 已采用第${followed.adoptedVersion}版")
-            followed.history.lastOrNull()?.let { last ->
-                val applied = (last.added + last.updated.map { "修改 $it" }).takeIf { it.isNotEmpty() }?.joinToString("、").orEmpty()
-                Text("上次采纳：第${last.fromVersion}版 → 第${last.toVersion}版${if (applied.isNotBlank()) "，$applied" else ""}")
-            }
-            if (latest != null && latest.contentVersion > followed.adoptedVersion) {
-                Text("发现更新 · 第${latest.contentVersion}版（新增 ${latest.merchants.count { m -> followed.baseline.entryIds.none { it == m.id } }} 家）")
-                Button(enabled = !busy, onClick = {
+            Text("${followed.school} ${followed.campus}")
+            FollowedListInlineBlock(
+                followed = followed,
+                latest = latest,
+                busy = busy,
+                markersEnabled = prefs.catalogInAppMarkersEnabled,
+                onPreviewUpdate = {
                     runAction {
-                        val delivery = container.campusListService.select(latest, latest.merchants.map { it.id })
-                        preview = container.campusCatalogUpdateService.preview(followed, latest, delivery)
+                        val latestWork = latest ?: return@runAction
+                        val delivery = container.campusListService.select(latestWork, latestWork.merchants.map { it.id })
+                        preview = container.campusCatalogUpdateService.preview(followed, latestWork, delivery)
                         selection = CatalogUpdateSelection()
                     }
-                }) { Text("查看更新") }
-            }
-            TextButton(enabled = !busy, onClick = {
-                runAction {
-                    container.campusFollowStore.unfollow(followed.workId)
-                    follows = container.campusFollowStore.list()
-                    onMessage("已取消关注《${followed.name}》")
-                }
-            }) { Text("取消关注") }
+                },
+                onUnfollow = {
+                    runAction {
+                        container.campusFollowStore.unfollow(followed.workId)
+                        follows = container.campusFollowStore.list()
+                        onMessage("已取消关注《${followed.name}》")
+                    }
+                },
+            )
         }
     }
     if (imports.isEmpty() && follows.isEmpty()) Text("尚未从目录导入清单。")
     imports.groupBy { it.workId }.values.forEach { entries ->
         val work = entries.first()
+        val followed = activeFollows.firstOrNull { it.workId == work.workId }
         Text("${work.name} · ${work.author}", style = MaterialTheme.typography.titleMedium)
         Text("${work.school} ${work.campus}")
+        if (followed != null) {
+            FollowedListInlineBlock(
+                followed = followed,
+                latest = works.firstOrNull { it.id == followed.workId },
+                busy = busy,
+                markersEnabled = prefs.catalogInAppMarkersEnabled,
+                onPreviewUpdate = {
+                    runAction {
+                        val latest = works.firstOrNull { it.id == followed.workId } ?: return@runAction
+                        val delivery = container.campusListService.select(latest, latest.merchants.map { it.id })
+                        preview = container.campusCatalogUpdateService.preview(followed, latest, delivery)
+                        selection = CatalogUpdateSelection()
+                    }
+                },
+                onUnfollow = {
+                    runAction {
+                        container.campusFollowStore.unfollow(followed.workId)
+                        follows = container.campusFollowStore.list()
+                        onMessage("已取消关注《${followed.name}》")
+                    }
+                },
+            )
+        }
         entries.forEach { row ->
             val name = names[row.merchantId]
             TextButton(enabled = name != null, onClick = { onMerchant(row.merchantId) }) {
@@ -1018,6 +1227,50 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             }
         }
     }
+}
+
+/** 追更记录的模式 / 范围 / 采纳版本 / 历史 / 更新提醒与取消关注操作块。 */
+@Composable
+private fun FollowedListInlineBlock(
+    followed: FollowedList,
+    latest: CatalogWork?,
+    busy: Boolean,
+    markersEnabled: Boolean,
+    onPreviewUpdate: () -> Unit,
+    onUnfollow: () -> Unit,
+) {
+    Text(
+        "${followModeLabel(followed.mode)} · ${followScopeLabel(followed.scope)} · 已采用第${followed.adoptedVersion}版",
+    )
+    followed.history.lastOrNull()?.let { last ->
+        val applied = (last.added + last.updated.map { "修改 $it" }).takeIf { it.isNotEmpty() }?.joinToString("、").orEmpty()
+        Text("上次采纳：第${last.fromVersion}版 → 第${last.toVersion}版${if (applied.isNotBlank()) "，$applied" else ""}")
+    }
+    if (markersEnabled && latest != null && latest.contentVersion > followed.adoptedVersion) {
+        Text("发现更新 · 第${latest.contentVersion}版（新增 ${latest.merchants.count { m -> followed.baseline.entryIds.none { it == m.id } }} 家）")
+        Button(enabled = !busy, onClick = onPreviewUpdate) { Text("查看更新") }
+    }
+    TextButton(enabled = !busy, onClick = onUnfollow) { Text("取消关注") }
+}
+
+@Composable
+private fun CatalogSettingToggle(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, Modifier.weight(1f))
+        Switch(checked, onChange)
+    }
+}
+
+private fun followModeLabel(mode: FollowMode): String = when (mode) {
+    FollowMode.FOLLOW_ONLY -> "仅关注"
+    FollowMode.FOLLOW_AND_IMPORT -> "导入并关注"
+    FollowMode.IMPORT_ONLY -> "仅导入"
+}
+
+private fun followScopeLabel(scope: FollowScope): String = when (scope.kind) {
+    FollowScopeKind.WHOLE_WORK -> "整份清单"
+    FollowScopeKind.SELECTED_ENTRIES -> "所选 ${scope.entryIds.size} 家"
+    FollowScopeKind.SELECTED_DISHES -> "所选 ${scope.dishes.size} 个单品"
 }
 
 private fun noticeFieldLabel(field: String): String = when (field) {
