@@ -42,6 +42,7 @@ class ListsMyListsUiTest {
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
     private val scopes = mutableListOf<CoroutineScope>()
+    private lateinit var pendingDir: java.io.File
 
     @After
     fun closeExtras() {
@@ -56,13 +57,14 @@ class ListsMyListsUiTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         dbs += db
         scopes += scope
+        pendingDir = tempFolder.newFolder("pending")
         return AppContainer(
             clock = FakeClock(1_760_000_000_000L),
             database = db,
             preferencesRepository = UserPreferencesRepository(TestFixtures.newTestDataStore(tempFolder.newFolder(), scope)),
             externalLaunchPort = FakeExternalLaunchPort(),
             campusListService = service,
-            pendingImportsDir = tempFolder.newFolder("pending"),
+            pendingImportsDir = pendingDir,
             campusDraftsDir = tempFolder.newFolder("drafts"),
             campusFollowsDir = tempFolder.newFolder("follows"),
             currentVersion = AppVersion.current,
@@ -123,6 +125,145 @@ class ListsMyListsUiTest {
         // 仅关注条目提供追更预览与取消关注；已导入条目可回到本机商家。
         compose.onAllNodesWithText("取消关注").assertCountEquals(1)
         compose.onNodeWithText("本机老店 · 第2版").performScrollTo().assertIsDisplayed()
+        assertThat(merchantId).isNotEmpty()
+    }
+
+    private suspend fun retainValidPack(container: AppContainer, name: String, merchant: String) {
+        val pack = RulePack(
+            type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION, updatedAtEpochMillis = 1,
+            merchants = listOf(RulePackMerchant(merchant, "DELIVERY")),
+            senderAppVersion = AppVersion.current, contentVersion = 1,
+        )
+        container.pendingListImports.retain(
+            com.campuseats.storage.backup.PendingListImport(name, AppVersion.current),
+            pack.encode().toByteArray(),
+        )
+    }
+
+    /**
+     * 「已导入」「仅关注」「待处理」在我的清单里是三个可见且互不混淆的分组。
+     */
+    @Test
+    fun importedFollowOnlyAndPendingGroupsAreDistinctSections() = runBlocking {
+        val importedWork = catalogWork("work-imported", "已落地合集", "甲")
+        val followWork = catalogWork("work-follow", "仅关注合集", "乙")
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(importedWork, followWork))) }
+                else -> error("unexpected route: $path")
+            }
+        }
+        val container = newContainer(service)
+        val merchantId = runBlocking {
+            val id = container.merchantRepository.createMerchant(
+                MerchantDraft(name = "本机老店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+            ).merchant.id
+            container.database.catalogImportDao().save(listOf(
+                CatalogImport("work-imported", "e-work-imported", id, 2, "大学", "东区", "已落地合集", "甲", "{}"),
+            ))
+            container.campusFollowStore.follow(followWork, delivery(followWork), 1L, FollowMode.FOLLOW_ONLY)
+            retainValidPack(container, "rules.json", "午餐档")
+            id
+        }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForText("已导入").performClick()
+        compose.waitForText("已导入清单").assertIsDisplayed()
+        compose.waitForText("仅关注清单").assertIsDisplayed()
+        compose.waitForText("待处理")
+        compose.onNodeWithText("待处理").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
+        assertThat(merchantId).isNotEmpty()
+    }
+
+    /**
+     * 从我的清单待处理分组续接：路由到既有差异预览，不自动提交导入。
+     */
+    @Test
+    fun resumePendingFromMyListsOpensExistingPreviewWithoutAutoSubmit() = runBlocking {
+        val service = CampusListService { path, _, _ -> error("unexpected route: $path") }
+        val container = newContainer(service)
+        retainValidPack(container, "rules.json", "午餐档")
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForText("已导入").performClick()
+        compose.waitForText("继续导入 rules.json").performClick()
+        // 既有差异预览打开，但本机商家库与待处理条目都未被提交。
+        compose.waitForText("确认导入").assertIsDisplayed()
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
+        assertThat(runBlocking { container.pendingListImports.entries() }).hasSize(1)
+    }
+
+    /**
+     * 从我的清单待处理分组续接后取消预览：不写入商家，待处理条目仍留在我的清单。
+     */
+    @Test
+    fun cancellingResumedPendingPreviewKeepsPendingAndDoesNotImport() = runBlocking<Unit> {
+        val service = CampusListService { path, _, _ -> error("unexpected route: $path") }
+        val container = newContainer(service)
+        retainValidPack(container, "rules.json", "午餐档")
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForText("已导入").performClick()
+        compose.waitForText("继续导入 rules.json").performClick()
+        compose.waitForText("确认导入").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
+        compose.waitForCondition("preview closed") {
+            runCatching { compose.onNodeWithText("确认导入").assertDoesNotExist() }.isSuccess
+        }
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
+        assertThat(runBlocking { container.pendingListImports.entries() }).hasSize(1)
+        compose.onNodeWithText("已导入").performClick()
+        compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
+    }
+
+    /**
+     * 清理失效待处理条目只删失效项，不影响有效待处理、已导入商家与仅关注记录。
+     */
+    @Test
+    fun invalidPendingCleanupKeepsImportedFollowAndValidPending() = runBlocking {
+        val importedWork = catalogWork("work-imported", "已落地合集", "甲")
+        val followWork = catalogWork("work-follow", "仅关注合集", "乙")
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(importedWork, followWork))) }
+                else -> error("unexpected route: $path")
+            }
+        }
+        val container = newContainer(service)
+        val merchantId = runBlocking {
+            val id = container.merchantRepository.createMerchant(
+                MerchantDraft(name = "本机老店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+            ).merchant.id
+            container.database.catalogImportDao().save(listOf(
+                CatalogImport("work-imported", "e-work-imported", id, 2, "大学", "东区", "已落地合集", "甲", "{}"),
+            ))
+            container.campusFollowStore.follow(followWork, delivery(followWork), 1L, FollowMode.FOLLOW_ONLY)
+            retainValidPack(container, "rules.json", "午餐档")
+            java.io.File(pendingDir, "broken.pending").writeBytes("corrupt".toByteArray())
+            id
+        }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForText("已导入").performClick()
+        compose.waitForText("待处理")
+        compose.onNodeWithText("待处理").performScrollTo().assertIsDisplayed()
+        compose.onAllNodesWithText("清理失效项").assertCountEquals(1)
+        compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("清理失效项").performScrollTo().performClick()
+        compose.waitForCondition("invalid pending removed") {
+            runCatching { compose.onNodeWithText("失效的清单").assertDoesNotExist() }.isSuccess
+        }
+        compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("已落地合集 · 甲").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("仅关注合集 · 乙").performScrollTo().assertIsDisplayed()
+        assertThat(runBlocking { container.database.catalogImportDao().all() }).hasSize(1)
+        assertThat(runBlocking { container.campusFollowStore.list() }).hasSize(1)
+        assertThat(runBlocking { container.pendingListImports.entries().single().name }).isEqualTo("rules.json")
         assertThat(merchantId).isNotEmpty()
     }
 

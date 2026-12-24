@@ -121,7 +121,7 @@ fun DataBackupScreen(
             BackupCard(
                 icon = Icons.Default.Backup,
                 title = "个人全量备份",
-                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。两种备份均含商家联系方式和编码后的联系人二维码，不含 AI 密钥。",
+                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。备份文件不加密；结构化内容含文字联系方式与个人资料，不含设备权限、微信群绑定、AI 密钥或个人图片（.zip 沿用原有回看配图能力）。",
                 exportLabel = "导出全量备份",
                 importLabel = null,
                 onExport = onExportFull,
@@ -150,7 +150,7 @@ fun DataBackupScreen(
                         )
                         InfoHintIcon(
                             title = "导入全量备份",
-                            text = "增量合并只补缺并保留本地编辑；清空恢复前会自动留存回滚快照，再写回备份。",
+                            text = "增量合并只补缺并保留本地编辑；清空恢复前会自动留存回滚快照，再写回备份；不提供逐条冲突选择。",
                             tag = "import_full_info",
                         )
                     }

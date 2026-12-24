@@ -96,6 +96,8 @@ internal fun DiscoverLists(
     onOpenDraft: (CampusListDraft) -> Unit = {},
     onEditWork: (String, AuthorWork) -> Unit = { _, _ -> },
     onImported: () -> Unit,
+    pendingResume: PendingListImports.Entry? = null,
+    onResumeConsumed: () -> Unit = {},
 ) {
     val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState(initial = null)
     val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
@@ -282,6 +284,26 @@ internal fun DiscoverLists(
         }
     }
 
+    // 从「我的清单」待处理分组续接：进入既有差异预览，不自动提交。
+    LaunchedEffect(pendingResume) {
+        val target = pendingResume ?: return@LaunchedEffect
+        scope.launch {
+            try {
+                if (target.info?.isOnlineRevision == true) {
+                    previewCatalog(container.campusListService.resumeCatalog(imports, target), target)
+                } else {
+                    resumeTemplate(target)
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // 续接失败保留本机待处理条目，下次从手动入口重新校验。
+                onMessage("无法继续导入，已保留待处理条目，请检查网络或升级后重试")
+            }
+        }
+        onResumeConsumed()
+    }
+
     upgrade?.let {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { upgrade = null },
@@ -415,53 +437,29 @@ internal fun DiscoverLists(
     }
     if (pending.isNotEmpty()) {
         Text("待处理的同校清单分享", style = MaterialTheme.typography.titleMedium)
-    }
-    pending.forEach { entry ->
-        val info = entry.info
-        Row(
-            Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(entry.name, style = MaterialTheme.typography.bodyLarge)
-                Text(
-                    pendingReasonLabel(entry, imports),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            when {
-                entry.isInvalid -> TextButton(
-                    enabled = !busy,
-                    onClick = { runAction { imports.discard(entry); reloadPending() } },
-                ) { Text("清理失效项") }
-                info!!.isOnlineRevision -> {
-                    val revision = checkNotNull(info.catalog)
-                    TextButton(
-                        enabled = !busy,
-                        onClick = {
-                            runAction {
-                                previewCatalog(container.campusListService.resumeCatalog(imports, entry), entry)
-                            }
-                        },
-                    ) { Text("继续导入 ${entry.name} · 第${revision.contentVersion}版") }
-                    TextButton(
-                        enabled = !busy,
-                        onClick = { runAction { imports.discard(entry); reloadPending() } },
-                    ) { Text("放弃") }
-                }
-                else -> {
-                    TextButton(
-                        enabled = !busy,
-                        onClick = { runAction { resumeTemplate(entry) } },
-                    ) { Text("继续导入 ${entry.name}") }
-                    TextButton(
-                        enabled = !busy,
-                        onClick = { runAction { imports.discard(entry); reloadPending() } },
-                    ) { Text("放弃") }
-                }
-            }
+        pending.forEach { entry ->
+            PendingImportRow(
+                entry = entry,
+                store = imports,
+                busy = busy,
+                resumeLabel = { row ->
+                    if (row.info!!.isOnlineRevision) {
+                        "继续导入 ${row.name} · 第${checkNotNull(row.info!!.catalog).contentVersion}版"
+                    } else {
+                        "继续导入 ${row.name}"
+                    }
+                },
+                onResume = {
+                    runAction {
+                        if (entry.info?.isOnlineRevision == true) {
+                            previewCatalog(container.campusListService.resumeCatalog(imports, entry), entry)
+                        } else {
+                            resumeTemplate(entry)
+                        }
+                    }
+                },
+                onDiscard = { runAction { imports.discard(entry); reloadPending() } },
+            )
         }
     }
 
@@ -1024,7 +1022,12 @@ private fun GuideDetailPane(
 }
 
 @Composable
-internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit, onMessage: (String) -> Unit = {}) {
+internal fun ImportedLists(
+    container: AppContainer,
+    onMerchant: (String) -> Unit,
+    onMessage: (String) -> Unit = {},
+    onResumePending: (PendingListImports.Entry) -> Unit = {},
+) {
     val imports by remember { container.database.catalogImportDao().observe() }.collectAsState(emptyList())
     val names by remember { container.merchantRepository.observeMerchantNameIndex() }.collectAsState(emptyMap())
     var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
@@ -1037,8 +1040,14 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
     var checkError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val pendingStore = container.pendingListImports
+    var pending by remember { mutableStateOf(emptyList<PendingListImports.Entry>()) }
     val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
     val scope = rememberCoroutineScope()
+
+    suspend fun reloadPending() {
+        pending = pendingStore.entries()
+    }
 
     suspend fun loadNotice() {
         val items = imports.map { it.workId to it.entryId }.distinct()
@@ -1058,6 +1067,7 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             } ?: followed
         }
         loadNotice()
+        reloadPending()
     }
 
     LaunchedEffect(container) {
@@ -1322,7 +1332,37 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             )
         }
     }
-    if (imports.isEmpty() && standaloneFollows.isEmpty()) Text("尚未从目录导入清单。")
+    if (pending.isNotEmpty()) {
+        Text("待处理", style = MaterialTheme.typography.titleMedium)
+        Text(
+            "中断导入或版本更高的分享保留在这里；可继续续接预览，失效项可单独清理，无需登录作者账号。",
+            style = MaterialTheme.typography.bodySmall,
+        )
+        pending.forEach { entry ->
+            PendingImportRow(
+                entry = entry,
+                store = pendingStore,
+                busy = busy,
+                resumeLabel = { row ->
+                    if (row.info?.isOnlineRevision == true) {
+                        "继续导入 ${row.name} · 第${checkNotNull(row.info?.catalog).contentVersion}版"
+                    } else {
+                        "继续导入 ${row.name}"
+                    }
+                },
+                onResume = { onResumePending(entry) },
+                onDiscard = {
+                    runAction {
+                        pendingStore.discard(entry)
+                        reloadPending()
+                    }
+                },
+            )
+        }
+    }
+    if (imports.isEmpty() && standaloneFollows.isEmpty() && pending.isEmpty()) {
+        Text("尚未从目录导入清单。")
+    }
 }
 
 /** 追更记录的模式 / 范围 / 采纳版本 / 历史 / 更新提醒与取消关注操作块。 */
@@ -1367,6 +1407,38 @@ private fun followScopeLabel(scope: FollowScope): String = when (scope.kind) {
     FollowScopeKind.WHOLE_WORK -> "整份清单"
     FollowScopeKind.SELECTED_ENTRIES -> "所选 ${scope.entryIds.size} 家"
     FollowScopeKind.SELECTED_DISHES -> "所选 ${scope.dishes.size} 个单品"
+}
+
+/** 待处理分享条目行：失效项只提供清理；其余提供续接预览与放弃，续接由调用方路由到既有差异预览。 */
+@Composable
+private fun PendingImportRow(
+    entry: PendingListImports.Entry,
+    store: PendingListImports,
+    busy: Boolean,
+    resumeLabel: (PendingListImports.Entry) -> String,
+    onResume: () -> Unit,
+    onDiscard: () -> Unit,
+) {
+    Row(
+        Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(entry.name, style = MaterialTheme.typography.bodyLarge)
+            Text(
+                pendingReasonLabel(entry, store),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (entry.isInvalid) {
+            TextButton(enabled = !busy, onClick = onDiscard) { Text("清理失效项") }
+        } else {
+            TextButton(enabled = !busy, onClick = onResume) { Text(resumeLabel(entry)) }
+            TextButton(enabled = !busy, onClick = onDiscard) { Text("放弃") }
+        }
+    }
 }
 
 private fun pendingReasonLabel(entry: PendingListImports.Entry, imports: PendingListImports): String = when {

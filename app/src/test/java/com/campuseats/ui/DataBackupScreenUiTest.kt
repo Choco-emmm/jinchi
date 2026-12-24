@@ -43,6 +43,7 @@ class DataBackupScreenUiTest {
         composeRule.onNodeWithTag("export_full_button_info").performScrollTo().performClick()
         composeRule.onNodeWithText("囤货", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("偏好", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("不加密", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("知道了").performClick()
     }
 
@@ -60,6 +61,8 @@ class DataBackupScreenUiTest {
         }
         composeRule.onNodeWithTag("import_full_info").performScrollTo().performClick()
         composeRule.onNodeWithText("清空恢复前会自动留存回滚快照", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("增量合并只补缺并保留本地编辑", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("不提供逐条冲突选择", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("知道了").performClick()
         composeRule.onNodeWithTag("import_full_restore_button").performScrollTo().performClick()
         assertThat(mode).isEqualTo(FullImportMode.RESTORE)
