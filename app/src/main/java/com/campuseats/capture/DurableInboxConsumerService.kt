@@ -2,11 +2,15 @@ package com.campuseats.capture
 
 import com.campuseats.core.Clock
 import com.campuseats.core.VisionEnvironment
+import com.campuseats.delivery.DeliveryNotice
+import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.parser.ParseMode
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.notify.NotificationInboxEnqueuer
+import com.campuseats.reminder.GroupBuyReminderPort
+import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.DurableInboxEntry
@@ -39,6 +43,10 @@ class DurableInboxConsumerService(
     private val maxRetries: Int = DEFAULT_MAX_RETRIES,
     private val backoffBaseMillis: Long = DEFAULT_BACKOFF_BASE_MILLIS,
     private val backoffMaxMillis: Long = DEFAULT_BACKOFF_MAX_MILLIS,
+    /** 配送通知跟踪编排（B30）：纯履约到货 / 存柜通知归类到本场已跟团活动并落进展记录。 */
+    private val deliveryTrackingService: DeliveryTrackingService? = null,
+    /** 到餐提醒接缝；命中本人点位将到 / 已到证据时即时通知本人。 */
+    private val groupBuyReminderPort: GroupBuyReminderPort = NoOpGroupBuyReminderPort,
 ) : NotificationInboxEnqueuer {
     private val processing = Mutex()
 
@@ -102,6 +110,30 @@ class DurableInboxConsumerService(
     }
 
     /**
+     * 配送进展归并（B30）：纯履约通知交给配送跟踪服务归类落库。队列条目不带发送人昵称与附件标志，
+     * 发送人传 null、附件集合为空；任何异常只留静默失败，不影响退避重试与既有捕获链路。
+     */
+    private suspend fun recordDeliveryProgress(entry: DurableInboxEntry) {
+        val service = deliveryTrackingService ?: return
+        try {
+            service.handleDeliveryNotice(
+                sourceKey = entry.sourceKey,
+                notice = DeliveryNotice(
+                    body = entry.rawBody,
+                    senderName = null,
+                    attachments = emptySet(),
+                    epochMillis = entry.receivedAt,
+                ),
+                reminderPort = groupBuyReminderPort,
+            )
+        } catch (c: CancellationException) {
+            throw c
+        } catch (_: Throwable) {
+            // 配送跟踪失败不影响既有消费链路；原通知保留，不收起。
+        }
+    }
+
+    /**
      * 托管批次落地：拼接来源近 30 分钟内最多 8 条未过期历史消息作为上下文，连同本次新消息
      * 一次性交给托管执行链路按顺序执行 `actions[]`。批次成功后整批标记完成；失败按既有
      * 退避 / 超限降级策略逐条隔离处理，不丢消息。
@@ -152,8 +184,10 @@ class DurableInboxConsumerService(
                     inbox.markDone(entry.id)
                     return
                 }
-                GroupBuyCaptureOutcome.FulfillmentIgnored ->
+                GroupBuyCaptureOutcome.FulfillmentIgnored -> {
+                    recordDeliveryProgress(entry)
                     writeAudit(entry, outcome, rejectReason = "纯履约到货 / 存柜通知")
+                }
                 else -> writeAudit(entry, outcome, rejectReason = null)
             }
             inbox.markDone(entry.id)
