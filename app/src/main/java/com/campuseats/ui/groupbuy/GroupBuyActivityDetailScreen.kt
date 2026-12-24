@@ -284,7 +284,7 @@ fun GroupBuyActivityDetailHost(
             }
         },
         onImportOrder = { order, drafts ->
-            val imported = container.pantryRepository.importOrderItems(order.id, drafts)
+            val imported = container.pantryRepository.importOrderItems(order.id, drafts, order.items)
             onShowMessage("已入库 ${imported.size} 条囤货条目")
         },
         onOrderReceipt = { order, received, removeStock ->
