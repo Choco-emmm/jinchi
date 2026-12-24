@@ -214,7 +214,10 @@ class MerchantRepository(
             val incomingSlots = incomingRules.map { it.slot }.toSet()
             existingRules.filterNot { it.slot in incomingSlots } + incomingRules
         }
+        // 线上规律：草稿为 null 时沿用既有值（捕获链路只改其他字段时不清空）；空规则即清空。
+        val onlineRule = draft.onlineScheduleRule ?: existing.merchant.onlineSchedule
         val updatedEntity = existing.merchant.copy(
+            onlineSchedule = onlineRule,
             name = cleanedName,
             aliases = cleanedAliases,
             supplyMode = draft.supplyMode,
@@ -428,6 +431,19 @@ class MerchantRepository(
         merchantDao.updateMerchant(updated)
     }
 
+    /**
+     * 单独配置或清空线上团购长期发团规律。[rule] 为不定期 / 未配置即清空预计场次来源；
+     * 不动校园预订窗口、渠道、印象等其他字段。本场临时改期 / 取消只落在活动记录上，不回写规律。
+     */
+    suspend fun updateOnlineScheduleRule(merchantId: String, rule: OnlineScheduleRule) {
+        val existing = requireNotNull(merchantDao.getMerchantWithRelations(merchantId)) { "商家不存在" }
+        val updated = existing.merchant.copy(
+            onlineSchedule = rule,
+            updatedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        merchantDao.updateMerchant(updated)
+    }
+
     suspend fun softDeleteMerchant(merchantId: String) {
         val existing = requireNotNull(merchantDao.getMerchantWithRelations(merchantId)) { "商家不存在" }
         val now = clock.nowEpochMillis()
@@ -542,6 +558,7 @@ class MerchantRepository(
             stall = cleanedStall,
             lunchBookingWindow = BookingWindowRulesEnvelope(draft.draftBookingRules()),
             dinnerBookingWindow = null,
+            onlineSchedule = draft.onlineScheduleRule,
             schedule = draft.schedule ?: MerchantSchedule.PERMANENT,
             openOnEpochDay = null,
             isArchived = false,

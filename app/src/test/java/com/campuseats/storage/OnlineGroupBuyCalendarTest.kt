@@ -212,4 +212,87 @@ class OnlineGroupBuyCalendarTest {
         assertThat(model.known).isEmpty()
         assertThat(model.pendingTime).isEmpty()
     }
+
+    @Test
+    fun predictedSessionIsEmittedWithEstimatedFlagAndNoOrder() {
+        val predicted = listOf(
+            PredictedSession(
+                merchantId = "m1",
+                epochDay = todayEpochDay + 3,
+                status = PredictionStatus.PREDICTED,
+                openMinuteOfDay = 10 * 60,
+            ),
+        )
+
+        val model = OnlineGroupBuyCalendar.build(
+            activities = emptyList(),
+            orders = emptyList(),
+            merchantNames = mapOf("m1" to "线上贝果"),
+            todayEpochDay = todayEpochDay,
+            zoneId = zone,
+            predictedSessions = predicted,
+        )
+
+        val events = model.known.flatMap { it.events }
+        assertThat(events).hasSize(1)
+        val event = events.first()
+        assertThat(event.type).isEqualTo(OnlineCalendarEventType.OPEN)
+        assertThat(event.predicted).isTrue()
+        assertThat(event.estimated).isTrue()
+        assertThat(event.canceled).isFalse()
+        assertThat(event.summary).isEqualTo("线上贝果")
+        // 预计场次不产生下单 / 收货事件。
+        assertThat(model.shipPending).isEmpty()
+    }
+
+    @Test
+    fun confirmedPredictionIsNotDuplicatedAlongsideExistingActivity() {
+        val monday = todayEpochDay + 3
+        val activities = listOf(activity("a1", openAt = millis(monday)))
+        val predicted = listOf(
+            PredictedSession(
+                merchantId = "m1",
+                epochDay = monday,
+                status = PredictionStatus.CONFIRMED,
+                openMinuteOfDay = 10 * 60,
+            ),
+        )
+
+        val model = OnlineGroupBuyCalendar.build(
+            activities = activities,
+            orders = emptyList(),
+            merchantNames = mapOf("m1" to "线上贝果"),
+            todayEpochDay = todayEpochDay,
+            zoneId = zone,
+            predictedSessions = predicted,
+        )
+
+        val events = model.known.flatMap { it.events }
+        assertThat(events.map { it.activityId }).containsExactly("a1")
+        assertThat(events.none { it.predicted }).isTrue()
+    }
+
+    @Test
+    fun canceledCycleIsMarkedSeparatelyFromPrediction() {
+        val canceled = listOf(
+            PredictedSession(
+                merchantId = "m1",
+                epochDay = todayEpochDay + 2,
+                status = PredictionStatus.CANCELED,
+            ),
+        )
+
+        val model = OnlineGroupBuyCalendar.build(
+            activities = emptyList(),
+            orders = emptyList(),
+            merchantNames = mapOf("m1" to "线上贝果"),
+            todayEpochDay = todayEpochDay,
+            zoneId = zone,
+            predictedSessions = canceled,
+        )
+
+        val event = model.known.flatMap { it.events }.single()
+        assertThat(event.canceled).isTrue()
+        assertThat(event.predicted).isFalse()
+    }
 }

@@ -85,6 +85,10 @@ import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.WORKDAY_WEEKDAYS
+import com.campuseats.storage.OnlineRepeat
+import com.campuseats.storage.OnlineScheduleRule
+import com.campuseats.storage.isWorkdays
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.MerchantProfile
@@ -127,6 +131,8 @@ fun MerchantDetailScreen(
     todayEpochDay: Int = 0,
     /** 常用预订窗口规则集合整体回写：增 / 改 / 删后由父层持久化。 */
     onUpdateBookingWindowRules: (List<BookingWindowRule>) -> Unit = {},
+    /** B21：线上团购长期发团规律整体回写；不定期 / 未配置即清空预计场次来源。 */
+    onUpdateOnlineScheduleRule: (OnlineScheduleRule) -> Unit = {},
     /** 商家锁定规则层默认常用取餐点集合整体回写（未绑定发团来源也可直接配置）。 */
     onUpdateDefaultPickupPoints: (List<String>) -> Unit = {},
     onLaunchChannel: (ChannelEntry) -> Unit,
@@ -204,6 +210,7 @@ fun MerchantDetailScreen(
     var showApplyTemplateDialog by remember { mutableStateOf(false) }
     var showRuleDialog by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<BookingWindowRule?>(null) }
+    var showOnlineRuleDialog by remember { mutableStateOf(false) }
     var showRuleNoteDialog by remember { mutableStateOf(false) }
     var editingSuspectedRule by remember { mutableStateOf<SuspectedRule?>(null) }
     // 空来源区块默认收起；已有来源时默认展开。数量变化（新增 / 解绑）时按当前是否有内容重置默认态。
@@ -601,6 +608,30 @@ fun MerchantDetailScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("添加规则")
             }
+
+            // B21：线上团购长期规律（开团 / 截单 / 发货），仅线上商家可见；配置后日历才派生预计场次。
+            if (profile.merchant.supplyMode == SupplyMode.ONLINE_BAKERY) {
+                val onlineRule = profile.merchant.onlineScheduleRule
+                Text(
+                    text = "线上发团规律",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    onlineRule.describe(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("detail_online_rule_summary"),
+                )
+                FilledTonalButton(
+                    onClick = { showOnlineRuleDialog = true },
+                    modifier = Modifier.testTag("detail_online_rule_edit"),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("编辑线上规律")
+                }
+            }
             }
 
             if (showRuleDialog) {
@@ -614,6 +645,17 @@ fun MerchantDetailScreen(
                             ?: current + saved
                         onUpdateBookingWindowRules(next)
                         showRuleDialog = false
+                    },
+                )
+            }
+
+            if (showOnlineRuleDialog) {
+                OnlineScheduleRuleDialog(
+                    existing = profile.merchant.onlineScheduleRule,
+                    onDismiss = { showOnlineRuleDialog = false },
+                    onSave = { saved ->
+                        onUpdateOnlineScheduleRule(saved)
+                        showOnlineRuleDialog = false
                     },
                 )
             }
@@ -1075,9 +1117,13 @@ private fun repeatShortLabel(repeat: BookingRepeat): String = when (repeat) {
 
 private fun repeatDetailLabel(rule: BookingWindowRule): String? = when (rule.repeat) {
     BookingRepeat.DAILY -> null
-    BookingRepeat.WEEKLY -> rule.weekDays.sorted()
-        .joinToString("、") { WEEKDAY_LABELS[(it - 1).coerceIn(0, 6)] }
-        .let { "每周 $it" }
+    BookingRepeat.WEEKLY -> if (rule.isWorkdays) {
+        "工作日"
+    } else {
+        rule.weekDays.sorted()
+            .joinToString("、") { WEEKDAY_LABELS[(it - 1).coerceIn(0, 6)] }
+            .let { "每周 $it" }
+    }
     BookingRepeat.MONTHLY -> rule.monthDays.sorted().joinToString("、") { "${it} 日" }
         .let { "每月 $it" }
 }
@@ -1264,6 +1310,19 @@ internal fun BookingRuleDialog(
                 }
                 if (repeat == BookingRepeat.WEEKLY) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = weekDays.sorted().distinct() == WORKDAY_WEEKDAYS,
+                            onClick = {
+                                weekDays = if (weekDays.sorted().distinct() == WORKDAY_WEEKDAYS) {
+                                    emptySet()
+                                } else {
+                                    WORKDAY_WEEKDAYS.toSet()
+                                }
+                                validationError = null
+                            },
+                            label = { Text("工作日") },
+                            modifier = Modifier.testTag("rule_dialog_workdays"),
+                        )
                         WEEKDAY_LABELS.forEachIndexed { index, label ->
                             val iso = index + 1
                             FilterChip(
@@ -2603,5 +2662,174 @@ private fun WatchSource.keywordListSummary(globalKeywords: StoredKeywordList): S
         return "词表：跟随全局开团词（${openWords.size} 词）"
     }
     return "群词表：开团 ${openWords.size} · 停接 ${keywordList.stop.size} · 屏蔽 ${keywordList.block.size}"
+}
+
+private enum class OnlineRuleTimeTarget { OPEN, CUTOFF }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun OnlineScheduleRuleDialog(
+    existing: OnlineScheduleRule,
+    onDismiss: () -> Unit,
+    onSave: (OnlineScheduleRule) -> Unit,
+) {
+    var pattern by remember { mutableStateOf(existing.pattern) }
+    var weekDays by remember { mutableStateOf(existing.weekDays.toSet()) }
+    var monthDays by remember { mutableStateOf(existing.monthDays.toSet()) }
+    var openMinute by remember { mutableStateOf(existing.openMinuteOfDay) }
+    var cutoffMinute by remember { mutableStateOf(existing.cutoffMinuteOfDay) }
+    var shipOffset by remember { mutableStateOf(existing.shipDayOffset.coerceIn(0, 7)) }
+    var timeTarget by remember { mutableStateOf<OnlineRuleTimeTarget?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val valid = when (pattern) {
+        OnlineRepeat.IRREGULAR -> true
+        OnlineRepeat.WEEKLY -> weekDays.isNotEmpty()
+        OnlineRepeat.MONTHLY -> monthDays.isNotEmpty()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("编辑线上发团规律") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OnlineRepeat.entries.forEach { repeat ->
+                        FilterChip(
+                            selected = pattern == repeat,
+                            onClick = { pattern = repeat; validationError = null },
+                            label = {
+                                Text(
+                                    when (repeat) {
+                                        OnlineRepeat.WEEKLY -> "每周"
+                                        OnlineRepeat.MONTHLY -> "每月"
+                                        OnlineRepeat.IRREGULAR -> "不定期"
+                                    },
+                                )
+                            },
+                            modifier = Modifier.testTag("online_rule_pattern_${repeat.name.lowercase()}"),
+                        )
+                    }
+                }
+
+                if (pattern == OnlineRepeat.WEEKLY) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WEEKDAY_LABELS.forEachIndexed { index, label ->
+                            val iso = index + 1
+                            FilterChip(
+                                selected = iso in weekDays,
+                                onClick = {
+                                    weekDays = if (iso in weekDays) weekDays - iso else weekDays + iso
+                                    validationError = null
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("online_rule_weekday_$iso"),
+                            )
+                        }
+                    }
+                }
+                if (pattern == OnlineRepeat.MONTHLY) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..31).forEach { day ->
+                            FilterChip(
+                                selected = day in monthDays,
+                                onClick = {
+                                    monthDays = if (day in monthDays) monthDays - day else monthDays + day
+                                    validationError = null
+                                },
+                                label = { Text(day.toString()) },
+                                modifier = Modifier.testTag("online_rule_monthday_$day"),
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { timeTarget = OnlineRuleTimeTarget.OPEN },
+                        modifier = Modifier.weight(1f).testTag("online_rule_open_time"),
+                    ) { Text(openMinute?.let { MealBookingWindow.formatMinute(it) } ?: "开团时间") }
+                    OutlinedButton(
+                        onClick = { timeTarget = OnlineRuleTimeTarget.CUTOFF },
+                        modifier = Modifier.weight(1f).testTag("online_rule_cutoff_time"),
+                    ) { Text(cutoffMinute?.let { MealBookingWindow.formatMinute(it) } ?: "截单时间") }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("发货偏移天数", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { shipOffset = (shipOffset - 1).coerceAtLeast(0) }) { Text("−") }
+                    Text("$shipOffset", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { shipOffset = (shipOffset + 1).coerceAtMost(7) }) { Text("+") }
+                }
+
+                validationError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = {
+                    if (!valid) {
+                        validationError = when (pattern) {
+                            OnlineRepeat.WEEKLY -> "请选择每周命中的星期"
+                            OnlineRepeat.MONTHLY -> "请选择每月命中的日期"
+                            OnlineRepeat.IRREGULAR -> null
+                        }
+                        return@FilledTonalButton
+                    }
+                    val saved = if (pattern == OnlineRepeat.IRREGULAR) {
+                        OnlineScheduleRule()
+                    } else {
+                        OnlineScheduleRule(
+                            pattern = pattern,
+                            weekDays = weekDays.sorted(),
+                            monthDays = monthDays.sorted(),
+                            openMinuteOfDay = openMinute,
+                            cutoffMinuteOfDay = cutoffMinute,
+                            shipDayOffset = shipOffset,
+                        )
+                    }
+                    onSave(saved)
+                },
+                modifier = Modifier.testTag("online_rule_save"),
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("online_rule_cancel")) { Text("取消") }
+        },
+    )
+
+    timeTarget?.let { target ->
+        val initialMinute = when (target) {
+            OnlineRuleTimeTarget.OPEN -> openMinute ?: (10 * 60)
+            OnlineRuleTimeTarget.CUTOFF -> cutoffMinute ?: (12 * 60)
+        }
+        val pickerState = rememberTimePickerState(initialHour = initialMinute / 60, initialMinute = initialMinute % 60, is24Hour = true)
+        var useKeyboardInput by remember(target) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { timeTarget = null },
+            title = { Text(if (target == OnlineRuleTimeTarget.OPEN) "选择开团时间" else "选择截单时间") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { useKeyboardInput = !useKeyboardInput }) {
+                        Text(if (useKeyboardInput) "切回表盘选择" else "切换数字输入")
+                    }
+                    if (useKeyboardInput) TimeInput(state = pickerState) else TimePicker(state = pickerState)
+                }
+            },
+            confirmButton = {
+                FilledTonalButton(onClick = {
+                    val chosen = pickerState.hour * 60 + pickerState.minute
+                    when (target) {
+                        OnlineRuleTimeTarget.OPEN -> openMinute = chosen
+                        OnlineRuleTimeTarget.CUTOFF -> cutoffMinute = chosen
+                    }
+                    timeTarget = null
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { timeTarget = null }) { Text("取消") } },
+        )
+    }
 }
 
