@@ -342,6 +342,16 @@ class PublicationTest(test_auth.ServiceFixture):
         with self.assertRaises(ApiError):
             publication.validate(rejected)
 
+    def test_legacy_and_future_schema_version_rejected(self):
+        legacy = sample()
+        legacy["schemaVersion"] = 1
+        with self.assertRaises(ApiError):
+            publication.validate(legacy)
+        future = sample()
+        future["schemaVersion"] = 3
+        with self.assertRaises(ApiError):
+            publication.validate(future)
+
     def test_public_intro_allowed_but_private_review_still_rejected(self):
         content = sample()
         content["merchants"][0]["publicIntro"] = "手工现做，适合下午茶"
