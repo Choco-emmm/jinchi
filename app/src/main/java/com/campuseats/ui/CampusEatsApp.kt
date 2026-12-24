@@ -120,6 +120,7 @@ object AppRoutes {
     const val PLACE_NEW = "place/new?parent={parentCanteenId}"
     const val PLACE_EDIT = "place/{placeId}/edit"
     const val DISH_DETAIL = "dish/{dishName}?merchantId={merchantId}"
+    const val MENU_ITEM_DETAIL = "menuItem/{itemId}"
     const val MEAL_NEW = "meal/new?merchantId={merchantId}"
     const val MEAL_NEW_UNBOUND = "meal/new/unbound"
     const val MEAL_EDIT = "meal/{recordId}/edit?merchantId={merchantId}"
@@ -169,6 +170,7 @@ object AppRoutes {
     fun placeEdit(placeId: String): String = "place/$placeId"
     fun dishDetail(dishName: String, merchantId: String? = null): String =
         "dish/${Uri.encode(dishName)}?merchantId=${Uri.encode(merchantId.orEmpty())}"
+    fun menuItemDetail(itemId: String): String = "menuItem/$itemId"
     fun newMealRecord(merchantId: String): String = "meal/new?merchantId=$merchantId"
     fun newUnboundMealRecord(): String = MEAL_NEW_UNBOUND
     fun editMealRecord(recordId: String, merchantId: String?): String =

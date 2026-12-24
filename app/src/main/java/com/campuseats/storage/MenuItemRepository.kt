@@ -29,7 +29,9 @@ class MenuItemRepository(
     fun observeMenu(merchantId: String): Flow<List<MenuItemEntry>> =
         itemDao.observeByMerchant(merchantId).combine(variantObserver()) { items, variants ->
             items.map { entity ->
-                entity.toDomain().toEntry(variants.filter { it.itemId == entity.id })
+                entity.toDomain().toEntry(
+                    variants.filter { it.itemId == entity.id }.map { it.toDomain() },
+                )
             }
         }
 
@@ -110,7 +112,7 @@ class MenuItemRepository(
     }
 
     /** 改名：只改名称，id 不变；可选把旧名加入别名以保留检索 / 辨认。 */
-    suspend fun rename(itemId: String, newName: String, rememberOldAlias: Boolean = Boolean) {
+    suspend fun rename(itemId: String, newName: String, rememberOldAlias: Boolean = true) {
         val existing = requireNotNull(itemDao.getById(itemId)) { "单品不存在" }
         val trimmed = newName.trim()
         require(trimmed.isNotEmpty()) { "单品名称不能为空" }
@@ -228,14 +230,14 @@ class MenuItemRepository(
             .toList()
     }
 
-    private fun reconcileVariants(
+    private suspend fun reconcileVariants(
         itemId: String,
         drafts: List<MenuItemVariantDraft>,
         now: Long,
     ) {
         val existingVariants = variantDao.getForItem(itemId).associateBy { it.id }
         val incomingIds = drafts.mapNotNull { it.id?.takeIf { id -> id.isNotBlank() } }.toSet()
-        existingVariants.values.filter { it.id !in incomingIds }.forEach { variantDao.deleteForItem(itemId) }
+        existingVariants.values.filter { it.id !in incomingIds }.forEach { variantDao.deleteById(it.id) }
 
         drafts.forEachIndexed { index, draft ->
             val existing = draft.id?.takeIf { it.isNotBlank() }?.let { existingVariants[it] }

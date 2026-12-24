@@ -40,6 +40,8 @@ import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.MealInsights
 import com.campuseats.storage.MealRecord
+import com.campuseats.storage.MenuItemEntry
+import com.campuseats.storage.MenuItemPriceHistory
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.Place
 import com.campuseats.storage.PickupPoint
@@ -255,6 +257,8 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
     ) { backStackEntry ->
         val groups = currentGroups()
         val existingMerchants = currentActiveMerchants()
+        val canteens by remember { container.placeRepository.observeCanteens() }
+            .collectAsState(initial = emptyList())
         val initialModeName = backStackEntry.arguments?.getString("supplyMode")
         val initialMode = SupplyMode.fromCode(initialModeName ?: SupplyMode.DELIVERY.code)
 
@@ -263,6 +267,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             initialSupplyMode = initialMode,
             groups = groups,
             existingMerchants = existingMerchants,
+            canteens = canteens,
             onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
             visionDecision = currentVisionDecision(),
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -637,6 +642,15 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     },
                 )
             },
+            menuSlot = { mid ->
+                MenuItemMenuHost(
+                    container = container,
+                    merchantId = mid,
+                    supplyMode = profile?.merchant?.supplyMode ?: SupplyMode.ON_SITE,
+                    onOpenItem = { itemId -> navController.navigate(AppRoutes.menuItemDetail(itemId)) },
+                    onMessage = showMessage,
+                )
+            },
         )
 
         // 编辑器弹窗在路由级、滚动容器之外发射，避免弹窗挂载在 verticalScroll 子树内触发重组循环。
@@ -657,6 +671,12 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
         }.collectAsState(initial = null)
+        val canteens by remember { container.placeRepository.observeCanteens() }
+            .collectAsState(initial = emptyList())
+        val linkedPlace by produceState<Place?>(initialValue = null, profile?.merchant?.placeId) {
+            val placeId = profile?.merchant?.placeId
+            value = if (placeId == null) null else container.placeRepository.getPlace(placeId)
+        }
 
         if (profile != null) {
             MerchantEditorScreen(
@@ -664,6 +684,8 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 initialSupplyMode = profile!!.merchant.supplyMode,
                 groups = groups,
                 existingMerchants = existingMerchants,
+                canteens = canteens,
+                linkedPlace = linkedPlace,
                 onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 visionDecision = currentVisionDecision(),
                 onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -830,6 +852,33 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
         )
     }
+
+    composable(
+        route = AppRoutes.MENU_ITEM_DETAIL,
+        arguments = listOf(navArgument("itemId") { type = NavType.StringType }),
+    ) { backStackEntry ->
+        val itemId = backStackEntry.arguments?.getString("itemId").orEmpty()
+        val state by produceState<MenuItemDetailUi?>(initialValue = null, itemId) {
+            val entry = container.menuItemRepository.getItem(itemId) ?: return@produceState
+            val history = container.menuItemRepository.historyForItem(itemId)
+            val merchantName = entry.item.merchantId
+                ?.let { container.merchantRepository.getMerchant(it) }?.merchant?.name
+            val placeName = entry.item.placeId
+                ?.let { container.placeRepository.getPlace(it) }?.name
+            value = MenuItemDetailUi(entry, history, merchantName, placeName)
+        }
+        val current = state
+        if (current != null) {
+            MenuItemDetailScreen(
+                entry = current.entry,
+                history = current.history,
+                merchantName = current.merchantName,
+                placeName = current.placeName,
+                zoneId = container.clock.zoneId(),
+                onBack = { navController.popBackStack() },
+            )
+        }
+    }
 }
 
 internal fun NavGraphBuilder.shareImportDestination(
@@ -986,3 +1035,10 @@ private fun MerchantRecordsHost(
         )
     }
 }
+
+private data class MenuItemDetailUi(
+    val entry: MenuItemEntry,
+    val history: List<MenuItemPriceHistory>,
+    val merchantName: String?,
+    val placeName: String?,
+)

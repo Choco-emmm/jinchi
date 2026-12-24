@@ -1771,7 +1771,7 @@ class BackupService(
         }
     }
 
-    private fun insertMenuItems(dtos: List<MenuItemDto>, merchantIdResolver: (String) -> String?) {
+    private suspend fun insertMenuItems(dtos: List<MenuItemDto>, merchantIdResolver: (String) -> String?) {
         for (dto in dtos) {
             val targetMerchantId = merchantIdResolver(dto.merchantId) ?: continue
             if (menuItemDao.getById(dto.id) != null) continue

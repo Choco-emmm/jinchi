@@ -102,6 +102,7 @@ import com.campuseats.storage.SuspectedRule
 import com.campuseats.storage.SuspectedRuleCategory
 import com.campuseats.storage.SuspectedRuleStatus
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.menuSectionTitle
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.storage.previewPublicTemplate
@@ -180,6 +181,8 @@ fun MerchantDetailScreen(
     trackedSlot: @Composable (String) -> Unit = {},
     /** 食堂档口分区插槽：宿主注入挂在该食堂下的具名档口列表。 */
     stallsSlot: @Composable (MerchantProfile) -> Unit = {},
+    /** #560 结构化菜单分区插槽：宿主注入该商家的单品档案（名称 / 别名 / 参考价 / 规格数）。 */
+    menuSlot: @Composable (String) -> Unit = {},
     /** 「正在开的团」区块插槽：宿主注入该商家的开团活动列表。 */
     activitiesSlot: @Composable (String) -> Unit = {},
     /** AI 推测规律（ACTIVE）；锁定规则由商家资料与来源常用取餐点只读汇总。 */
@@ -524,8 +527,11 @@ fun MerchantDetailScreen(
                 trackedSlot(profile.merchant.id)
             }
 
+            // 单品档案（#560）：所有商家都展示该分区，空态 + 添加入口，不阻塞其它分区；
+            // 旧的自由文本「本期菜单」卡片仍按既有形态分流（sections.menuVisible）。
+            DetailSectionHeader(profile.merchant.supplyMode.menuSectionTitle(), "detail_menu_section")
+            menuSlot(profile.merchant.id)
             if (sections.menuVisible) {
-                DetailSectionHeader("菜单", "detail_menu_section")
                 profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
                     Card(
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
