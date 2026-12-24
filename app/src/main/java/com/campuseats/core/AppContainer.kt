@@ -679,6 +679,7 @@ open class AppContainer(
             keywords = preferencesRepository,
             preferences = preferencesRepository,
             photoPort = backupPhotoPort,
+            followStore = campusFollowStore,
             currentVersion = currentVersion,
         )
     }

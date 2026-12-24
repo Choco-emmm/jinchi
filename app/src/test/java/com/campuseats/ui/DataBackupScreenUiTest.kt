@@ -247,4 +247,38 @@ class DataBackupScreenUiTest {
         composeRule.onNodeWithTag("clear_all_data_confirm_button").performClick()
         assertThat(calls).containsExactly(false, true).inOrder()
     }
+
+    @Test
+    fun personalBackupCardShowsLastSuccessfulBackupTime() {
+        composeRule.setThemedContent {
+            DataBackupScreen(
+                onBack = {},
+                onExportTemplate = {},
+                onImportTemplate = {},
+                onExportFull = {},
+                onImportFull = {},
+                lastBackupEpochMillis = 1_760_000_000_000L,
+            )
+        }
+
+        composeRule.onNodeWithTag("last_backup_time")
+            .performScrollTo()
+            .assertIsDisplayed()
+        composeRule.onNodeWithText("最近成功备份：", substring = true).assertIsDisplayed()
+    }
+
+    @Test
+    fun personalBackupCardShowsEmptyStateWhenBackupNeverExported() {
+        composeRule.setThemedContent {
+            DataBackupScreen(
+                onBack = {},
+                onExportTemplate = {},
+                onImportTemplate = {},
+                onExportFull = {},
+                onImportFull = {},
+            )
+        }
+
+        composeRule.onNodeWithText("尚未导出过个人备份", substring = true).performScrollTo().assertIsDisplayed()
+    }
 }
