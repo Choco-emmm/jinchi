@@ -1237,12 +1237,64 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             )
         }
     }
-    // 同时已导入本机的追更记录并入下方分组展示，避免标题、校区与条目重复出现；
-    // 这里只列尚未导入本机的仅关注记录。
+    // 已导入本机的清单：条目已落地到商家库，可回到商家查看、预览更新或取消关注；
+    // 失效条目（本机商家已被移除）可单独清理，无需作者登录。
+    if (imports.isNotEmpty()) {
+        Text("已导入清单", style = MaterialTheme.typography.titleMedium)
+        imports.groupBy { it.workId }.values.forEach { entries ->
+            val work = entries.first()
+            val followed = activeFollows.firstOrNull { it.workId == work.workId }
+            Text("${work.name} · ${work.author}", style = MaterialTheme.typography.titleMedium)
+            Text("${work.school} ${work.campus}")
+            if (followed != null) {
+                FollowedListInlineBlock(
+                    followed = followed,
+                    latest = works.firstOrNull { it.id == followed.workId },
+                    busy = busy,
+                    markersEnabled = prefs.catalogInAppMarkersEnabled,
+                    onPreviewUpdate = {
+                        runAction {
+                            val latest = works.firstOrNull { it.id == followed.workId } ?: return@runAction
+                            val delivery = container.campusListService.select(latest, latest.merchants.map { it.id })
+                            preview = container.campusCatalogUpdateService.preview(followed, latest, delivery)
+                            selection = CatalogUpdateSelection()
+                        }
+                    },
+                    onUnfollow = {
+                        runAction {
+                            container.campusFollowStore.unfollow(followed.workId)
+                            follows = container.campusFollowStore.list()
+                            onMessage("已取消关注《${followed.name}》")
+                        }
+                    },
+                )
+            }
+            entries.forEach { row ->
+                val name = names[row.merchantId]
+                if (name != null) {
+                    TextButton(onClick = { onMerchant(row.merchantId) }) {
+                        Text("$name · 第${row.contentVersion}版")
+                    }
+                } else {
+                    TextButton(
+                        enabled = !busy,
+                        onClick = {
+                            runAction {
+                                container.database.catalogImportDao().delete(row.workId, row.entryId)
+                                onMessage("已清理失效条目《${work.name}》")
+                            }
+                        },
+                    ) { Text("清理失效条目 · 第${row.contentVersion}版") }
+                }
+            }
+        }
+    }
+    // 仅关注、尚未导入本机的清单：接收后续版本提示，不落地本机条目；取消关注即可清理。
     val importedWorkIds = imports.map { it.workId }.toSet()
     val standaloneFollows = activeFollows.filter { it.workId !in importedWorkIds }
     if (standaloneFollows.isNotEmpty()) {
-        Text("已关注清单", style = MaterialTheme.typography.titleMedium)
+        Text("仅关注清单", style = MaterialTheme.typography.titleMedium)
+        Text("只关注、未导入本机；可预览后续版本或取消关注，无需登录作者账号。", style = MaterialTheme.typography.bodySmall)
         standaloneFollows.forEach { followed ->
             val latest = works.firstOrNull { it.id == followed.workId }
             Text("${followed.name} · ${followed.author}", style = MaterialTheme.typography.titleMedium)
@@ -1270,42 +1322,7 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
             )
         }
     }
-    if (imports.isEmpty() && follows.isEmpty()) Text("尚未从目录导入清单。")
-    imports.groupBy { it.workId }.values.forEach { entries ->
-        val work = entries.first()
-        val followed = activeFollows.firstOrNull { it.workId == work.workId }
-        Text("${work.name} · ${work.author}", style = MaterialTheme.typography.titleMedium)
-        Text("${work.school} ${work.campus}")
-        if (followed != null) {
-            FollowedListInlineBlock(
-                followed = followed,
-                latest = works.firstOrNull { it.id == followed.workId },
-                busy = busy,
-                markersEnabled = prefs.catalogInAppMarkersEnabled,
-                onPreviewUpdate = {
-                    runAction {
-                        val latest = works.firstOrNull { it.id == followed.workId } ?: return@runAction
-                        val delivery = container.campusListService.select(latest, latest.merchants.map { it.id })
-                        preview = container.campusCatalogUpdateService.preview(followed, latest, delivery)
-                        selection = CatalogUpdateSelection()
-                    }
-                },
-                onUnfollow = {
-                    runAction {
-                        container.campusFollowStore.unfollow(followed.workId)
-                        follows = container.campusFollowStore.list()
-                        onMessage("已取消关注《${followed.name}》")
-                    }
-                },
-            )
-        }
-        entries.forEach { row ->
-            val name = names[row.merchantId]
-            TextButton(enabled = name != null, onClick = { onMerchant(row.merchantId) }) {
-                Text("${name ?: "商家已移除"} · 第${row.contentVersion}版")
-            }
-        }
-    }
+    if (imports.isEmpty() && standaloneFollows.isEmpty()) Text("尚未从目录导入清单。")
 }
 
 /** 追更记录的模式 / 范围 / 采纳版本 / 历史 / 更新提醒与取消关注操作块。 */
