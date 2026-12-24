@@ -9,6 +9,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -34,6 +35,7 @@ private val HISTORY_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("
  * 单品档案详情（#560 / ADR-0031）：基础资料（名称、别名、所属商家 / 档口位置、规格与当前参考价）
  * 与参考价历史。后续 #561 实付明细、#564 单品短评在本页预留扩展位；不替代按菜名聚合的 DishDetailScreen。
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MenuItemDetailScreen(
     entry: MenuItemEntry,

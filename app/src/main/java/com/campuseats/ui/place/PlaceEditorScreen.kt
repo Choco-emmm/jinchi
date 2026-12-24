@@ -56,7 +56,7 @@ fun PlaceEditorScreen(
     }
     var stallNumber by remember(existing?.id) { mutableStateOf(existing?.stallNumber ?: "") }
     var locationNote by remember(existing?.id) { mutableStateOf(existing?.locationNote ?: "") }
-    var aliases by remember(existing?.id) { mutableStateOf(existing?.aliases.joinToString("、")) }
+    var aliases by remember(existing?.id) { mutableStateOf(existing?.aliases?.joinToString("、").orEmpty()) }
 
     val isStall = kind == PlaceKind.STALL
     val trimmedName = name.trim()
