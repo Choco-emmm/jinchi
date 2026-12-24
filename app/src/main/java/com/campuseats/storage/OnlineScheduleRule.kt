@@ -7,7 +7,7 @@ import java.time.Instant
 import java.time.LocalDateTime
 
 /**
- * B21（issue #515）线上团购发团规律重复节奏。
+ * B21 线上团购发团规律重复节奏。
  *
  * - [WEEKLY]：按 [OnlineScheduleRule.weekDays] 指定星期重复；
  * - [MONTHLY]：按 [OnlineScheduleRule.monthDays] 指定日期重复；
