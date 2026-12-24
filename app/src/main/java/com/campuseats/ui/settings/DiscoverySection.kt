@@ -122,6 +122,9 @@ internal fun DiscoverLists(
     var follows by remember { mutableStateOf(emptyList<FollowedList>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var bulkMode by remember { mutableStateOf(false) }
+    var bulkWorks by remember { mutableStateOf(emptySet<String>()) }
+    var multiSource by remember { mutableStateOf<List<CatalogWork>?>(null) }
     val scope = rememberCoroutineScope()
     val imports = container.pendingListImports
 
@@ -281,6 +284,16 @@ internal fun DiscoverLists(
                 },
             )
         }
+    }
+
+    multiSource?.let { chosen ->
+        MultiSourceImportDialog(
+            container = container,
+            works = chosen,
+            onCancel = { multiSource = null; bulkMode = false },
+            onMessage = onMessage,
+            onImported = { onImported() },
+        )
     }
 
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -450,6 +463,38 @@ internal fun DiscoverLists(
                 singleLine = true,
             )
 
+            if (mode == DiscoveryMode.LISTS) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilterChip(
+                        selected = bulkMode,
+                        onClick = { bulkMode = !bulkMode; bulkWorks = emptySet() },
+                        label = { Text("批量导入") },
+                        modifier = Modifier.testTag("multi_source_bulk_toggle"),
+                    )
+                    if (bulkMode) {
+                        OutlinedButton(
+                            enabled = matches.isNotEmpty(),
+                            onClick = { bulkWorks = matches.map { it.id }.toSet() },
+                            modifier = Modifier.testTag("multi_source_bulk_select_all"),
+                        ) { Text("全选清单") }
+                        OutlinedButton(
+                            enabled = bulkWorks.isNotEmpty(),
+                            onClick = { bulkWorks = emptySet() },
+                            modifier = Modifier.testTag("multi_source_bulk_clear"),
+                        ) { Text("清空") }
+                        Button(
+                            enabled = bulkWorks.isNotEmpty(),
+                            onClick = { multiSource = matches.filter { it.id in bulkWorks } },
+                            modifier = Modifier.testTag("multi_source_open"),
+                        ) { Text("多来源预览（${bulkWorks.size} 份）") }
+                    }
+                }
+            }
+
             when (mode) {
                 DiscoveryMode.LISTS -> if (matches.isEmpty()) {
                     Text(
@@ -483,10 +528,22 @@ internal fun DiscoverLists(
                 work.contentVersion > followed.adoptedVersion -> "有更新"
                 else -> "已关注"
             }
-            GuideCard(work = work, badge = badge, onClick = {
-                selected = emptySet()
-                current = work
-            })
+            if (bulkMode) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(work.id in bulkWorks, !busy, Role.Checkbox) {
+                        bulkWorks = if (work.id in bulkWorks) bulkWorks - work.id else bulkWorks + work.id
+                    },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(work.id in bulkWorks, null)
+                    GuideCard(work = work, badge = badge, onClick = {})
+                }
+            } else {
+                GuideCard(work = work, badge = badge, onClick = {
+                    selected = emptySet()
+                    current = work
+                })
+            }
         }
         DiscoveryMode.MERCHANTS -> aggregation.merchants.forEach { AggregatedPlaceCard(it) }
         DiscoveryMode.DISHES -> aggregation.dishes.forEach { AggregatedDishCard(it) }
