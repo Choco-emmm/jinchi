@@ -388,7 +388,7 @@ internal fun rememberGroupBuyHomeSlots(
                 importedOrderIds = pantryTracked.importedOrderIds,
                 onImportOrder = { _, order, drafts ->
                     scope.launch {
-                        runCatching { container.pantryRepository.importOrderItems(order.id, drafts) }
+                        runCatching { container.pantryRepository.importOrderItems(order.id, drafts, order.items) }
                             .onSuccess { showMessage("已入库 ${it.size} 条囤货条目") }
                             .onFailure { showMessage(it.message ?: "入库失败") }
                     }

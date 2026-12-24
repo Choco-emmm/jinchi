@@ -304,9 +304,6 @@ interface GroupBuyOrderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: GroupBuyOrderEntity)
 
-    @Query("UPDATE group_buy_orders SET received = :received, updatedAtEpochMillis = :now WHERE id = :id")
-    suspend fun setReceived(id: String, received: Boolean, now: Long)
-
     @Query("DELETE FROM group_buy_orders WHERE id = :orderId")
     suspend fun delete(orderId: String)
 

@@ -1134,7 +1134,7 @@ class BackupService(
                     received = dto.received,
                     id = dto.id,
                     activityId = targetActivityId,
-                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents) },
+                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) },
                     totalPaidCents = dto.totalPaidCents,
                     totalManuallyOverridden = dto.totalManuallyOverridden,
                     shipDateEpochDay = dto.shipDateEpochDay,
@@ -1509,7 +1509,7 @@ class BackupService(
                     received = dto.received,
                     id = dto.id,
                     activityId = dto.activityId,
-                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents) },
+                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) },
                     totalPaidCents = dto.totalPaidCents,
                     totalManuallyOverridden = dto.totalManuallyOverridden,
                     shipDateEpochDay = dto.shipDateEpochDay,
@@ -1783,7 +1783,7 @@ class BackupService(
         received = received,
         id = id,
         activityId = activityId,
-        items = items.map { GroupBuyOrderItemDto(it.name, it.quantity, it.unitPriceCents) },
+        items = items.map { GroupBuyOrderItemDto(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) },
         totalPaidCents = totalPaidCents,
         totalManuallyOverridden = totalManuallyOverridden,
         shipDateEpochDay = shipDateEpochDay,
@@ -2058,3 +2058,7 @@ class BackupService(
             updatedAtEpochMillis = updatedAtEpochMillis,
         )
 }
+
+/** 备份 DTO 商品行 → 领域商品行；旧版备份缺实收量时按 0 恢复。 */
+internal fun decodeOrderDtoItems(dto: GroupBuyOrderDto): List<GroupBuyOrderItem> =
+    dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) }

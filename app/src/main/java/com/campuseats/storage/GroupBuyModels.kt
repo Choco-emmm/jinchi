@@ -41,8 +41,17 @@ data class GroupBuyOrderItem(
     val name: String,
     val quantity: Int = 1,
     val unitPriceCents: Long = 0L,
+    /** 累计已实收数量；旧数据缺省为 0，夹取在 0..[quantity] 之间。 */
+    val receivedQuantity: Int = 0,
 ) {
     val subtotalCents: Long get() = unitPriceCents * quantity.coerceAtLeast(1)
+
+    /** 本行尚未实收的数量；实收量异常偏大时夹回购买量。 */
+    val remainingQuantity: Int
+        get() = (quantity.coerceAtLeast(1) - receivedQuantity.coerceIn(0, quantity.coerceAtLeast(1))).coerceAtLeast(0)
+
+    /** 订单重存时对齐既有实收量的行匹配键。 */
+    internal fun lineKey(): String = "$name\u0000$unitPriceCents"
 }
 
 /**
@@ -124,6 +133,21 @@ data class GroupBuyOrder(
     val autoTotalCents: Long get() = items.sumOf { it.subtotalCents }
     val effectiveTotalCents: Long get() = totalPaidCents ?: autoTotalCents
     val itemCount: Int get() = items.sumOf { it.quantity.coerceAtLeast(1) }
+
+    /** 累计已实收件数（逐行夹取后汇总）。 */
+    val receivedCount: Int get() = items.sumOf { it.receivedQuantity.coerceIn(0, it.quantity.coerceAtLeast(1)) }
+
+    /** 尚未实收、仍留在原订单在途的件数。 */
+    val remainingCount: Int get() = (itemCount - receivedCount).coerceAtLeast(0)
+
+    /** 全部商品行均已收齐。 */
+    val fullyReceived: Boolean get() = remainingCount <= 0
+
+    /** 部分收货：已收过一部分但仍有未收余量。 */
+    val partiallyReceived: Boolean get() = receivedCount > 0 && remainingCount > 0
+
+    /** 各商品行当前实收量（与 [items] 对齐），供收货对话框回填。 */
+    fun receivedQuantities(): List<Int> = items.map { it.receivedQuantity.coerceIn(0, it.quantity.coerceAtLeast(1)) }
 }
 
 data class GroupBuyOrderDraft(
