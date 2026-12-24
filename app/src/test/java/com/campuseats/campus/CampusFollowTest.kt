@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -176,6 +177,71 @@ class CampusFollowTest {
         assertThat(conflict.result.skippedConflicts.single()).contains("保留本机")
         assertThat(container.merchantRepository.getMerchant(localId)!!.merchant.bookingWindowRules.single().cutoffMinuteOfDay)
             .isEqualTo(10 * 60 + 30)
+    }
+
+    @Test
+    fun previewFlagsConflictsWhenLocalManualEditDivergesFromAdoptedBaseline(): Unit = runBlocking {
+        val container = newContainer(tempFolder.newFolder("follows-c"))
+        val v8 = delivery(8, listOf("e1" to oldMerchant("老张轻食")))
+        val work8 = work(8, listOf("e1" to "老张轻食"))
+        val committed = container.commitCatalog(v8, container.previewCatalog(v8))
+        val localId = committed.rows.single().merchantId
+        val followed = container.campusFollowStore.follow(work8, v8, 1L)
+
+        // 本机人工修改预订窗口，偏离已采纳基线。
+        container.merchantRepository.updateBookingWindowRules(localId, listOf(lunchRule(10 * 60 + 30)))
+
+        val changed = oldMerchant("老张轻食").copy(
+            ruleNote = "第9版规则",
+            bookingWindowRules = listOf(lunchRule(10 * 60)),
+        )
+        val v9 = delivery(9, listOf("e1" to changed))
+        val work9 = work(9, listOf("e1" to "老张轻食"))
+        val preview = container.campusCatalogUpdateService.preview(followed, work9, v9)
+        val entry = preview.updated.single()
+        assertThat(entry.conflictFields.map { it.field }).containsExactly(ShareableField.BOOKING_WINDOWS)
+        assertThat(entry.cleanChanges.map { it.field }).containsExactly(ShareableField.RULE_NOTE)
+        assertThat(preview.summary.updated).isEqualTo(1)
+        assertThat(preview.summary.conflicts).isEqualTo(1)
+    }
+
+    @Test
+    fun skipAndEndedStateRoundtripsAndLegacyFileKeepsDefaults(): Unit = runBlocking {
+        val dir = tempFolder.newFolder("roundtrip-b14")
+        val store = CampusFollowStore(dir)
+        val base = work(8, listOf("e1" to "老张轻食"))
+        val baseDelivery = delivery(8, listOf("e1" to oldMerchant("老张轻食")))
+        store.follow(base, baseDelivery, 1L, FollowMode.FOLLOW_AND_IMPORT)
+        store.skipVersion(base.id, 8)
+        store.markEnded(base.id, listOf("e2"), listOf(FollowedDish("e3", "招牌奶茶")))
+
+        val reopened = CampusFollowStore(dir).get(base.id)!!
+        assertThat(reopened.skippedVersions).containsExactly(8)
+        assertThat(reopened.endedEntries).containsExactly("e2")
+        assertThat(reopened.endedDishes).containsExactly(FollowedDish("e3", "招牌奶茶"))
+        assertThat(reopened.isSkipped(8)).isTrue()
+        assertThat(reopened.hasEndedDish(FollowedDish("e3", "招牌奶茶"))).isTrue()
+
+        // 旧版 JSON（无 skip/ended 字段）解码回落默认空集合。
+        val legacyJson = """
+            {
+              "workId": "legacy", "name": "旧清单", "school": "大学", "campus": "东区",
+              "author": "旧作者", "adoptedVersion": 3, "followedAtEpochMillis": 1,
+              "baseline": {
+                "id": "legacy", "contentVersion": 3, "updated": 1,
+                "entryIds": [], "content": {
+                  "school": "大学", "campus": "东区", "name": "旧清单", "author": "旧作者",
+                  "note": "", "merchants": [], "schemaVersion": $RULE_PACK_VERSION,
+                  "senderAppVersion": { "code": 1, "name": "1.0" }
+                }
+              },
+              "history": []
+            }
+        """.trimIndent()
+        val legacy = Json { ignoreUnknownKeys = true }.decodeFromString<FollowedList>(legacyJson)
+        assertThat(legacy.skippedVersions).isEmpty()
+        assertThat(legacy.endedEntries).isEmpty()
+        assertThat(legacy.endedDishes).isEmpty()
     }
 
     @org.junit.After

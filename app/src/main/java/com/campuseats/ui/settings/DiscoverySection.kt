@@ -1147,67 +1147,30 @@ internal fun ImportedLists(container: AppContainer, onMerchant: (String) -> Unit
     }
 
     preview?.let { p ->
-        Dialog(onDismissRequest = { if (!busy) preview = null }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(Modifier.fillMaxWidth().padding(12.dp)) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("发现《${p.work.name}》第${p.baselineVersion}版 → 第${p.latest.contentVersion}版", style = MaterialTheme.typography.titleMedium)
-                    Text("原版次与本机记录逐一比对；只采纳勾选的条目或字段，未勾选的不改动本机，作者移除的商家不会删除本机资料。")
-                    p.added.forEach { (id, merchant) ->
-                        val checked = id in selection.addedEntryIds
-                        Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
-                            selection = selection.copy(addedEntryIds = if (it) selection.addedEntryIds + id else selection.addedEntryIds - id)
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked, null)
-                            Text("新增 · ${merchant.name}")
-                        }
+        CatalogUpdateDialog(
+            preview = p,
+            selection = selection,
+            busy = busy,
+            error = error,
+            onSelectionChange = { selection = it },
+            onApply = {
+                runAction {
+                    val current = preview ?: return@runAction
+                    val outcome = container.campusCatalogUpdateService.apply(current.work, current.latest, selection)
+                    if (outcome.result.alreadyApplied) {
+                        onMessage("已采纳《${current.work.name}》第${current.latest.contentVersion}版，无需重复应用")
+                    } else {
+                        val r = outcome.result
+                        val skip = if (r.skippedConflicts.isNotEmpty()) "；保留本机 ${r.skippedConflicts.size} 项" else ""
+                        onMessage("已采纳《${current.work.name}》第${outcome.followed.adoptedVersion}版更新：新增 ${r.added.size} 家，修改 ${r.updated.size} 家$skip")
                     }
-                    p.updated.forEach { entry ->
-                        Text("修改 · ${entry.name}")
-                        entry.changes.forEach { change ->
-                            val fields = selection.updatedFields[entry.entryId].orEmpty()
-                            val checked = change.field in fields
-                            Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
-                                val next = if (it) fields + change.field else fields - change.field
-                                selection = selection.copy(updatedFields = selection.updatedFields + (entry.entryId to next))
-                            }, verticalAlignment = Alignment.CenterVertically) {
-                                Checkbox(checked, null)
-                                Text("${change.field.label} · 本机已修改时保留本机")
-                            }
-                        }
-                    }
-                    p.removed.forEach { entry ->
-                        val checked = entry.entryId in selection.removedEntryIds
-                        Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
-                            selection = selection.copy(removedEntryIds = if (it) selection.removedEntryIds + entry.entryId else selection.removedEntryIds - entry.entryId)
-                        }, verticalAlignment = Alignment.CenterVertically) {
-                            Checkbox(checked, null)
-                            Text("原清单已移除 · ${entry.name}（本机商家与群绑定始终保留）")
-                        }
-                    }
-                    if (!p.hasChanges) Text("这一版与原版次内容一致。")
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Button(enabled = !busy && !selection.isEmpty, onClick = {
-                            runAction {
-                                val current = preview ?: return@runAction
-                                val outcome = container.campusCatalogUpdateService.apply(current.work, current.latest, selection)
-                                if (outcome.result.alreadyApplied) {
-                                    onMessage("已采纳《${current.work.name}》第${current.latest.contentVersion}版，无需重复应用")
-                                } else {
-                                    val r = outcome.result
-                                    val skip = if (r.skippedConflicts.isNotEmpty()) "；保留本机 ${r.skippedConflicts.size} 项" else ""
-                                    onMessage("已采纳《${current.work.name}》第${outcome.followed.adoptedVersion}版更新：新增 ${r.added.size} 家，修改 ${r.updated.size} 家$skip")
-                                }
-                                preview = null
-                                selection = CatalogUpdateSelection()
-                                load()
-                            }
-                        }) { Text("采纳所选更新") }
-                        TextButton(enabled = !busy, onClick = { preview = null; selection = CatalogUpdateSelection() }) { Text("取消") }
-                    }
+                    preview = null
+                    selection = CatalogUpdateSelection()
+                    load()
                 }
-            }
-        }
+            },
+            onCancel = { preview = null; selection = CatalogUpdateSelection() },
+        )
     }
 
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -1402,4 +1365,89 @@ private fun noticeFieldLabel(field: String): String = when (field) {
     "joinInstructions" -> "入群说明"
     "qrBase64" -> "二维码"
     else -> field
+}
+
+/**
+ * 清单更新差异预览与逐项采纳对话框（spec 104–108、140）。
+ *
+ * 按作者、作品与新旧值集中展示新增、修改、冲突、移除；冲突字段本机已有改动，
+ * 一律保留本机，不提供采纳勾选。本机商家、备注与群绑定在移除时始终保留。
+ */
+@Composable
+internal fun CatalogUpdateDialog(
+    preview: CatalogUpdatePreview,
+    selection: CatalogUpdateSelection,
+    busy: Boolean,
+    error: String?,
+    onSelectionChange: (CatalogUpdateSelection) -> Unit,
+    onApply: () -> Unit,
+    onCancel: () -> Unit,
+) {
+    Dialog(onDismissRequest = { if (!busy) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Surface(Modifier.fillMaxWidth().padding(12.dp)) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(
+                    "《${preview.work.name}》· ${preview.work.author} · 第${preview.baselineVersion}版 → 第${preview.latest.contentVersion}版",
+                    style = MaterialTheme.typography.titleMedium,
+                )
+                Text(
+                    "新增 ${preview.summary.added} · 修改 ${preview.summary.updated} · 冲突 ${preview.summary.conflicts} · 移除 ${preview.summary.removed}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text("原版次与本机记录逐一比对；只采纳勾选的条目或字段，未勾选的不改动本机，作者移除的商家不会删除本机资料。")
+
+                preview.added.forEach { (id, merchant) ->
+                    val checked = id in selection.addedEntryIds
+                    Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                        onSelectionChange(selection.copy(addedEntryIds = if (it) selection.addedEntryIds + id else selection.addedEntryIds - id))
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked, null)
+                        Text("新增 · ${merchant.name}")
+                    }
+                }
+
+                preview.updated.forEach { entry ->
+                    Text("修改 · ${entry.name}", style = MaterialTheme.typography.bodyLarge)
+                    entry.cleanChanges.forEach { change ->
+                        val fields = selection.updatedFields[entry.entryId].orEmpty()
+                        val checked = change.field in fields
+                        Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                            val next = if (it) fields + change.field else fields - change.field
+                            onSelectionChange(selection.copy(updatedFields = selection.updatedFields + (entry.entryId to next)))
+                        }, verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked, null)
+                            Text("${change.field.label}：${change.oldValue} → ${change.newValue}")
+                        }
+                    }
+                    entry.conflictFields.forEach { change ->
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(checked = false, null, enabled = false)
+                            Text(
+                                "冲突 · ${change.field.label}：${change.oldValue} → ${change.newValue}（本机已修改，保留本机）",
+                                color = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+
+                preview.removed.forEach { entry ->
+                    val checked = entry.entryId in selection.removedEntryIds
+                    Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                        onSelectionChange(selection.copy(removedEntryIds = if (it) selection.removedEntryIds + entry.entryId else selection.removedEntryIds - entry.entryId))
+                    }, verticalAlignment = Alignment.CenterVertically) {
+                        Checkbox(checked, null)
+                        Text("原清单已移除 · ${entry.name}（本机商家与群绑定始终保留）")
+                    }
+                }
+
+                if (!preview.hasChanges) Text("这一版与原版次内容一致。")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(enabled = !busy && !selection.isEmpty, onClick = onApply) { Text("采纳所选更新") }
+                    TextButton(enabled = !busy, onClick = onCancel) { Text("取消") }
+                }
+            }
+        }
+    }
 }
