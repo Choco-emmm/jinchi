@@ -4,6 +4,7 @@ import com.campuseats.capture.GroupBuyCaptureOutcome
 import com.campuseats.delivery.DeliveryNotice
 import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.parser.ParseMode
+import com.campuseats.parser.SourceTriggerPolicy
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
@@ -226,8 +227,9 @@ class NotificationCaptureOrchestrator(
     }
 
     /**
-     * 配送进展归并：把纯履约通知交给配送跟踪服务归类落库。通知快照不带发送人昵称与附件标志，
-     * 发送人传 null、附件集合为空，纯图片由正文里的图片占位标记识别；任何异常只留静默失败，不触碰原通知。
+     * 配送进展归并：把纯履约通知交给配送跟踪服务归类落库。通知快照不单独携带发送人昵称，
+     * 从正文开头「昵称：」前缀解析可读发送人（解析不到则为 null，按不限制发送人处理）；
+     * 附件集合为空，纯图片由正文里的图片占位标记识别；任何异常只留静默失败，不触碰原通知。
      */
     private suspend fun recordDeliveryProgress(
         sourceKey: String,
@@ -240,7 +242,7 @@ class NotificationCaptureOrchestrator(
                 sourceKey = sourceKey,
                 notice = DeliveryNotice(
                     body = bodyText,
-                    senderName = null,
+                    senderName = SourceTriggerPolicy.senderFromBody(bodyText),
                     attachments = emptySet(),
                     epochMillis = epochMillis,
                 ),
