@@ -515,6 +515,48 @@ data class PlaceDto(
     val parentCanteenId: String? = null,
     /** 档口挂靠的可选商家 ID；未关联为 null。 */
     val merchantId: String? = null,
+    /** 档口号；旧备份缺字段按 null 处理，不作为唯一键。 */
+    val stallNumber: String? = null,
+    /** 位置说明；旧备份缺字段按 null 处理。 */
+    val locationNote: String? = null,
+    /** 场所别名；旧备份缺字段按空列表处理。 */
+    val aliases: List<String> = emptyList(),
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long,
+)
+
+/** 单品规格备份视图；随单品一并往返。 */
+@Serializable
+data class MenuItemVariantDto(
+    val id: String,
+    val name: String,
+    val referencePriceCents: Long? = null,
+    val sortOrder: Int = 0,
+)
+
+/** 单品参考价历史备份视图；只记参考价，不写实际支付。 */
+@Serializable
+data class MenuItemPriceHistoryDto(
+    val id: String,
+    val variantId: String? = null,
+    val priceCents: Long,
+    val recordedAtEpochMillis: Long,
+)
+
+/**
+ * 单品档案备份视图（ADR-0031）：仅个人全量备份携带；同校清单模板剥离。
+ * 旧备份缺字段按 null / 空列表兼容；商家缺失时单品不落地，避免外键悬空。
+ */
+@Serializable
+data class MenuItemDto(
+    val id: String,
+    val merchantId: String,
+    val placeId: String? = null,
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val referencePriceCents: Long? = null,
+    val variants: List<MenuItemVariantDto> = emptyList(),
+    val priceHistory: List<MenuItemPriceHistoryDto> = emptyList(),
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 )
@@ -527,6 +569,8 @@ data class BackupFile(
     val merchants: List<MerchantDto> = emptyList(),
     /** 场所：仅个人全量备份携带；旧备份 / 模板缺省为空列表。 */
     val places: List<PlaceDto> = emptyList(),
+    /** 单品档案（含规格与参考价历史）：仅个人全量备份携带；旧备份 / 模板缺省为空列表。 */
+    val menuItems: List<MenuItemDto> = emptyList(),
     val channels: List<ChannelDto> = emptyList(),
     val groups: List<GroupDto> = emptyList(),
     val meals: List<MealDto> = emptyList(),

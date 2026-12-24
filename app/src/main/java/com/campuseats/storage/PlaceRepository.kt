@@ -37,11 +37,20 @@ class PlaceRepository(
     suspend fun allPlaces(): List<Place> = placeDao.getAll().map { it.toDomain() }
 
     suspend fun upsert(draft: PlaceDraft): Place {
-        val name = draft.name.trim()
+        val rawName = draft.name.trim()
+        val stallNumber = draft.stallNumber?.trim()?.takeIf { it.isNotEmpty() }
+        // 档口名称与档口号至少一项；只填档口号时由系统生成展示名，之后补名称保持同一身份。
+        val name = when {
+            rawName.isNotEmpty() -> rawName
+            draft.kind == PlaceKind.STALL && stallNumber != null -> stallDisplayName(stallNumber)
+            else -> rawName
+        }
         require(name.isNotEmpty()) { "场所名称不能为空" }
         val school = draft.school?.trim()?.takeIf { it.isNotEmpty() }
         val campus = draft.campus?.trim()?.takeIf { it.isNotEmpty() }
         val floor = draft.floor?.trim()?.takeIf { it.isNotEmpty() }
+        val locationNote = draft.locationNote?.trim()?.takeIf { it.isNotEmpty() }
+        val aliases = draft.aliases.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val merchantId = draft.merchantId?.trim()?.takeIf { it.isNotEmpty() }
 
         val parentCanteenId: String?
@@ -82,6 +91,9 @@ class PlaceRepository(
             floor = floor,
             parentCanteenId = parentCanteenId,
             merchantId = merchantId,
+            stallNumber = stallNumber,
+            locationNote = locationNote,
+            aliases = aliases,
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
             updatedAtEpochMillis = now,
         )
@@ -104,8 +116,16 @@ class PlaceRepository(
         } else if (filter.kind != null) {
             if (place.kind != filter.kind) return false
         }
+        filter.stallNumber?.trim()?.takeIf { it.isNotEmpty() }?.let { number ->
+            val haystack = listOfNotNull(place.stallNumber, place.name)
+            if (haystack.none { it.contains(number, ignoreCase = true) }) return false
+        }
         val q = filter.query.trim()
         if (q.isNotEmpty() && !place.name.contains(q, ignoreCase = true)) return false
         return true
     }
 }
+
+/** 只填档口号时的默认展示名：纯数字为「12 号档口」，含字母为「A12 档口」。 */
+internal fun stallDisplayName(stallNumber: String): String =
+    if (stallNumber.all { it.isDigit() }) "$stallNumber 号档口" else "$stallNumber 档口"

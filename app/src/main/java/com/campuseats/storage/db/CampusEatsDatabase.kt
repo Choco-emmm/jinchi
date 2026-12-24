@@ -42,6 +42,9 @@ import com.campuseats.storage.ChannelPlatform
         PlaceEntity::class,
         ActivityChangeEventEntity::class,
         DeliveryEventEntity::class,
+        MenuItemEntity::class,
+        MenuItemVariantEntity::class,
+        MenuItemPriceHistoryEntity::class,
     ],
     // #45 订单/备注；#46 物流与日历；#54 特别关注；#55 订单回看附图，升到 11。
     // #78 渠道平台统一「小程序」升到 14；用餐时间可空 + 六档餐段升到 15。
@@ -80,7 +83,9 @@ import com.campuseats.storage.ChannelPlatform
     // 发团来源补配送通知习惯与指定送餐员两列，升到 54。
     // B21（#515）：商家表补线上团购长期发团规律 JSON 列；旧库为空即不定期，不生成预计场次，升到 55。
     // ADR-0032：联系人二维码下线，升级清空历史 qrBase64 内容并保留文字联系方式，升到 56。
-    version = 56,
+    // #560：单品档案（menu_items / menu_item_variants / menu_item_price_history），
+    // places 补档口号 / 位置说明 / 别名三列，升到 57。
+    version = 57,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -114,6 +119,9 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun placeDao(): PlaceDao
     abstract fun activityChangeEventDao(): ActivityChangeEventDao
     abstract fun deliveryEventDao(): DeliveryEventDao
+    abstract fun menuItemDao(): MenuItemDao
+    abstract fun menuItemVariantDao(): MenuItemVariantDao
+    abstract fun menuItemPriceHistoryDao(): MenuItemPriceHistoryDao
 
     companion object {
         private const val DB_NAME = "campus_eats.db"
@@ -1349,6 +1357,70 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 56 → 57：单品档案三表 + 场所档口号 / 位置说明 / 别名列。
+         * 旧场所新列回落 null / 空别名，不凭文本回填归属；新表为空，历史数据原样保留。
+         */
+        internal val MIGRATION_56_57 = object : Migration(56, 57) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `stallNumber` TEXT")
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `locationNote` TEXT")
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `aliases` TEXT NOT NULL DEFAULT '[]'")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `menu_items` (
+                        `id` TEXT NOT NULL,
+                        `merchantId` TEXT NOT NULL,
+                        `placeId` TEXT,
+                        `name` TEXT NOT NULL,
+                        `aliases` TEXT NOT NULL,
+                        `referencePriceCents` INTEGER,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_items_merchantId` ON `menu_items` (`merchantId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_items_placeId` ON `menu_items` (`placeId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `menu_item_variants` (
+                        `id` TEXT NOT NULL,
+                        `itemId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `referencePriceCents` INTEGER,
+                        `sortOrder` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`itemId`) REFERENCES `menu_items`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_item_variants_itemId` ON `menu_item_variants` (`itemId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `menu_item_price_history` (
+                        `id` TEXT NOT NULL,
+                        `itemId` TEXT NOT NULL,
+                        `variantId` TEXT,
+                        `priceCents` INTEGER NOT NULL,
+                        `recordedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`itemId`) REFERENCES `menu_items`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_item_price_history_itemId` ON `menu_item_price_history` (`itemId`)")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1529,6 +1601,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_53_54,
                     MIGRATION_54_55,
                     MIGRATION_55_56,
+                    MIGRATION_56_57,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

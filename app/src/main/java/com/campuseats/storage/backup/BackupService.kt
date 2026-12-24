@@ -59,6 +59,9 @@ import com.campuseats.storage.db.MerchantEntity
 import com.campuseats.storage.db.MerchantGroupCrossRef
 import com.campuseats.storage.db.MerchantPickupPointEntity
 import com.campuseats.storage.db.MerchantSuspectedRuleEntity
+import com.campuseats.storage.db.MenuItemEntity
+import com.campuseats.storage.db.MenuItemVariantEntity
+import com.campuseats.storage.db.MenuItemPriceHistoryEntity
 import com.campuseats.storage.db.PantryItemEntity
 import com.campuseats.storage.db.PantryConsumeSnapshotEntity
 import com.campuseats.storage.db.PriceCheckPlanEntity
@@ -239,6 +242,9 @@ class BackupService(
     private val merchantSuspectedRuleDao get() = database.merchantSuspectedRuleDao()
     private val takeoutOrderDao get() = database.takeoutOrderDao()
     private val placeDao get() = database.placeDao()
+    private val menuItemDao get() = database.menuItemDao()
+    private val menuItemVariantDao get() = database.menuItemVariantDao()
+    private val menuItemPriceHistoryDao get() = database.menuItemPriceHistoryDao()
     private val catalogImportDao get() = database.catalogImportDao()
 
     // ---------------------------------------------------------------------
@@ -346,6 +352,7 @@ class BackupService(
             },
             channels = channels.map { it.toDto() },
             places = placeDao.getAll().map { it.toDto() },
+            menuItems = exportMenuItems(merchantIds),
             groups = groups.map { GroupDto(id = it.id, name = it.name, sortOrder = it.sortOrder) },
             meals = mealDao.getAllRecords()
                 // 未归属餐不挂商家，必须随全量备份一起带走（#208）。
@@ -779,6 +786,7 @@ class BackupService(
                 contacts.save(contact.toContact(target))
             }
         }
+        insertMenuItems(file.menuItems) { merchantIdMap[it] }
         mergeMeals(file, merchantIdMap, archiveImages, summary, knownPlaceIds)
         mergePlans(file, merchantIdMap, summary)
         // 父表先于子表：先合并取餐点，再补商家默认取餐点、推测规律与发团来源，最后合并活动 / 订单。
@@ -1416,6 +1424,8 @@ class BackupService(
         // 场所：先非档口后档口，满足档口自引用父食堂；挂靠商家为普通索引引用，不建跨表外键。
         file.places.filter { it.kind != "STALL" }.forEach { dto -> placeDao.insert(dto.toEntity()) }
         file.places.filter { it.kind == "STALL" }.forEach { dto -> placeDao.insert(dto.toEntity()) }
+        // 单品档案：父商家已在上方写入；商家缺失时跳过，避免外键悬空。
+        insertMenuItems(file.menuItems) { id -> id.takeIf { it in restoredMerchantIds } }
         file.channels.forEach { dto ->
             channelDao.insertChannels(
                 listOf(
@@ -1703,6 +1713,9 @@ class BackupService(
         floor = floor?.trim()?.takeIf { it.isNotEmpty() },
         parentCanteenId = parentCanteenId,
         merchantId = merchantId,
+        stallNumber = stallNumber?.trim()?.takeIf { it.isNotEmpty() },
+        locationNote = locationNote?.trim()?.takeIf { it.isNotEmpty() },
+        aliases = aliases,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -1716,9 +1729,88 @@ class BackupService(
         floor = floor,
         parentCanteenId = parentCanteenId,
         merchantId = merchantId,
+        stallNumber = stallNumber,
+        locationNote = locationNote,
+        aliases = aliases,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
+
+    private suspend fun exportMenuItems(merchantIds: Set<String>): List<MenuItemDto> {
+        val items = menuItemDao.getAll().filter { it.merchantId in merchantIds }
+        if (items.isEmpty()) return emptyList()
+        val variantsByItem = menuItemVariantDao.getAll().groupBy { it.itemId }
+        val historyByItem = menuItemPriceHistoryDao.getAll().groupBy { it.itemId }
+        return items.map { item ->
+            MenuItemDto(
+                id = item.id,
+                merchantId = item.merchantId,
+                placeId = item.placeId,
+                name = item.name,
+                aliases = item.aliases,
+                referencePriceCents = item.referencePriceCents,
+                variants = variantsByItem[item.id].orEmpty().map { v ->
+                    MenuItemVariantDto(
+                        id = v.id,
+                        name = v.name,
+                        referencePriceCents = v.referencePriceCents,
+                        sortOrder = v.sortOrder,
+                    )
+                },
+                priceHistory = historyByItem[item.id].orEmpty().map { h ->
+                    MenuItemPriceHistoryDto(
+                        id = h.id,
+                        variantId = h.variantId,
+                        priceCents = h.priceCents,
+                        recordedAtEpochMillis = h.recordedAtEpochMillis,
+                    )
+                },
+                createdAtEpochMillis = item.createdAtEpochMillis,
+                updatedAtEpochMillis = item.updatedAtEpochMillis,
+            )
+        }
+    }
+
+    private fun insertMenuItems(dtos: List<MenuItemDto>, merchantIdResolver: (String) -> String?) {
+        for (dto in dtos) {
+            val targetMerchantId = merchantIdResolver(dto.merchantId) ?: continue
+            if (menuItemDao.getById(dto.id) != null) continue
+            menuItemDao.insert(
+                MenuItemEntity(
+                    id = dto.id,
+                    merchantId = targetMerchantId,
+                    placeId = dto.placeId,
+                    name = dto.name.trim(),
+                    aliases = dto.aliases,
+                    referencePriceCents = dto.referencePriceCents,
+                    createdAtEpochMillis = dto.createdAtEpochMillis,
+                    updatedAtEpochMillis = dto.updatedAtEpochMillis,
+                ),
+            )
+            dto.variants.forEach { v ->
+                menuItemVariantDao.insert(
+                    MenuItemVariantEntity(
+                        id = v.id,
+                        itemId = dto.id,
+                        name = v.name.trim(),
+                        referencePriceCents = v.referencePriceCents,
+                        sortOrder = v.sortOrder,
+                    ),
+                )
+            }
+            dto.priceHistory.forEach { h ->
+                menuItemPriceHistoryDao.insert(
+                    MenuItemPriceHistoryEntity(
+                        id = h.id,
+                        itemId = dto.id,
+                        variantId = h.variantId,
+                        priceCents = h.priceCents,
+                        recordedAtEpochMillis = h.recordedAtEpochMillis,
+                    ),
+                )
+            }
+        }
+    }
 
     private fun PriceCheckPlanEntity.toDto(): PriceCheckPlanDto = PriceCheckPlanDto(
         id = id,
