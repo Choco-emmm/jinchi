@@ -568,6 +568,8 @@ open class AppContainer(
             auditRepository = captureAuditLogRepository,
             watchSources = watchSourceRepository,
             resolveVision = { visionEnvironmentResolver.current() },
+            deliveryTrackingService = deliveryTrackingService,
+            groupBuyReminderPort = groupBuyReminderPort,
         )
     }
 
@@ -581,6 +583,8 @@ open class AppContainer(
             watchSources = watchSourceRepository,
             dismissPort = AndroidNotificationDismissPort(),
             takeoutService = takeoutOrderService,
+            deliveryTrackingService = deliveryTrackingService,
+            groupBuyReminderPort = groupBuyReminderPort,
         )
     }
 

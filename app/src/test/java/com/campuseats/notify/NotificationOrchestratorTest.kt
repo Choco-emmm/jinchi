@@ -44,6 +44,13 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.WatchSourceRepository
+import com.campuseats.storage.PickupPointDraft
+import com.campuseats.storage.PickupPointRepository
+import com.campuseats.delivery.DeliveryMessageMode
+import com.campuseats.delivery.DeliveryStage
+import com.campuseats.delivery.DeliveryTrackingService
+import com.campuseats.reminder.GroupBuyReminderMessage
+import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeL2ParserClient
@@ -86,7 +93,10 @@ class NotificationOrchestratorTest {
     private lateinit var groupBuys: GroupBuyRepository
     private lateinit var leads: CaptureLeadRepository
     private lateinit var watchSources: WatchSourceRepository
+    private lateinit var pickupPoints: PickupPointRepository
     private lateinit var auditRepository: CaptureAuditLogRepository
+    private lateinit var reminderPort: FakeGroupBuyReminderPort
+    private lateinit var deliveryTrackingService: DeliveryTrackingService
     private lateinit var prefsScope: CoroutineScope
     private lateinit var preferences: UserPreferencesRepository
     private lateinit var sink: GroupBuyCaptureService
@@ -105,7 +115,14 @@ class NotificationOrchestratorTest {
         groupBuys = GroupBuyRepository(database, clock)
         leads = CaptureLeadRepository(database, clock, groupBuys)
         watchSources = WatchSourceRepository(database, clock)
+        pickupPoints = PickupPointRepository(database, clock)
         auditRepository = CaptureAuditLogRepository(database, clock)
+        reminderPort = FakeGroupBuyReminderPort()
+        deliveryTrackingService = DeliveryTrackingService(
+            activities = groupBuys,
+            watchSources = watchSources,
+            pickupPoints = pickupPoints,
+        )
 
         prefsScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
         val prefsDir = tempFolder.newFolder("notify_prefs")
@@ -155,6 +172,31 @@ class NotificationOrchestratorTest {
             ),
         )
     )
+
+    /** 绑一个已跟团本场活动：本人点位 pp-1（三饭），另一可选点 pp-2（南门），约定为纯文字。 */
+    private suspend fun setupJoinedSource(sourceName: String = "午餐群"): GroupBuyActivity {
+        val merchant = createMerchant("校园馆")
+        pickupPoints.upsert(PickupPointDraft(id = "pp-1", name = "三饭"))
+        pickupPoints.upsert(PickupPointDraft(id = "pp-2", name = "南门"))
+        val source = watchSources.save(
+            merchant.merchant.id,
+            sourceName,
+            WatchSourceType.GROUP_CHAT,
+        )
+        watchSources.setDeliveryConvention(source.id, DeliveryMessageMode.TEXT, null)
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                mealDateEpochDay = clock.today().toEpochDay(),
+                mealSlot = CampusMealSlot.DINNER,
+                openAtEpochMillis = now - 60_000L,
+                cutoffAtEpochMillis = now + 10 * 60_000L,
+                providedPickupPointIds = listOf("pp-1", "pp-2"),
+            ),
+        )
+        groupBuys.joinCampusActivity(activity.id, "pp-1", null)
+        return groupBuys.getActivity(activity.id) ?: activity
+    }
 
     private fun snap(
         packageName: String = "com.tencent.mm",
@@ -1881,13 +1923,102 @@ class NotificationOrchestratorTest {
         }
     }
 
-    private fun buildOrchestrator(dismissPort: NotificationDismissPort) = NotificationCaptureOrchestrator(
+    private class FakeGroupBuyReminderPort : GroupBuyReminderPort {
+        val messages = mutableListOf<GroupBuyReminderMessage>()
+        override fun schedule(triggerAtEpochMillis: Long, message: GroupBuyReminderMessage) = Unit
+        override fun cancel(reminderId: String) = Unit
+        override fun cancelAll() = Unit
+        override fun notifyNow(message: GroupBuyReminderMessage) {
+            messages += message
+        }
+    }
+
+    private fun buildOrchestrator(
+        dismissPort: NotificationDismissPort,
+        deliveryService: DeliveryTrackingService? = deliveryTrackingService,
+        reminder: GroupBuyReminderPort = reminderPort,
+    ) = NotificationCaptureOrchestrator(
         sink = sink,
         auditRepository = auditRepository,
         preferences = preferences,
         watchSources = watchSources,
         dismissPort = dismissPort,
+        deliveryTrackingService = deliveryService,
+        groupBuyReminderPort = reminder,
     )
+
+    @Test
+    fun ownPointArrival_notifiesAndKeepsOriginal() = runTest {
+        val activity = setupJoinedSource()
+        val dismiss = FakeDismissPort()
+        val orch = buildOrchestrator(dismiss)
+
+        orch.handle(snap(title = "午餐群", text = "三饭已到", id = 1))
+
+        assertThat(reminderPort.messages).hasSize(1)
+        val message = reminderPort.messages.single()
+        assertThat(message.activityIds).containsExactly(activity.id)
+        assertThat(message.body).contains("三饭")
+        assertThat(message.body).contains("已到")
+        val events = groupBuys.listDeliveryEvents(activity.id)
+        assertThat(events).hasSize(1)
+        assertThat(events.single().stage).isEqualTo(DeliveryStage.ARRIVED)
+        assertThat(events.single().pointId).isEqualTo("pp-1")
+        // 本人点位到餐也只保留原通知，不收起、不标记取餐完成。
+        assertThat(dismiss.requests).isEmpty()
+    }
+
+    @Test
+    fun otherPointArrival_recordsProgressWithoutReminder() = runTest {
+        val activity = setupJoinedSource()
+        val dismiss = FakeDismissPort()
+        val orch = buildOrchestrator(dismiss)
+
+        orch.handle(snap(title = "午餐群", text = "南门已到", id = 2))
+
+        assertThat(reminderPort.messages).isEmpty()
+        val events = groupBuys.listDeliveryEvents(activity.id)
+        assertThat(events).hasSize(1)
+        assertThat(events.single().pointId).isEqualTo("pp-2")
+        assertThat(dismiss.requests).isEmpty()
+    }
+
+    @Test
+    fun ownPointNear_notifies() = runTest {
+        val activity = setupJoinedSource()
+        val orch = buildOrchestrator(FakeDismissPort())
+
+        orch.handle(snap(title = "午餐群", text = "三饭马上到", id = 3))
+
+        assertThat(reminderPort.messages).hasSize(1)
+        val events = groupBuys.listDeliveryEvents(activity.id)
+        assertThat(events.single().stage).isEqualTo(DeliveryStage.NEAR)
+        assertThat(events.single().pointId).isEqualTo("pp-1")
+    }
+
+    @Test
+    fun repeatedOwnPointArrival_deduplicatesDeliveryEvents() = runTest {
+        val activity = setupJoinedSource()
+        val orch = buildOrchestrator(FakeDismissPort())
+
+        orch.handle(snap(title = "午餐群", text = "三饭已到", id = 4))
+        orch.handle(snap(title = "午餐群", text = "三饭已到", id = 5))
+
+        // 同场同阶段同点位重复到达按指纹去重，只留一条进展记录。
+        assertThat(groupBuys.listDeliveryEvents(activity.id)).hasSize(1)
+    }
+
+    @Test
+    fun imageOnlyNoise_doesNotRemindAndKeepsOriginal() = runTest {
+        setupJoinedSource()
+        val dismiss = FakeDismissPort()
+        val orch = buildOrchestrator(dismiss)
+
+        orch.handle(snap(title = "午餐群", text = "[图片]", id = 6))
+
+        assertThat(reminderPort.messages).isEmpty()
+        assertThat(dismiss.requests).isEmpty()
+    }
 
     @Test
     fun hostingDisabled_boundMessage_doesNotDismiss() = runTest {

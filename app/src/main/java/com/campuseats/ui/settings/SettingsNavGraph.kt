@@ -382,6 +382,14 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                         .onFailure { showMessage(it.message ?: "更新触发条件失败") }
                 }
             },
+            onUpdateDeliveryConvention = { id, mode, courier ->
+                scope.launch {
+                    runCatching {
+                        container.watchSourceRepository.setDeliveryConvention(id, mode, courier)
+                    }.onSuccess { onShareableSaved(null) }
+                        .onFailure { showMessage(it.message ?: "更新配送通知习惯失败") }
+                }
+            },
             onToggleWatchSource = { id, enabled ->
                 scope.launch { container.watchSourceRepository.setEnabled(id, enabled) }
             },
