@@ -219,5 +219,15 @@ class MultiSourceImportUiTest {
         assertThat(runBlocking { container.database.merchantDao().getAllMerchants() }
             .none { it.id == localId }.not()).isTrue()
         assertThat(messages.last()).contains("已导入")
+
+        // 关注范围只覆盖勾选的条目：w1 仅 e1（不含未勾选的 e2），w2 仅 e3，不扩大成整份清单。
+        val follows = runBlocking { container.campusFollowStore.list() }.associateBy { it.workId }
+        assertThat(follows.keys).containsExactly("w1", "w2")
+        val w1Follow = follows.getValue("w1")
+        assertThat(w1Follow.scope.kind).isEqualTo(FollowScopeKind.SELECTED_ENTRIES)
+        assertThat(w1Follow.scope.entryIds).containsExactly("e1")
+        val w2Follow = follows.getValue("w2")
+        assertThat(w2Follow.scope.kind).isEqualTo(FollowScopeKind.SELECTED_ENTRIES)
+        assertThat(w2Follow.scope.entryIds).containsExactly("e3")
     }
 }

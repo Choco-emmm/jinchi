@@ -36,7 +36,6 @@ import androidx.compose.ui.window.DialogProperties
 import com.campuseats.campus.CatalogCommitResult
 import com.campuseats.campus.CatalogWork
 import com.campuseats.campus.FollowMode
-import com.campuseats.campus.FollowScope
 import com.campuseats.campus.ImportDiffKind
 import com.campuseats.campus.ImportSourceRef
 import com.campuseats.campus.MultiSourceImportPlanner
@@ -178,7 +177,7 @@ internal fun MultiSourceImportDialog(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Checkbox(checked = followUpdates, onCheckedChange = null, enabled = !busy)
-                    Text("有更新时提醒我（关注后续版本；不勾选则仅导入、不追更）")
+                    Text("有更新时提醒我（只关注勾选的条目；不勾选则仅导入、不追更）")
                 }
 
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
@@ -193,7 +192,10 @@ internal fun MultiSourceImportDialog(
                                     val results: List<CatalogCommitResult> = planner.commit(
                                         deliveries, current, selected, decisions,
                                     )
+                                    val selectedWorkIds = current.sourcePicks(selected)
+                                        .map { it.workId }.toSet()
                                     deliveries.forEach { delivery ->
+                                        if (delivery.work.id !in selectedWorkIds) return@forEach
                                         try {
                                             container.campusListService.recordCatalogImport(
                                                 delivery.delivery.id, container.catalogDeviceId,
@@ -203,15 +205,16 @@ internal fun MultiSourceImportDialog(
                                         } catch (_: Exception) {
                                             // 统计失败不影响本机已完成的导入。
                                         }
-                                        if (followUpdates) {
-                                            // 勾选后按整份作品追更；不勾选则仅导入、不产生更新提示。
+                                        val followScope = current.followScopeFor(delivery.work.id, selected)
+                                        if (followUpdates && followScope != null) {
+                                            // 只按本次勾选的条目追更，不把未选条目或未选来源扩大进来。
                                             // 关注记录是独立于导入事务的本地落盘，失败不回滚已导入资料，
                                             // 也不阻塞导入结果提示。
                                             runCatching {
                                                 container.campusFollowStore.followFromDelivery(
                                                     delivery.work, delivery.delivery,
                                                     container.clock.nowEpochMillis(),
-                                                    FollowMode.FOLLOW_AND_IMPORT, FollowScope(),
+                                                    FollowMode.FOLLOW_AND_IMPORT, followScope,
                                                 )
                                             }
                                         }
