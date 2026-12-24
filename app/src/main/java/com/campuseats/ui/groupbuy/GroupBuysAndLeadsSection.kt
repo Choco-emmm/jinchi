@@ -73,6 +73,7 @@ import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.OnlineSchedulePlanner
 import com.campuseats.storage.ActivitySummary
 import com.campuseats.storage.ActivityCardState
 import com.campuseats.storage.ActivityListAssembler
@@ -538,6 +539,15 @@ fun GroupBuysAndLeadsSection(
         val calendarOrders = remember(ordersByActivity) {
             ordersByActivity.values.flatten()
         }
+        // B21：仅对主动配置了长期规律的线上商家派生预计场次；确认 / 本期取消由规划器比对正式活动得出。
+        val calendarPredicted = remember(merchants, activities, todayEpochDay, zoneId) {
+            OnlineSchedulePlanner.predict(
+                merchants = merchants.map { it.merchant },
+                activities = activities,
+                todayEpochDay = todayEpochDay.toLong(),
+                zoneId = zoneId,
+            )
+        }
 
         if (showCalendar) {
             CampusMealCalendarView(
@@ -555,6 +565,7 @@ fun GroupBuysAndLeadsSection(
                 merchantNames = calendarMerchantNames,
                 todayEpochDay = todayEpochDay.toLong(),
                 zoneId = zoneId,
+                predictedSessions = calendarPredicted,
                 onOpenActivity = onOpenActivity,
             )
         } else if (segment == ActivityListSegment.PENDING_VERIFICATION) {

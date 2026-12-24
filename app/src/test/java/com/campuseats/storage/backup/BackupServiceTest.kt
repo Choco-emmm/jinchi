@@ -28,6 +28,8 @@ import com.campuseats.storage.ActivityChangeKind
 import com.campuseats.storage.ChangeEvidenceSource
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
+import com.campuseats.storage.OnlineRepeat
+import com.campuseats.storage.OnlineScheduleRule
 import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.DEFAULT_ADVICE_DAILY_HOUR
@@ -2223,6 +2225,58 @@ class BackupServiceTest {
         assertThat(dinner.weekDays).containsExactly(1, 3, 5)
         assertThat(dinner.openDayOffset).isEqualTo(1)
         targetDb.close()
+    }
+
+    @Test
+    fun fullBackupRoundTripsOnlineScheduleRuleAndOldBackupDefaultsIrregular() = runTest {
+        val onlineRule = OnlineScheduleRule(
+            pattern = OnlineRepeat.WEEKLY,
+            weekDays = listOf(2, 5),
+            openMinuteOfDay = 10 * 60,
+            cutoffMinuteOfDay = 12 * 60,
+            shipDayOffset = 1,
+        )
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "线上规律店",
+                supplyMode = SupplyMode.ONLINE_BAKERY,
+                channels = emptyList(),
+            ),
+        )
+        merchants.updateOnlineScheduleRule(merchant.merchant.id, onlineRule)
+
+        val text = service.encode(service.exportFull())
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-online-rule")),
+        )
+
+        val restored = MerchantRepository(targetDb, clock).observeMerchant(merchant.merchant.id).first()!!
+        assertThat(restored.merchant.onlineScheduleRule).isEqualTo(onlineRule)
+        targetDb.close()
+
+        // 旧备份缺 onlineSchedule 字段：恢复为未配置（不定期），不生成预计场次。
+        val legacy = BackupFile(
+            schemaVersion = BACKUP_SCHEMA_VERSION,
+            mode = BackupMode.FULL,
+            exportedAtEpochMillis = 1_760_000_000_000L,
+            merchants = listOf(
+                MerchantDto(
+                    id = "m-legacy-online",
+                    name = "旧线上店",
+                    aliases = emptyList(),
+                    supplyMode = SupplyMode.ONLINE_BAKERY.code,
+                    stance = null,
+                ),
+            ),
+        )
+        service.importFull(legacy, FullImportMode.MERGE, store)
+        val legacyProfile = merchants.observeMerchant("m-legacy-online").first()!!
+        assertThat(legacyProfile.merchant.onlineScheduleRule.pattern).isEqualTo(OnlineRepeat.IRREGULAR)
+        assertThat(legacyProfile.merchant.onlineScheduleRule.isConfigured).isFalse()
     }
 
     @Test

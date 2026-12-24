@@ -14,6 +14,7 @@ import com.campuseats.storage.DEFAULT_ADVICE_DAILY_HOUR
 import com.campuseats.storage.DEFAULT_ADVICE_DAILY_MINUTE
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.TimeSource
+import com.campuseats.storage.OnlineScheduleRule
 import com.campuseats.storage.UserLockedProfile
 import com.campuseats.takeout.TakeoutOrderItem
 import kotlinx.serialization.Serializable
@@ -170,6 +171,8 @@ data class MerchantDto(
     val dinnerBookingWindow: String? = null,
     /** 常用预订窗口规则集合（日 / 周 / 月重复）；旧备份缺字段按 null 处理，退回午 / 晚旧窗口兼容转换。 */
     val bookingWindowRules: List<BookingWindowRuleDto>? = null,
+    /** 线上团购长期发团规律；旧备份缺字段按未配置（不定期）恢复，不生成预计场次。 */
+    val onlineSchedule: OnlineScheduleRule? = null,
     /** 出摊节奏编码；旧备份 / 模板缺该字段时按「常驻」恢复。 */
     val schedule: String? = null,
     /** 临时出摊「今天出摊了」标记日（epochDay）；旧备份缺该字段时按未标记恢复。 */

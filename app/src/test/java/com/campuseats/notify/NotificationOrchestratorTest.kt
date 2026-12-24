@@ -174,7 +174,10 @@ class NotificationOrchestratorTest {
     )
 
     /** 绑一个已跟团本场活动：本人点位 pp-1（三饭），另一可选点 pp-2（南门），约定为纯文字。 */
-    private suspend fun setupJoinedSource(sourceName: String = "午餐群"): GroupBuyActivity {
+    private suspend fun setupJoinedSource(
+        sourceName: String = "午餐群",
+        courier: String? = null,
+    ): GroupBuyActivity {
         val merchant = createMerchant("校园馆")
         pickupPoints.upsert(PickupPointDraft(id = "pp-1", name = "三饭"))
         pickupPoints.upsert(PickupPointDraft(id = "pp-2", name = "南门"))
@@ -183,7 +186,7 @@ class NotificationOrchestratorTest {
             sourceName,
             WatchSourceType.GROUP_CHAT,
         )
-        watchSources.setDeliveryConvention(source.id, DeliveryMessageMode.TEXT, null)
+        watchSources.setDeliveryConvention(source.id, DeliveryMessageMode.TEXT, courier)
         val activity = groupBuys.upsert(
             GroupBuyActivityDraft(
                 merchantId = merchant.merchant.id,
@@ -1994,6 +1997,24 @@ class NotificationOrchestratorTest {
         val events = groupBuys.listDeliveryEvents(activity.id)
         assertThat(events.single().stage).isEqualTo(DeliveryStage.NEAR)
         assertThat(events.single().pointId).isEqualTo("pp-1")
+    }
+
+    @Test
+    fun courierMatchedSender_notifies_mismatchKeepsOriginal() = runTest {
+        val activity = setupJoinedSource(courier = "阿强")
+        val orch = buildOrchestrator(FakeDismissPort())
+
+        // 正文前缀解析出「阿强」，与指定送餐员匹配，提醒本人。
+        orch.handle(snap(title = "午餐群", text = "阿强:三饭已到", id = 7))
+        assertThat(reminderPort.messages).hasSize(1)
+        assertThat(groupBuys.listDeliveryEvents(activity.id).single().senderName).isEqualTo("阿强")
+
+        // 非指定送餐员：不提醒，原通知保留，另落一条未命中进展记录。
+        orch.handle(snap(title = "午餐群", text = "隔壁:三饭已到", id = 8))
+        assertThat(reminderPort.messages).hasSize(1)
+        val events = groupBuys.listDeliveryEvents(activity.id)
+        assertThat(events).hasSize(2)
+        assertThat(events.map { it.senderName }).containsExactly("阿强", "隔壁")
     }
 
     @Test
