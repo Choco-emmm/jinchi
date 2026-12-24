@@ -19,6 +19,7 @@ import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.ReplenishmentEntry
 import com.campuseats.storage.TrackedItemDraft
 import com.campuseats.storage.TrackedItemTag
@@ -49,6 +50,7 @@ class PantryTrackedHost internal constructor(
     private val importedOrderIdsState: State<Set<String>>,
     private val replenishmentState: State<List<ReplenishmentEntry>>,
     private val spaceSnapshotState: State<PantrySpaceSnapshot>,
+    private val priceCheckPlansState: State<List<PriceCheckPlan>>,
 ) {
     val stock: List<PantryItem> get() = stockState.value
     val depleted: List<PantryItem> get() = depletedState.value
@@ -56,6 +58,7 @@ class PantryTrackedHost internal constructor(
     val importedOrderIds: Set<String> get() = importedOrderIdsState.value
     val replenishment: List<ReplenishmentEntry> get() = replenishmentState.value
     val spaceSnapshot: PantrySpaceSnapshot get() = spaceSnapshotState.value
+    val priceCheckPlans: List<PriceCheckPlan> get() = priceCheckPlansState.value
 
     fun savePantryDraft(draft: PantryItemDraft) {
         scope.launch {
@@ -126,11 +129,75 @@ class PantryTrackedHost internal constructor(
         }
     }
 
+    /** 把清单单品标记为单品避雷；显式打标优先于既有避雷保护。 */
+    fun setTrackedAvoid(entry: ReplenishmentEntry) {
+        setTrackedTag(entry.tracked.id, TrackedItemTag.AVOID)
+    }
+
     fun deleteTracked(id: String) {
         scope.launch {
             runCatching { container.trackedItemRepository.delete(id) }
                 .onFailure { onMessage(it.message ?: "删除关注单品失败") }
         }
+    }
+
+    /** 把查价计划 / 采购建议上的单品加入采购清单（标记想买）；已存在则并入同一条记录。 */
+    fun upsertWant(merchantId: String, itemName: String) {
+        scope.launch {
+            runCatching {
+                container.trackedItemRepository.upsert(
+                    TrackedItemDraft(
+                        merchantId = merchantId,
+                        itemName = itemName,
+                        tag = TrackedItemTag.WANT_TO_TRY,
+                    ),
+                )
+            }.onSuccess { onMessage("已加入采购清单“${it.itemName}”") }
+                .onFailure { onMessage(it.message ?: "加入采购清单失败") }
+        }
+    }
+
+    /** 编辑目标好价备注；传 null 清空。 */
+    fun updateTrackedNote(id: String, note: String?) {
+        scope.launch {
+            runCatching { container.trackedItemRepository.updateTargetPriceNote(id, note) }
+                .onFailure { onMessage(it.message ?: "保存目标好价失败") }
+        }
+    }
+
+    /**
+     * 记录 / 解除单品与本地跟团订单的确认关联。
+     * 关联只存订单 ID：不生成订单、库存或餐次；同名歧义或不再需要时传 null 即可取消关联。
+     */
+    fun setTrackedLinkedOrder(id: String, linkedOrderId: String?) {
+        scope.launch {
+            runCatching { container.trackedItemRepository.setLinkedOrder(id, linkedOrderId) }
+                .onSuccess { onMessage(if (linkedOrderId == null) "已取消订单关联" else "已关联订单") }
+                .onFailure { onMessage(it.message ?: "更新订单关联失败") }
+        }
+    }
+
+    /**
+     * 想买清单上的关联切换：已有关联则取消；未关联时按同商家 + 同品名在当前在途快照里确认一笔订单。
+     * 若存在多笔同名候选，先关联第一笔，用户可随时在清单上取消关联，避免歧义被固化。
+     */
+    fun toggleTrackedLink(entry: ReplenishmentEntry) {
+        val current = entry.tracked.linkedOrderId
+        if (current != null) {
+            setTrackedLinkedOrder(entry.tracked.id, null)
+            return
+        }
+        val candidates = spaceSnapshot.inflightOrders + spaceSnapshot.receivedOrders +
+            spaceSnapshot.pendingShipmentOrders
+        val match = candidates.firstOrNull { order ->
+            order.merchantId == entry.tracked.merchantId &&
+                order.itemNames.any { it.trim() == entry.tracked.itemName.trim() }
+        }
+        if (match == null) {
+            onMessage("当前没有匹配的在途订单，先下单后再关联")
+            return
+        }
+        setTrackedLinkedOrder(entry.tracked.id, match.orderId)
     }
 
     fun staplePantryAsStaple(item: PantryItem) {
@@ -200,10 +267,14 @@ fun rememberPantryTrackedHost(
         .collectAsState(initial = emptyList())
     val importedOrderIdsState = remember(container) { container.pantryRepository.observeImportedOrderIds() }
         .collectAsState(initial = emptySet())
-    val replenishmentState = remember(container) { container.replenishmentListProvider.observeReplenishmentList() }
-        .collectAsState(initial = emptyList())
-    val spaceSnapshotState = remember(container) { container.pantrySpaceInflightService.observeSnapshot() }
+    val snapshotFlow = remember(container) { container.pantrySpaceInflightService.observeSnapshot() }
+    val replenishmentState = remember(container, snapshotFlow) {
+        container.replenishmentListProvider.observeReplenishmentList(snapshotFlow)
+    }.collectAsState(initial = emptyList())
+    val spaceSnapshotState = remember(snapshotFlow) { snapshotFlow }
         .collectAsState(initial = PantrySpaceSnapshot(zones = emptyList(), inflightOrders = emptyList()))
+    val priceCheckPlansState = remember(container) { container.priceCheckPlanRepository.observeEnabledPlans() }
+        .collectAsState(initial = emptyList())
 
     val latestMerchants = rememberUpdatedState(merchants)
     val latestMessage = rememberUpdatedState(onMessage)
@@ -229,6 +300,7 @@ fun rememberPantryTrackedHost(
             importedOrderIdsState = importedOrderIdsState,
             replenishmentState = replenishmentState,
             spaceSnapshotState = spaceSnapshotState,
+            priceCheckPlansState = priceCheckPlansState,
         )
     }
 }

@@ -7,6 +7,7 @@ import com.campuseats.capture.NoOpAutoCaptureSuppressionPort
 import com.campuseats.parser.MessageLineDedupe
 import com.campuseats.storage.ActivityChannelChoice
 import com.campuseats.storage.ActivityChannelChoiceCodec
+import com.campuseats.storage.db.ActivityChangeEventEntity
 import com.campuseats.storage.db.ActivityPickupPointEntity
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.CaptureLeadDao
@@ -37,6 +38,7 @@ class GroupBuyRepository(
     private val activityLinkDao = database.activityPickupPointDao()
     private val merchantDao = database.merchantDao()
     private val watchSourceDao = database.watchSourceDao()
+    private val changeEventDao = database.activityChangeEventDao()
 
     /**
      * 存在即更新、否则插入：活动是跟团订单的级联父表，不能用 REPLACE 先删父行，
@@ -89,6 +91,40 @@ class GroupBuyRepository(
 
     suspend fun getAllActivities(): List<GroupBuyActivity> =
         activityProjection().first()
+
+    /** 本场变动历史（最早在前），供详情页截单后回看；无记录时返回空列表。 */
+    suspend fun listActivityChanges(activityId: String): List<ActivityChangeEvent> =
+        changeEventDao.listForActivity(activityId).map { it.toDomain() }
+
+    /** 本场变动历史的可观察流，供详情页随活动状态实时刷新。 */
+    fun observeActivityChanges(activityId: String): Flow<List<ActivityChangeEvent>> =
+        changeEventDao.observeForActivity(activityId)
+            .map { rows -> rows.map { it.toDomain() } }
+            .distinctUntilChanged()
+
+    /**
+     * 在既有事务内落一条本场变动；同场同类型同说明同点位重复到达时按唯一指纹去重，
+     * 不新增第二条。调用方保证在写活动的同一事务内调用，失败随事务整体回退。
+     */
+    private suspend fun recordChange(
+        activityId: String,
+        kind: ActivityChangeKind,
+        source: ChangeEvidenceSource,
+        detail: String? = null,
+        pointId: String? = null,
+        recordedAt: Long = clock.nowEpochMillis(),
+    ) {
+        val event = ActivityChangeEvent(
+            id = UUID.randomUUID().toString(),
+            activityId = activityId,
+            kind = kind,
+            recordedAtEpochMillis = recordedAt,
+            evidenceSource = source,
+            detail = detail?.trim().takeIf { !it.isNullOrBlank() },
+            pointId = pointId,
+        )
+        changeEventDao.insertIgnore(ActivityChangeEventEntity.fromDomain(event))
+    }
 
     /** 实体三态编码串还原为领域选择；引用态取 id，专用态取入口，缺失回落无入口。 */
     private fun GroupBuyActivityEntity.toActivityDomain(): GroupBuyActivity {
@@ -190,25 +226,29 @@ class GroupBuyRepository(
         val isCampusMeal = activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
         // 线上团购无午 / 晚餐段与用餐日概念（GLOSSARY.md「开团活动」）：任何草稿、既有脏记录
         // 或时刻推演都不得为其回填用餐日 / 餐段；仅校园团餐允许保留或按锚点时刻推演。
+        val declaredSlot = MealIdentity.declaredMeal(draft.summary)
         val mealDate = if (isCampusMeal) {
-            draft.mealDateEpochDay
-                ?: existing?.mealDateEpochDay
-                ?: draft.takeIf { it.mealDateResolved }?.let {
-                    MealIdentity.mealDateEpochDay(
-                        draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone,
-                    )
-                }
+            val pickup = draft.pickupAtEpochMillis.takeIf { draft.mealDateResolved }
+            MealIdentity.resolveMealDate(
+                draft.mealDateEpochDay,
+                existing?.mealDateEpochDay,
+                pickup,
+                zone,
+            )
         } else {
             null
         }
         val mealSlot = if (isCampusMeal) {
-            draft.mealSlot
-                ?: existing?.mealSlot?.takeIf { draft.mealSlotResolved }
-                ?: draft.takeIf { it.mealSlotResolved }?.let {
-                    MealIdentity.mealSlot(
-                        draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone,
-                    )
-                }
+            val inferred = draft.takeIf { draft.mealSlotResolved }?.let {
+                MealIdentity.mealSlot(
+                    draft.openAtEpochMillis, draft.cutoffAtEpochMillis, draft.pickupAtEpochMillis, zone,
+                )
+            }
+            MealIdentity.resolveMealSlot(
+                draft.mealSlot,
+                existing?.mealSlot?.takeIf { draft.mealSlotResolved } ?: declaredSlot,
+                inferred,
+            )
         } else {
             null
         }
@@ -321,6 +361,15 @@ class GroupBuyRepository(
             manuallyEdited = true,
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
+        if (disposition == GroupBuyDisposition.SKIPPED &&
+            existing.disposition != GroupBuyDisposition.SKIPPED
+        ) {
+            recordChange(activityId, ActivityChangeKind.CANCELED, ChangeEvidenceSource.MANUAL)
+        } else if (disposition == GroupBuyDisposition.JOINED &&
+            existing.disposition != GroupBuyDisposition.JOINED
+        ) {
+            recordChange(activityId, ActivityChangeKind.JOINED, ChangeEvidenceSource.MANUAL)
+        }
         return requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
     }
 
@@ -333,12 +382,15 @@ class GroupBuyRepository(
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
         upsertActivity(updated)
+        if (closed && !existing.isClosed) {
+            recordChange(activityId, ActivityChangeKind.CLOSED, ChangeEvidenceSource.MANUAL)
+        }
         return requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
     }
 
     /**
      * 「已收到货」结单：以当下作为收货时刻，时间来源记为人工，接单状态置为已停接，
-     * 同时结束这场活动；人工锁定后的收货时刻不被后续自动捕获覆盖。
+     * 同时结束这场活动；人工锁定后的收货时刻后续自动捕获不得覆盖。
      */
     suspend fun confirmReceipt(activityId: String): GroupBuyActivity {
         val existing = requireNotNull(activityDao.getById(activityId)) { "开团活动不存在" }
@@ -352,6 +404,9 @@ class GroupBuyRepository(
             updatedAtEpochMillis = now,
         )
         upsertActivity(updated)
+        if (existing.pickupAtEpochMillis == null) {
+            recordChange(activityId, ActivityChangeKind.COMPLETED, ChangeEvidenceSource.MANUAL, recordedAt = now)
+        }
         return requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
     }
 
@@ -376,6 +431,7 @@ class GroupBuyRepository(
                     )
                 }
         }
+        changeEventDao.deleteForActivity(activityId)
         activityDao.delete(activityId)
     }
 
@@ -589,7 +645,11 @@ class GroupBuyRepository(
             },
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
+        val delayed = target.deliveryStartEpochMillis?.let { pickup > it } == true
         activityDao.updateActivity(updated)
+        if (delayed) {
+            recordChange(target.id, ActivityChangeKind.DELIVERY_DELAYED, ChangeEvidenceSource.CAPTURED)
+        }
         updated.toDomainWithLinks()
     }
 
@@ -631,6 +691,9 @@ class GroupBuyRepository(
             updatedAtEpochMillis = clock.nowEpochMillis(),
         )
         upsertActivity(entityOf(updated))
+        if (!existing.isClosed) {
+            recordChange(activityId, ActivityChangeKind.CLOSED, ChangeEvidenceSource.CAPTURED)
+        }
         return updated
     }
 
@@ -1079,6 +1142,17 @@ class GroupBuyRepository(
             updatedAtEpochMillis = now,
         )
         upsertActivity(entityOf(updated))
+        if (existing.disposition != GroupBuyDisposition.JOINED) {
+            recordChange(activityId, ActivityChangeKind.JOINED, ChangeEvidenceSource.MANUAL)
+        }
+        if (cleanPointId != null && cleanPointId != existing.actualPickupPointId) {
+            recordChange(activityId, ActivityChangeKind.PICKUP_POINT_CHANGED,
+                ChangeEvidenceSource.MANUAL, pointId = cleanPointId)
+        }
+        if (cleanNote != null && cleanNote != existing.pickupNote) {
+            recordChange(activityId, ActivityChangeKind.NOTE_CHANGED,
+                ChangeEvidenceSource.MANUAL, detail = cleanNote)
+        }
         if (cleanPointId != null) {
             val resolvedSourceId = watchSourceId?.takeIf { it.isNotBlank() }
                 ?: watchSourceDao.listForMerchant(existing.merchantId).singleOrNull()?.id
@@ -1095,12 +1169,16 @@ class GroupBuyRepository(
     suspend fun completeCampusActivity(activityId: String): GroupBuyActivity {
         val existing = requireNotNull(activityDao.getById(activityId)) { "开团活动不存在" }
         require(existing.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) { "仅校园团餐可标记已取餐" }
+        val now = clock.nowEpochMillis()
         val updated = existing.copy(
             isClosed = true,
             bookingState = BookingState.CLOSED,
-            updatedAtEpochMillis = clock.nowEpochMillis(),
+            updatedAtEpochMillis = now,
         )
         upsertActivity(updated)
+        if (!existing.isClosed) {
+            recordChange(activityId, ActivityChangeKind.COMPLETED, ChangeEvidenceSource.MANUAL, recordedAt = now)
+        }
         return requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
     }
 

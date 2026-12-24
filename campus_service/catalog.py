@@ -29,8 +29,13 @@ def snapshot(row):
     if "derivedFrom" in content:
         origin = content["derivedFrom"]
         public["derivedFrom"] = {key: origin[key] for key in ("workId", "version", "author", "name")}
+    if "themes" in content:
+        public["themes"] = content["themes"]
+    if "cover" in content:
+        public["cover"] = content["cover"]
     keys = ("name", "supplyMode", "aliases", "groups", "ruleNote",
-            "bookingWindowRules", "groupTemplates", "pickupPoints", "messageAccess")
+            "bookingWindowRules", "groupTemplates", "pickupPoints", "messageAccess",
+            "entryKind", "placeId", "placeKind", "parentCanteenId", "recommendedDish")
     public["merchants"] = [{key: m[key] for key in keys if key in m} for m in content["merchants"]]
     publication.validate(public)
     return public

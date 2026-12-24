@@ -33,6 +33,13 @@ data class ZoneSpaceSummary(
     val remainingAgainstCap: Int?,
 )
 
+/**
+ * 件数对比文案：仅在已设上限时显示「16 / 20 件」；未设上限只给现货件数。
+ * 件数只反映相对用户设定上限的数量，不据此推断实际体积。
+ */
+fun ZoneSpaceSummary.capComparisonText(): String =
+    softItemCap?.let { cap -> "$currentItemCount / $cap 件" } ?: "$currentItemCount 件"
+
 /** 一笔「已下单、尚未一键入库」的线上团购跟团订单在途排单。 */
 data class InflightOrderEntry(
     val activityId: String,

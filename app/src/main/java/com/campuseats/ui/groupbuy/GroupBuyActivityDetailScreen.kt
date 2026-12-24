@@ -63,10 +63,13 @@ import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.OrderFulfillmentState
+import com.campuseats.storage.ActivityChangeEvent
+import com.campuseats.storage.ActivityChangeKind
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
@@ -156,8 +159,14 @@ fun GroupBuyActivityDetailHost(
         }
     }
     val audit = entryContext?.audit
+    val changes by produceState<List<ActivityChangeEvent>>(emptyList(), activity?.id) {
+        value = emptyList()
+        val target = activity ?: return@produceState
+        container.groupBuyRepository.observeActivityChanges(target.id).collect { value = it }
+    }
     GroupBuyActivityDetailScreen(
         captureAudit = audit,
+        changes = changes,
         watchSources = entryContext?.sources,
         onOpenMerchantDetail = { activity?.let { onOpenMerchantDetail(it.merchantId) } },
         onCopyMerchantName = profile?.let { merchant ->
@@ -172,6 +181,7 @@ fun GroupBuyActivityDetailHost(
         pickupPoints = pickupPoints,
         rememberedPickupPointId = activity?.let { pickupMemory(it)?.lastPickupPointId },
         importedOrderIds = importedOrderIds,
+        lookupExistingItems = { container.pantryRepository.itemsForOrder(it) },
         zoneId = container.clock.zoneId(),
         nowEpochMillis = container.clock.nowEpochMillis(),
         todayEpochDay = container.clock.today().toEpochDay().toInt(),
@@ -311,6 +321,8 @@ fun GroupBuyActivityDetailScreen(
     pickupPoints: List<PickupPoint>,
     rememberedPickupPointId: String?,
     importedOrderIds: Set<String>,
+    /** 查询已关联到指定跟团订单的囤货批次，供收货入库前核对已入库量。 */
+    lookupExistingItems: suspend (String) -> List<PantryItem> = { emptyList() },
     zoneId: ZoneId,
     nowEpochMillis: Long,
     todayEpochDay: Int,
@@ -341,6 +353,7 @@ fun GroupBuyActivityDetailScreen(
     onOpenAiSettings: () -> Unit = {},
     onDismissVisionEntry: (() -> Unit)? = null,
     captureAudit: CaptureAuditLog? = null,
+    changes: List<ActivityChangeEvent> = emptyList(),
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
@@ -519,6 +532,13 @@ fun GroupBuyActivityDetailScreen(
                             },
                         )
                     }
+
+                    ActivityChangeTimelineSection(
+                        activity = activity,
+                        changes = changes,
+                        pointNameById = pointNameById,
+                        zoneId = zoneId,
+                    )
                 }
             }
         }
@@ -610,12 +630,16 @@ fun GroupBuyActivityDetailScreen(
 
     importTarget?.let { order ->
         val current = activity ?: return@let
+        val existingItems by produceState<List<PantryItem>>(emptyList(), order.id) {
+            value = lookupExistingItems(order.id)
+        }
         OrderPantryImportDialog(
             order = order,
             merchantId = current.merchantId,
             merchantName = merchantName,
             todayEpochDay = todayEpochDay,
             alreadyImported = order.id in importedOrderIds,
+            existingItems = existingItems,
             onDismiss = { importTarget = null },
             onConfirm = { drafts ->
                 onImportOrder(order, drafts)
@@ -844,6 +868,75 @@ private fun ReadOnlyActivityHeader(
                 }
             }
 
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ActivityChangeTimelineSection(
+    activity: GroupBuyActivity,
+    changes: List<ActivityChangeEvent>,
+    pointNameById: Map<String, String>,
+    zoneId: ZoneId,
+) {
+    if (changes.isEmpty()) return
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_detail_changes"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "本场变动",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "最近更新 ${GroupBuyTimes.instantText(activity.updatedAtEpochMillis, zoneId)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("activity_detail_last_updated"),
+                )
+            }
+            changes.forEachIndexed { index, change ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_detail_change_$index"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        text = change.kind.displayName,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val pointLabel = change.pointId?.let { pointNameById[it] }
+                    val detail = listOfNotNull(change.detail, pointLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    Text(
+                        text = if (detail.isNotBlank()) detail else change.kind.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = GroupBuyTimes.instantText(change.recordedAtEpochMillis, zoneId),
+                        style = MaterialTheme.typography.bodySmall.tabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
     }
 }

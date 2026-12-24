@@ -26,6 +26,8 @@ data class PantryImportRow(
     val allocatedPaidCents: Long? = null,
     val sourceScreenshotHash: String? = null,
     val recognizedSpec: String? = null,
+    /** 该商品已从本单入库的数量（只读核对用）；null 表示尚未入库。 */
+    val alreadyStockedQuantity: Int? = null,
 )
 
 /**

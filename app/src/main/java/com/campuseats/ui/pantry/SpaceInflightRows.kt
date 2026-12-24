@@ -31,8 +31,14 @@ internal fun PurchaseItemArt(merchantId: String?, itemNames: List<String>) {
  */
 @Composable
 fun ZoneSummaryLine(zone: ZoneSpaceSummary) {
+    val note = zone.capacityNote?.takeIf { it.isNotBlank() }
     Text(
-        text = "${zone.storageType.displayName}：现货 ${zone.currentItemCount} 份，${zone.effectiveStatus.displayName}",
+        text = buildString {
+            append(zone.storageType.displayName)
+            append("：现货 ").append(zone.currentItemCount).append(" 份")
+            append("，").append(zone.effectiveStatus.displayName)
+            if (note != null) append("，备注：").append(note)
+        },
         style = MaterialTheme.typography.bodySmall,
     )
 }

@@ -16,7 +16,9 @@ class Mobile(CatalogTest):
     def test_visit(self):
         self.publish(name="南区早餐", campus="南区")
         self.publish(name="别校午餐", school="别校")
-        self.publish(name="北区午餐", note="<b>周一</b>")
+        self.publish(name="北区午餐", note="<b>周一</b>", themes=["午餐", "清淡"],
+                     merchants=[dict(name="饭团", supplyMode="CAMPUS_GROUP_MEAL",
+                                     recommendedDish=dict(name="打抛饭", price="12 元", reason="锅气足"))])
         self.publish(name="北区晚餐", author="小乔")
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
@@ -33,6 +35,8 @@ class Mobile(CatalogTest):
             page.get_by_label("校区").select_option(label="北区")
             expect(page.locator("article")).to_have_count(2)
             expect(page.locator("main")).to_contain_text("<b>周一</b>")
+            expect(page.locator("main")).to_contain_text("主题：午餐、清淡")
+            expect(page.locator("main")).to_contain_text("打抛饭")
             expect(page.locator("main")).to_contain_text("小乔")
             assert page.evaluate("document.body.scrollWidth <= innerWidth")
             page.get_by_label("校区").select_option(label="南区")

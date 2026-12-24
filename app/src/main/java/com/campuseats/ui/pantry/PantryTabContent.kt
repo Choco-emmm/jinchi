@@ -64,8 +64,10 @@ import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.ReplenishmentEntry
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.TrackedItemDraft
 import com.campuseats.storage.expiryRelativeLabel
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.components.FoodArtTags
@@ -118,6 +120,11 @@ fun PantryTabContent(
     onLogMeal: (PantryItem) -> Unit,
     onLaunchReplenishment: (ReplenishmentEntry) -> Unit,
     onStapleFromPantry: (PantryItem) -> Unit,
+    priceCheckPlans: List<PriceCheckPlan> = emptyList(),
+    onSetAvoid: (ReplenishmentEntry) -> Unit = {},
+    onToggleLink: (ReplenishmentEntry) -> Unit = {},
+    onLaunchPlan: (PriceCheckPlan) -> Unit = {},
+    onSaveTrackedDraft: (TrackedItemDraft) -> Unit = {},
     spaceSnapshot: PantrySpaceSnapshot,
     onSetSpaceStatus: (PantryStorageType, PantrySpaceStatus) -> Unit,
     onSetSpaceCap: (PantryStorageType, Int?) -> Unit,
@@ -145,6 +152,8 @@ fun PantryTabContent(
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var adjustItem by remember { mutableStateOf<PantryItem?>(null) }
     var notice by remember { mutableStateOf<PantryItem?>(null) }
+    var manualStockEntry by remember { mutableStateOf<ReplenishmentEntry?>(null) }
+    var noteEntry by remember { mutableStateOf<ReplenishmentEntry?>(null) }
     var showVisionGuide by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
     if (showVisionGuide) {
@@ -319,7 +328,13 @@ fun PantryTabContent(
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         ReplenishmentSection(
                             entries = replenishment,
+                            plans = priceCheckPlans,
                             onLaunch = onLaunchReplenishment,
+                            onManualStock = { manualStockEntry = it },
+                            onEditNote = { noteEntry = it },
+                            onSetAvoid = onSetAvoid,
+                            onToggleLink = onToggleLink,
+                            onLaunchPlan = onLaunchPlan,
                         )
                     }
                 }
@@ -447,6 +462,32 @@ fun PantryTabContent(
         )
     }
 
+    manualStockEntry?.let { entry ->
+        PantryEditorDialog(
+            existing = null,
+            merchants = merchants,
+            todayEpochDay = todayEpochDay,
+            initialMerchantId = entry.tracked.merchantId,
+            initialItemName = entry.tracked.itemName,
+            onDismiss = { manualStockEntry = null },
+            onSave = { draft ->
+                onSaveDraft(draft)
+                manualStockEntry = null
+            },
+        )
+    }
+
+    noteEntry?.let { entry ->
+        TrackedItemEditorDialog(
+            existing = entry.tracked,
+            onDismiss = { noteEntry = null },
+            onSave = { draft ->
+                onSaveTrackedDraft(draft)
+                noteEntry = null
+            },
+        )
+    }
+
     if (manual || screenshotUri != null) {
         PantryScreenshotImportDialog(
             manual = manual,
@@ -560,7 +601,7 @@ private fun PantryControls(
                 tag = "pantry_zone_all",
                 onClick = { onZoneChange(null) },
             )
-            PantryStorageType.entries.forEach { type ->
+            PantryStorageType.physicalZones.forEach { type ->
                 ZoneFilterChip(
                     label = type.displayName,
                     selected = zoneFilter == type,
@@ -568,6 +609,12 @@ private fun PantryControls(
                     onClick = { onZoneChange(type) },
                 )
             }
+            ZoneFilterChip(
+                label = PantryStorageType.UNSET.displayName,
+                selected = zoneFilter == PantryStorageType.UNSET,
+                tag = "pantry_zone_UNSET",
+                onClick = { onZoneChange(PantryStorageType.UNSET) },
+            )
             TextButton(onClick = { onGridChange(!grid) }) {
                 Text(if (grid) "列表" else "网格")
             }

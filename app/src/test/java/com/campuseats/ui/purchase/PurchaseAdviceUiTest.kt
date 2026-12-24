@@ -168,6 +168,7 @@ class PurchaseAdviceUiTest {
                 GroupBuyOrderDraft(
                     activityId = activityId,
                     items = names.map { GroupBuyOrderItem(it, 2, 900) },
+                    shipDateEpochDay = 20_000L,
                 ),
             )
         }
@@ -186,7 +187,7 @@ class PurchaseAdviceUiTest {
                 ).performScrollTo().assertIsDisplayed()
             }
         }
-        composeRule.onNodeWithText("在途 面包房：斑斓素米、玄米青苹果米堡、抹茶流心麻薯软欧（6 份）")
+        composeRule.onNodeWithText("运输中 面包房：斑斓素米、玄米青苹果米堡、抹茶流心麻薯软欧（6 份）")
             .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag(FoodArtTags.image("food_b01_soy"), useUnmergedTree = true)
             .performScrollTo().assertIsDisplayed()

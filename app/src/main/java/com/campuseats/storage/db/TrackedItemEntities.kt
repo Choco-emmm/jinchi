@@ -36,6 +36,7 @@ data class TrackedItemEntity(
     val targetPriceNote: String?,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+    val linkedOrderId: String? = null,
 ) {
     fun toDomain(): TrackedItem = TrackedItem(
         id = id,
@@ -43,6 +44,7 @@ data class TrackedItemEntity(
         itemName = itemName,
         tag = tag,
         targetPriceNote = targetPriceNote,
+        linkedOrderId = linkedOrderId,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -55,6 +57,7 @@ data class TrackedItemEntity(
                 itemName = draft.itemName,
                 tag = draft.tag,
                 targetPriceNote = draft.targetPriceNote,
+                linkedOrderId = draft.linkedOrderId,
                 createdAtEpochMillis = existing?.createdAtEpochMillis ?: 0L,
                 updatedAtEpochMillis = existing?.updatedAtEpochMillis ?: 0L,
             )

@@ -41,7 +41,7 @@ class SpaceInflightOverviewBarUiTest {
         received: List<InflightOrderEntry> = emptyList(),
         pendingShipment: List<InflightOrderEntry> = emptyList(),
     ): PantrySpaceSnapshot = PantrySpaceSnapshot(
-        zones = PantryStorageType.entries.map { zone ->
+        zones = PantryStorageType.physicalZones.map { zone ->
             ZoneSpaceSummary(
                 storageType = zone,
                 currentItemCount = 0,
@@ -234,6 +234,42 @@ class SpaceInflightOverviewBarUiTest {
         composeRule.waitForIdle()
         assertThat(noteCalls).containsExactly(PantryStorageType.FRIDGE to "剩一格冷藏层")
         composeRule.onNodeWithTag("space_note_save_FRIDGE").assertDoesNotExist()
+    }
+
+    @Test
+    fun zoneSummary_showsCapComparisonOnlyWhenCapSetAndSurfacesManualStatusAndNote() {
+        val snapshot = PantrySpaceSnapshot(
+            zones = listOf(
+                ZoneSpaceSummary(
+                    storageType = PantryStorageType.FRIDGE,
+                    currentItemCount = 16,
+                    manualStatus = PantrySpaceStatus.PLENTY,
+                    softItemCap = 20,
+                    capacityNote = "两层搁架",
+                    effectiveStatus = PantrySpaceStatus.PLENTY,
+                    remainingAgainstCap = 4,
+                ),
+                ZoneSpaceSummary(
+                    storageType = PantryStorageType.FREEZER,
+                    currentItemCount = 4,
+                    manualStatus = PantrySpaceStatus.UNSET,
+                    softItemCap = null,
+                    capacityNote = null,
+                    effectiveStatus = PantrySpaceStatus.UNSET,
+                    remainingAgainstCap = null,
+                ),
+            ),
+            inflightOrders = emptyList(),
+        )
+        mount(snapshot)
+
+        composeRule.onNodeWithTag("space_overview_toggle").performClick()
+
+        // 仅在设上限后显示「16 / 20 件」；未设上限只给现货件数，不从件数推断体积。
+        composeRule.onNodeWithText("16 / 20 件").assertIsDisplayed()
+        composeRule.onNodeWithText("4 件").assertIsDisplayed()
+        // 备注优先展示在汇总行（手动状态由状态芯片组表达）。
+        composeRule.onNodeWithText("备注：两层搁架").assertIsDisplayed()
     }
 
     @Test

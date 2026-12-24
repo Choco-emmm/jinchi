@@ -305,6 +305,19 @@ data class GroupBuyActivityDto(
     val pickupNote: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+    /** 本场变动记录（B29）；旧备份 / 模板缺该字段按空列表恢复。 */
+    val changes: List<ActivityChangeEventDto> = emptyList(),
+)
+
+@Serializable
+data class ActivityChangeEventDto(
+    val id: String,
+    val kind: String,
+    val recordedAtEpochMillis: Long,
+    /** 证据来源枚举名；旧备份缺字段 / 非法枚举名按 MANUAL 回退。 */
+    val evidenceSource: String = "MANUAL",
+    val detail: String? = null,
+    val pointId: String? = null,
 )
 
 @Serializable
@@ -399,6 +412,7 @@ data class TrackedItemDto(
     val itemName: String,
     val tag: String,
     val targetPriceNote: String? = null,
+    val linkedOrderId: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 )

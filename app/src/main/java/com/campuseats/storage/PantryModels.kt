@@ -3,14 +3,21 @@ package com.campuseats.storage
 import com.campuseats.core.Money
 import java.time.LocalDate
 
-/** 囤货条目存放方式：常温 / 冷藏 / 冷冻。 */
+/**
+ * 囤货条目存放方式：常温 / 冷藏 / 冷冻；[UNSET] 表示用户尚未选择存放方式，
+ * 只用于列表筛选与条目展示，不参与三温区空间配置与件数汇总。
+ */
 enum class PantryStorageType(val displayName: String) {
     ROOM_TEMP("常温"),
     FRIDGE("冷藏"),
     FREEZER("冷冻"),
+    UNSET("未设置"),
     ;
 
     companion object {
+        /** 三个有实体存储空间的温区：空间配置、件数汇总与概览只按这三档分组。 */
+        val physicalZones: List<PantryStorageType> = listOf(ROOM_TEMP, FRIDGE, FREEZER)
+
         /** 备份 / 旧数据回退：未知枚举值回退到常温，不抛异常。 */
         fun fromRaw(raw: String?): PantryStorageType =
             runCatching { valueOf(raw ?: "") }.getOrDefault(ROOM_TEMP)

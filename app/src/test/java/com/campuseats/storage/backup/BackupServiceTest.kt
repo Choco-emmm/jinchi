@@ -19,6 +19,8 @@ import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.ActivityCustomEntry
 import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.ActivityChangeKind
+import com.campuseats.storage.ChangeEvidenceSource
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.ChannelEntryDraft
@@ -2505,6 +2507,8 @@ class BackupServiceTest {
             ),
         )
         seedPantryAndTracked(merchant.merchant.id)
+        val seededTracked = tracked.observeAll().first().single()
+        tracked.setLinkedOrder(seededTracked.id, "order-521")
 
         val text = service.encode(service.exportFull())
 
@@ -2532,6 +2536,104 @@ class BackupServiceTest {
         assertThat(restoredTracked.itemName).isEqualTo("生吐司")
         assertThat(restoredTracked.tag).isEqualTo(TrackedItemTag.STAPLE)
         assertThat(restoredTracked.targetPriceNote).isEqualTo("20 元以内")
+        assertThat(restoredTracked.linkedOrderId).isEqualTo("order-521")
+        targetDb.close()
+    }
+
+    @Test
+    fun pantryItemBackup_roundTripsUnsetStorageType() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "未归位店",
+                supplyMode = SupplyMode.RETAIL_BRAND,
+                channels = emptyList(),
+            ),
+        )
+        pantry.upsert(
+            PantryItemDraft(
+                merchantId = merchant.merchant.id,
+                itemName = "散装干货",
+                quantity = 2,
+                unit = "袋",
+                storageType = PantryStorageType.UNSET,
+            ),
+        )
+
+        val file = service.exportFull()
+        val dto = file.pantryItems.single()
+        assertThat(dto.storageType).isEqualTo(PantryStorageType.UNSET.name)
+
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(service.encode(file)),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-unset-zone")),
+        )
+
+        val restored = targetDb.pantryItemDao().getAll().single()
+        assertThat(restored.storageType).isEqualTo(PantryStorageType.UNSET)
+        targetDb.close()
+    }
+
+    @Test
+    fun fullBackupRoundTripsOrderReceiptAndPantryOrderLinkage() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "冷冻面包团",
+                supplyMode = SupplyMode.ONLINE_BAKERY,
+                channels = emptyList(),
+            ),
+        )
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                summary = "贝果可颂团",
+                disposition = GroupBuyDisposition.JOINED,
+            ),
+        )
+        val orderRepo = GroupBuyOrderRepository(database, clock)
+        val order = orderRepo.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1200),
+                ),
+            ),
+        )
+        orderRepo.setReceived(order.id, true)
+        pantry.importOrderItems(
+            sourceOrderId = order.id,
+            drafts = order.items.map { item ->
+                PantryItemDraft(
+                    merchantId = merchant.merchant.id,
+                    itemName = item.name,
+                    quantity = item.quantity,
+                    unit = "份",
+                    storageType = PantryStorageType.FREEZER,
+                    referencePriceCents = item.unitPriceCents,
+                )
+            },
+        )
+
+        val text = service.encode(service.exportFull())
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-linkage")),
+        )
+
+        val restoredOrder = GroupBuyOrderRepository(targetDb, clock).observeOrders().first().single()
+        assertThat(restoredOrder.received).isTrue()
+        val restoredPantry = targetDb.pantryItemDao().getAll()
+        assertThat(restoredPantry).hasSize(2)
+        assertThat(restoredPantry.map { it.sourceOrderId })
+            .containsExactly(restoredOrder.id, restoredOrder.id)
+        val restoredPantryRepo = PantryRepository(targetDb, clock)
+        assertThat(restoredPantryRepo.observeImportedOrderIds().first()).containsExactly(restoredOrder.id)
         targetDb.close()
     }
 
@@ -5239,5 +5341,60 @@ class BackupServiceTest {
         )
         assertThat(targetDb.takeoutOrderDao().getAll()).isEmpty()
         targetDb.close()
+    }
+
+    @Test
+    fun fullBackupRoundTripsActivityChangeEvents() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                id = "m-changes",
+                name = "变动校园馆",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                channels = emptyList(),
+            ),
+        )
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                summary = "变动团",
+                mealDateEpochDay = clock.today().toEpochDay(),
+                mealSlot = CampusMealSlot.DINNER,
+            ),
+        )
+        groupBuys.joinCampusActivity(activity.id, null, null)
+        groupBuys.completeCampusActivity(activity.id)
+
+        val file = service.exportFull()
+        val dtoChanges = file.groupBuyActivities.single().changes
+        assertThat(dtoChanges.map { it.kind }).containsAtLeast(
+            "JOINED",
+            "COMPLETED",
+        )
+
+        val text = service.encode(file)
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snapshots-activity-changes")),
+        )
+
+        val restored = GroupBuyRepository(targetDb, clock).listActivityChanges(activity.id)
+        assertThat(restored.map { it.kind.name }).containsAtLeast("JOINED", "COMPLETED")
+        assertThat(restored.first { it.kind == ActivityChangeKind.JOINED }.evidenceSource)
+            .isEqualTo(ChangeEvidenceSource.MANUAL)
+        targetDb.close()
+    }
+
+    @Test
+    fun legacyBackupWithoutActivityChanges_restoresEmptyListSafely() = runTest {
+        val legacy = BackupFile(
+            schemaVersion = 1,
+            mode = BackupMode.FULL,
+            exportedAtEpochMillis = clock.nowEpochMillis(),
+        )
+        val decoded = service.decode(service.encode(legacy))
+        assertThat(decoded.groupBuyActivities.flatMap { it.changes }).isEmpty()
     }
 }

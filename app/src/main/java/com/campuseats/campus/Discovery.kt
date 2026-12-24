@@ -32,7 +32,7 @@ data class CatalogDelivery(
 ) {
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
-            senderAppVersion, contentVersion)
+            senderAppVersion, contentVersion, themes = themes, cover = cover)
     }
 }
 
