@@ -3,14 +3,27 @@ package com.campuseats.capture
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
+import com.campuseats.delivery.DeliveryMessageMode
+import com.campuseats.delivery.DeliveryStage
+import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.reminder.GroupBuyReminderMessage
+import com.campuseats.reminder.GroupBuyReminderPort
+import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureAuditLogRepository
+import com.campuseats.storage.ChannelEntryDraft
+import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.DurableInboxRepository
+import com.campuseats.storage.GroupBuyActivityDraft
+import com.campuseats.storage.GroupBuyRepository
 import com.campuseats.storage.InboxEnqueueRequest
 import com.campuseats.storage.InboxStatus
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.PickupPointDraft
+import com.campuseats.storage.PickupPointRepository
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.WatchSourceRepository
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -69,6 +82,17 @@ class ScriptableCaptureSink : NotificationCaptureSink {
         calls += Call(groupKey, messageId, text, epochMillis, channelTarget)
         throwable?.let { throw it }
         return outcome
+    }
+}
+
+/** 记录到餐即时提醒；断言 B30 配送跟踪是否触达本人。 */
+private class FakeGroupBuyReminderPort : GroupBuyReminderPort {
+    val messages = mutableListOf<GroupBuyReminderMessage>()
+    override fun schedule(triggerAtEpochMillis: Long, message: GroupBuyReminderMessage) = Unit
+    override fun cancel(reminderId: String) = Unit
+    override fun cancelAll() = Unit
+    override fun notifyNow(message: GroupBuyReminderMessage) {
+        messages += message
     }
 }
 
@@ -166,6 +190,97 @@ class DurableInboxConsumerServiceTest {
         assertThat(logs.single().rejectReason).contains("履约")
         val done = inbox.observeAll().first().single()
         assertThat(done.status).isEqualTo(InboxStatus.DONE)
+    }
+
+    @Test
+    fun fulfillmentDeliveryNotice_recordsOwnPointEventNotifiesAndKeepsOriginal() = runTest {
+        val merchants = MerchantRepository(database, clock)
+        val groupBuys = GroupBuyRepository(database, clock)
+        val watchSources = WatchSourceRepository(database, clock)
+        val pickupPoints = PickupPointRepository(database, clock)
+        val reminder = FakeGroupBuyReminderPort()
+        val tracking = DeliveryTrackingService(groupBuys, watchSources, pickupPoints)
+
+        pickupPoints.upsert(PickupPointDraft(id = "pp-1", name = "三饭"))
+        pickupPoints.upsert(PickupPointDraft(id = "pp-2", name = "南门"))
+        val merchant = merchants.createMerchant(
+            MerchantDraft(
+                name = "二饭烤肉",
+                supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                stance = MerchantStance.TO_EXPLORE,
+                channels = listOf(
+                    ChannelEntryDraft(
+                        platform = ChannelPlatform.WECHAT_GROUP,
+                        label = "群接龙",
+                        rawTarget = "campus-eats://group/二饭烤肉",
+                        isPreferred = true,
+                    ),
+                ),
+            ),
+        )
+        val source = watchSources.save(merchant.merchant.id, "二饭烤肉群", WatchSourceType.GROUP_CHAT)
+        watchSources.setDeliveryConvention(source.id, DeliveryMessageMode.TEXT, "阿强")
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                mealDateEpochDay = clock.today().toEpochDay(),
+                mealSlot = CampusMealSlot.DINNER,
+                openAtEpochMillis = clock.nowEpochMillis() - 60_000L,
+                cutoffAtEpochMillis = clock.nowEpochMillis() + 10 * 60_000L,
+                providedPickupPointIds = listOf("pp-1", "pp-2"),
+            ),
+        )
+        groupBuys.joinCampusActivity(activity.id, "pp-1", null)
+
+        val service = DurableInboxConsumerService(
+            inbox = inbox,
+            sink = sink,
+            scheduler = scheduler,
+            clock = clock,
+            auditRepository = auditRepository,
+            watchSources = watchSources,
+            deliveryTrackingService = tracking,
+            groupBuyReminderPort = reminder,
+        )
+        sink.outcome = GroupBuyCaptureOutcome.FulfillmentIgnored
+
+        // 指定送餐员本人点位已到：正文前缀解析出「阿强」，与约定匹配，提醒本人。
+        service.enqueue(
+            InboxEnqueueRequest(
+                sourceKey = "二饭烤肉群",
+                messageId = "msg-d1",
+                text = "阿强:三饭已到",
+                epochMillis = clock.nowEpochMillis(),
+            ),
+        )
+        service.processDue()
+
+        assertThat(reminder.messages).hasSize(1)
+        assertThat(reminder.messages.single().activityIds).containsExactly(activity.id)
+        val events = groupBuys.listDeliveryEvents(activity.id)
+        assertThat(events).hasSize(1)
+        assertThat(events.single().stage).isEqualTo(DeliveryStage.ARRIVED)
+        assertThat(events.single().pointId).isEqualTo("pp-1")
+        assertThat(events.single().senderName).isEqualTo("阿强")
+
+        // 非指定送餐员：不提醒，仅保留原通知，落一条未命中的进展记录。
+        service.enqueue(
+            InboxEnqueueRequest(
+                sourceKey = "二饭烤肉群",
+                messageId = "msg-d2",
+                text = "隔壁:三饭已到",
+                epochMillis = clock.nowEpochMillis(),
+            ),
+        )
+        service.processDue()
+
+        assertThat(reminder.messages).hasSize(1)
+        assertThat(groupBuys.listDeliveryEvents(activity.id)).hasSize(2)
+        // 原通知保留：条目正常完成、不收起，也不改动实选点与取餐完成状态。
+        val entries = inbox.observeAll().first()
+        assertThat(entries.map { it.status }).containsExactly(InboxStatus.DONE, InboxStatus.DONE)
+        val after = groupBuys.getActivity(activity.id)
+        assertThat(after?.actualPickupPointId).isEqualTo("pp-1")
     }
 
     @Test
