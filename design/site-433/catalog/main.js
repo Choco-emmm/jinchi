@@ -124,7 +124,7 @@ function campusMatches(item) {
 
 function renderLists() {
   const matches = catalog.filter(campusMatches);
-  message.textContent = matches.length ? matches.length + ' 份清单 · 优先展示最近维护的清单' : '该校区暂无清单';
+  message.textContent = matches.length ? matches.length + ' 份食单 · 优先展示最近维护的食单' : '该校区暂无食单';
   for (const work of matches) {
     const card = document.createElement('article');
     const date = new Date(work.updated * 1000).toLocaleDateString('zh-CN');
@@ -230,7 +230,7 @@ async function apiPost(path, payload, token) {
 
 async function load() {
   retry.hidden = true;
-  message.textContent = '正在加载同校清单…';
+  message.textContent = '正在加载食单…';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
   try {
@@ -249,14 +249,14 @@ async function load() {
     } catch { aggregation = { merchants: [], dishes: [] }; }
     options(school, catalog.map(w => w.school), '请选择学校');
     if (!catalog.length) {
-      message.textContent = '暂无已发布的同校清单，请稍后再来。';
+      message.textContent = '暂无已发布的食单，请稍后再来。';
       retry.hidden = false;
       return;
     }
     changeSchool();
     document.querySelector('.filters').hidden = false;
   } catch {
-    message.textContent = navigator.onLine ? '清单加载失败，请稍后重试。' : '当前离线，请联网后重试。';
+    message.textContent = navigator.onLine ? '食单加载失败，请稍后重试。' : '当前离线，请联网后重试。';
     retry.hidden = false;
   } finally {
     clearTimeout(timeout);
@@ -291,7 +291,7 @@ reportForm.onsubmit = async (event) => {
     supplementForm.hidden = false;
   } catch (err) {
     reportError.textContent = err.reason === 'correction_uses_author_feedback'
-      ? '普通资料纠错不进入举报流程，请在今吃向清单作者反馈。'
+      ? '普通资料纠错不进入举报流程，请在今吃向食单作者反馈。'
       : '提交失败，请检查填写内容后重试。';
     reportError.hidden = false;
   } finally {
