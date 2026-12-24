@@ -20,6 +20,7 @@ import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.PlaceKind
+import com.campuseats.storage.OnlineScheduleRule
 import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
@@ -231,5 +232,15 @@ class RoomConverters {
         } else {
             BookingWindowRulesEnvelope()
         }
+    }
+
+    @TypeConverter
+    fun fromOnlineSchedule(value: OnlineScheduleRule?): String? =
+        value?.takeIf { it.isConfigured }?.let { json.encodeToString(it) }
+
+    @TypeConverter
+    fun toOnlineSchedule(raw: String?): OnlineScheduleRule? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<OnlineScheduleRule>(raw) }.getOrNull()
     }
 }

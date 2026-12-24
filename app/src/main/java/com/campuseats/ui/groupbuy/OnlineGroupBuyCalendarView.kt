@@ -41,6 +41,7 @@ import com.campuseats.storage.OnlineCalendarEventType
 import com.campuseats.storage.OnlineCalendarGroup
 import com.campuseats.storage.OnlineCalendarModel
 import com.campuseats.storage.OnlineGroupBuyCalendar
+import com.campuseats.storage.PredictedSession
 import com.campuseats.storage.formatLocalTimeShort
 import com.campuseats.ui.components.JinchiCard
 import java.time.LocalDate
@@ -66,16 +67,18 @@ internal fun OnlineGroupBuyCalendarView(
     merchantNames: Map<String, String>,
     todayEpochDay: Long,
     zoneId: ZoneId,
+    predictedSessions: List<PredictedSession> = emptyList(),
     onOpenActivity: (GroupBuyActivity) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val model = remember(activities, orders, todayEpochDay, zoneId) {
+    val model = remember(activities, orders, predictedSessions, todayEpochDay, zoneId) {
         OnlineGroupBuyCalendar.build(
             activities = activities,
             orders = orders,
             merchantNames = merchantNames,
             todayEpochDay = todayEpochDay,
             zoneId = zoneId,
+            predictedSessions = predictedSessions,
         )
     }
 
@@ -428,20 +431,35 @@ private fun PendingEventCard(
 
 @Composable
 private fun EventRow(event: OnlineCalendarEvent, zoneId: ZoneId, onOpenActivity: (String) -> Unit) {
+    val clickable = !event.predicted && !event.canceled
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onOpenActivity(event.activityId) },
+            .then(if (clickable) Modifier.clickable { onOpenActivity(event.activityId) } else Modifier),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(modifier = Modifier.size(8.dp).background(eventColor(event.type), RoundedCornerShape(50)))
         Column(Modifier.weight(1f)) {
-            Text(
-                event.type.label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    event.type.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                when {
+                    event.canceled -> Text(
+                        "本期取消",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                    event.predicted -> Text(
+                        "预计",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
             Text(
                 event.summary.ifBlank { "线上团购" },
                 style = MaterialTheme.typography.bodyMedium,

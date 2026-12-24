@@ -398,6 +398,13 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     onShareableSaved("已更新常用预订窗口（${rules.size} 条规则）")
                 }
             },
+            onUpdateOnlineScheduleRule = { rule ->
+                scope.launch {
+                    container.merchantRepository.updateOnlineScheduleRule(merchantId, rule)
+                    dailyHost.markDirty()
+                    onShareableSaved(if (rule.isConfigured) "已更新线上发团规律" else "已清空线上发团规律")
+                }
+            },
             onUpdateRuleNote = { ruleNote ->
                 scope.launch {
                     container.merchantRepository.updateRuleNote(merchantId, ruleNote)

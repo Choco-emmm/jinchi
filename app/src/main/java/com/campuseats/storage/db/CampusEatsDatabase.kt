@@ -75,7 +75,8 @@ import com.campuseats.storage.ChannelPlatform
     // 各补可选场所引用列；旧位置文本仅作展示，不回填归属，升到 51。
     // B29（#523）：活动本场变动记录表 activity_change_events（跟团 / 改点 / 延迟 / 取消 / 完成），升到 52。
     // B27（#521）：关注单品补可选 linkedOrderId 列（已确认关联的本地跟团订单），旧行为 null，升到 53。
-    version = 53,
+    // B21（#515）：商家表补线上团购长期发团规律 JSON 列；旧库为空即不定期，不生成预计场次，升到 54。
+    version = 54,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1281,6 +1282,16 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 53 → 54：B21（#515）商家表补线上团购长期发团规律 JSON 列。
+         * 旧库该列缺失即按 null 处理（不定期 / 未配置），不回填、不猜测；既有商家其余字段原样保留。
+         */
+        internal val MIGRATION_53_54 = object : Migration(53, 54) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `onlineSchedule` TEXT")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1458,6 +1469,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_50_51,
                     MIGRATION_51_52,
                     MIGRATION_52_53,
+                    MIGRATION_53_54,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)
