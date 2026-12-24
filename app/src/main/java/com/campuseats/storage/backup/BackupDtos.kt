@@ -325,6 +325,8 @@ data class GroupBuyOrderItemDto(
     val name: String,
     val quantity: Int,
     val unitPriceCents: Long,
+    /** 累计实收数量；旧版备份缺省为 0。 */
+    val receivedQuantity: Int = 0,
 )
 
 @Serializable

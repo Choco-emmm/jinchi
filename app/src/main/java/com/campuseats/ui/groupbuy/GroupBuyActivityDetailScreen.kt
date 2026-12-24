@@ -287,6 +287,15 @@ fun GroupBuyActivityDetailHost(
                 }.onFailure { onShowMessage(it.message ?: "收货状态更新失败") }
             }
         },
+        onRecordReceipt = { order, quantities ->
+            scope.launch {
+                runCatching {
+                    container.groupBuyOrderRepository.recordReceipt(order.id, quantities)
+                }.onSuccess {
+                    onShowMessage("已记录本次实收")
+                }.onFailure { onShowMessage(it.message ?: "记录收货失败") }
+            }
+        },
         onConfirmReceipt = {
             val target = activity ?: return@GroupBuyActivityDetailScreen
             scope.launch {
@@ -349,6 +358,7 @@ fun GroupBuyActivityDetailScreen(
     onDeleteOrder: (GroupBuyOrder) -> Unit = {},
     onImportOrder: suspend (GroupBuyOrder, List<PantryItemDraft>) -> Unit = { _, _ -> },
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onRecordReceipt: (GroupBuyOrder, List<Int>) -> Unit = { _, _ -> },
     onConfirmReceipt: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
     onDismissVisionEntry: (() -> Unit)? = null,
@@ -361,6 +371,7 @@ fun GroupBuyActivityDetailScreen(
     var editingOrder by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
     var checkInTarget by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
     var importTarget by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
+    var receiptTarget by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
     var previewImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var previewIndex by remember { mutableIntStateOf(0) }
 
@@ -509,6 +520,7 @@ fun GroupBuyActivityDetailScreen(
                             orders = orders,
                             importedOrderIds = importedOrderIds,
                             onOrderReceipt = onOrderReceipt,
+                            onRequestReceipt = { receiptTarget = it },
                             showReceiptConfirm = orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(
                                 activity,
                                 nowEpochMillis,
@@ -643,6 +655,25 @@ fun GroupBuyActivityDetailScreen(
             onDismiss = { importTarget = null },
             onConfirm = { drafts ->
                 onImportOrder(order, drafts)
+            },
+        )
+    }
+
+    receiptTarget?.let { order ->
+        val existingItems by produceState<List<PantryItem>>(emptyList(), order.id) {
+            value = lookupExistingItems(order.id)
+        }
+        val stockedByName = existingItems
+            .filter { it.sourceOrderId == order.id }
+            .groupBy { it.itemName.trim() }
+            .mapValues { (_, linked) -> linked.sumOf { it.quantity } }
+        OrderReceiptDialog(
+            order = order,
+            stockedByName = stockedByName,
+            onDismiss = { receiptTarget = null },
+            onConfirm = { quantities ->
+                receiptTarget = null
+                onRecordReceipt(order, quantities)
             },
         )
     }
@@ -1116,6 +1147,7 @@ private fun OnlineGroupBuyDetailBlock(
     orders: List<GroupBuyOrder>,
     importedOrderIds: Set<String>,
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit,
+    onRequestReceipt: (GroupBuyOrder) -> Unit,
     showReceiptConfirm: Boolean,
     onConfirmReceipt: () -> Unit,
     onAddOrder: () -> Unit,
@@ -1212,12 +1244,17 @@ private fun OnlineGroupBuyDetailBlock(
                         val visibleItems = if (expanded || allItems.size <= 3) allItems else allItems.take(3)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             visibleItems.forEach { item ->
+                                val ordered = item.quantity.coerceAtLeast(1)
+                                val received = item.receivedQuantity.coerceIn(0, ordered)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = "${item.name} ×${item.quantity}",
+                                        text = buildString {
+                                            append("${item.name} ×$ordered")
+                                            if (received > 0) append(" · 已收 $received")
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
@@ -1267,6 +1304,23 @@ private fun OnlineGroupBuyDetailBlock(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (pending) {
+                            Button(
+                                onClick = { onRequestReceipt(order) },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text("记收货") }
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    if (isImported) undo = true
+                                    else onOrderReceipt(order, false, false)
+                                },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text("已收货 · 撤销") }
+                            if (order.partiallyReceived) {
+                                TextButton(onClick = { onRequestReceipt(order) }) { Text("补收货") }
+                            }
+                        }
                         if (awaitingImport) {
                             Button(
                                 onClick = { if (!isImported) onImportOrder(order) },
@@ -1275,18 +1329,7 @@ private fun OnlineGroupBuyDetailBlock(
                             ) {
                                 Text(if (isImported) "已入库" else "一键入库")
                             }
-                            TextButton(
-                                onClick = {
-                                    if (!pending && isImported) undo = true
-                                    else onOrderReceipt(order, pending, false)
-                                },
-                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
-                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
                         } else {
-                            Button(
-                                onClick = { onOrderReceipt(order, pending, false) },
-                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
-                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
                             TextButton(
                                 onClick = { if (!isImported) onImportOrder(order) },
                                 enabled = !isImported,
@@ -1397,7 +1440,7 @@ private fun OrderStatusPill(order: GroupBuyOrder, importedOrderIds: Set<String>,
             MaterialTheme.colorScheme.onSecondaryContainer,
         )
         OrderFulfillmentState.AWAITING_IMPORT -> Triple(
-            "已收货 · 待入库",
+            if (order.partiallyReceived) "部分收货 · 待入库" else "已收货 · 待入库",
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
         )
