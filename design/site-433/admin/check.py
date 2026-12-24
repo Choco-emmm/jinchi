@@ -50,7 +50,7 @@ class AdminUi(CatalogTest):
         # Pending work with a contact to exercise contact confirmation.
         pending_with_contacts = self.post("works/submit", self.author, content=dict(
             sample(),
-            name="待审联系方式清单",
+            name="待审联系方式食单",
             merchants=[dict(
                 name="老张轻食",
                 supplyMode="CAMPUS_GROUP_MEAL",
@@ -58,7 +58,7 @@ class AdminUi(CatalogTest):
             )],
         ))
         pending_without_contacts = self.post("works/submit", self.author, content=dict(
-            sample(), name="待退回空白说明清单",
+            sample(), name="待退回空白说明食单",
         ))
         published = self.publish_contacts(
             name="已公开举报对象",
@@ -87,7 +87,7 @@ class AdminUi(CatalogTest):
             # Gate is shown and no data is loaded without a token.
             expect(page.locator("#gate")).to_be_visible()
             expect(page.locator("#console")).to_be_hidden()
-            expect(page.locator("body")).not_to_contain_text("待审联系方式清单")
+            expect(page.locator("body")).not_to_contain_text("待审联系方式食单")
             assert page.evaluate("localStorage.getItem('jinchi.admin.token') === null")
             assert page.evaluate("sessionStorage.getItem('jinchi.admin.token') === null")
 
@@ -105,7 +105,7 @@ class AdminUi(CatalogTest):
             page.locator("#remember-token").check()
             page.locator("#gate-submit").click()
             expect(page.locator("#console")).to_be_visible()
-            expect(page.locator("#works-list")).to_contain_text("待审联系方式清单")
+            expect(page.locator("#works-list")).to_contain_text("待审联系方式食单")
             expect(page.locator("#gate")).to_be_hidden()
             assert page.locator("#admin-token").input_value() == ""
             assert "admin" not in page.evaluate("location.search + location.hash")
@@ -128,7 +128,7 @@ class AdminUi(CatalogTest):
             assert page.evaluate("window.__installPrompted === true")
 
             # On a narrow phone screen, pending cards are collapsed by default with a compact summary.
-            card = page.locator("article", has_text="待审联系方式清单")
+            card = page.locator("article", has_text="待审联系方式食单")
             toggle = card.get_by_role("button", name="展开核对")
             expect(toggle).to_be_visible()
             expect(card.locator(".card-body")).to_be_hidden()
@@ -145,21 +145,21 @@ class AdminUi(CatalogTest):
             card.locator("input[data-role=work-contact-confirm]").check()
             expect(approve).to_be_enabled()
             approve.click()
-            expect(page.locator("#global-message")).to_contain_text("已通过《待审联系方式清单》")
-            card = page.locator("article", has_text="待审联系方式清单")
+            expect(page.locator("#global-message")).to_contain_text("已通过《待审联系方式食单》")
+            card = page.locator("article", has_text="待审联系方式食单")
             expect(card).to_contain_text("已发布")
             expect(card.get_by_role("button", name="通过并发布")).to_have_count(0)
             assert any(w["id"] == pending_with_contacts["id"] and w["status"] == "published"
                        for w in self.post("admin/works", "admin")["works"])
 
             # Return requires a reason; after filling it succeeds.
-            card = page.locator("article", has_text="待退回空白说明清单")
+            card = page.locator("article", has_text="待退回空白说明食单")
             card.get_by_role("button", name="展开核对").click()
             card.get_by_role("button", name="退回修改").click()
             expect(card.locator(".error")).to_contain_text("必须填写处理原因")
             card.locator("textarea[data-role=work-reason]").fill("简介缺少有效说明")
             card.get_by_role("button", name="退回修改").click()
-            expect(page.locator("#global-message")).to_contain_text("已退回《待退回空白说明清单》")
+            expect(page.locator("#global-message")).to_contain_text("已退回《待退回空白说明食单》")
             returned = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == pending_without_contacts["id"])
             self.assertEqual(("returned", "简介缺少有效说明"), (returned["status"], returned["reason"]))
 

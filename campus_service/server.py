@@ -286,7 +286,7 @@ def send_mail(to, subject, body):
 
 
 def send_code(email, code):
-    _send_email(email, "今吃 · 清单作者登录验证码",
+    _send_email(email, "今吃 · 食单作者登录验证码",
                 f"你的验证码是 {code}，10 分钟内有效。请勿转发。如非本人操作，请忽略。")
 
 
