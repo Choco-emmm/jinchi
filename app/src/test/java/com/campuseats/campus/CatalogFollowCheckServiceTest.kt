@@ -243,6 +243,51 @@ class CatalogFollowCheckServiceTest {
     }
 
     @Test
+    fun skippedVersionDoesNotSuppressContactStopNoticeAndLaterVersionChecksNormally() {
+        runBlocking {
+        initStore()
+        val campus = CampusListService { path: String, _: JsonObject, _: String? ->
+            if (path == "catalog/notices") {
+                buildJsonObject {
+                    put("notices", Json.encodeToJsonElement(listOf(
+                        CatalogContactNotice("w-a", "e1", "wechatId", clock.nowEpochMillis()),
+                    )))
+                }
+            } else {
+                buildJsonObject {
+                    put("works", Json.encodeToJsonElement(listOf(work("w-a", 9, listOf("e1")))))
+                }
+            }
+        }
+        val check = CatalogFollowCheckService(followStore, campus, preferences, clock)
+        val base = work("w-a", 8, listOf("e1"))
+        followStore.follow(base, delivery(base), clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY)
+        followStore.skipVersion("w-a", 9)
+
+        // 跳过第 9 版只屏蔽普通更新提醒；同一来源的停用/联系方式提醒走独立流程，不被屏蔽。
+        val first = check.check() as CatalogCheckOutcome.Checked
+        assertThat(first.notices.map { it.workId }).doesNotContain("w-a")
+
+        val contact = campus.contactNotices(listOf("w-a" to "e1"))
+        assertThat(contact.single().workId).isEqualTo("w-a")
+        assertThat(contact.single().entryId).isEqualTo("e1")
+        assertThat(contact.single().field).isEqualTo("wechatId")
+
+        // 后续第 10 版仍按本机实际采用版本正常核对并提醒。
+        val resumedCampus = CampusListService { _: String, _: JsonObject, _: String? ->
+            buildJsonObject {
+                put("works", Json.encodeToJsonElement(listOf(work("w-a", 10, listOf("e1")))))
+            }
+        }
+        val resumed = CatalogFollowCheckService(followStore, resumedCampus, preferences, clock)
+            .check(force = true) as CatalogCheckOutcome.Checked
+        assertThat(resumed.notices.map { it.workId }).containsExactly("w-a")
+        assertThat(resumed.notices.single().adoptedVersion).isEqualTo(8)
+        assertThat(resumed.notices.single().latestVersion).isEqualTo(10)
+        }
+    }
+
+    @Test
     fun removedEntryRemindsOnceAndEndsFollowWithoutInheritingRebuiltEntry(): Unit = runBlocking {
         initStore()
         val v9 = listOf(work("w-a", 9, listOf("e1")))

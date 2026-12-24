@@ -374,6 +374,8 @@ class CampusCatalogUpdateService(
     private val backupService: BackupService,
     private val followStore: CampusFollowStore,
     private val clock: Clock,
+    /** 测试用：在采纳 staged 阶段中途抛错，用于验证失败回退；生产为 null。 */
+    private val applyFailureHook: (suspend () -> Unit)? = null,
 ) {
     private val lock = Mutex()
 
@@ -416,6 +418,29 @@ class CampusCatalogUpdateService(
         if (followed.adoptedVersion >= latest.contentVersion) {
             return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
         }
+        // 采纳前快照关注记录与该清单导入行，供失败时整体回退。
+        val originalImports = database.catalogImportDao().forWork(work.id)
+        try {
+            val staged = database.withTransaction { applyStage(work, latest, selection, followed) }
+            // 本机 DB 写入已随事务提交成功后，再落关注记录；失败时不进入这一步。
+            followStore.save(staged.followed)
+            CampusUpdateOutcome(
+                staged.followed, staged.result, staged.appliedFields,
+            )
+        } catch (t: Throwable) {
+            // Room 事务已回滚本机商家/分组/取餐点/联系方式/导入行；这里再防御性恢复关注文件
+            // 与导入行，保证 adoptedVersion、skipped/ended 标志及本机绑定不被部分写入污染。
+            followStore.save(followed)
+            restoreImports(work.id, originalImports)
+            throw t
+        }
+    }
+
+    /** 在单库事务内完成本机改动；只返回待落库的关注状态与结果，不直接写关注文件。 */
+    private suspend fun applyStage(
+        work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
+        followed: FollowedList,
+    ): StagedApply {
         val preview = buildCatalogUpdatePreview(work, followed.baseline, latest)
         val mapping = database.catalogImportDao().forWork(work.id).associate { it.entryId to it.merchantId }
         val resultAdded = mutableListOf<String>()
@@ -441,6 +466,9 @@ class CampusCatalogUpdateService(
                 d.sourceId in ids && (d.status == TemplateDiffStatus.SKIP || d.status == TemplateDiffStatus.AMBIGUOUS)
             }.map { d -> "新增 ${d.sourceId}：与本机商家重名或需确认，未自动覆盖" }
         }
+
+        // 测试用失败钩子：模拟 staged 中途失败，验证事务回退。
+        applyFailureHook?.invoke()
 
         val now = clock.nowEpochMillis()
         for (entry in preview.updated) {
@@ -490,8 +518,8 @@ class CampusCatalogUpdateService(
             }
         }
 
-        // Removals are informational by default. Explicitly selected removals only delete the draft/import
-        // mapping? Local merchants and their group/source bindings are intentionally never deleted.
+        // Removals are informational by default. Explicitly selected removals only delete the import
+        // mapping; local merchants and their group/source bindings are intentionally never deleted.
         selection.removedEntryIds.forEach { id ->
             val entry = preview.removed.firstOrNull { it.entryId == id }
             if (entry != null) {
@@ -526,8 +554,7 @@ class CampusCatalogUpdateService(
             history = followed.history + history,
             endedEntries = (followed.endedEntries + newlyEndedEntries).distinct(),
         )
-        followStore.save(updatedFollow)
-        CampusUpdateOutcome(
+        return StagedApply(
             updatedFollow,
             CatalogUpdateApplyResult(
                 added = resultAdded, updated = resultUpdated.distinct(), removed = resultRemoved.distinct(),
@@ -536,6 +563,17 @@ class CampusCatalogUpdateService(
             appliedFields,
         )
     }
+
+    private suspend fun restoreImports(workId: String, originals: List<CatalogImport>) {
+        originals.forEach { database.catalogImportDao().delete(workId, it.entryId) }
+        if (originals.isNotEmpty()) database.catalogImportDao().save(originals)
+    }
+
+    private class StagedApply(
+        val followed: FollowedList,
+        val result: CatalogUpdateApplyResult,
+        val appliedFields: Map<String, Set<ShareableField>>,
+    )
 
     private suspend fun applyLocalField(
         merchantId: String, field: ShareableField,
