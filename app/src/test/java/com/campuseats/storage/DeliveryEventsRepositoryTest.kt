@@ -187,4 +187,45 @@ class DeliveryEventsRepositoryTest {
 
         assertThat(repository.listDeliveryEvents(activity.id)).isEmpty()
     }
+
+    @Test
+    fun listAllDeliveryEventsAggregatesAcrossActivities() = runTest {
+        val first = createJoinedActivity()
+        val second = createJoinedActivity()
+        repository.recordDeliveryEvent(
+            first.id,
+            classification(DeliveryStage.ARRIVED, DeliveryPointMatch.OWN_POINT, detail = "南门已到"),
+            "src-1", "阿强", "南门已到",
+        )
+        repository.recordDeliveryEvent(
+            second.id,
+            classification(DeliveryStage.EN_ROUTE, DeliveryPointMatch.OWN_POINT, detail = "已出发"),
+            "src-1", "阿强", "已出发",
+        )
+
+        val all = repository.listAllDeliveryEvents()
+        assertThat(all.map { it.activityId }).containsExactly(first.id, second.id)
+    }
+
+    @Test
+    fun hasOwnReminderTrueOnlyAfterOwnNearOrArrivedEvent() = runTest {
+        val activity = createJoinedActivity()
+        repository.recordDeliveryEvent(
+            activity.id,
+            classification(DeliveryStage.EN_ROUTE, DeliveryPointMatch.OWN_POINT, detail = "已出发"),
+            "src-1", "阿强", "已出发",
+        )
+
+        assertThat(repository.hasOwnReminderEvent(activity.id, "pp-2")).isFalse()
+
+        repository.recordDeliveryEvent(
+            activity.id,
+            classification(DeliveryStage.ARRIVED, DeliveryPointMatch.OWN_POINT, detail = "南门已到"),
+            "src-1", "阿强", "南门已到",
+        )
+
+        assertThat(repository.hasOwnReminderEvent(activity.id, "pp-2")).isTrue()
+        // 其他点位的到餐不构成本人点位提醒证据。
+        assertThat(repository.hasOwnReminderEvent(activity.id, "pp-1")).isFalse()
+    }
 }

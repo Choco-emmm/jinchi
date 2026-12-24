@@ -8,6 +8,7 @@ import com.campuseats.parser.MessageLineDedupe
 import com.campuseats.storage.ActivityChannelChoice
 import com.campuseats.storage.ActivityChannelChoiceCodec
 import com.campuseats.delivery.DeliveryClassification
+import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.DeliveryEvent
 import com.campuseats.storage.db.ActivityChangeEventEntity
 import com.campuseats.storage.db.ActivityPickupPointEntity
@@ -115,6 +116,20 @@ class GroupBuyRepository(
         deliveryEventDao.observeForActivity(activityId)
             .map { rows -> rows.map { it.toDomain() } }
             .distinctUntilChanged()
+
+    /** 全部配送证据（最早在前），供历史规律归纳跨场次复用；无记录时返回空列表。 */
+    suspend fun listAllDeliveryEvents(): List<DeliveryEvent> =
+        deliveryEventDao.listAll().map { it.toDomain() }
+
+    /**
+     * 本场是否已经落过本人点位的将到 / 已到提醒证据。
+     * 用于同场只提醒一次：已有本人点位提醒证据后，后续到餐消息只记进展，不再重复提醒。
+     */
+    suspend fun hasOwnReminderEvent(activityId: String, pointId: String?): Boolean =
+        listDeliveryEvents(activityId).any {
+            it.pointId == pointId &&
+                (it.stage == DeliveryStage.NEAR || it.stage == DeliveryStage.ARRIVED)
+        }
 
     /**
      * 落一条配送进展记录；同场同阶段同点位同证据形态同说明重复到达时按唯一指纹去重，

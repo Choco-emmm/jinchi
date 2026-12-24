@@ -26,4 +26,7 @@ enum class AiModule(val label: String) {
 
     /** 外卖待办订单解析（B32）。 */
     TAKEOUT("外卖待办"),
+
+    /** 校园团餐配送口语 / 多条上下文辅助提取（B31）。 */
+    DELIVERY("配送辅助"),
 }
