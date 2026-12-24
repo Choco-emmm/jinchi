@@ -64,6 +64,7 @@ import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.OrderFulfillmentState
 import com.campuseats.delivery.DeliveryEvidenceKind
+import com.campuseats.delivery.DeliveryPatternAnalyzer
 import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.ActivityChangeEvent
 import com.campuseats.storage.ActivityChangeKind
@@ -1000,6 +1001,12 @@ private fun DeliveryTimelineSection(
     zoneId: ZoneId,
 ) {
     if (deliveryEvents.isEmpty()) return
+    val pattern = remember(deliveryEvents, activity.actualPickupPointId) {
+        DeliveryPatternAnalyzer.summarize(
+            events = deliveryEvents,
+            chosenPointId = activity.actualPickupPointId,
+        )
+    }
     JinchiCard(
         modifier = Modifier
             .fillMaxWidth()
@@ -1025,6 +1032,15 @@ private fun DeliveryTimelineSection(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
+
+            // 第一层：本次消息（逐事件证据）——以本机收到的明确配送消息为准。
+            Text(
+                text = "本次消息",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("activity_detail_delivery_evidence_label"),
+            )
             deliveryEvents.forEachIndexed { index, event ->
                 Row(
                     modifier = Modifier
@@ -1057,6 +1073,50 @@ private fun DeliveryTimelineSection(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+            }
+
+            // 第二层：通常规律（仅供参考）——历史归纳，不作本次送达依据；
+            // 样本不足时不出路线 / 间隔，避免编造位置或精确倒计时。
+            if (pattern.sufficientSample) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_detail_delivery_pattern"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "通常规律 · 仅供参考",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val routeText = pattern.commonPointIds
+                        .mapNotNull { pointNameById[it] }
+                        .joinToString(" → ")
+                    if (routeText.isNotBlank()) {
+                        Text(
+                            text = "常见路线：$routeText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    pattern.typicalIntervalMillis?.let { intervalMillis ->
+                        val minutes = (intervalMillis / 60_000L).toInt()
+                        Text(
+                            text = "历史间隔约 $minutes 分钟",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else if (pattern.cautionNote != null) {
+                Text(
+                    text = pattern.cautionNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("activity_detail_delivery_pattern_note"),
+                )
             }
         }
     }
