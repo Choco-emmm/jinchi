@@ -98,6 +98,8 @@ internal fun CampusListsHost(
     val author by authorAccount.author.collectAsState()
     var myPublishedWorks by remember { mutableStateOf(emptyList<AuthorWork>()) }
     var myWorksOwner by remember { mutableStateOf<String?>(null) }
+    // 从「我的清单」待处理分组转到发现页续接的保留条目。
+    var pendingResume by remember { mutableStateOf<com.campuseats.storage.backup.PendingListImports.Entry?>(null) }
 
     LaunchedEffect(authorAccount) {
         if (authorAccount.author.value == null) {
@@ -239,8 +241,17 @@ internal fun CampusListsHost(
                             section = Section.CREATOR
                             edit(work.correction(owner))
                         },
-                    ) { section = Section.IMPORTED }
-                    Section.IMPORTED -> ImportedLists(container, onMerchant, onMessage)
+                        onImported = { section = Section.IMPORTED },
+                        pendingResume = pendingResume,
+                        onResumeConsumed = { pendingResume = null },
+                    )
+                    Section.IMPORTED -> ImportedLists(
+                        container, onMerchant, onMessage,
+                        onResumePending = { entry ->
+                            pendingResume = entry
+                            section = Section.DISCOVER
+                        },
+                    )
                     Section.CREATOR -> {
                         var login by remember { mutableStateOf(false) }
                         LaunchedEffect(store, draftRefresh) {

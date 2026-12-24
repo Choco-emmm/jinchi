@@ -47,6 +47,9 @@ internal fun AuthorFeedbackSection(
                     "《${item.workName}》· ${item.merchantName} · 第${item.workVersion}版",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (item.school.isNotBlank() || item.campus.isNotBlank()) {
+                    Text("来源：${item.school} ${item.campus}".trim(), style = MaterialTheme.typography.bodySmall)
+                }
                 Text(
                     if (item.kind == "supplement") "补充资料" else "资料有误",
                     style = MaterialTheme.typography.labelMedium,
