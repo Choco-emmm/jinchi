@@ -1,4 +1,4 @@
-# 同校清单服务
+# 食单服务
 
 在仓库根目录用 Python 3.10+ 运行。只依赖标准库。测试在本机回环地址使用临时数据库和内存收件箱，无需 SMTP 配置，不向外发信。
 
@@ -9,7 +9,7 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 默认监听 `127.0.0.1:8787`。发信使用隐式 TLS，在进程环境中提供 `SMTP_HOST`、`SMTP_PORT`（默认 465）、`SMTP_SENDER`、`SMTP_USER` 和 `SMTP_PASSWORD`。未配置时发码返回 503。不要提交邮箱凭据、运行数据库或日志。
 
-应用构建通过 Gradle 属性 `-PcampusListServiceUrl=https://example.org/v1` 配置同校清单 API 根地址，默认留空。应用更新和个人备份不经过此服务。服务只适合本地开发；对外提供服务前需使用 HTTPS 反向代理、请求大小和速率限制、访问控制与数据备份策略，并只在服务器进程环境变量中配置 `CAMPUS_ADMIN_TOKEN`。不要把请求体或授权头写入日志。
+应用构建通过 Gradle 属性 `-PcampusListServiceUrl=https://example.org/v1` 配置食单 API 根地址，默认留空。应用更新和个人备份不经过此服务。服务只适合本地开发；对外提供服务前需使用 HTTPS 反向代理、请求大小和速率限制、访问控制与数据备份策略，并只在服务器进程环境变量中配置 `CAMPUS_ADMIN_TOKEN`。不要把请求体或授权头写入日志。
 
 ## 协议
 
@@ -43,7 +43,7 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 ## 公开目录
 
-官网的 `catalog/index.html` 通过同源 POST `/v1/catalog` 访问目录。部署时需要把该路径代理到同一个清单服务，保持静态 `latest.json` 与 APK 路径不变，不要公开管理接口。两个目录接口都无需登录。
+官网的 `catalog/index.html` 通过同源 POST `/v1/catalog` 访问目录。部署时需要把该路径代理到同一个食单服务，保持静态 `latest.json` 与 APK 路径不变，不要公开管理接口。两个目录接口都无需登录。
 
 - `/v1/catalog` 接收空对象，或传 school、campus 做精确筛选。返回 works 数组，每项含 id、school、campus、name、author、note、contentVersion、updated（Unix 秒）、schemaVersion、senderAppVersion 和 merchants（仅 id、name，附有联系方式时标记 `hasContacts: true`）；有附联系方式商家时提供 `contactMerchantCount`。先按发布时间倒序，同秒优先有简介、取餐点或规则覆盖率高的作品。
 - `/v1/catalog/import` 接收 `workId` 与 App 本机生成的匿名 `deviceToken`（不登录、不上传个人商家库）。服务端仅保存令牌摘要，同一设备对同一作品跨版本最多计 1 次，重复请求幂等。成功导入后返回 `importCount`；预览（`catalog/select`）、取消、失败和私下文件导入不计入。目录 `catalog`、选择 `catalog/select`、作者 `works/mine`/`works/version` 与管理员 `admin/works` 都返回同一 `importCount`。
@@ -62,18 +62,18 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 ## 单项联系方式停用与复核
 
-- 停用按联系方式 `(field, ref)` 全局记录，适用于原清单、历史版本和引用同一项的复制清单；只过滤被停用的单项字段，保留第二位联系人、同一商家其他字段、其他商家和规则。停用项会在公开目录概览的 `hasContacts` 以及后续联系方式交付中复核过滤；作者修订换用新联系方式后仍需审核，重发旧版或改写同一号码不会恢复分发。
+- 停用按联系方式 `(field, ref)` 全局记录，适用于原食单、历史版本和引用同一项的复制食单；只过滤被停用的单项字段，保留第二位联系人、同一商家其他字段、其他商家和规则。停用项会在公开目录概览的 `hasContacts` 以及后续联系方式交付中复核过滤；作者修订换用新联系方式后仍需审核，重发旧版或改写同一号码不会恢复分发。
 - 作者 POST `/v1/works/contact-restrictions`（受限，空对象）返回 `restrictions`（仅自己作品，包含 `workId`、`workName`、`merchantName`、`entryId`、`field`、`ref`、脱敏 `maskedValue`、`reason`、`nextStep`、受影响 `versions`、最近 `appeal` 状态）与 `emailNotifications`。不会包含举报人、联系方式原文或举证材料。
 - 作者 POST `/v1/works/contact-appeals`（受限）传 `workId`、`entryId`、`field`、`ref`、`message`（1–500 字），仅允许对归属自己且确有引用该停用项的作品申请复核，同一项已有待处理申请时返回 409；复核期间持续停用。
 - 作者 POST `/v1/works/notifications`（受限）传 `{"enabled": true|false}` 保存邮件通知偏好，传空对象读取；默认开启。停用、复核通过/驳回时在数据库提交后向受影响且开启偏好的作者发送邮件（失败静默不回滚审核/停用结果）。邮件不含举报人信息。
 - 管理员 POST `/v1/admin/contact-restrictions`（受限，可按 `appealStatus` 筛选）查看当前停用项与作者复核申请（含脱敏值、作者昵称、作品/商家和申请说明）；POST `/v1/admin/contact-appeals/review` 传 `id`、`action`（`approve` 恢复 / `reject` 维持停用）和必填 `resolution`（≤500 字）。批准恢复会解除该项停用并把关联举报标记为 `restored`；驳回或批准都记录处理说明并通知作者。
 
-## 清单反馈与作者邮件
+## 食单反馈与作者邮件
 
-普通资料纠错或补充通过清单反馈发给具体作品的作者，不进入公开评论、举报审核或管理员队列；`reports/submit` 的 `correction` 等类型继续返回 `correction_uses_author_feedback`。
+普通资料纠错或补充通过食单反馈发给具体作品的作者，不进入公开评论、举报审核或管理员队列；`reports/submit` 的 `correction` 等类型继续返回 `correction_uses_author_feedback`。
 
-- 访客或提交者 POST `/v1/feedback/submit` 传 `workId`、`entryId`、`kind`（`correction` 资料有误 / `supplement` 补充资料）、`message`（1–500 字），不接收提交者身份或作者邮箱等多余字段。服务端校验该作品当前已发布且 `entryId` 属于该版，记录作者、作品版次、清单/商家展示名和反馈内容，返回受理回执（id、status、workId、workName、merchantName、workVersion、kind、created），不返回作者登录邮箱或提交者信息。作品下架、版次不存在或条目不符返回 404。
-- 若作者开启邮件通知，提交后会在数据库提交后向该作者的登录邮箱发送标题含清单名、正文含商家名和反馈消息的测试/生产邮件；邮件只含作者需要处理的反馈，不含提交者身份或作者邮箱回显。作者关闭邮件通知时仍保存站内反馈，仅不发邮件；SMTP 投递失败不回滚已保存的反馈。
+- 访客或提交者 POST `/v1/feedback/submit` 传 `workId`、`entryId`、`kind`（`correction` 资料有误 / `supplement` 补充资料）、`message`（1–500 字），不接收提交者身份或作者邮箱等多余字段。服务端校验该作品当前已发布且 `entryId` 属于该版，记录作者、作品版次、食单/商家展示名和反馈内容，返回受理回执（id、status、workId、workName、merchantName、workVersion、kind、created），不返回作者登录邮箱或提交者信息。作品下架、版次不存在或条目不符返回 404。
+- 若作者开启邮件通知，提交后会在数据库提交后向该作者的登录邮箱发送标题含食单名、正文含商家名和反馈消息的测试/生产邮件；邮件只含作者需要处理的反馈，不含提交者身份或作者邮箱回显。作者关闭邮件通知时仍保存站内反馈，仅不发邮件；SMTP 投递失败不回滚已保存的反馈。
 - 作者 POST `/v1/works/feedback`（受限，空对象）只返回本人作品收到的反馈，含 workId、workVersion、entryId、workName、merchantName、kind、message、status（open、adopted、ignored）、resolution、created、updated；不包含作者邮箱或提交者隐私。换机重新登录仍可恢复反馈与处理状态。
 - 作者 POST `/v1/works/feedback/handle`（受限）传 `id` 与 `action`（`adopt` 采纳到草稿 / `ignore` 忽略）。仅反馈所属作者可操作，其他作者返回 404；已处理项再次操作返回 409。后端只记录处理状态，客户端采纳时把反馈追加到对应商家规则说明的本机草稿，需作者核对后按现有审核规则明确提交，不会自动发布。
 
@@ -81,7 +81,7 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 
 - 受保护的静态审核台位于 `design/site-433/admin/`，同源访问路径为 `/admin/`。页面源码和静态资源不包含令牌；令牌只保存在管理员本机浏览器，以及云服务器运行本服务时的环境变量 `CAMPUS_ADMIN_TOKEN` 中，请求仅通过 `Authorization: Bearer` 发往同源 `/v1/admin/*`。
 - 浏览器默认把令牌存入 `sessionStorage`（关闭标签页即清除）；勾选「在本机浏览器记住令牌」才写入 `localStorage`；「清除本机令牌并退出」同时清空两种存储和页面数据。不要在网址、Cookie、日志或静态目录里保存令牌。
-- 审核台支持四类操作：清单投稿（状态筛选、联系方式与 `contactReview` 逐项核对确认、通过、退回、下架）、商家停止分享举报（状态筛选、仅管理员可见的举报人信息与举证材料、要求补件、驳回、核实并立即停用所选联系方式并填写理由与后续建议）、「停用与复核」（查看停用项与脱敏值、批准恢复在线分发、驳回并填写复核说明）以及「下载统计」（支持「全部日期」与按自然日筛选，按版本用堆叠条形图展示官网与 App 内下载次数，只展示聚合数字，不展示访客 IP）。所有接口错误给出中文提示，403/409 会清理或刷新后重审。
+- 审核台支持四类操作：食单投稿（状态筛选、联系方式与 `contactReview` 逐项核对确认、通过、退回、下架）、商家停止分享举报（状态筛选、仅管理员可见的举报人信息与举证材料、要求补件、驳回、核实并立即停用所选联系方式并填写理由与后续建议）、「停用与复核」（查看停用项与脱敏值、批准恢复在线分发、驳回并填写复核说明）以及「下载统计」（支持「全部日期」与按自然日筛选，按版本用堆叠条形图展示官网与 App 内下载次数，只展示聚合数字，不展示访客 IP）。所有接口错误给出中文提示，403/409 会清理或刷新后重审。
 - 下载统计由 `downloads.py` 从 Nginx 访问日志增量采集并写入 `/var/lib/jinchi/apk-downloads.json`，管理员以 `POST /v1/admin/download-stats`（空对象）读取聚合结果。官网下载链接带 `src=web` 和每次点击生成的 `did`，用于对浏览器分段下载去重；App 内更新带 `src=app`，按完整 APK 成功请求计数。默认忽略自动检测/命令行 UA，不按机型排除测试设备，可用 `--exclude-ua` 追加排除。服务不会读取原始日志或存储访客 IP。
 - 本地联调：设置 Playwright 与 `BROWSER_CHANNEL=chrome` 后运行 `python -B design/site-433/admin/check.py`。测试只访问临时回环服务，覆盖令牌门禁、本地/会话存储、作品与举报审核动作、下载统计展示、退出清理和窄屏布局。
 - 部署时需由 Nginx 对 `/admin/` 禁止缓存并加 `X-Robots-Tag: noindex, nofollow, noarchive`，把 `/v1/` 代理到仅监听回环的本服务，并在服务进程环境中配置高熵 `CAMPUS_ADMIN_TOKEN`（不写入仓库或静态目录）。完整配置见 `docs/release.md`。

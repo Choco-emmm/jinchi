@@ -323,7 +323,7 @@
       node.hidden = !count;
       tab.title = count ? (label + ' ' + count + ' 项待处理') : (label + '，暂无待处理');
     };
-    setCount('works-count', 'tab-works', pendingWorks, '清单投稿');
+    setCount('works-count', 'tab-works', pendingWorks, '食单投稿');
     setCount('reports-count', 'tab-reports', pendingReports, '商家举报');
     setCount('restrictions-count', 'tab-restrictions', pendingAppeals, '作者复核');
   }
@@ -505,7 +505,7 @@
       reviewItems.length ? reviewItems.length + ' 条引用待核对' : '无需核对引用',
       formatTime(work.updated),
     ].join(' · ');
-    card.appendChild(makeCardHead(make('h2', '', content.name || '未命名清单'), badge, summary, card));
+    card.appendChild(makeCardHead(make('h2', '', content.name || '未命名食单'), badge, summary, card));
 
     body.appendChild(make('p', 'meta', [
       content.school || '未填学校',
@@ -658,7 +658,7 @@
               action: 'approve',
               reviewedContacts: reviewItems,
             }, state.token);
-            await loadAll('已通过《' + (content.name || '未命名清单') + '》，当前发布第 ' + (result.contentVersion || '') + ' 版。');
+            await loadAll('已通过《' + (content.name || '未命名食单') + '》，当前发布第 ' + (result.contentVersion || '') + ' 版。');
           } catch (error) {
             showError(describeError(error));
             if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -688,7 +688,7 @@
               action: 'return',
               reason,
             }, state.token);
-            await loadAll('已退回《' + (content.name || '未命名清单') + '》，作者可修改后重新投稿。');
+            await loadAll('已退回《' + (content.name || '未命名食单') + '》，作者可修改后重新投稿。');
           } catch (error) {
             showError(describeError(error));
             if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -729,7 +729,7 @@
                 action: 'remove',
                 reason,
               }, state.token);
-              await loadAll('已下架《' + (content.name || '未命名清单') + '》。');
+              await loadAll('已下架《' + (content.name || '未命名食单') + '》。');
             } catch (error) {
               showError(describeError(error));
               if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -759,7 +759,7 @@
                 action: 'remove',
                 reason,
               }, state.token);
-              await loadAll('已下架《' + (content.name || '未命名清单') + '》。');
+              await loadAll('已下架《' + (content.name || '未命名食单') + '》。');
             } catch (error) {
               showError(describeError(error));
               if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -813,7 +813,7 @@
       (report.school || report.campus || '未填学校校区'),
       formatTime(report.updated),
     ].join(' · ');
-    card.appendChild(makeCardHead(make('h2', '', (report.merchantName || '未知商家') + ' · ' + (report.workName || '未知清单')), badge, summary, card));
+    card.appendChild(makeCardHead(make('h2', '', (report.merchantName || '未知商家') + ' · ' + (report.workName || '未知食单')), badge, summary, card));
 
     body.appendChild(make('p', 'meta', [
       (report.school || '') + ' ' + (report.campus || ''),
@@ -1036,7 +1036,7 @@
         appeal.authorNickname ? '作者 ' + appeal.authorNickname : '',
         '申请 ' + formatTime(appeal.created),
       ].filter(Boolean).join(' · ');
-      card.appendChild(makeCardHead(make('h2', '', (appeal.merchantName || '未知商家') + ' · ' + (appeal.workName || '未知清单')), badge, summary, card));
+      card.appendChild(makeCardHead(make('h2', '', (appeal.merchantName || '未知商家') + ' · ' + (appeal.workName || '未知食单')), badge, summary, card));
       body.appendChild(make('p', 'meta', [
         '作者 ' + (appeal.authorNickname || '—'),
         '条目 ' + (appeal.entryId || '—'),

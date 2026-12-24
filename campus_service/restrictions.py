@@ -367,9 +367,9 @@ def queue_disable_emails(db, items, reason, next_step, outbox):
         if not email_notifications_enabled(db, author_id):
             continue
         work_names = "、".join("《" + name + "》" for name in sorted(entry["works"]) if name)
-        subject = "今吃 · 清单中一项联系方式已停用"
+        subject = "今吃 · 食单中一项联系方式已停用"
         body = (
-            f"你维护的清单{work_names or ''}中有一项联系方式经核实已停止在线分发。\n"
+            f"你维护的食单{work_names or ''}中有一项联系方式经核实已停止在线分发。\n"
             f"处理理由：{reason}\n后续建议：{next_step}\n"
             "请登录今吃创作中心查看受影响的商家并修改或申请复核。"
         )
