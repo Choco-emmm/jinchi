@@ -9,6 +9,7 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Upsert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.campuseats.delivery.DeliveryMessageMode
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerMode
@@ -60,6 +61,10 @@ data class WatchSourceEntity(
     val parseMode: ParseMode = ParseMode.LOCAL_ONLY,
     /** 该来源上次选择的取餐点 id；仅作记忆，预选时需仍在支持集合内才采用。 */
     val lastPickupPointId: String? = null,
+    /** 本群平时的到餐通知形态；未约定为 [DeliveryMessageMode.UNKNOWN]，不采信裸地点文字。 */
+    val deliveryMessageMode: DeliveryMessageMode = DeliveryMessageMode.UNKNOWN,
+    /** 指定送餐员昵称；为空表示不限制发送人。 */
+    val deliveryCourier: String? = null,
     val createdAtEpochMillis: Long,
 )
 

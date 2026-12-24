@@ -63,8 +63,11 @@ import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.OrderFulfillmentState
+import com.campuseats.delivery.DeliveryEvidenceKind
+import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.ActivityChangeEvent
 import com.campuseats.storage.ActivityChangeKind
+import com.campuseats.storage.DeliveryEvent
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
@@ -164,9 +167,15 @@ fun GroupBuyActivityDetailHost(
         val target = activity ?: return@produceState
         container.groupBuyRepository.observeActivityChanges(target.id).collect { value = it }
     }
+    val deliveryEvents by produceState<List<DeliveryEvent>>(emptyList(), activity?.id) {
+        value = emptyList()
+        val target = activity ?: return@produceState
+        container.groupBuyRepository.observeDeliveryEvents(target.id).collect { value = it }
+    }
     GroupBuyActivityDetailScreen(
         captureAudit = audit,
         changes = changes,
+        deliveryEvents = deliveryEvents,
         watchSources = entryContext?.sources,
         onOpenMerchantDetail = { activity?.let { onOpenMerchantDetail(it.merchantId) } },
         onCopyMerchantName = profile?.let { merchant ->
@@ -354,6 +363,7 @@ fun GroupBuyActivityDetailScreen(
     onDismissVisionEntry: (() -> Unit)? = null,
     captureAudit: CaptureAuditLog? = null,
     changes: List<ActivityChangeEvent> = emptyList(),
+    deliveryEvents: List<DeliveryEvent> = emptyList(),
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
@@ -536,6 +546,12 @@ fun GroupBuyActivityDetailScreen(
                     ActivityChangeTimelineSection(
                         activity = activity,
                         changes = changes,
+                        pointNameById = pointNameById,
+                        zoneId = zoneId,
+                    )
+                    DeliveryTimelineSection(
+                        activity = activity,
+                        deliveryEvents = deliveryEvents,
                         pointNameById = pointNameById,
                         zoneId = zoneId,
                     )
@@ -932,6 +948,80 @@ private fun ActivityChangeTimelineSection(
                     )
                     Text(
                         text = GroupBuyTimes.instantText(change.recordedAtEpochMillis, zoneId),
+                        style = MaterialTheme.typography.bodySmall.tabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 配送进展时间线（B30）：按本机收到的配送证据展示出发 / 将到 / 已到与最近更新时刻；
+ * 纯图片、歧义与未匹配条目原样保留，不猜图内地点，也不据此标记取餐完成。
+ */
+@Composable
+private fun DeliveryTimelineSection(
+    activity: GroupBuyActivity,
+    deliveryEvents: List<DeliveryEvent>,
+    pointNameById: Map<String, String>,
+    zoneId: ZoneId,
+) {
+    if (deliveryEvents.isEmpty()) return
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_detail_delivery"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "配送进展",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "最近更新 ${GroupBuyTimes.instantText(activity.updatedAtEpochMillis, zoneId)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            deliveryEvents.forEachIndexed { index, event ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_detail_delivery_$index"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        text = event.stage.displayName,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val pointLabel = event.pointId?.let { pointNameById[it] }
+                    val evidenceLabel = event.evidenceKind.displayName
+                    val meta = listOfNotNull(
+                        evidenceLabel.takeIf { event.evidenceKind != DeliveryEvidenceKind.TEXT },
+                        pointLabel,
+                        event.detail,
+                    ).filter { it.isNotBlank() }.joinToString(" · ")
+                    Text(
+                        text = meta.ifBlank { event.stage.displayName },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = GroupBuyTimes.instantText(event.recordedAtEpochMillis, zoneId),
                         style = MaterialTheme.typography.bodySmall.tabularNumerals(),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
