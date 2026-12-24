@@ -171,7 +171,7 @@ data class UserPreferences(
     val localProfile: LocalProfile? = null,
     /** 概览 / 账本 / 复盘是否隐藏金额（B35 / 规格 128）；开启后用「—」替代价格。 */
     val hideAmounts: Boolean = false,
-    /** 同校清单更新：是否在冷启动 / 回前台时自动联网检查（spec 109、101）。 */
+    /** 食单更新：是否在冷启动 / 回前台时自动联网检查（spec 109、101）。 */
     val catalogAutoCheckEnabled: Boolean = true,
     /** 从官网导入时是否默认勾选「有更新时提醒我」（spec 102、109）。 */
     val catalogDefaultFollowOnImport: Boolean = true,
@@ -417,7 +417,7 @@ class UserPreferencesRepository(
     fun observePoolPolicy(): Flow<RecommendationPoolPolicy> =
         observePreferences().map { it.poolPolicy }
 
-    /** 同校清单更新自动检查开关（spec 109）；与默认关注、应用内标记彼此独立。 */
+    /** 食单更新自动检查开关（spec 109）；与默认关注、应用内标记彼此独立。 */
     suspend fun setCatalogAutoCheckEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_CATALOG_AUTO_CHECK_ENABLED] = enabled }
     }

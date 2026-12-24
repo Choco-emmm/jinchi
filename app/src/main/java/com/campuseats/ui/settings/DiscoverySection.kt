@@ -70,7 +70,7 @@ private const val STALE = "原版次已失效或下架，请刷新目录后重�
  */
 private enum class CatalogStatus { Loading, Loaded, Failed }
 
-/** 清单更新核对状态：本地先展示，再异步联网核对；失败保留本机结果。 */
+/** 食单更新核对状态：本地先展示，再异步联网核对；失败保留本机结果。 */
 private enum class FollowCheckStatus { Idle, Loading, Checked, Reused, Failed, Skipped }
 
 /** 待处理分享的预览状态：在线目录交付与保留的本地规则包文件共用差异预览与确认入口。 */
@@ -147,7 +147,7 @@ internal fun DiscoverLists(
     val imports = container.pendingListImports
 
     suspend fun reloadPending() {
-        // 在线版次、保留的本地文件与无法解析的失效项都在「我的清单」承接；失效项可单独清理。
+        // 在线版次、保留的本地文件与无法解析的失效项都在「我的食单」承接；失效项可单独清理。
         pending = imports.entries()
     }
 
@@ -284,7 +284,7 @@ internal fun DiscoverLists(
         }
     }
 
-    // 从「我的清单」待处理分组续接：进入既有差异预览，不自动提交。
+    // 从「我的食单」待处理分组续接：进入既有差异预览，不自动提交。
     LaunchedEffect(pendingResume) {
         val target = pendingResume ?: return@LaunchedEffect
         scope.launch {
@@ -307,7 +307,7 @@ internal fun DiscoverLists(
     upgrade?.let {
         androidx.compose.material3.AlertDialog(
             onDismissRequest = { upgrade = null },
-            title = { Text("导入同校清单需要升级") },
+            title = { Text("导入食单需要升级") },
             text = { Text("${it.message}已在本机保留所选版次和商家，升级后可从发现页继续。") },
             confirmButton = { TextButton(onClick = { upgrade = null; onUpdate() }) { Text("前往更新") } },
             dismissButton = { TextButton(onClick = { upgrade = null }) { Text("暂不更新") } },
@@ -436,7 +436,7 @@ internal fun DiscoverLists(
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
     if (pending.isNotEmpty()) {
-        Text("待处理的同校清单分享", style = MaterialTheme.typography.titleMedium)
+        Text("待处理的食单分享", style = MaterialTheme.typography.titleMedium)
         pending.forEach { entry ->
             PendingImportRow(
                 entry = entry,
@@ -528,7 +528,7 @@ internal fun DiscoverLists(
                         reloadPending()
                         throw e
                     } catch (e: Exception) {
-                        // 暂时离线或在线暂不可用：保留所选版次与范围，稍后从「我的清单」重新校验，不重复写入。
+                        // 暂时离线或在线暂不可用：保留所选版次与范围，稍后从「我的食单」重新校验，不重复写入。
                         retainOfflineRevision(work)
                         reloadPending()
                         throw e
@@ -554,12 +554,12 @@ internal fun DiscoverLists(
     if (catalogStatus == CatalogStatus.Loaded) {
         if (works.isEmpty()) {
             Text(
-                "还没有已发布的同校清单。",
+                "还没有已发布的食单。",
                 style = MaterialTheme.typography.titleMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Text(
-                "发布后的清单会显示在这里；你也可以先在创作中心制作一份草稿。",
+                "发布后的食单会显示在这里；你也可以先在创作中心制作一份草稿。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -629,7 +629,7 @@ internal fun DiscoverLists(
                 value = query,
                 onValueChange = { query = it },
                 modifier = Modifier.fillMaxWidth().testTag("campus_discovery_search"),
-                placeholder = { Text("搜清单、作者、商家或美食") },
+                placeholder = { Text("搜食单、作者、商家或美食") },
                 leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                 singleLine = true,
             )
@@ -651,7 +651,7 @@ internal fun DiscoverLists(
                             enabled = matches.isNotEmpty(),
                             onClick = { bulkWorks = matches.map { it.id }.toSet() },
                             modifier = Modifier.testTag("multi_source_bulk_select_all"),
-                        ) { Text("全选清单") }
+                        ) { Text("全选食单") }
                         OutlinedButton(
                             enabled = bulkWorks.isNotEmpty(),
                             onClick = { bulkWorks = emptySet() },
@@ -669,7 +669,7 @@ internal fun DiscoverLists(
             when (mode) {
                 DiscoveryMode.LISTS -> if (matches.isEmpty()) {
                     Text(
-                        "没有匹配到清单，可调整学校、校区或关键词后再试。",
+                        "没有匹配到食单，可调整学校、校区或关键词后再试。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -725,9 +725,9 @@ internal fun DiscoverLists(
     }
 }
 
-/** 发现页三种浏览方式（spec 94）：清单、商家、美食。 */
+/** 发现页三种浏览方式（spec 94）：食单、商家、美食。 */
 private enum class DiscoveryMode(val label: String) {
-    LISTS("发现清单"),
+    LISTS("发现食单"),
     MERCHANTS("找商家"),
     DISHES("找美食"),
 }
@@ -942,7 +942,7 @@ private fun GuideDetailPane(
                 enabled = !busy,
                 onClick = onEditOwnWork,
                 modifier = Modifier.fillMaxWidth().testTag("campus_detail_edit_own_work"),
-            ) { Text("编辑我的清单") }
+            ) { Text("编辑我的食单") }
             Text(
                 "仅作者本人可见；修改后保存草稿，并按审核规则提交修订。",
                 style = MaterialTheme.typography.bodySmall,
@@ -955,7 +955,7 @@ private fun GuideDetailPane(
                 enabled = !busy,
                 onClick = { onFollow(FollowScope()) },
                 modifier = Modifier.testTag("campus_follow_whole"),
-            ) { Text("关注整份清单") }
+            ) { Text("关注整份食单") }
             if (selected.isNotEmpty()) {
                 OutlinedButton(
                     enabled = !busy,
@@ -985,10 +985,10 @@ private fun GuideDetailPane(
         }
 
         OutlinedButton(enabled = !busy, onClick = onCopyDraft, modifier = Modifier.fillMaxWidth()) {
-            Text("复制为我的清单")
+            Text("复制为我的食单")
         }
         Text(
-            "复制后由你独立署名、编辑和发布；不会自动关注、导入或发布，也不会改变原清单。",
+            "复制后由你独立署名、编辑和发布；不会自动关注、导入或发布，也不会改变原食单。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -1189,7 +1189,7 @@ internal fun ImportedLists(
 
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("清单更新", style = MaterialTheme.typography.titleMedium)
+            Text("食单更新", style = MaterialTheme.typography.titleMedium)
             CatalogSettingToggle(
                 label = "自动检查更新",
                 checked = prefs.catalogAutoCheckEnabled,
@@ -1206,7 +1206,7 @@ internal fun ImportedLists(
                 onChange = { scope.launch { container.preferencesRepository.setCatalogInAppMarkersEnabled(it) } },
             )
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(enabled = !busy, onClick = { runCheck(true) }) { Text("手动检查全部清单更新") }
+                TextButton(enabled = !busy, onClick = { runCheck(true) }) { Text("手动检查全部食单更新") }
                 Text(
                     checkStatusLabel(),
                     style = MaterialTheme.typography.bodySmall,
@@ -1221,7 +1221,7 @@ internal fun ImportedLists(
         Text("以下提醒来自联网核对；今吃不会自动修改或删除本机已保存的联系方式、来源配置或实际群绑定，请自行查看处理。")
         notices.forEach { notice ->
             val row = imports.firstOrNull { it.workId == notice.workId && it.entryId == notice.entryId }
-            val workName = imports.firstOrNull { it.workId == notice.workId }?.name ?: "原清单"
+            val workName = imports.firstOrNull { it.workId == notice.workId }?.name ?: "原食单"
             val merchantName = row?.let { names[it.merchantId] } ?: "已导入商家"
             Text(
                 "《$workName》· $merchantName · ${noticeFieldLabel(notice.field)}已停止在线分发，请自行核对本机资料；独立保存的联系方式和群绑定不会被自动修改。",
@@ -1247,10 +1247,10 @@ internal fun ImportedLists(
             )
         }
     }
-    // 已导入本机的清单：条目已落地到商家库，可回到商家查看、预览更新或取消关注；
+    // 已导入本机的食单：条目已落地到商家库，可回到商家查看、预览更新或取消关注；
     // 失效条目（本机商家已被移除）可单独清理，无需作者登录。
     if (imports.isNotEmpty()) {
-        Text("已导入清单", style = MaterialTheme.typography.titleMedium)
+        Text("已导入食单", style = MaterialTheme.typography.titleMedium)
         imports.groupBy { it.workId }.values.forEach { entries ->
             val work = entries.first()
             val followed = activeFollows.firstOrNull { it.workId == work.workId }
@@ -1299,11 +1299,11 @@ internal fun ImportedLists(
             }
         }
     }
-    // 仅关注、尚未导入本机的清单：接收后续版本提示，不落地本机条目；取消关注即可清理。
+    // 仅关注、尚未导入本机的食单：接收后续版本提示，不落地本机条目；取消关注即可清理。
     val importedWorkIds = imports.map { it.workId }.toSet()
     val standaloneFollows = activeFollows.filter { it.workId !in importedWorkIds }
     if (standaloneFollows.isNotEmpty()) {
-        Text("仅关注清单", style = MaterialTheme.typography.titleMedium)
+        Text("仅关注食单", style = MaterialTheme.typography.titleMedium)
         Text("只关注、未导入本机；可预览后续版本或取消关注，无需登录作者账号。", style = MaterialTheme.typography.bodySmall)
         standaloneFollows.forEach { followed ->
             val latest = works.firstOrNull { it.id == followed.workId }
@@ -1361,7 +1361,7 @@ internal fun ImportedLists(
         }
     }
     if (imports.isEmpty() && standaloneFollows.isEmpty() && pending.isEmpty()) {
-        Text("尚未从目录导入清单。")
+        Text("尚未从目录导入食单。")
     }
 }
 
@@ -1404,7 +1404,7 @@ private fun followModeLabel(mode: FollowMode): String = when (mode) {
 }
 
 private fun followScopeLabel(scope: FollowScope): String = when (scope.kind) {
-    FollowScopeKind.WHOLE_WORK -> "整份清单"
+    FollowScopeKind.WHOLE_WORK -> "整份食单"
     FollowScopeKind.SELECTED_ENTRIES -> "所选 ${scope.entryIds.size} 家"
     FollowScopeKind.SELECTED_DISHES -> "所选 ${scope.dishes.size} 个单品"
 }
@@ -1445,7 +1445,7 @@ private fun pendingReasonLabel(entry: PendingListImports.Entry, imports: Pending
     entry.isInvalid -> "文件已损坏或无法识别，可清理后请对方重新分享"
     imports.needsUpgrade(entry.info!!) -> "分享者版本更高，需要升级今吃后继续"
     entry.info!!.reason == PENDING_REASON_OFFLINE -> "暂时无法联网，恢复网络后从这里重新校验"
-    else -> "待处理的同校清单分享"
+    else -> "待处理的食单分享"
 }
 
 private fun noticeFieldLabel(field: String): String = when (field) {
@@ -1457,7 +1457,7 @@ private fun noticeFieldLabel(field: String): String = when (field) {
 }
 
 /**
- * 清单更新差异预览与逐项采纳对话框（spec 104–108、140）。
+ * 食单更新差异预览与逐项采纳对话框（spec 104–108、140）。
  *
  * 按作者、作品与新旧值集中展示新增、修改、冲突、移除；冲突字段本机已有改动，
  * 一律保留本机，不提供采纳勾选。本机商家、备注与群绑定在移除时始终保留。
@@ -1526,7 +1526,7 @@ internal fun CatalogUpdateDialog(
                         onSelectionChange(selection.copy(removedEntryIds = if (it) selection.removedEntryIds + entry.entryId else selection.removedEntryIds - entry.entryId))
                     }, verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(checked, null)
-                        Text("原清单已移除 · ${entry.name}（本机商家与群绑定始终保留）")
+                        Text("原食单已移除 · ${entry.name}（本机商家与群绑定始终保留）")
                     }
                 }
 

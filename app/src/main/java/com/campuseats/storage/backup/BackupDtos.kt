@@ -31,7 +31,7 @@ import kotlinx.serialization.json.Json
 /**
  * 「全局识别词表」定制：三类词各自的生效词。
  *
- * 仅个人全量备份携带；同校清单模板不导出个人词表偏好。群词表随各来源行往返。
+ * 仅个人全量备份携带；食单模板不导出个人词表偏好。群词表随各来源行往返。
  */
 @Serializable
 data class LocalKeywordDto(
@@ -44,7 +44,7 @@ data class LocalKeywordDto(
 }
 
 /**
- * 三温区空间配置备份视图：仅个人全量备份携带；同校清单模板不导出。
+ * 三温区空间配置备份视图：仅个人全量备份携带；食单模板不导出。
  * 未配置的温区（未设置 / 无上限 / 无备注）不写入备份文件。
  */
 @Serializable
@@ -107,7 +107,7 @@ const val BACKUP_SCHEMA_VERSION = 2
 const val BACKUP_SCHEMA_MIN_SUPPORTED = 1
 
 enum class BackupMode {
-    /** 同校清单模板：仅商家 / 渠道入口 / 自定义分组，剥离立场、私人备注与全部用餐记录。 */
+    /** 食单模板：仅商家 / 渠道入口 / 自定义分组，剥离立场、私人备注与全部用餐记录。 */
     TEMPLATE,
 
     /** 个人全量备份：全部结构化业务记录（不含本机回看配图、不含 API Key）。 */
@@ -381,7 +381,7 @@ data class GroupBuyOrderDto(
 
 /**
  * 囤货条目备份视图：批次级实物存货，仅个人全量备份携带；
- * 同校清单模板严格剥离私人库存，不导出本 DTO。
+ * 食单模板严格剥离私人库存，不导出本 DTO。
  */
 @Serializable
 data class PantryItemDto(
@@ -441,7 +441,7 @@ data class TrackedItemDto(
 )
 
 /**
- * 常用取餐点备份视图：仅个人全量备份携带；同校清单模板剥离用户私人取餐点，不导出本 DTO。
+ * 常用取餐点备份视图：仅个人全量备份携带；食单模板剥离用户私人取餐点，不导出本 DTO。
  */
 @Serializable
 data class PickupPointDto(
@@ -454,7 +454,7 @@ data class PickupPointDto(
 )
 
 /**
- * 发团来源备份视图：仅个人全量备份携带；同校清单模板剥离私人来源绑定。
+ * 发团来源备份视图：仅个人全量备份携带；食单模板剥离私人来源绑定。
  * [supportedPickupPointIds] 为该来源支持的常用取餐点 id 集合（多对多）；
  * 空集合表示未指定取餐点。旧备份缺该字段时按空集合处理。
  */
@@ -500,7 +500,7 @@ data class WatchSourceDto(
 )
 
 /**
- * 场所备份视图（ADR-0029 / #559）：仅个人全量备份携带；同校清单模板剥离。
+ * 场所备份视图（ADR-0029 / #559）：仅个人全量备份携带；食单模板剥离。
  * 旧备份缺字段按 null / 默认类型处理，不凭商家位置文本反推归属。
  */
 @Serializable
@@ -533,9 +533,9 @@ data class BackupFile(
     val priceCheckPlans: List<PriceCheckPlanDto> = emptyList(),
     val groupBuyActivities: List<GroupBuyActivityDto> = emptyList(),
     val groupBuyOrders: List<GroupBuyOrderDto> = emptyList(),
-    /** 仅个人全量备份携带；模板导出固定为空，私人库存不随同校清单外泄。 */
+    /** 仅个人全量备份携带；模板导出固定为空，私人库存不随食单外泄。 */
     val pantryItems: List<PantryItemDto> = emptyList(),
-    /** 旧模板可能携带关注单品，同校清单导入时忽略。 */
+    /** 旧模板可能携带关注单品，食单导入时忽略。 */
     val trackedItems: List<TrackedItemDto> = emptyList(),
     /** 仅个人全量备份携带；缺省（旧备份或模板）表示「无画像数据」，导入时不覆盖本机画像。 */
     val tasteProfile: TasteProfileDto? = null,
@@ -573,7 +573,7 @@ data class BackupFile(
     val takeoutOrders: List<TakeoutOrderDto> = emptyList(),
     /** 个人追更清单（B13，含模式 / 范围 / 跳版 / 已结束条目单品）：仅全量备份携带；模板导出固定为空。 */
     val followedLists: List<FollowedList> = emptyList(),
-    /** 多来源采纳出处（B12）：仅全量备份携带；模板导出固定为空，同校清单导入时忽略。 */
+    /** 多来源采纳出处（B12）：仅全量备份携带；模板导出固定为空，食单导入时忽略。 */
     val catalogImports: List<CatalogImportDto> = emptyList(),
 )
 
@@ -605,7 +605,7 @@ data class TakeoutOrderDto(
 
 /**
  * 多来源采纳出处备份行（B12）：记录每条公开条目来自哪份作品、哪个版本、哪个本机商家，
- * 以及学校 / 校区 / 作者 / 快照。仅个人全量备份携带；同校清单模板不导出。
+ * 以及学校 / 校区 / 作者 / 快照。仅个人全量备份携带；食单模板不导出。
  * 旧备份缺省为空列表，导入时按「无出处」处理，不凭名称补认作者。
  */
 @Serializable
@@ -636,7 +636,7 @@ data class MerchantContactDto(
 
 /**
  * 商家 AI 推测规律备份视图：仅个人全量备份携带；含 `ACTIVE` 与 `IGNORED` 墓碑，
- * 确保换机恢复后已划掉的规则不会复活；同校清单模板不导出。
+ * 确保换机恢复后已划掉的规则不会复活；食单模板不导出。
  */
 @Serializable
 data class MerchantSuspectedRuleDto(

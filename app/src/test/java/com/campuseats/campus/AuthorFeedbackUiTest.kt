@@ -80,7 +80,7 @@ class AuthorFeedbackUiTest {
             )
         }
 
-        compose.waitForNode(hasText("清单反馈"))
+        compose.waitForNode(hasText("食单反馈"))
         compose.waitForNode(hasText("截单时间应为 20:30"))
         compose.onNodeWithText("周三不开团").assertExists()
         compose.onNodeWithText("资料有误").assertExists()
@@ -123,7 +123,7 @@ class AuthorFeedbackUiTest {
         assertThat(adopted.entryIds).isEqualTo(draft.entryIds)
         assertThat(adopted.merchants.getValue("local-b")).isEqualTo(other)
         assertThat(adopted.merchants.getValue("local-a").ruleNote)
-            .isEqualTo("原有规则\n【清单反馈】截单时间应为 20:30")
+            .isEqualTo("原有规则\n【食单反馈】截单时间应为 20:30")
         assertThat(adopted.adoptFeedback(item)).isSameInstanceAs(adopted)
         val byName = draft.copy(entryIds = emptyMap()).adoptFeedback(item)
         assertThat(byName.merchants.getValue("local-a").ruleNote).contains("截单时间应为 20:30")

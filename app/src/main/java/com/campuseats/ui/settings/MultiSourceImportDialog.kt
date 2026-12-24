@@ -54,7 +54,7 @@ import kotlinx.coroutines.launch
 /**
  * B12 多来源增量导入统一预览弹窗（spec 90、96–100、139–142，ADR-0024）。
  *
- * 多份公开清单的商家 / 场所 / 单品进入同一预览：逐店勾选、全选 / 全不选、仅选未导入；
+ * 多份公开食单的商家 / 场所 / 单品进入同一预览：逐店勾选、全选 / 全不选、仅选未导入；
  * 列出各来源作者、出处、版次与差异；默认只勾选安全新增，覆盖本机资料与歧义待核须主动选择。
  * 确认后按当前版次与精确范围获取获准联系方式、本机再次查重并事务落库；取消不写入。
  */
@@ -95,7 +95,7 @@ internal fun MultiSourceImportDialog(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "无法读取清单差异，请检查网络后重试。"
+                error = "无法读取食单差异，请检查网络后重试。"
             } finally {
                 busy = false
             }
@@ -107,7 +107,7 @@ internal fun MultiSourceImportDialog(
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("多来源增量导入", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text(
-                    "汇总 ${works.size} 份清单的推荐；只采纳勾选的条目，本机备注、评价、价格、群绑定与授权始终保留。",
+                    "汇总 ${works.size} 份食单的推荐；只采纳勾选的条目，本机备注、评价、价格、群绑定与授权始终保留。",
                     style = MaterialTheme.typography.bodyMedium,
                 )
 

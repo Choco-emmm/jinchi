@@ -427,7 +427,7 @@ class CampusCatalogUpdateService(
         work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
     ): CampusUpdateOutcome = lock.withLock {
         check(!selection.isEmpty) { "请至少选择一项要采纳的更新" }
-        val followed = followStore.get(work.id) ?: error("尚未关注这份清单")
+        val followed = followStore.get(work.id) ?: error("尚未关注这份食单")
         if (followed.adoptedVersion >= latest.contentVersion) {
             return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
         }

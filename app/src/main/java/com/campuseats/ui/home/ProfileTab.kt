@@ -46,7 +46,7 @@ import com.campuseats.ui.components.JinchiCard
 import java.time.ZoneId
 
 /**
- * 「我的」Tab：问候概览与快捷入口在上，「我的清单」「常用管理」分区罗列。
+ * 「我的」Tab：问候概览与快捷入口在上，「我的食单」「常用管理」分区罗列。
  * 商家库在一级「商家」Tab；用餐记录通过本页「用餐复盘」卡片与今日顶栏图标双入口进入。
  */
 @Composable
@@ -167,16 +167,16 @@ fun ProfileTabBody(
             }
         }
 
-        SectionLabel("我的清单")
+        SectionLabel("我的食单")
         myListsEntry?.invoke() ?: ProfileEntryCard(
-            title = "发现同校清单",
-            description = "浏览、导入与关注同校清单，制作本机草稿",
+            title = "发现食单",
+            description = "浏览、导入与关注食单，制作本机草稿",
             tag = "profile_my_lists",
             onClick = onOpenCampusLists,
         )
         ProfileEntryCard(
             title = "创作中心",
-            description = "制作同校清单 / 本机草稿",
+            description = "制作食单 / 本机草稿",
             tag = "profile_creator",
             onClick = onOpenCreator,
         )
@@ -244,7 +244,7 @@ fun ProfileTabBody(
         )
         ProfileEntryCard(
             title = "商家停止分享请求",
-            description = "按清单和商家提交，管理员核实",
+            description = "按食单和商家提交，管理员核实",
             tag = "profile_contact_report",
             onClick = onOpenContactReport,
         )

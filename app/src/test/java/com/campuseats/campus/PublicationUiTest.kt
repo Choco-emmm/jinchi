@@ -124,7 +124,7 @@ class PublicationUiTest {
         click("历史版本")
         click("上一版")
         compose.waitForNode(hasText("旧版说明1"))
-        click("修订清单")
+        click("修订食单")
         click("提交修订 · 午餐")
         fun owner() = compose.onNode(hasText("微信号 tea_owner") and isToggleable())
         compose.onNodeWithTag("pack_dialog_summary_0").performScrollTo().performClick()

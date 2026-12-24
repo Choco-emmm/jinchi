@@ -109,7 +109,7 @@ data class ImportSummary(
     var conflicts: Int = 0,
     /** 导入前写入的回滚快照名；MERGE 与 RESTORE 两种模式都会留存。 */
     var snapshotName: String? = null,
-    /** 仅同校清单按商家统计补缺，个人备份保留原有条目统计。 */
+    /** 仅食单按商家统计补缺，个人备份保留原有条目统计。 */
     var merchantsFilled: Int? = null,
     val localMerchantIds: MutableMap<String, String> = mutableMapOf(),
 )
@@ -247,7 +247,7 @@ class BackupService(
 
     suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis(), currentVersion)
 
-    /** 同校清单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
+    /** 食单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
     suspend fun exportTemplate(): BackupFile {
         val merchants = merchantDao.getAllMerchants()
             .filter { it.deletedAtEpochMillis == null }
@@ -275,7 +275,7 @@ class BackupService(
                     // 同校模板不携带个人归档标记：不写该字段，导入方按未归档处理。
                 )
             },
-            // 同校清单模板剥离场所：places 固定为空，导入方不据此挂靠。
+            // 食单模板剥离场所：places 固定为空，导入方不据此挂靠。
             places = emptyList(),
             channels = channels.map {
                 it.toDto().copy(
@@ -585,7 +585,7 @@ class BackupService(
     ): ImportSummary {
         val sanitized = stripUntrustedLocalPaths(file)
         requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入同校清单打开" }
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入食单打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, emptyMap()).copy(snapshotName = snapshotName)
@@ -605,7 +605,7 @@ class BackupService(
         val archive = BackupArchiveCodec.decodeAuto(bytes, ::decode)
         val sanitized = stripUntrustedLocalPaths(archive.file)
         requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入同校清单打开" }
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入食单打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, archive.images).copy(snapshotName = snapshotName)

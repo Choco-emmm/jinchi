@@ -101,7 +101,7 @@ internal fun PublicationSection(
             throw e
         } catch (_: Exception) {
             feedbackLoadFailed = true
-            feedbackMessage = "无法读取清单反馈，请重试。"
+            feedbackMessage = "无法读取食单反馈，请重试。"
         }
     }
     TextButton(onClick = { refresh++ }) { Text("刷新审核进度") }
@@ -117,7 +117,7 @@ internal fun PublicationSection(
                     scope.launch {
                         try {
                             emailNotifications = account.setEmailNotifications(owner, next)
-                            restrictionsMessage = if (emailNotifications) "已开启邮件通知；清单反馈会发到你的登录邮箱。" else "已关闭邮件通知；停用与复核结果、清单反馈仍会保留在本页。"
+                            restrictionsMessage = if (emailNotifications) "已开启邮件通知；食单反馈会发到你的登录邮箱。" else "已关闭邮件通知；停用与复核结果、食单反馈仍会保留在本页。"
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
@@ -130,7 +130,7 @@ internal fun PublicationSection(
             },
             modifier = Modifier.testTag("author_email_notifications"),
         )
-        Text("接收审核、停用、复核与清单反馈邮件通知")
+        Text("接收审核、停用、复核与食单反馈邮件通知")
     }
     if (restrictionsMessage.isNotBlank()) Text(restrictionsMessage)
     if (restrictions.isNotEmpty()) {
@@ -168,7 +168,7 @@ internal fun PublicationSection(
                     }
                     val work = works.firstOrNull { it.id == restriction.workId }
                     if (work != null && (work.status == "published" || work.status == "returned")) {
-                        OutlinedButton(onClick = { onEdit(work.correction(owner)) }) { Text("修订清单联系方式") }
+                        OutlinedButton(onClick = { onEdit(work.correction(owner)) }) { Text("修订食单联系方式") }
                     }
                 }
             }
@@ -187,7 +187,7 @@ internal fun PublicationSection(
                     try {
                         val work = works.firstOrNull { it.id == item.workId }
                         if (work == null) {
-                            feedbackMessage = "找不到对应清单，无法采纳到草稿。"
+                            feedbackMessage = "找不到对应食单，无法采纳到草稿。"
                         } else {
                             onAdoptFeedback(owner, work, item)
                             val updated = account.handleFeedback(owner, item.id, "adopt")
@@ -199,7 +199,7 @@ internal fun PublicationSection(
                     } catch (e: Exception) {
                         feedbackMessage = when ((e as? CampusServiceError)?.status) {
                             409 -> "这条反馈已处理，请刷新审核进度。"
-                            404 -> "找不到该反馈或清单，请刷新后重试。"
+                            404 -> "找不到该反馈或食单，请刷新后重试。"
                             else -> "采纳反馈失败，请重试。"
                         }
                     } finally {
@@ -254,7 +254,7 @@ internal fun PublicationSection(
                 }
                 if (work.contentVersion > 0) {
                     if (work.status == "published") {
-                        Button(onClick = { onEdit(work.correction(owner)) }) { Text("修订清单") }
+                        Button(onClick = { onEdit(work.correction(owner)) }) { Text("修订食单") }
                     } else if (work.status != "removed") {
                         Text("当前仍公开第 ${work.contentVersion} 版")
                     }
@@ -395,7 +395,7 @@ private fun SubmissionDialog(
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (baseVersion > 0) {
-                    Text("基于第 $baseVersion 版。确认后普通规则立即发布，新增或修改联系方式、涉及 10 家及以上或修改清单基本信息需审核。")
+                    Text("基于第 $baseVersion 版。确认后普通规则立即发布，新增或修改联系方式、涉及 10 家及以上或修改食单基本信息需审核。")
                 } else {
                     Text("审核通过后公开。")
                 }

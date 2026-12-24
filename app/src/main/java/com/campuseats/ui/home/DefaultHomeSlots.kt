@@ -420,7 +420,7 @@ internal fun rememberDefaultHomeSlots(
         myListsEntry = {
             ProfileEntryCard(
                 title = "已导入与关注",
-                description = "已导入的清单与关注作者，可回到发现页继续浏览",
+                description = "已导入的食单与关注作者，可回到发现页继续浏览",
                 tag = "profile_my_lists",
                 onClick = { navController.navigate(AppRoutes.campusListsSection("imported")) },
             )

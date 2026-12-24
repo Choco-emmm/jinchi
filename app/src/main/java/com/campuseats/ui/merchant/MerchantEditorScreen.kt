@@ -668,7 +668,7 @@ fun MerchantEditorScreen(
                             NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
                         }
                     },
-                    placeholder = { Text("只记在本机：口味、份量、值不值；不进清单与分享") },
+                    placeholder = { Text("只记在本机：口味、份量、值不值；不进食单与分享") },
                     minLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()

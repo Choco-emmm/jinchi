@@ -34,9 +34,9 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 /**
- * 商家详情里的清单来源集中列表（spec 104–108、140）。
+ * 商家详情里的食单来源集中列表（spec 104–108、140）。
  *
- * 按作品/作者列出本机商家来自的各份清单，展示导入版本与关注状态；对仍在追更且有新版的
+ * 按作品/作者列出本机商家来自的各份食单，展示导入版本与关注状态；对仍在追更且有新版的
  * 来源，可直接打开差异预览并逐项采纳，复用设置页同一套预览/采纳对话框。
  */
 @Composable
@@ -75,7 +75,7 @@ internal fun MerchantCatalogSourceSection(
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
-                error = "无法读取原清单最新版本，请检查网络后重试。"
+                error = "无法读取原食单最新版本，请检查网络后重试。"
             } finally {
                 busy = false
             }
@@ -111,7 +111,7 @@ internal fun MerchantCatalogSourceSection(
 
     Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("清单来源", style = MaterialTheme.typography.titleMedium)
+            Text("食单来源", style = MaterialTheme.typography.titleMedium)
             imports.groupBy { it.workId }.forEach { (workId, entries) ->
                 val row = entries.first()
                 val followed = follows.firstOrNull { it.workId == workId }

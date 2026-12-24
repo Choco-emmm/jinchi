@@ -91,7 +91,7 @@ internal fun PendingRuleSyncSection(
 
     if (pendingDiffs.isEmpty() && stagedReviews.isEmpty()) {
         Text(
-            "本机资料与已提交清单一致，暂无待同步修改。",
+            "本机资料与已提交食单一致，暂无待同步修改。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -356,7 +356,7 @@ private fun BatchSyncReviewDialog(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    "仅提交勾选的作品。普通规则调整提交后自动发布；新增或修改联系方式、改动 10 家及以上或修改清单基本信息会进入审核。",
+                    "仅提交勾选的作品。普通规则调整提交后自动发布；新增或修改联系方式、改动 10 家及以上或修改食单基本信息会进入审核。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -433,7 +433,7 @@ private fun BatchSyncReviewDialog(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     ) {
                                         Checkbox(checked = removalChecked, onCheckedChange = null)
-                                        Text("确认从本清单移除该商家原有联系方式", style = MaterialTheme.typography.bodySmall)
+                                        Text("确认从本食单移除该商家原有联系方式", style = MaterialTheme.typography.bodySmall)
                                     }
                                 } else {
                                     PackContactPicker(

@@ -95,9 +95,9 @@ data class AuthorWork(
 fun CampusListDraft.adoptFeedback(item: FeedbackItem): CampusListDraft {
     val localId = entryIds.entries.firstOrNull { it.value == item.entryId }?.key
         ?: merchants.entries.firstOrNull { it.value.name == item.merchantName }?.key
-        ?: error("清单中未找到对应商家")
+        ?: error("食单中未找到对应商家")
     val merchant = merchants.getValue(localId)
-    val marker = "【清单反馈】${item.message}"
+    val marker = "【食单反馈】${item.message}"
     val previous = merchant.ruleNote.orEmpty()
     if (previous.contains(marker)) return this
     val nextNote = if (previous.isBlank()) marker else previous.trimEnd() + "\n" + marker

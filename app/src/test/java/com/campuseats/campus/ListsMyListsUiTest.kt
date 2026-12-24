@@ -118,8 +118,8 @@ class ListsMyListsUiTest {
         }
 
         compose.waitForText("已导入").performClick()
-        compose.waitForText("已导入清单").assertIsDisplayed()
-        compose.waitForText("仅关注清单").assertIsDisplayed()
+        compose.waitForText("已导入食单").assertIsDisplayed()
+        compose.waitForText("仅关注食单").assertIsDisplayed()
         compose.onNodeWithText("已落地合集 · 甲").assertIsDisplayed()
         compose.onNodeWithText("仅关注合集 · 乙").assertIsDisplayed()
         // 仅关注条目提供追更预览与取消关注；已导入条目可回到本机商家。
@@ -169,8 +169,8 @@ class ListsMyListsUiTest {
             CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         compose.waitForText("已导入").performClick()
-        compose.waitForText("已导入清单").assertIsDisplayed()
-        compose.waitForText("仅关注清单").assertIsDisplayed()
+        compose.waitForText("已导入食单").assertIsDisplayed()
+        compose.waitForText("仅关注食单").assertIsDisplayed()
         compose.waitForText("待处理")
         compose.onNodeWithText("待处理").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
@@ -256,7 +256,7 @@ class ListsMyListsUiTest {
         compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("清理失效项").performScrollTo().performClick()
         compose.waitForCondition("invalid pending removed") {
-            runCatching { compose.onNodeWithText("失效的清单").assertDoesNotExist() }.isSuccess
+            runCatching { compose.onNodeWithText("失效的食单").assertDoesNotExist() }.isSuccess
         }
         compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("已落地合集 · 甲").performScrollTo().assertIsDisplayed()
@@ -376,7 +376,7 @@ class ListsMyListsUiTest {
 
         // 重新打开待处理目录（模拟进程 / 来源切换），两条都应还在。
         val reopened = com.campuseats.storage.backup.PendingListImports(dir, AppVersion.current)
-        assertThat(reopened.entries().map { it.name }.toSet()).containsExactly("rules.json", "失效的清单")
+        assertThat(reopened.entries().map { it.name }.toSet()).containsExactly("rules.json", "失效的食单")
         val invalid = reopened.entries().single { it.isInvalid }
         assertThat(invalid.isInvalid).isTrue()
         assertThat(reopened.discard(invalid)).isTrue()

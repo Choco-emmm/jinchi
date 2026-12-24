@@ -224,7 +224,7 @@ class DiscoveryUiTest {
         }
 
         compose.onNodeWithTag("campus_discovery_search").performTextInput("不存在的清单")
-        compose.waitForText("没有匹配到清单，可调整学校、校区或关键词后再试。").assertIsDisplayed()
+        compose.waitForText("没有匹配到食单，可调整学校、校区或关键词后再试。").assertIsDisplayed()
         // 搜索无结果只给搜索类提示，不引导换词，也不出现网络/未连接误报。
         assertThat(compose.onAllNodesWithText("没找到相关内容，换个词试试。").fetchSemanticsNodes()).isEmpty()
         compose.onNodeWithText("食堂").assertDoesNotExist()
@@ -253,7 +253,7 @@ class DiscoveryUiTest {
         }
 
         // 200 且 works=[]：目录为空，走空态，不出现未连接/检查网络/换个词等误报文案。
-        compose.waitForText("还没有已发布的同校清单。").assertIsDisplayed()
+        compose.waitForText("还没有已发布的食单。").assertIsDisplayed()
         compose.onNodeWithTag("campus_discovery_search").assertDoesNotExist()
         assertThat(compose.onAllNodesWithText("检查网络").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("没连接").fetchSemanticsNodes()).isEmpty()
@@ -281,13 +281,13 @@ class DiscoveryUiTest {
 
         // 第一次请求失败：显示连接失败与重试入口，而不是空目录文案。
         compose.waitForTag("catalog_retry").assertIsDisplayed()
-        assertThat(compose.onAllNodesWithText("还没有已发布的同校清单。").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("还没有已发布的食单。").fetchSemanticsNodes()).isEmpty()
 
         online = true
         compose.onNodeWithTag("catalog_retry").performClick()
 
         // 重试成功且 200 works=[]：切到空目录态，失败文案与重试按钮消失。
-        compose.waitForText("还没有已发布的同校清单。").assertIsDisplayed()
+        compose.waitForText("还没有已发布的食单。").assertIsDisplayed()
         compose.onNodeWithTag("catalog_retry").assertDoesNotExist()
         assertThat(catalogCalls).isEqualTo(2)
     }
@@ -352,7 +352,7 @@ class DiscoveryUiTest {
             compose.onNodeWithText(label).performScrollTo().performClick()
         }
         compose.onNodeWithText("预览差异（3 家）").performScrollTo().performClick()
-        compose.waitForText("导入同校清单需要升级").assertIsDisplayed()
+        compose.waitForText("导入食单需要升级").assertIsDisplayed()
         compose.onNodeWithText("v9.9.9", substring = true).assertIsDisplayed()
         compose.onNodeWithText("v1.0", substring = true).assertIsDisplayed()
         compose.onNodeWithText("前往更新").performClick()
@@ -497,18 +497,18 @@ class DiscoveryUiTest {
         compose.waitForText("大学").assertIsDisplayed()
         openGuideCard("work-2")
         compose.waitForText("夜宵").assertIsDisplayed()
-        compose.onNodeWithText("编辑我的清单").assertDoesNotExist()
+        compose.onNodeWithText("编辑我的食单").assertDoesNotExist()
         compose.onNodeWithTag("campus_detail_back").performClick()
 
         openGuideCard("work-1")
         compose.waitForTag("campus_detail_edit_own_work").assertIsDisplayed().performClick()
-        compose.waitForText("同校规则包").assertIsDisplayed()
+        compose.waitForText("食单规则包").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("返回").performClick()
         compose.waitForTag("creator_my_published_works").assertIsDisplayed()
-        compose.onNodeWithText("我的已发布清单").assertIsDisplayed()
+        compose.onNodeWithText("我的已发布食单").assertIsDisplayed()
         compose.onNodeWithTag("creator_edit_work_work-1").performClick()
-        compose.waitForText("同校规则包").assertIsDisplayed()
+        compose.waitForText("食单规则包").assertIsDisplayed()
     }
 
     @Test
