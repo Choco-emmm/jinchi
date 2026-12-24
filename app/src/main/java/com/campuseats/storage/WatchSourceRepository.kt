@@ -1,6 +1,8 @@
 package com.campuseats.storage
 
 import androidx.room.withTransaction
+import com.campuseats.delivery.DeliveryConvention
+import com.campuseats.delivery.DeliveryMessageMode
 import com.campuseats.parser.GroupBuyKeywords
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.OrderStatusKeywords
@@ -62,6 +64,10 @@ data class WatchSource(
     val pickupPointIds: List<String> = emptyList(),
     /** 该来源上次选择的取餐点 id；预选时需仍在支持集合内才采用。 */
     val lastPickupPointId: String? = null,
+    /** 本群平时的到餐通知形态；未约定为 [DeliveryMessageMode.UNKNOWN]，不采信裸地点文字。 */
+    val deliveryMessageMode: DeliveryMessageMode = DeliveryMessageMode.UNKNOWN,
+    /** 指定送餐员昵称；为空表示不限制发送人。 */
+    val deliveryCourier: String? = null,
     val createdAtEpochMillis: Long,
 ) {
     /** 统一后的开团/触发词：优先来源开团词，兼容旧库仅有 triggerKeywords 的记录。 */
@@ -77,6 +83,10 @@ data class WatchSource(
     /** 旧版收到即触发的 AI 来源在复核前只走本地。 */
     val needsAiReview: Boolean
         get() = parseMode == ParseMode.AI_ENHANCED && triggerMode == TriggerMode.ANY_NOTIFICATION
+
+    /** 逐群配送约定（通知习惯 + 指定送餐员），供配送分类器使用。 */
+    val deliveryConvention: DeliveryConvention
+        get() = DeliveryConvention(mode = deliveryMessageMode, designatedCourier = deliveryCourier)
 }
 
 class WatchSourceRepository(
@@ -128,6 +138,9 @@ class WatchSourceRepository(
 
     private suspend fun List<WatchSourceEntity>.resolve(global: StoredKeywordList?): List<WatchSource> =
         map { it.toDomain(linkDao.listPointIdsForSource(it.id), global) }
+
+    suspend fun get(sourceId: String): WatchSource? =
+        dao.get(sourceId)?.toDomain(linkDao.listPointIdsForSource(sourceId), globalKeywords.first())
 
     suspend fun listEnabled(): List<WatchSource> = dao.listEnabled().resolve(globalKeywords.first())
 
@@ -255,6 +268,8 @@ class WatchSourceRepository(
                     triggerKeywords = mergedKeywords.open,
                     parseMode = existing?.parseMode ?: ParseMode.LOCAL_ONLY,
                     lastPickupPointId = existing?.lastPickupPointId,
+                    deliveryMessageMode = existing?.deliveryMessageMode ?: DeliveryMessageMode.UNKNOWN,
+                    deliveryCourier = existing?.deliveryCourier,
                     createdAtEpochMillis = existing?.createdAtEpochMillis ?: clock.nowEpochMillis(),
                 )
                 dao.upsert(entity)
@@ -291,6 +306,8 @@ class WatchSourceRepository(
                 triggerKeywords = existing?.triggerKeywords ?: unifiedOpen,
                 parseMode = existing?.parseMode ?: parseMode,
                 lastPickupPointId = existing?.lastPickupPointId,
+                deliveryMessageMode = existing?.deliveryMessageMode ?: DeliveryMessageMode.UNKNOWN,
+                deliveryCourier = existing?.deliveryCourier,
                 createdAtEpochMillis = existing?.createdAtEpochMillis ?: clock.nowEpochMillis(),
             )
             dao.upsert(entity)
@@ -349,6 +366,8 @@ class WatchSourceRepository(
                     triggerKeywords = if (template == null) existing?.triggerKeywords ?: mergedKeywords.open else mergedKeywords.open,
                     parseMode = existing?.parseMode ?: ParseMode.LOCAL_ONLY,
                     lastPickupPointId = existing?.lastPickupPointId,
+                    deliveryMessageMode = existing?.deliveryMessageMode ?: DeliveryMessageMode.UNKNOWN,
+                    deliveryCourier = existing?.deliveryCourier,
                     createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
                 )
                 dao.upsert(entity)
@@ -483,6 +502,21 @@ class WatchSourceRepository(
         dao.upsert(existing.copy(lastPickupPointId = pointId?.takeIf { it.isNotBlank() }))
     }
 
+    /** 设置逐群配送约定（通知习惯 + 指定送餐员）；空送餐员清空限制。 */
+    suspend fun setDeliveryConvention(
+        sourceId: String,
+        mode: DeliveryMessageMode,
+        courier: String?,
+    ) = writeLock.withLock {
+        val existing = dao.get(sourceId) ?: return@withLock
+        dao.upsert(
+            existing.copy(
+                deliveryMessageMode = mode,
+                deliveryCourier = courier?.trim()?.takeIf { it.isNotBlank() },
+            ),
+        )
+    }
+
     /** 整体替换该来源的群词表，并同步开团词至触发词保持单一词表。 */
     suspend fun updateKeywordList(id: String, keywordList: StoredKeywordList) = writeLock.withLock {
         val existing = dao.get(id) ?: return@withLock
@@ -593,6 +627,8 @@ class WatchSourceRepository(
         parseMode = parseMode,
         pickupPointIds = pickupPointIds,
         lastPickupPointId = lastPickupPointId,
+        deliveryMessageMode = deliveryMessageMode,
+        deliveryCourier = deliveryCourier,
         createdAtEpochMillis = createdAtEpochMillis,
     )
 }
