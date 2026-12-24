@@ -75,6 +75,24 @@ data class LocalImportMatch(
     val ambiguous: Boolean get() = candidateCount > 1
 }
 
+/**
+ * 依据本机商家已存在的个人资料推导受保护字段。来源清单只补公开资料，
+ * 备注、个人评价、本机参考价、群绑定与授权一旦在本机存在，即不被来源覆盖。
+ */
+fun protectedFieldsOf(
+    hasNotes: Boolean,
+    hasReview: Boolean,
+    hasPrice: Boolean,
+    hasGroupBinding: Boolean,
+    hasAuthorization: Boolean,
+): Set<ProtectedImportField> = buildSet {
+    if (hasNotes) add(ProtectedImportField.NOTE)
+    if (hasReview) add(ProtectedImportField.RATING)
+    if (hasPrice) add(ProtectedImportField.PRICE)
+    if (hasGroupBinding) add(ProtectedImportField.GROUP_BINDING)
+    if (hasAuthorization) add(ProtectedImportField.AUTHORIZATION)
+}
+
 /** 统一预览中的一行：商家 / 场所 / 单品，可能来自多份来源。 */
 data class MultiSourceImportRow(
     val key: String,
@@ -132,6 +150,14 @@ data class MultiSourceImportPreview(
             overwriteCount = chosen.count { it.needsExplicitChoice },
         )
     }
+
+    /** 切换单行勾选：返回新的勾选集合（不可变更新）。 */
+    fun toggle(selected: Set<String>, key: String): Set<String> =
+        if (key in selected) selected - key else selected + key
+
+    /** 行对应的全部来源出处，用于确认后按作品 + 条目范围逐来源落库。 */
+    fun sourcePicks(selected: Set<String>): List<ImportSourceRef> =
+        rows.filter { it.key in selected }.flatMap { it.sources }
 }
 
 data class SelectedBreakdown(val safeCount: Int, val overwriteCount: Int)
