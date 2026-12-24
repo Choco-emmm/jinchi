@@ -158,6 +158,23 @@ data class MultiSourceImportPreview(
     /** 行对应的全部来源出处，用于确认后按作品 + 条目范围逐来源落库。 */
     fun sourcePicks(selected: Set<String>): List<ImportSourceRef> =
         rows.filter { it.key in selected }.flatMap { it.sources }
+
+    /**
+     * 某个来源作品在本次勾选中的追更范围（spec 140）：只覆盖该作品下被勾选行对应的条目。
+     * 该作品没有任何勾选条目时返回 null，避免把未选择的来源整份关注；
+     * 部分勾选时收敛为所选条目，不扩大为整份清单。
+     */
+    fun followScopeFor(workId: String, selected: Set<String>): FollowScope? {
+        val entryIds = rows.asSequence()
+            .filter { it.key in selected }
+            .flatMap { it.sources.asSequence() }
+            .filter { it.workId == workId }
+            .map { it.entryId }
+            .distinct()
+            .toList()
+        if (entryIds.isEmpty()) return null
+        return FollowScope(kind = FollowScopeKind.SELECTED_ENTRIES, entryIds = entryIds)
+    }
 }
 
 data class SelectedBreakdown(val safeCount: Int, val overwriteCount: Int)

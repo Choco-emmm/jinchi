@@ -185,4 +185,33 @@ class MultiSourceImportTest {
         assertThat(breakdown.safeCount).isEqualTo(2)
         assertThat(breakdown.overwriteCount).isEqualTo(0)
     }
+
+    @Test fun followScopeCoversOnlySelectedEntriesOfEachSourceWork() {
+        val a = work("w1", "甲", 100, listOf(entry("e1", "店一"), entry("e2", "店二")))
+        val b = work("w2", "乙", 100, listOf(entry("e3", "店三")))
+        val preview = buildMultiSourcePreview(listOf(a, b))
+        val selected = setOf(
+            preview.rows.first { it.name == "店一" }.key,
+            preview.rows.first { it.name == "店三" }.key,
+        )
+
+        val w1Scope = preview.followScopeFor("w1", selected)
+        assertThat(w1Scope).isEqualTo(
+            FollowScope(kind = FollowScopeKind.SELECTED_ENTRIES, entryIds = listOf("e1")),
+        )
+        assertThat(preview.followScopeFor("w2", selected)?.entryIds).containsExactly("e3")
+        assertThat(preview.followScopeFor("w3", selected)).isNull()
+        assertThat(preview.followScopeFor("w1", emptySet())).isNull()
+    }
+
+    @Test fun followScopeKeepsOnlySelectedSourceEntriesWhenOneRowAggregatesWorks() {
+        val a = work("w1", "甲", 100, listOf(entry("e1", "泰岛蛋")))
+        val b = work("w2", "乙", 100, listOf(entry("e2", "泰岛蛋")))
+        val preview = buildMultiSourcePreview(listOf(a, b))
+        val selected = preview.defaultSelected()
+
+        assertThat(preview.rows.single().sources).hasSize(2)
+        assertThat(preview.followScopeFor("w1", selected)?.entryIds).containsExactly("e1")
+        assertThat(preview.followScopeFor("w2", selected)?.entryIds).containsExactly("e2")
+    }
 }
