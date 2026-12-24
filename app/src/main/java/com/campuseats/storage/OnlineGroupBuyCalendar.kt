@@ -1,6 +1,7 @@
 package com.campuseats.storage
 
 import java.time.Instant
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.ZoneId
 
@@ -40,6 +41,10 @@ data class OnlineCalendarEvent(
     val orderItems: List<GroupBuyOrderItem> = emptyList(),
     val etaEndEpochDay: Long? = null,
     val estimated: Boolean = false,
+    /** 由长期规律推得的预计场次；不计入可订，日历以虚线 / 「预计」标注。 */
+    val predicted: Boolean = false,
+    /** 本期已取消：既有正式活动本期停接 / 跳过，与预计 / 确认分开标注。 */
+    val canceled: Boolean = false,
 )
 
 /** 同一店铺同一自然日归为一组；[dayEpochDay] 为 null 表示「时间待定」分组。 */
@@ -80,10 +85,28 @@ object OnlineGroupBuyCalendar {
         todayEpochDay: Long,
         zoneId: ZoneId,
         importedOrderIds: Set<String> = emptySet(),
+        predictedSessions: List<PredictedSession> = emptyList(),
     ): OnlineCalendarModel {
         val events = mutableListOf<OnlineCalendarEvent>()
         val pendingTime = mutableListOf<OnlineCalendarEvent>()
         val shipPending = mutableListOf<OnlineCalendarEvent>()
+
+        predictedSessions.forEach { session ->
+            // 已被确认活动替代的预计场次不重复展示；本期取消单独标注。
+            if (session.status == PredictionStatus.CONFIRMED) return@forEach
+            val summary = merchantNames[session.merchantId] ?: "预计场次"
+            events += OnlineCalendarEvent(
+                type = OnlineCalendarEventType.OPEN,
+                epochDay = session.epochDay,
+                epochMillis = minuteMillis(session.epochDay, session.openMinuteOfDay, zoneId),
+                activityId = "predicted-${session.merchantId}-${session.epochDay}",
+                merchantId = session.merchantId,
+                summary = summary,
+                estimated = session.status == PredictionStatus.PREDICTED,
+                predicted = session.status == PredictionStatus.PREDICTED,
+                canceled = session.status == PredictionStatus.CANCELED,
+            )
+        }
 
         activities
             .filter { it.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY && !it.isClosed }
@@ -219,4 +242,14 @@ object OnlineGroupBuyCalendar {
             LocalDateTime.ofInstant(Instant.ofEpochMilli(epochMillis), zoneId)
                 .toLocalDate().toEpochDay()
         }.getOrNull()
+
+    /** 规律推得的当日分钟数归到指定自然日；时刻未知返回 null，不用零点补造。 */
+    private fun minuteMillis(epochDay: Long, minuteOfDay: Int?, zoneId: ZoneId): Long? {
+        if (minuteOfDay == null) return null
+        return runCatching {
+            LocalDate.ofEpochDay(epochDay)
+                .atTime(minuteOfDay / 60, minuteOfDay % 60)
+                .atZone(zoneId).toInstant().toEpochMilli()
+        }.getOrNull()
+    }
 }
