@@ -132,6 +132,7 @@ fun NotifyCaptureSettingsScreen(
     takeoutActiveCounts: Map<String, Int> = emptyMap(),
     onAddWatchSource: WatchSourceAddCallback = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback = { _, _, _, _, _, _, _ -> },
+    onUpdateDeliveryConvention: (String, com.campuseats.delivery.DeliveryMessageMode, String?) -> Unit = { _, _, _ -> },
     onRemoveWatchSource: (String) -> Unit = {},
     onToggleWatchSource: (String, Boolean) -> Unit = { _, _ -> },
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit = { _, _ -> },
@@ -291,6 +292,7 @@ fun NotifyCaptureSettingsScreen(
                 onToggleCaptureAlerts = onToggleCaptureAlerts,
                 onAddWatchSource = onAddWatchSource,
                 onUpdateWatchTriggerConfig = onUpdateWatchTriggerConfig,
+                onUpdateDeliveryConvention = onUpdateDeliveryConvention,
                 onRemoveWatchSource = onRemoveWatchSource,
                 onToggleWatchSource = onToggleWatchSource,
                 onUpdateWatchKeywords = onUpdateWatchKeywords,
@@ -517,6 +519,7 @@ private fun WatchSourceCard(
     onToggleCaptureAlerts: (Boolean) -> Unit,
     onAddWatchSource: WatchSourceAddCallback,
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback,
+    onUpdateDeliveryConvention: (String, com.campuseats.delivery.DeliveryMessageMode, String?) -> Unit,
     onRemoveWatchSource: (String) -> Unit,
     onToggleWatchSource: (String, Boolean) -> Unit,
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit,
@@ -1073,6 +1076,8 @@ private fun WatchSourceCard(
         var draftKeywords by remember(source.id) {
             mutableStateOf(source.unifiedTriggerKeywords.joinToString("，"))
         }
+        var draftDeliveryMode by remember(source.id) { mutableStateOf(source.deliveryMessageMode) }
+        var draftCourier by remember(source.id) { mutableStateOf(source.deliveryCourier.orEmpty()) }
         AlertDialog(
             onDismissRequest = { editingTriggerFor = null },
             title = { Text("“${source.sourceName}”的触发条件") },
@@ -1169,6 +1174,33 @@ private fun WatchSourceCard(
                                 .testTag("watch_trigger_edit_keywords"),
                         )
                     }
+                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text("配送通知习惯", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "未约定时不凭裸地点文字判断到餐；只发图片的通知不会猜图内地点。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.campuseats.delivery.DeliveryMessageMode.entries.forEach { option ->
+                            FilterChip(
+                                selected = draftDeliveryMode == option,
+                                onClick = { draftDeliveryMode = option },
+                                label = { Text(option.displayName) },
+                                modifier = Modifier.testTag("watch_trigger_edit_delivery_mode_${option.name}"),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = draftCourier,
+                        onValueChange = { draftCourier = it },
+                        label = { Text("指定送餐员（可选）") },
+                        supportingText = { Text("设置后仅处理该昵称发送的配送通知。") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("watch_trigger_edit_delivery_courier"),
+                    )
                 }
             },
             confirmButton = {
@@ -1182,6 +1214,11 @@ private fun WatchSourceCard(
                             parseWatchKeywords(draftSenders),
                             draftAttachments.toList(),
                             parseWatchKeywords(draftKeywords),
+                        )
+                        onUpdateDeliveryConvention(
+                            source.id,
+                            draftDeliveryMode,
+                            draftCourier.trim().takeIf { it.isNotEmpty() },
                         )
                         editingTriggerFor = null
                     },

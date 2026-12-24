@@ -41,6 +41,7 @@ import com.campuseats.storage.ChannelPlatform
         TakeoutOrderEntity::class,
         PlaceEntity::class,
         ActivityChangeEventEntity::class,
+        DeliveryEventEntity::class,
     ],
     // #45 订单/备注；#46 物流与日历；#54 特别关注；#55 订单回看附图，升到 11。
     // #78 渠道平台统一「小程序」升到 14；用餐时间可空 + 六档餐段升到 15。
@@ -75,7 +76,9 @@ import com.campuseats.storage.ChannelPlatform
     // 各补可选场所引用列；旧位置文本仅作展示，不回填归属，升到 51。
     // B29（#523）：活动本场变动记录表 activity_change_events（跟团 / 改点 / 延迟 / 取消 / 完成），升到 52。
     // B27（#521）：关注单品补可选 linkedOrderId 列（已确认关联的本地跟团订单），旧行为 null，升到 53。
-    version = 53,
+    // B30（#524）：活动配送进展记录表 activity_delivery_events（出发 / 将到 / 已到证据），
+    // 发团来源补配送通知习惯与指定送餐员两列，升到 54。
+    version = 54,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -108,6 +111,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun takeoutOrderDao(): TakeoutOrderDao
     abstract fun placeDao(): PlaceDao
     abstract fun activityChangeEventDao(): ActivityChangeEventDao
+    abstract fun deliveryEventDao(): DeliveryEventDao
 
     companion object {
         private const val DB_NAME = "campus_eats.db"
@@ -1281,6 +1285,48 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 53 → 54：B30（#524）新增活动配送进展记录表，并给发团来源补配送通知习惯 / 指定送餐员两列。
+         * - 旧库无历史配送证据，迁移后配送表为空，不回填、不猜测；
+         * - 来源两列可空，旧来源缺省为「未知通知习惯、不限制送餐员」，不回推历史地点文字；
+         * - 记录挂活动外键，父活动删除时级联清理；去重指纹列唯一索引，重复证据不新增第二条。
+         */
+        internal val MIGRATION_53_54 = object : Migration(53, 54) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `activity_delivery_events` (
+                        `id` TEXT NOT NULL,
+                        `activityId` TEXT NOT NULL,
+                        `stage` TEXT NOT NULL,
+                        `pointId` TEXT,
+                        `matchedAlias` TEXT,
+                        `senderName` TEXT,
+                        `evidenceKind` TEXT NOT NULL,
+                        `detail` TEXT,
+                        `sourceKey` TEXT,
+                        `recordedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`activityId`) REFERENCES `group_buy_activities`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_activity_delivery_events_activityId_stage_pointId_evidenceKind_detail` " +
+                        "ON `activity_delivery_events` (`activityId`, `stage`, `pointId`, `evidenceKind`, `detail`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_activity_delivery_events_recordedAtEpochMillis` " +
+                        "ON `activity_delivery_events` (`recordedAtEpochMillis`)"
+                )
+                db.execSQL(
+                    "ALTER TABLE `watch_sources` ADD COLUMN `deliveryMessageMode` TEXT NOT NULL DEFAULT 'UNKNOWN'"
+                )
+                db.execSQL("ALTER TABLE `watch_sources` ADD COLUMN `deliveryCourier` TEXT")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1458,6 +1504,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_50_51,
                     MIGRATION_51_52,
                     MIGRATION_52_53,
+                    MIGRATION_53_54,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

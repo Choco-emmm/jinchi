@@ -41,7 +41,7 @@ import com.campuseats.ui.home.HomeMeal
 import java.time.ZoneId
 
 /**
- * B18（issue #512）校园团餐日历视图：本地活动按「用餐日 + 餐段」归场展示。
+ * B18 校园团餐日历视图：本地活动按「用餐日 + 餐段」归场展示。
  *
  * 浏览（切换今天 / 明天 / 后天、周 / 月）只改内部状态，不会带回翻牌目标；
  * 只有点某场活动的「为这顿」才通过 [onPickMeal] 把日期与餐段交回宿主。

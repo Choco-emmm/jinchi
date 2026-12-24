@@ -45,6 +45,7 @@ import com.campuseats.storage.TimeSource
 import com.campuseats.storage.TasteProfileRepository
 import com.campuseats.storage.TrackedItemTag
 import com.campuseats.storage.db.ActivityChangeEventEntity
+import com.campuseats.storage.db.DeliveryEventEntity
 import com.campuseats.storage.db.ActivityPickupPointEntity
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.ChannelEntryEntity
@@ -217,6 +218,7 @@ class BackupService(
     private val activityDao get() = database.groupBuyActivityDao()
     private val orderDao get() = database.groupBuyOrderDao()
     private val changeEventDao get() = database.activityChangeEventDao()
+    private val deliveryEventDao get() = database.deliveryEventDao()
     private val planDao get() = database.priceCheckPlanDao()
     private val pantryDao get() = database.pantryItemDao()
     private val snapshotDao get() = database.pantryConsumeSnapshotDao()
@@ -293,6 +295,7 @@ class BackupService(
         val activityIds = activities.map { it.id }.toSet()
         val activityLinks = activityLinkDao.listAll().groupBy { it.activityId }
         val activityChanges = changeEventDao.listAll().groupBy { it.activityId }
+        val deliveryEvents = deliveryEventDao.listAll().groupBy { it.activityId }
         val pantryItems = pantryDao.getAll()
             .filter { it.merchantId == null || it.merchantId in merchantIds }
             .map { it.toDto() }
@@ -343,6 +346,7 @@ class BackupService(
                 activity.toDto(
                     providedPointIds = activityLinks[activity.id].orEmpty().map { it.pickupPointId },
                     changes = activityChanges[activity.id].orEmpty().map { it.toDto() },
+                    deliveryEvents = deliveryEvents[activity.id].orEmpty().map { it.toDto() },
                 )
             },
             groupBuyOrders = orderDao.getAllOrders()
@@ -1044,6 +1048,7 @@ class BackupService(
         val activityIdMap = mutableMapOf<String, String>()
         val linkRows = mutableListOf<ActivityPickupPointEntity>()
         val changeRows = mutableListOf<ActivityChangeEventEntity>()
+        val deliveryRows = mutableListOf<DeliveryEventEntity>()
         for (dto in file.groupBuyActivities) {
             val targetMerchantId = merchantIdMap[dto.merchantId]
             if (targetMerchantId == null) {
@@ -1094,10 +1099,12 @@ class BackupService(
                 .filter { it in existingPointIds }
             linkRows += providedIds.map { ActivityPickupPointEntity(entity.id, it) }
             changeRows += dto.changes.map { it.toEntity(entity.id) }
+            deliveryRows += dto.deliveryEvents.map { it.toEntity(entity.id) }
             summary.activitiesAdded++
         }
         if (linkRows.isNotEmpty()) activityLinkDao.insertAll(linkRows)
         changeRows.forEach { changeEventDao.insertIgnore(it) }
+        deliveryRows.forEach { deliveryEventDao.insertIgnore(it) }
         return activityIdMap
     }
 
@@ -1446,6 +1453,7 @@ class BackupService(
         }
         val restoredActivityLinks = mutableListOf<ActivityPickupPointEntity>()
         val restoredActivityChanges = mutableListOf<ActivityChangeEventEntity>()
+        val restoredDeliveryEvents = mutableListOf<DeliveryEventEntity>()
         file.groupBuyActivities.forEach { dto ->
             activityDao.insertActivity(
                 GroupBuyActivityEntity(
@@ -1487,9 +1495,11 @@ class BackupService(
                 .filter { it in restoredPointIds }
             restoredActivityLinks += providedIds.map { ActivityPickupPointEntity(dto.id, it) }
             restoredActivityChanges += dto.changes.map { it.toEntity(dto.id) }
+            restoredDeliveryEvents += dto.deliveryEvents.map { it.toEntity(dto.id) }
         }
         if (restoredActivityLinks.isNotEmpty()) activityLinkDao.insertAll(restoredActivityLinks)
         restoredActivityChanges.forEach { changeEventDao.insertIgnore(it) }
+        restoredDeliveryEvents.forEach { deliveryEventDao.insertIgnore(it) }
         file.groupBuyOrders.forEach { dto ->
             orderDao.upsert(
                 GroupBuyOrderEntity(
@@ -1661,6 +1671,7 @@ class BackupService(
     private fun GroupBuyActivityEntity.toDto(
         providedPointIds: List<String> = emptyList(),
         changes: List<ActivityChangeEventDto> = emptyList(),
+        deliveryEvents: List<DeliveryEventDto> = emptyList(),
     ): GroupBuyActivityDto {
         val choice = ActivityChannelChoiceCodec.decode(channelEntryId)
         val custom = (choice as? ActivityChannelChoice.Custom)?.entry
@@ -1699,6 +1710,7 @@ class BackupService(
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
         changes = changes,
+        deliveryEvents = deliveryEvents,
     )
     }
 
@@ -1723,6 +1735,34 @@ class BackupService(
         detail = detail,
         pointId = pointId,
     )
+
+    /** 配送记录实体转备份 DTO。 */
+    private fun DeliveryEventEntity.toDto(): DeliveryEventDto = DeliveryEventDto(
+        id = id,
+        stage = stage.name,
+        evidenceKind = evidenceKind.name,
+        recordedAtEpochMillis = recordedAtEpochMillis,
+        pointId = pointId,
+        matchedAlias = matchedAlias,
+        senderName = senderName,
+        detail = detail,
+        sourceKey = sourceKey,
+    )
+
+    /** 备份 DTO 还原为配送记录；枚举名非法时按安全回退，不丢记录。 */
+    private fun DeliveryEventDto.toEntity(activityId: String): DeliveryEventEntity =
+        DeliveryEventEntity(
+            id = id,
+            activityId = activityId,
+            stage = com.campuseats.delivery.DeliveryStage.fromRaw(stage),
+            evidenceKind = com.campuseats.delivery.DeliveryEvidenceKind.fromRaw(evidenceKind),
+            recordedAtEpochMillis = recordedAtEpochMillis,
+            pointId = pointId,
+            matchedAlias = matchedAlias,
+            senderName = senderName,
+            detail = detail,
+            sourceKey = sourceKey,
+        )
 
     /** 备份 DTO 还原为活动三态编码串：专用态优先，其次引用态；旧备份缺字段按 null。 */
     private fun encodedActivityChannel(dto: GroupBuyActivityDto): String? {
@@ -1930,6 +1970,8 @@ class BackupService(
         parseMode = parseMode.persistedName(),
         supportedPickupPointIds = pointIds,
         lastPickupPointId = lastPickupPointId,
+        deliveryMessageMode = deliveryMessageMode.name,
+        deliveryCourier = deliveryCourier,
         createdAtEpochMillis = createdAtEpochMillis,
     )
 
@@ -1960,6 +2002,8 @@ class BackupService(
             triggerKeywords = unifiedOpen,
             parseMode = ParseMode.fromPersisted(parseMode),
             lastPickupPointId = lastPickupPointId,
+            deliveryMessageMode = com.campuseats.delivery.DeliveryMessageMode.fromRaw(deliveryMessageMode),
+            deliveryCourier = deliveryCourier?.trim()?.takeIf { it.isNotBlank() },
             createdAtEpochMillis = createdAtEpochMillis,
         )
     }

@@ -573,6 +573,14 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                         .onFailure { showMessage(it.message ?: "更新触发条件失败") }
                 }
             },
+            onUpdateDeliveryConvention = { id, mode, courier ->
+                scope.launch {
+                    runCatching {
+                        container.watchSourceRepository.setDeliveryConvention(id, mode, courier)
+                    }.onSuccess { onShareableSaved(null) }
+                        .onFailure { showMessage(it.message ?: "更新配送约定失败") }
+                }
+            },
             onDeleteWatchSource = { id ->
                 scope.launch {
                     runCatching { container.watchSourceRepository.delete(id) }
