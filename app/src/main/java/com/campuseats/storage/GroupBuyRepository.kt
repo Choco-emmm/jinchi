@@ -7,9 +7,12 @@ import com.campuseats.capture.NoOpAutoCaptureSuppressionPort
 import com.campuseats.parser.MessageLineDedupe
 import com.campuseats.storage.ActivityChannelChoice
 import com.campuseats.storage.ActivityChannelChoiceCodec
+import com.campuseats.delivery.DeliveryClassification
+import com.campuseats.storage.DeliveryEvent
 import com.campuseats.storage.db.ActivityChangeEventEntity
 import com.campuseats.storage.db.ActivityPickupPointEntity
 import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.storage.db.DeliveryEventEntity
 import com.campuseats.storage.db.CaptureLeadDao
 import com.campuseats.storage.db.CaptureLeadEntity
 import com.campuseats.storage.db.GroupBuyActivityDao
@@ -39,6 +42,7 @@ class GroupBuyRepository(
     private val merchantDao = database.merchantDao()
     private val watchSourceDao = database.watchSourceDao()
     private val changeEventDao = database.activityChangeEventDao()
+    private val deliveryEventDao = database.deliveryEventDao()
 
     /**
      * 存在即更新、否则插入：活动是跟团订单的级联父表，不能用 REPLACE 先删父行，
@@ -101,6 +105,43 @@ class GroupBuyRepository(
         changeEventDao.observeForActivity(activityId)
             .map { rows -> rows.map { it.toDomain() } }
             .distinctUntilChanged()
+
+    /** 配送进展历史（最早在前），供详情页回看配送阶段；无记录时返回空列表。 */
+    suspend fun listDeliveryEvents(activityId: String): List<DeliveryEvent> =
+        deliveryEventDao.listForActivity(activityId).map { it.toDomain() }
+
+    /** 配送进展历史的可观察流，供详情页随配送通知实时刷新。 */
+    fun observeDeliveryEvents(activityId: String): Flow<List<DeliveryEvent>> =
+        deliveryEventDao.observeForActivity(activityId)
+            .map { rows -> rows.map { it.toDomain() } }
+            .distinctUntilChanged()
+
+    /**
+     * 落一条配送进展记录；同场同阶段同点位同证据形态同说明重复到达时按唯一指纹去重，
+     * 不新增第二条。配送记录只反映本机收到的证据，不标记取餐完成；写入失败随调用方事务回退。
+     */
+    suspend fun recordDeliveryEvent(
+        activityId: String,
+        classification: DeliveryClassification,
+        sourceKey: String?,
+        senderName: String?,
+        detail: String?,
+        recordedAtEpochMillis: Long = clock.nowEpochMillis(),
+    ) {
+        val event = DeliveryEvent(
+            id = java.util.UUID.randomUUID().toString(),
+            activityId = activityId,
+            stage = classification.stage,
+            pointId = classification.matchedPointId,
+            matchedAlias = classification.matchedAlias,
+            senderName = senderName?.trim()?.takeIf { it.isNotBlank() },
+            evidenceKind = classification.evidenceKind,
+            detail = detail?.trim()?.takeIf { it.isNotBlank() },
+            sourceKey = sourceKey?.trim()?.takeIf { it.isNotBlank() },
+            recordedAtEpochMillis = recordedAtEpochMillis,
+        )
+        deliveryEventDao.insertIgnore(DeliveryEventEntity.fromDomain(event))
+    }
 
     /**
      * 在既有事务内落一条本场变动；同场同类型同说明同点位重复到达时按唯一指纹去重，
@@ -432,6 +473,7 @@ class GroupBuyRepository(
                 }
         }
         changeEventDao.deleteForActivity(activityId)
+        deliveryEventDao.deleteForActivity(activityId)
         activityDao.delete(activityId)
     }
 
@@ -528,6 +570,18 @@ class GroupBuyRepository(
 
     suspend fun listActivitiesForMerchant(merchantId: String): List<GroupBuyActivity> =
         activityDao.listByMerchant(merchantId).toDomainWithLinks()
+
+    /**
+     * 取该商家最近一场未结束、已跟团的校园团餐活动，供配送通知归类定位本场；
+     * 没有已跟团活动时返回 null，配送通知不归属到任何历史场次。
+     */
+    suspend fun findActiveJoinedCampusActivity(merchantId: String): GroupBuyActivity? =
+        listActivitiesForMerchant(merchantId)
+            .filter {
+                it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL &&
+                    !it.isClosed && it.actualPickupPointId != null
+            }
+            .maxByOrNull { it.updatedAtEpochMillis }
 
     /**
      * 按作用域定位未结束活动；[mealDateEpochDay] / [mealSlot] / [bookingKey] 为 null 时不约束该维度。

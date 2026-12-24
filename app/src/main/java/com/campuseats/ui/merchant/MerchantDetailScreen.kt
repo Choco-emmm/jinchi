@@ -164,6 +164,11 @@ fun MerchantDetailScreen(
         triggerAttachments: List<TriggerAttachmentKind>,
         triggerKeywords: List<String>,
     ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onUpdateDeliveryConvention: (
+        id: String,
+        mode: com.campuseats.delivery.DeliveryMessageMode,
+        courier: String?,
+    ) -> Unit = { _, _, _ -> },
     onDeleteWatchSource: (id: String) -> Unit = {},
     /** 来源编辑里就地新增常用取餐点；返回新建的点，选择器自动勾选。 */
     onAddPickupPoint: suspend (String) -> PickupPoint? = { null },
@@ -1029,6 +1034,9 @@ fun MerchantDetailScreen(
                 onUpdateWatchTriggerConfig(source.id, mode, parse, atAll, senders, attachments, keywords)
                 editingSource = null
             },
+            onSaveDeliveryConvention = { mode, courier ->
+                onUpdateDeliveryConvention(source.id, mode, courier)
+            },
         )
     }
 
@@ -1885,6 +1893,10 @@ private fun WatchSourceEditDialog(
         triggerAttachments: List<TriggerAttachmentKind>,
         triggerKeywords: List<String>,
     ) -> Unit,
+    onSaveDeliveryConvention: (
+        mode: com.campuseats.delivery.DeliveryMessageMode,
+        courier: String?,
+    ) -> Unit,
 ) {
     var name by remember(source.id) { mutableStateOf(source.sourceName) }
     var blockDraft by remember(source.id) {
@@ -1902,6 +1914,8 @@ private fun WatchSourceEditDialog(
         mutableStateOf(source.unifiedTriggerKeywords.joinToString("，"))
     }
     var ruleNoteDraft by remember(source.id, initialRuleNote) { mutableStateOf(initialRuleNote) }
+    var draftDeliveryMode by remember(source.id) { mutableStateOf(source.deliveryMessageMode) }
+    var draftCourier by remember(source.id) { mutableStateOf(source.deliveryCourier.orEmpty()) }
     val parsedDraftKeywords = parseWatchKeywords(draftKeywords)
     val draft = source.keywordList
         .setWords(LocalKeywordCategory.OPEN, parsedDraftKeywords)
@@ -2084,6 +2098,37 @@ private fun WatchSourceEditDialog(
                             .fillMaxWidth()
                             .testTag("detail_source_edit_rule_note"),
                     )
+
+                    Text(
+                        text = "配送通知习惯",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "未约定时不凭裸地点文字判断到餐；只发图片的通知不会猜图内地点。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.campuseats.delivery.DeliveryMessageMode.entries.forEach { option ->
+                            FilterChip(
+                                selected = draftDeliveryMode == option,
+                                onClick = { draftDeliveryMode = option },
+                                label = { Text(option.displayName) },
+                                modifier = Modifier.testTag("detail_source_edit_delivery_mode_${option.name}"),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = draftCourier,
+                        onValueChange = { draftCourier = it },
+                        label = { Text("指定送餐员（可选）") },
+                        supportingText = { Text("设置后仅处理该昵称发送的配送通知。") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("detail_source_edit_delivery_courier"),
+                    )
                     Spacer(Modifier.height(4.dp))
                 }
                 HorizontalDivider()
@@ -2126,6 +2171,10 @@ private fun WatchSourceEditDialog(
                                     draftAttachments.toList(),
                                     globalKeywords.open,
                                 )
+                                onSaveDeliveryConvention(
+                                    draftDeliveryMode,
+                                    draftCourier.trim().takeIf { it.isNotEmpty() },
+                                )
                             },
                             modifier = Modifier.testTag("detail_source_edit_restore_global"),
                         ) {
@@ -2160,6 +2209,10 @@ private fun WatchSourceEditDialog(
                                     parseWatchKeywords(draftSenders),
                                     draftAttachments.toList(),
                                     unifiedOpen,
+                                )
+                                onSaveDeliveryConvention(
+                                    draftDeliveryMode,
+                                    draftCourier.trim().takeIf { it.isNotEmpty() },
                                 )
                             },
                             modifier = Modifier.testTag("detail_source_edit_save"),

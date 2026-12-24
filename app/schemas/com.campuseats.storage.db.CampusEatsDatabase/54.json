@@ -2,11 +2,11 @@
   "formatVersion": 1,
   "database": {
     "version": 54,
-    "identityHash": "e404e1dcd977cdbbea7e80b31a58033c",
+    "identityHash": "87bfba222709efddf0060b71c47f7ed3",
     "entities": [
       {
         "tableName": "merchants",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `aliases` TEXT NOT NULL, `supplyMode` TEXT NOT NULL, `venueKind` TEXT NOT NULL, `stance` TEXT NOT NULL, `noteUrl` TEXT, `notes` TEXT, `personalReview` TEXT, `publicIntro` TEXT, `menuText` TEXT, `ruleNote` TEXT, `school` TEXT, `campus` TEXT, `placeId` TEXT, `canteen` TEXT, `floor` TEXT, `stall` TEXT, `lunchBookingWindow` TEXT, `dinnerBookingWindow` TEXT, `onlineSchedule` TEXT, `schedule` TEXT NOT NULL, `openOnEpochDay` INTEGER, `isArchived` INTEGER NOT NULL, `deletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `name` TEXT NOT NULL, `aliases` TEXT NOT NULL, `supplyMode` TEXT NOT NULL, `venueKind` TEXT NOT NULL, `stance` TEXT NOT NULL, `noteUrl` TEXT, `notes` TEXT, `personalReview` TEXT, `publicIntro` TEXT, `menuText` TEXT, `ruleNote` TEXT, `school` TEXT, `campus` TEXT, `placeId` TEXT, `canteen` TEXT, `floor` TEXT, `stall` TEXT, `lunchBookingWindow` TEXT, `dinnerBookingWindow` TEXT, `schedule` TEXT NOT NULL, `openOnEpochDay` INTEGER, `isArchived` INTEGER NOT NULL, `deletedAtEpochMillis` INTEGER, `createdAtEpochMillis` INTEGER NOT NULL, `updatedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`))",
         "fields": [
           {
             "fieldPath": "id",
@@ -112,11 +112,6 @@
           {
             "fieldPath": "dinnerBookingWindow",
             "columnName": "dinnerBookingWindow",
-            "affinity": "TEXT"
-          },
-          {
-            "fieldPath": "onlineSchedule",
-            "columnName": "onlineSchedule",
             "affinity": "TEXT"
           },
           {
@@ -1406,7 +1401,7 @@
       },
       {
         "tableName": "watch_sources",
-        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT NOT NULL, `sourceName` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `ignoredKeywords` TEXT NOT NULL, `keywordList` TEXT NOT NULL, `signalCreatesActivity` INTEGER NOT NULL, `triggerMode` TEXT NOT NULL, `triggerAtAll` INTEGER NOT NULL, `triggerSenders` TEXT NOT NULL, `triggerAttachments` TEXT NOT NULL, `triggerKeywords` TEXT NOT NULL, `parseMode` TEXT NOT NULL, `lastPickupPointId` TEXT, `createdAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `merchantId` TEXT NOT NULL, `sourceName` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `enabled` INTEGER NOT NULL, `ignoredKeywords` TEXT NOT NULL, `keywordList` TEXT NOT NULL, `signalCreatesActivity` INTEGER NOT NULL, `triggerMode` TEXT NOT NULL, `triggerAtAll` INTEGER NOT NULL, `triggerSenders` TEXT NOT NULL, `triggerAttachments` TEXT NOT NULL, `triggerKeywords` TEXT NOT NULL, `parseMode` TEXT NOT NULL, `lastPickupPointId` TEXT, `deliveryMessageMode` TEXT NOT NULL, `deliveryCourier` TEXT, `createdAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
         "fields": [
           {
             "fieldPath": "id",
@@ -1495,6 +1490,17 @@
           {
             "fieldPath": "lastPickupPointId",
             "columnName": "lastPickupPointId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "deliveryMessageMode",
+            "columnName": "deliveryMessageMode",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "deliveryCourier",
+            "columnName": "deliveryCourier",
             "affinity": "TEXT"
           },
           {
@@ -3045,11 +3051,115 @@
             ]
           }
         ]
+      },
+      {
+        "tableName": "activity_delivery_events",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`id` TEXT NOT NULL, `activityId` TEXT NOT NULL, `stage` TEXT NOT NULL, `pointId` TEXT, `matchedAlias` TEXT, `senderName` TEXT, `evidenceKind` TEXT NOT NULL, `detail` TEXT, `sourceKey` TEXT, `recordedAtEpochMillis` INTEGER NOT NULL, PRIMARY KEY(`id`), FOREIGN KEY(`activityId`) REFERENCES `group_buy_activities`(`id`) ON UPDATE NO ACTION ON DELETE CASCADE )",
+        "fields": [
+          {
+            "fieldPath": "id",
+            "columnName": "id",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "activityId",
+            "columnName": "activityId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stage",
+            "columnName": "stage",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pointId",
+            "columnName": "pointId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "matchedAlias",
+            "columnName": "matchedAlias",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "senderName",
+            "columnName": "senderName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "evidenceKind",
+            "columnName": "evidenceKind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "detail",
+            "columnName": "detail",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "sourceKey",
+            "columnName": "sourceKey",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "recordedAtEpochMillis",
+            "columnName": "recordedAtEpochMillis",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "id"
+          ]
+        },
+        "indices": [
+          {
+            "name": "index_activity_delivery_events_activityId_stage_pointId_evidenceKind_detail",
+            "unique": true,
+            "columnNames": [
+              "activityId",
+              "stage",
+              "pointId",
+              "evidenceKind",
+              "detail"
+            ],
+            "orders": [],
+            "createSql": "CREATE UNIQUE INDEX IF NOT EXISTS `index_activity_delivery_events_activityId_stage_pointId_evidenceKind_detail` ON `${TABLE_NAME}` (`activityId`, `stage`, `pointId`, `evidenceKind`, `detail`)"
+          },
+          {
+            "name": "index_activity_delivery_events_recordedAtEpochMillis",
+            "unique": false,
+            "columnNames": [
+              "recordedAtEpochMillis"
+            ],
+            "orders": [],
+            "createSql": "CREATE INDEX IF NOT EXISTS `index_activity_delivery_events_recordedAtEpochMillis` ON `${TABLE_NAME}` (`recordedAtEpochMillis`)"
+          }
+        ],
+        "foreignKeys": [
+          {
+            "table": "group_buy_activities",
+            "onDelete": "CASCADE",
+            "onUpdate": "NO ACTION",
+            "columns": [
+              "activityId"
+            ],
+            "referencedColumns": [
+              "id"
+            ]
+          }
+        ]
       }
     ],
     "setupQueries": [
       "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
-      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, 'e404e1dcd977cdbbea7e80b31a58033c')"
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '87bfba222709efddf0060b71c47f7ed3')"
     ]
   }
 }

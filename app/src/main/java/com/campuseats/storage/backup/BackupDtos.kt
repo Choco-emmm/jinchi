@@ -310,6 +310,8 @@ data class GroupBuyActivityDto(
     val updatedAtEpochMillis: Long,
     /** 本场变动记录（B29）；旧备份 / 模板缺该字段按空列表恢复。 */
     val changes: List<ActivityChangeEventDto> = emptyList(),
+    /** 配送进展记录（B30）；旧备份 / 模板缺该字段按空列表恢复。 */
+    val deliveryEvents: List<DeliveryEventDto> = emptyList(),
 )
 
 @Serializable
@@ -321,6 +323,21 @@ data class ActivityChangeEventDto(
     val evidenceSource: String = "MANUAL",
     val detail: String? = null,
     val pointId: String? = null,
+)
+
+@Serializable
+data class DeliveryEventDto(
+    val id: String,
+    /** 配送阶段枚举名；旧备份缺字段 / 非法枚举名按 UNKNOWN 回退。 */
+    val stage: String = "UNKNOWN",
+    /** 证据形态枚举名；旧备份缺字段 / 非法枚举名按 AMBIGUOUS 回退。 */
+    val evidenceKind: String = "AMBIGUOUS",
+    val recordedAtEpochMillis: Long,
+    val pointId: String? = null,
+    val matchedAlias: String? = null,
+    val senderName: String? = null,
+    val detail: String? = null,
+    val sourceKey: String? = null,
 )
 
 @Serializable
@@ -472,6 +489,10 @@ data class WatchSourceDto(
     val supportedPickupPointIds: List<String> = emptyList(),
     /** 该来源上次选择的取餐点 id；旧备份缺字段时按 null 处理。 */
     val lastPickupPointId: String? = null,
+    /** 配送通知习惯（v53 起）：`TEXT` / `IMAGE_WITH_TEXT` / `IMAGE_ONLY` / `UNKNOWN`；旧备份缺字段按未知处理。 */
+    val deliveryMessageMode: String? = null,
+    /** 指定送餐员昵称；旧备份缺字段按 null（不限制发送人）处理。 */
+    val deliveryCourier: String? = null,
     val createdAtEpochMillis: Long,
 )
 

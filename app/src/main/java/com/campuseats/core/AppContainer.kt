@@ -230,6 +230,15 @@ open class AppContainer(
         )
     }
 
+    /** 校园团餐配送跟踪编排（B30）：归类配送通知并落库进展证据，不标记取餐完成。 */
+    val deliveryTrackingService: com.campuseats.delivery.DeliveryTrackingService by lazy {
+        com.campuseats.delivery.DeliveryTrackingService(
+            activities = groupBuyRepository,
+            watchSources = watchSourceRepository,
+            pickupPoints = pickupPointRepository,
+        )
+    }
+
     val groupBuyOrderFulfillmentService: GroupBuyOrderFulfillmentService by lazy {
         GroupBuyOrderFulfillmentService(
             database = database,

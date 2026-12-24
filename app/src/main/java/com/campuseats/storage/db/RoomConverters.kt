@@ -8,6 +8,9 @@ import com.campuseats.parser.ParseMode
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.delivery.DeliveryEvidenceKind
+import com.campuseats.delivery.DeliveryMessageMode
+import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CourierType
 import com.campuseats.storage.GroupBuyDisposition
@@ -139,6 +142,24 @@ class RoomConverters {
         if (raw.isBlank()) return emptyList()
         return json.decodeFromString(raw)
     }
+
+    @TypeConverter
+    fun fromDeliveryMessageMode(value: DeliveryMessageMode): String = value.name
+
+    @TypeConverter
+    fun toDeliveryMessageMode(raw: String?): DeliveryMessageMode = DeliveryMessageMode.fromRaw(raw)
+
+    @TypeConverter
+    fun fromDeliveryStage(value: DeliveryStage): String = value.name
+
+    @TypeConverter
+    fun toDeliveryStage(raw: String?): DeliveryStage = DeliveryStage.fromRaw(raw)
+
+    @TypeConverter
+    fun fromDeliveryEvidenceKind(value: DeliveryEvidenceKind): String = value.name
+
+    @TypeConverter
+    fun toDeliveryEvidenceKind(raw: String?): DeliveryEvidenceKind = DeliveryEvidenceKind.fromRaw(raw)
 
     @TypeConverter
     fun fromCourierType(value: CourierType?): String? = value?.name

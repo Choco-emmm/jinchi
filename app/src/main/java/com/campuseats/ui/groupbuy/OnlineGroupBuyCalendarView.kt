@@ -56,7 +56,7 @@ enum class OnlineCalendarViewMode(val label: String) {
 }
 
 /**
- * B20（issue #514）线上团购日历：月历 + 从今天起的连续日程。
+ * B20 线上团购日历：月历 + 从今天起的连续日程。
  *
  * 只读本地活动 / 订单派生事件，不写系统日历；浏览位置与勾选在视图切换间保留。
  */

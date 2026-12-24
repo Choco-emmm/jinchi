@@ -10,6 +10,11 @@ import com.campuseats.foodart.FoodArtChoices
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.foodart.FoodArtTarget
 import com.campuseats.foodart.artTarget
+import com.campuseats.delivery.DeliveryClassification
+import com.campuseats.delivery.DeliveryEvidenceKind
+import com.campuseats.delivery.DeliveryMessageMode
+import com.campuseats.delivery.DeliveryPointMatch
+import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.MerchantSuspectedRuleRepository
@@ -5450,5 +5455,67 @@ class BackupServiceTest {
         )
         val decoded = service.decode(service.encode(legacy))
         assertThat(decoded.groupBuyActivities.flatMap { it.changes }).isEmpty()
+    }
+
+    @Test
+    fun fullBackupRoundTripsDeliveryConventionAndDeliveryEvents() = runTest {
+        val merchant = merchants.createMerchant(
+            MerchantDraft(name = "配送馆", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
+        )
+        pickup.upsert(PickupPointDraft(id = "pp-1", name = "二饭"))
+        val source = watchSources.save(
+            merchantId = merchant.merchant.id,
+            sourceName = "配送群",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            pickupPointIds = listOf("pp-1"),
+        )
+        watchSources.setDeliveryConvention(source.id, DeliveryMessageMode.IMAGE_WITH_TEXT, "送餐员阿强")
+
+        val activity = groupBuys.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                summary = "今日团",
+                providedPickupPointIds = listOf("pp-1"),
+            ),
+        )
+        groupBuys.joinCampusActivity(activity.id, "pp-1", null)
+        val classification = DeliveryClassification(
+            stage = DeliveryStage.ARRIVED,
+            pointMatch = DeliveryPointMatch.OWN_POINT,
+            matchedPointId = "pp-1",
+            matchedAlias = "二饭",
+            evidenceKind = DeliveryEvidenceKind.TEXT,
+            remindUser = true,
+            preserveOriginal = false,
+            reason = "已到本人点位",
+        )
+        groupBuys.recordDeliveryEvent(activity.id, classification, sourceKey = source.id, senderName = "送餐员阿强", detail = "二饭已到")
+
+        val file = service.exportFull()
+        val sourceDto = file.watchSources.single { it.id == source.id }
+        assertThat(sourceDto.deliveryMessageMode).isEqualTo(DeliveryMessageMode.IMAGE_WITH_TEXT.name)
+        assertThat(sourceDto.deliveryCourier).isEqualTo("送餐员阿强")
+        val activityDto = file.groupBuyActivities.single { it.id == activity.id }
+        assertThat(activityDto.deliveryEvents).hasSize(1)
+        assertThat(activityDto.deliveryEvents.single().stage).isEqualTo(DeliveryStage.ARRIVED.name)
+
+        val text = service.encode(file)
+        val targetDb = newInMemoryDb()
+        val targetService = BackupService(targetDb, clock, MerchantRepository(targetDb, clock))
+        targetService.importFull(
+            targetService.decode(text),
+            FullImportMode.RESTORE,
+            DirectoryBackupFileStore(File(tempFolder.root, "snap-delivery-rt")),
+        )
+
+        val restoredSources = WatchSourceRepository(targetDb, clock).observeAll().first().single()
+        assertThat(restoredSources.deliveryMessageMode).isEqualTo(DeliveryMessageMode.IMAGE_WITH_TEXT)
+        assertThat(restoredSources.deliveryCourier).isEqualTo("送餐员阿强")
+        val restoredRepo = GroupBuyRepository(targetDb, clock)
+        val restoredEvents = restoredRepo.listDeliveryEvents(activity.id)
+        assertThat(restoredEvents).hasSize(1)
+        assertThat(restoredEvents.single().stage).isEqualTo(DeliveryStage.ARRIVED)
+        assertThat(restoredEvents.single().pointId).isEqualTo("pp-1")
+        targetDb.close()
     }
 }

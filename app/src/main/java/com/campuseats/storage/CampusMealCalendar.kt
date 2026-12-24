@@ -3,7 +3,7 @@ package com.campuseats.storage
 import java.time.ZoneId
 
 /**
- * B18（issue #512）校园团餐日历的纯派生模型：
+ * B18 校园团餐日历的纯派生模型：
  * 不写系统日历、不改动当前翻牌目标，只把本地活动按「用餐日 + 餐段」归场分组，供列表 / 周 / 月视图复用。
  */
 
