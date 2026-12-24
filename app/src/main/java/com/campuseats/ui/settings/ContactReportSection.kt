@@ -176,13 +176,13 @@ fun ContactReportSection(service: CampusListService) {
                         )
                     }.orEmpty()
                 }.getOrElse {
-                    catalogError = "无法读取在线清单，请稍后重试"
+                    catalogError = "无法读取在线食单，请稍后重试"
                     emptyList()
                 }
                 works = parsed
             }
             .onFailure {
-                catalogError = "无法读取在线清单，请稍后重试"
+                catalogError = "无法读取在线食单，请稍后重试"
             }
         catalogLoading = false
     }
@@ -206,21 +206,21 @@ fun ContactReportSection(service: CampusListService) {
     )
 
     Text(
-        "若您是商家经营者，可在这里选择在线清单与对应商家，要求停止公开分享您的联系方式。提交后由管理员核实；核实确认后会立即停止所选单项联系方式的在线分发，但不会自动下架整份作品。",
+        "若您是商家经营者，可在这里选择在线食单与对应商家，要求停止公开分享您的联系方式。提交后由管理员核实；核实确认后会立即停止所选单项联系方式的在线分发，但不会自动下架整份作品。",
         style = MaterialTheme.typography.bodySmall,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
     )
 
-    // 第一步：选清单
-    Text("第一步：选择清单", style = MaterialTheme.typography.titleMedium)
+    // 第一步：选食单
+    Text("第一步：选择食单", style = MaterialTheme.typography.titleMedium)
     if (catalogLoading) {
-        Text("正在读取在线清单…", style = MaterialTheme.typography.bodySmall)
+        Text("正在读取在线食单…", style = MaterialTheme.typography.bodySmall)
     }
     catalogError.takeIf { it.isNotBlank() }?.let {
         Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
     }
     if (!catalogLoading && catalogError.isBlank() && works.isEmpty()) {
-        Text("暂无在线清单。", style = MaterialTheme.typography.bodySmall)
+        Text("暂无在线食单。", style = MaterialTheme.typography.bodySmall)
     }
     works.forEach { work ->
         val selected = selectedWorkId == work.id
@@ -247,7 +247,7 @@ fun ContactReportSection(service: CampusListService) {
         if (selected && selectedMerchantId == null) {
             val workMerchants = work.merchants
             if (workMerchants.isEmpty()) {
-                Text("这份清单暂无商家条目。", style = MaterialTheme.typography.bodySmall)
+                Text("这份食单暂无商家条目。", style = MaterialTheme.typography.bodySmall)
             } else {
                 Text(
                     "第二步：选择要求停止分享的商家",
@@ -280,7 +280,7 @@ fun ContactReportSection(service: CampusListService) {
                 style = MaterialTheme.typography.titleMedium,
             )
             Text(
-                "清单：${work.name} · 商家：${merchant.name}",
+                "食单：${work.name} · 商家：${merchant.name}",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -303,13 +303,13 @@ fun ContactReportSection(service: CampusListService) {
 
             if (kind == ReportKind.CORRECTION) {
                 Text(
-                    "普通资料纠错不进入举报流程。请在今吃打开对应商家详情，向清单作者发送纠错或补充建议。",
+                    "普通资料纠错不进入举报流程。请在今吃打开对应商家详情，向食单作者发送纠错或补充建议。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Text(
-                    "提交后会生成受理编号和仅本次显示的查询回执码，请妥善保存。管理员不会向清单作者透露您的身份、联系方式或举证材料。",
+                    "提交后会生成受理编号和仅本次显示的查询回执码，请妥善保存。管理员不会向食单作者透露您的身份、联系方式或举证材料。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -390,11 +390,11 @@ fun ContactReportSection(service: CampusListService) {
                             } catch (failure: CampusServiceError) {
                                 submitError = when (failure.status) {
                                     400 -> "请完整填写称呼、联系方式、说明与至少一项证明材料"
-                                    404 -> "清单或商家已下架，请刷新后重试"
-                                    else -> "暂时无法连接同校清单服务，请稍后重试"
+                                    404 -> "食单或商家已下架，请刷新后重试"
+                                    else -> "暂时无法连接食单服务，请稍后重试"
                                 }
                             } catch (_: Exception) {
-                                submitError = "暂时无法连接同校清单服务，请稍后重试"
+                                submitError = "暂时无法连接食单服务，请稍后重试"
                             } finally {
                                 submitting = false
                             }

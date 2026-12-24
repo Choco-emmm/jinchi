@@ -435,7 +435,7 @@ fun MerchantListScreen(
                                     modifier = Modifier.testTag("merchant_batch_action_archive"),
                                 )
                                 DropdownMenuItem(
-                                    text = { Text("带入清单编辑器") },
+                                    text = { Text("带入食单编辑器") },
                                     leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null) },
                                     onClick = {
                                         showBatchActionsMenu = false
@@ -639,7 +639,7 @@ fun MerchantListScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("同校清单 ⌄")
+                                            Text("食单 ⌄")
                                         }
                                     },
                                     modifier = Modifier.testTag("merchant_campus_expand"),
@@ -722,7 +722,7 @@ fun MerchantListScreen(
                             )
                             Spacer(Modifier.height(8.dp))
                             Text(
-                                text = "点击新建商家，或批量导入已有清单 / 截图 / 清单文件。",
+                                text = "点击新建商家，或批量导入已有食单 / 截图 / 食单文件。",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -859,8 +859,8 @@ fun MerchantListScreen(
                     )
                 }
                 BatchAddSourceRow(
-                    title = "从同校清单导入",
-                    description = "浏览同校共享清单，预览差异后增量导入商家与资料",
+                    title = "从食单导入",
+                    description = "浏览共享食单，预览差异后增量导入商家与资料",
                     icon = Icons.Default.Star,
                     tag = "merchant_batch_add_campus",
                     onClick = {
@@ -887,7 +887,7 @@ fun MerchantListScreen(
                         .fillMaxWidth()
                         .testTag("merchant_batch_add_campus_manage"),
                 ) {
-                    Text("同校清单管理与浏览")
+                    Text("食单管理与浏览")
                 }
             }
         }
@@ -1168,13 +1168,13 @@ private fun CampusListsBanner(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "同校清单",
+                    text = "食单",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
                 Text(
-                    text = campusLabel?.let { "当前：$it" } ?: "浏览同校清单与同学推荐",
+                    text = campusLabel?.let { "当前：$it" } ?: "浏览食单与同学推荐",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -1185,7 +1185,7 @@ private fun CampusListsBanner(
                 onClick = onOpen,
                 modifier = Modifier.testTag("merchant_campus_open").size(36.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "进入同校清单")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "进入食单")
             }
             TextButton(
                 onClick = onCollapse,

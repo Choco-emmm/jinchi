@@ -159,7 +159,7 @@ object AppRoutes {
     fun merchantDetail(merchantId: String): String = "merchant/$merchantId"
     fun campusLists(creator: Boolean = false) = if (creator) "campus-lists/create" else "campus-lists/discover"
 
-    /** 同校清单宿主分区：`discover` 发现、`imported` 已导入与关注、`create` 创作中心。路由模式不变。 */
+    /** 食单宿主分区：`discover` 发现、`imported` 已导入与关注、`create` 创作中心。路由模式不变。 */
     fun campusListsSection(section: String) = "campus-lists/$section"
     fun merchantEdit(merchantId: String): String = "merchant/$merchantId/edit"
     fun canteenPicker(merchantId: String): String = "canteen/$merchantId"

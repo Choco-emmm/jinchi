@@ -6,7 +6,7 @@ import kotlinx.serialization.Serializable
  * 可选本地个人资料（B35 / 规格 116、128）。
  *
  * 全部字段都可留空：资料为空时概览回退到通用文案，不展示占位头像、不伪造学校/校区/昵称。
- * 资料只保存在本机 DataStore，并随个人全量备份往返；不上传、不参与同校清单对外内容。
+ * 资料只保存在本机 DataStore，并随个人全量备份往返；不上传、不参与食单对外内容。
  */
 @Serializable
 data class LocalProfile(

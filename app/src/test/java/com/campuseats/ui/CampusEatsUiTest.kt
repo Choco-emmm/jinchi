@@ -178,7 +178,7 @@ class CampusEatsUiTest {
         composeRule.onNodeWithText("已导入").performClick()
         composeRule.onNodeWithText("创作中心").performClick()
         fun click(text: String) = composeRule.waitForText(text).performScrollTo().performClick()
-        click("制作清单")
+        click("制作食单")
         composeRule.waitForTag("pack_name").performScrollTo().performTextInput("早餐合集")
         click("柳园早茶")
         // 清单制作页商家默认折叠，先展开摘要行再编辑对外资料。

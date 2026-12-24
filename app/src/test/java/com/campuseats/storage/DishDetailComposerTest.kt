@@ -126,7 +126,7 @@ class DishDetailComposerTest {
             catalogImports = imports,
         )
 
-        assertThat(detail.sourceLabel).isEqualTo("同校清单《广工食堂攻略》 · 小明")
+        assertThat(detail.sourceLabel).isEqualTo("食单《广工食堂攻略》 · 小明")
         assertThat(detail.locationText).isEqualTo("广东工业大学 · 大学城校区 · 三饭 · 二楼 · 泰岛蛋")
         assertThat(detail.merchantId).isEqualTo("c1")
         // 最近一条记录优先（2000），其它商家记录被排除。

@@ -820,7 +820,7 @@ class CampusRuleSyncService(
             draft.name.trim() != work.content.name ||
             draft.author.trim() != work.content.author ||
             draft.note != work.content.note
-        if (metadataChanged) changedFieldLabels += "清单基本信息"
+        if (metadataChanged) changedFieldLabels += "食单基本信息"
 
         if (changedMerchants == 0 && !metadataChanged) return null
 

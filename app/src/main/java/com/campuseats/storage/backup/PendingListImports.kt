@@ -12,7 +12,7 @@ import kotlinx.serialization.json.Json
 /** 待处理分享保留原因：接收时分享者版本高于本机，需要升级今吃后再导入。 */
 const val PENDING_REASON_UPGRADE = "upgrade"
 
-/** 待处理分享保留原因：暂时无法联网或原清单在线暂不可用，稍后从「我的清单」重新校验后继续。 */
+/** 待处理分享保留原因：暂时无法联网或原食单在线暂不可用，稍后从「我的食单」重新校验后继续。 */
 const val PENDING_REASON_OFFLINE = "offline"
 
 @Serializable
@@ -34,7 +34,7 @@ internal data class PendingListImport(
 /** Private, outside backup and cache. The digest identifies one exact file or catalog revision. */
 internal class PendingListImports(private val directory: File, private val current: AppVersion) {
     internal class Entry(val file: File, val info: PendingListImport?) {
-        val name get() = info?.name ?: "失效的清单"
+        val name get() = info?.name ?: "失效的食单"
 
         /** 头损坏或版本回退导致无法解析：属于可清理的无效项，不进入续接预览。 */
         val isInvalid get() = info == null

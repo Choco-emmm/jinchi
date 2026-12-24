@@ -169,7 +169,7 @@ fun RulePackExportScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text(if (pack == null) "同校规则包" else "核对公开内容", style = MaterialTheme.typography.titleMedium) },
+                title = { Text(if (pack == null) "食单规则包" else "核对公开内容", style = MaterialTheme.typography.titleMedium) },
                 navigationIcon = {
                     IconButton(enabled = !busy, onClick = back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -208,7 +208,7 @@ fun RulePackExportScreen(
                         label = { Text("主题标签（选填，最多 ${MAX_LIST_THEMES} 个，用顿号分隔）") },
                     )
                     if (themes.size > 1) Text("已选主题：${themes.joinToString("、")}", style = MaterialTheme.typography.bodySmall)
-                    Text("清单封面", style = MaterialTheme.typography.labelLarge)
+                    Text("食单封面", style = MaterialTheme.typography.labelLarge)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         ListCover.KINDS.forEach { kind ->
                             FilterChip(
@@ -373,7 +373,7 @@ fun RulePackExportScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 val date = Instant.ofEpochMilli(pack.updatedAtEpochMillis).atZone(ZoneId.systemDefault())
-                Text(pack.name ?: "同校规则包", style = MaterialTheme.typography.titleLarge)
+                Text(pack.name ?: "食单规则包", style = MaterialTheme.typography.titleLarge)
                 Text("共 ${pack.merchants.size} 家商家 · 更新时间 ${date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
                 if (pack.themes.isNotEmpty()) Text("主题：${pack.themes.joinToString("、")}")
                 pack.cover?.let { Text("封面：${coverLabel(it.kind)}") }
@@ -661,7 +661,7 @@ private fun PackCheckbox(
 @Composable
 private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, change: (RulePackMerchant) -> Unit) {
     Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("这里只修改清单中的资料，不影响本机商家。", style = MaterialTheme.typography.bodySmall)
+        Text("这里只修改食单中的资料，不影响本机商家。", style = MaterialTheme.typography.bodySmall)
         OutlinedTextField(
             value.ruleNote.orEmpty(),
             onValueChange = { change(value.copy(ruleNote = it.ifBlank { null })) },
@@ -698,7 +698,7 @@ private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, chan
         var comboExpanded by remember { mutableStateOf(false) }
         Text("消息获取建议（选填）", style = MaterialTheme.typography.labelLarge)
         Text(
-            "分享你让这个商家的群消息送达今吃的经验，随清单给接收者作参考；不会包含你的实际群名、群 ID、发团来源或微信设置，也不会自动改对方设置。",
+            "分享你让这个商家的群消息送达今吃的经验，随食单给接收者作参考；不会包含你的实际群名、群 ID、发团来源或微信设置，也不会自动改对方设置。",
             style = MaterialTheme.typography.bodySmall,
         )
         fun updateAdvice(options: List<String>, note: String) {
@@ -860,7 +860,7 @@ internal fun PackContactPicker(
 ) {
     if (available.isEmpty()) return
     Column(Modifier.padding(start = 24.dp)) {
-        Text("随清单分享的联系方式（选填）", style = MaterialTheme.typography.labelLarge)
+        Text("随食单分享的联系方式（选填）", style = MaterialTheme.typography.labelLarge)
         available.forEachIndexed { index, contact ->
             val checked = contact in selected
             Row(
@@ -951,7 +951,7 @@ internal fun BookingWindowRule.repeatLabel(): String = when (repeat) {
     BookingRepeat.MONTHLY -> "每月 ${monthDays.joinToString("、")} 日"
 }
 
-/** 商家展开区内直接补充本次清单联系方式的入口；只携带对外字段，不带私人备注。 */
+/** 商家展开区内直接补充本次食单联系方式的入口；只携带对外字段，不带私人备注。 */
 @Composable
 internal fun QuickContactAdder(
     tagPrefix: String,
@@ -962,7 +962,7 @@ internal fun QuickContactAdder(
     var join by remember { mutableStateOf("") }
     val canAdd = wechat.isNotBlank() || phone.isNotBlank() || join.isNotBlank()
     Column(Modifier.padding(start = 24.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text("添加本次清单联系方式", style = MaterialTheme.typography.labelLarge)
+        Text("添加本次食单联系方式", style = MaterialTheme.typography.labelLarge)
         OutlinedTextField(
             wechat, { wechat = it },
             Modifier.fillMaxWidth().testTag("quick_contact_wechat"),

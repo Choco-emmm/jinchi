@@ -65,7 +65,7 @@ data class DishDetail(
     val recordCount: Int get() = mealHistory.size
     val hasMerchant: Boolean get() = !merchantId.isNullOrBlank()
 
-    /** 来源：优先同校清单 / 私人来源说明，其次商家名，再次本人记录。 */
+    /** 来源：优先食单 / 私人来源说明，其次商家名，再次本人记录。 */
     val sourceText: String
         get() = sourceLabel?.takeIf { it.isNotBlank() }
             ?: merchantName?.takeIf { it.isNotBlank() }
@@ -155,7 +155,7 @@ object DishDetailComposer {
                 .filter { it.merchantId == id }
                 .maxByOrNull { it.contentVersion }
         }?.let { imported ->
-            "同校清单《${imported.name}》" + imported.author.trim()
+            "食单《${imported.name}》" + imported.author.trim()
                 .takeIf { it.isNotEmpty() }
                 ?.let { " · $it" }
                 .orEmpty()

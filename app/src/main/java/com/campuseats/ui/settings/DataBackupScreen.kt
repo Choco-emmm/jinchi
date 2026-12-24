@@ -51,7 +51,7 @@ import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.JinchiCard
 
 /**
- * 双模式备份与清单导入导出入口（ADR-0002 / ADR-0019）。
+ * 双模式备份与食单导入导出入口（ADR-0002 / ADR-0019）。
  * 文件选择与读写由上层 `DataBackupHost` 经薄端口封装，本页只负责动作分发与提示。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -89,7 +89,7 @@ fun DataBackupScreen(
                 },
                 title = {
                     Text(
-                        "数据备份与清单",
+                        "数据备份与食单",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -108,10 +108,10 @@ fun DataBackupScreen(
             pendingLists()
             BackupCard(
                 icon = Icons.Default.Share,
-                title = "同校规则包",
+                title = "食单规则包",
                 infoHint = "挑选商家、渠道、发团规律与群规则分享给同学，不带个人备注、私聊和用餐记录。",
                 exportLabel = "制作规则包",
-                importLabel = "导入同校清单",
+                importLabel = "导入食单",
                 onExport = onExportTemplate,
                 onImport = onImportTemplate,
                 exportTag = "export_template_button",

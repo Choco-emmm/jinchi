@@ -35,7 +35,7 @@ internal class RuleSyncFeedback(
             if (hint != null && hint.affectedWorkCount > 0) {
                 snackbarHostState.currentSnackbarData?.dismiss()
                 val result = snackbarHostState.showSnackbar(
-                    message = "已保存，涉及 ${hint.affectedWorkCount} 份清单",
+                    message = "已保存，涉及 ${hint.affectedWorkCount} 份食单",
                     actionLabel = "查看",
                     duration = SnackbarDuration.Short,
                 )

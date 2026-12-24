@@ -120,7 +120,7 @@ class ProfileTabUiTest {
         assertThat(taste.center.x).isLessThan(pickup.center.x)
 
         // 「我的清单」与「常用管理」分区。
-        composeRule.waitForText("我的清单").assertIsDisplayed()
+        composeRule.waitForText("我的食单").assertIsDisplayed()
         composeRule.waitForText("常用管理").assertIsDisplayed()
 
         val entries = listOf(
@@ -145,7 +145,7 @@ class ProfileTabUiTest {
         }
 
         // 备份与同校清单用途表述清楚。
-        composeRule.onNodeWithText("已导入的清单与关注作者，可回到发现页继续浏览").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已导入的食单与关注作者，可回到发现页继续浏览").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("备份本机资料、规则包，可清空数据").performScrollTo().assertIsDisplayed()
     }
 
@@ -227,7 +227,7 @@ class ProfileTabUiTest {
         composeRule.waitForTag("taste_profile_entry").performClick()
         composeRule.waitForTag("taste_profile_screen").assertIsDisplayed()
         // 未登录不弹作者登录窗，可直接维护长期偏好。
-        composeRule.onNodeWithText("清单作者登录").assertDoesNotExist()
+        composeRule.onNodeWithText("食单作者登录").assertDoesNotExist()
 
         composeRule.onNodeWithTag("taste_tabloo_input").performScrollTo().performTextInput("香菜")
         composeRule.onNodeWithTag("taste_tabloo_add").performScrollTo().performClick()

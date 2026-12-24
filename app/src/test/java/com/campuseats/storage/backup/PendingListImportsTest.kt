@@ -78,7 +78,7 @@ class PendingListImportsTest {
         val entries = store.entries()
         assertThat(entries).hasSize(2)
         val invalid = entries.first { it.isInvalid }
-        assertThat(invalid.name).isEqualTo("失效的清单")
+        assertThat(invalid.name).isEqualTo("失效的食单")
         assertThat(store.discard(invalid)).isTrue()
         assertThat(store.entries()).hasSize(1)
     }

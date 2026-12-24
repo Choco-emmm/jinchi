@@ -37,7 +37,7 @@ class AndroidBackupDocumentStore(
             Intent(Intent.ACTION_SEND).apply {
                 type = "application/json"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                clipData = ClipData.newRawUri("同校规则包", uri)
+                clipData = ClipData.newRawUri("食单规则包", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         } catch (error: Exception) {

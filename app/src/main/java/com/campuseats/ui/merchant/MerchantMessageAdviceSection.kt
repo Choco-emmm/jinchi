@@ -26,7 +26,7 @@ internal fun MerchantMessageAdviceSection(sources: List<MerchantMessageAdviceSou
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text("消息获取建议（作者经验，仅供参考）", style = MaterialTheme.typography.titleSmall)
             Text(
-                "由清单作者分享；今吃不会自动修改你的微信或系统通知设置、发团来源绑定或 AI 托管状态。",
+                "由食单作者分享；今吃不会自动修改你的微信或系统通知设置、发团来源绑定或 AI 托管状态。",
                 style = MaterialTheme.typography.bodySmall,
             )
             sources.forEach { source ->

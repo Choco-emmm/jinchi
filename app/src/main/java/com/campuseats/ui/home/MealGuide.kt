@@ -352,10 +352,10 @@ internal fun MealGuide(
                                     Button(
                                         onClick = onDiscover,
                                         modifier = Modifier.fillMaxWidth().testTag("onboarding_pending_share"),
-                                    ) { Text("先处理待处理清单（$pendingShareCount）") }
+                                    ) { Text("先处理待处理食单分享（$pendingShareCount）") }
                                 }
                                 OutlinedButton(onClick = onDiscover, modifier = Modifier.fillMaxWidth().testTag("onboarding_campus_lists")) {
-                                    Text("在线选校，导入同校清单")
+                                    Text("在线选校，导入食单")
                                 }
                                 OutlinedButton(
                                     onClick = { onAddMerchant(if (SceneOption.DELIVERY in selectedOptions) SupplyMode.DELIVERY else SupplyMode.CAMPUS_GROUP_MEAL) },

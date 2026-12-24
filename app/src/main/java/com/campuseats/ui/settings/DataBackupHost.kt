@@ -45,7 +45,7 @@ private sealed interface PendingImport {
 }
 
 /**
- * 数据备份与清单页面协调器：承载 SAF 文档选择器（`.zip` 与 `.json` 独立启动器）、
+ * 数据备份与食单页面协调器：承载 SAF 文档选择器（`.zip` 与 `.json` 独立启动器）、
  * 格式自动识别、回滚快照刷新与结果提示。
  */
 @Composable
@@ -128,7 +128,7 @@ fun DataBackupHost(
                 throw cancelled
             } catch (_: Exception) {
                 document = file
-                onMessage("未能保留原清单，请检查存储空间后重试")
+                onMessage("未能保留原食单，请检查存储空间后重试")
             }
         } catch (error: RulePackFileError) {
             onMessage(error.message.orEmpty())
@@ -147,7 +147,7 @@ fun DataBackupHost(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                onMessage("保留的清单已失效，请重试或放弃后重新选择原文件")
+                onMessage("保留的食单已失效，请重试或放弃后重新选择原文件")
             }
         }
     }
@@ -256,7 +256,7 @@ fun DataBackupHost(
                     TextButton(onClick = {
                         document = null
                         documentJob = scope.launch { previewTemplate(file) }
-                    }) { Text("同校清单增量导入") }
+                    }) { Text("食单增量导入") }
                 },
                 dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
             )
@@ -266,7 +266,7 @@ fun DataBackupHost(
                 text = {
                     Column {
                         Text(file.name, maxLines = 2)
-                        Text("个人备份包含商家、记录、联系方式与偏好，不能作为同校清单导入。请从备份入口选择增量合并或清空恢复。")
+                        Text("个人备份包含商家、记录、联系方式与偏好，不能作为食单导入。请从备份入口选择增量合并或清空恢复。")
                     }
                 },
                 confirmButton = {
@@ -372,7 +372,7 @@ fun DataBackupHost(
                 retained.forEach { entry ->
                     val sender = entry.info?.sender
                     if (sender != null) {
-                        Text("待导入清单 · 需要今吃 v${sender.name} 或以上版本")
+                        Text("待导入食单 · 需要今吃 v${sender.name} 或以上版本")
                         if (update.latest != null && update.latest!!.versionCode < sender.code) {
                             Text("当前更新源还没有兼容版本，请稍后重试。")
                         }
@@ -448,7 +448,7 @@ fun DataBackupHost(
 }
 
 internal fun ImportSummary.listImportResult() =
-    "同校清单已导入，新增商家 $merchantsAdded、补充 $merchantsFilled、跳过 $skipped"
+    "食单已导入，新增商家 $merchantsAdded、补充 $merchantsFilled、跳过 $skipped"
 
 @Composable
 internal fun RulePackUpgradeDialog(
@@ -458,11 +458,11 @@ internal fun RulePackUpgradeDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入同校清单需要升级") },
+        title = { Text("导入食单需要升级") },
         text = {
             Column {
                 Text(error.message.orEmpty())
-                Text("原清单已保存在本机。升级后会重新预览，未完成升级也可在「数据备份与清单」中重试或放弃。")
+                Text("原食单已保存在本机。升级后会重新预览，未完成升级也可在「数据备份与食单」中重试或放弃。")
             }
         },
         confirmButton = { TextButton(onClick = onUpdate) { Text("前往更新") } },
@@ -518,7 +518,7 @@ internal fun RulePackExportHost(
                 runCatching {
                     val intent = checkNotNull(store).rulePackShareIntent(pack)
                     ensureActive()
-                    context.startActivity(Intent.createChooser(intent, "分享同校规则包"))
+                    context.startActivity(Intent.createChooser(intent, "分享食单规则包"))
                 }.onFailure { onMessage("无法分享，请先保存 JSON 文件") }
                 pending = null
             }
@@ -535,7 +535,7 @@ private val IMPORT_MIME_TYPES = arrayOf(
 )
 
 private fun exportResultMessage(kind: BackupMode, summary: ExportSummary): String {
-    val base = if (kind == BackupMode.TEMPLATE) "同校清单模板已导出" else "个人全量备份已导出"
+    val base = if (kind == BackupMode.TEMPLATE) "食单模板已导出" else "个人全量备份已导出"
     val imageSuffix = if (kind == BackupMode.FULL) "、含 ${summary.images} 张回看图" else ""
     return "$base：商家 ${summary.merchants}、渠道 ${summary.channels}、分组 ${summary.groups}、" +
         "记录 ${summary.meals}、计划 ${summary.plans}、活动 ${summary.activities}、订单 ${summary.orders}、" +

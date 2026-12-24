@@ -82,10 +82,10 @@ internal fun draftSourceKey(entryId: String) = "source:$entryId"
 internal fun buildDraftUpdatePreview(
     draft: CampusListDraft, latest: CatalogDelivery,
 ): DraftUpdatePreview {
-    val workId = requireNotNull(draft.sourceWorkId) { "只有派生清单可以合并原清单更新" }
-    require(latest.id == workId) { "原清单不匹配" }
-    val baseline = requireNotNull(draft.sourceBaseline) { "缺少复制时的原清单基线，请重新复制原清单" }
-    require(baseline.id == workId && baseline.contentVersion == draft.sourceVersion) { "原清单基线版本不一致" }
+    val workId = requireNotNull(draft.sourceWorkId) { "只有派生食单可以合并原食单更新" }
+    require(latest.id == workId) { "原食单不匹配" }
+    val baseline = requireNotNull(draft.sourceBaseline) { "缺少复制时的原食单基线，请重新复制原食单" }
+    require(baseline.id == workId && baseline.contentVersion == draft.sourceVersion) { "原食单基线版本不一致" }
     val baselineEntries = baseline.entryIds.zip(baseline.content.merchants).toMap()
     val latestEntries = latest.entryIds.zip(latest.content.merchants).toMap()
     val sourceIds = draft.sourceEntryIds
