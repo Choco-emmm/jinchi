@@ -79,7 +79,8 @@ import com.campuseats.storage.ChannelPlatform
     // B30（#524）：活动配送进展记录表 activity_delivery_events（出发 / 将到 / 已到证据），
     // 发团来源补配送通知习惯与指定送餐员两列，升到 54。
     // B21（#515）：商家表补线上团购长期发团规律 JSON 列；旧库为空即不定期，不生成预计场次，升到 55。
-    version = 55,
+    // ADR-0032：联系人二维码下线，升级清空历史 qrBase64 内容并保留文字联系方式，升到 56。
+    version = 56,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1338,6 +1339,16 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 55 → 56：ADR-0032 商家联系方式仅保留文字。
+         * 清空历史二维码内容（旧数据只存在 qrBase64 列，无独立文件缓存），保留微信号、电话与文字说明。
+         */
+        internal val MIGRATION_55_56 = object : Migration(55, 56) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE `merchant_contacts` SET `qrBase64` = '' WHERE `qrBase64` != ''")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1517,6 +1528,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_52_53,
                     MIGRATION_53_54,
                     MIGRATION_54_55,
+                    MIGRATION_55_56,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

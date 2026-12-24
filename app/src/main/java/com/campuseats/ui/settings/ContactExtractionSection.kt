@@ -201,7 +201,7 @@ fun ContactExtractionSection(
     }
     if (qrHint) {
         Text(
-            "材料提到二维码或扫码：文字候选如下；二维码图片请保存裁剪后的图片到商家联系人的二维码中，本页不会截取整张截图。",
+            "材料提到二维码或扫码：二维码图片不再保存为商家联系人；请将可复制的微信号、电话或文字说明整理到下方候选后保存。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )

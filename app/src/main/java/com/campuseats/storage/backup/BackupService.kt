@@ -389,7 +389,7 @@ class BackupService(
             merchantSuspectedRules = suspectedRules,
             merchantContacts = contacts.listAll().filter { it.merchantId in merchantIds }.map {
                 MerchantContactDto(
-                    it.id, it.merchantId, it.wechatId, it.phone, it.qrBase64, it.joinInstructions,
+                    it.id, it.merchantId, it.wechatId, it.phone, "", it.joinInstructions,
                     sourceLabel = it.sourceLabel,
                 )
             },
@@ -1664,7 +1664,7 @@ class BackupService(
 
     private fun MerchantContactDto.toContact(target: String) =
         MerchantContact(
-            target, id, wechatId, phone, qrBase64, joinInstructions,
+            target, id, wechatId, phone, "", joinInstructions,
             sourceLabel = sourceLabel,
         )
 

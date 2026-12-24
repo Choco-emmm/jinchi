@@ -244,16 +244,13 @@ class CampusEatsUiTest {
     }
 
     @Test
-    fun merchantContactQrIsViewableAndRemovableWithoutDroppingThePhone() {
+    fun merchantContactIsTextOnlyAndLegacyQrIsNotShownOrRestored() {
         val id = runBlocking {
             val id = container.merchantRepository.createMerchant(
                 MerchantDraft(name = "团餐", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),
             ).merchant.id
-            val bytes = java.io.ByteArrayOutputStream()
-            val bitmap = android.graphics.Bitmap.createBitmap(64, 64, android.graphics.Bitmap.Config.ARGB_8888)
-            bitmap.compress(android.graphics.Bitmap.CompressFormat.JPEG, 90, bytes)
             container.merchantContactRepository.save(
-                MerchantContact(id, phone = "5551234", qrBase64 = java.util.Base64.getEncoder().encodeToString(bytes.toByteArray())),
+                MerchantContact(id, phone = "5551234", qrBase64 = "bGVnYWN5LXFy"),
             )
             id
         }
@@ -262,13 +259,11 @@ class CampusEatsUiTest {
         }
         fun click(label: String) = composeRule.waitForText(label).performScrollTo().assertIsDisplayed().performClick()
         click("查看联系人（1）")
-        click("查看二维码")
-        composeRule.waitForNode(hasContentDescription("联系人二维码"))
-        composeRule.onNodeWithText("关闭").performClick()
+        composeRule.onNodeWithText("查看二维码").assertDoesNotExist()
         click("编辑联系人")
-        click("移除二维码")
+        composeRule.onNodeWithText("选择二维码").assertDoesNotExist()
         composeRule.onNodeWithText("保存联系人").performClick()
-        composeRule.waitForCondition("移除后仅保留电话") {
+        composeRule.waitForCondition("保存后仅保留文字联系方式") {
             val saved = runBlocking { container.merchantContactRepository.listForMerchant(id).single() }
             saved.qrBase64.isEmpty() && saved.phone == "5551234"
         }
