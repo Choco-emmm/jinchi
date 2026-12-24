@@ -5,7 +5,6 @@ import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.ChannelPlatform
-import com.campuseats.storage.ContactQrImage
 import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
@@ -109,7 +108,7 @@ fun buildCatalogImportOutcome(
     val contactable = selectable.mapNotNull { diff ->
         val usable = diff.incoming.contacts.any { contact ->
             contact.phone.isNotBlank() || contact.wechatId.isNotBlank() ||
-                contact.joinInstructions.isNotBlank() || contact.qrBase64.isNotBlank()
+                contact.joinInstructions.isNotBlank()
         }
         if (usable) diff.incoming.name else null
     }
@@ -256,11 +255,12 @@ internal fun RulePack.validated(): RulePack {
                     .map { it.checkedWindow() }.distinctBy { it.copy(id = "") },
                 groups = cleanNames(row.groups),
                 pickupPoints = cleanNames(row.pickupPoints),
-                contacts = if (schemaVersion == LEGACY_RULE_PACK_VERSION) emptyList() else row.contacts.distinct().onEach {
-                    MerchantContactRepository.checkContactSize(it.wechatId, it.phone, it.qrBase64, it.joinInstructions)
-                    require(it.qrBase64.isNotEmpty() || it.wechatId.isNotBlank() ||
-                        it.phone.isNotBlank() || it.joinInstructions.isNotBlank())
-                    if (it.qrBase64.isNotEmpty()) requireNotNull(ContactQrImage.decode(it.qrBase64)).recycle()
+                contacts = if (schemaVersion == LEGACY_RULE_PACK_VERSION) emptyList() else row.contacts.map {
+                    // ADR-0032：旧清单即便携带二维码也不导入、不校验图片，只保留文字联系方式。
+                    it.copy(qrBase64 = "")
+                }.distinct().onEach {
+                    MerchantContactRepository.checkContactSize(it.wechatId, it.phone, it.joinInstructions)
+                    require(it.wechatId.isNotBlank() || it.phone.isNotBlank() || it.joinInstructions.isNotBlank())
                 },
                 groupTemplates = row.groupTemplates.map { template ->
                     require(template.referenceName.isNotBlank())
@@ -293,13 +293,11 @@ private fun matchKeys(name: String, aliases: List<String>): Set<String> =
 private fun RulePackContact.keys() = listOfNotNull(
     normalizeName(wechatId).takeIf { it.isNotEmpty() }?.let { "wx:$it" },
     phone.filter(Char::isDigit).takeIf { it.isNotEmpty() }?.let { "tel:$it" },
-    qrBase64.takeIf { it.isNotBlank() }?.let { "qr:$it" },
 )
 
 private fun RulePackContact.isCoveredBy(existing: RulePackContact): Boolean =
     (normalizeName(wechatId).isEmpty() || normalizeName(wechatId) == normalizeName(existing.wechatId)) &&
         (phone.filter(Char::isDigit).isEmpty() || phone.filter(Char::isDigit) == existing.phone.filter(Char::isDigit)) &&
-        (qrBase64.isBlank() || qrBase64.trim() == existing.qrBase64.trim()) &&
         (joinInstructions.isBlank() || joinInstructions.trim() == existing.joinInstructions.trim())
 
 internal fun RulePack.withDeliveredContacts(
@@ -518,7 +516,7 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         diff.missingContacts.forEach { contact ->
             merchantContactDao().insert(MerchantContact(
                 merchantId = id, wechatId = contact.wechatId, phone = contact.phone,
-                qrBase64 = contact.qrBase64, joinInstructions = contact.joinInstructions,
+                qrBase64 = "", joinInstructions = contact.joinInstructions,
                 sourceLabel = packSourceLabel,
             ))
         }

@@ -9,7 +9,10 @@ import com.campuseats.storage.db.MerchantEntity
 import java.util.UUID
 import kotlinx.coroutines.flow.Flow
 
-/** 独立于商家画像、备注和发团来源。二维码只保存压缩后的图片，不保存外部 URI。 */
+/**
+ * 独立于商家画像、备注和发团来源（ADR-0032：联系方式只保留微信号、电话与文字说明）。
+ * [qrBase64] 仅为兼容旧数据库结构与旧备份保留，不再新建、保存或恢复二维码内容。
+ */
 @Entity(
     tableName = "merchant_contacts",
     foreignKeys = [
@@ -32,7 +35,7 @@ data class MerchantContact(
     /** 出处：空表示本机维护；非空为确认导入来源说明（清单名 / 作者）。 */
     val sourceLabel: String? = null,
 ) {
-    fun isEmpty() = wechatId.isBlank() && phone.isBlank() && qrBase64.isBlank() && joinInstructions.isBlank()
+    fun isEmpty() = wechatId.isBlank() && phone.isBlank() && joinInstructions.isBlank()
 
     /** 展示出处：本机维护优先，导入来源其次。 */
     fun provenanceLabel(): String =
@@ -50,18 +53,16 @@ class MerchantContactRepository(database: CampusEatsDatabase) {
 
     suspend fun save(contact: MerchantContact) {
         require(contact.id.isNotBlank() && contact.merchantId.isNotBlank() && !contact.isEmpty())
-        checkContactSize(contact.wechatId, contact.phone, contact.qrBase64, contact.joinInstructions)
-        dao.save(contact)
+        val textOnly = contact.copy(qrBase64 = "")
+        checkContactSize(textOnly.wechatId, textOnly.phone, textOnly.joinInstructions)
+        dao.save(textOnly)
     }
 
     suspend fun remove(merchantId: String, contactId: String) = dao.remove(merchantId, contactId)
 
     companion object {
-        const val MAX_QR_BYTES = 256 * 1024
-
-        internal fun checkContactSize(wechatId: String, phone: String, qr: String, instructions: String) {
+        internal fun checkContactSize(wechatId: String, phone: String, instructions: String) {
             require(wechatId.length <= 128 && phone.length <= 64 && instructions.length <= 4096)
-            require(qr.length <= (MAX_QR_BYTES + 2) / 3 * 4)
         }
     }
 }

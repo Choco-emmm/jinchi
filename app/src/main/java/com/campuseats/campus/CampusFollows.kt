@@ -648,7 +648,7 @@ class CampusCatalogUpdateService(
                 newSnap.contacts.forEach { contact ->
                     database.merchantContactDao().insert(MerchantContactEntity(
                         merchantId = merchantId, wechatId = contact.wechatId, phone = contact.phone,
-                        qrBase64 = contact.qrBase64, joinInstructions = contact.joinInstructions,
+                        qrBase64 = "", joinInstructions = contact.joinInstructions,
                     ))
                 }
             }

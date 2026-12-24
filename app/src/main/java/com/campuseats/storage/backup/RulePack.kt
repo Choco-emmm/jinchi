@@ -229,7 +229,10 @@ data class RulePackMerchant(
     val isPlaceEntry: Boolean get() = entryKind == ENTRY_KIND_PLACE
 }
 
-/** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
+/**
+ * 对外商家联系方式（ADR-0032）：仅微信号、电话与文字说明。
+ * [qrBase64] 仅为读取旧清单兼容保留，新导出固定为空，导入时忽略。
+ */
 @Serializable
 data class RulePackContact(
     val wechatId: String = "",
@@ -238,7 +241,7 @@ data class RulePackContact(
     val joinInstructions: String = "",
 )
 
-internal fun MerchantContact.forSharing() = RulePackContact(wechatId, phone, qrBase64, joinInstructions)
+internal fun MerchantContact.forSharing() = RulePackContact(wechatId, phone, "", joinInstructions)
 
 @Serializable
 data class RulePackChannel(val platform: ChannelPlatform, val label: String, val rawTarget: String)

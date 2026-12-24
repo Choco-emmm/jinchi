@@ -1451,8 +1451,8 @@ private fun pendingReasonLabel(entry: PendingListImports.Entry, imports: Pending
 private fun noticeFieldLabel(field: String): String = when (field) {
     "wechatId" -> "微信号"
     "phone" -> "电话"
-    "joinInstructions" -> "入群说明"
-    "qrBase64" -> "二维码"
+    "joinInstructions" -> "文字说明"
+    "qrBase64" -> "二维码（已停用）"
     else -> field
 }
 

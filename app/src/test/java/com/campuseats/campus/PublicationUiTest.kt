@@ -215,7 +215,9 @@ class PublicationUiTest {
         compose.waitForNode(hasText("请核对二维码清晰度"))
         compose.onNodeWithText("早餐 · 已退回").assertExists()
         val firstPayload = submissions.single().toString()
-        listOf("tea_wx", "13900000000", qr, "备注校区", "面馆").forEach { assertThat(firstPayload).contains(it) }
+        listOf("tea_wx", "13900000000", "备注校区", "面馆").forEach { assertThat(firstPayload).contains(it) }
+        assertThat(firstPayload).doesNotContain(qr)
+        assertThat(firstPayload).doesNotContain("qrBase64")
         assertThat(firstPayload).doesNotContain("13700000000")
 
         // 再次打开回到默认勾选状态，需逐项复核；本份不带任何联系方式。
@@ -228,7 +230,7 @@ class PublicationUiTest {
         compose.onNodeWithText("确认投稿").performClick()
         compose.waitForIdle()
         val secondPayload = submissions.last().toString()
-        listOf("tea_wx", "13900000000", qr, "备注校区", "13700000000", "contacts").forEach {
+        listOf("tea_wx", "13900000000", "备注校区", "13700000000", "contacts").forEach {
             assertThat(secondPayload).doesNotContain(it)
         }
     }

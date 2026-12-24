@@ -43,7 +43,10 @@ fun CampusListDraft.forReview(
     merchants.values.mapIndexed { index, merchant ->
         val chosen = selectedContacts[index].orEmpty()
         merchant.copy(
-            contacts = merchant.contacts.distinct().filter { it in chosen },
+            // ADR-0032：新旧版本都不得再发布联系人二维码，只保留文字联系方式。
+            contacts = merchant.contacts.distinct()
+                .filter { it in chosen }
+                .map { it.copy(qrBase64 = "") },
             channels = emptyList(),
             messageAccess = merchant.messageAccess?.normalized(),
             bookingWindowRules = merchant.bookingWindowRules.mapIndexed { i, rule -> rule.copy(id = "r$i") },
@@ -162,15 +165,19 @@ suspend fun AuthorAccount.version(owner: String, id: String, version: Int): Auth
         put("version", version)
     }))
 
-suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content: Submission): AuthorWork =
-    wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
+suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content: Submission): AuthorWork {
+    val textOnlyContent = content.copy(merchants = content.merchants.map { merchant ->
+        merchant.copy(contacts = merchant.contacts.map { it.copy(qrBase64 = "") })
+    })
+    return wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
         draft.workId?.let { put("id", it) }
         if (draft.baseVersion > 0) {
             put("baseVersion", draft.baseVersion)
             put("entryIds", wire.encodeToJsonElement(draft.merchants.keys.map { draft.entryIds[it] }))
         }
-        put("content", wire.encodeToJsonElement(content))
+        put("content", wire.encodeToJsonElement(textOnlyContent))
     }))
+}
 
 suspend fun AuthorAccount.contactRestrictions(owner: String): ContactRestrictionsInfo =
     wire.decodeFromJsonElement(post(owner, "works/contact-restrictions", buildJsonObject {}))

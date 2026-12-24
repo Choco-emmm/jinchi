@@ -47,7 +47,6 @@ import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealRecordRepository
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantContact
-import com.campuseats.storage.ContactQrImage
 import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantRepository
@@ -366,16 +365,17 @@ class BackupServiceTest {
         val b = shop("西苑甜品")
         val qr = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
         val local = MerchantContactRepository(database)
-        val owner = MerchantContact(a, wechatId = "wx_owner", phone = "5551234", qrBase64 = qr, joinInstructions = "请拉我进群")
+        val owner = MerchantContact(a, wechatId = "wx_owner", phone = "5551234", joinInstructions = "请拉我进群")
         local.save(owner)
         local.save(MerchantContact(a, phone = "5559999"))
         local.save(MerchantContact(b, wechatId = "wx_dessert"))
         val catalog = service.rulePackCatalog()
         assertThat(catalog.preview(setOf(a, b)).encode()).doesNotContain("wx_owner")
         val pack = catalog.preview(setOf(a, b), contacts = mapOf(
-            a to setOf(RulePackContact("wx_owner", "5551234", qr, "请拉我进群")),
+            a to setOf(RulePackContact("wx_owner", "5551234", "", "请拉我进群")),
             b to setOf(RulePackContact(wechatId = "wx_dessert")),
         ))
+        assertThat(pack.encode()).doesNotContain("bGVnYWN5LXFy")
         val file = tempFolder.newFile("private.json")
         AndroidBackupDocumentStore(ApplicationProvider.getApplicationContext<Context>())
             .writeRulePack(android.net.Uri.fromFile(file).toString(), pack)
@@ -393,7 +393,7 @@ class BackupServiceTest {
             val saved = imported.listAll().single()
             assertThat(saved.id).isNotEqualTo(owner.id)
             assertThat(saved).isEqualTo(owner.copy(merchantId = saved.merchantId, id = saved.id))
-            assertThat(ContactQrImage.decode(saved.qrBase64)).isNotNull()
+            assertThat(saved.qrBase64).isEmpty()
             val repeat = receiver.previewTemplate(file.readBytes())
             val repeatReviewed = receiver.reviewTemplate(repeat, setOf(selected))
             assertThat(repeatReviewed.needsDecision).isFalse()
@@ -421,22 +421,24 @@ class BackupServiceTest {
         val second = MerchantContact(merchantId = id, phone = "5551234", qrBase64 = "c3ludGhldGlj")
         contacts.save(first)
         contacts.save(second)
+        val secondTextOnly = second.copy(qrBase64 = "")
         val template = service.encode(service.exportTemplate())
         assertThat(template).doesNotContain("wx_synthetic")
         assertThat(template).doesNotContain("c3ludGhldGlj")
         val archive = service.exportFullArchive()
         val personalJson = service.encode(service.exportFull())
+        assertThat(personalJson).doesNotContain("c3ludGhldGlj")
 
         val local = first.copy(wechatId = "wx_changed")
         contacts.save(local)
         contacts.remove(id, second.id)
         service.importFull(service.decode(personalJson), FullImportMode.MERGE, store)
-        assertThat(contacts.listForMerchant(id)).containsExactly(local, second)
+        assertThat(contacts.listForMerchant(id)).containsExactly(local, secondTextOnly)
 
         service.clearAllData(store)
         assertThat(contacts.listAll()).isEmpty()
         service.importFullArchive(archive.bytes, FullImportMode.RESTORE, store)
-        assertThat(contacts.listForMerchant(id)).containsExactly(first, second)
+        assertThat(contacts.listForMerchant(id)).containsExactly(first, secondTextOnly)
         assertThat(watchSources.observeAll().first().single().sourceName).isEqualTo("自用群")
         assertThat(merchants.observeMerchant(id).first()?.merchant?.ruleNote).isEqualTo("12 点截单")
     }

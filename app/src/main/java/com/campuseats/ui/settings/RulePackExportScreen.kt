@@ -62,7 +62,6 @@ import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackContact
-import com.campuseats.ui.merchant.ContactQrPreview
 import com.campuseats.storage.backup.RulePackFilter
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.normalizeThemes
@@ -882,8 +881,7 @@ internal fun PackContactReview(contact: RulePackContact) {
     Column {
         if (contact.wechatId.isNotBlank()) Text("微信号 ${contact.wechatId}")
         if (contact.phone.isNotBlank()) Text("电话 ${contact.phone}")
-        if (contact.joinInstructions.isNotBlank()) Text("入群说明 ${contact.joinInstructions}")
-        if (contact.qrBase64.isNotEmpty()) ContactQrPreview(contact.qrBase64)
+        if (contact.joinInstructions.isNotBlank()) Text("文字说明 ${contact.joinInstructions}")
     }
 }
 

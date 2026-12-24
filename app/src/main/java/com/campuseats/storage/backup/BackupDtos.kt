@@ -565,7 +565,7 @@ data class BackupFile(
     val watchSources: List<WatchSourceDto> = emptyList(),
     /** 商家 AI 推测规律（含已屏蔽墓碑）：仅全量备份携带；模板导出固定为空。 */
     val merchantSuspectedRules: List<MerchantSuspectedRuleDto> = emptyList(),
-    /** 个人备份内嵌联系人二维码，旧版备份及模板缺省为空。 */
+    /** 个人备份内嵌联系人文字资料（ADR-0032）；旧备份字段 qrBase64 仅兼容读取且不再恢复。 */
     val merchantContacts: List<MerchantContactDto> = emptyList(),
     /** 待撤销整组扣减快照：仅全量备份携带；旧备份缺字段按空列表处理，模板导出固定为空。 */
     val pendingPantryConsumes: List<PantryConsumeSnapshotDto> = emptyList(),
@@ -627,6 +627,7 @@ data class MerchantContactDto(
     val merchantId: String,
     val wechatId: String = "",
     val phone: String = "",
+    /** ADR-0032：仅兼容旧备份反序列化，导出固定为空、导入忽略。 */
     val qrBase64: String = "",
     val joinInstructions: String = "",
     /** 出处说明：空表示本机维护；旧备份缺字段按本机维护恢复。 */
