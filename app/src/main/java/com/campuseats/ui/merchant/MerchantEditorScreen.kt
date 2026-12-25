@@ -116,33 +116,35 @@ fun MerchantEditorScreen(
     /** #560 当前商家已挂靠的档口场所；编辑时回显，复用已有档口时复用其 ID。 */
     linkedPlace: Place? = null,
 ) {
-    var name by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.name ?: prefill.name)
+    // 统一提升已有商家与 ID，避免在超大表单函数里反复产生可空安全调用与智能转换变量。
+    val existingMerchant = existingProfile?.merchant
+    val existingMerchantId = existingMerchant?.id
+    var name by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.name ?: prefill.name)
     }
-    var supplyMode by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.supplyMode ?: initialSupplyMode)
+    var supplyMode by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.supplyMode ?: initialSupplyMode)
     }
-    // Spec2-9：到店子类型；仅 ON_SITE 有意义，非到店形态保存为 null（沿用 / 缺省 GENERIC）。
-    var venueKind by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.venueKind ?: OnSiteKind.GENERIC)
+    var venueKind by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.venueKind ?: OnSiteKind.GENERIC)
     }
-    var schedule by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.schedule ?: MerchantSchedule.PERMANENT)
+    var schedule by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.schedule ?: MerchantSchedule.PERMANENT)
     }
-    var stance by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.stance ?: MerchantStance.TO_EXPLORE)
+    var stance by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.stance ?: MerchantStance.TO_EXPLORE)
     }
-    var noteUrl by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.noteUrl ?: "")
+    var noteUrl by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.noteUrl ?: "")
     }
-    var notes by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.notes ?: "")
+    var notes by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.notes ?: "")
     }
-    var menuText by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.menuText ?: prefill.menuText ?: "")
+    var menuText by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.menuText ?: prefill.menuText ?: "")
     }
-    var menuNotice by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
-    var menuRecognizing by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    var menuNotice by remember(existingMerchantId) { mutableStateOf<String?>(null) }
+    var menuRecognizing by remember(existingMerchantId) { mutableStateOf(false) }
     var showVisionGuide by remember { mutableStateOf(false) }
     val menuEntryDisabled = visionDecision is com.campuseats.core.VisionDecision.EntryDisabled
     if (showVisionGuide) {
@@ -170,56 +172,56 @@ fun MerchantEditorScreen(
             }
         }
     }
-    var ruleNote by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.ruleNote ?: "")
+    var ruleNote by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.ruleNote ?: "")
     }
-    var personalReview by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.personalReview ?: "")
+    var personalReview by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.personalReview ?: "")
     }
-    var publicIntro by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.publicIntro ?: "")
+    var publicIntro by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.publicIntro ?: "")
     }
-    var school by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.school ?: "")
+    var school by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.school ?: "")
     }
-    var campus by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.campus ?: "")
+    var campus by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.campus ?: "")
     }
-    var canteen by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.canteen ?: "")
+    var canteen by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.canteen ?: "")
     }
-    var floor by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.floor ?: "")
+    var floor by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.floor ?: "")
     }
-    var stall by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.stall ?: "")
+    var stall by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.stall ?: "")
     }
     // #560 挂靠档口：所属食堂（稳定 ID）、档口号、档口名、楼层、位置说明。
-    var linkedCanteenId by remember(existingProfile?.merchant?.id) {
+    var linkedCanteenId by remember(existingMerchantId) {
         mutableStateOf(linkedPlace?.parentCanteenId)
     }
-    var linkedStallName by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(linkedPlace?.name ?: existingProfile?.merchant?.stall ?: "")
+    var linkedStallName by remember(existingMerchantId) {
+        mutableStateOf(linkedPlace?.name ?: existingMerchant?.stall ?: "")
     }
-    var linkedFloor by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(linkedPlace?.floor ?: existingProfile?.merchant?.floor ?: "")
+    var linkedFloor by remember(existingMerchantId) {
+        mutableStateOf(linkedPlace?.floor ?: existingMerchant?.floor ?: "")
     }
-    var linkedStallNumber by remember(existingProfile?.merchant?.id) {
+    var linkedStallNumber by remember(existingMerchantId) {
         mutableStateOf(linkedPlace?.stallNumber ?: "")
     }
-    var linkedLocationNote by remember(existingProfile?.merchant?.id) {
+    var linkedLocationNote by remember(existingMerchantId) {
         mutableStateOf(linkedPlace?.locationNote ?: "")
     }
     var aliasInput by remember { mutableStateOf("") }
-    val aliases = remember(existingProfile?.merchant?.id) {
+    val aliases = remember(existingMerchantId) {
         mutableStateListOf<String>().apply {
-            existingProfile?.merchant?.aliases?.let { addAll(it) } ?: addAll(prefill.aliases)
+            existingMerchant?.aliases?.let { addAll(it) } ?: addAll(prefill.aliases)
         }
     }
-    var selectedGroupIds by remember(existingProfile?.merchant?.id) {
+    var selectedGroupIds by remember(existingMerchantId) {
         mutableStateOf(existingProfile?.groups?.map { it.id }?.toSet() ?: emptySet())
     }
-    val channelRows = remember(existingProfile?.merchant?.id) {
+    val channelRows = remember(existingMerchantId) {
         mutableStateListOf<EditableChannelRow>().apply {
             if (existingProfile != null && existingProfile.channels.isNotEmpty()) {
                 addAll(
@@ -256,8 +258,8 @@ fun MerchantEditorScreen(
     var validationError by remember { mutableStateOf<String?>(null) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
     val duplicateDetector = remember { MerchantDuplicateDetector() }
-    var duplicateAcknowledgedSignature by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
-    var showDuplicateSaveDialog by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    var duplicateAcknowledgedSignature by remember(existingMerchantId) { mutableStateOf<String?>(null) }
+    var showDuplicateSaveDialog by remember(existingMerchantId) { mutableStateOf(false) }
     val duplicateIdentity = MerchantIdentityDraft(
         name = name.trim(),
         aliases = aliases.toList(),
@@ -272,11 +274,11 @@ fun MerchantEditorScreen(
         duplicateIdentity.school.orEmpty(),
         duplicateIdentity.campus.orEmpty(),
     ).joinToString("\u0002")
-    val duplicateCandidates = remember(duplicateIdentity, existingMerchants, existingProfile?.merchant?.id) {
+    val duplicateCandidates = remember(duplicateIdentity, existingMerchants, existingMerchantId) {
         duplicateDetector.findCandidates(
             draft = duplicateIdentity,
             merchants = existingMerchants,
-            selfId = existingProfile?.merchant?.id,
+            selfId = existingMerchantId,
         )
     }
     val showDuplicateWarning = duplicateCandidates.isNotEmpty() && duplicateAcknowledgedSignature != duplicateSignature
@@ -285,13 +287,18 @@ fun MerchantEditorScreen(
         val trimmedName = name.trim()
         val validChannels = channelRows.filter { it.rawTarget.isNotBlank() }
         validationError = null
+        val effectiveVenueKind = when {
+            supplyMode != SupplyMode.ON_SITE -> null
+            !linkedCanteenId.isNullOrBlank() -> OnSiteKind.CANTEEN
+            else -> existingMerchant?.venueKind ?: venueKind
+        }
         onSave(
             MerchantDraft(
-                id = existingProfile?.merchant?.id,
+                id = existingMerchantId,
                 name = trimmedName,
                 aliases = aliases.toList(),
                 supplyMode = supplyMode,
-                venueKind = if (supplyMode == SupplyMode.ON_SITE) venueKind else null,
+                venueKind = effectiveVenueKind,
                 schedule = schedule,
                 stance = stance,
                 noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
@@ -543,21 +550,7 @@ fun MerchantEditorScreen(
                 }
             }
 
-            // 到店子类型：仅到店形态展示；食堂 / 普通餐厅 / 饮品店 / 通用实体店。
-            if (supplyMode == SupplyMode.ON_SITE) {
-                SectionHeader("到店子类型")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OnSiteKind.entries.forEach { option ->
-                        FilterChip(
-                            selected = venueKind == option,
-                            onClick = { venueKind = option },
-                            label = { Text(option.displayName) },
-                            modifier = Modifier.testTag("venue_kind_${option.code}"),
-                        )
-                    }
-                }
-            }
-
+            // 到店场所类型由挂靠的档口 / 食堂场所表达，商家表单不再单独选旧「到店子类型」。
             // 出摊节奏
             SectionHeader("出摊节奏")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -724,7 +717,7 @@ fun MerchantEditorScreen(
             }
 
             if (supplyMode == SupplyMode.ON_SITE) {
-                EditorFormCard("挂靠档口（#560，保存时一次建 / 挂场所）") {
+                EditorFormCard("档口位置（选填）") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("所属食堂", style = MaterialTheme.typography.labelMedium)
                         if (canteens.isEmpty()) {
@@ -791,6 +784,7 @@ fun MerchantEditorScreen(
                 }
             }
 
+            if (supplyMode != SupplyMode.ON_SITE) {
             EditorFormCard("位置（选填）") {
                 OutlinedTextField(
                     value = school,
@@ -847,6 +841,7 @@ fun MerchantEditorScreen(
                         .fillMaxWidth()
                         .testTag("merchant_stall"),
                 )
+            }
             }
 
             EditorFormCard("菜单与渠道（对外展示）") {

@@ -167,7 +167,7 @@ object AppRoutes {
     fun placeDetail(placeId: String): String = "place/$placeId"
     fun placeNew(parentCanteenId: String? = null): String =
         if (parentCanteenId.isNullOrBlank()) "place/new" else "place/new?parent=${Uri.encode(parentCanteenId)}"
-    fun placeEdit(placeId: String): String = "place/$placeId"
+    fun placeEdit(placeId: String): String = "place/$placeId/edit"
     fun dishDetail(dishName: String, merchantId: String? = null): String =
         "dish/${Uri.encode(dishName)}?merchantId=${Uri.encode(merchantId.orEmpty())}"
     fun menuItemDetail(itemId: String): String = "menuItem/$itemId"
@@ -949,6 +949,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 scope = scope,
                 showMessage = ::showMessage,
                 onPrefillMeal = { mealPrefillState.value = it },
+                onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
             )
 
             mealDestinations(

@@ -85,7 +85,7 @@ import com.campuseats.storage.ChannelPlatform
     // ADR-0032：联系人二维码下线，升级清空历史 qrBase64 内容并保留文字联系方式，升到 56。
     // #560：单品档案（menu_items / menu_item_variants / menu_item_price_history），
     // places 补档口号 / 位置说明 / 别名三列，升到 57。
-    version = 57,
+    version = 58,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -1421,6 +1421,16 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 57 → 58：用餐记录新增多单品明细列（#561 / #564）。
+         * 旧记录 items 回落空列表，展示时只把 itemNames 转成可读明细，不补造关联/金额/单品短评。
+         */
+        internal val MIGRATION_57_58 = object : Migration(57, 58) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `items` TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1602,6 +1612,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_54_55,
                     MIGRATION_55_56,
                     MIGRATION_56_57,
+                    MIGRATION_57_58,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

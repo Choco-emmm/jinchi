@@ -7,7 +7,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceKind
-import com.campuseats.testutil.setScrollableThemedContent
+import com.campuseats.testutil.setThemedContent
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,7 +40,7 @@ class PlaceListUiTest {
 
     @Test
     fun filterByKindKeepsOnlyMatchingPlaces() {
-        composeRule.setScrollableThemedContent {
+        composeRule.setThemedContent {
             PlaceListScreen(places = listOf(canteen, stall), onOpenPlace = {}, onAddPlace = {})
         }
 

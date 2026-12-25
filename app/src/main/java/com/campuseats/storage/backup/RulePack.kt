@@ -49,6 +49,55 @@ data class RecommendedDish(
     }
 }
 
+/** 食单中推荐的独立单品或场所（#565）。推荐单品时所属商家/档口只说明来源，不代表推荐整店。 */
+@Serializable
+data class ListRecommendation(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    /** [KIND_ITEM] 具体单品；[KIND_PLACE] 场所（食堂/档口）。 */
+    val kind: String = KIND_ITEM,
+    val name: String,
+    val merchantName: String = "",
+    val placeName: String = "",
+    val priceText: String = "",
+    val reason: String = "",
+    /** 内置食品插画编码；不使用用户上传图片。 */
+    val coverIllustration: String? = null,
+    /** 仅本机草稿用于回链菜单单品/场所，公开分享时清空，不携带个人数据。 */
+    val sourceMenuItemId: String? = null,
+    val sourcePlaceId: String? = null,
+) {
+    fun normalized(): ListRecommendation? {
+        val cleanedName = name.trim()
+        if (cleanedName.isEmpty()) return null
+        return copy(
+            kind = if (kind == KIND_PLACE) KIND_PLACE else KIND_ITEM,
+            name = cleanedName,
+            merchantName = merchantName.trim(),
+            placeName = placeName.trim(),
+            priceText = priceText.trim(),
+            reason = reason.trim().take(RecommendedDish.MAX_REASON),
+            coverIllustration = coverIllustration?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /** 公开投影：去掉仅供本机回链的来源 ID，避免把本机内部 ID 带出。 */
+    fun publicCopy(): ListRecommendation = copy(sourceMenuItemId = null, sourcePlaceId = null)
+
+    companion object {
+        const val KIND_ITEM = "ITEM"
+        const val KIND_PLACE = "PLACE"
+        const val MAX_NAME = 120
+        const val MAX_SOURCE = 120
+        const val MAX_PRICE = 32
+        const val MAX_REASON = 500
+        const val MAX_COVER = 64
+        val KINDS = setOf(KIND_ITEM, KIND_PLACE)
+    }
+}
+
+fun normalizeListRecommendations(raw: List<ListRecommendation>): List<ListRecommendation> =
+    raw.mapNotNull { it.normalized() }.distinctBy { it.id }
+
 /** 清单封面（spec 95）：默认拼图；可选代表食品插画或作者上传照片。 */
 @Serializable
 data class ListCover(
@@ -102,6 +151,8 @@ data class RulePack(
     val themes: List<String> = emptyList(),
     /** 清单封面；缺省由客户端用代表性食品插画生成拼图。 */
     val cover: ListCover? = null,
+    /** 食单推荐的具体单品或场所（#565）；旧清单缺省为空列表，仅使用商家/场所条目推荐。 */
+    val recommendations: List<ListRecommendation> = emptyList(),
 ) {
     fun encode(): String = backupJson.encodeToString(this)
 }
@@ -333,9 +384,11 @@ data class RulePackCatalog(
         extraContacts: Map<String, Set<RulePackContact>> = emptyMap(),
         themes: List<String> = emptyList(),
         cover: ListCover? = null,
+        recommendations: List<ListRecommendation> = emptyList(),
     ): RulePack {
         val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts, extraContacts).values.toList()
-        require(merchants.isNotEmpty()) { "请先选择商家" }
+        val normalizedRecommendations = normalizeListRecommendations(recommendations)
+        require(merchants.isNotEmpty() || normalizedRecommendations.isNotEmpty()) { "请先选择商家或推荐单品/场所" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
             updatedAtEpochMillis = updatedAtEpochMillis, merchants = merchants,
@@ -346,6 +399,7 @@ data class RulePackCatalog(
             contentVersion = 1,
             themes = normalizeThemes(themes),
             cover = cover,
+            recommendations = normalizedRecommendations.map { it.publicCopy() },
         )
     }
 }

@@ -1026,6 +1026,7 @@ class BackupService(
                 merchantNameSnapshot = dto.merchantNameSnapshot,
                 placeId = dto.placeId?.takeIf { it in knownPlaceIds },
                 stall = dto.stall,
+                items = dto.items,
                 createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
             )
@@ -1503,6 +1504,7 @@ class BackupService(
                     merchantNameSnapshot = dto.merchantNameSnapshot,
                     placeId = dto.placeId?.takeIf { it in restoredPlaceIds },
                     stall = dto.stall,
+                    items = dto.items,
                     createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                     updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 )
@@ -1702,6 +1704,7 @@ class BackupService(
         merchantNameSnapshot = merchantNameSnapshot,
         placeId = placeId,
         stall = stall,
+        items = items,
     )
 
     private fun PlaceDto.toEntity(): PlaceEntity = PlaceEntity(

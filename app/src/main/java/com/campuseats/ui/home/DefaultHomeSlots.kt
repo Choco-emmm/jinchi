@@ -765,6 +765,7 @@ internal fun rememberDefaultHomeSlots(
                 onLaunchPreferred = { profile -> guide.launchPreferred(profile, skipGuide = preferences.copyGuideDirectJump) },
                 onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                 onCreateMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
+                onOpenPlaces = { navController.navigate(AppRoutes.PLACE_LIST) },
                 onCreateGroup = { groupName ->
                     scope.launch {
                         runCatching { container.merchantRepository.createGroup(groupName) }

@@ -19,6 +19,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -53,7 +54,11 @@ import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PlaceKind
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.MenuItem
+import com.campuseats.storage.Place
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.normalizeListRecommendations
 import com.campuseats.storage.backup.ListCover
 import com.campuseats.storage.backup.MAX_LIST_THEMES
 import com.campuseats.storage.backup.MessageAccessAdvice
@@ -82,6 +87,8 @@ fun RulePackExportScreen(
     draft: CampusListDraft? = null,
     onSaveDraft: ((CampusListDraft) -> Unit)? = null,
     initialSelectedIds: Set<String> = emptySet(),
+    menuItems: List<MenuItem> = emptyList(),
+    places: List<Place> = emptyList(),
 ) {
     var name by remember { mutableStateOf(draft?.name.orEmpty()) }
     var author by remember { mutableStateOf(draft?.author.orEmpty()) }
@@ -103,6 +110,10 @@ fun RulePackExportScreen(
     var expandedIds by remember { mutableStateOf(emptySet<String>()) }
     var extraContacts by remember { mutableStateOf(emptyMap<String, Set<RulePackContact>>()) }
     var preview by remember { mutableStateOf<RulePack?>(null) }
+    var recommendations by remember {
+        mutableStateOf(draft?.recommendations.orEmpty())
+    }
+    var showRecommendationPicker by remember { mutableStateOf(false) }
     val themes = normalizeThemes(themesText.split("、", ",", "，", " ", "　"))
     val cover = run {
         val illustration = coverIllustration.trim().ifBlank { null }
@@ -225,6 +236,58 @@ fun RulePackExportScreen(
                             label = { Text("代表食品插画编码（选填）") },
                         )
                     }
+                    Text("食单推荐的独立单品或场所", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "推荐单品只代表这道菜/商品，不用勾选整店；所属商家/档口仅说明来源。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    recommendations.forEach { rec ->
+                        Column(
+                            Modifier.fillMaxWidth().testTag("pack_rec_${rec.id}"),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                buildString {
+                                    append(if (rec.kind == ListRecommendation.KIND_PLACE) "场所 · " else "单品 · ")
+                                    append(rec.name)
+                                    if (rec.merchantName.isNotBlank()) append(" · 来源：${rec.merchantName}")
+                                    if (rec.placeName.isNotBlank()) append(" · ${rec.placeName}")
+                                    if (rec.priceText.isNotBlank()) append(" · ${rec.priceText}")
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            OutlinedTextField(
+                                value = rec.reason,
+                                onValueChange = { value ->
+                                    recommendations = recommendations.map {
+                                        if (it.id == rec.id) it.copy(reason = value.take(ListRecommendation.MAX_REASON)) else it
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("pack_rec_reason_${rec.id}"),
+                                label = { Text("推荐理由（选填）") },
+                            )
+                            OutlinedTextField(
+                                value = rec.coverIllustration.orEmpty(),
+                                onValueChange = { value ->
+                                    recommendations = recommendations.map {
+                                        if (it.id == rec.id) it.copy(coverIllustration = value.trim().ifBlank { null }) else it
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().testTag("pack_rec_cover_${rec.id}"),
+                                label = { Text("内置封面插画编码（选填）") },
+                            )
+                            TextButton(
+                                onClick = { recommendations = recommendations.filterNot { it.id == rec.id } },
+                                modifier = Modifier.testTag("pack_rec_remove_${rec.id}"),
+                            ) { Text("移除这条推荐") }
+                        }
+                    }
+                    TextButton(
+                        onClick = { showRecommendationPicker = true },
+                        enabled = !busy && (menuItems.isNotEmpty() || places.isNotEmpty()),
+                        modifier = Modifier.testTag("pack_add_recommendation"),
+                    ) { Text("添加推荐单品或场所") }
                     Text("已选 ${selected.size} 家商家", style = MaterialTheme.typography.titleSmall)
                     if (catalog.choices.isEmpty()) {
                         Text("暂无可分享的商家，请先添加商家。")
@@ -333,9 +396,12 @@ fun RulePackExportScreen(
                     }
                     Button(
                         onClick = {
-                            preview = catalog.preview(selected, points, name, author, note, edits, contacts, extraContacts, themes, cover)
+                            preview = catalog.preview(
+                                selected, points, name, author, note, edits, contacts, extraContacts, themes, cover,
+                                normalizeListRecommendations(recommendations),
+                            )
                         },
-                        enabled = !busy && selected.isNotEmpty(),
+                        enabled = !busy && (selected.isNotEmpty() || recommendations.isNotEmpty()),
                         modifier = Modifier.fillMaxWidth(),
                     ) { Text("预览规则包") }
                     if (onSaveDraft != null) {
@@ -349,16 +415,18 @@ fun RulePackExportScreen(
                                             name = name, author = author, note = note, merchants = merchants,
                                             school = existing.school, campus = existing.campus,
                                             themes = themes, cover = cover,
+                                            recommendations = normalizeListRecommendations(recommendations),
                                         )
                                     } else {
                                         CampusListDraft(
                                             UUID.randomUUID().toString(), name, author, note, merchants,
                                             themes = themes, cover = cover,
+                                            recommendations = normalizeListRecommendations(recommendations),
                                         )
                                     },
                                 )
                             },
-                            enabled = !busy && selected.isNotEmpty(),
+                            enabled = !busy && (selected.isNotEmpty() || recommendations.isNotEmpty()),
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("保存草稿") }
                     }
@@ -374,7 +442,26 @@ fun RulePackExportScreen(
             ) {
                 val date = Instant.ofEpochMilli(pack.updatedAtEpochMillis).atZone(ZoneId.systemDefault())
                 Text(pack.name ?: "食单规则包", style = MaterialTheme.typography.titleLarge)
-                Text("共 ${pack.merchants.size} 家商家 · 更新时间 ${date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
+                Text("共 ${pack.merchants.size} 家商家、${pack.recommendations.size} 条独立推荐 · 更新时间 ${date.format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"))}")
+                if (pack.recommendations.isNotEmpty()) {
+                    Text("独立推荐（只推荐单品/场所，不代表推荐整店）", style = MaterialTheme.typography.titleSmall)
+                    pack.recommendations.forEach { rec ->
+                        Column(Modifier.fillMaxWidth().testTag("pack_preview_rec_${rec.id}")) {
+                            Text(
+                                buildString {
+                                    append(if (rec.kind == ListRecommendation.KIND_PLACE) "场所 · " else "单品 · ")
+                                    append(rec.name)
+                                    if (rec.merchantName.isNotBlank()) append(" · 来源：${rec.merchantName}")
+                                    if (rec.placeName.isNotBlank()) append(" · ${rec.placeName}")
+                                    if (rec.priceText.isNotBlank()) append(" · ${rec.priceText}")
+                                },
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                            if (rec.reason.isNotBlank()) Text("理由：${rec.reason}")
+                            rec.coverIllustration?.let { Text("封面插画：$it") }
+                        }
+                    }
+                }
                 if (pack.themes.isNotEmpty()) Text("主题：${pack.themes.joinToString("、")}")
                 pack.cover?.let { Text("封面：${coverLabel(it.kind)}") }
                 pack.author?.let { Text("署名 $it") }
@@ -406,6 +493,94 @@ fun RulePackExportScreen(
                 includeArchived = it.includeArchived
             },
             onDismiss = { showFilterSheet = false },
+        )
+    }
+if (showRecommendationPicker && pack == null) {
+        val merchantNames = catalog.choices.associate { it.id to it.merchant.name }
+        val placeNames = places.associate { it.id to it.name }
+        AlertDialog(
+            onDismissRequest = { showRecommendationPicker = false },
+            title = { Text("添加推荐单品或场所") },
+            confirmButton = {
+                TextButton(onClick = { showRecommendationPicker = false }) { Text("关闭") }
+            },
+            text = {
+                Column(
+                    Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text("推荐单品", style = MaterialTheme.typography.titleSmall)
+                    if (menuItems.isEmpty()) {
+                        Text("还没有录入单品/商品。", style = MaterialTheme.typography.bodySmall)
+                    }
+                    menuItems.forEach { item ->
+                        val duplicate = recommendations.any {
+                            it.kind == ListRecommendation.KIND_ITEM &&
+                                (it.sourceMenuItemId == item.id || it.name == item.name)
+                        }
+                        val merchantName = merchantNames[item.merchantId].orEmpty()
+                        val placeName = item.placeId?.let(placeNames::get).orEmpty()
+                        TextButton(
+                            onClick = {
+                                recommendations = recommendations + ListRecommendation(
+                                    kind = ListRecommendation.KIND_ITEM,
+                                    name = item.name,
+                                    merchantName = merchantName,
+                                    placeName = placeName,
+                                    priceText = item.referencePriceCents?.let { "参考价 ¥%.2f".format(it / 100.0) }.orEmpty(),
+                                    sourceMenuItemId = item.id,
+                                    sourcePlaceId = item.placeId,
+                                )
+                                showRecommendationPicker = false
+                            },
+                            enabled = !duplicate,
+                            modifier = Modifier.fillMaxWidth().testTag("pack_rec_pick_item_${item.id}"),
+                        ) {
+                            Text(
+                                text = buildString {
+                                    append(item.name)
+                                    if (merchantName.isNotBlank()) append(" · $merchantName")
+                                    if (placeName.isNotBlank()) append(" · $placeName")
+                                    if (duplicate) append(" · 已添加")
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                    Text("推荐场所", style = MaterialTheme.typography.titleSmall)
+                    if (places.isEmpty()) {
+                        Text("还没有录入场所。", style = MaterialTheme.typography.bodySmall)
+                    }
+                    places.forEach { place ->
+                        val duplicate = recommendations.any {
+                            it.kind == ListRecommendation.KIND_PLACE && it.sourcePlaceId == place.id
+                        }
+                        TextButton(
+                            onClick = {
+                                recommendations = recommendations + ListRecommendation(
+                                    kind = ListRecommendation.KIND_PLACE,
+                                    name = place.name,
+                                    placeName = place.name,
+                                    priceText = listOfNotNull(place.floor?.takeIf { it.isNotBlank() }).joinToString(""),
+                                    sourcePlaceId = place.id,
+                                )
+                                showRecommendationPicker = false
+                            },
+                            enabled = !duplicate,
+                            modifier = Modifier.fillMaxWidth().testTag("pack_rec_pick_place_${place.id}"),
+                        ) {
+                            Text(
+                                text = buildString {
+                                    append(place.name)
+                                    place.floor?.takeIf { it.isNotBlank() }?.let { append(" · $it") }
+                                    if (duplicate) append(" · 已添加")
+                                },
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+                }
+            },
         )
     }
 }

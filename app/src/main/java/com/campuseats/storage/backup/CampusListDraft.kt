@@ -35,6 +35,8 @@ data class CampusListDraft(
     val themes: List<String> = emptyList(),
     /** 清单封面；旧草稿缺字段回落 null（客户端生成拼图）。 */
     val cover: ListCover? = null,
+    /** 食单推荐的具体单品/场所；旧草稿缺字段回落空列表。 */
+    val recommendations: List<ListRecommendation> = emptyList(),
 ) {
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }

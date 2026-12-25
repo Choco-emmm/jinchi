@@ -27,9 +27,9 @@ class Migration56To57Test {
     fun migration56To57_addsMenuItemTables_andPlaceColumns_keepsLegacyRows() {
         helper.createDatabase(DB_NAME, 56).apply {
             execSQL(
-                "INSERT INTO merchants (id, name, aliases, supplyMode, stance, noteUrl, isArchived, " +
+                "INSERT INTO merchants (id, name, aliases, supplyMode, venueKind, stance, noteUrl, schedule, isArchived, " +
                     "deletedAtEpochMillis, createdAtEpochMillis, updatedAtEpochMillis) " +
-                    "VALUES ('m-1', '泰岛蛋', '[]', 'ON_SITE', 'TO_EXPLORE', NULL, 0, NULL, 1, 1)",
+                    "VALUES ('m-1', '泰岛蛋', '[]', 'ON_SITE', 'GENERIC', 'TO_EXPLORE', NULL, '{}', 0, NULL, 1, 1)",
             )
             execSQL(
                 "INSERT INTO places (id, name, kind, school, campus, floor, parentCanteenId, merchantId, " +

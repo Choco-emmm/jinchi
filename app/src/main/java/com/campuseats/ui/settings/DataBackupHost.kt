@@ -484,6 +484,8 @@ internal fun RulePackExportHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = container.backupDocumentStore
+    val menuItems by container.menuItemRepository.observeAllMenuItems().collectAsState(initial = emptyList())
+    val places by container.placeRepository.observePlaces().collectAsState(initial = emptyList())
     var pending by remember { mutableStateOf<RulePack?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val pack = pending
@@ -505,6 +507,8 @@ internal fun RulePackExportHost(
         draft = draft,
         onSaveDraft = onSaveDraft,
         initialSelectedIds = initialSelectedIds,
+        menuItems = menuItems,
+        places = places,
         onSave = { pack ->
             pending = pack
             runCatching { save.launch("jinchi-rules.json") }.onFailure {

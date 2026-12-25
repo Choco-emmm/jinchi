@@ -5,7 +5,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -42,7 +44,7 @@ fun PlaceEditorScreen(
     canteens: List<Place>,
     onBack: () -> Unit,
     onSave: (PlaceDraft) -> Unit,
-    onAddMenuItem: (() -> Unit)? = null,
+    onAddMenuItem: ((PlaceDraft) -> Unit)? = null,
 ) {
     var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
     var kind by remember(existing?.id) {
@@ -64,10 +66,25 @@ fun PlaceEditorScreen(
     // 档口名称与档口号至少一项；档口必须归属食堂。
     val valid = (trimmedName.isNotEmpty() || trimmedNumber.isNotEmpty()) &&
         (!isStall || !parentCanteenId.isNullOrBlank())
+    val buildDraft: () -> PlaceDraft = {
+        PlaceDraft(
+            id = existing?.id,
+            name = trimmedName,
+            kind = kind,
+            school = school.trim().takeIf { it.isNotEmpty() },
+            campus = campus.trim().takeIf { it.isNotEmpty() },
+            floor = floor.trim().takeIf { it.isNotEmpty() },
+            parentCanteenId = parentCanteenId,
+            stallNumber = trimmedNumber.takeIf { it.isNotEmpty() },
+            locationNote = locationNote.trim().takeIf { it.isNotEmpty() },
+            aliases = aliases.split("、", ",", "，").map { it.trim() }.filter { it.isNotEmpty() },
+        )
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -226,7 +243,8 @@ fun PlaceEditorScreen(
 
         if (onAddMenuItem != null && isStall) {
             TextButton(
-                onClick = onAddMenuItem,
+                onClick = { if (valid) onAddMenuItem(buildDraft()) },
+                enabled = valid,
                 modifier = Modifier.testTag("place_add_menu_item"),
             ) {
                 Text("＋ 添加菜品")
@@ -238,23 +256,7 @@ fun PlaceEditorScreen(
                 Text("取消")
             }
             Button(
-                onClick = {
-                    if (!valid) return@Button
-                    onSave(
-                        PlaceDraft(
-                            id = existing?.id,
-                            name = trimmedName,
-                            kind = kind,
-                            school = school.trim().takeIf { it.isNotEmpty() },
-                            campus = campus.trim().takeIf { it.isNotEmpty() },
-                            floor = floor.trim().takeIf { it.isNotEmpty() },
-                            parentCanteenId = parentCanteenId,
-                            stallNumber = trimmedNumber.takeIf { it.isNotEmpty() },
-                            locationNote = locationNote.trim().takeIf { it.isNotEmpty() },
-                            aliases = aliases.split("、", ",", "，").map { it.trim() }.filter { it.isNotEmpty() },
-                        ),
-                    )
-                },
+                onClick = { if (valid) onSave(buildDraft()) },
                 enabled = valid,
                 modifier = Modifier.testTag("place_editor_save"),
             ) {

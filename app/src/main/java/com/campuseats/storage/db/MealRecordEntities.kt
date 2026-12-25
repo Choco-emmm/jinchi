@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.campuseats.storage.MealLine
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
@@ -44,6 +45,7 @@ data class MealRecordEntity(
     val merchantNameSnapshot: String? = null,
     val placeId: String? = null,
     val stall: String? = null,
+    val items: List<MealLine> = emptyList(),
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -63,6 +65,7 @@ data class MealRecordEntity(
         merchantNameSnapshot = merchantNameSnapshot,
         placeId = placeId,
         stall = stall,
+        items = items,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )

@@ -5,7 +5,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceKind
-import com.campuseats.testutil.setScrollableThemedContent
+import com.campuseats.testutil.setThemedContent
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -43,7 +43,7 @@ class PlaceDetailUiTest {
     fun canteenShowsStallsPickEntryAndAddStall() {
         val canteen = canteen()
         val stalls = listOf(stall("s1", "泰岛蛋", canteen.id))
-        composeRule.setScrollableThemedContent {
+        composeRule.setThemedContent {
             PlaceDetailScreen(
                 place = canteen,
                 stalls = stalls,
@@ -70,7 +70,7 @@ class PlaceDetailUiTest {
     fun stallHidesStallPartitionAndShowsParentCanteen() {
         val canteen = canteen()
         val stall = stall("s1", "泰岛蛋", canteen.id)
-        composeRule.setScrollableThemedContent {
+        composeRule.setThemedContent {
             PlaceDetailScreen(
                 place = stall,
                 stalls = emptyList(),

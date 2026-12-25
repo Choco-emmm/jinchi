@@ -467,3 +467,21 @@ class MixedListContentTest(test_auth.ServiceFixture):
         self.post("works/submit", self.author, 400,
                   content=dict(sample(), privateProfile="x"))
 
+
+    def test_item_only_recommendation_validates_without_whole_store_claim(self):
+        content = sample()
+        content["recommendations"] = [dict(
+            id="r-1", kind="ITEM", name="泰式打抛饭", merchantName="泰岛蛋",
+            placeName="三饭二楼", priceText="¥12", reason="锅气足", coverIllustration="rice-bowl",
+        )]
+        publication.validate(content)
+        broken = dict(content, recommendations=[dict(
+            id="r-1", kind="UNKNOWN", name="泰式打抛饭",
+        )])
+        with self.assertRaises(ApiError):
+            publication.validate(broken)
+        blank_name = dict(content, recommendations=[dict(
+            id="r-1", kind="ITEM", name="   ",
+        )])
+        with self.assertRaises(ApiError):
+            publication.validate(blank_name)

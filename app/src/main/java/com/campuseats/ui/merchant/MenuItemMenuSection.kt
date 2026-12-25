@@ -107,6 +107,7 @@ fun MenuItemMenuHost(
         MenuItemEditorDialog(
             container = container,
             merchantId = merchantId,
+            label = supplyMode.menuItemLabel(),
             onDismiss = { showEditor = false },
             onSaved = { id ->
                 showEditor = false
@@ -169,6 +170,7 @@ private fun MenuItemCard(
 private fun MenuItemEditorDialog(
     container: AppContainer,
     merchantId: String,
+    label: String,
     onDismiss: () -> Unit,
     onSaved: (String) -> Unit,
     onMessage: (String) -> Unit,
@@ -178,10 +180,8 @@ private fun MenuItemEditorDialog(
     var aliasInput by remember { mutableStateOf("") }
     var priceText by remember { mutableStateOf("") }
     var similar by remember { mutableStateOf<List<MenuItem>>(emptyList()) }
-    var pickedExistingId by remember { mutableStateOf<String?>(null) }
 
     fun searchSimilar(currentName: String, currentAlias: String) {
-        pickedExistingId = null
         if (currentName.isBlank()) {
             similar = emptyList()
             return
@@ -190,14 +190,14 @@ private fun MenuItemEditorDialog(
             similar = container.menuItemRepository.findSimilar(
                 merchantId,
                 currentName,
-                listOf(currentAlias),
+                currentAlias.split("、", ",", "，").map { it.trim() }.filter { it.isNotEmpty() },
             )
         }
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("添加单品") },
+        title = { Text("添加$label") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
@@ -228,7 +228,7 @@ private fun MenuItemEditorDialog(
                     modifier = Modifier.testTag("menu_item_price"),
                 )
                 if (similar.isNotEmpty()) {
-                    Text("同商家已有相似单品：", style = MaterialTheme.typography.bodyMedium)
+                    Text("同商家已有相似$label：", style = MaterialTheme.typography.bodyMedium)
                     similar.forEach { candidate ->
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -237,7 +237,10 @@ private fun MenuItemEditorDialog(
                         ) {
                             Text(candidate.name, style = MaterialTheme.typography.titleSmall)
                             TextButton(
-                                onClick = { pickedExistingId = candidate.id },
+                                onClick = {
+                                    onDismiss()
+                                    onSaved(candidate.id)
+                                },
                                 modifier = Modifier.testTag("menu_item_use_existing_${candidate.id}"),
                             ) { Text("使用已有") }
                         }
@@ -250,11 +253,6 @@ private fun MenuItemEditorDialog(
                 onClick = {
                     if (name.isBlank()) return@TextButton
                     scope.launch {
-                        val existing = pickedExistingId
-                        if (existing != null) {
-                            onSaved(existing)
-                            return@launch
-                        }
                         val priceCents = priceText.trim().toDoubleOrNull()?.let { (it * 100).toLong() }
                         val entry = container.menuItemRepository.upsert(
                             MenuItemDraft(

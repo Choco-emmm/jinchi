@@ -88,8 +88,8 @@ class MenuItemBackupRoundTripTest {
         assertThat(restored.aliases).containsExactly("打抛饭")
         assertThat(restored.referencePriceCents).isEqualTo(1300)
         assertThat(targetDb.menuItemVariantDao().getAll()).hasSize(1)
-        // 建档 1200 + 调价 1300 两条历史。
-        assertThat(targetDb.menuItemPriceHistoryDao().getAll()).hasSize(2)
+        // 建档 1200 + 规格 1200 + 调价 1300 三条历史。
+        assertThat(targetDb.menuItemPriceHistoryDao().getAll()).hasSize(3)
     }
 
     @Test
@@ -110,8 +110,12 @@ class MenuItemBackupRoundTripTest {
         val decoded = sourceService.decode(sourceService.encode(sourceService.exportFull()))
         targetService.importFull(decoded, FullImportMode.MERGE, DirectoryBackupFileStore(File(tempFolder.root, "merge")))
 
-        assertThat(targetDb.menuItemDao().getAll()).isEmpty()
+        // 目标库缺失源商家时，合并会补入源商家，并把单品挂到映射后的新商家上。
+        val restoredItems = targetDb.menuItemDao().getAll()
+        assertThat(restoredItems).hasSize(1)
+        assertThat(restoredItems.single().merchantId).isNotEqualTo(targetMerchant.merchant.id)
         assertThat(targetMerchants.getMerchant(targetMerchant.merchant.id)).isNotNull()
+        assertThat(targetMerchants.getMerchant(restoredItems.single().merchantId)).isNotNull()
     }
 
     @Test

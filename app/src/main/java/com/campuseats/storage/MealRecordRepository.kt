@@ -54,6 +54,29 @@ class MealRecordRepository(
     suspend fun allRecords(): List<MealRecord> =
         mealDao.getAllRecords().map { it.toDomain() }
 
+    /**
+     * 某稳定单品的用餐历史：只汇总明确关联到该单品 ID 的明细；
+     * 旧式仅菜名的记录与跨商家同名菜都不会混入。记录修改/删除后重新查询即同步。
+     */
+    suspend fun historyForMenuItem(menuItemId: String): List<MenuItemMealHistoryEntry> =
+        mealDao.getAllRecords()
+            .map { it.toDomain() }
+            .flatMap { record ->
+                record.items
+                    .filter { it.menuItemId == menuItemId }
+                    .map { line ->
+                        MenuItemMealHistoryEntry(
+                            mealId = record.id,
+                            eatenAtEpochMillis = record.eatenAtEpochMillis,
+                            recordMerchantId = record.merchantId,
+                            recordMerchantNameSnapshot = record.merchantNameSnapshot,
+                            recordStall = record.stall,
+                            line = line,
+                        )
+                    }
+            }
+            .sortedWith(compareByDescending<MenuItemMealHistoryEntry> { it.eatenAtEpochMillis ?: Long.MIN_VALUE })
+
     suspend fun latestRecord(merchantId: String): MealRecord? =
         mealDao.getLatestForMerchant(merchantId)?.toDomain()
 
@@ -94,13 +117,21 @@ class MealRecordRepository(
         }
         val oldPhotos = existing?.photoPaths.orEmpty()
 
+        val normalizedLines = normalizeLines(draft.items)
+        val itemNames = if (normalizedLines.isNotEmpty()) {
+            normalizedLines.map { it.name }.distinct()
+        } else {
+            normalizeItems(draft.itemNames)
+        }
+        val items = if (normalizedLines.isNotEmpty()) normalizedLines else emptyList()
+
         val entity = MealRecordEntity(
             id = existing?.id ?: draft.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
             merchantId = boundMerchantId,
             channelEntryId = draft.channelEntryId?.takeIf { boundMerchantId != null && it.isNotBlank() },
             eatenAtEpochMillis = draft.eatenAtEpochMillis ?: existing?.eatenAtEpochMillis,
             mealSlot = draft.mealSlot ?: existing?.mealSlot,
-            itemNames = normalizeItems(draft.itemNames),
+            itemNames = itemNames,
             paidPriceCents = draft.paidPriceCents,
             couponNote = draft.couponNote?.trim()?.takeIf { it.isNotEmpty() },
             sentiment = draft.sentiment,
@@ -110,6 +141,7 @@ class MealRecordRepository(
             merchantNameSnapshot = snapshot,
             placeId = boundPlaceId,
             stall = draft.stall?.trim()?.takeIf { it.isNotEmpty() },
+            items = items,
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
             updatedAtEpochMillis = now,
         )
@@ -142,6 +174,30 @@ class MealRecordRepository(
         val referenced = mealDao.getAllRecords().flatMap { it.photoPaths }.toSet()
         candidates.forEach { path ->
             if (path !in referenced) port.deleteLocalPhoto(path)
+        }
+    }
+
+    private suspend fun normalizeLines(lines: List<MealLine>): List<MealLine> {
+        val menuItemDao = database.menuItemDao()
+        return lines.mapNotNull { raw ->
+            val name = raw.name.trim()
+            if (name.isEmpty()) return@mapNotNull null
+            val menuItemId = raw.menuItemId?.trim()?.takeIf { it.isNotEmpty() }
+            val linked = menuItemId?.let { menuItemDao.getById(it) }
+            val merchantId = raw.merchantId?.trim()?.takeIf { it.isNotEmpty() } ?: linked?.merchantId
+            val merchantName = raw.merchantNameSnapshot?.trim()?.takeIf { it.isNotEmpty() }
+                ?: merchantId?.let { merchantDao.getMerchantWithRelations(it)?.merchant?.name }
+            raw.copy(
+                name = name,
+                menuItemId = menuItemId,
+                variantName = raw.variantName?.trim()?.takeIf { it.isNotEmpty() },
+                quantity = raw.quantity.coerceAtLeast(1),
+                paidPriceCents = raw.paidPriceCents?.takeIf { it >= 0 },
+                merchantId = merchantId,
+                merchantNameSnapshot = merchantName,
+                stall = raw.stall?.trim()?.takeIf { it.isNotEmpty() },
+                reviewNote = raw.reviewNote?.trim()?.takeIf { it.isNotEmpty() },
+            )
         }
     }
 

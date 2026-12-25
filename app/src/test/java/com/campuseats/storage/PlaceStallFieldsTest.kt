@@ -93,7 +93,7 @@ class PlaceStallFieldsTest {
         )
 
         assertThat(first.id).isNotEqualTo(second.id)
-        assertThat(places.allPlaces().map { it.stallNumber }).containsExactly("08", "08")
+        assertThat(places.allPlaces().filter { it.kind == PlaceKind.STALL }.map { it.stallNumber }).containsExactly("08", "08")
     }
 
     @Test

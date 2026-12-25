@@ -221,11 +221,28 @@ def validate_dish(dish, prefix):
     _check_public_image(image, prefix + ".image")
 
 
+def validate_recommendation(item, prefix):
+    fields(item, "id kind name merchantName placeName priceText reason coverIllustration", "", prefix)
+    for key in ("id", "name"):
+        value = item.get(key)
+        check(isinstance(value, str) and 0 < len(value.strip()) <= 128, f"{prefix}.{key}", "invalid_text")
+    check(item.get("kind", "ITEM") in ("ITEM", "PLACE"), prefix + ".kind", "unknown_recommendation_kind")
+    for key, limit in (("merchantName", 120), ("placeName", 120), ("priceText", 32),
+                       ("reason", 500), ("coverIllustration", 64)):
+        value = item.get(key) or ""
+        check(isinstance(value, str) and len(value) <= limit, f"{prefix}.{key}", "invalid_text")
+    text(item.get("reason", ""), f"{prefix}.reason")
+
+
 def validate(content):
-    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources themes cover",
+    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources themes cover recommendations",
            "school campus name author")
     text(content["note"], "note")
     check(content["schemaVersion"] == 2 and type(content["schemaVersion"]) is int)
+    recommendations = items(content, "recommendations")
+    check(isinstance(recommendations, list) and len(recommendations) <= 50)
+    for recommendation_index, recommendation in enumerate(recommendations):
+        validate_recommendation(recommendation, f"recommendations[{recommendation_index}]")
     app = content["senderAppVersion"]
     fields(app, "name code", "name", "senderAppVersion")
     check(type(app["code"]) is int and 0 < app["code"] < 2**31)
@@ -237,7 +254,7 @@ def validate(content):
     if "cover" in content:
         validate_cover(content["cover"], "cover")
     merchants = items(content, "merchants")
-    check(merchants)
+    check(merchants or recommendations, "merchants", "invalid_text")
     if "derivedFrom" in content:
         origin = content["derivedFrom"]
         check(isinstance(origin, dict))

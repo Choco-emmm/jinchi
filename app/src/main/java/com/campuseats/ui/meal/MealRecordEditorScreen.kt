@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -72,10 +73,12 @@ import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.parser.L2Draft
 import com.campuseats.storage.MealInsights
+import com.campuseats.storage.MealLine
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MenuItem
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.capture.MealCaptureScreen
@@ -107,6 +110,8 @@ fun MealRecordEditorScreen(
     prefill: MealRecordDraft? = null,
     suggestions: List<String> = emptyList(),
     availableMerchants: List<MerchantProfile> = emptyList(),
+    menuItems: List<MenuItem> = emptyList(),
+    merchantNames: Map<String, String> = emptyMap(),
     // 识图入口：与首页快捷区共用同一套 MealCaptureService 与 MealCaptureScreen，不复制解析逻辑。
     mealCaptureService: MealCaptureService? = null,
     visionDecision: VisionDecision? = null,
@@ -132,6 +137,13 @@ fun MealRecordEditorScreen(
     val baseEatenAt = existing?.eatenAtEpochMillis ?: prefill?.eatenAtEpochMillis
     val baseSlot = existing?.mealSlot ?: prefill?.mealSlot
     val baseItems = existing?.itemNames ?: prefill?.itemNames
+    val baseLines = existing?.let { record ->
+        if (record.items.isNotEmpty()) record.items
+        else MealItemChips.parseLegacy(record.itemNames).map(MealLine::fromLegacyName)
+    } ?: prefill?.let { draft ->
+        if (draft.items.isNotEmpty()) draft.items
+        else MealItemChips.parseLegacy(draft.itemNames).map(MealLine::fromLegacyName)
+    }.orEmpty()
     val basePrice = existing?.paidPriceCents ?: prefill?.paidPriceCents
     val baseCoupon = existing?.couponNote ?: prefill?.couponNote
     val baseReview = existing?.reviewNote ?: prefill?.reviewNote
@@ -158,15 +170,25 @@ fun MealRecordEditorScreen(
     var slotManual by remember(baseKey) { mutableStateOf(baseSlot != null) }
     var showDateTimePicker by remember { mutableStateOf(false) }
     var priceText by remember(baseKey) { mutableStateOf(basePrice?.let { Money.formatYuanPlain(it) } ?: "") }
-    val chips = remember(baseKey) {
-        mutableStateListOf<String>().apply { addAll(MealItemChips.parseLegacy(baseItems.orEmpty())) }
+    val lines = remember(baseKey) {
+        mutableStateListOf<MealLine>().apply {
+            addAll(
+                if (baseLines.isNotEmpty()) baseLines
+                else MealItemChips.parseLegacy(baseItems.orEmpty()).map(MealLine::fromLegacyName),
+            )
+        }
     }
     var draftText by remember(baseKey) { mutableStateOf("") }
+    var editingLineIndex by remember(baseKey) { mutableStateOf<Int?>(null) }
+
+    fun addLine(name: String) {
+        if (lines.none { it.name == name }) {
+            lines.add(MealLine(name = name))
+        }
+    }
 
     fun commitDraft() {
-        MealItemChips.parseEntry(draftText).forEach { name ->
-            if (name !in chips) chips.add(name)
-        }
+        MealItemChips.parseEntry(draftText).forEach { name -> addLine(name) }
         draftText = ""
     }
     var stallText by remember(baseKey) { mutableStateOf(baseStall.orEmpty()) }
@@ -251,9 +273,7 @@ fun MealRecordEditorScreen(
         if (couponText.isBlank()) {
             order.couponNote?.let { couponText = it }
         }
-        order.itemNames.forEach { name ->
-            if (name !in chips) chips.add(name)
-        }
+        order.itemNames.forEach { name -> addLine(name) }
         if (!sourcePhotoUri.isNullOrBlank()) {
             capturedSourceUri = sourcePhotoUri
             keepSourcePhoto = true
@@ -508,13 +528,16 @@ fun MealRecordEditorScreen(
             )
 
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                chips.forEachIndexed { index, name ->
+                lines.forEachIndexed { index, line ->
                     AssistChip(
-                        onClick = { draftText = chips.removeAt(index) },
-                        label = { Text(name) },
+                        onClick = {
+                            val removed = lines.removeAt(index)
+                            draftText = removed.name
+                        },
+                        label = { Text(line.name) },
                         trailingIcon = {
                             IconButton(
-                                onClick = { chips.removeAt(index) },
+                                onClick = { lines.removeAt(index) },
                                 modifier = Modifier.testTag("meal_item_chip_delete_$index"),
                             ) {
                                 Icon(
@@ -533,9 +556,7 @@ fun MealRecordEditorScreen(
                 value = draftText,
                 onValueChange = { newValue ->
                     if (newValue.any { it == ',' || it == '，' || it == '、' || it == '\n' }) {
-                        MealItemChips.parseEntry(newValue).forEach { name ->
-                            if (name !in chips) chips.add(name)
-                        }
+                        MealItemChips.parseEntry(newValue).forEach { name -> addLine(name) }
                         draftText = ""
                     } else {
                         draftText = newValue
@@ -550,15 +571,49 @@ fun MealRecordEditorScreen(
                     .testTag("meal_items_input"),
             )
 
-            val availableSuggestions = MealItemChips.suggestions(suggestions, chips)
+            val availableSuggestions = MealItemChips.suggestions(suggestions, lines.map { it.name })
             if (availableSuggestions.isNotEmpty()) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     availableSuggestions.forEachIndexed { index, name ->
                         AssistChip(
-                            onClick = { if (name !in chips) chips.add(name) },
+                            onClick = { addLine(name) },
                             label = { Text(name) },
                             modifier = Modifier.testTag("meal_item_suggestion_$index"),
                         )
+                    }
+                }
+            }
+
+            if (lines.isNotEmpty()) {
+                Text(
+                    text = "单品明细（选填：关联已有单品、规格、数量、实付与单品短评）",
+                    style = MaterialTheme.typography.labelMedium,
+                )
+                lines.forEachIndexed { index, line ->
+                    Card(
+                        shape = RoundedCornerShape(12.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        modifier = Modifier.fillMaxWidth().testTag("meal_line_card_$index"),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(line.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                                Text(
+                                    text = mealLineSummary(line),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            TextButton(
+                                onClick = { editingLineIndex = index },
+                                modifier = Modifier.testTag("meal_line_edit_$index"),
+                            ) {
+                                Text("明细")
+                            }
+                        }
                     }
                 }
             }
@@ -573,7 +628,7 @@ fun MealRecordEditorScreen(
                     .testTag("meal_coupon_input"),
             )
 
-            Text("体感（可先留空，餐后补录）", style = MaterialTheme.typography.labelMedium)
+            Text("整餐体感（只代表这一餐，可先留空，餐后补录）", style = MaterialTheme.typography.labelMedium)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(
                     selected = sentiment == null,
@@ -594,14 +649,14 @@ fun MealRecordEditorScreen(
             OutlinedTextField(
                 value = reviewText,
                 onValueChange = { reviewText = it },
-                label = { Text("一句话短评（可留空）") },
+                label = { Text("整餐短评（只属于这一餐，不计入任何单品评价；可留空）") },
                 modifier = Modifier
                     .fillMaxWidth()
                     .testTag("meal_review_input"),
             )
 
             if (existing != null && photoPaths.isEmpty()) {
-                MealArtwork(boundMerchantId, chips)
+                MealArtwork(boundMerchantId, lines.map { it.name })
             }
             if (photoPort != null || photoPaths.isNotEmpty() || sourcePhotoUri != null || capturedSourceUri != null) {
                 Text(
@@ -631,7 +686,7 @@ fun MealRecordEditorScreen(
                                 index = index,
                                 tagPrefix = "meal_photo",
                                 onClick = { previewIndex = index },
-                                fallback = { MealArtwork(boundMerchantId, chips) },
+                                fallback = { MealArtwork(boundMerchantId, lines.map { it.name }) },
                             )
                             IconButton(
                                 onClick = { pendingDeleteIndex = index },
@@ -743,7 +798,8 @@ fun MealRecordEditorScreen(
                                 channelEntryId = channelId,
                                 eatenAtEpochMillis = eatenAt,
                                 mealSlot = mealSlot,
-                                itemNames = chips.toList(),
+                                itemNames = lines.map { it.name }.distinct(),
+                                items = lines.toList(),
                                 paidPriceCents = cents,
                                 couponNote = couponText,
                                 sentiment = sentiment,
@@ -788,6 +844,27 @@ fun MealRecordEditorScreen(
             }
 
             Spacer(Modifier.height(48.dp))
+        }
+    }
+
+    editingLineIndex?.let { index ->
+        val line = lines.getOrNull(index)
+        if (line != null) {
+            val choices = if (boundMerchantId == null) {
+                menuItems
+            } else {
+                menuItems.filter { it.merchantId == boundMerchantId }
+            }
+            MealLineEditDialog(
+                initial = line,
+                choices = choices,
+                merchantNames = merchantNames,
+                onDismiss = { editingLineIndex = null },
+                onSave = { updated ->
+                    if (index in lines.indices) lines[index] = updated
+                    editingLineIndex = null
+                },
+            )
         }
     }
 
@@ -920,6 +997,212 @@ fun MealRecordEditorScreen(
 }
 
 private enum class MealPickerStep { DATE, TIME }
+
+internal fun mealLineSummary(line: MealLine): String {
+    val extras = buildList {
+        if (!line.variantName.isNullOrBlank()) add(line.variantName)
+        if (line.quantity > 1) add("×${line.quantity}")
+        if (line.paidPriceCents != null) add(line.paidPriceText) else add("实付未知")
+        line.sentiment?.let { add(it.displayName) }
+        if (!line.reviewNote.isNullOrBlank()) add("已写单品短评")
+    }
+    return if (extras.isEmpty()) "点「明细」可关联单品、补价格或写单品短评"
+    else extras.joinToString(" · ")
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun MealLineEditDialog(
+    initial: MealLine,
+    choices: List<MenuItem>,
+    merchantNames: Map<String, String>,
+    onDismiss: () -> Unit,
+    onSave: (MealLine) -> Unit,
+) {
+    var name by remember(initial) { mutableStateOf(initial.name) }
+    var linkedMenuItemId by remember(initial) { mutableStateOf(initial.menuItemId) }
+    var linkedMerchantId by remember(initial) { mutableStateOf(initial.merchantId) }
+    var linkedMerchantName by remember(initial) { mutableStateOf(initial.merchantNameSnapshot) }
+    var variantName by remember(initial) { mutableStateOf(initial.variantName.orEmpty()) }
+    var quantityText by remember(initial) { mutableStateOf(initial.quantity.toString()) }
+    var priceText by remember(initial) { mutableStateOf(initial.paidPriceCents?.let { Money.formatYuanPlain(it) }.orEmpty()) }
+    var lineSentiment by remember(initial) { mutableStateOf(initial.sentiment) }
+    var lineReview by remember(initial) { mutableStateOf(initial.reviewNote.orEmpty()) }
+    var menuQuery by remember(initial) { mutableStateOf("") }
+    var errorText by remember(initial) { mutableStateOf<String?>(null) }
+
+    val filteredChoices = choices.filter { item ->
+        val query = menuQuery.trim()
+        query.isEmpty() || item.name.contains(query, ignoreCase = true) ||
+            item.aliases.any { it.contains(query, ignoreCase = true) }
+    }
+    val linkedItemName = choices.firstOrNull { it.id == linkedMenuItemId }?.name
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("单品明细") },
+        text = {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text("菜名 *") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("meal_line_name_input"),
+                )
+                if (choices.isNotEmpty()) {
+                    Text("关联已有单品（选填）", style = MaterialTheme.typography.labelMedium)
+                    if (linkedMenuItemId != null) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = "已关联：${linkedItemName ?: name}",
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(
+                                onClick = {
+                                    linkedMenuItemId = null
+                                    linkedMerchantId = null
+                                    linkedMerchantName = null
+                                },
+                                modifier = Modifier.testTag("meal_line_unlink_menu_item"),
+                            ) { Text("解除关联") }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = menuQuery,
+                        onValueChange = { menuQuery = it },
+                        label = { Text("搜索单品名称或别名") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth().testTag("meal_line_menu_search"),
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        filteredChoices.forEachIndexed { index, item ->
+                            val merchantName = merchantNames[item.merchantId]
+                            val label = if (boundMerchantScoped(choices, item.merchantId)) {
+                                item.name
+                            } else if (!merchantName.isNullOrBlank()) {
+                                "${item.name}·$merchantName"
+                            } else {
+                                item.name
+                            }
+                            FilterChip(
+                                selected = linkedMenuItemId == item.id,
+                                onClick = {
+                                    name = item.name
+                                    linkedMenuItemId = item.id
+                                    linkedMerchantId = item.merchantId
+                                    linkedMerchantName = merchantName
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("meal_line_menu_item_$index"),
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = variantName,
+                    onValueChange = { variantName = it },
+                    label = { Text("规格（选填，如大份/加辣）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("meal_line_variant_input"),
+                )
+                OutlinedTextField(
+                    value = quantityText,
+                    onValueChange = { quantityText = it },
+                    label = { Text("数量") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("meal_line_quantity_input"),
+                )
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = {
+                        priceText = it
+                        errorText = null
+                    },
+                    label = { Text("这条单品实付（元，可留空=未知；不分摊整餐实付）") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().testTag("meal_line_price_input"),
+                )
+                Text("这条单品的评价（只属于这道菜，可跳过）", style = MaterialTheme.typography.labelMedium)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(
+                        selected = lineSentiment == null,
+                        onClick = { lineSentiment = null },
+                        label = { Text("跳过") },
+                        modifier = Modifier.testTag("meal_line_sentiment_NONE"),
+                    )
+                    MealSentiment.entries.forEach { item ->
+                        FilterChip(
+                            selected = lineSentiment == item,
+                            onClick = { lineSentiment = if (lineSentiment == item) null else item },
+                            label = { Text(item.displayName) },
+                            modifier = Modifier.testTag("meal_line_sentiment_${item.name}"),
+                        )
+                    }
+                }
+                OutlinedTextField(
+                    value = lineReview,
+                    onValueChange = { lineReview = it },
+                    label = { Text("单品短评（仅选填，可只选表情或只写文字）") },
+                    modifier = Modifier.fillMaxWidth().testTag("meal_line_review_input"),
+                )
+                errorText?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    val trimmedName = name.trim()
+                    if (trimmedName.isEmpty()) {
+                        errorText = "菜名不能为空"
+                        return@TextButton
+                    }
+                    val qty = quantityText.trim().toIntOrNull()
+                    if (qty == null || qty < 1) {
+                        errorText = "数量请填 1 或以上整数"
+                        return@TextButton
+                    }
+                    val rawPrice = priceText.trim()
+                    val cents = if (rawPrice.isEmpty()) null else Money.parseYuanToCents(rawPrice)
+                    if (rawPrice.isNotEmpty() && cents == null) {
+                        errorText = "实付请填数字金额，如 12.5"
+                        return@TextButton
+                    }
+                    onSave(
+                        initial.copy(
+                            name = trimmedName,
+                            menuItemId = linkedMenuItemId,
+                            merchantId = linkedMerchantId,
+                            merchantNameSnapshot = linkedMerchantName?.trim()?.takeIf { it.isNotEmpty() },
+                            variantName = variantName.trim().takeIf { it.isNotEmpty() },
+                            quantity = qty,
+                            paidPriceCents = cents,
+                            sentiment = lineSentiment,
+                            reviewNote = lineReview.trim().takeIf { it.isNotEmpty() },
+                        )
+                    )
+                },
+                modifier = Modifier.testTag("meal_line_dialog_save"),
+            ) { Text("保存明细") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("meal_line_dialog_cancel"),
+            ) { Text("取消") }
+        },
+    )
+}
+
+/** 选择列表是否只包含同一商家：只在单商家记餐时省略商家后缀，跨商家补记时保留来源。 */
+private fun boundMerchantScoped(choices: List<MenuItem>, merchantId: String): Boolean =
+    choices.map { it.merchantId }.distinct().let { it.size <= 1 && (it.isEmpty() || it.first() == merchantId) }
 
 private fun Throwable.toCaptureUiState(): MealCaptureUiState = when (this) {
     is VisionEntryDisabledException -> MealCaptureUiState.Disabled(reason.disabledMessage)

@@ -3,6 +3,7 @@ package com.campuseats.storage.backup
 import com.campuseats.campus.FollowedList
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.storage.DishAlternative
+import com.campuseats.storage.MealLine
 import com.campuseats.storage.MealAlternative
 import com.campuseats.storage.TentativeMeal
 import com.campuseats.storage.MealPlanningPreferences
@@ -238,6 +239,8 @@ data class MealDto(
     val placeId: String? = null,
     /** 本餐所在具名档口；旧备份或缺字段按 null 处理。 */
     val stall: String? = null,
+    /** 多单品明细；旧备份缺字段按空列表处理，不补造单品关联/金额/短评。 */
+    val items: List<MealLine> = emptyList(),
     /** `.zip` 备份归档内的相对图片路径（如 `photos/meals/<id>_0.jpg`）；纯 JSON 导出固定为空。 */
     val photoEntries: List<String> = emptyList(),
     /** 仅本机回滚快照使用的私有路径引用；纯 JSON 与 `.zip` 导出恒为 null，外部导入忽略。 */

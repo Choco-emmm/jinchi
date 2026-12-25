@@ -12,6 +12,7 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -638,7 +639,7 @@ class PantryEndToEndUiTest {
 
         // 记一餐页的品名来自跨页传参 + 草稿初始化，慢机上渲染晚于点击：
         // 先等品名节点出现，再断言预填结果。
-        composeRule.waitForText(ITEM_NAME).assertIsDisplayed()
+        composeRule.waitForTag("meal_item_chip_0").assertIsDisplayed().assertTextContains(ITEM_NAME)
         composeRule.onNodeWithTag("meal_price_input").assert(hasText("12.00"))
     }
 
@@ -667,7 +668,7 @@ class PantryEndToEndUiTest {
         composeRule.onNodeWithTag("pantry_notice_undo").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_notice_log").assertIsDisplayed().performClick()
 
-        composeRule.waitForText("手工饼干").assertIsDisplayed()
+        composeRule.waitForTag("meal_item_chip_0").assertIsDisplayed().assertTextContains("手工饼干")
         composeRule.waitForTag("meal_merchant_snapshot").assert(hasText("家里寄来"))
         composeRule.onNodeWithTag("meal_price_input").assert(hasText("8.00"))
     }

@@ -11,8 +11,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.MealRecordDraft
+import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantPlaceProposal
+import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceDraft
+import com.campuseats.storage.PlaceKind
+import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.AppRoutes
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -27,6 +33,7 @@ internal fun NavGraphBuilder.placeDestinations(
     scope: CoroutineScope,
     showMessage: (String) -> Unit,
     onPrefillMeal: (MealRecordDraft) -> Unit,
+    onOpenMerchant: (String) -> Unit,
 ) {
     composable(AppRoutes.PLACE_LIST) {
         val places by remember { container.placeRepository.observePlaces() }
@@ -35,6 +42,7 @@ internal fun NavGraphBuilder.placeDestinations(
             places = places,
             onOpenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
             onAddPlace = { navController.navigate(AppRoutes.placeNew()) },
+            onBack = { navController.popBackStack() },
         )
     }
 
@@ -57,10 +65,29 @@ internal fun NavGraphBuilder.placeDestinations(
             onBack = { navController.popBackStack() },
             onSave = { draft ->
                 scope.launch {
-                    runCatching { container.placeRepository.upsert(draft) }
-                        .onSuccess {
+                    runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = draft.kind == PlaceKind.STALL) }
+                        .onSuccess { saved ->
                             navController.popBackStack()
-                            showMessage("已保存场所“${it.name}”")
+                            if (saved.second != null && draft.kind == PlaceKind.STALL) {
+                                showMessage("已保存档口“${saved.first.name}”及关联商家")
+                            } else {
+                                showMessage("已保存场所“${saved.first.name}”")
+                            }
+                        }
+                        .onFailure { showMessage(it.message ?: "保存场所失败") }
+                }
+            },
+            onAddMenuItem = { draft ->
+                scope.launch {
+                    runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = true) }
+                        .onSuccess { (saved, profile) ->
+                            navController.popBackStack()
+                            val merchantId = profile?.merchant?.id ?: saved.merchantId
+                            if (merchantId != null) {
+                                navController.navigate(AppRoutes.merchantDetail(merchantId))
+                            } else {
+                                showMessage("已保存档口“${saved.name}”")
+                            }
                         }
                         .onFailure { showMessage(it.message ?: "保存场所失败") }
                 }
@@ -76,8 +103,11 @@ internal fun NavGraphBuilder.placeDestinations(
         val stalls by remember(placeId) {
             container.placeRepository.observeStalls(placeId)
         }.collectAsState(initial = emptyList())
-        val records by remember(placeId) {
-            container.mealRecordRepository.observeRecordsForPlace(placeId)
+        val allRecords by remember {
+            container.mealRecordRepository.observeAllRecords()
+        }.collectAsState(initial = emptyList())
+        val allMenuItems by remember {
+            container.menuItemRepository.observeAllMenuItems()
         }.collectAsState(initial = emptyList())
         val parentName by produceState<String?>(initialValue = null, place?.parentCanteenId) {
             val parentId = place?.parentCanteenId
@@ -90,6 +120,17 @@ internal fun NavGraphBuilder.placeDestinations(
 
         val current = place
         if (current != null) {
+            val scopePlaceIds = (listOf(current.id) + stalls.map { it.id }).toSet()
+            val scopeMerchantIds = buildSet {
+                current.merchantId?.takeIf { it.isNotBlank() }?.let(::add)
+                stalls.mapNotNullTo(this) { it.merchantId?.takeIf(String::isNotBlank) }
+            }
+            val records = allRecords.filter { record ->
+                record.placeId in scopePlaceIds || record.merchantId in scopeMerchantIds
+            }
+            val menuItems = allMenuItems.filter { item ->
+                item.merchantId in scopeMerchantIds || item.placeId in scopePlaceIds
+            }
             PlaceDetailScreen(
                 place = current,
                 stalls = stalls,
@@ -98,13 +139,16 @@ internal fun NavGraphBuilder.placeDestinations(
                 zoneId = container.clock.zoneId(),
                 onOpenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
                 onAddStall = { navController.navigate(AppRoutes.placeNew(current.id)) },
-                onPickStall = { /* 档口已在本页列出，入口保留用于聚焦档口分区 */ },
+                onPickStall = { navController.navigate(AppRoutes.canteenPicker(current.id)) },
                 onEdit = { navController.navigate(AppRoutes.placeEdit(current.id)) },
                 onAddRecord = {
                     onPrefillMeal(MealRecordDraft(placeId = current.id))
                     navController.navigate(AppRoutes.MEAL_NEW_UNBOUND)
                 },
                 linkedMerchantNames = linkedMerchantNames,
+                onOpenMerchant = onOpenMerchant,
+                menuItems = menuItems,
+                onOpenMenuItem = { itemId -> navController.navigate(AppRoutes.menuItemDetail(itemId)) },
             )
         }
     }
@@ -128,15 +172,81 @@ internal fun NavGraphBuilder.placeDestinations(
                 onBack = { navController.popBackStack() },
                 onSave = { draft ->
                     scope.launch {
-                        runCatching { container.placeRepository.upsert(draft) }
-                            .onSuccess {
+                        runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = false) }
+                            .onSuccess { (saved, _) ->
                                 navController.popBackStack()
-                                showMessage("已更新场所“${it.name}”")
+                                showMessage("已更新场所“${saved.name}”")
                             }
                             .onFailure { showMessage(it.message ?: "更新场所失败") }
                     }
                 },
+                onAddMenuItem = if (current.isStall) {
+                    { draft ->
+                        scope.launch {
+                            runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = true) }
+                                .onSuccess { (saved, profile) ->
+                                    navController.popBackStack()
+                                    val merchantId = profile?.merchant?.id ?: saved.merchantId
+                                    if (merchantId != null) {
+                                        navController.navigate(AppRoutes.merchantDetail(merchantId))
+                                    } else {
+                                        showMessage("已更新档口“${saved.name}”")
+                                    }
+                                }
+                                .onFailure { showMessage(it.message ?: "更新场所失败") }
+                        }
+                    }
+                } else {
+                    null
+                },
             )
         }
     }
+}
+
+/**
+ * 保存场所；新建档口时自动建立并挂靠同名到店商家，用户只需添加一次档口。
+ * 已有商家 / 已有非档口场所保持原行为，不重复建档。
+ */
+private suspend fun savePlaceWithLinkedMerchant(
+    container: AppContainer,
+    draft: PlaceDraft,
+    ensureMerchant: Boolean,
+): Pair<Place, MerchantProfile?> {
+    val effectiveDraft = if (draft.kind == PlaceKind.STALL) {
+        val canteen = draft.parentCanteenId?.takeIf { it.isNotBlank() }?.let {
+            container.placeRepository.getPlace(it)
+        }
+        draft.copy(
+            school = draft.school ?: canteen?.school,
+            campus = draft.campus ?: canteen?.campus,
+        )
+    } else {
+        draft
+    }
+    var saved = container.placeRepository.upsert(effectiveDraft)
+    if (!ensureMerchant || saved.kind != PlaceKind.STALL || !saved.merchantId.isNullOrBlank()) {
+        return saved to null
+    }
+    val canteenId = saved.parentCanteenId?.takeIf { it.isNotBlank() }
+        ?: return saved to null
+    val profile = container.merchantRepository.createMerchant(
+        MerchantDraft(
+            name = saved.name,
+            supplyMode = SupplyMode.ON_SITE,
+            venueKind = OnSiteKind.CANTEEN,
+            channels = emptyList(),
+            placeProposal = MerchantPlaceProposal(
+                canteenPlaceId = canteenId,
+                existingPlaceId = saved.id,
+                stallName = saved.name,
+                floor = saved.floor,
+                stallNumber = saved.stallNumber,
+                locationNote = saved.locationNote,
+                aliases = saved.aliases,
+            ),
+        ),
+    )
+    saved = container.placeRepository.getPlace(saved.id) ?: saved
+    return saved to profile
 }

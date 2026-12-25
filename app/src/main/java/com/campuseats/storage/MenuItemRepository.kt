@@ -35,6 +35,12 @@ class MenuItemRepository(
             }
         }
 
+    /** 全部商家的菜单单品（只读汇总，用于食堂 / 档口菜品聚合；身份仍按 merchantId 区分）。 */
+    fun observeAllMenuItems(): Flow<List<MenuItem>> =
+        itemDao.observeAll().map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun allMenuItems(): List<MenuItem> = itemDao.getAll().map { it.toDomain() }
+
     private fun variantObserver(): Flow<List<MenuItemVariantEntity>> =
         variantDao.observeAll()
 

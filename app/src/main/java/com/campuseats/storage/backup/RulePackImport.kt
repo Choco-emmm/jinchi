@@ -223,7 +223,7 @@ private fun BookingWindowRule.checkedWindow(): BookingWindowRule {
 }
 
 internal fun RulePack.validated(): RulePack {
-    require(merchants.isNotEmpty()) { BAD_FILE }
+    require(merchants.isNotEmpty() || recommendations.isNotEmpty()) { BAD_FILE }
     val normalizedCover = cover?.let { cover ->
         require(cover.kind in ListCover.KINDS) { BAD_FILE }
         cover.copy(
@@ -234,6 +234,7 @@ internal fun RulePack.validated(): RulePack {
     return copy(
         themes = normalizeThemes(themes),
         cover = normalizedCover,
+        recommendations = normalizeListRecommendations(recommendations).map { it.publicCopy() },
         merchants = merchants.map { row ->
             require(row.name.isNotBlank())
             if (row.isPlaceEntry) {

@@ -86,18 +86,47 @@ class CanteenSelectionComposerTest {
         assertThat(northwest.dishNames).containsExactly("泰式打抛饭", "肉夹馍")
 
         val dishNames = selection.dishes.map { it.name }
-        assertThat(dishNames).containsExactly("泰式打抛饭", "冬阴功", "肉夹馍", "芒果糯米饭")
+        // 不同商家 / 档口的同名菜独立存在，不跨商家合并。
+        assertThat(dishNames).containsExactly("泰式打抛饭", "泰式打抛饭", "冬阴功", "肉夹馍", "芒果糯米饭")
         assertThat(dishNames).doesNotContain("麻辣烫")
-        val thaiRice = selection.dishes.first { it.name == "泰式打抛饭" }
-        assertThat(thaiRice.timesEaten).isEqualTo(2)
-        // 最近一条记录（r2，2000 分）优先，且只统计该食堂相关场所。
-        assertThat(thaiRice.referencePriceCents).isEqualTo(2000L)
+        val thaiRiceTh = selection.dishes.first { it.name == "泰式打抛饭" && it.merchantId == "merchant-thai" }
+        assertThat(thaiRiceTh.timesEaten).isEqualTo(1)
+        assertThat(thaiRiceTh.referencePriceCents).isEqualTo(1800L)
+        val thaiRiceNw = selection.dishes.first { it.name == "泰式打抛饭" && it.placeId == "s2" }
+        assertThat(thaiRiceNw.timesEaten).isEqualTo(1)
+        assertThat(thaiRiceNw.referencePriceCents).isEqualTo(2000L)
 
         assertThat(selection.dishesForStall("s1").map { it.name })
             .containsExactly("泰式打抛饭", "冬阴功", "芒果糯米饭")
         assertThat(selection.dishesForStall("s2").map { it.name })
             .containsExactly("泰式打抛饭", "肉夹馍")
-        assertThat(selection.dishesForStall(null)).hasSize(4)
+        assertThat(selection.dishesForStall(null)).hasSize(5)
+    }
+
+    @Test
+    fun menuItemsAppearPerStallAndKeepStableIdsAcrossMerchants() {
+        val canteen = place("c1", "三饭", PlaceKind.CANTEEN)
+        val stallA = place("s1", "泰岛蛋", PlaceKind.STALL, "c1", merchantId = "m-a", floor = "二楼")
+        val stallB = place("s2", "西北面", PlaceKind.STALL, "c1", merchantId = "m-b")
+        val items = listOf(
+            MenuItem("i1", "m-a", "s1", "招牌饭", referencePriceCents = 1200, createdAtEpochMillis = 1, updatedAtEpochMillis = 1),
+            MenuItem("i2", "m-b", "s2", "招牌饭", referencePriceCents = 1500, createdAtEpochMillis = 1, updatedAtEpochMillis = 1),
+        )
+
+        val selection = CanteenSelectionComposer.compose(
+            canteen = canteen,
+            stalls = listOf(stallA, stallB),
+            records = emptyList(),
+            trackedItems = emptyList(),
+            menuItems = items,
+        )
+
+        assertThat(selection.dishes).hasSize(2)
+        assertThat(selection.dishes.map { it.menuItemId }).containsExactly("i1", "i2")
+        assertThat(selection.dishesForStall("s1").single().menuItemId).isEqualTo("i1")
+        assertThat(selection.dishesForStall("s2").single().menuItemId).isEqualTo("i2")
+        assertThat(selection.stalls.first { it.placeId == "s1" }.dishNames).containsExactly("招牌饭")
+        assertThat(selection.stalls.first { it.placeId == "s2" }.dishNames).containsExactly("招牌饭")
     }
 
     @Test

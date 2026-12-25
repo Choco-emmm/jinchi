@@ -69,12 +69,13 @@ class MerchantDetailSectionsTest {
             DetailSection.OVERVIEW,
             DetailSection.RECOMMENDED_DISHES,
             DetailSection.RECORDS,
+            DetailSection.CONTACTS,
         )
         assertThat(sections.stallsVisible).isFalse()
         assertThat(sections.recommendedDishesVisible).isTrue()
         assertThat(sections.menuVisible).isFalse()
         assertThat(sections.configVisible).isFalse()
-        assertThat(sections.contactsVisible).isFalse()
+        assertThat(sections.contactsVisible).isTrue()
         // 食堂的关注单品独立成「推荐菜」，不重复挂在记录区。
         assertThat(sections.trackedSlotInRecords()).isFalse()
     }
@@ -93,6 +94,7 @@ class MerchantDetailSectionsTest {
                 DetailSection.OVERVIEW,
                 DetailSection.MENU,
                 DetailSection.RECORDS,
+                DetailSection.CONTACTS,
                 DetailSection.CONFIG,
             )
             assertThat(sections.menuVisible).isTrue()

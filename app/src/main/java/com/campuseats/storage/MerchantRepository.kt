@@ -58,8 +58,22 @@ class MerchantRepository(
     ): String {
         val placeDao = database.placeDao()
         val now = clock.nowEpochMillis()
-        val existing = proposal.existingPlaceId?.trim()?.takeIf { it.isNotBlank() }
+        val canteenId = proposal.canteenPlaceId.trim()
+        val requestedStallName = proposal.stallName?.trim()?.takeIf { it.isNotEmpty() }
+        val explicitExisting = proposal.existingPlaceId?.trim()?.takeIf { it.isNotBlank() }
             ?.let { placeDao.getById(it) }
+        // 用户已在食堂页先建了同名空闲档口时，商家挂靠直接复用，避免“添加一次”生成重复档口。
+        val matchedExisting = if (explicitExisting == null && requestedStallName != null) {
+            placeDao.getAll().firstOrNull { place ->
+                place.parentCanteenId == canteenId &&
+                    place.kind == PlaceKind.STALL &&
+                    place.name.trim() == requestedStallName &&
+                    (place.merchantId == null || place.merchantId == merchantId)
+            }
+        } else {
+            null
+        }
+        val existing = explicitExisting ?: matchedExisting
 
         val target = if (existing != null) {
             existing.merchantId?.let { oldMerchantId ->
@@ -82,12 +96,11 @@ class MerchantRepository(
             placeDao.update(updated)
             updated
         } else {
-            val canteenId = proposal.canteenPlaceId.trim()
             val canteen = requireNotNull(placeDao.getById(canteenId)) { "所属食堂不存在" }
             require(canteen.kind == PlaceKind.CANTEEN) { "档口只能隶属于食堂" }
             val entity = PlaceEntity(
                 id = UUID.randomUUID().toString(),
-                name = proposal.stallName?.trim()?.takeIf { it.isNotEmpty() } ?: merchantName.trim(),
+                name = requestedStallName ?: merchantName.trim(),
                 kind = PlaceKind.STALL,
                 school = canteen.school,
                 campus = canteen.campus,

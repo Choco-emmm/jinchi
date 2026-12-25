@@ -1,6 +1,66 @@
 package com.campuseats.storage
 
 import com.campuseats.core.Money
+import kotlinx.serialization.Serializable
+
+/**
+ * 一条用餐明细（#561 / #564）：名称必填；单品关联、规格、数量、本次实付与单品评价都可选。
+ * 单品实付只记录用户明确填写的金额；整餐实付不向这里分摊，缺少时保持 null（未知），不用 0 代替。
+ */
+@Serializable
+data class MealLine(
+    val name: String,
+    val menuItemId: String? = null,
+    val variantName: String? = null,
+    val quantity: Int = 1,
+    val paidPriceCents: Long? = null,
+    /** 保存时的单品所属商家快照，便于原单品改名/迁店后仍能读出历史来源。 */
+    val merchantId: String? = null,
+    val merchantNameSnapshot: String? = null,
+    val stall: String? = null,
+    val sentiment: MealSentiment? = null,
+    val reviewNote: String? = null,
+) {
+    val paidPriceText: String get() = Money.formatYuan(paidPriceCents)
+
+    companion object {
+        fun fromLegacyName(name: String): MealLine = MealLine(name = name)
+    }
+}
+
+/** 单品详情读取的历史用餐明细：只来自已关联该稳定单品 ID 的明细，不靠菜名匹配。 */
+data class MenuItemMealHistoryEntry(
+    val mealId: String,
+    val eatenAtEpochMillis: Long?,
+    val recordMerchantId: String?,
+    val recordMerchantNameSnapshot: String?,
+    val recordStall: String?,
+    val line: MealLine,
+)
+
+/**
+ * 本人单品短评 → 食单推荐理由候选（#564）。
+ * 输出纯文本快照：选用后与原用餐记录脱钩，原记录修改或删除都不改变已复制文案。
+ */
+object MealItemReviewCopy {
+    const val QUOTE_LABEL = "引用我的单品短评"
+
+    fun candidates(entries: List<MenuItemMealHistoryEntry>): List<String> =
+        entries.flatMap { entry ->
+            buildList {
+                entry.line.reviewNote?.trim()?.takeIf { it.isNotEmpty() }?.let(::add)
+                entry.line.sentiment?.let { add(defaultReason(it)) }
+            }
+        }.distinct()
+
+    fun copyAsReason(source: String): String = source.trim()
+
+    private fun defaultReason(sentiment: MealSentiment): String = when (sentiment) {
+        MealSentiment.GOOD -> "我吃过这道，觉得不错。"
+        MealSentiment.NEUTRAL -> "我吃过这道，整体中规中矩。"
+        MealSentiment.BAD -> "我吃过这道，体验一般，点之前可以先参考。"
+    }
+}
 
 /** 翻牌目标持久化值：用餐日（epoch day）与餐次分别保存，缺项由窗口解析回退。 */
 data class StoredMealTarget(
@@ -106,6 +166,7 @@ object MealTargetAdvancer {
 /**
  * 三档体感（GLOSSARY.md「用餐记录」）：先录价格后可留空，餐后再补录。
  */
+@Serializable
 enum class MealSentiment(val displayName: String) {
     GOOD("好评"),
     NEUTRAL("一般"),
@@ -171,10 +232,16 @@ data class MealRecord(
     val placeId: String? = null,
     /** 本餐所在具名档口（如 泰岛蛋）；可空，为空时沿用商家档案上的档口。 */
     val stall: String? = null,
+    /** 多单品明细（#561 / #564）；旧记录为空，展示时回退到 [itemNames]，不补造关联或金额。 */
+    val items: List<MealLine> = emptyList(),
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
     val paidPriceText: String get() = Money.formatYuan(paidPriceCents)
+
+    /** 可读明细：新记录优先逐条明细；旧记录只把菜名列表转成无名牌明细。 */
+    val displayLines: List<MealLine>
+        get() = if (items.isNotEmpty()) items else itemNames.map(MealLine::fromLegacyName)
 
     /** 是否已绑定商家；未归属餐不进入口味画像、商家统计与复购建议。 */
     val isAssigned: Boolean get() = merchantId != null
@@ -201,6 +268,8 @@ data class MealRecordDraft(
     val stall: String? = null,
     /** 从截屏记一餐时带入的源截图内容 URI；仅在编辑器内暂存，保存时按需压缩，不落库。 */
     val sourcePhotoUri: String? = null,
+    /** 多单品明细；留空时仓库沿用 [itemNames] 作为旧式纯菜名记录，不补造关联/价格/短评。 */
+    val items: List<MealLine> = emptyList(),
 )
 
 /** 只保留已绑定商家的记录；未归属餐不进入画像、统计与推荐召回。 */

@@ -471,6 +471,7 @@ internal fun DiscoverLists(
             }
         } else null
         GuideDetailPane(
+            container = container,
             work = work,
             follows = follows,
             selected = selected,
@@ -510,10 +511,11 @@ internal fun DiscoverLists(
                     onOpenDraft(draft)
                 }
             },
-            onPreview = {
+            onPreview = { entryIds ->
+                selected = entryIds.toSet()
                 runAction {
                     try {
-                        val delivery = container.campusListService.select(work, selected.toList())
+                        val delivery = container.campusListService.select(work, entryIds)
                         previewCatalog(delivery)
                     } catch (e: RulePackUpgradeRequired) {
                         throw e
@@ -891,6 +893,7 @@ private fun GuideCover(work: CatalogWork) {
 
 @Composable
 private fun GuideDetailPane(
+    container: AppContainer,
     work: CatalogWork,
     follows: List<FollowedList>,
     selected: Set<String>,
@@ -900,9 +903,19 @@ private fun GuideDetailPane(
     onFollow: (FollowScope) -> Unit,
     onUnfollow: () -> Unit,
     onCopyDraft: () -> Unit,
-    onPreview: () -> Unit,
+    onPreview: (List<String>) -> Unit,
     onEditOwnWork: (() -> Unit)? = null,
 ) {
+    val scope = rememberCoroutineScope()
+    var favoriteKeys by remember(work.id) { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(work.id) {
+        favoriteKeys = container.menuItemFavoriteStore.list()
+            .filter { it.workId == work.id }.map { it.recommendationId }.toSet()
+    }
+    var flipOpen by remember(work.id) { mutableStateOf(false) }
+    var flipIndex by remember(work.id) { mutableStateOf(0) }
+    var flipNote by remember(work.id) { mutableStateOf<String?>(null) }
+    val flipDeck = remember(work) { flipCandidates(work) }
     val followed = follows.firstOrNull { it.workId == work.id }
     Column(
         Modifier.padding(top = 8.dp),
@@ -993,6 +1006,94 @@ private fun GuideDetailPane(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
 
+        if (work.recommendations.isNotEmpty()) {
+            Text("食单里的独立推荐", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Text(
+                "只推荐具体单品或场所；所属商家/档口仅说明来源，不代表推荐整店。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        work.recommendations.forEach { raw ->
+            val rec = raw.normalized() ?: return@forEach
+            val sourceIds = remember(work, rec) { sourceEntryIdsFor(work, rec) }
+            val favorite = rec.id in favoriteKeys
+            Card(Modifier.fillMaxWidth().testTag("campus_rec_${rec.id}")) {
+                Column(
+                    Modifier.fillMaxWidth().padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        buildString {
+                            append(if (rec.kind == ListRecommendation.KIND_PLACE) "场所 · " else "单品 · ")
+                            append(rec.name)
+                            if (rec.merchantName.isNotBlank()) append(" · 来源：${rec.merchantName}")
+                            if (rec.placeName.isNotBlank()) append(" · ${rec.placeName}")
+                            if (rec.priceText.isNotBlank()) append(" · ${rec.priceText}")
+                        },
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (rec.reason.isNotBlank()) Text("推荐理由：${rec.reason}")
+                    rec.coverIllustration?.let {
+                        Text(
+                            "内置封面：$it",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(
+                            enabled = !busy,
+                            onClick = {
+                                scope.launch {
+                                    val item = favoriteMenuItemFrom(
+                                        work, rec, container.clock.nowEpochMillis(),
+                                    )
+                                    val added = container.menuItemFavoriteStore.toggle(item)
+                                    favoriteKeys = container.menuItemFavoriteStore.list()
+                                        .filter { it.workId == work.id }
+                                        .map { it.recommendationId }.toSet()
+                                    flipNote = if (added) {
+                                        "已收藏《${rec.name}》；不会自动关注商家或改商家印象"
+                                    } else {
+                                        "已取消收藏《${rec.name}》"
+                                    }
+                                }
+                            },
+                            modifier = Modifier.testTag("campus_rec_favorite_${rec.id}"),
+                        ) { Text(if (favorite) "已收藏" else "收藏单品/场所") }
+                        OutlinedButton(
+                            enabled = !busy && sourceIds.isNotEmpty(),
+                            onClick = { onPreview(sourceIds) },
+                            modifier = Modifier.testTag("campus_rec_import_source_${rec.id}"),
+                        ) { Text("仅导入该来源") }
+                    }
+                    if (sourceIds.isEmpty()) {
+                        Text(
+                            "这条推荐没有附带可导入的来源条目，仅展示推荐内容。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        }
+        if (flipDeck.isNotEmpty()) {
+            OutlinedButton(
+                enabled = !busy,
+                onClick = { flipIndex = 0; flipOpen = true },
+                modifier = Modifier.fillMaxWidth().testTag("campus_rec_flip_open"),
+            ) { Text("食单内翻牌") }
+            Text(
+                "从当前食单临时翻一个，不导入、不修改你日常翻牌的范围。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        flipNote?.let {
+            Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+        }
+
         work.merchants.forEach { merchant ->
             val checked = merchant.id in selected
             Row(
@@ -1015,9 +1116,47 @@ private fun GuideDetailPane(
         }
         Button(
             enabled = selected.isNotEmpty() && !busy,
-            onClick = onPreview,
+            onClick = { onPreview(selected.toList()) },
             modifier = Modifier.fillMaxWidth(),
         ) { Text("预览差异（${selected.size} 家）") }
+    }
+    if (flipOpen && flipDeck.isNotEmpty()) {
+        val candidate = flipDeck[flipIndex.coerceIn(0, flipDeck.lastIndex)]
+        Dialog(onDismissRequest = { flipOpen = false }) {
+            Surface(shape = RoundedCornerShape(16.dp)) {
+                Column(
+                    Modifier.fillMaxWidth().padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text("食单内翻牌（仅本次）", style = MaterialTheme.typography.titleMedium)
+                    Text(candidate.title, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+                    if (candidate.subtitle.isNotBlank()) {
+                        Text(candidate.subtitle, style = MaterialTheme.typography.bodyMedium)
+                    }
+                    if (candidate.reason.isNotBlank()) Text("理由：${candidate.reason}")
+                    Text(
+                        "只是当前食单里的临时建议，不会落到你的日常翻牌范围或个人收藏。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Button(
+                        onClick = {
+                            flipNote = "已把《${candidate.title}》加入本餐备选（仅本次）"
+                            flipOpen = false
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("campus_rec_flip_choose"),
+                    ) { Text("加入本餐备选（仅本次）") }
+                    OutlinedButton(
+                        onClick = { flipIndex = (flipIndex + 1) % flipDeck.size },
+                        modifier = Modifier.fillMaxWidth().testTag("campus_rec_flip_next"),
+                    ) { Text("再翻一张") }
+                    TextButton(
+                        onClick = { flipOpen = false },
+                        modifier = Modifier.fillMaxWidth().testTag("campus_rec_flip_close"),
+                    ) { Text("关闭") }
+                }
+            }
+        }
     }
 }
 

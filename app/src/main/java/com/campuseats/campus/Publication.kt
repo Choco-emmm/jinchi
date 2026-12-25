@@ -2,7 +2,9 @@ package com.campuseats.campus
 
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ListCover
+import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.normalizeListRecommendations
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.normalizeThemes
@@ -33,6 +35,8 @@ data class Submission(
     val entrySources: List<String> = emptyList(),
     val themes: List<String> = emptyList(),
     val cover: ListCover? = null,
+    /** 食单推荐的具体单品/场所；旧内容缺省为空列表。 */
+    val recommendations: List<ListRecommendation> = emptyList(),
 )
 
 fun CampusListDraft.forReview(
@@ -61,6 +65,7 @@ fun CampusListDraft.forReview(
     else merchants.keys.map { sourceEntryIds[it].orEmpty() },
     themes = normalizeThemes(themes),
     cover = cover,
+    recommendations = normalizeListRecommendations(recommendations).map { it.publicCopy() },
 )
 
 @Serializable
@@ -87,6 +92,7 @@ data class AuthorWork(
             sourceEntryIds = sources,
             themes = content.themes,
             cover = content.cover,
+            recommendations = content.recommendations,
         )
     }
 }

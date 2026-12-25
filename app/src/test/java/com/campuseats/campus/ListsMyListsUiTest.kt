@@ -217,7 +217,7 @@ class ListsMyListsUiTest {
         assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
         assertThat(runBlocking { container.pendingListImports.entries() }).hasSize(1)
         compose.onNodeWithText("已导入").performClick()
-        compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("继续导入 rules.json", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
     }
 
     /**

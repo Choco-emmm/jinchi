@@ -9,7 +9,7 @@ import androidx.compose.ui.test.performTextInput
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceDraft
 import com.campuseats.storage.PlaceKind
-import com.campuseats.testutil.setScrollableThemedContent
+import com.campuseats.testutil.setThemedContent
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -35,7 +35,7 @@ class PlaceEditorUiTest {
     @Test
     fun stallRequiresExistingCanteenSelectedById() {
         val saved = mutableListOf<PlaceDraft>()
-        composeRule.setScrollableThemedContent {
+        composeRule.setThemedContent {
             PlaceEditorScreen(
                 existing = null,
                 initialParentCanteenId = null,
@@ -63,7 +63,7 @@ class PlaceEditorUiTest {
 
     @Test
     fun canteenWithoutNameCannotSave() {
-        composeRule.setScrollableThemedContent {
+        composeRule.setThemedContent {
             PlaceEditorScreen(
                 existing = null,
                 initialParentCanteenId = null,

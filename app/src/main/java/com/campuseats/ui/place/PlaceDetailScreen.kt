@@ -7,7 +7,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
@@ -32,7 +34,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.Money
 import com.campuseats.storage.MealRecord
+import com.campuseats.storage.MenuItem
 import com.campuseats.storage.Place
+import com.campuseats.storage.normalizeMenuItemName
 import com.campuseats.storage.orderedTimedThenUntimed
 import java.time.Instant
 import java.time.ZoneId
@@ -57,14 +61,18 @@ fun PlaceDetailScreen(
     onEdit: () -> Unit,
     onAddRecord: () -> Unit,
     linkedMerchantNames: Map<String, String> = emptyMap(),
+    onOpenMerchant: (String) -> Unit = {},
+    menuItems: List<MenuItem> = emptyList(),
+    onOpenMenuItem: (String) -> Unit = {},
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        PlaceHeader(place = place, parentName = parentName, onEdit = onEdit)
+        PlaceHeader(place = place, parentName = parentName, onEdit = onEdit, onOpenMerchant = onOpenMerchant)
 
         if (place.isCanteen) {
             CanteenStallsSection(
@@ -76,7 +84,13 @@ fun PlaceDetailScreen(
             )
         }
 
-        PlaceDishesSection(records = records)
+        PlaceDishesSection(
+            place = place,
+            stalls = stalls,
+            records = records,
+            menuItems = menuItems,
+            onOpenMenuItem = onOpenMenuItem,
+        )
 
         PlaceRecordsSection(
             records = records,
@@ -91,6 +105,7 @@ private fun PlaceHeader(
     place: Place,
     parentName: String?,
     onEdit: () -> Unit,
+    onOpenMerchant: (String) -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(16.dp),
@@ -141,6 +156,14 @@ private fun PlaceHeader(
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                 )
             }
+            if (place.isStall && !place.merchantId.isNullOrBlank()) {
+                TextButton(
+                    onClick = { onOpenMerchant(place.merchantId) },
+                    modifier = Modifier.testTag("place_open_merchant"),
+                ) {
+                    Text("查看商家与菜单")
+                }
+            }
         }
     }
 }
@@ -155,6 +178,7 @@ private fun CanteenStallsSection(
 ) {
     var selectedFloor by remember { mutableStateOf<String?>(null) }
     var stallNumberQuery by remember { mutableStateOf("") }
+    var showMoreFilters by remember { mutableStateOf(false) }
 
     val knownFloors = stalls.mapNotNull { it.floor?.takeIf { floor -> floor.isNotBlank() } }.distinct()
     val filtered = stalls.filter { stall ->
@@ -203,15 +227,38 @@ private fun CanteenStallsSection(
             }
         }
     }
-    OutlinedTextField(
-        value = stallNumberQuery,
-        onValueChange = { stallNumberQuery = it },
-        label = { Text("按档口号搜索") },
-        singleLine = true,
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("place_stall_number_query"),
-    )
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        FilterChip(
+            selected = showMoreFilters || stallNumberQuery.isNotBlank(),
+            onClick = { showMoreFilters = !showMoreFilters },
+            label = {
+                Text(
+                    if (stallNumberQuery.isNotBlank()) "档口号：${stallNumberQuery.trim()}"
+                    else "更多筛选",
+                )
+            },
+            modifier = Modifier.testTag("place_more_filters"),
+        )
+        if (stallNumberQuery.isNotBlank()) {
+            TextButton(
+                onClick = { stallNumberQuery = "" },
+                modifier = Modifier.testTag("place_stall_number_clear"),
+            ) {
+                Text("清除")
+            }
+        }
+    }
+    if (showMoreFilters) {
+        OutlinedTextField(
+            value = stallNumberQuery,
+            onValueChange = { stallNumberQuery = it },
+            label = { Text("按档口号搜索，如 12、A03") },
+            singleLine = true,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("place_stall_number_query"),
+        )
+    }
     if (filtered.isEmpty()) {
         Card(
             shape = RoundedCornerShape(16.dp),
@@ -281,11 +328,24 @@ private fun CanteenStallsSection(
     }
 }
 
-private data class DishSummary(val name: String, val timesEaten: Int)
+private data class DishSummary(
+    val name: String,
+    val timesEaten: Int,
+    val referencePriceCents: Long? = null,
+    val menuItemId: String? = null,
+    val merchantId: String? = null,
+    val sourceLabel: String? = null,
+)
 
 @Composable
-private fun PlaceDishesSection(records: List<MealRecord>) {
-    val dishes = rememberDishes(records)
+private fun PlaceDishesSection(
+    place: Place,
+    stalls: List<Place>,
+    records: List<MealRecord>,
+    menuItems: List<MenuItem>,
+    onOpenMenuItem: (String) -> Unit,
+) {
+    val dishes = rememberDishes(place, stalls, records, menuItems)
     Text(
         text = "菜品（${dishes.size}）",
         style = MaterialTheme.typography.titleMedium,
@@ -294,7 +354,7 @@ private fun PlaceDishesSection(records: List<MealRecord>) {
     )
     if (dishes.isEmpty()) {
         Text(
-            text = "还没有菜品记录，记一餐或在推荐菜里记下单品后会出现在这里。",
+            text = "还没有菜品记录或菜单单品，记一餐或在商家菜单里添加后会出现在这里。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -306,19 +366,34 @@ private fun PlaceDishesSection(records: List<MealRecord>) {
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clickable(enabled = dish.menuItemId != null) {
+                        dish.menuItemId?.let(onOpenMenuItem)
+                    }
                     .testTag("place_dish_$index"),
             ) {
                 Row(
                     modifier = Modifier.padding(14.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(
-                        text = dish.name,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        modifier = Modifier.weight(1f),
-                    )
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = dish.name,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        val meta = listOfNotNull(
+                            dish.sourceLabel?.takeIf { place.isCanteen },
+                            dish.referencePriceCents?.let { Money.formatYuan(it) },
+                        ).joinToString(" · ")
+                        if (meta.isNotBlank()) {
+                            Text(
+                                text = meta,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                    }
                     Text(
                         text = if (dish.timesEaten > 0) "吃过 ${dish.timesEaten} 次" else "想试未吃",
                         style = MaterialTheme.typography.bodySmall,
@@ -330,17 +405,63 @@ private fun PlaceDishesSection(records: List<MealRecord>) {
     }
 }
 
-private fun rememberDishes(records: List<MealRecord>): List<DishSummary> {
-    val counts = LinkedHashMap<String, Int>()
+private fun rememberDishes(
+    place: Place,
+    stalls: List<Place>,
+    records: List<MealRecord>,
+    menuItems: List<MenuItem>,
+): List<DishSummary> {
+    val stallByMerchantId = stalls.mapNotNull { stall ->
+        stall.merchantId?.takeIf { it.isNotBlank() }?.let { it to stall }
+    }.toMap()
+    val stallById = stalls.associateBy { it.id }
+    val data = LinkedHashMap<String, DishSummary>()
+
+    // 商家菜单先入表：每个商家内名称独立，带稳定单品 ID 与参考价。
+    menuItems.forEach { item ->
+        val boundStall = stallByMerchantId[item.merchantId]
+            ?: if (place.merchantId == item.merchantId) place else null
+        val key = itemKey(item.merchantId, item.name)
+        data[key] = DishSummary(
+            name = item.name,
+            timesEaten = 0,
+            referencePriceCents = item.referencePriceCents,
+            menuItemId = item.id,
+            merchantId = item.merchantId,
+            sourceLabel = boundStall?.name?.takeIf { it != place.name },
+        )
+    }
+
+    // 用餐记录只补次数，不覆盖菜单单品的稳定身份与参考价。
     records.forEach { record ->
+        val boundStall = record.merchantId?.let(stallByMerchantId::get)
+            ?: record.placeId?.let(stallById::get)
+            ?: if (record.placeId == place.id || record.merchantId == place.merchantId) place else null
+        val effectiveMerchantId = record.merchantId ?: boundStall?.merchantId
         record.itemNames.forEach { raw ->
             val name = raw.trim()
-            if (name.isNotEmpty()) counts[name] = (counts[name] ?: 0) + 1
+            if (name.isEmpty()) return@forEach
+            val key = itemKey(effectiveMerchantId, name)
+            val existing = data[key]
+            data[key] = if (existing != null) {
+                existing.copy(timesEaten = existing.timesEaten + 1)
+            } else {
+                DishSummary(
+                    name = name,
+                    timesEaten = 1,
+                    merchantId = effectiveMerchantId,
+                    sourceLabel = boundStall?.name?.takeIf { it != place.name },
+                )
+            }
         }
     }
-    return counts.entries.map { (name, times) -> DishSummary(name, times) }
-        .sortedWith(compareByDescending<DishSummary> { it.timesEaten }.thenBy { it.name })
+    return data.values.sortedWith(
+        compareByDescending<DishSummary> { it.timesEaten }.thenBy { it.name },
+    )
 }
+
+private fun itemKey(merchantId: String?, name: String): String =
+    "${merchantId.orEmpty()}|${normalizeMenuItemName(name)}"
 
 @Composable
 private fun PlaceRecordsSection(

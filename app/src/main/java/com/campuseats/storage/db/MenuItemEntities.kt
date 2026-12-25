@@ -109,6 +109,9 @@ interface MenuItemDao {
     fun observeByMerchant(merchantId: String): Flow<List<MenuItemEntity>>
 
     @Query("SELECT * FROM menu_items ORDER BY updatedAtEpochMillis DESC")
+    fun observeAll(): Flow<List<MenuItemEntity>>
+
+    @Query("SELECT * FROM menu_items ORDER BY updatedAtEpochMillis DESC")
     suspend fun getAll(): List<MenuItemEntity>
 
     @Query("SELECT * FROM menu_items WHERE id = :itemId")

@@ -159,6 +159,7 @@ open class AppContainer(
     campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
     campusSyncDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-sync-" + java.util.UUID.randomUUID()),
     campusFollowsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-follows-" + java.util.UUID.randomUUID()),
+    menuItemFavoritesDir: java.io.File = java.io.File(updatesDir.parentFile, "menu-favorites-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
     val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
 ) {
@@ -168,6 +169,7 @@ open class AppContainer(
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
     val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
+    val menuItemFavoriteStore = com.campuseats.campus.MenuItemFavoriteStore(menuItemFavoritesDir)
     val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
         com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)
     }

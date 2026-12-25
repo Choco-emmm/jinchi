@@ -221,6 +221,9 @@ internal fun NavGraphBuilder.mealDestinations(
                 MealSuggestions.from(tracked, records, container.clock.nowEpochMillis())
             }
         }.collectAsState(initial = emptyList())
+        val menuItems by remember {
+            container.menuItemRepository.observeAllMenuItems()
+        }.collectAsState(initial = emptyList())
 
         profile?.let { merchantProfile ->
             MealRecordEditorScreen(
@@ -232,6 +235,8 @@ internal fun NavGraphBuilder.mealDestinations(
                 prefill = mealPrefill?.takeIf { it.merchantId == merchantId },
                 suggestions = mealSuggestions,
                 availableMerchants = currentActiveMerchants(),
+                menuItems = menuItems,
+                merchantNames = currentMerchantNames(),
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
                 onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -253,6 +258,9 @@ internal fun NavGraphBuilder.mealDestinations(
     composable(
         route = AppRoutes.MEAL_NEW_UNBOUND,
     ) {
+        val menuItems by remember {
+            container.menuItemRepository.observeAllMenuItems()
+        }.collectAsState(initial = emptyList())
         DisposableEffect(Unit) {
             onDispose { mealPrefill = null }
         }
@@ -265,6 +273,8 @@ internal fun NavGraphBuilder.mealDestinations(
             prefill = mealPrefill?.takeIf { it.merchantId.isNullOrBlank() },
             suggestions = emptyList(),
             availableMerchants = currentActiveMerchants(),
+            menuItems = menuItems,
+            merchantNames = currentMerchantNames(),
             mealCaptureService = container.mealCaptureService,
             visionDecision = currentVisionDecision(),
             onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -314,6 +324,9 @@ internal fun NavGraphBuilder.mealDestinations(
                 }
             }
         }.collectAsState(initial = emptyList())
+        val menuItems by remember {
+            container.menuItemRepository.observeAllMenuItems()
+        }.collectAsState(initial = emptyList())
 
         if (record != null && (boundMerchantId == null || profile != null)) {
             MealRecordEditorScreen(
@@ -324,6 +337,8 @@ internal fun NavGraphBuilder.mealDestinations(
                 photoPort = container.mealPhotoPort,
                 suggestions = mealSuggestions,
                 availableMerchants = currentActiveMerchants(),
+                menuItems = menuItems,
+                merchantNames = currentMerchantNames(),
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
                 onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },

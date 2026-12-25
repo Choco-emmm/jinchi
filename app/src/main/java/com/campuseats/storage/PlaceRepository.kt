@@ -72,12 +72,16 @@ class PlaceRepository(
         val now = clock.nowEpochMillis()
         val existing = draft.id?.takeIf { it.isNotBlank() }?.let { placeDao.getById(it) }
 
-        // 去重与校区守卫：同学校 + 同校区 + 同类型 + 同名视为重复，跨校区不合并。
+        // 去重与校区守卫：档口按所属食堂限定，跨食堂同名档口可独立存在；其余场所按学校 + 校区 + 类型 + 同名判定。
         val normalizedName = name.lowercase()
         val conflict = placeDao.getAll().firstOrNull { row ->
             row.id != existing?.id &&
                 row.kind == draft.kind &&
-                campusKey(row.school, row.campus) == campusKey(school, campus) &&
+                (if (draft.kind == PlaceKind.STALL) {
+                    row.parentCanteenId == parentCanteenId
+                } else {
+                    campusKey(row.school, row.campus) == campusKey(school, campus)
+                }) &&
                 row.name.trim().lowercase() == normalizedName
         }
         require(conflict == null) { "该校区已存在同名${draft.kind.displayName}：$name" }

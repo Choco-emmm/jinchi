@@ -189,9 +189,9 @@ class DiscoveryUiTest {
         compose.waitForText("确认导入").performScrollTo().performClick()
         compose.waitForText("食堂 · 甲").assertIsDisplayed()
         compose.onNodeWithText("大学 东区").assertIsDisplayed()
-        compose.onNodeWithText("午餐1 · 第2版").assertIsDisplayed()
-        compose.onNodeWithText("午餐9 · 第2版").assertIsDisplayed()
-        compose.onNodeWithText("午餐17 · 第2版").assertIsDisplayed()
+        compose.onNodeWithText("午餐1 · 第2版").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("午餐9 · 第2版").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithText("午餐17 · 第2版").performScrollTo().assertIsDisplayed()
 
         val imported = runBlocking { container.database.catalogImportDao().all() }
         assertThat(imported.map { it.entryId }).containsExactly("e1", "e9", "e17")
@@ -375,7 +375,7 @@ class DiscoveryUiTest {
         compose.waitForText("确认导入").assertIsDisplayed()
         assertThat(runBlocking { upgraded.backupService.exportFull().merchants }).isEmpty()
         compose.onNodeWithText("确认导入").performScrollTo().performClick()
-        compose.waitForText("午餐17 · 第2版").assertIsDisplayed()
+        compose.waitForText("午餐17 · 第2版").performScrollTo().assertIsDisplayed()
         assertThat(runBlocking { upgraded.pendingListImports.entries() }).isEmpty()
     }
 

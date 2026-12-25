@@ -44,6 +44,8 @@ data class CatalogWork(
     val derivedFrom: DerivedOrigin? = null,
     /** 与 [merchants] 对齐的公开条目投影；旧目录或缺省为空列表。 */
     val items: List<CatalogEntry> = emptyList(),
+    /** 食单推荐的具体单品/场所；旧目录或旧版本缺省为空列表。 */
+    val recommendations: List<com.campuseats.storage.backup.ListRecommendation> = emptyList(),
 )
 
 @Serializable
@@ -56,7 +58,8 @@ data class CatalogDelivery(
 ) {
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
-            senderAppVersion, contentVersion, themes = themes, cover = cover)
+            senderAppVersion, contentVersion, themes = themes, cover = cover,
+            recommendations = recommendations)
     }
 }
 

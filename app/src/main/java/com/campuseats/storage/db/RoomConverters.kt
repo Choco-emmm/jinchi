@@ -16,6 +16,7 @@ import com.campuseats.storage.CourierType
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.storage.LeadSlot
+import com.campuseats.storage.MealLine
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantMatchTier
@@ -132,6 +133,15 @@ class RoomConverters {
     fun toLeadSlots(raw: String): List<LeadSlot> {
         if (raw.isBlank()) return emptyList()
         return json.decodeFromString(raw)
+    }
+
+    @TypeConverter
+    fun fromMealLines(lines: List<MealLine>): String = json.encodeToString(lines)
+
+    @TypeConverter
+    fun toMealLines(raw: String?): List<MealLine> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<MealLine>>(raw) }.getOrDefault(emptyList())
     }
 
     @TypeConverter

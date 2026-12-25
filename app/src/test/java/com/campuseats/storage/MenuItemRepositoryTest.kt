@@ -118,9 +118,10 @@ class MenuItemRepositoryTest {
         )
 
         val history = items.historyForItem(entry.item.id)
+        // 建档时的 800 已记一条规格历史；改到 900 再追加一条。
         assertThat(history).hasSize(2)
         val variantHistory = history.filter { it.variantId == variant.id }
-        assertThat(variantHistory.single().priceCents).isEqualTo(900L)
+        assertThat(variantHistory.map { it.priceCents }).containsExactly(800L, 900L).inOrder()
     }
 
     @Test

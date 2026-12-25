@@ -34,6 +34,8 @@ def snapshot(row):
         public["themes"] = content["themes"]
     if "cover" in content:
         public["cover"] = content["cover"]
+    if "recommendations" in content:
+        public["recommendations"] = content["recommendations"]
     keys = ("name", "supplyMode", "aliases", "groups", "ruleNote", "canteen", "floor", "stall",
             "publicIntro", "bookingWindowRules", "groupTemplates", "pickupPoints", "messageAccess",
             "entryKind", "placeId", "placeKind", "parentCanteenId", "recommendedDish")
@@ -75,8 +77,8 @@ def catalog(db, data):
         if any(key in data and data[key] != work[key] for key in ("school", "campus")):
             continue
         merchants = work["items"]
-        coverage = sum(bool(m.get("pickupPoints") or m.get("groupTemplates") or m.get("bookingWindowRules"))
-                       for m in merchants) / len(merchants)
+        coverage = (sum(bool(m.get("pickupPoints") or m.get("groupTemplates") or m.get("bookingWindowRules"))
+                       for m in merchants) / len(merchants)) if merchants else 0.0
         rank = (work["updated"], bool(work["note"].strip()), coverage, work["id"])
         ranked.append((rank, work))
     return {"works": [work for _, work in sorted(ranked, reverse=True)]}

@@ -32,7 +32,9 @@ import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DishDetailComposer
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealTargetWindow
+import com.campuseats.storage.menuItemLabel
 import com.campuseats.ui.dish.CanteenPickerScreen
+import com.campuseats.ui.dish.CanteenPickerUnavailableScreen
 import com.campuseats.ui.dish.DishDetailScreen
 import com.campuseats.ui.home.HomeMeal
 import java.time.Instant
@@ -737,12 +739,14 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         arguments = listOf(navArgument("merchantId") { type = NavType.StringType }),
     ) { backStackEntry ->
         val incomingId = backStackEntry.arguments?.getString("merchantId").orEmpty()
+        var resolved by remember(incomingId) { mutableStateOf(false) }
         val canteenPlace by produceState<Place?>(initialValue = null, incomingId) {
             // 优先按场所稳定 ID 解析；旧入口传入商家 ID 时回退到商家挂靠的场所。
             value = container.placeRepository.getPlace(incomingId) ?: run {
                 val linkedPlaceId = container.merchantRepository.getMerchant(incomingId)?.merchant?.placeId
                 linkedPlaceId?.let { container.placeRepository.getPlace(it) }
             }
+            resolved = true
         }
         val stalls by produceState<List<Place>>(initialValue = emptyList(), canteenPlace?.id) {
             val canteenId = canteenPlace?.id ?: return@produceState
@@ -752,10 +756,12 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             .collectAsState(initial = emptyList())
         val trackedItems by remember { container.trackedItemRepository.observeAll() }
             .collectAsState(initial = emptyList())
+        val menuItems by remember { container.menuItemRepository.observeAllMenuItems() }
+            .collectAsState(initial = emptyList())
         val current = canteenPlace
         if (current != null) {
-            val selection = remember(current, stalls, records, trackedItems) {
-                CanteenSelectionComposer.compose(current, stalls, records, trackedItems)
+            val selection = remember(current, stalls, records, trackedItems, menuItems) {
+                CanteenSelectionComposer.compose(current, stalls, records, trackedItems, menuItems)
             }
             CanteenPickerScreen(
                 selection = selection,
@@ -764,7 +770,10 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     navController.navigate(AppRoutes.dishDetail(dishName, merchantId))
                 },
                 onOpenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
+                onOpenMenuItem = { itemId -> navController.navigate(AppRoutes.menuItemDetail(itemId)) },
             )
+        } else if (resolved) {
+            CanteenPickerUnavailableScreen(onBack = { navController.popBackStack() })
         }
     }
 
@@ -858,14 +867,18 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         arguments = listOf(navArgument("itemId") { type = NavType.StringType }),
     ) { backStackEntry ->
         val itemId = backStackEntry.arguments?.getString("itemId").orEmpty()
-        val state by produceState<MenuItemDetailUi?>(initialValue = null, itemId) {
+        var detailRefresh by remember(itemId) { mutableStateOf(0) }
+        val state by produceState<MenuItemDetailUi?>(initialValue = null, itemId, detailRefresh) {
             val entry = container.menuItemRepository.getItem(itemId) ?: return@produceState
             val history = container.menuItemRepository.historyForItem(itemId)
-            val merchantName = entry.item.merchantId
-                ?.let { container.merchantRepository.getMerchant(it) }?.merchant?.name
+            val mealHistory = container.mealRecordRepository.historyForMenuItem(itemId)
+            val merchant = entry.item.merchantId
+                ?.let { container.merchantRepository.getMerchant(it) }
+            val merchantName = merchant?.merchant?.name
+            val itemLabel = merchant?.merchant?.supplyMode?.menuItemLabel() ?: "单品"
             val placeName = entry.item.placeId
                 ?.let { container.placeRepository.getPlace(it) }?.name
-            value = MenuItemDetailUi(entry, history, merchantName, placeName)
+            value = MenuItemDetailUi(entry, history, merchantName, placeName, itemLabel, mealHistory)
         }
         val current = state
         if (current != null) {
@@ -876,6 +889,28 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 placeName = current.placeName,
                 zoneId = container.clock.zoneId(),
                 onBack = { navController.popBackStack() },
+                mealHistory = current.mealHistory,
+                onSaveEdit = { draft ->
+                    scope.launch {
+                        runCatching {
+                            val oldName = current.entry.item.name
+                            // 改名时保留旧名到别名，便于后续辨认与检索。
+                            val draftToSave = if (draft.name.trim() != oldName) {
+                                draft.copy(aliases = (draft.aliases + oldName).distinct())
+                            } else {
+                                draft
+                            }
+                            val saved = container.menuItemRepository.upsert(draftToSave)
+                            // upsert 的 null 参考价表示沿用旧值；编辑时清空参考价需显式清除。
+                            if (draft.referencePriceCents == null && saved.item.referencePriceCents != null) {
+                                container.menuItemRepository.setReferencePrice(saved.item.id, null)
+                            }
+                        }.onSuccess {
+                            withContext(Dispatchers.Main.immediate) { detailRefresh += 1 }
+                            showMessage("已保存${current.itemLabel}“${draft.name.trim()}”")
+                        }.onFailure { showMessage(it.message ?: "保存${current.itemLabel}失败") }
+                    }
+                },
             )
         }
     }
@@ -1041,4 +1076,6 @@ private data class MenuItemDetailUi(
     val history: List<MenuItemPriceHistory>,
     val merchantName: String?,
     val placeName: String?,
+    val itemLabel: String,
+    val mealHistory: List<com.campuseats.storage.MenuItemMealHistoryEntry> = emptyList(),
 )
