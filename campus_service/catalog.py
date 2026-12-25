@@ -205,8 +205,10 @@ def select(db, data, now):
     content = snapshot(row)
     available = dict(zip(json.loads(row["entries"]), content["merchants"]))
     ids = data["entryIds"]
-    check(isinstance(ids, list) and ids and all(isinstance(i, str) and i in available for i in ids))
+    check(isinstance(ids, list) and all(isinstance(i, str) and i in available for i in ids))
     check(len(set(ids)) == len(ids))
+    if not ids:
+        check(bool(content.get("recommendations")), "entryIds", "invalid_text")
     content["merchants"] = [available[i] for i in ids]
     token = secrets.token_urlsafe(24)
     db.execute("DELETE FROM catalog_confirmations WHERE expires<=?", (now,))
@@ -225,7 +227,7 @@ def _scope(data):
     ids = data.get("entryIds")
     check(isinstance(work_id, str) and 0 < len(work_id) <= 128)
     check(type(version) is int and 0 < version < 2**63)
-    check(isinstance(ids, list) and ids and all(isinstance(i, str) and 0 < len(i) <= 128 for i in ids))
+    check(isinstance(ids, list) and all(isinstance(i, str) and 0 < len(i) <= 128 for i in ids))
     check(len(set(ids)) == len(ids))
     return work_id, version, ids
 
@@ -252,6 +254,8 @@ def deliver(db, data, now):
     if not row:
         raise ApiError(404, "not_found")
     content = snapshot(row)
+    if not ids:
+        check(bool(content.get("recommendations")), "entryIds", "invalid_text")
     entries = json.loads(row["entries"])
     public_by_id = dict(zip(entries, content["merchants"]))
     raw_by_id = dict(zip(entries, json.loads(row["content"])["merchants"]))

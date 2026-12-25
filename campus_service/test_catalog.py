@@ -46,6 +46,20 @@ class CatalogTest(ServiceFixture):
         self.post("catalog/select", status=404, **query)
         self.assertEqual([], self.post("catalog")["works"])
 
+    def test_recommendation_only_work_selects_and_delivers_without_merchants(self):
+        recommendations = [dict(id="r1", kind="ITEM", name="打抛饭", merchantName="泰岛蛋", reason="锅气足")]
+        work = self.publish(merchants=[], recommendations=recommendations)
+        self.assertEqual([], work["entryIds"])
+        preview = self.post("catalog/select", id=work["id"], contentVersion=1, entryIds=[])
+        self.assertEqual([], preview["content"]["merchants"])
+        self.assertEqual(recommendations, preview["content"]["recommendations"])
+        delivered = self.post(
+            "catalog/deliver", id=work["id"], contentVersion=1, entryIds=[],
+            confirmToken=preview["confirmToken"],
+        )
+        self.assertEqual([], delivered["content"]["merchants"])
+        self.assertEqual(recommendations, delivered["content"]["recommendations"])
+
     def test_import_counts_are_per_install_version_independent_and_consistent(self):
         work = self.publish(name="计数清单")
         query = dict(id=work["id"], contentVersion=1, entryIds=work["entryIds"])

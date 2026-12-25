@@ -57,6 +57,41 @@ class DiscoveryTest {
         assertThat(runCatching { service.select(item, chosen) }.isFailure).isTrue()
     }
 
+    @Test fun recommendationOnlyWorkSelectsWithoutMerchantIds() = runBlocking {
+        val rec = ListRecommendation(
+            id = "r1", kind = ListRecommendation.KIND_ITEM, name = "打抛饭",
+            merchantName = "泰岛蛋", reason = "锅气足",
+        )
+        val recWork = work.copy(
+            id = "work-rec", name = "只推一道菜", merchants = emptyList(), recommendations = listOf(rec),
+        )
+        var sentEmptyIds = false
+        val service = CampusListService { path, body, _ ->
+            check(path == "catalog/select")
+            sentEmptyIds = body["entryIds"] == Json.encodeToJsonElement(emptyList<String>())
+            assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
+            Json.encodeToJsonElement(
+                CatalogDelivery(
+                    id = recWork.id, contentVersion = recWork.contentVersion, updated = recWork.updated,
+                    entryIds = emptyList(),
+                    content = Submission(
+                        school = recWork.school, campus = recWork.campus, name = recWork.name,
+                        author = recWork.author, note = recWork.note, merchants = emptyList(),
+                        schemaVersion = recWork.schemaVersion, senderAppVersion = recWork.senderAppVersion,
+                        recommendations = listOf(rec),
+                    ),
+                    confirmToken = "confirm-rec",
+                ),
+            ).jsonObject
+        }
+        val delivery = service.select(recWork, emptyList())
+        assertThat(sentEmptyIds).isTrue()
+        assertThat(delivery.content.merchants).isEmpty()
+        assertThat(delivery.content.recommendations).containsExactly(rec)
+        // A work without independent recommendations still requires at least one merchant entry.
+        assertThat(runCatching { service.select(work.copy(merchants = emptyList()), emptyList()) }.isFailure).isTrue()
+    }
+
     @Test fun unsupportedSchemaVersionIsRejectedBeforeSelectCall() = runBlocking {
         var selectCalls = 0
         val service = CampusListService { path, _, _ ->
