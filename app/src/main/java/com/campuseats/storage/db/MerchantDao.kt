@@ -58,6 +58,9 @@ interface MerchantDao {
 
     @Query("DELETE FROM merchant_group_cross_ref WHERE merchantId = :merchantId")
     suspend fun deleteGroupCrossRefsForMerchant(merchantId: String)
+
+    @Query("DELETE FROM merchant_group_cross_ref WHERE merchantId = :merchantId AND groupId = :groupId")
+    suspend fun deleteGroupCrossRef(merchantId: String, groupId: String)
 }
 
 @Dao

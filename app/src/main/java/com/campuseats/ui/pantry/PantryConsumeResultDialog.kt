@@ -27,6 +27,7 @@ internal fun PantryConsumeResultBar(
     onUndo: () -> Unit,
     onLogMeal: () -> Unit,
     onDismiss: () -> Unit,
+    count: Int = 1,
 ) {
     val remaining = (item.quantity - 1).coerceAtLeast(0)
     Surface(
@@ -42,7 +43,9 @@ internal fun PantryConsumeResultBar(
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             Text(
-                text = if (remaining > 0) {
+                text = if (count > 1) {
+                    "本轮已扣减 $count 份"
+                } else if (remaining > 0) {
                     "已消耗 1 ${item.unit}「${item.itemName}」，这批还剩 $remaining ${item.unit}。"
                 } else {
                     "已消耗 1 ${item.unit}「${item.itemName}」，这批已吃完，移入历史批次。"

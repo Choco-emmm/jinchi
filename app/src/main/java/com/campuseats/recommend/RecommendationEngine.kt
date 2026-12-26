@@ -18,6 +18,8 @@ data class RecommendationFilters(
     val stance: MerchantStance? = null,
     /** 到店场所子类型过滤；null 表示不按子类型区分（含「只看食堂」）。 */
     val venueKind: OnSiteKind? = null,
+    /** 本餐限定的食堂 ID 集合（场所 ID 或旧版食堂商家 ID）；空集合表示不限定食堂。 */
+    val canteenPlaceIds: Set<String> = emptySet(),
 )
 
 sealed interface RecommendationReason {
@@ -74,6 +76,8 @@ data class Recommendation(
     val session: BookableMealActivity? = null,
     /** 非空表示这张牌是囤货现货候选；profile 仅为合成展示画像，不指向商家库。 */
     val pantryItem: PantryItem? = null,
+    /** 归属食堂分层标识（食堂场所 ID 或旧版食堂商家 ID），用于翻牌分层均衡权重。 */
+    val canteenGroupId: String? = null,
 ) {
     val activityId: String? get() = session?.activityId
     val merchantName: String get() = pantryItem?.itemName ?: profile.merchant.name
@@ -111,6 +115,7 @@ class RecommendationEngine(
         policy: RecommendationPoolPolicy = RecommendationPoolPolicy.DEFAULT,
         bookableMeals: List<BookableMealActivity> = emptyList(),
         targetSlot: MealSlot? = null,
+        canteenGroupByMerchant: Map<String, String> = emptyMap(),
     ): List<Recommendation> {
         val recentFrom = nowEpochMillis - recentWindowDays * MILLIS_PER_DAY
         val bookableByMerchant = bookableMeals.groupBy { it.merchantId }
@@ -129,6 +134,10 @@ class RecommendationEngine(
             .filter { filters.stance == null || it.merchant.stance == filters.stance }
             .filter { filters.stance != null || it.merchant.stance != MerchantStance.AVOID }
             .filter { filters.venueKind == null || it.merchant.venueKind == filters.venueKind }
+            .filter {
+                filters.canteenPlaceIds.isEmpty() ||
+                    canteenGroupByMerchant[it.merchant.id] in filters.canteenPlaceIds
+            }
             .filter { filters.groupId == null || it.groups.any { group -> group.id == filters.groupId } }
             .mapNotNull { profile ->
                 val records = recordsByMerchant[profile.merchant.id].orEmpty()
@@ -142,7 +151,17 @@ class RecommendationEngine(
                     AntiRepeatMode.HARD_EXCLUDE -> if (downgraded) return@mapNotNull null
                     AntiRepeatMode.DOWNGRAGE -> Unit
                 }
-                build(profile, records, recentFrom, cutOff, lastEatenAt, nowEpochMillis, downgraded, targetSlot)
+                build(
+                    profile = profile,
+                    records = records,
+                    recentFrom = recentFrom,
+                    urgentCutoff = cutOff,
+                    lastEatenAt = lastEatenAt,
+                    now = nowEpochMillis,
+                    recentlyEatenWithinWindow = downgraded,
+                    targetSlot = targetSlot,
+                    canteenGroupId = canteenGroupByMerchant[profile.merchant.id],
+                )
             }
             .sortedWith(
                 compareByDescending<Recommendation> { it.score }
@@ -167,6 +186,7 @@ class RecommendationEngine(
         now: Long,
         recentlyEatenWithinWindow: Boolean,
         targetSlot: MealSlot?,
+        canteenGroupId: String? = null,
     ): Recommendation {
         // 14 天近期权重只统计带时间的记录；不记时间的补录记录跳过时间窗口计算。
         val recentGood = records.count {
@@ -244,6 +264,7 @@ class RecommendationEngine(
             recentGoodCount = recentGood,
             urgentCutoffAtEpochMillis = urgentCutoff,
             recentlyEatenWithinWindow = recentlyEatenWithinWindow,
+            canteenGroupId = canteenGroupId,
         )
     }
 

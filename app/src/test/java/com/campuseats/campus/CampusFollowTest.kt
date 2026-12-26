@@ -21,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -31,6 +32,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CampusFollowTest {
+    @Test fun singleShopDoesNotReplaceOlderFollows() {
+        val original = FollowScope(FollowScopeKind.SELECTED_DISHES, dishes = listOf(FollowedDish("a", "可颂")))
+        val shop = FollowScope(FollowScopeKind.SELECTED_ENTRIES, entryIds = listOf("b"))
+        val combined = original.includingShops(shop).includingShops(shop)
+        assertThat(combined.entryIds).containsExactly("b")
+        assertThat(combined.coveredEntryIds()).containsExactly("a", "b")
+        assertThat(combined.covers("a", "可颂")).isTrue()
+        assertThat(combined.covers("a", null)).isFalse()
+        assertThat(combined.covers("b", null)).isTrue()
+        assertThat(FollowScope().includingShops(shop)).isEqualTo(FollowScope())
+    }
+
     @get:Rule val tempFolder = TemporaryFolder()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
@@ -176,6 +189,168 @@ class CampusFollowTest {
         assertThat(conflict.result.skippedConflicts.single()).contains("保留本机")
         assertThat(container.merchantRepository.getMerchant(localId)!!.merchant.bookingWindowRules.single().cutoffMinuteOfDay)
             .isEqualTo(10 * 60 + 30)
+    }
+
+    @Test
+    fun previewFlagsConflictsWhenLocalManualEditDivergesFromAdoptedBaseline(): Unit = runBlocking {
+        val container = newContainer(tempFolder.newFolder("follows-c"))
+        val v8 = delivery(8, listOf("e1" to oldMerchant("老张轻食")))
+        val work8 = work(8, listOf("e1" to "老张轻食"))
+        val committed = container.commitCatalog(v8, container.previewCatalog(v8))
+        val localId = committed.rows.single().merchantId
+        val followed = container.campusFollowStore.follow(work8, v8, 1L)
+
+        // 本机人工修改预订窗口，偏离已采纳基线。
+        container.merchantRepository.updateBookingWindowRules(localId, listOf(lunchRule(10 * 60 + 30)))
+
+        val changed = oldMerchant("老张轻食").copy(
+            ruleNote = "第9版规则",
+            bookingWindowRules = listOf(lunchRule(10 * 60)),
+        )
+        val v9 = delivery(9, listOf("e1" to changed))
+        val work9 = work(9, listOf("e1" to "老张轻食"))
+        val preview = container.campusCatalogUpdateService.preview(followed, work9, v9)
+        val entry = preview.updated.single()
+        assertThat(entry.conflictFields.map { it.field }).containsExactly(ShareableField.BOOKING_WINDOWS)
+        assertThat(entry.cleanChanges.map { it.field }).containsExactly(ShareableField.RULE_NOTE)
+        assertThat(preview.summary.updated).isEqualTo(1)
+        assertThat(preview.summary.conflicts).isEqualTo(1)
+    }
+
+    @Test
+    fun skipAndEndedStateRoundtripsAndLegacyFileKeepsDefaults(): Unit = runBlocking {
+        val dir = tempFolder.newFolder("roundtrip-b14")
+        val store = CampusFollowStore(dir)
+        val base = work(8, listOf("e1" to "老张轻食"))
+        val baseDelivery = delivery(8, listOf("e1" to oldMerchant("老张轻食")))
+        store.follow(base, baseDelivery, 1L, FollowMode.FOLLOW_AND_IMPORT)
+        store.skipVersion(base.id, 8)
+        store.markEnded(base.id, listOf("e2"), listOf(FollowedDish("e3", "招牌奶茶")))
+
+        val reopened = CampusFollowStore(dir).get(base.id)!!
+        assertThat(reopened.skippedVersions).containsExactly(8)
+        assertThat(reopened.endedEntries).containsExactly("e2")
+        assertThat(reopened.endedDishes).containsExactly(FollowedDish("e3", "招牌奶茶"))
+        assertThat(reopened.isSkipped(8)).isTrue()
+        assertThat(reopened.hasEndedDish(FollowedDish("e3", "招牌奶茶"))).isTrue()
+
+        // 旧版 JSON（无 skip/ended 字段）解码回落默认空集合。
+        val legacyJson = """
+            {
+              "workId": "legacy", "name": "旧清单", "school": "大学", "campus": "东区",
+              "author": "旧作者", "adoptedVersion": 3, "followedAtEpochMillis": 1,
+              "baseline": {
+                "id": "legacy", "contentVersion": 3, "updated": 1,
+                "entryIds": [], "content": {
+                  "school": "大学", "campus": "东区", "name": "旧清单", "author": "旧作者",
+                  "note": "", "merchants": [], "schemaVersion": $RULE_PACK_VERSION,
+                  "senderAppVersion": { "code": 1, "name": "1.0" }
+                }
+              },
+              "history": []
+            }
+        """.trimIndent()
+        val legacy = Json { ignoreUnknownKeys = true }.decodeFromString<FollowedList>(legacyJson)
+        assertThat(legacy.skippedVersions).isEmpty()
+        assertThat(legacy.endedEntries).isEmpty()
+        assertThat(legacy.endedDishes).isEmpty()
+    }
+
+    @Test
+    fun applyFailureRollsBackFollowStateLocalEditsBindingsAndLeavesNoPartialWrite() {
+        runBlocking {
+        val dir = tempFolder.newFolder("follows-rollback")
+        val container = newContainer(dir)
+        val v8 = delivery(8, listOf("e1" to oldMerchant("老张轻食"), "e2" to oldMerchant("被移除商家")))
+        val work8 = work(8, listOf("e1" to "老张轻食", "e2" to "被移除商家"))
+        val committed8 = container.commitCatalog(v8, container.previewCatalog(v8))
+        val local1 = committed8.rows.single { it.entryId == "e1" }.merchantId
+        val local2 = committed8.rows.single { it.entryId == "e2" }.merchantId
+        // 本机人工修改与群/来源绑定：失败回退必须原样保留。
+        container.merchantRepository.updateBookingWindowRules(local1, listOf(lunchRule(cutoffMinute = 10 * 60 + 15)))
+        val source = container.watchSourceRepository.save(
+            merchantId = local2, sourceName = "被移除商家群", sourceType = WatchSourceType.GROUP_CHAT,
+        )
+        container.campusFollowStore.follow(work8, v8, 1_760_000_000_000L)
+
+        val newMerchant = RulePackMerchant(name = "新店", supplyMode = "CAMPUS_GROUP_MEAL", ruleNote = "第9版新增")
+        val changedOld = oldMerchant("老张轻食").copy(
+            ruleNote = "第9版规则",
+            bookingWindowRules = listOf(lunchRule(cutoffMinute = 10 * 60)),
+        )
+        val v9 = delivery(9, listOf("e1" to changedOld, "e3" to newMerchant))
+        val work9 = work(9, listOf("e1" to "老张轻食", "e3" to "新店"))
+
+        // 在新增条目落库之后、采纳更新之前注入模拟失败。
+        val failingService = CampusCatalogUpdateService(
+            container.database, container.backupService, container.campusFollowStore, container.clock,
+        ) { throw IllegalStateException("simulated mid-apply failure") }
+
+        val failure = runCatching {
+            failingService.apply(work9, v9, CatalogUpdateSelection(addedEntryIds = setOf("e3")))
+        }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(IllegalStateException::class.java)
+
+        // 关注记录仍停留在旧版本，未写入历史或采纳字段。
+        val persisted = container.campusFollowStore.get(work8.id)!!
+        assertThat(persisted.adoptedVersion).isEqualTo(8)
+        assertThat(persisted.history).isEmpty()
+        assertThat(persisted.skippedVersions).isEmpty()
+        assertThat(persisted.endedEntries).isEmpty()
+
+        // 本机人工修改、商家与群/来源绑定原样保留。
+        assertThat(container.merchantRepository.getMerchant(local1)!!.merchant.bookingWindowRules.single().cutoffMinuteOfDay)
+            .isEqualTo(10 * 60 + 15)
+        assertThat(container.merchantRepository.getMerchant(local2)).isNotNull()
+        assertThat(container.watchSourceRepository.listForMerchant(local2).map { it.id }).contains(source.id)
+
+        // 无部分写入：新增商家与新增导入行都不存在，导入行回到初始 e1/e2。
+        val names = container.merchantRepository.observeMerchantNameIndex().first()
+        assertThat(names.values).doesNotContain("新店")
+        val imports = container.database.catalogImportDao().forWork(work8.id)
+        assertThat(imports.map { it.entryId }).containsExactly("e1", "e2")
+        }
+    }
+
+    @Test
+    fun cancelOrEmptySelectionLeavesFollowStateLocalDataAndImportsUntouched() {
+        runBlocking {
+        val dir = tempFolder.newFolder("follows-cancel")
+        val container = newContainer(dir)
+        val v8 = delivery(8, listOf("e1" to oldMerchant("老张轻食"), "e2" to oldMerchant("被移除商家")))
+        val work8 = work(8, listOf("e1" to "老张轻食", "e2" to "被移除商家"))
+        val committed8 = container.commitCatalog(v8, container.previewCatalog(v8))
+        val local1 = committed8.rows.single { it.entryId == "e1" }.merchantId
+        val local2 = committed8.rows.single { it.entryId == "e2" }.merchantId
+        container.merchantRepository.updateBookingWindowRules(local1, listOf(lunchRule(cutoffMinute = 10 * 60 + 15)))
+        val source = container.watchSourceRepository.save(
+            merchantId = local2, sourceName = "被移除商家群", sourceType = WatchSourceType.GROUP_CHAT,
+        )
+        container.campusFollowStore.follow(work8, v8, 1L)
+
+        val changedOld = oldMerchant("老张轻食").copy(ruleNote = "第9版规则")
+        val newMerchant = RulePackMerchant(name = "新店", supplyMode = "CAMPUS_GROUP_MEAL")
+        val v9 = delivery(9, listOf("e1" to changedOld, "e3" to newMerchant))
+        val work9 = work(9, listOf("e1" to "老张轻食", "e3" to "新店"))
+
+        // 空选择等价于取消确认：校验直接失败，不产生任何写入。
+        val failure = runCatching {
+            container.campusCatalogUpdateService.apply(work9, v9, CatalogUpdateSelection())
+        }.exceptionOrNull()
+        assertThat(failure).isInstanceOf(IllegalStateException::class.java)
+
+        val persisted = container.campusFollowStore.get(work8.id)!!
+        assertThat(persisted.adoptedVersion).isEqualTo(8)
+        assertThat(persisted.history).isEmpty()
+        assertThat(container.merchantRepository.getMerchant(local1)!!.merchant.bookingWindowRules.single().cutoffMinuteOfDay)
+            .isEqualTo(10 * 60 + 15)
+        assertThat(container.merchantRepository.getMerchant(local2)).isNotNull()
+        assertThat(container.watchSourceRepository.listForMerchant(local2).map { it.id }).contains(source.id)
+        val names = container.merchantRepository.observeMerchantNameIndex().first()
+        assertThat(names.values).doesNotContain("新店")
+        val imports = container.database.catalogImportDao().forWork(work8.id)
+        assertThat(imports.map { it.entryId }).containsExactly("e1", "e2")
+        }
     }
 
     @org.junit.After

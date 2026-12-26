@@ -79,6 +79,7 @@ fun GroupListImportDialog(
     globalKeywords: StoredKeywordList = StoredKeywordList(),
     defaultTriggerAtAll: Boolean = false,
     existingWatchSources: List<WatchSource> = emptyList(),
+    launcher: com.campuseats.core.ExternalLaunchPort? = null,
 ) {
     val availableMerchants = remember(merchants, scopedMerchantId) {
         if (scopedMerchantId == null) merchants else merchants.filter { it.merchant.id == scopedMerchantId }
@@ -204,6 +205,20 @@ fun GroupListImportDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
+                if (launcher != null) {
+                    var status by remember { mutableStateOf("只复制提示词，不发送图片。请先遮挡头像、私聊和无关信息。") }
+                    TextButton(onClick = {
+                        status = runCatching {
+                            launcher.copyToClipboard(
+                                "群列表识别",
+                                "请从我提供的截图中提取餐饮团购微信群名，每行一个，保留原文和编号。" +
+                                    "不要输出聊天预览、联系人、时间、未读数或导航文字。看不清的内容不要猜测。",
+                            )
+                            "已复制，可自行交给 AI 处理并核对群名"
+                        }.getOrDefault("复制失败，请重试")
+                    }) { Text("复制群列表识别提示词") }
+                    Text(status, style = MaterialTheme.typography.bodySmall)
+                }
                 if (recognition != null && photoPort != null && visionDecision !is VisionDecision.EntryHidden) {
                     OutlinedButton(
                         onClick = {

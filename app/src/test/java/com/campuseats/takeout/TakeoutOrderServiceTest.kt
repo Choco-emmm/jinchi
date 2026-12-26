@@ -84,8 +84,12 @@ class TakeoutOrderServiceTest {
 
     private fun service() = TakeoutOrderService(repository, preferences, fakeL2)
 
-    private fun snapshot(title: String?, text: String?) = NotificationSnapshot(
-        packageName = PlatformPackages.MEITUAN,
+    private fun snapshot(
+        title: String?,
+        text: String?,
+        packageName: String = PlatformPackages.MEITUAN,
+    ) = NotificationSnapshot(
+        packageName = packageName,
         channelId = null,
         category = null,
         title = title,
@@ -176,5 +180,61 @@ class TakeoutOrderServiceTest {
         val prefs = preferences.observePreferences().first()
         assertThat(prefs.takeoutEnabledPlatforms).isEmpty()
         assertThat(prefs.aiTextParseEnabled).isFalse()
+    }
+
+    @Test
+    fun `taobao disabled drops notification and persists nothing`() = runTest {
+        val result = service().handle(
+            snapshot("【淘宝闪购】北门粥铺", "商家已接单", PlatformPackages.TAOBAO),
+        )
+        assertThat(result).isNull()
+        assertThat(repository.getAll()).isEmpty()
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
+    fun `meituan enabled but taobao disabled drops the taobao notification`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
+
+        val result = service().handle(
+            snapshot("【淘宝闪购】北门粥铺", "商家已接单", PlatformPackages.TAOBAO),
+        )
+
+        assertThat(result).isNull()
+        assertThat(repository.getAll()).isEmpty()
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
+    fun `enabled taobao persists a taobao order without AI call`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, true)
+
+        val result = service().handle(
+            snapshot("【淘宝闪购】北门粥铺", "商家已接单 订单号 87654321", PlatformPackages.TAOBAO),
+        )
+
+        assertThat(result).isInstanceOf(TakeoutApplyResult.Created::class.java)
+        val order = repository.getAll().single()
+        assertThat(order.platform).isEqualTo(ChannelPlatform.TAOBAO_SHANGOU)
+        assertThat(order.platformOrderId).isEqualTo("87654321")
+        assertThat(order.aiAssisted).isFalse()
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
+    fun `ai on taobao enriches order id and reports taobao source label`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, true)
+        preferences.setAiTextParseEnabled(true)
+
+        service().handle(
+            snapshot("【淘宝闪购】北门粥铺", "商家已接单", PlatformPackages.TAOBAO),
+        )
+
+        val order = repository.getAll().single()
+        assertThat(order.platformOrderId).isEqualTo("98765432")
+        assertThat(order.aiAssisted).isTrue()
+        assertThat(fakeL2.calls).hasSize(1)
+        assertThat(fakeL2.calls.single().sourceLabel)
+            .isEqualTo(ChannelPlatform.TAOBAO_SHANGOU.displayName)
     }
 }

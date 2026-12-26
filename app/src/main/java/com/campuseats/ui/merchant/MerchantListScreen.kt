@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Unarchive
@@ -89,8 +90,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.displayTitle
+import com.campuseats.storage.GroupAssignMode
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MerchantFilter
+import com.campuseats.storage.MerchantMatchReason
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
@@ -100,9 +103,12 @@ import com.campuseats.ui.components.StancePill
 import com.campuseats.ui.components.StatusPill
 import com.campuseats.ui.components.SupplyModePill
 
-/** 商家列表排序方式：默认收藏置顶，可切换开团优先或按名称排序。 */
+/** 商家列表排序方式：默认收藏置顶，可按常吃、最近使用、开团优先或名称排序。 */
 enum class MerchantSort(val label: String) {
     FAVORITE_FIRST("收藏置顶"),
+    FREQUENT("常吃优先"),
+    RECENT("最近使用"),
+    RECENTLY_ADDED("最近添加"),
     ACTIVE_FIRST("正在开团优先"),
     NAME_ASC("按名称排序"),
 }
@@ -115,6 +121,7 @@ fun MerchantListScreen(
     filter: MerchantFilter,
     onFilterChange: (MerchantFilter) -> Unit,
     onCreateMerchant: () -> Unit,
+    onOpenPlaces: () -> Unit = {},
     onOpenDetail: (String) -> Unit,
     onLaunchPreferred: (MerchantProfile) -> Unit,
     onEditMerchant: (String) -> Unit,
@@ -122,6 +129,12 @@ fun MerchantListScreen(
     onDeleteGroup: (String) -> Unit,
     onRestoreMerchant: (String) -> Unit = {},
     onBatchDeleteMerchants: (List<String>) -> Unit = {},
+    onBatchSetStance: (List<String>, MerchantStance) -> Unit = { _, _ -> },
+    onBatchSetArchived: (List<String>, Boolean) -> Unit = { _, _ -> },
+    onBatchAssignGroup: (List<String>, String, GroupAssignMode) -> Unit = { _, _, _ -> },
+    onBringToListEditor: (List<String>) -> Unit = {},
+    shareSelected: (@Composable (List<String>, () -> Unit) -> Unit)? = null,
+    reasons: Map<String, List<MerchantMatchReason>> = emptyMap(),
     onImportFavorites: () -> Unit = {},
     onImportGroupList: () -> Unit = {},
     onOpenCampusLists: () -> Unit = {},
@@ -147,6 +160,14 @@ fun MerchantListScreen(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showBatchDeleteConfirm by remember { mutableStateOf(false) }
+    var showBatchStanceDialog by remember { mutableStateOf(false) }
+    var showBatchArchiveDialog by remember { mutableStateOf(false) }
+    var showBatchGroupDialog by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf<List<String>?>(null) }
+    sharing?.let { ids -> shareSelected?.invoke(ids) { sharing = null } }
+    var showBatchActionsMenu by remember { mutableStateOf(false) }
+    var pickedGroupId by remember { mutableStateOf<String?>(null) }
+    var groupAttachMode by remember { mutableStateOf(GroupAssignMode.ATTACH) }
     var campusExpanded by rememberSaveable { mutableStateOf(false) }
     val useInlineCreateAction = LocalDensity.current.fontScale >= 1.25f ||
         LocalConfiguration.current.screenWidthDp <= 360
@@ -376,6 +397,65 @@ fun MerchantListScreen(
                         ) {
                             Text(if (allVisibleSelected) "取消全选" else "全选")
                         }
+                        Box {
+                            IconButton(
+                                onClick = { showBatchActionsMenu = true },
+                                enabled = selectedIds.isNotEmpty(),
+                                modifier = Modifier.testTag("merchant_batch_actions_menu"),
+                            ) {
+                                Icon(Icons.Default.MoreVert, contentDescription = "批量操作")
+                            }
+                            DropdownMenu(
+                                expanded = showBatchActionsMenu,
+                                onDismissRequest = { showBatchActionsMenu = false },
+                            ) {
+                                DropdownMenuItem(
+                                    text = { Text("批量改印象") },
+                                    leadingIcon = { Icon(Icons.Default.Star, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        showBatchStanceDialog = true
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_stance"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("批量改分组") },
+                                    leadingIcon = { Icon(Icons.Default.FolderOpen, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        pickedGroupId = null
+                                        showBatchGroupDialog = true
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_group"),
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("批量归档 / 恢复") },
+                                    leadingIcon = { Icon(Icons.Default.Unarchive, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        showBatchArchiveDialog = true
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_archive"),
+                                )
+                                if (shareSelected != null) DropdownMenuItem(
+                                    text = { Text("分享所选商家") },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        sharing = selectedIds.toList()
+                                    },
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("带入食单编辑器") },
+                                    leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null) },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        onBringToListEditor(selectedIds.toList())
+                                        exitSelectionMode()
+                                    },
+                                    modifier = Modifier.testTag("merchant_batch_action_list"),
+                                )
+                            }
+                        }
                         Button(
                             onClick = { showBatchDeleteConfirm = true },
                             enabled = selectedIds.isNotEmpty(),
@@ -398,6 +478,10 @@ fun MerchantListScreen(
             } else if (!useInlineCreateAction) {
                 // Keep the creation action outside the scrolling cards, never over their actions.
                 Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.End) {
+                    TextButton(onClick = onOpenPlaces, modifier = Modifier.testTag("merchant_open_places")) {
+                        Icon(Icons.Default.Place, contentDescription = null)
+                        Text("场所")
+                    }
                     TextButton(onClick = onCreateMerchant, modifier = Modifier.testTag("fab_create_merchant")) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Text("新建商家")
@@ -405,16 +489,28 @@ fun MerchantListScreen(
                 }
             }
             if (!selectionMode && useInlineCreateAction) {
-                FilledTonalButton(
-                    onClick = onCreateMerchant,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                        .testTag("merchant_create_inline_action"),
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text("新建商家")
+                    FilledTonalButton(
+                        onClick = onCreateMerchant,
+                        modifier = Modifier.weight(1f).testTag("merchant_create_inline_action"),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                    ) {
+                        Icon(Icons.Default.Add, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("新建商家")
+                    }
+                    OutlinedButton(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        onClick = onOpenPlaces,
+                        modifier = Modifier.testTag("merchant_open_places"),
+                    ) {
+                        Icon(Icons.Default.Place, contentDescription = null)
+                        Spacer(Modifier.width(8.dp))
+                        Text("场所")
+                    }
                 }
             }
 
@@ -427,6 +523,8 @@ fun MerchantListScreen(
                     .testTag("merchant_list"),
             ) {
                 item(key = "merchant_filter_header") {
+                    // 多选沿用当前筛选结果，给选中的商家和批量操作留出空间。
+                    if (selectionMode) return@item
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -480,11 +578,9 @@ fun MerchantListScreen(
                             }
                         }
 
-                        // 主要分类单排：供给形态。
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        // 供给形态和实体店类型数量有限，窄屏换行，避免末项被截断。
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             FilterChip(
@@ -513,10 +609,8 @@ fun MerchantListScreen(
 
                         // 到店子类型（仅到店形态有意义）：食堂 / 普通餐厅 / 饮品店 / 通用实体店。
                         if (filter.supplyMode == SupplyMode.ON_SITE) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilterChip(
@@ -555,7 +649,7 @@ fun MerchantListScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
-                                            Text("同校清单 ⌄")
+                                            Text("食单 ⌄")
                                         }
                                     },
                                     modifier = Modifier.testTag("merchant_campus_expand"),
@@ -626,7 +720,7 @@ fun MerchantListScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 32.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .testTag("merchant_empty_state"),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -637,16 +731,6 @@ fun MerchantListScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "点击新建商家，或批量导入已有清单 / 截图 / 清单文件。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Button(onClick = onCreateMerchant) {
-                                Text("新建商家")
-                            }
-                            Spacer(Modifier.height(10.dp))
                             OutlinedButton(
                                 onClick = { showBatchAddSheet = true },
                                 modifier = Modifier
@@ -669,6 +753,7 @@ fun MerchantListScreen(
                         MerchantListCard(
                             profile = profile,
                             artHistory = artHistory[id].orEmpty(),
+                            reasons = reasons[id].orEmpty(),
                             selectionMode = selectionMode,
                             selected = id in selectedIds,
                             onClick = {
@@ -774,8 +859,8 @@ fun MerchantListScreen(
                     )
                 }
                 BatchAddSourceRow(
-                    title = "从同校清单导入",
-                    description = "浏览同校共享清单，预览差异后增量导入商家与资料",
+                    title = "从食单导入",
+                    description = "浏览共享食单，预览差异后增量导入商家与资料",
                     icon = Icons.Default.Star,
                     tag = "merchant_batch_add_campus",
                     onClick = {
@@ -802,7 +887,7 @@ fun MerchantListScreen(
                         .fillMaxWidth()
                         .testTag("merchant_batch_add_campus_manage"),
                 ) {
-                    Text("同校清单管理与浏览")
+                    Text("食单管理与浏览")
                 }
             }
         }
@@ -847,6 +932,159 @@ fun MerchantListScreen(
                 TextButton(
                     onClick = { showBatchDeleteConfirm = false },
                     modifier = Modifier.testTag("merchant_batch_delete_cancel"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    if (showBatchStanceDialog && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchStanceDialog = false },
+            modifier = Modifier.testTag("merchant_batch_stance_dialog"),
+            title = { Text("批量修改印象 · $count 家") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MerchantStance.entries.forEach { stance ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .combinedClickable(
+                                    onClick = {
+                                        val ids = selectedIds.toList()
+                                        showBatchStanceDialog = false
+                                        exitSelectionMode()
+                                        onBatchSetStance(ids, stance)
+                                    }
+                                )
+                                .testTag("merchant_stance_option_${stance.name}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            StancePill(stance)
+                            Text(stance.displayName, style = MaterialTheme.typography.bodyLarge)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatchStanceDialog = false },
+                    modifier = Modifier.testTag("merchant_batch_stance_cancel"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    if (showBatchArchiveDialog && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchArchiveDialog = false },
+            modifier = Modifier.testTag("merchant_batch_archive_dialog"),
+            title = { Text("批量归档 · $count 家") },
+            text = { Text("将所选商家归档或恢复归档；选择取消则不做任何修改。") },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val ids = selectedIds.toList()
+                            showBatchArchiveDialog = false
+                            exitSelectionMode()
+                            onBatchSetArchived(ids, false)
+                        },
+                        modifier = Modifier.testTag("merchant_batch_archive_restore"),
+                    ) {
+                        Text("恢复归档")
+                    }
+                    Button(
+                        onClick = {
+                            val ids = selectedIds.toList()
+                            showBatchArchiveDialog = false
+                            exitSelectionMode()
+                            onBatchSetArchived(ids, true)
+                        },
+                        modifier = Modifier.testTag("merchant_batch_archive_confirm"),
+                    ) {
+                        Text("归档")
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatchArchiveDialog = false },
+                    modifier = Modifier.testTag("merchant_batch_archive_cancel"),
+                ) {
+                    Text("取消")
+                }
+            },
+        )
+    }
+
+    if (showBatchGroupDialog && selectedIds.isNotEmpty()) {
+        val count = selectedIds.size
+        AlertDialog(
+            onDismissRequest = { showBatchGroupDialog = false },
+            modifier = Modifier.testTag("merchant_batch_group_dialog"),
+            title = { Text("批量改分组 · $count 家") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FilterChip(
+                            selected = groupAttachMode == GroupAssignMode.ATTACH,
+                            onClick = { groupAttachMode = GroupAssignMode.ATTACH },
+                            label = { Text("加入分组") },
+                            modifier = Modifier.testTag("merchant_batch_group_mode_attach"),
+                        )
+                        FilterChip(
+                            selected = groupAttachMode == GroupAssignMode.DETACH,
+                            onClick = { groupAttachMode = GroupAssignMode.DETACH },
+                            label = { Text("移出分组") },
+                            modifier = Modifier.testTag("merchant_batch_group_mode_detach"),
+                        )
+                    }
+                    if (groups.isEmpty()) {
+                        Text("暂无自定义分组", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    } else {
+                        groups.forEach { group ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .combinedClickable(onClick = { pickedGroupId = group.id })
+                                    .testTag("merchant_batch_group_option_${group.id}"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Checkbox(checked = pickedGroupId == group.id, onCheckedChange = { pickedGroupId = group.id })
+                                Text("#${group.name}", style = MaterialTheme.typography.bodyLarge)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val groupId = pickedGroupId ?: return@Button
+                        val ids = selectedIds.toList()
+                        showBatchGroupDialog = false
+                        exitSelectionMode()
+                        onBatchAssignGroup(ids, groupId, groupAttachMode)
+                    },
+                    enabled = pickedGroupId != null,
+                    modifier = Modifier.testTag("merchant_batch_group_confirm"),
+                ) {
+                    Text("确定")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showBatchGroupDialog = false },
+                    modifier = Modifier.testTag("merchant_batch_group_cancel"),
                 ) {
                     Text("取消")
                 }
@@ -930,13 +1168,13 @@ private fun CampusListsBanner(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "同校清单",
+                    text = "食单",
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                 )
                 Text(
-                    text = campusLabel?.let { "当前：$it" } ?: "浏览同校清单与同学推荐",
+                    text = campusLabel?.let { "当前：$it" } ?: "浏览食单与同学推荐",
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -947,7 +1185,7 @@ private fun CampusListsBanner(
                 onClick = onOpen,
                 modifier = Modifier.testTag("merchant_campus_open").size(36.dp),
             ) {
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "进入同校清单")
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = "进入食单")
             }
             TextButton(
                 onClick = onCollapse,
@@ -1029,6 +1267,7 @@ private fun MerchantSortBottomSheet(
 private fun MerchantListCard(
     profile: MerchantProfile,
     artHistory: List<String>,
+    reasons: List<MerchantMatchReason>,
     selectionMode: Boolean,
     selected: Boolean,
     onClick: () -> Unit,
@@ -1109,6 +1348,20 @@ private fun MerchantListCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                    if (reasons.isNotEmpty()) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            reasons.take(4).forEach { reason ->
+                                StatusPill(
+                                    text = reason.label,
+                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                )
+                            }
+                        }
                     }
                 }
                 if (selectionMode) {

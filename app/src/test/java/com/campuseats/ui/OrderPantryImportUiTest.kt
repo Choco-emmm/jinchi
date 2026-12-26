@@ -150,7 +150,7 @@ class OrderPantryImportUiTest {
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("segment_HISTORY").performScrollTo().performClick()
-        composeRule.waitForText("已跟团 · 1 笔 ¥24.00").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("已跟团 · 1 笔 2 件 ¥24.00 · 已入库", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("order_summary_${activityId}_0").assertDoesNotExist()
         composeRule.onNodeWithTag("card_main_joined_$activityId").performScrollTo().performClick()
         composeRule.waitForText("开团活动详情").assertIsDisplayed()
@@ -221,6 +221,33 @@ class OrderPantryImportUiTest {
         composeRule.onNodeWithTag("import_order_confirm").performClick()
         composeRule.waitForIdle()
         assertThat(saved.map { it.referencePriceCents }).containsExactly(334L, 333L).inOrder()
+    }
+
+    @Test
+    fun orderImportDialogShowsAlreadyStockedQuantityForLinkedBatches() {
+        val order = runBlocking { container.groupBuyOrderRepository.getOrder(orderId)!! }
+        val existing = runBlocking {
+            container.pantryRepository.upsert(
+                PantryItemDraft(
+                    merchantId = merchantId,
+                    itemName = "冷冻贝果",
+                    quantity = 2,
+                    unit = "份",
+                    storageType = PantryStorageType.FREEZER,
+                    sourceOrderId = orderId,
+                ),
+            )
+        }
+        var saved = emptyList<PantryItemDraft>()
+        composeRule.setThemedContent {
+            com.campuseats.ui.groupbuy.OrderPantryImportDialog(
+                order, merchantId, "店", 20000, true, {}, { saved = it }, listOf(existing),
+            )
+        }
+        composeRule.onNodeWithText("已入库 2 份", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("import_order_confirm").performClick()
+        composeRule.waitForIdle()
+        assertThat(saved.single().sourceOrderId).isEqualTo(orderId)
     }
 }
 

@@ -38,21 +38,28 @@ fun RulePackImportPreviewScreen(
     onCancel: () -> Unit,
     confirming: Boolean = false,
     contactsChecked: Boolean = false,
+    privateNotice: String? = null,
+    reportAction: (@Composable () -> Unit)? = null,
     onDecide: ((String, MatchDecision) -> Unit)? = null,
     onConfirm: () -> Unit,
+    followUpdates: Boolean = false,
+    onFollowUpdatesChange: ((Boolean) -> Unit)? = null,
 ) {
-    Scaffold(topBar = { TopAppBar(title = { Text("同校清单增量导入") }) }) { insets ->
+    Scaffold(topBar = { TopAppBar(title = { Text("食单增量导入") }) }) { insets ->
         Column(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            privateNotice?.let { Text(it) }
+            reportAction?.invoke()
             SourceHeader(preview)
 
             Text(when {
                 preview.reviewedIds == null -> "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
                 preview.needsDecision || preview.decisions.isNotEmpty() -> "共享联系人可能对应不同配送范围，请核对后确认。"
                 contactsChecked -> "已在本机完成联系方式核对，确认后写入所选变化。"
-                else -> "已按清单规则核对本机资料；点击确认导入后才会获取所选商家的联系方式，并在本机再次核对重复。确认前不会写入。"
+                privateNotice != null -> "只补充缺少的资料，确认前不会写入。"
+                else -> "已按食单规则核对本机资料；点击确认导入后才会获取所选商家的联系方式，并在本机再次核对重复。确认前不会写入。"
             })
 
             preview.merchants.sortedBy { it.status }.forEach { diff ->
@@ -135,6 +142,17 @@ fun RulePackImportPreviewScreen(
                     }
                 }
             }
+            if (onFollowUpdatesChange != null) {
+                Row(
+                    Modifier.fillMaxWidth().toggleable(
+                        followUpdates, !confirming, Role.Checkbox,
+                    ) { onFollowUpdatesChange(!followUpdates) },
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(checked = followUpdates, onCheckedChange = null, enabled = !confirming)
+                    Text("有更新时提醒我（关注后续版本；不勾选则仅导入、不追更）")
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = onConfirm, enabled = selectedIds.isNotEmpty() && !confirming && !preview.needsDecision) { Text(if (confirming) "正在导入" else "确认导入") }
                 OutlinedButton(onClick = onCancel, enabled = !confirming) { Text("取消") }
@@ -146,7 +164,7 @@ fun RulePackImportPreviewScreen(
 @Composable
 private fun SourceHeader(preview: TemplateImportPreview) {
     val pack = preview.pack
-    val title = pack.name?.trim().takeIf { !it.isNullOrBlank() } ?: "同校清单"
+    val title = pack.name?.trim().takeIf { !it.isNullOrBlank() } ?: "食单"
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,

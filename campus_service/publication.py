@@ -179,16 +179,82 @@ def items(obj, key):
 ADVICE_OPTIONS = {"NO_MUTE_ALL", "MUTE_ALLOW_ALL", "MUTE_ALLOW_ME", "GROUP_ANNOUNCEMENT", "FOLLOW_MEMBERS"}
 
 
+LIST_COVER_KINDS = {"COLLAGE", "ILLUSTRATION", "PHOTO"}
+ENTRY_KINDS = {"MERCHANT", "PLACE"}
+PLACE_SUPPLY_MODE = "PLACE"
+PLACE_KINDS = {"CANTEEN", "STALL", "RESTAURANT", "DRINK_SHOP", "GENERIC"}
+DISH_PERIODS = {"BREAKFAST", "LUNCH", "DINNER"}
+MAX_LIST_THEMES = 5
+MAX_PUBLIC_IMAGE_BYTES = 256 * 1024
+
+
+def _check_public_image(value, field):
+    if not value:
+        return
+    image = base64.b64decode(value, validate=True)
+    check(len(image) <= MAX_PUBLIC_IMAGE_BYTES, field, "image_too_large")
+    check(base64.b64encode(image).decode() == value, field, "image_bad_encoding")
+    check(image.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")), field, "image_format")
+
+
+def validate_cover(cover, prefix):
+    fields(cover, "kind illustration image", "", prefix)
+    check(cover.get("kind", "COLLAGE") in LIST_COVER_KINDS, prefix + ".kind", "unknown_cover_kind")
+    illustration = cover.get("illustration", "")
+    check(isinstance(illustration, str) and len(illustration) <= 64, prefix + ".illustration", "invalid_text")
+    image = cover.get("image", "")
+    check(isinstance(image, str), prefix + ".image", "invalid_text")
+    _check_public_image(image, prefix + ".image")
+
+
+def validate_dish(dish, prefix):
+    fields(dish, "name price location mealPeriods reason image", "name", prefix)
+    text(dish["name"], prefix + ".name")
+    for key, limit in (("price", 32), ("location", 120), ("reason", 500)):
+        text(dish.get(key, ""), f"{prefix}.{key}")
+        check(len(dish.get(key, "")) <= limit, f"{prefix}.{key}", "invalid_text")
+    periods = dish.get("mealPeriods", [])
+    check(isinstance(periods, list) and len(set(periods)) == len(periods))
+    check(all(period in DISH_PERIODS for period in periods), prefix + ".mealPeriods", "unknown_period")
+    image = dish.get("image", "")
+    check(isinstance(image, str), prefix + ".image", "invalid_text")
+    _check_public_image(image, prefix + ".image")
+
+
+def validate_recommendation(item, prefix):
+    fields(item, "id kind name merchantName placeName priceText reason coverIllustration", "", prefix)
+    for key in ("id", "name"):
+        value = item.get(key)
+        check(isinstance(value, str) and 0 < len(value.strip()) <= 128, f"{prefix}.{key}", "invalid_text")
+    check(item.get("kind", "ITEM") in ("ITEM", "PLACE"), prefix + ".kind", "unknown_recommendation_kind")
+    for key, limit in (("merchantName", 120), ("placeName", 120), ("priceText", 32),
+                       ("reason", 500), ("coverIllustration", 64)):
+        value = item.get(key) or ""
+        check(isinstance(value, str) and len(value) <= limit, f"{prefix}.{key}", "invalid_text")
+    text(item.get("reason", ""), f"{prefix}.reason")
+
+
 def validate(content):
-    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources",
+    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources themes cover recommendations",
            "school campus name author")
     text(content["note"], "note")
     check(content["schemaVersion"] == 2 and type(content["schemaVersion"]) is int)
+    recommendations = items(content, "recommendations")
+    check(isinstance(recommendations, list) and len(recommendations) <= 50)
+    for recommendation_index, recommendation in enumerate(recommendations):
+        validate_recommendation(recommendation, f"recommendations[{recommendation_index}]")
     app = content["senderAppVersion"]
     fields(app, "name code", "name", "senderAppVersion")
     check(type(app["code"]) is int and 0 < app["code"] < 2**31)
+    themes = items(content, "themes")
+    check(isinstance(themes, list) and len(themes) <= MAX_LIST_THEMES)
+    for theme_index, theme in enumerate(themes):
+        text(theme, f"themes[{theme_index}]")
+        check(theme.strip(), f"themes[{theme_index}]", "invalid_text")
+    if "cover" in content:
+        validate_cover(content["cover"], "cover")
     merchants = items(content, "merchants")
-    check(merchants)
+    check(merchants or recommendations, "merchants", "invalid_text")
     if "derivedFrom" in content:
         origin = content["derivedFrom"]
         check(isinstance(origin, dict))
@@ -206,10 +272,25 @@ def validate(content):
         prefix = f"merchants[{merchant_index}]"
         fields(
             merchant,
-            "name supplyMode aliases groups canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess publicIntro",
+            "name supplyMode aliases groups canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess publicIntro "
+            "entryKind placeId placeKind parentCanteenId recommendedDish",
             "name",
             prefix,
         )
+        entry_kind = merchant.get("entryKind", "MERCHANT")
+        check(entry_kind in ENTRY_KINDS, prefix + ".entryKind", "unknown_entry_kind")
+        if entry_kind == "PLACE":
+            place_id = merchant.get("placeId", "")
+            check(isinstance(place_id, str) and place_id.strip(), prefix + ".placeId", "invalid_reference")
+            place_kind = merchant.get("placeKind", "")
+            check(place_kind in PLACE_KINDS, prefix + ".placeKind", "unknown_place_kind")
+            if place_kind == "STALL":
+                parent = merchant.get("parentCanteenId", "")
+                check(isinstance(parent, str) and parent.strip(), prefix + ".parentCanteenId", "invalid_reference")
+        else:
+            check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND", "ON_SITE"))
+        if "recommendedDish" in merchant:
+            validate_dish(merchant["recommendedDish"], f"{prefix}.recommendedDish")
         if "messageAccess" in merchant:
             advice = merchant["messageAccess"]
             check(isinstance(advice, dict) and advice.keys() <= {"options", "note"})
@@ -222,18 +303,15 @@ def validate(content):
         for contact in items(merchant, "contacts"):
             fields(contact, "wechatId phone joinInstructions qrBase64")
             qr = contact.get("qrBase64", "")
-            check(isinstance(qr, str))
-            if qr:
-                image = base64.b64decode(qr, validate=True)
-                check(len(image) <= 256 * 1024 and base64.b64encode(image).decode() == qr)
-                check(image.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")))
+            check(qr == "", f"{prefix}.contacts", "text_contacts_only")
             for key, limit in (("wechatId", 128), ("phone", 64), ("joinInstructions", 4096)):
                 value = contact.get(key, "")
                 check(isinstance(value, str) and len(value) <= limit)
+                check(not re.search(r"data\s*:\s*image/|(?:iVBORw0KGgo|/9j/)[A-Za-z0-9+/]{12}", value, re.I),
+                      f"{prefix}.contacts", "text_contacts_only")
             check(any(value.strip() for value in contact.values()) and bool(contact_refs(contact)))
             if contact.get("phone"):
                 check(re.search(r"\d", contact["phone"]))
-        check(merchant["supplyMode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_BAKERY", "DELIVERY", "RETAIL_BRAND", "ON_SITE"))
         text(merchant.get("ruleNote", ""), f"{prefix}.ruleNote")
         for key in ("canteen", "floor", "stall"):
             text(merchant.get(key, ""), f"{prefix}.{key}")
@@ -299,7 +377,10 @@ def revise(db, owner, row, data, now):
     saved_content = json.loads(row["content"])
     saved_content["senderAppVersion"] = content["senderAppVersion"]
     if row["status"] in ("published", "pending") and content == saved_content and all(
-        key is None or key == saved for key, saved in zip(entries, current)
+        # A null ID on the current published version requests a new entry, even
+        # when its text is identical. Retries against an older base keep the assigned ID.
+        key == saved or (key is None and (row["status"] == "pending" or data.get("baseVersion") != row["version"]))
+        for key, saved in zip(entries, current)
     ):
         return work(row, db=db)
     if row["status"] not in ("published", "returned") or data.get("baseVersion") != row["version"]:

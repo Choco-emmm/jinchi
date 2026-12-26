@@ -1,9 +1,12 @@
 """Campus list API. Run behind an HTTPS reverse proxy on the same host."""
 import publication
 import catalog
+import private_shares
+import share_overview
 import downloads
 import import_counts
 import reports
+import share_reports
 import restrictions
 import feedback
 import os
@@ -115,6 +118,8 @@ class Request:
                 return restrictions.admin_list(self.db, data)
             if route == "admin/contact-appeals/review":
                 return restrictions.review_appeal(self.db, data, self.now, self.outbox)
+            if route in ("admin/share-reports", "admin/share-reports/review"):
+                return share_reports.handle(self.db, route, data, self.now)
             if route == "admin/reports":
                 return reports.list_admin(self.db, data)
             if route == "admin/reports/review":
@@ -122,8 +127,34 @@ class Request:
             if route == "admin/download-stats":
                 check(data == {})
                 return downloads.admin_view(self.server.download_stats_path)
+        if route == "shares/import":
+            return import_counts.record_share(self.db, data, self.now)
+        if route == "shares/count":
+            code = share_reports.owner(self.db, data, self.now)
+            total = self.db.execute("SELECT COUNT(*) FROM share_import_counts WHERE code=?", (code,)).fetchone()[0]
+            return dict(importCount=total)
+        if route == "shares/notices":
+            return private_shares.check_receipts(self.db, data)
+        if route in ("shares/report", "shares/appeal", "shares/decisions"):
+            return share_reports.handle(self.db, route, data, self.now)
+        if route in {"shares/private", "shares/revoke", "shares/preview", "shares/deliver"}:
+            return private_shares.handle(self.db, route, data, self.now)
+        if route == "shares/overview":
+            return share_overview.handle(self.db, data, self.now)
+        if route in {"shares/public", "shares/selection", "shares/opinions"} and "installation" in data:
+            return private_shares.forward(self.db, route, data, self.now)
+        if route == "shares/opinions":
+            return catalog.opinion_code(self.db, data)
+        if route == "shares/selection":
+            return catalog.public_selection_code(self.db, data, self.now)
+        if route == "shares/public":
+            return catalog.public_shop_code(self.db, data)
+        if route == "shares/resolve":
+            return catalog.resolve_shop_code(self.db, data)
         if route == "catalog":
             return catalog.catalog(self.db, data)
+        if route == "catalog/aggregations":
+            return catalog.aggregate(self.db, data)
         if route == "catalog/select":
             return catalog.select(self.db, data, self.now)
         if route == "catalog/deliver":
@@ -189,6 +220,7 @@ class Handler(BaseHTTPRequestHandler):
                 1024 * 1024
                 if self.path in (
                     "/v1/works/submit",
+                    "/v1/shares/private",
                     "/v1/catalog/select",
                     "/v1/catalog/deliver",
                     "/v1/catalog/notices",
@@ -210,6 +242,8 @@ class Handler(BaseHTTPRequestHandler):
                 db.row_factory = sqlite3.Row
                 db.execute("PRAGMA foreign_keys=ON")
                 db.execute("BEGIN IMMEDIATE")
+                if self.path == "/v1/shares/private":
+                    private_shares.cleanup(db, int(self.server.clock()))
                 request = Request(self.server, db, token)
                 body = request.dispatch(self.path[4:], data)
             for to, subject, content in request.outbox:
@@ -239,6 +273,18 @@ class Handler(BaseHTTPRequestHandler):
 
 class _CampusHTTPServer(ThreadingHTTPServer):
     request_queue_size = 128
+    next_cleanup = 0
+
+    def service_actions(self):
+        now = int(self.clock())
+        if now >= self.next_cleanup:
+            self.next_cleanup = now + 60
+            try:
+                with closing(sqlite3.connect(self.database, timeout=0.1)) as db, db:
+                    db.execute("PRAGMA foreign_keys=ON")
+                    private_shares.cleanup(db, now)
+            except sqlite3.OperationalError:
+                self.next_cleanup = now + 5
 
 
 def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1",
@@ -246,7 +292,7 @@ def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1
     with closing(sqlite3.connect(database)) as db:
         db.executescript(
             SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA
-            + restrictions.SCHEMA + catalog.SCHEMA + feedback.SCHEMA
+            + restrictions.SCHEMA + catalog.SCHEMA + feedback.SCHEMA + private_shares.SCHEMA + share_reports.SCHEMA
         )
     server = _CampusHTTPServer((host, port), Handler)
     server.database = database
@@ -284,7 +330,7 @@ def send_mail(to, subject, body):
 
 
 def send_code(email, code):
-    _send_email(email, "今吃 · 清单作者登录验证码",
+    _send_email(email, "今吃 · 食单作者登录验证码",
                 f"你的验证码是 {code}，10 分钟内有效。请勿转发。如非本人操作，请忽略。")
 
 

@@ -2,11 +2,12 @@ package com.campuseats.ui.groupbuy
 
 import androidx.compose.runtime.Composable
 import com.campuseats.core.Money
-import com.campuseats.storage.purchasePrices
-import com.campuseats.storage.purchaseShares
 import com.campuseats.storage.PantryImportRow
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.purchasePrices
+import com.campuseats.storage.purchaseShares
 import com.campuseats.ui.pantry.PantryScreenshotImportDialog
 import com.campuseats.storage.GroupBuyOrder
 
@@ -19,19 +20,35 @@ fun OrderPantryImportDialog(
     alreadyImported: Boolean,
     onDismiss: () -> Unit,
     onConfirm: suspend (List<PantryItemDraft>) -> Unit,
+    existingItems: List<PantryItem> = emptyList(),
 ) {
     val prices = order.purchasePrices()
     val shares = order.purchaseShares()
+    // 已从本单入库的批次按品名汇总，供入库前核对；只读展示，不回写订单。
+    val stockedByName = existingItems
+        .filter { it.sourceOrderId == order.id }
+        .groupBy { it.itemName.trim() }
+        .mapValues { (_, linked) -> linked.sumOf { it.quantity } }
     val rows = order.items.mapIndexed { index, item ->
+        val name = item.name.trim()
+        val ordered = item.quantity.coerceAtLeast(1)
+        val already = stockedByName[name] ?: 0
+        // 已收货的行按「已实收 − 已入库」回填本次可入库余量；未收货的旧路径仍默认整单份数。
+        val unimported = if (item.receivedQuantity > 0) {
+            (item.receivedQuantity.coerceIn(0, ordered) - already).coerceAtLeast(0)
+        } else {
+            ordered
+        }
         PantryImportRow(
             name = item.name,
             orderRowIndex = index,
             allocatedPaidCents = shares?.get(index)?.paidCents,
-            quantityText = item.quantity.coerceAtLeast(1).toString(),
+            quantityText = unimported.coerceAtLeast(0).toString(),
             unit = "份",
             priceText = Money.formatYuanPlain(prices[index]),
-            purchasedText = item.quantity.coerceAtLeast(1).toString(),
+            purchasedText = ordered.toString(),
             storageType = PantryStorageType.FREEZER,
+            alreadyStockedQuantity = already,
         )
     }
     PantryScreenshotImportDialog(

@@ -33,7 +33,7 @@ import com.campuseats.storage.MealPlanningScene
 import com.campuseats.ui.theme.ToastOrange
 
 /**
- * 全局顶栏「＋」只保留 5 个业务入口（Spec 2）。识图/截图导入/收藏导入/群列表导入/同校清单
+ * 全局顶栏「＋」只保留 5 个业务入口（Spec 2）。识图/截图导入/收藏导入/群列表导入/食单
  * 均下沉到对应业务表单或商家页「批量添加」，不再提供全局识图、相册、拍照、粘贴文本按钮。
  */
 enum class QuickAddEntryId {

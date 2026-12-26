@@ -20,13 +20,13 @@ with sync_playwright() as pw:
     topics = {
         "start": ("快速开始", "无需注册"),
         "shops": ("商家", "渠道入口"),
-        "cards": ("翻牌与备选", "就吃它"),
+        "cards": ("翻牌与备选", "就吃这个"),
         "notifications": ("团餐通知", "通知使用权"),
         "pickup": ("跟团与取餐", "已跟团"),
         "pantry": ("截图入库与温区", "冷冻"),
         "transit": ("在途", "确认收货"),
         "backup": ("备份恢复", "清空恢复"),
-        "rules": ("校园规则包", "预览"),
+        "rules": ("分享与导入食单", "预览"),
         "faq": ("常见问题", "后台"),
     }
     for slug, (title, phrase) in topics.items():
@@ -43,7 +43,7 @@ with sync_playwright() as pw:
     expect(page.get_by_role("article")).to_contain_text("备注")
     expect(page.get_by_role("article")).to_contain_text("确认导入")
     expect(page.get_by_role("article")).to_contain_text("停用提醒")
-    expect(page.get_by_role("article")).to_contain_text("向清单作者反馈")
+    expect(page.get_by_role("article")).to_contain_text("向食单作者反馈")
     page.get_by_role("link", name="全部章节").click()
     search = page.get_by_role("searchbox")
     search.fill("  增量合并 ")

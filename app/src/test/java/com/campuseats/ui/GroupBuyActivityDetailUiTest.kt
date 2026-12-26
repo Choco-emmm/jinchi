@@ -348,14 +348,19 @@ class GroupBuyActivityDetailUiTest {
             val activity = container.groupBuyRepository.upsert(GroupBuyActivityDraft(
                 merchantId = merchant, disposition = GroupBuyDisposition.JOINED, isClosed = true,
             ))
-            val draft = GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("贝果", 1, 1200)))
+            val draft = GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("贝果", 1, 1200)),
+                shipDateEpochDay = 20_000L,
+                notes = "放自提柜",
+            )
             container.groupBuyOrderRepository.upsert(draft) to container.groupBuyOrderRepository.upsert(draft)
         }
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")
         composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("receive_${first.id}"))
         composeRule.onNodeWithTag("receive_${first.id}").performClick()
-        composeRule.waitForText("待收货 · 1 单")
+        composeRule.waitForText("运输中 · 1 单")
         composeRule.onNodeWithTag("receive_${first.id}").assertDoesNotExist()
         composeRule.onNodeWithTag("receive_${second.id}").assertExists()
         assertThat(runBlocking { container.groupBuyOrderRepository.getOrder(first.id)!!.received }).isTrue()
@@ -369,7 +374,12 @@ class GroupBuyActivityDetailUiTest {
                 merchantId = merchant, disposition = GroupBuyDisposition.JOINED, isClosed = true,
             ))
             val t = container.groupBuyOrderRepository.upsert(
-                GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("贝果", 1, 1200))),
+                GroupBuyOrderDraft(
+                    activityId = activity.id,
+                    items = listOf(GroupBuyOrderItem("贝果", 1, 1200)),
+                    shipDateEpochDay = 20_000L,
+                    notes = "冷链到货",
+                ),
             )
             val r = container.groupBuyOrderRepository.upsert(
                 GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("吐司", 1, 800))),
@@ -381,7 +391,10 @@ class GroupBuyActivityDetailUiTest {
         composeRule.waitForTag("tab_TODAY")
 
         composeRule.onNodeWithTag("receive_${transit.id}").assertExists()
-        composeRule.onNodeWithText("待收货 · 1 单").assertIsDisplayed()
+        composeRule.onNodeWithText("运输中 · 1 单").assertIsDisplayed()
+        composeRule.onNodeWithText("下一步：等待收货").assertIsDisplayed()
+        composeRule.onNodeWithText("备注：冷链到货", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("pending_receipts_import").performScrollTo()
         composeRule.onNodeWithTag("import_${received.id}").assertExists()
         composeRule.onNodeWithText("待入库 · 1 单").assertIsDisplayed()
     }
@@ -733,7 +746,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithText("开团活动详情").assertIsDisplayed()
         composeRule.onNodeWithTag("detail_confirm_receipt").assertDoesNotExist()
         composeRule.waitForTag("detail_order_receipt_0").performScrollTo().performClick()
-        composeRule.waitForTag("detail_order_receipt_0").performScrollTo()
+        composeRule.waitForTag("receipt_confirm").performClick()
         composeRule.waitForText("已收货 · 撤销").performClick()
         composeRule.onNodeWithTag("detail_order_card_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("全麦贝果 ×2").assertIsDisplayed()
@@ -854,6 +867,7 @@ class GroupBuyActivityDetailUiTest {
             shipDateEpochDay = shipDay,
             courier = CourierType.SF_EXPRESS_COLD,
             origin = "杭州",
+            notes = "放自提柜",
             createdAtEpochMillis = now,
             updatedAtEpochMillis = now,
         )
@@ -886,7 +900,8 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("joined_compact_summary_a-online", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()
-        composeRule.onNodeWithText("已跟团 · 1 笔 ¥24.00 · 10/12 发货").assertIsDisplayed()
+        composeRule.onNodeWithText("已跟团 · 1 笔 2 件 ¥24.00 · 运输中 · 10/12 发货", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("备注：放自提柜", substring = true).assertIsDisplayed()
         composeRule.onAllNodesWithText("未填发货日期", substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("跟团订单（", substring = true).assertCountEquals(0)
     }

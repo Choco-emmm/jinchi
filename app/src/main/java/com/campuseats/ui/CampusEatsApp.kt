@@ -18,6 +18,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -50,6 +51,7 @@ import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealTargetWindow
 import com.campuseats.storage.PickupPoint
+import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteBudget
 import com.campuseats.storage.UserPreferences
@@ -87,6 +89,7 @@ import com.campuseats.ui.merchant.SwipeDismissSnackbarHost
 import com.campuseats.ui.merchant.NotificationSourceWizardHost
 import com.campuseats.ui.merchant.groupListImportDestination
 import com.campuseats.ui.merchant.merchantDestinations
+import com.campuseats.ui.place.placeDestinations
 import com.campuseats.ui.merchant.rememberNotificationSourceWizardHost
 import com.campuseats.ui.merchant.rememberWatchSourceBindingCoordinator
 import com.campuseats.ui.merchant.shareImportDestination
@@ -111,7 +114,12 @@ object AppRoutes {
     const val MERCHANT_DETAIL = "merchant/{merchantId}?smart={smart}"
     const val MERCHANT_EDIT = "merchant/{merchantId}/edit"
     const val CANTEEN_PICKER = "canteen/{merchantId}"
+    const val PLACE_DETAIL = "place/{placeId}"
+    const val PLACE_LIST = "places"
+    const val PLACE_NEW = "place/new?parent={parentCanteenId}"
+    const val PLACE_EDIT = "place/{placeId}/edit"
     const val DISH_DETAIL = "dish/{dishName}?merchantId={merchantId}"
+    const val MENU_ITEM_DETAIL = "menuItem/{itemId}"
     const val MEAL_NEW = "meal/new?merchantId={merchantId}"
     const val MEAL_NEW_UNBOUND = "meal/new/unbound"
     const val MEAL_EDIT = "meal/{recordId}/edit?merchantId={merchantId}"
@@ -134,6 +142,7 @@ object AppRoutes {
     const val CONTACT_EXTRACTION = "settings/contact-extraction"
     const val BYOK_SETTINGS = "settings/l2"
     const val SETTINGS_NOTIFY = "settings/notify"
+    const val SETTINGS_MESSAGE_HEALTH = "settings/notify-health"
     const val SETTINGS_SCHEDULE = "settings/schedule"
     const val SETTINGS_PICKUP_POINTS = "settings/pickup-points"
     const val MEAL_PLANNING_PREFERENCES = "settings/meal-planning"
@@ -141,6 +150,8 @@ object AppRoutes {
     const val UPDATE = "settings/update"
     const val GROUP_CAPTURE = "capture/groupbuy?uri={uri}"
     const val MEAL_LEDGER = "meals"
+    const val MEAL_REVIEW = "meals/review"
+    const val MEAL_CALENDAR = "meals/calendar"
 
     fun newMerchant(supplyMode: SupplyMode = SupplyMode.DELIVERY): String =
         "merchant/new?supplyMode=${supplyMode.code}"
@@ -148,12 +159,17 @@ object AppRoutes {
     fun merchantDetail(merchantId: String): String = "merchant/$merchantId"
     fun campusLists(creator: Boolean = false) = if (creator) "campus-lists/create" else "campus-lists/discover"
 
-    /** 同校清单宿主分区：`discover` 发现、`imported` 已导入与关注、`create` 创作中心。路由模式不变。 */
+    /** 食单宿主分区：`discover` 发现、`imported` 已导入与关注、`create` 创作中心。路由模式不变。 */
     fun campusListsSection(section: String) = "campus-lists/$section"
     fun merchantEdit(merchantId: String): String = "merchant/$merchantId/edit"
     fun canteenPicker(merchantId: String): String = "canteen/$merchantId"
+    fun placeDetail(placeId: String): String = "place/$placeId"
+    fun placeNew(parentCanteenId: String? = null): String =
+        if (parentCanteenId.isNullOrBlank()) "place/new" else "place/new?parent=${Uri.encode(parentCanteenId)}"
+    fun placeEdit(placeId: String): String = "place/$placeId/edit"
     fun dishDetail(dishName: String, merchantId: String? = null): String =
         "dish/${Uri.encode(dishName)}?merchantId=${Uri.encode(merchantId.orEmpty())}"
+    fun menuItemDetail(itemId: String): String = "menuItem/$itemId"
     fun newMealRecord(merchantId: String): String = "meal/new?merchantId=$merchantId"
     fun newUnboundMealRecord(): String = MEAL_NEW_UNBOUND
     fun editMealRecord(recordId: String, merchantId: String?): String =
@@ -441,7 +457,9 @@ private fun CampusEatsContent(
             batteryOptimizationIgnored = container.batteryOptimizationPort.isIgnoringBatteryOptimizations()
         }
         val keepAlivePending = !batteryOptimizationIgnored
+        val receivedCodes = remember(sharedText) { sharedText?.let { com.campuseats.campus.shareCodes(it) }.orEmpty() }
         val sharedCandidates = remember(sharedText, quickImportText) {
+            if (quickImportText == null && receivedCodes.isNotEmpty()) return@remember emptyList()
             (quickImportText ?: sharedText)?.let { ShareTextParser.parse(it) } ?: emptyList()
         }
 
@@ -558,7 +576,8 @@ private fun CampusEatsContent(
         // 系统分享文本：先展示内容预览与适用用途，由用户指定或主动触发智能判断。
         LaunchedEffect(sharedText) {
             if (!sharedText.isNullOrBlank()) {
-                captureHost.receiveSharedText(sharedText)
+                if (receivedCodes.isNotEmpty()) container.shareInbox.offer(receivedCodes)
+                else captureHost.receiveSharedText(sharedText)
                 onSharedTextConsumed()
             }
         }
@@ -622,6 +641,11 @@ private fun CampusEatsContent(
             deleteActivity = deleteActivity,
             mealPrefillState = mealPrefillState,
             captureHost = captureHost,
+            onPickCampusMeal = { meal ->
+                mealTargetEpochDay = meal.day
+                mealTargetSlot = meal.slot
+                scope.launch { container.preferencesRepository.setMealTarget(meal.day, meal.slot) }
+            },
         )
         val defaultSlots = rememberDefaultHomeSlots(
             container = container,
@@ -715,6 +739,10 @@ private fun CampusEatsContent(
                     monitoring = connected && watchSources.any { it.enabled },
                     showMessage = ::showMessage,
                 )
+                var pendingShareCount by rememberSaveable { mutableIntStateOf(0) }
+                LaunchedEffect(Unit) {
+                    pendingShareCount = runCatching { container.pendingListImports.entries().size + container.pendingShareCodes.entries().size }.getOrDefault(0)
+                }
                 if (!preferences.mealPlanning.onboardingCompleted && !firstSteps.welcome) return@composable
                 HomeScreen(
                     startupPending = firstSteps.next,
@@ -765,6 +793,8 @@ private fun CampusEatsContent(
                         scope.launch { container.preferencesRepository.saveOnboardingDraft(null) }
                     },
                     onboardingDraft = onboardingDraft,
+                    pendingShareCount = pendingShareCount,
+                    onPendingShares = { navController.navigate(AppRoutes.campusListsSection("imported")) },
                     onSaveOnboardingDraft = { draft ->
                         scope.launch { container.preferencesRepository.saveOnboardingDraft(draft) }
                     },
@@ -804,6 +834,7 @@ private fun CampusEatsContent(
                     pantryMerchantNames = activeMerchants.associate { it.merchant.id to it.merchant.name },
                     todayEpochDay = todayEpochDay,
                     zoneId = container.clock.zoneId(),
+                    nowEpochMillis = container.clock.nowEpochMillis(),
                     bookableActivities = homeBookableActivities,
                     onlineGroupBuyActivities = homeOnlineGroupBuyActivities,
                     pendingVerificationActivities = homePendingVerificationActivities,
@@ -820,8 +851,40 @@ private fun CampusEatsContent(
                                 .onFailure { showMessage(it.message ?: "操作失败") }
                         }
                     },
+                    onConfirmTakeoutOwnMeal = { orderId ->
+                        scope.launch {
+                            try {
+                                com.campuseats.ui.home.confirmTakeoutMeal(
+                                    container, orderId, StoredMealTarget(mealTargetEpochDay, mealTargetSlot),
+                                    preferences.mealPlanning.usualMealSlots, todayEpochDay.toLong(),
+                                )?.let { next ->
+                                    mealTargetEpochDay = next.epochDay
+                                    mealTargetSlot = next.slot
+                                }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                showMessage(e.message ?: "操作失败")
+                            }
+                        }
+                    },
+                    onMarkTakeoutOtherPerson = { orderId ->
+                        scope.launch {
+                            runCatching { container.takeoutOrderRepository.markOtherPerson(orderId) }
+                                .onFailure { showMessage(it.message ?: "操作失败") }
+                        }
+                    },
+                    onMarkTakeoutDrink = { orderId ->
+                        scope.launch {
+                            runCatching { container.takeoutOrderRepository.markDrink(orderId) }
+                                .onFailure { showMessage(it.message ?: "操作失败") }
+                        }
+                    },
                     homeMerchantNames = merchantNames,
                     mealRecords = mealRecords,
+                    direct = pantryTracked.purchases,
+                    purchaseOrders = groupBuyOrders,
+                    purchaseStock = pantryTracked.stock + pantryTracked.depleted,
                     onOpenGroupActivity = { activity ->
                         navController.navigate(AppRoutes.groupActivityDetail(activity.id))
                     },
@@ -880,6 +943,15 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 onPrefillMeal = { mealPrefillState.value = it },
             )
 
+            placeDestinations(
+                container = container,
+                navController = navController,
+                scope = scope,
+                showMessage = ::showMessage,
+                onPrefillMeal = { mealPrefillState.value = it },
+                onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
+            )
+
             mealDestinations(
                 container = container,
                 navController = navController,
@@ -915,7 +987,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 scope = scope,
                 showMessage = ::showMessage,
                 currentActiveMerchants = { activeMerchants },
-                sharedText = (quickImportText ?: sharedText).orEmpty(),
+                sharedText = (quickImportText ?: sharedText.takeIf { receivedCodes.isEmpty() }).orEmpty(),
                 sharedCandidates = sharedCandidates,
             )
 
@@ -1056,6 +1128,13 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 Column(modifier = Modifier.fillMaxSize()) {
                     val currentEntry by navController.currentBackStackEntryAsState()
                     val inCapture = currentEntry?.destination?.route in captureRoutes
+                    com.campuseats.ui.settings.ShareInboxHost(
+                        container,
+                        safe = currentEntry?.destination?.route in setOf(AppRoutes.HOME, AppRoutes.MERCHANTS) &&
+                            !mealMerchantPickerVisible &&
+                            captureHost.task.status == null && openedRulePackUri == null && sharedImageUris.isEmpty(),
+                        snackbar = snackbarHostState,
+                    ) { navController.navigate(AppRoutes.campusListsSection("receive")) }
                     com.campuseats.ui.capture.CaptureProgress(captureHost.task) {
                         navController.navigate(AppRoutes.newUnboundMealRecord())
                     }

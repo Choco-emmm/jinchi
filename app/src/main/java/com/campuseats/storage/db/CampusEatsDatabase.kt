@@ -26,6 +26,7 @@ import com.campuseats.storage.ChannelPlatform
         WatchSourceEntity::class,
         TasteProfileEntity::class,
         PantryItemEntity::class,
+        PurchaseRow::class,
         PantryConsumeSnapshotEntity::class,
         TrackedItemEntity::class,
         PickupPointEntity::class,
@@ -39,6 +40,12 @@ import com.campuseats.storage.ChannelPlatform
         MerchantLearningSampleEntity::class,
         PublicGroupTemplateEntity::class,
         TakeoutOrderEntity::class,
+        PlaceEntity::class,
+        ActivityChangeEventEntity::class,
+        DeliveryEventEntity::class,
+        MenuItemEntity::class,
+        MenuItemVariantEntity::class,
+        MenuItemPriceHistoryEntity::class,
     ],
     // #45 订单/备注；#46 物流与日历；#54 特别关注；#55 订单回看附图，升到 11。
     // #78 渠道平台统一「小程序」升到 14；用餐时间可空 + 六档餐段升到 15。
@@ -68,7 +75,18 @@ import com.campuseats.storage.ChannelPlatform
     // B32（#526）：外卖待办订单表 takeout_orders（平台 + 外部订单号索引），同批升到 48。
     // Spec2-9：商家表补 ON_SITE 场所子类型 venueKind（CANTEEN/RESTAURANT/DRINK_SHOP/GENERIC），
     // 旧库缺省 GENERIC，不凭 canteen 字段反推，升到 49。
-    version = 49,
+    // B34（#528）：外卖单补人工标记、归属餐日 / 餐次、确认标记与归属角色，升到 50。
+    // C01（#559）：新增独立场所表 places（食堂/档口/普通餐厅/饮品店/通用场所），商家与用餐记录
+    // 各补可选场所引用列；旧位置文本仅作展示，不回填归属，升到 51。
+    // B29（#523）：活动本场变动记录表 activity_change_events（跟团 / 改点 / 延迟 / 取消 / 完成），升到 52。
+    // B27（#521）：关注单品补可选 linkedOrderId 列（已确认关联的本地跟团订单），旧行为 null，升到 53。
+    // B30（#524）：活动配送进展记录表 activity_delivery_events（出发 / 将到 / 已到证据），
+    // 发团来源补配送通知习惯与指定送餐员两列，升到 54。
+    // B21（#515）：商家表补线上团购长期发团规律 JSON 列；旧库为空即不定期，不生成预计场次，升到 55。
+    // ADR-0032：联系人二维码下线，升级清空历史 qrBase64 内容并保留文字联系方式，升到 56。
+    // #560：单品档案（menu_items / menu_item_variants / menu_item_price_history），
+    // places 补档口号 / 位置说明 / 别名三列，升到 57。
+    version = 59,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -77,6 +95,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun merchantContactDao(): MerchantContactDao
     abstract fun catalogImportDao(): CatalogImportDao
     abstract fun customGroupDao(): CustomGroupDao
+    abstract fun purchaseDao(): PurchaseDao
     abstract fun mealRecordDao(): MealRecordDao
     abstract fun groupBuyActivityDao(): GroupBuyActivityDao
     abstract fun groupBuyOrderDao(): GroupBuyOrderDao
@@ -99,6 +118,12 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun merchantLearningSampleDao(): MerchantLearningSampleDao
     abstract fun publicGroupTemplateDao(): PublicGroupTemplateDao
     abstract fun takeoutOrderDao(): TakeoutOrderDao
+    abstract fun placeDao(): PlaceDao
+    abstract fun activityChangeEventDao(): ActivityChangeEventDao
+    abstract fun deliveryEventDao(): DeliveryEventDao
+    abstract fun menuItemDao(): MenuItemDao
+    abstract fun menuItemVariantDao(): MenuItemVariantDao
+    abstract fun menuItemPriceHistoryDao(): MenuItemPriceHistoryDao
 
     companion object {
         private const val DB_NAME = "campus_eats.db"
@@ -1164,6 +1189,257 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * 49 → 50：B34 外卖单归属本人餐次字段。
+         * - `manual`：人工登记标记，旧单一律 0（来自通知回执）；
+         * - `mealDateEpochDay` / `mealSlot`：归属餐日 / 餐次，旧单为空（归属含糊保留）；
+         * - `mealConfirmed`：是否已确认归属本人餐，旧单一律 0；
+         * - `role`：归属角色，旧单一律回退 UNCONFIRMED，不凭历史数据猜测。
+         * 既有外卖单的状态、时间线等字段原样保留，不回填归属。
+         */
+        internal val MIGRATION_49_50 = object : Migration(49, 50) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `manual` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealDateEpochDay` INTEGER")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealSlot` TEXT")
+                db.execSQL("ALTER TABLE `takeout_orders` ADD COLUMN `mealConfirmed` INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "ALTER TABLE `takeout_orders` ADD COLUMN `role` TEXT NOT NULL DEFAULT 'UNCONFIRMED'"
+                )
+            }
+        }
+
+        /**
+         * 50 → 51：C01 场所实体与食堂 / 档口拆分（ADR-0029 / #559）。
+         * - 新建 `places` 表：食堂 / 档口 / 普通餐厅 / 饮品店 / 通用场所；档口的 `parentCanteenId`
+         *   自引用指向食堂场所，`merchantId` 可选挂靠商家；
+         * - `merchants` 与 `meal_records` 各补可选 `placeId` 引用列；
+         * - 旧商家的 canteen / floor / stall 文本保留为展示字段，**不**回填到 places，
+         *   不凭名称文本猜测归属；既有商家、用餐记录及其余表数据原样保留。
+         */
+        internal val MIGRATION_50_51 = object : Migration(50, 51) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `places` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `school` TEXT,
+                        `campus` TEXT,
+                        `floor` TEXT,
+                        `parentCanteenId` TEXT,
+                        `merchantId` TEXT,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`parentCanteenId`) REFERENCES `places`(`id`)
+                            ON UPDATE NO ACTION ON DELETE SET NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_places_parentCanteenId` ON `places` (`parentCanteenId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_places_merchantId` ON `places` (`merchantId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_places_kind` ON `places` (`kind`)"
+                )
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `placeId` TEXT")
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `placeId` TEXT")
+            }
+        }
+
+        /**
+         * 51 → 52：B29 新增活动本场变动记录表。
+         * - 旧库无历史变动记录，迁移后为空表，不回填、不猜测；
+         * - 记录挂活动外键，父活动删除时级联清理；去重指纹列唯一索引，重复证据不新增第二条。
+         */
+        internal val MIGRATION_51_52 = object : Migration(51, 52) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `activity_change_events` (
+                        `id` TEXT NOT NULL,
+                        `activityId` TEXT NOT NULL,
+                        `kind` TEXT NOT NULL,
+                        `recordedAtEpochMillis` INTEGER NOT NULL,
+                        `evidenceSource` TEXT NOT NULL DEFAULT 'MANUAL',
+                        `detail` TEXT,
+                        `pointId` TEXT,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`activityId`) REFERENCES `group_buy_activities`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_activity_change_events_activityId_kind_detail_pointId` " +
+                        "ON `activity_change_events` (`activityId`, `kind`, `detail`, `pointId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_activity_change_events_recordedAtEpochMillis` " +
+                        "ON `activity_change_events` (`recordedAtEpochMillis`)"
+                )
+            }
+        }
+
+        /**
+         * 52 → 53：B27（#521）关注单品补可选 `linkedOrderId` 列。
+         * 仅记录用户确认过的本地跟团订单关联；旧行为 null，渠道跳转 / 打开外部商品不写订单，
+         * 既有关注单品的品名、档位与目标好价备注原样保留。
+         */
+        internal val MIGRATION_52_53 = object : Migration(52, 53) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `tracked_items` ADD COLUMN `linkedOrderId` TEXT")
+            }
+        }
+
+        /**
+         * 53 → 54：B30（#524）新增活动配送进展记录表，并给发团来源补配送通知习惯 / 指定送餐员两列。
+         * - 旧库无历史配送证据，迁移后配送表为空，不回填、不猜测；
+         * - 来源两列可空，旧来源缺省为「未知通知习惯、不限制送餐员」，不回推历史地点文字；
+         * - 记录挂活动外键，父活动删除时级联清理；去重指纹列唯一索引，重复证据不新增第二条。
+         */
+        internal val MIGRATION_53_54 = object : Migration(53, 54) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `activity_delivery_events` (
+                        `id` TEXT NOT NULL,
+                        `activityId` TEXT NOT NULL,
+                        `stage` TEXT NOT NULL,
+                        `pointId` TEXT,
+                        `matchedAlias` TEXT,
+                        `senderName` TEXT,
+                        `evidenceKind` TEXT NOT NULL,
+                        `detail` TEXT,
+                        `sourceKey` TEXT,
+                        `recordedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`activityId`) REFERENCES `group_buy_activities`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS `index_activity_delivery_events_activityId_stage_pointId_evidenceKind_detail` " +
+                        "ON `activity_delivery_events` (`activityId`, `stage`, `pointId`, `evidenceKind`, `detail`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_activity_delivery_events_recordedAtEpochMillis` " +
+                        "ON `activity_delivery_events` (`recordedAtEpochMillis`)"
+                )
+                db.execSQL(
+                    "ALTER TABLE `watch_sources` ADD COLUMN `deliveryMessageMode` TEXT NOT NULL DEFAULT 'UNKNOWN'"
+                )
+                db.execSQL("ALTER TABLE `watch_sources` ADD COLUMN `deliveryCourier` TEXT")
+            }
+        }
+
+        /**
+         * 54 → 55：B21（#515）商家表补线上团购长期发团规律 JSON 列。
+         * 旧库该列缺失即按 null 处理（不定期 / 未配置），不回填、不猜测；既有商家其余字段原样保留。
+         */
+        internal val MIGRATION_54_55 = object : Migration(54, 55) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `merchants` ADD COLUMN `onlineSchedule` TEXT")
+            }
+        }
+
+        /**
+         * 55 → 56：ADR-0032 商家联系方式仅保留文字。
+         * 清空历史二维码内容（旧数据只存在 qrBase64 列，无独立文件缓存），保留微信号、电话与文字说明。
+         */
+        internal val MIGRATION_55_56 = object : Migration(55, 56) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("UPDATE `merchant_contacts` SET `qrBase64` = '' WHERE `qrBase64` != ''")
+            }
+        }
+
+        /**
+         * 56 → 57：单品档案三表 + 场所档口号 / 位置说明 / 别名列。
+         * 旧场所新列回落 null / 空别名，不凭文本回填归属；新表为空，历史数据原样保留。
+         */
+        internal val MIGRATION_56_57 = object : Migration(56, 57) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `stallNumber` TEXT")
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `locationNote` TEXT")
+                db.execSQL("ALTER TABLE `places` ADD COLUMN `aliases` TEXT NOT NULL DEFAULT '[]'")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `menu_items` (
+                        `id` TEXT NOT NULL,
+                        `merchantId` TEXT NOT NULL,
+                        `placeId` TEXT,
+                        `name` TEXT NOT NULL,
+                        `aliases` TEXT NOT NULL,
+                        `referencePriceCents` INTEGER,
+                        `createdAtEpochMillis` INTEGER NOT NULL,
+                        `updatedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`merchantId`) REFERENCES `merchants`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_items_merchantId` ON `menu_items` (`merchantId`)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_items_placeId` ON `menu_items` (`placeId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `menu_item_variants` (
+                        `id` TEXT NOT NULL,
+                        `itemId` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `referencePriceCents` INTEGER,
+                        `sortOrder` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`itemId`) REFERENCES `menu_items`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_item_variants_itemId` ON `menu_item_variants` (`itemId`)")
+
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `menu_item_price_history` (
+                        `id` TEXT NOT NULL,
+                        `itemId` TEXT NOT NULL,
+                        `variantId` TEXT,
+                        `priceCents` INTEGER NOT NULL,
+                        `recordedAtEpochMillis` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`),
+                        FOREIGN KEY(`itemId`) REFERENCES `menu_items`(`id`)
+                            ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_menu_item_price_history_itemId` ON `menu_item_price_history` (`itemId`)")
+            }
+        }
+
+        /**
+         * 57 → 58：用餐记录新增多单品明细列（#561 / #564）。
+         * 旧记录 items 回落空列表，展示时只把 itemNames 转成可读明细，不补造关联/金额/单品短评。
+         */
+        internal val MIGRATION_57_58 = object : Migration(57, 58) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `meal_records` ADD COLUMN `items` TEXT NOT NULL DEFAULT '[]'")
+            }
+        }
+
+        internal val MIGRATION_58_59 = object : Migration(58, 59) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchases (id TEXT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
+                db.execSQL("ALTER TABLE meal_records ADD COLUMN gifted INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1337,6 +1613,16 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_46_47,
                     MIGRATION_47_48,
                     MIGRATION_48_49,
+                    MIGRATION_49_50,
+                    MIGRATION_50_51,
+                    MIGRATION_51_52,
+                    MIGRATION_52_53,
+                    MIGRATION_53_54,
+                    MIGRATION_54_55,
+                    MIGRATION_55_56,
+                    MIGRATION_56_57,
+                    MIGRATION_57_58,
+                    MIGRATION_58_59,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

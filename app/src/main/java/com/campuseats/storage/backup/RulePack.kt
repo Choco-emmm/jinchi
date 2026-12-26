@@ -20,6 +20,120 @@ const val RULE_PACK_TYPE = "CAMPUS_RULE_PACK"
 internal const val LEGACY_RULE_PACK_VERSION = 1
 const val RULE_PACK_VERSION = 2
 
+/** 清单条目标识：供给主体（商家）还是物理场所（食堂 / 档口 / 餐厅 / 饮品店）。 */
+const val ENTRY_KIND_MERCHANT = "MERCHANT"
+const val ENTRY_KIND_PLACE = "PLACE"
+/** 场所条目在公共条目里占的供给形态占位；身份以 [RulePackMerchant.placeId] 为准，不回退名称文本。 */
+const val PLACE_ENTRY_SUPPLY_MODE = "PLACE"
+
+/** 清单主题标签（spec 93）：作者可选预设或自定义，每份最多五个；与校区正交。 */
+const val MAX_LIST_THEMES = 5
+
+/** 清单作者为某家商家或场所整理的推荐菜（spec 88）。缺图时客户端配代表性插画，参考信息不表示当天一定有售。 */
+@Serializable
+data class RecommendedDish(
+    val name: String,
+    val price: String = "",
+    val location: String = "",
+    val mealPeriods: List<String> = emptyList(),
+    val reason: String = "",
+    val image: String? = null,
+) {
+    companion object {
+        const val MAX_NAME = 120
+        const val MAX_PRICE = 32
+        const val MAX_LOCATION = 120
+        const val MAX_REASON = 500
+        const val MAX_IMAGE_BYTES = 256 * 1024
+        val PERIODS = setOf("BREAKFAST", "LUNCH", "DINNER")
+    }
+}
+
+/** 食单中推荐的独立单品或场所（#565）。推荐单品时所属商家/档口只说明来源，不代表推荐整店。 */
+@Serializable
+data class ListRecommendation(
+    val id: String = java.util.UUID.randomUUID().toString(),
+    /** [KIND_ITEM] 具体单品；[KIND_PLACE] 场所（食堂/档口）。 */
+    val kind: String = KIND_ITEM,
+    val name: String,
+    val merchantName: String = "",
+    val placeName: String = "",
+    val priceText: String = "",
+    val reason: String = "",
+    /** 内置食品插画编码；不使用用户上传图片。 */
+    val coverIllustration: String? = null,
+    /** 仅本机草稿用于回链菜单单品/场所，公开分享时清空，不携带个人数据。 */
+    val sourceMenuItemId: String? = null,
+    val sourcePlaceId: String? = null,
+) {
+    fun normalized(): ListRecommendation? {
+        val cleanedName = name.trim()
+        if (cleanedName.isEmpty()) return null
+        return copy(
+            kind = if (kind == KIND_PLACE) KIND_PLACE else KIND_ITEM,
+            name = cleanedName,
+            merchantName = merchantName.trim(),
+            placeName = placeName.trim(),
+            priceText = priceText.trim(),
+            reason = reason.trim().take(RecommendedDish.MAX_REASON),
+            coverIllustration = coverIllustration?.trim()?.takeIf { it.isNotEmpty() },
+        )
+    }
+
+    /** 公开投影：去掉仅供本机回链的来源 ID，避免把本机内部 ID 带出。 */
+    fun publicCopy(): ListRecommendation = copy(sourceMenuItemId = null, sourcePlaceId = null)
+
+    companion object {
+        const val KIND_ITEM = "ITEM"
+        const val KIND_PLACE = "PLACE"
+        const val MAX_NAME = 120
+        const val MAX_SOURCE = 120
+        const val MAX_PRICE = 32
+        const val MAX_REASON = 500
+        const val MAX_COVER = 64
+        val KINDS = setOf(KIND_ITEM, KIND_PLACE)
+    }
+}
+
+fun normalizeListRecommendations(raw: List<ListRecommendation>): List<ListRecommendation> =
+    raw.mapNotNull { it.normalized() }.distinctBy { it.id }
+
+/** 清单封面（spec 95）：默认拼图；可选代表食品插画或作者上传照片。 */
+@Serializable
+data class ListCover(
+    val kind: String = KIND_COLLAGE,
+    val illustration: String? = null,
+    val image: String? = null,
+) {
+    companion object {
+        const val KIND_COLLAGE = "COLLAGE"
+        const val KIND_ILLUSTRATION = "ILLUSTRATION"
+        const val KIND_PHOTO = "PHOTO"
+        val KINDS = setOf(KIND_COLLAGE, KIND_ILLUSTRATION, KIND_PHOTO)
+        const val MAX_ILLUSTRATION = 64
+        const val MAX_IMAGE_BYTES = 256 * 1024
+    }
+}
+
+/** 规整主题标签：去空白、去重、去空、最多保留五个。 */
+fun normalizeThemes(raw: List<String>): List<String> =
+    raw.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_LIST_THEMES)
+
+/** 规整推荐菜：丢弃全空条目，餐段只保留已知编码，空值回落默认值。 */
+fun RecommendedDish.normalized(): RecommendedDish? {
+    val trimmedName = name.trim()
+    if (trimmedName.isEmpty()) return null
+    val periods = mealPeriods.filter { it in RecommendedDish.PERIODS }.distinct()
+    return copy(
+        name = trimmedName,
+        price = price.trim(),
+        location = location.trim(),
+        mealPeriods = periods,
+        reason = reason.trim(),
+        image = image?.trim().takeIf { !it.isNullOrEmpty() },
+    )
+}
+
 /** 公共文件单独建模，不能表达个人备份的 mode、身份、偏好和绑定。 */
 @Serializable
 data class RulePack(
@@ -33,6 +147,12 @@ data class RulePack(
     /** 仅兼容旧规则包、旧模板时可缺省。转发时保留制作时的版本。 */
     val senderAppVersion: AppVersion? = null,
     val contentVersion: Int? = null,
+    /** 清单主题标签（最多五个）；与学校、校区、内容分类分开筛选。 */
+    val themes: List<String> = emptyList(),
+    /** 清单封面；缺省由客户端用代表性食品插画生成拼图。 */
+    val cover: ListCover? = null,
+    /** 食单推荐的具体单品或场所（#565）；旧清单缺省为空列表，仅使用商家/场所条目推荐。 */
+    val recommendations: List<ListRecommendation> = emptyList(),
 ) {
     fun encode(): String = backupJson.encodeToString(this)
 }
@@ -146,9 +266,24 @@ data class RulePackMerchant(
     val messageAccess: MessageAccessAdvice? = null,
     /** 可分享的商家介绍；私人备注 / 本人评价不进入本结构。旧清单缺字段为 null。 */
     val publicIntro: String? = null,
-)
+    /** 条目类型：[ENTRY_KIND_MERCHANT] 供给主体；[ENTRY_KIND_PLACE] 物理场所。 */
+    val entryKind: String = ENTRY_KIND_MERCHANT,
+    /** 挂靠场所稳定 ID（ADR-0029）；PLACE 条目必填，MERCHANT 条目可选。身份不靠 canteen/stall 文本匹配。 */
+    val placeId: String? = null,
+    /** 场所类型编码（PlaceKind）；PLACE 条目必填。 */
+    val placeKind: String? = null,
+    /** 档口所属食堂场所 ID；仅档口条目。 */
+    val parentCanteenId: String? = null,
+    /** 本条清单下的推荐菜（公开单品推荐）；旧清单缺字段为 null。 */
+    val recommendedDish: RecommendedDish? = null,
+) {
+    val isPlaceEntry: Boolean get() = entryKind == ENTRY_KIND_PLACE
+}
 
-/** 仅包含可核对的对外资料，不携带本机联系人或商家 ID。 */
+/**
+ * 对外商家联系方式（ADR-0032）：仅微信号、电话与文字说明。
+ * [qrBase64] 仅为读取旧清单兼容保留，新导出固定为空，导入时忽略。
+ */
 @Serializable
 data class RulePackContact(
     val wechatId: String = "",
@@ -157,7 +292,7 @@ data class RulePackContact(
     val joinInstructions: String = "",
 )
 
-internal fun MerchantContact.forSharing() = RulePackContact(wechatId, phone, qrBase64, joinInstructions)
+internal fun MerchantContact.forSharing() = RulePackContact(wechatId, phone, "", joinInstructions)
 
 @Serializable
 data class RulePackChannel(val platform: ChannelPlatform, val label: String, val rawTarget: String)
@@ -247,9 +382,13 @@ data class RulePackCatalog(
         edits: Map<String, RulePackMerchant> = emptyMap(),
         contacts: Map<String, Set<RulePackContact>> = emptyMap(),
         extraContacts: Map<String, Set<RulePackContact>> = emptyMap(),
+        themes: List<String> = emptyList(),
+        cover: ListCover? = null,
+        recommendations: List<ListRecommendation> = emptyList(),
     ): RulePack {
         val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts, extraContacts).values.toList()
-        require(merchants.isNotEmpty()) { "请先选择商家" }
+        val normalizedRecommendations = normalizeListRecommendations(recommendations)
+        require(merchants.isNotEmpty() || normalizedRecommendations.isNotEmpty()) { "请先选择商家或推荐单品/场所" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
             updatedAtEpochMillis = updatedAtEpochMillis, merchants = merchants,
@@ -258,6 +397,9 @@ data class RulePackCatalog(
             note = note.trim().ifBlank { null },
             senderAppVersion = currentVersion,
             contentVersion = 1,
+            themes = normalizeThemes(themes),
+            cover = cover,
+            recommendations = normalizedRecommendations.map { it.publicCopy() },
         )
     }
 }
@@ -275,6 +417,23 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
     val contacts = merchantContactDao().listAll().groupBy { it.merchantId }
     val publicTemplates = merchantDao().getAllMerchants().associate { merchant ->
         merchant.id to publicGroupTemplateDao().listForMerchant(merchant.id)
+    }
+    val placeChoices = placeDao().getAll().map { place ->
+        val domain = place.toDomain()
+        RulePackChoice(
+            id = "place:${domain.id}",
+            availablePoints = emptyList(),
+            availableContacts = emptyList(),
+            merchant = RulePackMerchant(
+                name = domain.name,
+                supplyMode = PLACE_ENTRY_SUPPLY_MODE,
+                entryKind = ENTRY_KIND_PLACE,
+                placeId = domain.id,
+                placeKind = domain.kind.code,
+                parentCanteenId = domain.parentCanteenId,
+                floor = domain.floor,
+            ),
+        )
     }
     val choices = merchantDao().getAllMerchants().filter { it.deletedAtEpochMillis == null }.map {
         val merchant = it.toDomain()
@@ -321,7 +480,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
             ),
         )
     }
-    RulePackCatalog(choices, now, currentVersion)
+    RulePackCatalog(choices + placeChoices, now, currentVersion)
 }
 
 private fun normalizeTemplateName(value: String) = value.trim().lowercase().filter(Char::isLetterOrDigit)

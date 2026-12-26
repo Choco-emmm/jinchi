@@ -186,7 +186,7 @@ class RuleSyncUiTest {
 
         // Shareable booking window save shows light hint with exact work count and 查看 action.
         compose.onNodeWithText("修改截单时间").performClick()
-        compose.waitForNode(hasText("已保存，涉及 3 份清单"))
+        compose.waitForNode(hasText("已保存，涉及 3 份食单"))
         compose.onNodeWithText("查看").performClick()
         compose.waitForNode(hasText("已进入创作中心"))
     }
@@ -340,13 +340,13 @@ class RuleSyncUiTest {
             }
         }
 
-        compose.waitForNode(hasText("本机资料与已提交清单一致，暂无待同步修改。"))
+        compose.waitForNode(hasText("本机资料与已提交食单一致，暂无待同步修改。"))
         compose.waitForIdle()
         // 已恢复会话再次进入创作中心：不重复调用 auth/me，也不因临时清空作者状态重发 catalog。
         assertThat(fakeService.authMeCalls).isEqualTo(0)
         assertThat(fakeService.catalogCalls).isEqualTo(1)
         assertThat(messages.filter { it.contains("无法读取待同步修改") }).isEmpty()
-        assertThat(compose.onAllNodesWithText("无法检查原清单更新，请检查网络后重试。").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("无法检查原食单更新，请检查网络后重试。").fetchSemanticsNodes()).isEmpty()
     }
 
     @Test
@@ -386,7 +386,7 @@ class RuleSyncUiTest {
         compose.waitUntil(5_000) { fakeService.catalogCompleted >= 1 }
         compose.waitForIdle()
         assertThat(messages.filter { it.contains("无法读取待同步修改") }).isEmpty()
-        assertThat(compose.onAllNodesWithText("无法检查原清单更新，请检查网络后重试。").fetchSemanticsNodes()).isEmpty()
+        assertThat(compose.onAllNodesWithText("无法检查原食单更新，请检查网络后重试。").fetchSemanticsNodes()).isEmpty()
     }
 
     private suspend fun saveLocalDraft(name: String, merchantIds: List<String>) {

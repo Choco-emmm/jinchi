@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
@@ -36,6 +37,33 @@ class MerchantArchiveFilterUiTest {
         stance = MerchantStance.TO_EXPLORE,
         isArchived = true,
     )
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h900dp")
+    fun onSiteFilterIsVisibleWithoutHorizontalScroll() {
+        val state = mutableStateOf(MerchantFilter())
+        composeRule.setThemedContent {
+            MerchantListScreen(
+                merchants = emptyList(),
+                groups = emptyList(),
+                filter = state.value,
+                onFilterChange = { state.value = it },
+                onCreateMerchant = {},
+                onOpenDetail = {},
+                onLaunchPreferred = {},
+                onEditMerchant = {},
+                onCreateGroup = {},
+                onDeleteGroup = {},
+            )
+        }
+        val first = composeRule.onAllNodesWithText("全部形态").onFirst()
+        val last = composeRule.onAllNodesWithText(SupplyMode.ON_SITE.displayName).onFirst()
+        assertThat(last.fetchSemanticsNode().boundsInRoot.top)
+            .isGreaterThan(first.fetchSemanticsNode().boundsInRoot.top)
+        last.assertIsDisplayed().performClick()
+        assertThat(state.value.supplyMode).isEqualTo(SupplyMode.ON_SITE)
+        composeRule.onAllNodesWithText("全部类型").onFirst().assertIsDisplayed()
+    }
 
     @Test
     fun defaultFilterHidesArchived_andIncludeArchivedChipRevealsItForRestore() {

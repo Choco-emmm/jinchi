@@ -20,6 +20,17 @@ class MainActivityShareIntentTest {
     private val app get() = ApplicationProvider.getApplicationContext<Context>()
 
     @Test
+    fun shareLinksOnlyAcceptAValidSingleCode() {
+        val code = "P" + "b".repeat(22)
+        fun received(url: String) = extractSharedText(Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)))
+        assertThat(received("jinchi://share/$code")).isEqualTo(code)
+        assertThat(received("jinchi://share/$code?message=bad")).isNull()
+        assertThat(received("jinchi://share/extra/$code")).isNull()
+        assertThat(received("jinchi://share/bad")).isNull()
+        assertThat(received("jinchi://other/$code")).isNull()
+    }
+
+    @Test
     fun manifestReceivesTextSingleImageAndMultipleImagesButNotZipBackups() {
         val textShare = Intent(Intent.ACTION_SEND).setType("text/plain")
         val singleImage = Intent(Intent.ACTION_SEND).setType("image/png")

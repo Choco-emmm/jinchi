@@ -19,6 +19,21 @@ enum class CourierType(val displayName: String) {
 }
 
 /**
+ * 跟团订单履约状态：全部由已落库的真实证据派生，不补造尚未发生的发货 / 收货事实。
+ *
+ * - [PENDING_SHIPMENT] 待发货：未收货、未入库，且没有发货 / 预计收货证据；
+ * - [IN_TRANSIT] 运输中：已有发货日期或预计收货区间，尚未确认收货；
+ * - [AWAITING_IMPORT] 已收货待入库：已确认收货，尚未一键入库为囤货条目；
+ * - [IMPORTED] 已入库：已关联囤货条目。
+ */
+enum class OrderFulfillmentState(val displayName: String, val shortLabel: String) {
+    PENDING_SHIPMENT("待发货", "待发货"),
+    IN_TRANSIT("运输中", "运输中"),
+    AWAITING_IMPORT("已收货待入库", "待入库"),
+    IMPORTED("已入库", "已入库"),
+}
+
+/**
  * 跟团订单中的单个商品明细。
  */
 @Serializable
@@ -26,8 +41,17 @@ data class GroupBuyOrderItem(
     val name: String,
     val quantity: Int = 1,
     val unitPriceCents: Long = 0L,
+    /** 累计已实收数量；旧数据缺省为 0，夹取在 0..[quantity] 之间。 */
+    val receivedQuantity: Int = 0,
 ) {
     val subtotalCents: Long get() = unitPriceCents * quantity.coerceAtLeast(1)
+
+    /** 本行尚未实收的数量；实收量异常偏大时夹回购买量。 */
+    val remainingQuantity: Int
+        get() = (quantity.coerceAtLeast(1) - receivedQuantity.coerceIn(0, quantity.coerceAtLeast(1))).coerceAtLeast(0)
+
+    /** 订单重存时对齐既有实收量的行匹配键。 */
+    internal fun lineKey(): String = "$name\u0000$unitPriceCents"
 }
 
 /**
@@ -81,9 +105,49 @@ data class GroupBuyOrder(
     fun awaitingPantryImport(importedOrderIds: Set<String>): Boolean =
         !isImported(importedOrderIds) && isReceived
 
+    /**
+     * 是否已有发货 / 预计收货证据。仅有下单记录但缺发货日期与到货区间时保持待发货，
+     * 不用预计日期或时间推断补造已发货事实。
+     */
+    val hasShipmentEvidence: Boolean
+        get() = shipDateEpochDay != null || etaStartEpochDay != null
+
+    /** 依真实证据派生履约状态；证据不足时停留在前序阶段，不向前跳。 */
+    fun fulfillmentState(importedOrderIds: Set<String>): OrderFulfillmentState = when {
+        isImported(importedOrderIds) -> OrderFulfillmentState.IMPORTED
+        isReceived -> OrderFulfillmentState.AWAITING_IMPORT
+        hasShipmentEvidence -> OrderFulfillmentState.IN_TRANSIT
+        else -> OrderFulfillmentState.PENDING_SHIPMENT
+    }
+
+    /** 我跟的、订单详情、在途列表共用的下一步动作文案，口径与 [fulfillmentState] 一致。 */
+    fun nextActionLabel(importedOrderIds: Set<String>): String = when (
+        fulfillmentState(importedOrderIds)
+    ) {
+        OrderFulfillmentState.PENDING_SHIPMENT -> "等待发货"
+        OrderFulfillmentState.IN_TRANSIT -> "等待收货"
+        OrderFulfillmentState.AWAITING_IMPORT -> "一键入库"
+        OrderFulfillmentState.IMPORTED -> "已入库"
+    }
+
     val autoTotalCents: Long get() = items.sumOf { it.subtotalCents }
     val effectiveTotalCents: Long get() = totalPaidCents ?: autoTotalCents
     val itemCount: Int get() = items.sumOf { it.quantity.coerceAtLeast(1) }
+
+    /** 累计已实收件数（逐行夹取后汇总）。 */
+    val receivedCount: Int get() = items.sumOf { it.receivedQuantity.coerceIn(0, it.quantity.coerceAtLeast(1)) }
+
+    /** 尚未实收、仍留在原订单在途的件数。 */
+    val remainingCount: Int get() = (itemCount - receivedCount).coerceAtLeast(0)
+
+    /** 全部商品行均已收齐。 */
+    val fullyReceived: Boolean get() = remainingCount <= 0
+
+    /** 部分收货：已收过一部分但仍有未收余量。 */
+    val partiallyReceived: Boolean get() = receivedCount > 0 && remainingCount > 0
+
+    /** 各商品行当前实收量（与 [items] 对齐），供收货对话框回填。 */
+    fun receivedQuantities(): List<Int> = items.map { it.receivedQuantity.coerceIn(0, it.quantity.coerceAtLeast(1)) }
 }
 
 data class GroupBuyOrderDraft(

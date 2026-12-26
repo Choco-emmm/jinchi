@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.background
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
@@ -180,6 +182,7 @@ class PantryVisualProofTest {
                     Box(
                         Modifier
                             .fillMaxSize()
+                            .background(MaterialTheme.colorScheme.background)
                             .then(if (widthDp == 320) Modifier.width(320.dp) else Modifier.fillMaxWidth()),
                     ) {
                         PantryTabContent(

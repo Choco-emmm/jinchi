@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -119,6 +120,7 @@ fun HomeBookableMealsSection(
             Text("其他餐次可订 $otherCount 场", style = MaterialTheme.typography.labelMedium)
         }
         if (visible.isEmpty()) HomeBookableMealsFoldedEmpty(targetLabel)
+        val cardWidth = 216.dp * LocalDensity.current.fontScale.coerceIn(1f, 1.2f)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -130,7 +132,7 @@ fun HomeBookableMealsSection(
                 Card(
                     onClick = { onOpenActivity(activity) },
                     modifier = Modifier
-                        .width(216.dp)
+                        .width(cardWidth)
                         .fillMaxHeight()
                         .testTag("home_bookable_meal_${activity.id}"),
                     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -190,6 +192,7 @@ internal fun CampusMealFilter(
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun BookableMealInfo(
     activity: GroupBuyActivity,
@@ -210,7 +213,7 @@ private fun BookableMealInfo(
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         ActivityFoodArt(activity)
         Column {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 dayLabel?.let {
                     Text(
                         text = it,

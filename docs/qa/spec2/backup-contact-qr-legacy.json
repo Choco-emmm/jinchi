@@ -1,0 +1,203 @@
+{
+  "schemaVersion": 2,
+  "mode": "FULL",
+  "exportedAtEpochMillis": 1798252925616,
+  "merchants": [
+    {
+      "id": "5b1654d9-a186-4712-90fb-bc0dc8dde0f1",
+      "name": "TestStall",
+      "aliases": [],
+      "supplyMode": "ON_SITE",
+      "venueKind": "GENERIC",
+      "stance": "TO_EXPLORE",
+      "bookingWindowRules": [],
+      "schedule": "PERMANENT",
+      "isArchived": false
+    },
+    {
+      "id": "df149ba5-ba60-4090-8b1f-4006e7f4ceac",
+      "name": "TaiDaoDan",
+      "aliases": [],
+      "supplyMode": "ON_SITE",
+      "venueKind": "CANTEEN",
+      "stance": "TO_EXPLORE",
+      "placeId": "abf50092-6ac9-4de5-b4b5-49598492c2bd",
+      "bookingWindowRules": [],
+      "schedule": "PERMANENT",
+      "isArchived": false
+    }
+  ],
+  "places": [
+    {
+      "id": "5b898dcc-5827-4631-ba8a-4b03822bec73",
+      "name": "SanFan",
+      "kind": "CANTEEN",
+      "school": "GDUT",
+      "campus": "UniversityTown",
+      "createdAtEpochMillis": 1798181207460,
+      "updatedAtEpochMillis": 1798181232133
+    },
+    {
+      "id": "abf50092-6ac9-4de5-b4b5-49598492c2bd",
+      "name": "TaiDaoDan",
+      "kind": "STALL",
+      "school": "GDUT",
+      "campus": "UniversityTown",
+      "floor": "二楼",
+      "parentCanteenId": "5b898dcc-5827-4631-ba8a-4b03822bec73",
+      "merchantId": "df149ba5-ba60-4090-8b1f-4006e7f4ceac",
+      "stallNumber": "A03",
+      "locationNote": "near_escalator",
+      "createdAtEpochMillis": 1798181326571,
+      "updatedAtEpochMillis": 1798181326598
+    }
+  ],
+  "menuItems": [
+    {
+      "id": "f49cd19a-74e4-4244-b821-8a4a56e7e1e0",
+      "merchantId": "df149ba5-ba60-4090-8b1f-4006e7f4ceac",
+      "name": "PadKrapow",
+      "referencePriceCents": 1200,
+      "priceHistory": [
+        {
+          "id": "efb6581c-0419-4ecd-967a-6cb15c7cd3f9",
+          "priceCents": 1200,
+          "recordedAtEpochMillis": 1798181379014
+        }
+      ],
+      "createdAtEpochMillis": 1798181379014,
+      "updatedAtEpochMillis": 1798181379014
+    },
+    {
+      "id": "9cf18900-4711-4deb-aacd-d47e886463a2",
+      "merchantId": "5b1654d9-a186-4712-90fb-bc0dc8dde0f1",
+      "name": "BeefRamen",
+      "referencePriceCents": 1200,
+      "priceHistory": [
+        {
+          "id": "03f068dc-237c-4730-8782-78c7805270c7",
+          "priceCents": 1200,
+          "recordedAtEpochMillis": 1798158994859
+        }
+      ],
+      "createdAtEpochMillis": 1798158994859,
+      "updatedAtEpochMillis": 1798158994859
+    }
+  ],
+  "meals": [
+    {
+      "id": "72979975-15a7-4839-8205-b96948172af8",
+      "merchantId": "5b1654d9-a186-4712-90fb-bc0dc8dde0f1",
+      "eatenAtEpochMillis": 1798159132593,
+      "mealSlot": "BREAKFAST",
+      "itemNames": [
+        "BeefRamen"
+      ],
+      "sentiment": "GOOD",
+      "reviewNote": "WholeGood",
+      "items": [
+        {
+          "name": "BeefRamen",
+          "menuItemId": "9cf18900-4711-4deb-aacd-d47e886463a2",
+          "paidPriceCents": 1200,
+          "merchantId": "5b1654d9-a186-4712-90fb-bc0dc8dde0f1",
+          "merchantNameSnapshot": "TestStall"
+        }
+      ]
+    },
+    {
+      "id": "b9dbbbbc-36ca-4e0e-941d-bbc7b5678e7f",
+      "eatenAtEpochMillis": 1798181422636,
+      "mealSlot": "SNACK",
+      "itemNames": [],
+      "placeId": "5b898dcc-5827-4631-ba8a-4b03822bec73"
+    }
+  ],
+  "tasteProfile": {
+    "userLocked": {
+      "lockedLikes": [
+        "米饭",
+        "牛肉"
+      ],
+      "budget": {
+        "globalMaxCents": 1500
+      }
+    },
+    "aiInferred": {}
+  },
+  "localKeywords": {
+    "open": [
+      "开团",
+      "开啦",
+      "正在开团",
+      "参团",
+      "跟团",
+      "下单",
+      "接龙",
+      "上新",
+      "开售",
+      "报名",
+      "团啦"
+    ],
+    "stop": [
+      "停接",
+      "截单",
+      "满员",
+      "截团",
+      "已满",
+      "报满",
+      "结束",
+      "停了",
+      "没有了",
+      "报不上了"
+    ],
+    "block": [
+      "[转账]",
+      "已收款",
+      "邀请",
+      "加入了群聊",
+      "不是朋友关系",
+      "服务通知",
+      "大包菜驾到",
+      "订单状态提醒",
+      "已消毒",
+      "食品安全",
+      "食品留样",
+      "留样",
+      "餐具",
+      "后厨",
+      "好评返现",
+      "刷单",
+      "招募代理",
+      "招代理",
+      "团购达人",
+      "抽奖",
+      "点赞"
+    ]
+  },
+  "mealPlanning": {
+    "enabledScenes": [
+      "DELIVERY",
+      "GROUP_BUYS"
+    ],
+    "usualMealSlots": [
+      "BREAKFAST"
+    ],
+    "preferredSources": [
+      "DELIVERY",
+      "ONLINE_GROUP_BUY"
+    ]
+  },
+  "tentativeMeals": [],
+  "hideAmounts": false,
+  "merchantContacts": [
+    {
+      "id": "qa-contact-1",
+      "merchantId": "5b1654d9-a186-4712-90fb-bc0dc8dde0f1",
+      "wechatId": "qa_boss",
+      "phone": "13800000000",
+      "qrBase64": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAAB",
+      "joinInstructions": "备注今吃进群"
+    }
+  ]
+}

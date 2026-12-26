@@ -24,14 +24,17 @@ import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
 import com.campuseats.storage.backup.PendingListImport
 import com.campuseats.storage.backup.PendingListImports.Entry
+import com.campuseats.storage.backup.ReceivedShare
 import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackFileError
 import com.campuseats.storage.backup.RulePackUpgradeRequired
 import com.campuseats.storage.backup.TemplateImportPreview
+import com.campuseats.storage.backup.classifyReceivedShare
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private class ReceivedDocument(val name: String, val bytes: ByteArray)
@@ -42,7 +45,7 @@ private sealed interface PendingImport {
 }
 
 /**
- * 数据备份与清单页面协调器：承载 SAF 文档选择器（`.zip` 与 `.json` 独立启动器）、
+ * 数据备份与食单页面协调器：承载 SAF 文档选择器（`.zip` 与 `.json` 独立启动器）、
  * 格式自动识别、回滚快照刷新与结果提示。
  */
 @Composable
@@ -61,6 +64,7 @@ fun DataBackupHost(
     var pendingImport by remember { mutableStateOf<PendingImport?>(null) }
     var exportSummary by remember { mutableStateOf<ExportSummary?>(null) }
     var lastImportSummary by remember { mutableStateOf<ImportSummary?>(null) }
+    var lastBackupEpochMillis by remember { mutableStateOf<Long?>(null) }
     var snapshots by remember { mutableStateOf<List<String>>(emptyList()) }
     var templatePreview by remember { mutableStateOf<TemplateImportPreview?>(null) }
     var selectedTemplateIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -83,6 +87,7 @@ fun DataBackupHost(
 
     LaunchedEffect(Unit) {
         snapshots = container.backupService.listSnapshots(container.backupFileStore)
+        lastBackupEpochMillis = container.preferencesRepository.observePreferences().first().lastBackupEpochMillis
     }
 
     fun receiveDocument(uri: String) {
@@ -123,7 +128,7 @@ fun DataBackupHost(
                 throw cancelled
             } catch (_: Exception) {
                 document = file
-                onMessage("未能保留原清单，请检查存储空间后重试")
+                onMessage("未能保留原食单，请检查存储空间后重试")
             }
         } catch (error: RulePackFileError) {
             onMessage(error.message.orEmpty())
@@ -142,7 +147,7 @@ fun DataBackupHost(
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (_: Exception) {
-                onMessage("保留的清单已失效，请重试或放弃后重新选择原文件")
+                onMessage("保留的食单已失效，请重试或放弃后重新选择原文件")
             }
         }
     }
@@ -161,6 +166,12 @@ fun DataBackupHost(
         onRulePackUriConsumed()
     }
 
+    fun markBackupSucceeded() {
+        val now = container.clock.nowEpochMillis()
+        lastBackupEpochMillis = now
+        scope.launch { runCatching { container.preferencesRepository.recordBackup(now) } }
+    }
+
     val createZipLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/zip")
     ) { uri ->
@@ -173,6 +184,7 @@ fun DataBackupHost(
                 result.summary
             }.onSuccess { summary ->
                 exportSummary = summary
+                markBackupSucceeded()
                 onMessage(exportResultMessage(BackupMode.FULL, summary))
             }.onFailure { onMessage(it.message ?: "导出失败") }
         }
@@ -191,6 +203,7 @@ fun DataBackupHost(
                 ExportSummary.from(file)
             }.onSuccess { summary ->
                 exportSummary = summary
+                markBackupSucceeded()
                 onMessage(exportResultMessage(summary.mode, summary))
             }.onFailure { onMessage(it.message ?: "导出失败") }
         }
@@ -227,24 +240,52 @@ fun DataBackupHost(
     }
 
     document?.let { file ->
-        AlertDialog(
-            onDismissRequest = { document = null },
-            title = { Text("选择文件用途") },
-            text = {
-                Column {
-                    Text(file.name, maxLines = 2)
-                    Text("${file.bytes.size} 字节")
-                    Text("先预览商家变化，确认后仅新增商家或补缺。个人备份请从备份入口恢复。")
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    document = null
-                    documentJob = scope.launch { previewTemplate(file) }
-                }) { Text("同校清单增量导入") }
-            },
-            dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
-        )
+        val share = remember(file.bytes) { classifyReceivedShare(file.bytes) }
+        when (share) {
+            is ReceivedShare.CampusList -> AlertDialog(
+                onDismissRequest = { document = null },
+                title = { Text("选择文件用途") },
+                text = {
+                    Column {
+                        Text(file.name, maxLines = 2)
+                        Text("${file.bytes.size} 字节")
+                        Text("先预览商家变化，确认后仅新增商家或补缺。个人备份请从备份入口恢复。")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        document = null
+                        documentJob = scope.launch { previewTemplate(file) }
+                    }) { Text("食单增量导入") }
+                },
+                dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
+            )
+            ReceivedShare.PersonalBackup -> AlertDialog(
+                onDismissRequest = { document = null },
+                title = { Text("这是个人全量备份") },
+                text = {
+                    Column {
+                        Text(file.name, maxLines = 2)
+                        Text("个人备份包含商家、记录、联系方式与偏好，不能作为食单导入。请从备份入口选择增量合并或清空恢复。")
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        document = null
+                        pendingImport = PendingImport.Full(FullImportMode.RESTORE)
+                        openDocumentLauncher.launch(IMPORT_MIME_TYPES)
+                    }) { Text("前往备份恢复") }
+                },
+                dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
+            )
+            is ReceivedShare.Invalid -> AlertDialog(
+                onDismissRequest = { document = null },
+                title = { Text("无法识别这份文件") },
+                text = { Column { Text(share.message) } },
+                confirmButton = { TextButton(onClick = { document = null }) { Text("知道了") } },
+                dismissButton = { TextButton(onClick = { document = null }) { Text("取消") } },
+            )
+        }
     }
 
     upgradeRequired?.let { error ->
@@ -331,7 +372,7 @@ fun DataBackupHost(
                 retained.forEach { entry ->
                     val sender = entry.info?.sender
                     if (sender != null) {
-                        Text("待导入清单 · 需要今吃 v${sender.name} 或以上版本")
+                        Text("待导入食单 · 需要今吃 v${sender.name} 或以上版本")
                         if (update.latest != null && update.latest!!.versionCode < sender.code) {
                             Text("当前更新源还没有兼容版本，请稍后重试。")
                         }
@@ -365,6 +406,7 @@ fun DataBackupHost(
         onExportFullJson = {
             createJsonLauncher.launch("campus-eats-backup.json")
         },
+        lastBackupEpochMillis = lastBackupEpochMillis,
         onImportFull = { mode ->
             pendingImport = PendingImport.Full(mode)
             openDocumentLauncher.launch(IMPORT_MIME_TYPES)
@@ -406,7 +448,7 @@ fun DataBackupHost(
 }
 
 internal fun ImportSummary.listImportResult() =
-    "同校清单已导入，新增商家 $merchantsAdded、补充 $merchantsFilled、跳过 $skipped"
+    "食单已导入，新增商家 $merchantsAdded、补充 $merchantsFilled、跳过 $skipped"
 
 @Composable
 internal fun RulePackUpgradeDialog(
@@ -416,11 +458,11 @@ internal fun RulePackUpgradeDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导入同校清单需要升级") },
+        title = { Text("导入食单需要升级") },
         text = {
             Column {
                 Text(error.message.orEmpty())
-                Text("原清单已保存在本机。升级后会重新预览，未完成升级也可在「数据备份与清单」中重试或放弃。")
+                Text("原食单已保存在本机。升级后会重新预览，未完成升级也可在「数据备份与食单」中重试或放弃。")
             }
         },
         confirmButton = { TextButton(onClick = onUpdate) { Text("前往更新") } },
@@ -437,10 +479,13 @@ internal fun RulePackExportHost(
     draft: CampusListDraft? = null,
     savingDraft: Boolean = false,
     onSaveDraft: ((CampusListDraft) -> Unit)? = null,
+    initialSelectedIds: Set<String> = emptySet(),
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val store = container.backupDocumentStore
+    val menuItems by container.menuItemRepository.observeAllMenuItems().collectAsState(initial = emptyList())
+    val places by container.placeRepository.observePlaces().collectAsState(initial = emptyList())
     var pending by remember { mutableStateOf<RulePack?>(null) }
     val save = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         val pack = pending
@@ -461,6 +506,9 @@ internal fun RulePackExportHost(
         busy = pending != null || savingDraft,
         draft = draft,
         onSaveDraft = onSaveDraft,
+        initialSelectedIds = initialSelectedIds,
+        menuItems = menuItems,
+        places = places,
         onSave = { pack ->
             pending = pack
             runCatching { save.launch("jinchi-rules.json") }.onFailure {
@@ -474,7 +522,7 @@ internal fun RulePackExportHost(
                 runCatching {
                     val intent = checkNotNull(store).rulePackShareIntent(pack)
                     ensureActive()
-                    context.startActivity(Intent.createChooser(intent, "分享同校规则包"))
+                    context.startActivity(Intent.createChooser(intent, "分享食单规则包"))
                 }.onFailure { onMessage("无法分享，请先保存 JSON 文件") }
                 pending = null
             }
@@ -491,7 +539,7 @@ private val IMPORT_MIME_TYPES = arrayOf(
 )
 
 private fun exportResultMessage(kind: BackupMode, summary: ExportSummary): String {
-    val base = if (kind == BackupMode.TEMPLATE) "同校清单模板已导出" else "个人全量备份已导出"
+    val base = if (kind == BackupMode.TEMPLATE) "食单模板已导出" else "个人全量备份已导出"
     val imageSuffix = if (kind == BackupMode.FULL) "、含 ${summary.images} 张回看图" else ""
     return "$base：商家 ${summary.merchants}、渠道 ${summary.channels}、分组 ${summary.groups}、" +
         "记录 ${summary.meals}、计划 ${summary.plans}、活动 ${summary.activities}、订单 ${summary.orders}、" +

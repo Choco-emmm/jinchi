@@ -36,7 +36,7 @@ import com.campuseats.storage.db.CatalogImport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** 商家详情里的清单反馈入口：只面向具体清单/商家的作者，不进入公开评论或管理员举报。 */
+/** 商家详情里的食单反馈入口：只面向具体食单/商家的作者，不进入公开评论或管理员举报。 */
 @Composable
 internal fun MerchantFeedbackSection(
     imports: List<CatalogImport>,
@@ -61,9 +61,9 @@ internal fun MerchantFeedbackSection(
             open = true
         },
         modifier = Modifier.fillMaxWidth().testTag("merchant_feedback_open"),
-    ) { Text("向清单作者反馈") }
+    ) { Text("向食单作者反馈") }
     Text(
-        if (targets.size > 1) "这家商家来自 ${targets.size} 份清单，反馈前可选择清单作者。"
+        if (targets.size > 1) "这家商家来自 ${targets.size} 份食单，反馈前可选择食单作者。"
         else "纠错或补充会私信发给《${targets.first().name}》的作者，不公开展示。",
         style = MaterialTheme.typography.bodySmall,
     )
@@ -73,7 +73,7 @@ internal fun MerchantFeedbackSection(
             onDismissRequest = { if (!busy) open = false },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
             properties = DialogProperties(usePlatformDefaultWidth = false),
-            title = { Text("向清单作者反馈") },
+            title = { Text("向食单作者反馈") },
             text = {
                 Column(
                     Modifier.verticalScroll(rememberScrollState()),
@@ -82,7 +82,7 @@ internal fun MerchantFeedbackSection(
                     if (targets.size == 1) {
                         Text("反馈给《${targets.single().name}》· ${targets.single().author.ifBlank { "匿名作者" }}")
                     } else {
-                        Text("这家商家来自多份清单，请选择要反馈的清单与作者：")
+                        Text("这家商家来自多份食单，请选择要反馈的食单与作者：")
                         targets.forEach { target ->
                             val checked = selected?.let { it.workId == target.workId && it.entryId == target.entryId } == true
                             Row(
@@ -135,7 +135,7 @@ internal fun MerchantFeedbackSection(
                         modifier = Modifier.fillMaxWidth().testTag("feedback_message"),
                     )
                     Text(
-                        "反馈只发给所选清单的作者，不会公开展示，也不会进入管理员举报流程。你不需要填写个人信息，也看不到作者的登录邮箱。",
+                        "反馈只发给所选食单的作者，不会公开展示，也不会进入管理员举报流程。你不需要填写个人信息，也看不到作者的登录邮箱。",
                         style = MaterialTheme.typography.bodySmall,
                     )
                     if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
@@ -166,7 +166,7 @@ internal fun MerchantFeedbackSection(
                                 throw e
                             } catch (e: Exception) {
                                 error = when ((e as? CampusServiceError)?.status) {
-                                    404 -> "该清单或商家已更新，请刷新后重试。"
+                                    404 -> "该食单或商家已更新，请刷新后重试。"
                                     400 -> "请填写 1–500 字的反馈内容。"
                                     else -> "发送失败，请检查网络后重试。"
                                 }

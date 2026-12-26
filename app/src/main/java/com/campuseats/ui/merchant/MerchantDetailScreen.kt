@@ -85,6 +85,10 @@ import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
+import com.campuseats.storage.WORKDAY_WEEKDAYS
+import com.campuseats.storage.OnlineRepeat
+import com.campuseats.storage.OnlineScheduleRule
+import com.campuseats.storage.isWorkdays
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.MerchantProfile
@@ -98,6 +102,7 @@ import com.campuseats.storage.SuspectedRule
 import com.campuseats.storage.SuspectedRuleCategory
 import com.campuseats.storage.SuspectedRuleStatus
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.menuSectionTitle
 import com.campuseats.storage.WatchSource
 import com.campuseats.storage.db.PublicGroupTemplateEntity
 import com.campuseats.storage.previewPublicTemplate
@@ -127,6 +132,8 @@ fun MerchantDetailScreen(
     todayEpochDay: Int = 0,
     /** 常用预订窗口规则集合整体回写：增 / 改 / 删后由父层持久化。 */
     onUpdateBookingWindowRules: (List<BookingWindowRule>) -> Unit = {},
+    /** B21：线上团购长期发团规律整体回写；不定期 / 未配置即清空预计场次来源。 */
+    onUpdateOnlineScheduleRule: (OnlineScheduleRule) -> Unit = {},
     /** 商家锁定规则层默认常用取餐点集合整体回写（未绑定发团来源也可直接配置）。 */
     onUpdateDefaultPickupPoints: (List<String>) -> Unit = {},
     onLaunchChannel: (ChannelEntry) -> Unit,
@@ -141,6 +148,8 @@ fun MerchantDetailScreen(
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
     pickupPoints: List<PickupPoint> = emptyList(),
     globalKeywords: StoredKeywordList = StoredKeywordList(),
+    /** B16：识别试跑可比对的本机商家清单；为空时回退到当前商家。 */
+    trialMerchants: List<MerchantProfile> = emptyList(),
     onAddWatchSource: (merchantId: String, name: String, type: WatchSourceType, keywordList: StoredKeywordList, pickupPointIds: List<String>) -> Unit = { _, _, _, _, _ -> },
     onAddWatchSourceWithTemplate: ((merchantId: String, name: String, type: WatchSourceType, keywordList: StoredKeywordList, pickupPointIds: List<String>, publicTemplateId: String?, confirmTriggerExpansion: Boolean) -> Unit)? = null,
     onApplyPublicTemplate: (sourceId: String, templateId: String, confirmTriggerExpansion: Boolean) -> Unit = { _, _, _ -> },
@@ -158,6 +167,11 @@ fun MerchantDetailScreen(
         triggerAttachments: List<TriggerAttachmentKind>,
         triggerKeywords: List<String>,
     ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onUpdateDeliveryConvention: (
+        id: String,
+        mode: com.campuseats.delivery.DeliveryMessageMode,
+        courier: String?,
+    ) -> Unit = { _, _, _ -> },
     onDeleteWatchSource: (id: String) -> Unit = {},
     /** 来源编辑里就地新增常用取餐点；返回新建的点，选择器自动勾选。 */
     onAddPickupPoint: suspend (String) -> PickupPoint? = { null },
@@ -167,6 +181,8 @@ fun MerchantDetailScreen(
     trackedSlot: @Composable (String) -> Unit = {},
     /** 食堂档口分区插槽：宿主注入挂在该食堂下的具名档口列表。 */
     stallsSlot: @Composable (MerchantProfile) -> Unit = {},
+    /** #560 结构化菜单分区插槽：宿主注入该商家的单品档案（名称 / 别名 / 参考价 / 规格数）。 */
+    menuSlot: @Composable (String) -> Unit = {},
     /** 「正在开的团」区块插槽：宿主注入该商家的开团活动列表。 */
     activitiesSlot: @Composable (String) -> Unit = {},
     /** AI 推测规律（ACTIVE）；锁定规则由商家资料与来源常用取餐点只读汇总。 */
@@ -189,16 +205,19 @@ fun MerchantDetailScreen(
     hasRecords: Boolean = false,
     /** B08：联系人分区是否有本机维护或确认导入资料；为空隐藏。 */
     hasContacts: Boolean = false,
+    shareAction: @Composable () -> Unit = {},
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
     var showAddSource by remember { mutableStateOf(false) }
     var editingSource by remember { mutableStateOf<WatchSource?>(null) }
+    var trialSource by remember { mutableStateOf<WatchSource?>(null) }
     var applyingTemplateForSourceId by remember { mutableStateOf<String?>(null) }
     var showApplyTemplateDialog by remember { mutableStateOf(false) }
     var showRuleDialog by remember { mutableStateOf(false) }
     var editingRule by remember { mutableStateOf<BookingWindowRule?>(null) }
+    var showOnlineRuleDialog by remember { mutableStateOf(false) }
     var showRuleNoteDialog by remember { mutableStateOf(false) }
     var editingSuspectedRule by remember { mutableStateOf<SuspectedRule?>(null) }
     // 空来源区块默认收起；已有来源时默认展开。数量变化（新增 / 解绑）时按当前是否有内容重置默认态。
@@ -243,6 +262,7 @@ fun MerchantDetailScreen(
                 },
                 actions = {
                     if (profile != null) {
+                        shareAction()
                         IconButton(onClick = onEdit, modifier = Modifier.testTag("detail_edit_button")) {
                             Icon(Icons.Default.Edit, contentDescription = "编辑商家")
                         }
@@ -509,8 +529,11 @@ fun MerchantDetailScreen(
                 trackedSlot(profile.merchant.id)
             }
 
+            // 单品档案（#560）：所有商家都展示该分区，空态 + 添加入口，不阻塞其它分区；
+            // 旧的自由文本「本期菜单」卡片仍按既有形态分流（sections.menuVisible）。
+            DetailSectionHeader(profile.merchant.supplyMode.menuSectionTitle(), "detail_menu_section")
+            menuSlot(profile.merchant.id)
             if (sections.menuVisible) {
-                DetailSectionHeader("菜单", "detail_menu_section")
                 profile.merchant.menuText?.takeIf { it.isNotBlank() }?.let { menu ->
                     Card(
                         shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
@@ -596,6 +619,30 @@ fun MerchantDetailScreen(
                 Spacer(Modifier.width(6.dp))
                 Text("添加规则")
             }
+
+            // B21：线上团购长期规律（开团 / 截单 / 发货），仅线上商家可见；配置后日历才派生预计场次。
+            if (profile.merchant.supplyMode == SupplyMode.ONLINE_BAKERY) {
+                val onlineRule = profile.merchant.onlineScheduleRule
+                Text(
+                    text = "线上发团规律",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    onlineRule.describe(),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("detail_online_rule_summary"),
+                )
+                FilledTonalButton(
+                    onClick = { showOnlineRuleDialog = true },
+                    modifier = Modifier.testTag("detail_online_rule_edit"),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("编辑线上规律")
+                }
+            }
             }
 
             if (showRuleDialog) {
@@ -609,6 +656,17 @@ fun MerchantDetailScreen(
                             ?: current + saved
                         onUpdateBookingWindowRules(next)
                         showRuleDialog = false
+                    },
+                )
+            }
+
+            if (showOnlineRuleDialog) {
+                OnlineScheduleRuleDialog(
+                    existing = profile.merchant.onlineScheduleRule,
+                    onDismiss = { showOnlineRuleDialog = false },
+                    onSave = { saved ->
+                        onUpdateOnlineScheduleRule(saved)
+                        showOnlineRuleDialog = false
                     },
                 )
             }
@@ -812,6 +870,12 @@ fun MerchantDetailScreen(
                                         Text("套用参考规则")
                                     }
                                 }
+                                TextButton(
+                                    onClick = { trialSource = source },
+                                    modifier = Modifier.testTag("detail_source_trial_$index"),
+                                ) {
+                                    Text("识别试跑")
+                                }
                             }
                             Checkbox(
                                 checked = source.enabled,
@@ -987,6 +1051,17 @@ fun MerchantDetailScreen(
                 onUpdateWatchTriggerConfig(source.id, mode, parse, atAll, senders, attachments, keywords)
                 editingSource = null
             },
+            onSaveDeliveryConvention = { mode, courier ->
+                onUpdateDeliveryConvention(source.id, mode, courier)
+            },
+        )
+    }
+
+    trialSource?.let { trial ->
+        MessageTrialDialog(
+            merchants = trialMerchants.ifEmpty { listOfNotNull(profile) },
+            source = trial,
+            onDismiss = { trialSource = null },
         )
     }
 
@@ -1067,9 +1142,13 @@ private fun repeatShortLabel(repeat: BookingRepeat): String = when (repeat) {
 
 private fun repeatDetailLabel(rule: BookingWindowRule): String? = when (rule.repeat) {
     BookingRepeat.DAILY -> null
-    BookingRepeat.WEEKLY -> rule.weekDays.sorted()
-        .joinToString("、") { WEEKDAY_LABELS[(it - 1).coerceIn(0, 6)] }
-        .let { "每周 $it" }
+    BookingRepeat.WEEKLY -> if (rule.isWorkdays) {
+        "工作日"
+    } else {
+        rule.weekDays.sorted()
+            .joinToString("、") { WEEKDAY_LABELS[(it - 1).coerceIn(0, 6)] }
+            .let { "每周 $it" }
+    }
     BookingRepeat.MONTHLY -> rule.monthDays.sorted().joinToString("、") { "${it} 日" }
         .let { "每月 $it" }
 }
@@ -1256,6 +1335,19 @@ internal fun BookingRuleDialog(
                 }
                 if (repeat == BookingRepeat.WEEKLY) {
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        FilterChip(
+                            selected = weekDays.sorted().distinct() == WORKDAY_WEEKDAYS,
+                            onClick = {
+                                weekDays = if (weekDays.sorted().distinct() == WORKDAY_WEEKDAYS) {
+                                    emptySet()
+                                } else {
+                                    WORKDAY_WEEKDAYS.toSet()
+                                }
+                                validationError = null
+                            },
+                            label = { Text("工作日") },
+                            modifier = Modifier.testTag("rule_dialog_workdays"),
+                        )
                         WEEKDAY_LABELS.forEachIndexed { index, label ->
                             val iso = index + 1
                             FilterChip(
@@ -1826,6 +1918,10 @@ private fun WatchSourceEditDialog(
         triggerAttachments: List<TriggerAttachmentKind>,
         triggerKeywords: List<String>,
     ) -> Unit,
+    onSaveDeliveryConvention: (
+        mode: com.campuseats.delivery.DeliveryMessageMode,
+        courier: String?,
+    ) -> Unit,
 ) {
     var name by remember(source.id) { mutableStateOf(source.sourceName) }
     var blockDraft by remember(source.id) {
@@ -1843,6 +1939,8 @@ private fun WatchSourceEditDialog(
         mutableStateOf(source.unifiedTriggerKeywords.joinToString("，"))
     }
     var ruleNoteDraft by remember(source.id, initialRuleNote) { mutableStateOf(initialRuleNote) }
+    var draftDeliveryMode by remember(source.id) { mutableStateOf(source.deliveryMessageMode) }
+    var draftCourier by remember(source.id) { mutableStateOf(source.deliveryCourier.orEmpty()) }
     val parsedDraftKeywords = parseWatchKeywords(draftKeywords)
     val draft = source.keywordList
         .setWords(LocalKeywordCategory.OPEN, parsedDraftKeywords)
@@ -2025,6 +2123,37 @@ private fun WatchSourceEditDialog(
                             .fillMaxWidth()
                             .testTag("detail_source_edit_rule_note"),
                     )
+
+                    Text(
+                        text = "配送通知习惯",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "未约定时不凭裸地点文字判断到餐；只发图片的通知不会猜图内地点。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.campuseats.delivery.DeliveryMessageMode.entries.forEach { option ->
+                            FilterChip(
+                                selected = draftDeliveryMode == option,
+                                onClick = { draftDeliveryMode = option },
+                                label = { Text(option.displayName) },
+                                modifier = Modifier.testTag("detail_source_edit_delivery_mode_${option.name}"),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = draftCourier,
+                        onValueChange = { draftCourier = it },
+                        label = { Text("指定送餐员（可选）") },
+                        supportingText = { Text("设置后仅处理该昵称发送的配送通知。") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("detail_source_edit_delivery_courier"),
+                    )
                     Spacer(Modifier.height(4.dp))
                 }
                 HorizontalDivider()
@@ -2067,6 +2196,10 @@ private fun WatchSourceEditDialog(
                                     draftAttachments.toList(),
                                     globalKeywords.open,
                                 )
+                                onSaveDeliveryConvention(
+                                    draftDeliveryMode,
+                                    draftCourier.trim().takeIf { it.isNotEmpty() },
+                                )
                             },
                             modifier = Modifier.testTag("detail_source_edit_restore_global"),
                         ) {
@@ -2101,6 +2234,10 @@ private fun WatchSourceEditDialog(
                                     parseWatchKeywords(draftSenders),
                                     draftAttachments.toList(),
                                     unifiedOpen,
+                                )
+                                onSaveDeliveryConvention(
+                                    draftDeliveryMode,
+                                    draftCourier.trim().takeIf { it.isNotEmpty() },
                                 )
                             },
                             modifier = Modifier.testTag("detail_source_edit_save"),
@@ -2550,5 +2687,174 @@ private fun WatchSource.keywordListSummary(globalKeywords: StoredKeywordList): S
         return "词表：跟随全局开团词（${openWords.size} 词）"
     }
     return "群词表：开团 ${openWords.size} · 停接 ${keywordList.stop.size} · 屏蔽 ${keywordList.block.size}"
+}
+
+private enum class OnlineRuleTimeTarget { OPEN, CUTOFF }
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun OnlineScheduleRuleDialog(
+    existing: OnlineScheduleRule,
+    onDismiss: () -> Unit,
+    onSave: (OnlineScheduleRule) -> Unit,
+) {
+    var pattern by remember { mutableStateOf(existing.pattern) }
+    var weekDays by remember { mutableStateOf(existing.weekDays.toSet()) }
+    var monthDays by remember { mutableStateOf(existing.monthDays.toSet()) }
+    var openMinute by remember { mutableStateOf(existing.openMinuteOfDay) }
+    var cutoffMinute by remember { mutableStateOf(existing.cutoffMinuteOfDay) }
+    var shipOffset by remember { mutableStateOf(existing.shipDayOffset.coerceIn(0, 7)) }
+    var timeTarget by remember { mutableStateOf<OnlineRuleTimeTarget?>(null) }
+    var validationError by remember { mutableStateOf<String?>(null) }
+
+    val valid = when (pattern) {
+        OnlineRepeat.IRREGULAR -> true
+        OnlineRepeat.WEEKLY -> weekDays.isNotEmpty()
+        OnlineRepeat.MONTHLY -> monthDays.isNotEmpty()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("编辑线上发团规律") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.verticalScroll(rememberScrollState())) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    OnlineRepeat.entries.forEach { repeat ->
+                        FilterChip(
+                            selected = pattern == repeat,
+                            onClick = { pattern = repeat; validationError = null },
+                            label = {
+                                Text(
+                                    when (repeat) {
+                                        OnlineRepeat.WEEKLY -> "每周"
+                                        OnlineRepeat.MONTHLY -> "每月"
+                                        OnlineRepeat.IRREGULAR -> "不定期"
+                                    },
+                                )
+                            },
+                            modifier = Modifier.testTag("online_rule_pattern_${repeat.name.lowercase()}"),
+                        )
+                    }
+                }
+
+                if (pattern == OnlineRepeat.WEEKLY) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        WEEKDAY_LABELS.forEachIndexed { index, label ->
+                            val iso = index + 1
+                            FilterChip(
+                                selected = iso in weekDays,
+                                onClick = {
+                                    weekDays = if (iso in weekDays) weekDays - iso else weekDays + iso
+                                    validationError = null
+                                },
+                                label = { Text(label) },
+                                modifier = Modifier.testTag("online_rule_weekday_$iso"),
+                            )
+                        }
+                    }
+                }
+                if (pattern == OnlineRepeat.MONTHLY) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (1..31).forEach { day ->
+                            FilterChip(
+                                selected = day in monthDays,
+                                onClick = {
+                                    monthDays = if (day in monthDays) monthDays - day else monthDays + day
+                                    validationError = null
+                                },
+                                label = { Text(day.toString()) },
+                                modifier = Modifier.testTag("online_rule_monthday_$day"),
+                            )
+                        }
+                    }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedButton(
+                        onClick = { timeTarget = OnlineRuleTimeTarget.OPEN },
+                        modifier = Modifier.weight(1f).testTag("online_rule_open_time"),
+                    ) { Text(openMinute?.let { MealBookingWindow.formatMinute(it) } ?: "开团时间") }
+                    OutlinedButton(
+                        onClick = { timeTarget = OnlineRuleTimeTarget.CUTOFF },
+                        modifier = Modifier.weight(1f).testTag("online_rule_cutoff_time"),
+                    ) { Text(cutoffMinute?.let { MealBookingWindow.formatMinute(it) } ?: "截单时间") }
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text("发货偏移天数", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { shipOffset = (shipOffset - 1).coerceAtLeast(0) }) { Text("−") }
+                    Text("$shipOffset", style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = { shipOffset = (shipOffset + 1).coerceAtMost(7) }) { Text("+") }
+                }
+
+                validationError?.let {
+                    Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                }
+            }
+        },
+        confirmButton = {
+            FilledTonalButton(
+                onClick = {
+                    if (!valid) {
+                        validationError = when (pattern) {
+                            OnlineRepeat.WEEKLY -> "请选择每周命中的星期"
+                            OnlineRepeat.MONTHLY -> "请选择每月命中的日期"
+                            OnlineRepeat.IRREGULAR -> null
+                        }
+                        return@FilledTonalButton
+                    }
+                    val saved = if (pattern == OnlineRepeat.IRREGULAR) {
+                        OnlineScheduleRule()
+                    } else {
+                        OnlineScheduleRule(
+                            pattern = pattern,
+                            weekDays = weekDays.sorted(),
+                            monthDays = monthDays.sorted(),
+                            openMinuteOfDay = openMinute,
+                            cutoffMinuteOfDay = cutoffMinute,
+                            shipDayOffset = shipOffset,
+                        )
+                    }
+                    onSave(saved)
+                },
+                modifier = Modifier.testTag("online_rule_save"),
+            ) { Text("保存") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("online_rule_cancel")) { Text("取消") }
+        },
+    )
+
+    timeTarget?.let { target ->
+        val initialMinute = when (target) {
+            OnlineRuleTimeTarget.OPEN -> openMinute ?: (10 * 60)
+            OnlineRuleTimeTarget.CUTOFF -> cutoffMinute ?: (12 * 60)
+        }
+        val pickerState = rememberTimePickerState(initialHour = initialMinute / 60, initialMinute = initialMinute % 60, is24Hour = true)
+        var useKeyboardInput by remember(target) { mutableStateOf(false) }
+        AlertDialog(
+            onDismissRequest = { timeTarget = null },
+            title = { Text(if (target == OnlineRuleTimeTarget.OPEN) "选择开团时间" else "选择截单时间") },
+            text = {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = { useKeyboardInput = !useKeyboardInput }) {
+                        Text(if (useKeyboardInput) "切回表盘选择" else "切换数字输入")
+                    }
+                    if (useKeyboardInput) TimeInput(state = pickerState) else TimePicker(state = pickerState)
+                }
+            },
+            confirmButton = {
+                FilledTonalButton(onClick = {
+                    val chosen = pickerState.hour * 60 + pickerState.minute
+                    when (target) {
+                        OnlineRuleTimeTarget.OPEN -> openMinute = chosen
+                        OnlineRuleTimeTarget.CUTOFF -> cutoffMinute = chosen
+                    }
+                    timeTarget = null
+                }) { Text("确定") }
+            },
+            dismissButton = { TextButton(onClick = { timeTarget = null }) { Text("取消") } },
+        )
+    }
 }
 

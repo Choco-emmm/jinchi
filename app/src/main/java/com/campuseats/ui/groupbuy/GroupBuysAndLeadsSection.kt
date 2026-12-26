@@ -73,10 +73,12 @@ import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.CampusMealSlot
+import com.campuseats.storage.OnlineSchedulePlanner
 import com.campuseats.storage.ActivitySummary
 import com.campuseats.storage.ActivityCardState
 import com.campuseats.storage.ActivityListAssembler
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.campuseats.storage.ActivityListFilter
 import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.ActivitySearchable
@@ -90,6 +92,7 @@ import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.GroupBuyTimes
+import com.campuseats.storage.OrderFulfillmentState
 import com.campuseats.storage.LeadSlot
 import com.campuseats.storage.LeadSlotSelection
 import com.campuseats.storage.LeadTimeField
@@ -113,6 +116,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private enum class GroupView { LIST, CAMPUS, ONLINE }
 
 private val DAY_HEADER_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日")
 
@@ -142,6 +147,10 @@ fun GroupBuysAndLeadsSection(
     onCreateActivity: () -> Unit,
     onSetDisposition: (GroupBuyActivity, GroupBuyDisposition) -> Unit,
     onConfirmReceipt: (GroupBuyActivity) -> Unit = { },
+    /** 校园团餐已跟团待取餐：标记已取餐并结束本场。 */
+    onCompleteCampus: (GroupBuyActivity) -> Unit = { },
+    /** 待核实线索批量丢弃：单事务内把所选线索移出收件箱。 */
+    onDiscardLeads: (List<String>) -> Unit = { },
     onDeleteActivity: (GroupBuyActivity) -> Unit,
     onFollow: (GroupBuyActivity, Boolean) -> Unit = { _, _ -> },
     onSetReminder: (GroupBuyActivity, Int?, Long?) -> Unit = { _, _, _ -> },
@@ -199,6 +208,8 @@ fun GroupBuysAndLeadsSection(
     upgradeHintForActivity: (GroupBuyActivity) -> IrregularSourceUpgradeHint? = { null },
     onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
     onDismissUpgradeHint: (String) -> Unit = {},
+    /** B18：日历视图点「为这顿」后，把选中的日期与餐段交回宿主翻牌目标；浏览不触发。 */
+    onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
 ) {
     var convertingLead by remember { mutableStateOf<CaptureLead?>(null) }
     var bindingLead by remember { mutableStateOf<CaptureLead?>(null) }
@@ -213,12 +224,18 @@ fun GroupBuysAndLeadsSection(
     var selectedMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var segment by rememberSaveable(initialSegment) { mutableStateOf(initialSegment) }
+    // B18：列表 / 日历两种视图切换；日历仅浏览本地活动，不回写系统日历与翻牌目标。
+    var view by rememberSaveable { mutableStateOf(GroupView.LIST) }
+    val calendarState = rememberSaveableStateHolder()
     var cutoffExpanded by remember { mutableStateOf(false) }
     var keyword by rememberSaveable { mutableStateOf("") }
     // 团餐日期 + 餐段筛选；null 表示全部。清除团餐筛选不影响翻牌目标。
     var mealDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var mealSlot by rememberSaveable { mutableStateOf<CampusMealSlot?>(null) }
     var mealSheetOpen by remember { mutableStateOf(false) }
+    // 待核实线索多选：批量丢弃 / 批量核实使用。
+    var selectedLeadIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
+    var settingsDialogOpen by remember { mutableStateOf(false) }
 
     val availableTags = remember(activities) {
         activities.flatMap { it.tags }.distinct()
@@ -228,8 +245,15 @@ fun GroupBuysAndLeadsSection(
         ActivityListAssembler.partition(activities, ordersByActivity, importedOrderIds, nowEpochMillis, zoneId)
     }
 
+    val joinedSessions = remember(bucket.joined, ordersByActivity, importedOrderIds, nowEpochMillis, zoneId) {
+        ActivityListAssembler.groupJoined(
+            bucket.joined, ordersByActivity, importedOrderIds, nowEpochMillis, zoneId,
+        )
+    }
+
     val segmentActivities = when (segment) {
         ActivityListSegment.BOOKABLE -> bucket.bookable
+        ActivityListSegment.JOINED -> bucket.joined
         ActivityListSegment.PENDING_VERIFICATION -> bucket.pending
         ActivityListSegment.ALL -> bucket.all
         ActivityListSegment.HISTORY -> bucket.history
@@ -246,6 +270,12 @@ fun GroupBuysAndLeadsSection(
             )
         }
     }
+
+    // 列表中实际出现的形态：只有两类都出现时才展示类型切换，仅一类时隐藏类型筛选。
+    val availableModes = remember(activities) {
+        ActivityListFilter.availableModes(activities)
+    }
+    val showModeFilter = availableModes.size >= 2
 
     val campusActivities = segmentActivities.filter {
         it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
@@ -302,91 +332,112 @@ fun GroupBuysAndLeadsSection(
                 },
             )
         }
-        ReminderSettingsCard(
-            defaultLeadMinutes = defaultLeadMinutes,
-            calendarSyncEnabled = calendarSyncEnabled,
-            onChangeDefaultLeadMinutes = onChangeDefaultLeadMinutes,
-            onToggleCalendarSync = onToggleCalendarSync,
-        )
-
-        // ---- 捕获线索收件箱 ----
-        SectionHeader(
-            title = "捕获线索收件箱",
-            subtitle = "待核实 ${leads.size} 条",
-        )
-
-        if (leads.isEmpty()) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "暂无新线索，群消息与截屏会暂存这里。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
-        } else {
-            leads.forEachIndexed { index, lead ->
-                val outcome = leadL2Outcomes[lead.id]
-                val sourceName = leadSourceNames[lead.id]?.takeIf { it.isNotBlank() }
-                val discardCount = sourceName?.let { discardCountsBySource[it] } ?: 0
-                val stopCandidates = if (StopClosureLeadClassifier.isStopClosureLead(lead)) {
-                    StopClosureLeadClassifier.candidates(lead, activities, zoneId)
-                } else {
-                    emptyList()
-                }
-                LeadCard(
-                    index = index,
-                    lead = lead,
-                    sourceName = sourceName,
-                    merchantName = merchants.firstOrNull { it.merchant.id == lead.merchantId }?.merchant?.name
-                        ?: lead.candidateMerchantName,
-                    zoneId = zoneId,
-                    supportsMealSlot = merchants.firstOrNull { it.merchant.id == lead.merchantId }
-                        ?.merchant?.supplyMode?.supportsMealSlot ?: true,
-                    l2Outcome = outcome,
-                    l2Error = leadL2Errors[lead.id],
-                    l2NeedsConfig = lead.id in leadL2NeedsConfig,
-                    stopCandidates = stopCandidates,
-                    deNoiseHint = discardCount >= MUTE_HINT_DISCARD_THRESHOLD,
-                    onAssist = { onAssistLead(lead) },
-                    onOpenSettings = onOpenByokSettings,
-                    onConvert = { convertingLead = lead },
-                    onBatchConvert = { convertingLead = lead },
-                    onBindMerchant = {
-                        rebindBindAsSource = true
-                        rebindRememberAlias = false
-                        bindingLead = lead
-                    },
-                    onStopClosurePick = { stopClosureLead = lead },
-                    onDiscard = { onDiscardLead(lead) },
-                    onIgnoreSource = sourceName?.let { source -> { onIgnoreSource(source) } },
-                    onMuteGroup = { sourceName?.let(onMuteGroup) },
-                    onOpenKeywordLexicon = onOpenKeywordLexicon,
-                )
-            }
+        // 新消息收件箱：仅在有线索时置顶展示，空时不再放占位收件箱。
+        if (leads.isNotEmpty()) {
+            LeadInboxSection(
+                leads = leads,
+                activities = activities,
+                merchants = merchants,
+                zoneId = zoneId,
+                leadL2Outcomes = leadL2Outcomes,
+                leadL2Errors = leadL2Errors,
+                leadL2NeedsConfig = leadL2NeedsConfig,
+                leadSourceNames = leadSourceNames,
+                discardCountsBySource = discardCountsBySource,
+                selectedLeadIds = selectedLeadIds,
+                onToggleSelect = { id ->
+                    selectedLeadIds = if (id in selectedLeadIds) {
+                        selectedLeadIds - id
+                    } else {
+                        selectedLeadIds + id
+                    }
+                },
+                onClearSelection = { selectedLeadIds = emptySet() },
+                onConvert = { convertingLead = it },
+                onBindMerchant = { lead ->
+                    rebindBindAsSource = true
+                    rebindRememberAlias = false
+                    bindingLead = lead
+                },
+                onStopClosurePick = { stopClosureLead = it },
+                onDiscard = onDiscardLead,
+                onDiscardLeads = { ids ->
+                    onDiscardLeads(ids)
+                    selectedLeadIds = emptySet()
+                },
+                onAssistLead = onAssistLead,
+                onOpenByokSettings = onOpenByokSettings,
+                onIgnoreSource = onIgnoreSource,
+                onMuteGroup = onMuteGroup,
+                onOpenKeywordLexicon = onOpenKeywordLexicon,
+            )
         }
-
-        // ---- 开团活动时间线 ----
-        Row(
+        // ---- 开团活动时间线：全局添加入口 + 更多菜单 ----
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SectionHeader(title = "开团活动时间线", subtitle = "共 ${activities.size} 场")
-            Button(
-                onClick = { quickChooserOpen = true },
-                modifier = Modifier.testTag("quick_record_order"),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("记跟团")
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                var moreMenuOpen by remember { mutableStateOf(false) }
+                Box {
+                    IconButton(
+                        onClick = { moreMenuOpen = true },
+                        modifier = Modifier.testTag("group_more_menu"),
+                    ) {
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多操作", tint = MaterialTheme.colorScheme.onSurface)
+                    }
+                    DropdownMenu(
+                        expanded = moreMenuOpen,
+                        onDismissRequest = { moreMenuOpen = false },
+                    ) {
+                        DropdownMenuItem(
+                            text = { Text("提醒与日历设置") },
+                            onClick = {
+                                moreMenuOpen = false
+                                settingsDialogOpen = true
+                            },
+                            modifier = Modifier.testTag("group_more_settings"),
+                        )
+                    }
+                }
+                Button(
+                    onClick = { quickChooserOpen = true },
+                    modifier = Modifier.testTag("quick_record_order"),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("记跟团")
+                }
             }
         }
 
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = view == GroupView.LIST,
+                onClick = { view = GroupView.LIST },
+                label = { Text("列表") },
+                modifier = Modifier.testTag("group_view_list"),
+            )
+            FilterChip(
+                selected = view == GroupView.CAMPUS,
+                onClick = { view = GroupView.CAMPUS },
+                label = { Text("团餐日历") },
+                modifier = Modifier.testTag("section_view_calendar"),
+            )
+            FilterChip(
+                selected = view == GroupView.ONLINE,
+                onClick = { view = GroupView.ONLINE },
+                label = { Text("团购日历") },
+                modifier = Modifier.testTag("group_view_calendar"),
+            )
+        }
+
+        if (view == GroupView.LIST) {
         // 主分区下划线标签：可订中 / 待核实 / 全部 / 历史。
         SegmentTabRow(
             segment = segment,
@@ -397,21 +448,29 @@ fun GroupBuysAndLeadsSection(
             },
         )
 
-        // 类型与团餐餐段分层：轻量胶囊；线上团购隐藏餐段。
+        // 范围 / 类型 / 餐段分层：轻量胶囊；仅一类活动时隐藏类型切换，线上团购隐藏餐段。
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             FilterChip(
-                selected = selectedMode == null,
-                onClick = { selectedMode = null },
-                label = { Text("全部类型") },
-                modifier = Modifier.testTag("filter_mode_ALL"),
+                selected = segment == ActivityListSegment.ALL,
+                onClick = { segment = ActivityListSegment.ALL },
+                label = { Text("全部活动") },
+                modifier = Modifier.testTag("segment_ALL"),
             )
-            GroupBuyActivityMode.entries.forEach { mode ->
+            if (showModeFilter) {
                 FilterChip(
-                    selected = selectedMode == mode,
-                    onClick = { selectedMode = mode },
-                    label = { Text(mode.displayName) },
-                    modifier = Modifier.testTag("filter_mode_${mode.name}"),
+                    selected = selectedMode == null,
+                    onClick = { selectedMode = null },
+                    label = { Text("全部类型") },
+                    modifier = Modifier.testTag("filter_mode_ALL"),
                 )
+                GroupBuyActivityMode.entries.forEach { mode ->
+                    FilterChip(
+                        selected = selectedMode == mode,
+                        onClick = { selectedMode = mode },
+                        label = { Text(mode.displayName) },
+                        modifier = Modifier.testTag("filter_mode_${mode.name}"),
+                    )
+                }
             }
             if (showMealFilter) {
                 MealFilterButton(
@@ -446,6 +505,7 @@ fun GroupBuysAndLeadsSection(
                 .fillMaxWidth()
                 .testTag("activity_search"),
         )
+        }
 
         val timeline: @Composable (List<GroupBuyActivity>) -> Unit = { list ->
             ActivityTimeline(
@@ -456,11 +516,13 @@ fun GroupBuysAndLeadsSection(
                 onOpenActivity = onOpenActivity,
                 onSetDisposition = onSetDisposition,
                 onConfirmReceipt = onConfirmReceipt,
+                onCompleteCampus = onCompleteCampus,
                 onDeleteActivity = onDeleteActivity,
                 onFollow = onFollow,
                 onSetReminder = onSetReminder,
                 onLaunchChannel = onLaunchChannel,
                 ordersByActivity = ordersByActivity,
+                importedOrderIds = importedOrderIds,
                 defaultDestinationProvince = defaultDestinationProvince,
                 orderPhotoPort = orderPhotoPort,
                 orderRecognition = orderRecognition,
@@ -477,7 +539,107 @@ fun GroupBuysAndLeadsSection(
             )
         }
 
-        if (filteredActivities.isEmpty()) {
+        val filteredIds = filteredActivities.map { it.id }.toSet()
+
+        val calendarMerchantNames = remember(merchants) {
+            merchants.associate { it.merchant.id to it.merchant.name }
+        }
+        val calendarOrders = remember(ordersByActivity) {
+            ordersByActivity.values.flatten()
+        }
+        // B21：仅对主动配置了长期规律的线上商家派生预计场次；确认 / 本期取消由规划器比对正式活动得出。
+        val calendarPredicted = remember(merchants, activities, todayEpochDay, zoneId) {
+            OnlineSchedulePlanner.predict(
+                merchants = merchants.map { it.merchant },
+                activities = activities,
+                todayEpochDay = todayEpochDay.toLong(),
+                zoneId = zoneId,
+            )
+        }
+
+        if (view != GroupView.LIST) {
+            calendarState.SaveableStateProvider(view.name) {
+                if (view == GroupView.CAMPUS) {
+                    CampusMealCalendarView(
+                        activities = activities,
+                        merchantNames = calendarMerchantNames,
+                        todayEpochDay = todayEpochDay.toLong(),
+                        zoneId = zoneId,
+                        onOpenActivity = onOpenActivity,
+                        onPickMeal = { meal -> onPickCampusMeal(meal.day, meal.slot) },
+                    )
+                } else {
+                    OnlineGroupBuyCalendarView(
+                        activities = activities,
+                        orders = calendarOrders,
+                        merchantNames = calendarMerchantNames,
+                        todayEpochDay = todayEpochDay.toLong(),
+                        zoneId = zoneId,
+                        predictedSessions = calendarPredicted,
+                        onOpenActivity = onOpenActivity,
+                    )
+                }
+            }
+        } else if (segment == ActivityListSegment.PENDING_VERIFICATION) {
+            // 待核实：待补资料 / 待核实活动两级分组（新消息收件箱在列表上方全局区块）。
+            val supplement = bucket.pendingSupplement.filter { it.id in filteredIds }
+            val pendingNew = bucket.pendingNew.filter { it.id in filteredIds }
+            if (supplement.isNotEmpty()) {
+                SectionHeader(title = "待补资料", subtitle = "${supplement.size} 场 · 等群里补充本期时间")
+                timeline(supplement)
+            }
+            if (pendingNew.isNotEmpty()) {
+                SectionHeader(title = "待核实活动", subtitle = "${pendingNew.size} 场 · 信息不全需核对")
+                timeline(pendingNew)
+            }
+            if (bucket.pending.isEmpty()) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "暂无待核实活动，缺时间的团会先暂存这里。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+            }
+        } else if (segment == ActivityListSegment.JOINED) {
+            val pickup = joinedSessions.awaitingPickup.filter { it.id in filteredIds }
+            val receipt = joinedSessions.awaitingReceipt.filter { it.id in filteredIds }
+            val other = joinedSessions.other.filter { it.id in filteredIds }
+            if (pickup.isNotEmpty()) {
+                SectionHeader(title = "待取餐", subtitle = "${pickup.size} 场 · 校园团餐")
+                timeline(pickup)
+            }
+            if (receipt.isNotEmpty()) {
+                SectionHeader(title = "待收货", subtitle = "${receipt.size} 笔 · 线上团购")
+                timeline(receipt)
+            }
+            if (other.isNotEmpty()) {
+                SectionHeader(title = "其他已跟团", subtitle = "${other.size} 场")
+                timeline(other)
+            }
+            if (joinedSessions.awaitingPickup.isEmpty() &&
+                joinedSessions.awaitingReceipt.isEmpty() &&
+                joinedSessions.other.isEmpty()
+            ) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = "还没有跟过的团，可订中选择一场记跟团。",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp),
+                    )
+                }
+            }
+        } else if (filteredActivities.isEmpty()) {
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -488,9 +650,6 @@ fun GroupBuysAndLeadsSection(
                         activities.isEmpty() -> {
                             "暂无开团活动，点记跟团新建或从线索转化。"
                         }
-                        segment == ActivityListSegment.PENDING_VERIFICATION -> {
-                            "暂无待核实活动，缺时间的团会先暂存这里。"
-                        }
                         else -> "当前筛选条件下没有开团活动。"
                     },
                     style = MaterialTheme.typography.bodyMedium,
@@ -500,7 +659,6 @@ fun GroupBuysAndLeadsSection(
             }
         } else when (segment) {
             ActivityListSegment.BOOKABLE,
-            ActivityListSegment.PENDING_VERIFICATION,
             ActivityListSegment.HISTORY -> timeline(filteredActivities)
             ActivityListSegment.ALL -> {
                 val primary = filteredActivities.filter {
@@ -540,6 +698,7 @@ fun GroupBuysAndLeadsSection(
                     if (cutoffExpanded) timeline(cutoff)
                 }
             }
+            else -> timeline(filteredActivities)
         }
     }
 
@@ -641,6 +800,24 @@ fun GroupBuysAndLeadsSection(
             onSelect = { activity ->
                 stopClosureLead = null
                 onConfirmStopClosure(stopTarget, activity)
+            },
+        )
+    }
+
+    if (settingsDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { settingsDialogOpen = false },
+            title = { Text("提醒与日历设置") },
+            text = {
+                ReminderSettingsCard(
+                    defaultLeadMinutes = defaultLeadMinutes,
+                    calendarSyncEnabled = calendarSyncEnabled,
+                    onChangeDefaultLeadMinutes = onChangeDefaultLeadMinutes,
+                    onToggleCalendarSync = onToggleCalendarSync,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { settingsDialogOpen = false }) { Text("关闭") }
             },
         )
     }
@@ -788,15 +965,21 @@ private fun ReminderSettingsCard(
     }
 }
 
-/** 主分区下划线标签：可订中 / 待核实 / 全部 / 历史。 */
+/** 主分区下划线标签：可订中 / 我跟的 / 待核实 / 历史；「全部活动」保留在筛选菜单。 */
 @Composable
 private fun SegmentTabRow(
     segment: ActivityListSegment,
     pendingCount: Int,
     onSegmentChange: (ActivityListSegment) -> Unit,
 ) {
+    val tabs = listOf(
+        ActivityListSegment.BOOKABLE,
+        ActivityListSegment.JOINED,
+        ActivityListSegment.PENDING_VERIFICATION,
+        ActivityListSegment.HISTORY,
+    )
     Row(Modifier.fillMaxWidth()) {
-        ActivityListSegment.entries.forEach { candidate ->
+        tabs.forEach { candidate ->
             val selected = segment == candidate
             Column(
                 modifier = Modifier
@@ -811,7 +994,7 @@ private fun SegmentTabRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = if (candidate == ActivityListSegment.PENDING_VERIFICATION) {
+                    text = if (candidate == ActivityListSegment.PENDING_VERIFICATION && pendingCount > 0) {
                         "${candidate.displayName} $pendingCount"
                     } else {
                         candidate.displayName
@@ -897,6 +1080,7 @@ private fun SectionHeader(title: String, subtitle: String) {
     Column {
         Text(
             text = title,
+            color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
@@ -904,6 +1088,108 @@ private fun SectionHeader(title: String, subtitle: String) {
             text = subtitle,
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/**
+ * 待核实 · 新消息收件箱：捕获线索两级分组中的「新消息」。支持多选批量丢弃，
+ * 单条核实 / 转化 / 改绑沿用既有线索卡片交互。
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LeadInboxSection(
+    leads: List<CaptureLead>,
+    activities: List<GroupBuyActivity>,
+    merchants: List<MerchantProfile>,
+    zoneId: ZoneId,
+    leadL2Outcomes: Map<String, L2AssistOutcome>,
+    leadL2Errors: Map<String, String>,
+    leadL2NeedsConfig: Set<String>,
+    leadSourceNames: Map<String, String>,
+    discardCountsBySource: Map<String, Int>,
+    selectedLeadIds: Set<String>,
+    onToggleSelect: (String) -> Unit,
+    onClearSelection: () -> Unit,
+    onConvert: (CaptureLead) -> Unit,
+    onBindMerchant: (CaptureLead) -> Unit,
+    onStopClosurePick: (CaptureLead) -> Unit,
+    onDiscard: (CaptureLead) -> Unit,
+    onDiscardLeads: (List<String>) -> Unit,
+    onAssistLead: (CaptureLead) -> Unit,
+    onOpenByokSettings: () -> Unit,
+    onIgnoreSource: (String) -> Unit,
+    onMuteGroup: (String) -> Unit,
+    onOpenKeywordLexicon: () -> Unit,
+) {
+    if (leads.isNotEmpty()) {
+        SectionHeader(title = "新消息", subtitle = "待核实 ${leads.size} 条")
+    }
+
+    if (selectedLeadIds.isNotEmpty()) {
+        Card(
+            shape = RoundedCornerShape(16.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            modifier = Modifier.fillMaxWidth().testTag("lead_batch_bar"),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "已选 ${selectedLeadIds.size} 条",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    TextButton(onClick = onClearSelection) { Text("清空") }
+                    Button(
+                        onClick = { onDiscardLeads(selectedLeadIds.toList()) },
+                        modifier = Modifier.testTag("lead_batch_discard"),
+                    ) { Text("批量丢弃") }
+                }
+            }
+        }
+    }
+
+    leads.forEachIndexed { index, lead ->
+        val outcome = leadL2Outcomes[lead.id]
+        val sourceName = leadSourceNames[lead.id]?.takeIf { it.isNotBlank() }
+        val discardCount = sourceName?.let { discardCountsBySource[it] } ?: 0
+        val stopCandidates = if (StopClosureLeadClassifier.isStopClosureLead(lead)) {
+            StopClosureLeadClassifier.candidates(lead, activities, zoneId)
+        } else {
+            emptyList()
+        }
+        LeadCard(
+            index = index,
+            lead = lead,
+            sourceName = sourceName,
+            merchantName = merchants.firstOrNull { it.merchant.id == lead.merchantId }?.merchant?.name
+                ?: lead.candidateMerchantName,
+            zoneId = zoneId,
+            supportsMealSlot = merchants.firstOrNull { it.merchant.id == lead.merchantId }
+                ?.merchant?.supplyMode?.supportsMealSlot ?: true,
+            l2Outcome = outcome,
+            l2Error = leadL2Errors[lead.id],
+            l2NeedsConfig = lead.id in leadL2NeedsConfig,
+            stopCandidates = stopCandidates,
+            deNoiseHint = discardCount >= MUTE_HINT_DISCARD_THRESHOLD,
+            onAssist = { onAssistLead(lead) },
+            onOpenSettings = onOpenByokSettings,
+            onConvert = { onConvert(lead) },
+            onBatchConvert = { onConvert(lead) },
+            onBindMerchant = { onBindMerchant(lead) },
+            onStopClosurePick = { onStopClosurePick(lead) },
+            onDiscard = { onDiscard(lead) },
+            onIgnoreSource = sourceName?.let { source -> { onIgnoreSource(source) } },
+            onMuteGroup = { sourceName?.let(onMuteGroup) },
+            onOpenKeywordLexicon = onOpenKeywordLexicon,
+            selected = lead.id in selectedLeadIds,
+            onToggleSelect = { onToggleSelect(lead.id) },
         )
     }
 }
@@ -933,6 +1219,8 @@ private fun LeadCard(
     deNoiseHint: Boolean = false,
     onMuteGroup: () -> Unit = {},
     onOpenKeywordLexicon: () -> Unit = {},
+    selected: Boolean = false,
+    onToggleSelect: (() -> Unit)? = null,
 ) {
     val stopClosure = StopClosureLeadClassifier.isStopClosureLead(lead)
     val stopKeyword = StopClosureLeadClassifier.hitStopKeyword(lead)
@@ -962,19 +1250,28 @@ private fun LeadCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                StatusPill(
-                    text = if (stopClosure) "停接线索" else lead.source.displayName,
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (onToggleSelect != null) {
+                        Checkbox(
+                            checked = selected,
+                            onCheckedChange = { onToggleSelect() },
+                            modifier = Modifier.testTag("lead_select_$index"),
+                        )
+                    }
+                    StatusPill(
+                        text = if (stopClosure) "停接线索" else lead.source.displayName,
                     containerColor = if (stopClosure) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {
                         MaterialTheme.colorScheme.surfaceContainer
                     },
-                    contentColor = if (stopClosure) {
-                        MaterialTheme.colorScheme.onErrorContainer
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                )
+                        contentColor = if (stopClosure) {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                    )
+                }
                 Text(
                     text = when {
                         stopClosure -> "${stopCandidates.size} 场候选活动"
@@ -1331,11 +1628,13 @@ private fun ActivityTimeline(
     onOpenActivity: (GroupBuyActivity) -> Unit,
     onSetDisposition: (GroupBuyActivity, GroupBuyDisposition) -> Unit,
     onConfirmReceipt: (GroupBuyActivity) -> Unit = { },
+    onCompleteCampus: (GroupBuyActivity) -> Unit = { },
     onDeleteActivity: (GroupBuyActivity) -> Unit,
     onFollow: (GroupBuyActivity, Boolean) -> Unit,
     onSetReminder: (GroupBuyActivity, Int?, Long?) -> Unit,
     onLaunchChannel: (GroupBuyActivity) -> Unit,
     ordersByActivity: Map<String, List<GroupBuyOrder>>,
+    importedOrderIds: Set<String> = emptySet(),
     defaultDestinationProvince: String?,
     orderPhotoPort: com.campuseats.capture.MealPhotoPort?,
     orderRecognition: com.campuseats.order.OrderRecognitionService?,
@@ -1382,12 +1681,14 @@ private fun ActivityTimeline(
                     onClick = { onOpenActivity(activity) },
                     onSetDisposition = { onSetDisposition(activity, it) },
                     onConfirmReceipt = { onConfirmReceipt(activity) },
+                    onCompleteCampus = { onCompleteCampus(activity) },
                     onDelete = { onDeleteActivity(activity) },
                     onFollow = { followed -> onFollow(activity, followed) },
                     onSetReminder = { lead, absolute -> onSetReminder(activity, lead, absolute) },
                     onLaunchChannel = { onLaunchChannel(activity) },
                     channelEntry = activity.resolveChannelEntry(channelsByMerchant[activity.merchantId].orEmpty()),
                     orders = ordersByActivity[activity.id].orEmpty(),
+                    importedOrderIds = importedOrderIds,
                     defaultDestinationProvince = defaultDestinationProvince,
                     orderPhotoPort = orderPhotoPort,
                     orderRecognition = orderRecognition,
@@ -1419,6 +1720,7 @@ private fun ActivityCard(
     onClick: () -> Unit,
     onSetDisposition: (GroupBuyDisposition) -> Unit,
     onConfirmReceipt: () -> Unit,
+    onCompleteCampus: () -> Unit = {},
     onDelete: () -> Unit,
     onFollow: (Boolean) -> Unit,
     onSetReminder: (Int?, Long?) -> Unit,
@@ -1426,6 +1728,7 @@ private fun ActivityCard(
     /** 活动三态选择解析出的可跳转入口；null 表示无入口，不显示跳转操作。 */
     channelEntry: ChannelEntry?,
     orders: List<GroupBuyOrder>,
+    importedOrderIds: Set<String> = emptySet(),
     defaultDestinationProvince: String?,
     orderPhotoPort: com.campuseats.capture.MealPhotoPort?,
     orderRecognition: com.campuseats.order.OrderRecognitionService?,
@@ -1457,10 +1760,10 @@ private fun ActivityCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     ActivityFoodArt(activity, orders)
@@ -1477,7 +1780,6 @@ private fun ActivityCard(
                                 text = activity.mealSessionLabel(zoneId),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
                                 modifier = Modifier.testTag("activity_meal_${activity.id}"),
                             )
                         }
@@ -1536,6 +1838,9 @@ private fun ActivityCard(
             )
 
             val stage = ActivityStageRules.derive(activity, nowEpochMillis, zoneId)
+            // 校园团餐已跟团待取餐：主操作为「取餐完成」，其余已跟团场次保留查看入口。
+            val awaitingPickup = campus &&
+                ActivityStageRules.isAwaitingPickup(activity, nowEpochMillis, zoneId)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1719,11 +2024,22 @@ private fun ActivityCard(
                     }
                 }
                 ActivityCardState.JOINED -> {
-                    FilledTonalButton(
-                        onClick = onClick,
-                        modifier = Modifier.testTag("card_main_joined_${activity.id}"),
-                    ) {
-                        Text("查看订单 / 取餐")
+                    if (awaitingPickup) {
+                        FilledTonalButton(
+                            onClick = onCompleteCampus,
+                            modifier = Modifier.testTag("card_pickup_done_${activity.id}"),
+                        ) {
+                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("取餐完成")
+                        }
+                    } else {
+                        FilledTonalButton(
+                            onClick = onClick,
+                            modifier = Modifier.testTag("card_main_joined_${activity.id}"),
+                        ) {
+                            Text("查看订单 / 取餐")
+                        }
                     }
                 }
             }
@@ -1744,6 +2060,7 @@ private fun ActivityCard(
                     text = joinedCompactSummary(
                         activity = activity,
                         orders = orders,
+                        importedOrderIds = importedOrderIds,
                         pickupPointName = pickupPointName,
                     ),
                     style = MaterialTheme.typography.bodySmall,
@@ -1865,6 +2182,7 @@ private fun ActivityCard(
 private fun joinedCompactSummary(
     activity: GroupBuyActivity,
     orders: List<GroupBuyOrder>,
+    importedOrderIds: Set<String>,
     pickupPointName: (String?) -> String?,
 ): String {
     if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
@@ -1876,6 +2194,7 @@ private fun joinedCompactSummary(
     }
     if (orders.isEmpty()) return "已跟团 · 暂无订单"
     val totalCents = orders.sumOf { it.effectiveTotalCents }
+    val totalItems = orders.sumOf { it.itemCount }
     val fmt = DateTimeFormatter.ofPattern("M/d")
     val earliestEta = orders.mapNotNull { it.etaStartEpochDay }.minOrNull()
     val earliestShip = orders.mapNotNull { it.shipDateEpochDay }.minOrNull()
@@ -1884,7 +2203,16 @@ private fun joinedCompactSummary(
         earliestShip != null -> " · ${LocalDate.ofEpochDay(earliestShip).format(fmt)} 发货"
         else -> ""
     }
-    return "已跟团 · ${orders.size} 笔 ${Money.formatYuan(totalCents)}$suffix"
+    val states = orders.map { it.fulfillmentState(importedOrderIds) }
+    val stateLabel = when {
+        states.all { it == OrderFulfillmentState.IMPORTED } -> OrderFulfillmentState.IMPORTED.displayName
+        states.any { it == OrderFulfillmentState.AWAITING_IMPORT } -> OrderFulfillmentState.AWAITING_IMPORT.displayName
+        states.any { it == OrderFulfillmentState.PENDING_SHIPMENT } -> OrderFulfillmentState.PENDING_SHIPMENT.displayName
+        else -> OrderFulfillmentState.IN_TRANSIT.displayName
+    }
+    val note = orders.firstOrNull { !it.notes.isNullOrBlank() }?.notes?.take(12)
+    return "已跟团 · ${orders.size} 笔 ${totalItems} 件 ${Money.formatYuan(totalCents)} · $stateLabel$suffix" +
+        (note?.let { " · 备注：$it" } ?: "")
 }
 
 /**

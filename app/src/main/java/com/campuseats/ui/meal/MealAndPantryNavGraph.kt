@@ -146,6 +146,64 @@ internal fun NavGraphBuilder.mealDestinations(
         )
     }
 
+    composable(AppRoutes.MEAL_REVIEW) {
+        val hideAmounts by remember {
+            container.preferencesRepository.observeHideAmounts()
+        }.collectAsState(initial = false)
+        val purchases by remember { container.groupBuyOrderRepository.observeOrders() }.collectAsState(initial = emptyList())
+        val inventory by remember { container.pantryRepository.observeAll() }.collectAsState(initial = emptyList())
+        val direct by remember { container.pantryRepository.observePurchases() }.collectAsState(initial = emptyList())
+        MealReviewScreen(
+            onRepeat = { record ->
+                mealPrefill = MealRecordDraft(
+                    merchantId = record.merchantId, merchantNameSnapshot = record.merchantNameSnapshot,
+                    placeId = record.placeId, stall = record.stall, itemNames = record.itemNames,
+                    items = record.items.map {
+                        it.copy(paidPriceCents = null, sentiment = null, reviewNote = null,
+                            consumeId = null, consumeValueCents = null)
+                    },
+                )
+                navController.navigate(record.merchantId?.let { AppRoutes.newMealRecord(it) } ?: AppRoutes.MEAL_NEW_UNBOUND)
+            },
+            direct = direct,
+            orders = purchases,
+            pantry = inventory,
+            records = currentMealRecords(),
+            merchantNames = currentMerchantNames(),
+            zoneId = container.clock.zoneId(),
+            nowEpochMillis = container.clock.nowEpochMillis(),
+            hideAmounts = hideAmounts,
+            onEditRecord = { record ->
+                navController.navigate(AppRoutes.editMealRecord(record.id, record.merchantId))
+            },
+            onBack = { navController.popBackStack() },
+        )
+    }
+
+    composable(AppRoutes.MEAL_CALENDAR) {
+        val hideAmounts by remember {
+            container.preferencesRepository.observeHideAmounts()
+        }.collectAsState(initial = false)
+        MealCalendarScreen(
+            records = currentMealRecords(),
+            merchantNames = currentMerchantNames(),
+            zoneId = container.clock.zoneId(),
+            nowEpochMillis = container.clock.nowEpochMillis(),
+            hideAmounts = hideAmounts,
+            onEditRecord = { record ->
+                navController.navigate(AppRoutes.editMealRecord(record.id, record.merchantId))
+            },
+            onCreateRecordForDay = { day ->
+                val zone = container.clock.zoneId()
+                mealPrefill = MealRecordDraft(
+                    eatenAtEpochMillis = day.atStartOfDay(zone).toInstant().toEpochMilli(),
+                )
+                navController.navigate(AppRoutes.newUnboundMealRecord())
+            },
+            onBack = { navController.popBackStack() },
+        )
+    }
+
     fun saveNewMeal(draft: MealRecordDraft) {
         scope.launch {
             runCatching { container.mealRecordRepository.upsert(draft) }
@@ -180,6 +238,9 @@ internal fun NavGraphBuilder.mealDestinations(
                 MealSuggestions.from(tracked, records, container.clock.nowEpochMillis())
             }
         }.collectAsState(initial = emptyList())
+        val menuItems by remember {
+            container.menuItemRepository.observeAllMenuItems()
+        }.collectAsState(initial = emptyList())
 
         profile?.let { merchantProfile ->
             MealRecordEditorScreen(
@@ -191,6 +252,8 @@ internal fun NavGraphBuilder.mealDestinations(
                 prefill = mealPrefill?.takeIf { it.merchantId == merchantId },
                 suggestions = mealSuggestions,
                 availableMerchants = currentActiveMerchants(),
+                menuItems = menuItems,
+                merchantNames = currentMerchantNames(),
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
                 onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -212,6 +275,9 @@ internal fun NavGraphBuilder.mealDestinations(
     composable(
         route = AppRoutes.MEAL_NEW_UNBOUND,
     ) {
+        val menuItems by remember {
+            container.menuItemRepository.observeAllMenuItems()
+        }.collectAsState(initial = emptyList())
         DisposableEffect(Unit) {
             onDispose { mealPrefill = null }
         }
@@ -224,6 +290,8 @@ internal fun NavGraphBuilder.mealDestinations(
             prefill = mealPrefill?.takeIf { it.merchantId.isNullOrBlank() },
             suggestions = emptyList(),
             availableMerchants = currentActiveMerchants(),
+            menuItems = menuItems,
+            merchantNames = currentMerchantNames(),
             mealCaptureService = container.mealCaptureService,
             visionDecision = currentVisionDecision(),
             onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -273,16 +341,30 @@ internal fun NavGraphBuilder.mealDestinations(
                 }
             }
         }.collectAsState(initial = emptyList())
+        val menuItems by remember {
+            container.menuItemRepository.observeAllMenuItems()
+        }.collectAsState(initial = emptyList())
 
         if (record != null && (boundMerchantId == null || profile != null)) {
             MealRecordEditorScreen(
                 merchant = profile,
                 existing = record,
+                onUndoConsumption = { ids ->
+                    scope.launch {
+                        val restored = container.pantryRepository.undoLinkedConsumption(ids)
+                        if (restored) {
+                            navController.popBackStack()
+                            showMessage("已恢复库存并解除关联，用餐记录和评价已保留")
+                        } else showMessage("库存已经变化，无法撤销")
+                    }
+                },
                 nowEpochMillis = container.clock.nowEpochMillis(),
                 zoneId = container.clock.zoneId(),
                 photoPort = container.mealPhotoPort,
                 suggestions = mealSuggestions,
                 availableMerchants = currentActiveMerchants(),
+                menuItems = menuItems,
+                merchantNames = currentMerchantNames(),
                 mealCaptureService = container.mealCaptureService,
                 visionDecision = currentVisionDecision(),
                 onOpenByokSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },

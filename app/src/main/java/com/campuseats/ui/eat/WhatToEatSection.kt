@@ -17,6 +17,7 @@ import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
+import com.campuseats.storage.Place
 
 /**
  * 今日行动台第 ④ 区「下一顿吃什么」独立宿主：
@@ -52,6 +53,11 @@ fun WhatToEatSection(
     onSaveDishMerchant: (DishAlternative) -> Unit = {},
     onOpenDish: ((String, String?) -> Unit)? = null,
     onOpenCanteen: (String) -> Unit = {},
+    canteenPlaces: List<Place> = emptyList(),
+    onOpenCanteenPlace: (String) -> Unit = {},
+    defaultCanteenIds: Set<String> = emptySet(),
+    targetSlotLabel: String? = null,
+    onSaveDefaultCanteens: ((Set<String>) -> Unit)? = null,
     nowEpochMillis: Long = Long.MIN_VALUE,
     onAskAiForAlternatives: (List<Recommendation>, (Pair<String, String?>?) -> Unit) -> Unit = { _, done -> done(null) },
     onSession: (String) -> Unit = {},
@@ -82,6 +88,11 @@ fun WhatToEatSection(
             onSaveDishMerchant = onSaveDishMerchant,
             onOpenDish = onOpenDish,
             onOpenCanteen = onOpenCanteen,
+            canteenPlaces = canteenPlaces,
+            onOpenCanteenPlace = onOpenCanteenPlace,
+            defaultCanteenIds = defaultCanteenIds,
+            targetSlotLabel = targetSlotLabel,
+            onSaveDefaultCanteens = onSaveDefaultCanteens,
             nowEpochMillis = nowEpochMillis,
             onAskAiForAlternatives = onAskAiForAlternatives,
             onSession = onSession,

@@ -1,9 +1,13 @@
 package com.campuseats.campus
 
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListCover
+import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.normalizeListRecommendations
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.normalizeThemes
 import com.campuseats.update.AppVersion
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -29,6 +33,10 @@ data class Submission(
     val senderAppVersion: AppVersion,
     val derivedFrom: DerivedOrigin? = null,
     val entrySources: List<String> = emptyList(),
+    val themes: List<String> = emptyList(),
+    val cover: ListCover? = null,
+    /** 食单推荐的具体单品/场所；旧内容缺省为空列表。 */
+    val recommendations: List<ListRecommendation> = emptyList(),
 )
 
 fun CampusListDraft.forReview(
@@ -39,7 +47,10 @@ fun CampusListDraft.forReview(
     merchants.values.mapIndexed { index, merchant ->
         val chosen = selectedContacts[index].orEmpty()
         merchant.copy(
-            contacts = merchant.contacts.distinct().filter { it in chosen },
+            // ADR-0032：新旧版本都不得再发布联系人二维码，只保留文字联系方式。
+            contacts = merchant.contacts.distinct()
+                .filter { it in chosen }
+                .map { it.copy(qrBase64 = "") },
             channels = emptyList(),
             messageAccess = merchant.messageAccess?.normalized(),
             bookingWindowRules = merchant.bookingWindowRules.mapIndexed { i, rule -> rule.copy(id = "r$i") },
@@ -52,6 +63,9 @@ fun CampusListDraft.forReview(
     derivedFrom = sourceWorkId?.let { DerivedOrigin(it, sourceVersion, sourceAuthor.orEmpty(), sourceName.orEmpty()) },
     entrySources = if (sourceEntryIds.isEmpty()) emptyList()
     else merchants.keys.map { sourceEntryIds[it].orEmpty() },
+    themes = normalizeThemes(themes),
+    cover = cover,
+    recommendations = normalizeListRecommendations(recommendations).map { it.publicCopy() },
 )
 
 @Serializable
@@ -76,6 +90,9 @@ data class AuthorWork(
             sourceName = content.derivedFrom?.name,
             sourceVersion = content.derivedFrom?.version ?: 0,
             sourceEntryIds = sources,
+            themes = content.themes,
+            cover = content.cover,
+            recommendations = content.recommendations,
         )
     }
 }
@@ -84,9 +101,9 @@ data class AuthorWork(
 fun CampusListDraft.adoptFeedback(item: FeedbackItem): CampusListDraft {
     val localId = entryIds.entries.firstOrNull { it.value == item.entryId }?.key
         ?: merchants.entries.firstOrNull { it.value.name == item.merchantName }?.key
-        ?: error("清单中未找到对应商家")
+        ?: error("食单中未找到对应商家")
     val merchant = merchants.getValue(localId)
-    val marker = "【清单反馈】${item.message}"
+    val marker = "【食单反馈】${item.message}"
     val previous = merchant.ruleNote.orEmpty()
     if (previous.contains(marker)) return this
     val nextNote = if (previous.isBlank()) marker else previous.trimEnd() + "\n" + marker
@@ -154,15 +171,19 @@ suspend fun AuthorAccount.version(owner: String, id: String, version: Int): Auth
         put("version", version)
     }))
 
-suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content: Submission): AuthorWork =
-    wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
+suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content: Submission): AuthorWork {
+    val textOnlyContent = content.copy(merchants = content.merchants.map { merchant ->
+        merchant.copy(contacts = merchant.contacts.map { it.copy(qrBase64 = "") })
+    })
+    return wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
         draft.workId?.let { put("id", it) }
         if (draft.baseVersion > 0) {
             put("baseVersion", draft.baseVersion)
             put("entryIds", wire.encodeToJsonElement(draft.merchants.keys.map { draft.entryIds[it] }))
         }
-        put("content", wire.encodeToJsonElement(content))
+        put("content", wire.encodeToJsonElement(textOnlyContent))
     }))
+}
 
 suspend fun AuthorAccount.contactRestrictions(owner: String): ContactRestrictionsInfo =
     wire.decodeFromJsonElement(post(owner, "works/contact-restrictions", buildJsonObject {}))

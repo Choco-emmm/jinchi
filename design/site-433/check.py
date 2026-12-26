@@ -184,6 +184,35 @@ with sync_playwright() as pw:
             page.screenshot(path=shots / f"{width}-full.png", full_page=True)
             trial.click()
             page.screenshot(path=shots / f"{width}-trial.png")
+    # Test the actual cover palette independently of forced colors.
+    for theme in ("light", "dark"):
+        for width, height in ((320, 720), (1440, 900)):
+            cover = browser.new_page(offline=True, viewport={"width": width, "height": height},
+                                     color_scheme=theme, reduced_motion="reduce")
+            cover.goto(url)
+            cover.evaluate("document.fonts.ready")
+            ratios = cover.evaluate("""() => {
+                const luminance = color => color.match(/[0-9]+/g).slice(0, 3)
+                    .map(c => Number(c) / 255)
+                    .map(c => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)
+                    .reduce((sum, c, i) => sum + c * [0.2126, 0.7152, 0.0722][i], 0);
+                const paper = luminance(getComputedStyle(document.documentElement).backgroundColor);
+                const result = {paper};
+                for (const selector of ["h1", "#intro em", ".copy p", "#intro small", ".bar .cta", ".copy .cta"]) {
+                    const style = getComputedStyle(document.querySelector(selector));
+                    const bg = selector.endsWith(".cta") ? luminance(style.backgroundColor) : paper;
+                    const fg = luminance(style.color);
+                    result[selector] = (Math.max(bg, fg) + .05) / (Math.min(bg, fg) + .05);
+                }
+                return result;
+            }""")
+            assert (ratios.pop("paper") < .15) == (theme == "dark"), (theme, width)
+            for selector, ratio in ratios.items():
+                assert ratio >= (3 if selector in ("h1", "#intro em") else 4.5), (theme, width, selector, ratio)
+            if shots:
+                cover.screenshot(path=shots / f"cover-{theme}-{width}.png")
+            cover.close()
+
     compact = browser.new_page(viewport={"width": 740, "height": 320})
     compact.add_init_script("Object.defineProperty(navigator, 'hardwareConcurrency', {value: 2})")
     compact.goto(url)

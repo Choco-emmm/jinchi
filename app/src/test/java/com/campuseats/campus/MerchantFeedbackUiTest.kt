@@ -54,8 +54,8 @@ class MerchantFeedbackUiTest {
         compose.setScrollableThemedContent {
             MerchantFeedbackSection(imports, service) { messages.add(it) }
         }
-        compose.waitForNode(hasText("向清单作者反馈"))
-        compose.onNodeWithText("这家商家来自 2 份清单", substring = true).assertExists()
+        compose.waitForNode(hasText("向食单作者反馈"))
+        compose.onNodeWithText("这家商家来自 2 份食单", substring = true).assertExists()
         compose.onNodeWithTag("merchant_feedback_open").performScrollTo().performClick()
         compose.waitForNode(hasText("清单乙", substring = true))
         compose.onNodeWithText("作者：作者甲", substring = true).assertExists()
@@ -79,7 +79,7 @@ class MerchantFeedbackUiTest {
         assertThat(body.getValue("message").jsonPrimitive.content).isEqualTo("￥12 两荤一素，周三不开团")
         assertThat(messages).containsExactly("已发送给《清单甲》作者")
         compose.waitForIdle()
-        compose.onNodeWithText("向清单作者反馈").assertExists()
+        compose.onNodeWithText("向食单作者反馈").assertExists()
         compose.onNodeWithText("发送反馈").assertDoesNotExist()
     }
 
@@ -99,7 +99,7 @@ class MerchantFeedbackUiTest {
         compose.waitForNode(hasText("反馈给《清单甲》", substring = true))
         compose.onNodeWithTag("feedback_message").performTextInput("改价了")
         compose.onNodeWithTag("feedback_submit").performClick()
-        compose.waitForNode(hasText("该清单或商家已更新，请刷新后重试。"))
+        compose.waitForNode(hasText("该食单或商家已更新，请刷新后重试。"))
         assertThat(messages).isEmpty()
         compose.onNodeWithTag("feedback_submit").assertIsEnabled()
     }

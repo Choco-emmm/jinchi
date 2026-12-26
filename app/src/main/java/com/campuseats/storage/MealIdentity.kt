@@ -46,7 +46,10 @@ enum class BookingState(val displayName: String) {
  */
 object MealIdentity {
 
-    /** 用餐日（本地时区 epoch day）；三段时刻都缺失时返回 null（含糊保留）。 */
+    /**
+     * 去重 / 范围归场的**临时**用餐日锚点：优先取餐时间，其次截单时间，最后开团时间。
+     * 仅用于同商家同场比对，不代表已确认的用餐日；持久化的已确认用餐日见 [confirmedMealDateEpochDay]。
+     */
     fun mealDateEpochDay(
         openAt: Long?,
         cutoffAt: Long?,
@@ -56,6 +59,36 @@ object MealIdentity {
         val anchor = pickupAt ?: cutoffAt ?: openAt ?: return null
         return Instant.ofEpochMilli(anchor).atZone(zone).toLocalDate().toEpochDay()
     }
+
+    /**
+     * 已确认用餐日（ADR-0021 / B18）：**只有取餐时刻可以锚定用餐日**；
+     * 只有截单 / 开团时刻时不把该时刻日期当成已确认用餐日，留空进「日期待定」分组。
+     */
+    fun confirmedMealDateEpochDay(pickupAt: Long?, zone: ZoneId): Long? {
+        val anchor = pickupAt ?: return null
+        return Instant.ofEpochMilli(anchor).atZone(zone).toLocalDate().toEpochDay()
+    }
+
+    /**
+     * 餐段归属优先级（B18）：人工指定 > 原文明示（群消息文本解析出的餐段）> 时刻推断。
+     * 任一层级为空时向下回退，全部为空返回 null（餐段待定）。
+     */
+    fun resolveMealSlot(
+        manual: CampusMealSlot?,
+        declared: CampusMealSlot?,
+        inferred: CampusMealSlot?,
+    ): CampusMealSlot? = manual ?: declared ?: inferred
+
+    /**
+     * 用餐日归属优先级（B18）：人工指定 > 已落盘沿用 > 取餐时刻锚定；
+     * 截单 / 开团时刻不参与已确认用餐日的补造。
+     */
+    fun resolveMealDate(
+        manual: Long?,
+        existing: Long?,
+        pickupAt: Long?,
+        zone: ZoneId,
+    ): Long? = manual ?: existing ?: confirmedMealDateEpochDay(pickupAt, zone)
 
     /** 只有取餐时刻能独立推断餐段。保留原调用签名，避免旧调用方混淆时间字段。 */
     @Suppress("UNUSED_PARAMETER")

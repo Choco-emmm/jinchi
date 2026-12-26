@@ -268,6 +268,8 @@ data class Merchant(
     val school: String? = null,
     /** 校区（如 大学城校区），可空；与学校一起区分不同校区的同名商家。 */
     val campus: String? = null,
+    /** 到店商家可选挂靠的场所 ID（ADR-0029）；未挂靠为 null。 */
+    val placeId: String? = null,
     /** 食堂/园所（如 三饭），可空。 */
     val canteen: String? = null,
     /** 楼层（如 二楼），可空。 */
@@ -280,6 +282,8 @@ data class Merchant(
     val dinnerBookingWindow: MealBookingWindow = MealBookingWindow(),
     /** 常用预订窗口规则集合（日 / 周 / 月重复）；旧午 / 晚窗口由规则集合投影回填。 */
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
+    /** 线上团购长期发团规律；不定期 / 未配置时不生成预计场次。 */
+    val onlineScheduleRule: OnlineScheduleRule = OnlineScheduleRule(),
     /** 出摊节奏：常驻 / 临时出摊，默认常驻。 */
     val schedule: MerchantSchedule = MerchantSchedule.PERMANENT,
     /** 临时出摊「今天出摊了」标记日（epochDay）；为空表示今日未标记，跨日自动失效。 */
@@ -396,6 +400,8 @@ data class MerchantDraft(
     val school: String? = null,
     /** 校区；为空沿用既有值，空串清空。 */
     val campus: String? = null,
+    /** 挂靠场所 ID；为空沿用既有值，空串清空。 */
+    val placeId: String? = null,
     /** 食堂/园所；为空沿用既有值，空串清空。 */
     val canteen: String? = null,
     /** 楼层；为空沿用既有值，空串清空。 */
@@ -406,8 +412,30 @@ data class MerchantDraft(
     val dinnerBookingWindow: MealBookingWindow = MealBookingWindow(),
     /** 常用预订窗口规则集合；为空时退回旧午 / 晚窗口兼容转换。 */
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
+    /** 线上团购长期发团规律；null 表示沿用既有值（捕获 / 合并链路不覆盖）。 */
+    val onlineScheduleRule: OnlineScheduleRule? = null,
     val groupIds: Set<String> = emptySet(),
     val channels: List<ChannelEntryDraft>,
+    /** 一次录入的商家 ↔ 档口挂靠方案；null 表示不改动既有场所挂靠。 */
+    val placeProposal: MerchantPlaceProposal? = null,
+)
+
+/**
+ * 商家 ↔ 档口场所一次录入方案（ADR-0029 / ADR-0031）。
+ * 选所属食堂稳定 ID；可选已有档口 [existingPlaceId] 复用（换店场景），否则在该食堂下新建档口。
+ * 不只凭「食堂 + 楼层」自动认定同一铺位：同层可有多个档口，必须由用户选择已有档口或新建。
+ */
+data class MerchantPlaceProposal(
+    /** 所属食堂场所 ID（必选，稳定标识）。 */
+    val canteenPlaceId: String,
+    /** 用户主动选择复用的已有档口 ID；null 表示新建档口。 */
+    val existingPlaceId: String? = null,
+    /** 档口名称；缺省沿用商家名。 */
+    val stallName: String? = null,
+    val floor: String? = null,
+    val stallNumber: String? = null,
+    val locationNote: String? = null,
+    val aliases: List<String> = emptyList(),
 )
 
 /**

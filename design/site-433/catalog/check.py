@@ -16,7 +16,9 @@ class Mobile(CatalogTest):
     def test_visit(self):
         self.publish(name="南区早餐", campus="南区")
         self.publish(name="别校午餐", school="别校")
-        self.publish(name="北区午餐", note="<b>周一</b>")
+        self.publish(name="北区午餐", note="<b>周一</b>", themes=["午餐", "清淡"],
+                     merchants=[dict(name="饭团", supplyMode="CAMPUS_GROUP_MEAL",
+                                     recommendedDish=dict(name="打抛饭", price="12 元", reason="锅气足"))])
         self.publish(name="北区晚餐", author="小乔")
         with sync_playwright() as pw:
             browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
@@ -33,12 +35,50 @@ class Mobile(CatalogTest):
             page.get_by_label("校区").select_option(label="北区")
             expect(page.locator("article")).to_have_count(2)
             expect(page.locator("main")).to_contain_text("<b>周一</b>")
+            expect(page.locator("main")).to_contain_text("主题：午餐、清淡")
+            expect(page.locator("main")).to_contain_text("打抛饭")
             expect(page.locator("main")).to_contain_text("小乔")
             assert page.evaluate("document.body.scrollWidth <= innerWidth")
             page.get_by_label("校区").select_option(label="南区")
             expect(page.locator("article")).to_have_count(1)
             expect(page.locator("article")).to_contain_text("南区早餐")
             expect(page.get_by_text("下载今吃")).to_have_attribute("href", "../index.html#download")
+            browser.close()
+
+    def test_aggregation_merchant_and_dish_modes_render_public_only(self):
+        self.publish(name="甲合集", author="甲", campus="北区", merchants=[
+            dict(name="泰岛蛋", supplyMode="CAMPUS_GROUP_MEAL", ruleNote="锅气足",
+                 recommendedDish=dict(name="打抛饭", reason="香辣下饭")),
+        ])
+        self.publish(name="乙合集", author="乙", campus="北区", merchants=[
+            dict(name="泰岛蛋", supplyMode="CAMPUS_GROUP_MEAL", ruleNote="份量足",
+                 recommendedDish=dict(name="打抛饭", reason="价格划算")),
+        ])
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            page = browser.new_page(viewport={"width": 320, "height": 720})
+            page.set_default_timeout(2000)
+            origin = "http://127.0.0.1:%d/" % self.server.server_port
+            for path in ("index.html", "main.js", "style.css"):
+                page.route(origin + "catalog/" + path, lambda route:
+                           route.fulfill(path=root / "catalog" / route.request.url.split("/")[-1]))
+            page.goto(origin + "catalog/index.html")
+            page.get_by_label("学校").select_option(label="示例大学")
+            page.get_by_label("校区").select_option(label="北区")
+
+            page.get_by_role("button", name="找商家").click()
+            expect(page.locator("article")).to_have_count(1)
+            expect(page.locator("main")).to_contain_text("2 位同学推荐")
+            expect(page.locator("main")).to_contain_text("甲 · 《甲合集》")
+            expect(page.locator("main")).to_contain_text("乙 · 《乙合集》")
+            expect(page.locator("main")).to_contain_text("锅气足")
+            expect(page.locator("main")).to_contain_text("份量足")
+
+            page.get_by_role("button", name="找美食").click()
+            expect(page.locator("article")).to_have_count(1)
+            expect(page.locator("main")).to_contain_text("打抛饭")
+            expect(page.locator("main")).to_contain_text("香辣下饭")
+            expect(page.locator("main")).to_contain_text("价格划算")
             browser.close()
 
     def publish_contacts(self, token=None, **changes):

@@ -158,16 +158,31 @@ open class AppContainer(
     pendingImportsDir: java.io.File = java.io.File(updatesDir.parentFile, "pending-" + java.util.UUID.randomUUID()),
     campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
     campusSyncDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-sync-" + java.util.UUID.randomUUID()),
+    privateSharesDir: java.io.File = java.io.File(updatesDir.parentFile, "private-shares-" + java.util.UUID.randomUUID()),
     campusFollowsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-follows-" + java.util.UUID.randomUUID()),
+    menuItemFavoritesDir: java.io.File = java.io.File(updatesDir.parentFile, "menu-favorites-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
     val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
+    private val orderImageDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
+    /** 商家多选带入清单创作的一次性内存传递状态（不落库）。 */
+    val merchantListSeed = MerchantListSeedHolder()
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
+    internal val contactChecks = com.campuseats.campus.ContactChecks(privateSharesDir.resolve("checks"))
+    internal val pendingShareCodes = com.campuseats.campus.PendingShareCodes(pendingImportsDir.resolve("share-codes"))
+    internal val shareInbox = com.campuseats.campus.ShareInbox()
+    internal val privateShopStore = com.campuseats.campus.PrivateShopStore(privateSharesDir)
     val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
+    val menuItemFavoriteStore = com.campuseats.campus.MenuItemFavoriteStore(menuItemFavoritesDir)
     val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
         com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)
+    }
+    val catalogFollowCheckService: com.campuseats.campus.CatalogFollowCheckService by lazy {
+        com.campuseats.campus.CatalogFollowCheckService(
+            campusFollowStore, campusListService, preferencesRepository, clock,
+        )
     }
     private val campusRuleSyncStore = com.campuseats.campus.CampusRuleSyncStore(campusSyncDir)
     val campusRuleSyncService: com.campuseats.campus.CampusRuleSyncService by lazy {
@@ -228,6 +243,21 @@ open class AppContainer(
         )
     }
 
+    /** 校园团餐配送跟踪编排（B30 / B31）：归类配送通知并落库进展证据，不标记取餐完成；AI 仅在授权放行时辅助提取。 */
+    val deliveryTrackingService: com.campuseats.delivery.DeliveryTrackingService by lazy {
+        com.campuseats.delivery.DeliveryTrackingService(
+            activities = groupBuyRepository,
+            watchSources = watchSourceRepository,
+            pickupPoints = pickupPointRepository,
+            aiAssist = com.campuseats.delivery.L2DeliveryAssistAdapter(l2Client),
+            permissionResolver = com.campuseats.delivery.DefaultDeliveryAiPermissionResolver(
+                preferencesRepository,
+                com.campuseats.core.ByokConfigResolver(preferencesRepository, l2SecretStore),
+                networkAvailabilityPort,
+            ),
+        )
+    }
+
     val groupBuyOrderFulfillmentService: GroupBuyOrderFulfillmentService by lazy {
         GroupBuyOrderFulfillmentService(
             database = database,
@@ -253,6 +283,16 @@ open class AppContainer(
 
     val merchantRepository: MerchantRepository by lazy {
         MerchantRepository(database, clock)
+    }
+
+    /** 场所仓库（食堂 / 档口 / 餐厅 / 饮品店 / 通用场所，ADR-0029）。 */
+    val placeRepository: com.campuseats.storage.PlaceRepository by lazy {
+        com.campuseats.storage.PlaceRepository(database, clock)
+    }
+
+    /** 单品档案仓库（ADR-0031）：商家可选菜单、规格与参考价历史。 */
+    val menuItemRepository: com.campuseats.storage.MenuItemRepository by lazy {
+        com.campuseats.storage.MenuItemRepository(database, clock)
     }
 
     val merchantContactRepository: MerchantContactRepository by lazy {
@@ -368,6 +408,7 @@ open class AppContainer(
             bookableProvider = bookableActivityProvider,
             policyFlow = preferencesRepository.observePoolPolicy(),
             pantryStockFlow = pantryRepository.observeStock(),
+            placeFlow = placeRepository.observePlaces(),
         )
     }
 
@@ -552,6 +593,8 @@ open class AppContainer(
             auditRepository = captureAuditLogRepository,
             watchSources = watchSourceRepository,
             resolveVision = { visionEnvironmentResolver.current() },
+            deliveryTrackingService = deliveryTrackingService,
+            groupBuyReminderPort = groupBuyReminderPort,
         )
     }
 
@@ -565,6 +608,8 @@ open class AppContainer(
             watchSources = watchSourceRepository,
             dismissPort = AndroidNotificationDismissPort(),
             takeoutService = takeoutOrderService,
+            deliveryTrackingService = deliveryTrackingService,
+            groupBuyReminderPort = groupBuyReminderPort,
         )
     }
 
@@ -590,6 +635,7 @@ open class AppContainer(
             clock = clock,
             resolveVision = { visionEnvironmentResolver.current() },
             imageDataUrlProvider = { path -> imageDataUrlProvider(path) },
+            imageDispatcher = orderImageDispatcher,
         )
     }
 
@@ -648,6 +694,7 @@ open class AppContainer(
             keywords = preferencesRepository,
             preferences = preferencesRepository,
             photoPort = backupPhotoPort,
+            followStore = campusFollowStore,
             currentVersion = currentVersion,
         )
     }
@@ -854,6 +901,9 @@ open class AppContainer(
                 pendingImportsDir = appContext.noBackupFilesDir.resolve("pending-list-imports"),
                 campusDraftsDir = appContext.noBackupFilesDir.resolve("campus-list-drafts"),
                 campusSyncDir = appContext.noBackupFilesDir.resolve("campus-list-sync"),
+                privateSharesDir = appContext.noBackupFilesDir.resolve("private-shares"),
+                campusFollowsDir = appContext.noBackupFilesDir.resolve("campus-follows"),
+                menuItemFavoritesDir = appContext.noBackupFilesDir.resolve("menu-favorites"),
                 updatesDir = java.io.File(appContext.cacheDir, "updates"),
                 backupPhotoPort = DirectoryBackupPhotoStore(java.io.File(appContext.filesDir, "meal_photos")),
                 catalogDeviceId = run {

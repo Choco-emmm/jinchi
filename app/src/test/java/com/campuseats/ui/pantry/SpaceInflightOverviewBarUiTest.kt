@@ -11,6 +11,7 @@ import androidx.compose.ui.test.performImeAction
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.storage.InflightOrderEntry
+import com.campuseats.storage.OrderFulfillmentState
 import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
@@ -38,8 +39,9 @@ class SpaceInflightOverviewBarUiTest {
     private fun defaultSnapshot(
         inflight: List<InflightOrderEntry> = emptyList(),
         received: List<InflightOrderEntry> = emptyList(),
+        pendingShipment: List<InflightOrderEntry> = emptyList(),
     ): PantrySpaceSnapshot = PantrySpaceSnapshot(
-        zones = PantryStorageType.entries.map { zone ->
+        zones = PantryStorageType.physicalZones.map { zone ->
             ZoneSpaceSummary(
                 storageType = zone,
                 currentItemCount = 0,
@@ -52,6 +54,7 @@ class SpaceInflightOverviewBarUiTest {
         },
         inflightOrders = inflight,
         receivedOrders = received,
+        pendingShipmentOrders = pendingShipment,
     )
 
     private var opened: String? = null
@@ -157,6 +160,18 @@ class SpaceInflightOverviewBarUiTest {
 
     @Test
     fun splitGroups_showInTransitAndAwaitingImportSectionsWithStatusPills() {
+        val pending = listOf(
+            InflightOrderEntry(
+                orderId = "o-pending",
+                activityId = "a-0",
+                merchantId = "m-0",
+                merchantName = "待发货面包房",
+                itemNames = listOf("全麦包"),
+                totalItemCount = 1,
+                shipLabel = null,
+                state = OrderFulfillmentState.PENDING_SHIPMENT,
+            ),
+        )
         val inflight = listOf(
             InflightOrderEntry(
                 orderId = "o-in",
@@ -179,19 +194,23 @@ class SpaceInflightOverviewBarUiTest {
                 totalItemCount = 1,
                 shipLabel = null,
                 awaitingImport = true,
+                state = OrderFulfillmentState.AWAITING_IMPORT,
             ),
         )
-        mount(defaultSnapshot(inflight, received))
+        mount(defaultSnapshot(inflight, received, pending))
 
         composeRule.onNodeWithTag("space_overview_toggle").performClick()
 
-        composeRule.onNodeWithText("在途（1）").assertIsDisplayed()
+        composeRule.onNodeWithText("待发货（1）").assertIsDisplayed()
+        composeRule.onNodeWithText("运输中（1）").assertIsDisplayed()
         composeRule.onNodeWithText("待入库（1）").assertIsDisplayed()
+        composeRule.onNodeWithTag("space_inflight_card_o-pending").assertIsDisplayed()
         composeRule.onNodeWithTag("space_inflight_card_o-in").assertIsDisplayed()
         composeRule.onNodeWithTag("space_inflight_card_o-received").assertIsDisplayed()
-        composeRule.onNodeWithText("在途").assertIsDisplayed()
+        composeRule.onNodeWithText("待发货").assertIsDisplayed()
+        composeRule.onNodeWithText("运输中").assertIsDisplayed()
         composeRule.onNodeWithText("待入库").assertIsDisplayed()
-        composeRule.onNodeWithText("现货 0 件 · 在途 2 件 · 待入库 1 件").assertIsDisplayed()
+        composeRule.onNodeWithText("现货 0 件 · 待发货 1 件 · 运输中 2 件 · 待入库 1 件").assertIsDisplayed()
     }
 
     @Test
@@ -215,6 +234,42 @@ class SpaceInflightOverviewBarUiTest {
         composeRule.waitForIdle()
         assertThat(noteCalls).containsExactly(PantryStorageType.FRIDGE to "剩一格冷藏层")
         composeRule.onNodeWithTag("space_note_save_FRIDGE").assertDoesNotExist()
+    }
+
+    @Test
+    fun zoneSummary_showsCapComparisonOnlyWhenCapSetAndSurfacesManualStatusAndNote() {
+        val snapshot = PantrySpaceSnapshot(
+            zones = listOf(
+                ZoneSpaceSummary(
+                    storageType = PantryStorageType.FRIDGE,
+                    currentItemCount = 16,
+                    manualStatus = PantrySpaceStatus.PLENTY,
+                    softItemCap = 20,
+                    capacityNote = "两层搁架",
+                    effectiveStatus = PantrySpaceStatus.PLENTY,
+                    remainingAgainstCap = 4,
+                ),
+                ZoneSpaceSummary(
+                    storageType = PantryStorageType.FREEZER,
+                    currentItemCount = 4,
+                    manualStatus = PantrySpaceStatus.UNSET,
+                    softItemCap = null,
+                    capacityNote = null,
+                    effectiveStatus = PantrySpaceStatus.UNSET,
+                    remainingAgainstCap = null,
+                ),
+            ),
+            inflightOrders = emptyList(),
+        )
+        mount(snapshot)
+
+        composeRule.onNodeWithTag("space_overview_toggle").performClick()
+
+        // 仅在设上限后显示「16 / 20 件」；未设上限只给现货件数，不从件数推断体积。
+        composeRule.onNodeWithText("16 / 20 件").assertIsDisplayed()
+        composeRule.onNodeWithText("4 件").assertIsDisplayed()
+        // 备注优先展示在汇总行（手动状态由状态芯片组表达）。
+        composeRule.onNodeWithText("备注：两层搁架").assertIsDisplayed()
     }
 
     @Test

@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import com.campuseats.campus.CampusFollowStore
 import com.campuseats.core.Clock
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.foodart.foodPictures
@@ -25,6 +26,8 @@ import com.campuseats.storage.ActivityTags
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrderItem
+import com.campuseats.storage.ActivityChangeKind
+import com.campuseats.storage.ChangeEvidenceSource
 import com.campuseats.storage.MealBookingWindow
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
@@ -34,15 +37,20 @@ import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.purchase
 import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.OnSiteKind
+import com.campuseats.storage.PlaceKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.TasteProfile
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.TasteProfileRepository
 import com.campuseats.storage.TrackedItemTag
+import com.campuseats.storage.db.ActivityChangeEventEntity
+import com.campuseats.storage.db.DeliveryEventEntity
 import com.campuseats.storage.db.ActivityPickupPointEntity
 import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.storage.db.CatalogImport
 import com.campuseats.storage.db.ChannelEntryEntity
 import com.campuseats.storage.db.CustomGroupEntity
 import com.campuseats.storage.db.GroupBuyActivityEntity
@@ -52,15 +60,20 @@ import com.campuseats.storage.db.MerchantEntity
 import com.campuseats.storage.db.MerchantGroupCrossRef
 import com.campuseats.storage.db.MerchantPickupPointEntity
 import com.campuseats.storage.db.MerchantSuspectedRuleEntity
+import com.campuseats.storage.db.MenuItemEntity
+import com.campuseats.storage.db.MenuItemVariantEntity
+import com.campuseats.storage.db.MenuItemPriceHistoryEntity
 import com.campuseats.storage.db.PantryItemEntity
 import com.campuseats.storage.db.PantryConsumeSnapshotEntity
 import com.campuseats.storage.db.PriceCheckPlanEntity
+import com.campuseats.storage.db.PlaceEntity
 import com.campuseats.storage.db.PickupPointEntity
 import com.campuseats.storage.db.SourcePickupPointEntity
 import com.campuseats.storage.db.TrackedItemEntity
 import com.campuseats.storage.db.TakeoutOrderEntity
 import com.campuseats.storage.db.WatchSourceEntity
 import com.campuseats.takeout.TakeoutOrder
+import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 import com.campuseats.storage.db.toDomain
 import com.campuseats.storage.db.toEntity
@@ -100,7 +113,7 @@ data class ImportSummary(
     var conflicts: Int = 0,
     /** 导入前写入的回滚快照名；MERGE 与 RESTORE 两种模式都会留存。 */
     var snapshotName: String? = null,
-    /** 仅同校清单按商家统计补缺，个人备份保留原有条目统计。 */
+    /** 仅食单按商家统计补缺，个人备份保留原有条目统计。 */
     var merchantsFilled: Int? = null,
     val localMerchantIds: MutableMap<String, String> = mutableMapOf(),
 )
@@ -120,6 +133,8 @@ data class ExportSummary(
     val orders: Int = 0,
     val pickupPoints: Int = 0,
     val watchSources: Int = 0,
+    val followedLists: Int = 0,
+    val catalogImports: Int = 0,
     val images: Int = 0,
 ) {
     companion object {
@@ -138,6 +153,8 @@ data class ExportSummary(
             orders = file.groupBuyOrders.size,
             pickupPoints = file.pickupPoints.size,
             watchSources = file.watchSources.size,
+            followedLists = file.followedLists.size,
+            catalogImports = file.catalogImports.size,
             images = images,
         )
     }
@@ -201,6 +218,8 @@ class BackupService(
     private val preferences: PersonalPreferencesBackupStore? = null,
     /** 本地回看图字节读写端口；为 null 时仅做结构化 JSON 往返，不读写图片文件。 */
     private val photoPort: BackupPhotoPort? = null,
+    /** 个人追更清单读写端口；为 null 时备份文件不携带也不写回追更记录。 */
+    private val followStore: CampusFollowStore? = null,
     private val currentVersion: AppVersion = AppVersion.current,
 ) {
     private val merchantDao get() = database.merchantDao()
@@ -210,6 +229,8 @@ class BackupService(
     private val mealDao get() = database.mealRecordDao()
     private val activityDao get() = database.groupBuyActivityDao()
     private val orderDao get() = database.groupBuyOrderDao()
+    private val changeEventDao get() = database.activityChangeEventDao()
+    private val deliveryEventDao get() = database.deliveryEventDao()
     private val planDao get() = database.priceCheckPlanDao()
     private val pantryDao get() = database.pantryItemDao()
     private val snapshotDao get() = database.pantryConsumeSnapshotDao()
@@ -221,6 +242,11 @@ class BackupService(
     private val merchantPickupPointDao get() = database.merchantPickupPointDao()
     private val merchantSuspectedRuleDao get() = database.merchantSuspectedRuleDao()
     private val takeoutOrderDao get() = database.takeoutOrderDao()
+    private val placeDao get() = database.placeDao()
+    private val menuItemDao get() = database.menuItemDao()
+    private val menuItemVariantDao get() = database.menuItemVariantDao()
+    private val menuItemPriceHistoryDao get() = database.menuItemPriceHistoryDao()
+    private val catalogImportDao get() = database.catalogImportDao()
 
     // ---------------------------------------------------------------------
     // 导出
@@ -228,7 +254,7 @@ class BackupService(
 
     suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis(), currentVersion)
 
-    /** 同校清单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
+    /** 食单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
     suspend fun exportTemplate(): BackupFile {
         val merchants = merchantDao.getAllMerchants()
             .filter { it.deletedAtEpochMillis == null }
@@ -256,6 +282,8 @@ class BackupService(
                     // 同校模板不携带个人归档标记：不写该字段，导入方按未归档处理。
                 )
             },
+            // 食单模板剥离场所：places 固定为空，导入方不据此挂靠。
+            places = emptyList(),
             channels = channels.map {
                 it.toDto().copy(
                     rawTarget = templateChannelTarget(it.platform, it.rawTarget),
@@ -282,6 +310,8 @@ class BackupService(
         val activities = activityDao.getAllActivities().filter { it.merchantId in merchantIds }
         val activityIds = activities.map { it.id }.toSet()
         val activityLinks = activityLinkDao.listAll().groupBy { it.activityId }
+        val activityChanges = changeEventDao.listAll().groupBy { it.activityId }
+        val deliveryEvents = deliveryEventDao.listAll().groupBy { it.activityId }
         val pantryItems = pantryDao.getAll()
             .filter { it.merchantId == null || it.merchantId in merchantIds }
             .map { it.toDto() }
@@ -306,12 +336,14 @@ class BackupService(
                     ruleNote = m.ruleNote,
                     school = m.school,
                     campus = m.campus,
+                    placeId = m.placeId,
                     canteen = m.canteen,
                     floor = m.floor,
                     stall = m.stall,
                     lunchBookingWindow = m.lunchBookingWindow.encodeWindow(),
                     dinnerBookingWindow = m.dinnerBookingWindow.encodeWindow(),
                     bookingWindowRules = m.bookingWindowRules.map { it.toDto() },
+                    onlineSchedule = m.onlineScheduleRule.takeIf { it.isConfigured },
                     schedule = m.schedule.code,
                     openOnEpochDay = m.openOnEpochDay,
                     groupIds = refs.filter { it.merchantId == m.id }.map { it.groupId }.distinct(),
@@ -320,6 +352,8 @@ class BackupService(
                 )
             },
             channels = channels.map { it.toDto() },
+            places = placeDao.getAll().map { it.toDto() },
+            menuItems = exportMenuItems(merchantIds),
             groups = groups.map { GroupDto(id = it.id, name = it.name, sortOrder = it.sortOrder) },
             meals = mealDao.getAllRecords()
                 // 未归属餐不挂商家，必须随全量备份一起带走（#208）。
@@ -327,7 +361,11 @@ class BackupService(
                 .map { it.toDto() },
             priceCheckPlans = planDao.getAllPlans().map { it.toDto() },
             groupBuyActivities = activities.map { activity ->
-                activity.toDto(activityLinks[activity.id].orEmpty().map { it.pickupPointId })
+                activity.toDto(
+                    providedPointIds = activityLinks[activity.id].orEmpty().map { it.pickupPointId },
+                    changes = activityChanges[activity.id].orEmpty().map { it.toDto() },
+                    deliveryEvents = deliveryEvents[activity.id].orEmpty().map { it.toDto() },
+                )
             },
             groupBuyOrders = orderDao.getAllOrders()
                 .filter { it.activityId in activityIds }
@@ -335,6 +373,7 @@ class BackupService(
             takeoutOrders = takeoutOrderDao.getAll().map { it.toDto() },
             // 私人来源囤货条目归属为空，同样随全量备份保留；模板导出整段剥离。
             pantryItems = pantryItems,
+            purchases = database.purchaseDao().all().map { it.purchase() },
             trackedItems = trackedDao.getAll()
                 .filter { it.merchantId in merchantIds }
                 .map { it.toDto() },
@@ -353,11 +392,13 @@ class BackupService(
                 MealTargetDto(it.epochDay, it.slot?.name)
             },
             foodArtChoices = preferences?.readFoodArtChoices().orEmpty().validChoices(merchantIds, pantryItems),
+            localProfile = preferences?.readLocalProfile(),
+            hideAmounts = preferences?.readHideAmounts(),
             watchSources = watchSourceDao.getAll().map { it.toDto(sourceLinkDao.listPointIdsForSource(it.id)) },
             merchantSuspectedRules = suspectedRules,
             merchantContacts = contacts.listAll().filter { it.merchantId in merchantIds }.map {
                 MerchantContactDto(
-                    it.id, it.merchantId, it.wechatId, it.phone, it.qrBase64, it.joinInstructions,
+                    it.id, it.merchantId, it.wechatId, it.phone, "", it.joinInstructions,
                     sourceLabel = it.sourceLabel,
                 )
             },
@@ -365,6 +406,9 @@ class BackupService(
                 val exportedIds = pantryItems.map { it.id }.toSet()
                 snapshotDao.all().filter { it.itemId in exportedIds }.map { it.toDto() }
             },
+            // 个人追更清单与多来源采纳出处随全量备份带走；模板导出两段均为空，不外发。
+            followedLists = followStore?.list().orEmpty(),
+            catalogImports = catalogImportDao.all().map { it.toDto() },
         )
     }
 
@@ -550,7 +594,7 @@ class BackupService(
     ): ImportSummary {
         val sanitized = stripUntrustedLocalPaths(file)
         requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入同校清单打开" }
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入食单打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, emptyMap()).copy(snapshotName = snapshotName)
@@ -570,7 +614,7 @@ class BackupService(
         val archive = BackupArchiveCodec.decodeAuto(bytes, ::decode)
         val sanitized = stripUntrustedLocalPaths(archive.file)
         requireSupportedSchema(sanitized)
-        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入同校清单打开" }
+        require(sanitized.mode == BackupMode.FULL) { "这是规则包，请从导入食单打开" }
         val snapshotName = writeRollbackSnapshot(store)
         val summary = when (mode) {
             FullImportMode.MERGE -> mergeFull(sanitized, archive.images).copy(snapshotName = snapshotName)
@@ -649,6 +693,8 @@ class BackupService(
                     StoredMealTarget(dto.epochDay, MealSlot.fromRaw(dto.slot)),
                 )
             }
+            file.localProfile?.let { store.writeLocalProfile(it) }
+            file.hideAmounts?.let { store.writeHideAmounts(it) }
         }
     }
 
@@ -673,6 +719,8 @@ class BackupService(
     ): ImportSummary {
         val summary = ImportSummary()
         val groupIdMap = mergeGroups(file.groups, summary)
+        val knownPlaceIds = placeDao.getAll().map { it.id }.toMutableSet()
+        mergePlaces(file.places, knownPlaceIds)
 
         val existingMerchants = merchantDao.getAllMerchants().toMutableList()
         val existingChannels = channelDao.getAllChannels().toMutableList()
@@ -711,11 +759,13 @@ class BackupService(
                 ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
                 school = dto.school?.trim()?.takeIf { it.isNotEmpty() },
                 campus = dto.campus?.trim()?.takeIf { it.isNotEmpty() },
+                placeId = dto.placeId?.takeIf { it in knownPlaceIds },
                 canteen = dto.canteen?.trim()?.takeIf { it.isNotEmpty() },
                 floor = dto.floor?.trim()?.takeIf { it.isNotEmpty() },
                 stall = dto.stall?.trim()?.takeIf { it.isNotEmpty() },
                 lunchBookingWindow = BookingWindowRulesEnvelope(decodeRules(dto)),
                 dinnerBookingWindow = null,
+                onlineSchedule = dto.onlineSchedule,
                 schedule = parseSchedule(dto.schedule),
                 openOnEpochDay = dto.openOnEpochDay,
                 isArchived = dto.isArchived ?: false,
@@ -738,7 +788,8 @@ class BackupService(
                 contacts.save(contact.toContact(target))
             }
         }
-        mergeMeals(file, merchantIdMap, archiveImages, summary)
+        insertMenuItems(file.menuItems) { merchantIdMap[it] }
+        mergeMeals(file, merchantIdMap, archiveImages, summary, knownPlaceIds)
         mergePlans(file, merchantIdMap, summary)
         // 父表先于子表：先合并取餐点，再补商家默认取餐点、推测规律与发团来源，最后合并活动 / 订单。
         mergePickupPoints(file, summary)
@@ -749,6 +800,8 @@ class BackupService(
         mergeOrders(file, activityIdMap, archiveImages, summary)
         mergePantry(file, merchantIdMap)
         mergeTracked(file, merchantIdMap, summary)
+        mergeCatalogImports(file, merchantIdMap, summary)
+        mergeFollowedLists(file)
         preferences?.let { store ->
             val incoming = file.foodArtChoices.validChoices(merchantIdMap.keys, file.pantryItems).map { choice ->
                 val target = choice.target
@@ -804,7 +857,9 @@ class BackupService(
             database.clearAllTables()
             insertAll(file, mealPhotosById, orderPhotosById)
             persistProfile(file.tasteProfile)
+            restoreCatalogImports(file)
         }
+        restoreFollowedLists(file)
         preferences?.writeFoodArtChoices(
             file.foodArtChoices.validChoices(file.merchants.map { it.id }.toSet(), file.pantryItems),
         )
@@ -867,6 +922,21 @@ class BackupService(
         return map
     }
 
+    /** 增量合并场所：已存在的保留本地编辑，补缺缺失；先非档口后档口以满足自引用外键。 */
+    private suspend fun mergePlaces(dtos: List<PlaceDto>, knownPlaceIds: MutableSet<String>) {
+        suspend fun insertOne(dto: PlaceDto) {
+            val entity = dto.toEntity()
+            if (placeDao.exists(entity.id)) {
+                knownPlaceIds += entity.id
+                return
+            }
+            placeDao.insert(entity)
+            knownPlaceIds += entity.id
+        }
+        dtos.filter { it.kind != "STALL" }.forEach { insertOne(it) }
+        dtos.filter { it.kind == "STALL" }.forEach { insertOne(it) }
+    }
+
     private suspend fun insertMissingChannels(
         merchantDto: MerchantDto,
         targetMerchantId: String,
@@ -926,6 +996,7 @@ class BackupService(
         merchantIdMap: Map<String, String>,
         archiveImages: Map<String, ByteArray>,
         summary: ImportSummary,
+        knownPlaceIds: Set<String>,
     ) {
         val existing = mealDao.getAllRecords().map { it.id }.toSet()
         for (dto in file.meals) {
@@ -955,7 +1026,10 @@ class BackupService(
                 photoPaths = photoPaths,
                 excludeFromTasteProfile = dto.excludeFromTasteProfile,
                 merchantNameSnapshot = dto.merchantNameSnapshot,
+                placeId = dto.placeId?.takeIf { it in knownPlaceIds },
                 stall = dto.stall,
+                items = dto.items,
+                gifted = dto.gifted,
                 createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
             )
@@ -1003,6 +1077,8 @@ class BackupService(
         val existingPointIds = pickupPointDao.getAll().map { it.id }.toSet()
         val activityIdMap = mutableMapOf<String, String>()
         val linkRows = mutableListOf<ActivityPickupPointEntity>()
+        val changeRows = mutableListOf<ActivityChangeEventEntity>()
+        val deliveryRows = mutableListOf<DeliveryEventEntity>()
         for (dto in file.groupBuyActivities) {
             val targetMerchantId = merchantIdMap[dto.merchantId]
             if (targetMerchantId == null) {
@@ -1052,9 +1128,13 @@ class BackupService(
                 .distinct()
                 .filter { it in existingPointIds }
             linkRows += providedIds.map { ActivityPickupPointEntity(entity.id, it) }
+            changeRows += dto.changes.map { it.toEntity(entity.id) }
+            deliveryRows += dto.deliveryEvents.map { it.toEntity(entity.id) }
             summary.activitiesAdded++
         }
         if (linkRows.isNotEmpty()) activityLinkDao.insertAll(linkRows)
+        changeRows.forEach { changeEventDao.insertIgnore(it) }
+        deliveryRows.forEach { deliveryEventDao.insertIgnore(it) }
         return activityIdMap
     }
 
@@ -1082,10 +1162,13 @@ class BackupService(
                     received = dto.received,
                     id = dto.id,
                     activityId = targetActivityId,
-                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents) },
+                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) },
                     totalPaidCents = dto.totalPaidCents,
                     totalManuallyOverridden = dto.totalManuallyOverridden,
                     shipDateEpochDay = dto.shipDateEpochDay,
+                    etaStartEpochDay = dto.etaStartEpochDay,
+                    etaEndEpochDay = dto.etaEndEpochDay,
+                    etaManuallyOverridden = dto.etaManuallyOverridden,
                     courier = dto.courier?.let { runCatching { CourierType.valueOf(it) }.getOrNull() },
                     origin = dto.origin,
                     notes = dto.notes,
@@ -1110,10 +1193,12 @@ class BackupService(
     }
 
     private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>) {
+        val localPurchases = database.purchaseDao().all().map { it.id }.toSet()
+        file.purchases.filterNot { it.id in localPurchases }.forEach { database.purchaseDao().insert(it.row()) }
         val existingIds = pantryDao.getAll().map { it.id }.toSet()
         val importedIds = mutableSetOf<String>()
         for (dto in file.pantryItems) {
-            if (dto.id in existingIds) continue
+            if (dto.id in existingIds || dto.sourceOrderId in localPurchases) continue
             val localId = if (dto.merchantId == null) null else merchantIdMap[dto.merchantId] ?: continue
             pantryDao.insert(dto.copy(merchantId = localId).toEntity())
             importedIds += dto.id
@@ -1145,6 +1230,51 @@ class BackupService(
             }
             trackedDao.insert(dto.toEntity(targetMerchantId))
         }
+    }
+
+    /**
+     * 增量合并多来源采纳出处（B12）：按作品 + 条目去重，商家经 [merchantIdMap] 重映射；
+     * 商家在本机缺失时记为冲突并放弃，避免外键悬空。重复合并不产生重复出处行。
+     */
+    private suspend fun mergeCatalogImports(
+        file: BackupFile,
+        merchantIdMap: Map<String, String>,
+        summary: ImportSummary,
+    ) {
+        if (file.catalogImports.isEmpty()) return
+        val existing = catalogImportDao.all().map { it.workId to it.entryId }.toSet()
+        val rows = mutableListOf<CatalogImport>()
+        for (dto in file.catalogImports) {
+            val targetMerchantId = merchantIdMap[dto.merchantId]
+            if (targetMerchantId == null) {
+                summary.conflicts++
+                continue
+            }
+            if ((dto.workId to dto.entryId) in existing) {
+                summary.skipped++
+                continue
+            }
+            rows += dto.toEntity(targetMerchantId)
+        }
+        if (rows.isNotEmpty()) catalogImportDao.save(rows)
+    }
+
+    /** 增量合并个人追更清单（B13）：按作品 ID 覆盖本机记录；端口缺失时跳过。 */
+    private suspend fun mergeFollowedLists(file: BackupFile) {
+        val store = followStore ?: return
+        file.followedLists.forEach { store.save(it) }
+    }
+
+    /** 清空恢复时整体替换多来源采纳出处；商家 ID 在恢复路径保持不变，直接落地。 */
+    private suspend fun restoreCatalogImports(file: BackupFile) {
+        if (file.catalogImports.isEmpty()) return
+        catalogImportDao.clearAll()
+        catalogImportDao.save(file.catalogImports.map { it.toEntity(it.merchantId) })
+    }
+
+    /** 清空恢复时整体替换个人追更清单；端口缺失时跳过。 */
+    private suspend fun restoreFollowedLists(file: BackupFile) {
+        followStore?.replaceAll(file.followedLists)
     }
 
     private suspend fun mergePickupPoints(file: BackupFile, summary: ImportSummary) {
@@ -1253,6 +1383,7 @@ class BackupService(
     ) {
         val restoredPointIds = file.pickupPoints.map { it.id }.toSet()
         val restoredMerchantIds = file.merchants.map { it.id }.toSet()
+        val restoredPlaceIds = file.places.map { it.id }.toSet()
         file.groups.forEach { dto ->
             groupDao.insertGroup(
                 CustomGroupEntity(
@@ -1280,11 +1411,13 @@ class BackupService(
                     ruleNote = dto.ruleNote?.trim()?.takeIf { it.isNotEmpty() },
                     school = dto.school?.trim()?.takeIf { it.isNotEmpty() },
                     campus = dto.campus?.trim()?.takeIf { it.isNotEmpty() },
+                    placeId = dto.placeId?.takeIf { it in restoredPlaceIds },
                     canteen = dto.canteen?.trim()?.takeIf { it.isNotEmpty() },
                     floor = dto.floor?.trim()?.takeIf { it.isNotEmpty() },
                     stall = dto.stall?.trim()?.takeIf { it.isNotEmpty() },
                     lunchBookingWindow = BookingWindowRulesEnvelope(decodeRules(dto)),
                     dinnerBookingWindow = null,
+                    onlineSchedule = dto.onlineSchedule,
                     schedule = parseSchedule(dto.schedule),
                     openOnEpochDay = dto.openOnEpochDay,
                     isArchived = dto.isArchived ?: false,
@@ -1294,6 +1427,11 @@ class BackupService(
                 )
             )
         }
+        // 场所：先非档口后档口，满足档口自引用父食堂；挂靠商家为普通索引引用，不建跨表外键。
+        file.places.filter { it.kind != "STALL" }.forEach { dto -> placeDao.insert(dto.toEntity()) }
+        file.places.filter { it.kind == "STALL" }.forEach { dto -> placeDao.insert(dto.toEntity()) }
+        // 单品档案：父商家已在上方写入；商家缺失时跳过，避免外键悬空。
+        insertMenuItems(file.menuItems) { id -> id.takeIf { it in restoredMerchantIds } }
         file.channels.forEach { dto ->
             channelDao.insertChannels(
                 listOf(
@@ -1369,7 +1507,10 @@ class BackupService(
                     photoPaths = mealPhotosById[dto.id].orEmpty(),
                     excludeFromTasteProfile = dto.excludeFromTasteProfile,
                     merchantNameSnapshot = dto.merchantNameSnapshot,
+                    placeId = dto.placeId?.takeIf { it in restoredPlaceIds },
                     stall = dto.stall,
+                    items = dto.items,
+                    gifted = dto.gifted,
                     createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                     updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 )
@@ -1393,6 +1534,8 @@ class BackupService(
             )
         }
         val restoredActivityLinks = mutableListOf<ActivityPickupPointEntity>()
+        val restoredActivityChanges = mutableListOf<ActivityChangeEventEntity>()
+        val restoredDeliveryEvents = mutableListOf<DeliveryEventEntity>()
         file.groupBuyActivities.forEach { dto ->
             activityDao.insertActivity(
                 GroupBuyActivityEntity(
@@ -1433,18 +1576,25 @@ class BackupService(
                 .distinct()
                 .filter { it in restoredPointIds }
             restoredActivityLinks += providedIds.map { ActivityPickupPointEntity(dto.id, it) }
+            restoredActivityChanges += dto.changes.map { it.toEntity(dto.id) }
+            restoredDeliveryEvents += dto.deliveryEvents.map { it.toEntity(dto.id) }
         }
         if (restoredActivityLinks.isNotEmpty()) activityLinkDao.insertAll(restoredActivityLinks)
+        restoredActivityChanges.forEach { changeEventDao.insertIgnore(it) }
+        restoredDeliveryEvents.forEach { deliveryEventDao.insertIgnore(it) }
         file.groupBuyOrders.forEach { dto ->
             orderDao.upsert(
                 GroupBuyOrderEntity(
                     received = dto.received,
                     id = dto.id,
                     activityId = dto.activityId,
-                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents) },
+                    items = dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) },
                     totalPaidCents = dto.totalPaidCents,
                     totalManuallyOverridden = dto.totalManuallyOverridden,
                     shipDateEpochDay = dto.shipDateEpochDay,
+                    etaStartEpochDay = dto.etaStartEpochDay,
+                    etaEndEpochDay = dto.etaEndEpochDay,
+                    etaManuallyOverridden = dto.etaManuallyOverridden,
                     courier = dto.courier?.let { runCatching { CourierType.valueOf(it) }.getOrNull() },
                     origin = dto.origin,
                     notes = dto.notes,
@@ -1457,6 +1607,7 @@ class BackupService(
             )
         }
         file.takeoutOrders.forEach { dto -> takeoutOrderDao.upsert(dto.toEntity()) }
+        file.purchases.forEach { database.purchaseDao().insert(it.row()) }
         file.pantryItems.forEach { dto -> pantryDao.insert(dto.toEntity()) }
         val restoredPantryIds = file.pantryItems.map { it.id }.toSet()
         file.pendingPantryConsumes.forEach { dto ->
@@ -1532,7 +1683,7 @@ class BackupService(
 
     private fun MerchantContactDto.toContact(target: String) =
         MerchantContact(
-            target, id, wechatId, phone, qrBase64, joinInstructions,
+            target, id, wechatId, phone, "", joinInstructions,
             sourceLabel = sourceLabel,
         )
 
@@ -1558,8 +1709,119 @@ class BackupService(
         reviewNote = reviewNote,
         excludeFromTasteProfile = excludeFromTasteProfile,
         merchantNameSnapshot = merchantNameSnapshot,
+        placeId = placeId,
         stall = stall,
+        items = items,
+        gifted = gifted,
     )
+
+    private fun PlaceDto.toEntity(): PlaceEntity = PlaceEntity(
+        id = id,
+        name = name.trim(),
+        kind = PlaceKind.fromCode(kind),
+        school = school?.trim()?.takeIf { it.isNotEmpty() },
+        campus = campus?.trim()?.takeIf { it.isNotEmpty() },
+        floor = floor?.trim()?.takeIf { it.isNotEmpty() },
+        parentCanteenId = parentCanteenId,
+        merchantId = merchantId,
+        stallNumber = stallNumber?.trim()?.takeIf { it.isNotEmpty() },
+        locationNote = locationNote?.trim()?.takeIf { it.isNotEmpty() },
+        aliases = aliases,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = updatedAtEpochMillis,
+    )
+
+    private fun PlaceEntity.toDto(): PlaceDto = PlaceDto(
+        id = id,
+        name = name,
+        kind = kind.code,
+        school = school,
+        campus = campus,
+        floor = floor,
+        parentCanteenId = parentCanteenId,
+        merchantId = merchantId,
+        stallNumber = stallNumber,
+        locationNote = locationNote,
+        aliases = aliases,
+        createdAtEpochMillis = createdAtEpochMillis,
+        updatedAtEpochMillis = updatedAtEpochMillis,
+    )
+
+    private suspend fun exportMenuItems(merchantIds: Set<String>): List<MenuItemDto> {
+        val items = menuItemDao.getAll().filter { it.merchantId in merchantIds }
+        if (items.isEmpty()) return emptyList()
+        val variantsByItem = menuItemVariantDao.getAll().groupBy { it.itemId }
+        val historyByItem = menuItemPriceHistoryDao.getAll().groupBy { it.itemId }
+        return items.map { item ->
+            MenuItemDto(
+                id = item.id,
+                merchantId = item.merchantId,
+                placeId = item.placeId,
+                name = item.name,
+                aliases = item.aliases,
+                referencePriceCents = item.referencePriceCents,
+                variants = variantsByItem[item.id].orEmpty().map { v ->
+                    MenuItemVariantDto(
+                        id = v.id,
+                        name = v.name,
+                        referencePriceCents = v.referencePriceCents,
+                        sortOrder = v.sortOrder,
+                    )
+                },
+                priceHistory = historyByItem[item.id].orEmpty().map { h ->
+                    MenuItemPriceHistoryDto(
+                        id = h.id,
+                        variantId = h.variantId,
+                        priceCents = h.priceCents,
+                        recordedAtEpochMillis = h.recordedAtEpochMillis,
+                    )
+                },
+                createdAtEpochMillis = item.createdAtEpochMillis,
+                updatedAtEpochMillis = item.updatedAtEpochMillis,
+            )
+        }
+    }
+
+    private suspend fun insertMenuItems(dtos: List<MenuItemDto>, merchantIdResolver: (String) -> String?) {
+        for (dto in dtos) {
+            val targetMerchantId = merchantIdResolver(dto.merchantId) ?: continue
+            if (menuItemDao.getById(dto.id) != null) continue
+            menuItemDao.insert(
+                MenuItemEntity(
+                    id = dto.id,
+                    merchantId = targetMerchantId,
+                    placeId = dto.placeId,
+                    name = dto.name.trim(),
+                    aliases = dto.aliases,
+                    referencePriceCents = dto.referencePriceCents,
+                    createdAtEpochMillis = dto.createdAtEpochMillis,
+                    updatedAtEpochMillis = dto.updatedAtEpochMillis,
+                ),
+            )
+            dto.variants.forEach { v ->
+                menuItemVariantDao.insert(
+                    MenuItemVariantEntity(
+                        id = v.id,
+                        itemId = dto.id,
+                        name = v.name.trim(),
+                        referencePriceCents = v.referencePriceCents,
+                        sortOrder = v.sortOrder,
+                    ),
+                )
+            }
+            dto.priceHistory.forEach { h ->
+                menuItemPriceHistoryDao.insert(
+                    MenuItemPriceHistoryEntity(
+                        id = h.id,
+                        itemId = dto.id,
+                        variantId = h.variantId,
+                        priceCents = h.priceCents,
+                        recordedAtEpochMillis = h.recordedAtEpochMillis,
+                    ),
+                )
+            }
+        }
+    }
 
     private fun PriceCheckPlanEntity.toDto(): PriceCheckPlanDto = PriceCheckPlanDto(
         id = id,
@@ -1575,6 +1837,8 @@ class BackupService(
 
     private fun GroupBuyActivityEntity.toDto(
         providedPointIds: List<String> = emptyList(),
+        changes: List<ActivityChangeEventDto> = emptyList(),
+        deliveryEvents: List<DeliveryEventDto> = emptyList(),
     ): GroupBuyActivityDto {
         val choice = ActivityChannelChoiceCodec.decode(channelEntryId)
         val custom = (choice as? ActivityChannelChoice.Custom)?.entry
@@ -1612,8 +1876,60 @@ class BackupService(
         pickupNote = normalizePickupRaw(pickupNote),
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
+        changes = changes,
+        deliveryEvents = deliveryEvents,
     )
     }
+
+    /** 备份 DTO 还原为活动变动记录；枚举名非法时按安全回退，不丢记录。 */
+    private fun ActivityChangeEventDto.toEntity(activityId: String): ActivityChangeEventEntity =
+        ActivityChangeEventEntity(
+            id = id,
+            activityId = activityId,
+            kind = ActivityChangeKind.fromName(kind),
+            recordedAtEpochMillis = recordedAtEpochMillis,
+            evidenceSource = ChangeEvidenceSource.fromName(evidenceSource),
+            detail = detail,
+            pointId = pointId,
+        )
+
+    /** 活动变动记录实体转备份 DTO。 */
+    private fun ActivityChangeEventEntity.toDto(): ActivityChangeEventDto = ActivityChangeEventDto(
+        id = id,
+        kind = kind.name,
+        recordedAtEpochMillis = recordedAtEpochMillis,
+        evidenceSource = evidenceSource.name,
+        detail = detail,
+        pointId = pointId,
+    )
+
+    /** 配送记录实体转备份 DTO。 */
+    private fun DeliveryEventEntity.toDto(): DeliveryEventDto = DeliveryEventDto(
+        id = id,
+        stage = stage.name,
+        evidenceKind = evidenceKind.name,
+        recordedAtEpochMillis = recordedAtEpochMillis,
+        pointId = pointId,
+        matchedAlias = matchedAlias,
+        senderName = senderName,
+        detail = detail,
+        sourceKey = sourceKey,
+    )
+
+    /** 备份 DTO 还原为配送记录；枚举名非法时按安全回退，不丢记录。 */
+    private fun DeliveryEventDto.toEntity(activityId: String): DeliveryEventEntity =
+        DeliveryEventEntity(
+            id = id,
+            activityId = activityId,
+            stage = com.campuseats.delivery.DeliveryStage.fromRaw(stage),
+            evidenceKind = com.campuseats.delivery.DeliveryEvidenceKind.fromRaw(evidenceKind),
+            recordedAtEpochMillis = recordedAtEpochMillis,
+            pointId = pointId,
+            matchedAlias = matchedAlias,
+            senderName = senderName,
+            detail = detail,
+            sourceKey = sourceKey,
+        )
 
     /** 备份 DTO 还原为活动三态编码串：专用态优先，其次引用态；旧备份缺字段按 null。 */
     private fun encodedActivityChannel(dto: GroupBuyActivityDto): String? {
@@ -1631,10 +1947,13 @@ class BackupService(
         received = received,
         id = id,
         activityId = activityId,
-        items = items.map { GroupBuyOrderItemDto(it.name, it.quantity, it.unitPriceCents) },
+        items = items.map { GroupBuyOrderItemDto(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) },
         totalPaidCents = totalPaidCents,
         totalManuallyOverridden = totalManuallyOverridden,
         shipDateEpochDay = shipDateEpochDay,
+        etaStartEpochDay = etaStartEpochDay,
+        etaEndEpochDay = etaEndEpochDay,
+        etaManuallyOverridden = etaManuallyOverridden,
         courier = courier?.name,
         origin = origin,
         notes = notes,
@@ -1657,6 +1976,11 @@ class BackupService(
         pickedUpAtEpochMillis = pickedUpAtEpochMillis,
         cancelledAtEpochMillis = cancelledAtEpochMillis,
         aiAssisted = aiAssisted,
+        manual = manual,
+        mealDateEpochDay = mealDateEpochDay,
+        mealSlot = mealSlot,
+        mealConfirmed = mealConfirmed,
+        role = role,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -1675,6 +1999,11 @@ class BackupService(
         pickedUpAtEpochMillis = pickedUpAtEpochMillis,
         cancelledAtEpochMillis = cancelledAtEpochMillis,
         aiAssisted = aiAssisted,
+        manual = manual,
+        mealDateEpochDay = mealDateEpochDay,
+        mealSlot = MealSlot.fromRaw(mealSlot),
+        mealConfirmed = mealConfirmed,
+        role = TakeoutOrderRole.fromRaw(role),
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -1719,6 +2048,7 @@ class BackupService(
         itemName = itemName,
         tag = tag.name,
         targetPriceNote = targetPriceNote,
+        linkedOrderId = linkedOrderId,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -1807,6 +2137,8 @@ class BackupService(
         parseMode = parseMode.persistedName(),
         supportedPickupPointIds = pointIds,
         lastPickupPointId = lastPickupPointId,
+        deliveryMessageMode = deliveryMessageMode.name,
+        deliveryCourier = deliveryCourier,
         createdAtEpochMillis = createdAtEpochMillis,
     )
 
@@ -1837,6 +2169,8 @@ class BackupService(
             triggerKeywords = unifiedOpen,
             parseMode = ParseMode.fromPersisted(parseMode),
             lastPickupPointId = lastPickupPointId,
+            deliveryMessageMode = com.campuseats.delivery.DeliveryMessageMode.fromRaw(deliveryMessageMode),
+            deliveryCourier = deliveryCourier?.trim()?.takeIf { it.isNotBlank() },
             createdAtEpochMillis = createdAtEpochMillis,
         )
     }
@@ -1847,6 +2181,7 @@ class BackupService(
         itemName = itemName,
         tag = TrackedItemTag.fromRaw(tag),
         targetPriceNote = targetPriceNote,
+        linkedOrderId = linkedOrderId,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -1861,6 +2196,30 @@ class BackupService(
         userLocked = userLocked,
         aiInferred = aiInferred,
         suppressedTags = suppressedTags,
+    )
+
+    private fun CatalogImport.toDto(): CatalogImportDto = CatalogImportDto(
+        workId = workId,
+        entryId = entryId,
+        merchantId = merchantId,
+        contentVersion = contentVersion,
+        school = school,
+        campus = campus,
+        name = name,
+        author = author,
+        snapshot = snapshot,
+    )
+
+    private fun CatalogImportDto.toEntity(targetMerchantId: String): CatalogImport = CatalogImport(
+        workId = workId,
+        entryId = entryId,
+        merchantId = targetMerchantId,
+        contentVersion = contentVersion,
+        school = school,
+        campus = campus,
+        name = name,
+        author = author,
+        snapshot = snapshot,
     )
 
     private fun MerchantSuspectedRuleEntity.toDto(): MerchantSuspectedRuleDto =
@@ -1887,3 +2246,7 @@ class BackupService(
             updatedAtEpochMillis = updatedAtEpochMillis,
         )
 }
+
+/** 备份 DTO 商品行 → 领域商品行；旧版备份缺实收量时按 0 恢复。 */
+internal fun decodeOrderDtoItems(dto: GroupBuyOrderDto): List<GroupBuyOrderItem> =
+    dto.items.map { GroupBuyOrderItem(it.name, it.quantity, it.unitPriceCents, it.receivedQuantity) }

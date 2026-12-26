@@ -35,6 +35,7 @@ import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.storage.toLeadSlot
 import com.campuseats.ui.AppRoutes
 import com.campuseats.ui.capture.SmartCaptureHostState
+import com.campuseats.ui.home.HomeMeal
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.pantry.PantryTrackedHost
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +74,8 @@ internal fun rememberGroupBuyHomeSlots(
     deleteActivity: suspend (GroupBuyActivity, () -> Unit) -> Unit,
     mealPrefillState: MutableState<MealRecordDraft?>,
     captureHost: SmartCaptureHostState,
+    /** B18：日历视图「为这顿」回写翻牌目标；浏览不触发。 */
+    onPickCampusMeal: (HomeMeal) -> Unit = {},
 ): GroupBuyHomeSlots {
     val pendingLeads by remember {
         container.captureLeadRepository.observePendingLeads()
@@ -267,6 +270,25 @@ internal fun rememberGroupBuyHomeSlots(
                         }.onFailure { showMessage(it.message ?: "收货记录失败") }
                     }
                 },
+                onCompleteCampus = { activity ->
+                    scope.launch {
+                        runCatching {
+                            container.groupBuyRepository.completeCampusActivity(activity.id)
+                        }.onSuccess {
+                            container.groupBuyReminderScheduler.onActivityDismissed(activity.id)
+                            showMessage("已取餐，本场结束")
+                        }.onFailure { showMessage(it.message ?: "取餐记录失败") }
+                    }
+                },
+                onDiscardLeads = { leadIds ->
+                    scope.launch {
+                        runCatching {
+                            container.captureLeadRepository.discardMany(leadIds)
+                        }.onSuccess { discarded ->
+                            showMessage("已丢弃 ${discarded.size} 条线索")
+                        }.onFailure { showMessage(it.message ?: "批量丢弃失败") }
+                    }
+                },
                 onDeleteActivity = { activity ->
                     scope.launch { deleteActivity(activity) {} }
                 },
@@ -366,7 +388,7 @@ internal fun rememberGroupBuyHomeSlots(
                 importedOrderIds = pantryTracked.importedOrderIds,
                 onImportOrder = { _, order, drafts ->
                     scope.launch {
-                        runCatching { container.pantryRepository.importOrderItems(order.id, drafts) }
+                        runCatching { container.pantryRepository.importOrderItems(order.id, drafts, order.items) }
                             .onSuccess { showMessage("已入库 ${it.size} 条囤货条目") }
                             .onFailure { showMessage(it.message ?: "入库失败") }
                     }
@@ -394,6 +416,7 @@ internal fun rememberGroupBuyHomeSlots(
                 },
                 onUpgradeSourceToAiHosted = upgrades.upgrade,
                 onDismissUpgradeHint = upgrades.dismiss,
+                onPickCampusMeal = { day, slot -> onPickCampusMeal(HomeMeal(day, slot)) },
             )
         },
     )

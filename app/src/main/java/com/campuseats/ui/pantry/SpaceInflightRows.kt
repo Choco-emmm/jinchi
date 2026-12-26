@@ -31,23 +31,30 @@ internal fun PurchaseItemArt(merchantId: String?, itemNames: List<String>) {
  */
 @Composable
 fun ZoneSummaryLine(zone: ZoneSpaceSummary) {
+    val note = zone.capacityNote?.takeIf { it.isNotBlank() }
     Text(
-        text = "${zone.storageType.displayName}：现货 ${zone.currentItemCount} 份，${zone.effectiveStatus.displayName}",
+        text = buildString {
+            append(zone.storageType.displayName)
+            append("：现货 ").append(zone.currentItemCount).append(" 份")
+            append("，").append(zone.effectiveStatus.displayName)
+            if (note != null) append("，备注：").append(note)
+        },
         style = MaterialTheme.typography.bodySmall,
     )
 }
 
 /**
  * 在途团购订单行：采购建议面板与囤货在途概览共用同一行口径；
- * 已收货待入库订单标注「待入库」，避免与仍在途订单混淆。
+ * 状态标签派生自订单真实证据，待发货 / 运输中 / 待入库互不混淆。
  */
 @Composable
 fun InflightOrderLine(order: InflightOrderEntry) {
     PurchaseItemArt(order.merchantId, order.itemNames)
     Text(
-        text = "${if (order.awaitingImport) "待入库" else "在途"} " +
-            "${order.merchantName ?: order.merchantId}：" +
-            "${order.itemNames.joinToString("、")}（${order.totalItemCount} 份）",
+        text = order.state.displayName +
+            " ${order.merchantName ?: order.merchantId}：" +
+            "${order.itemNames.joinToString("、")}（${order.totalItemCount} 份）" +
+            (order.notes?.let { "｜备注：$it" } ?: ""),
         style = MaterialTheme.typography.bodySmall,
     )
 }

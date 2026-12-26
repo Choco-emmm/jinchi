@@ -88,6 +88,8 @@ internal fun CampusListsHost(
     var publicationRefresh by remember { mutableIntStateOf(0) }
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
+    // 商家多选带入创作中心：一次性读取待带入的商家 id，随后清空内存状态（不落库）。
+    val initialSelectedIds = remember { container.merchantListSeed.consume() }
     var busy by remember { mutableStateOf(false) }
     var catalogWorks by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogCheckFailed by remember { mutableStateOf(false) }
@@ -96,6 +98,9 @@ internal fun CampusListsHost(
     val author by authorAccount.author.collectAsState()
     var myPublishedWorks by remember { mutableStateOf(emptyList<AuthorWork>()) }
     var myWorksOwner by remember { mutableStateOf<String?>(null) }
+    // 从「我的食单」待处理分组转到发现页续接的保留条目。
+    var resumeCode by remember { mutableStateOf(false) }
+    var pendingResume by remember { mutableStateOf<com.campuseats.storage.backup.PendingListImports.Entry?>(null) }
 
     LaunchedEffect(authorAccount) {
         if (authorAccount.author.value == null) {
@@ -124,7 +129,7 @@ internal fun CampusListsHost(
                 val delivery = container.campusListService.select(work, work.merchants.map { it.id })
                 buildDraftUpdatePreview(draft, delivery)
             }.onSuccess { mergePreview = it }
-                .onFailure { onMessage("无法读取原清单最新版本，请检查网络后重试") }
+                .onFailure { onMessage("无法读取原食单最新版本，请检查网络后重试") }
             busy = false
         }
     }
@@ -151,10 +156,10 @@ internal fun CampusListsHost(
                 draftRefresh++
                 syncRefresh++
                 onMessage(when {
-                    result.alreadyApplied -> "原清单这一版已处理过，草稿未重复改动"
-                    skipped -> "已跳过原清单第${preview.latestVersion}版更新，草稿内容未改变"
+                    result.alreadyApplied -> "原食单这一版已处理过，草稿未重复改动"
+                    skipped -> "已跳过原食单第${preview.latestVersion}版更新，草稿内容未改变"
                     result.added.isEmpty() && result.updated.isEmpty() && result.removed.isEmpty() ->
-                        "未合并条目，已记录查看原清单第${preview.latestVersion}版" +
+                        "未合并条目，已记录查看原食单第${preview.latestVersion}版" +
                             if (result.preservedConflicts.isNotEmpty()) "；冲突字段保留你的修改" else ""
                     else -> buildString {
                         append("已合并到本机草稿：")
@@ -177,6 +182,7 @@ internal fun CampusListsHost(
         RulePackExportHost(
             it, container, onCancel = { catalog = null }, onMessage = onMessage,
             draft = editing, savingDraft = busy,
+            initialSelectedIds = initialSelectedIds,
             onSaveDraft = { draft ->
                 busy = true
                 scope.launch {
@@ -206,7 +212,7 @@ internal fun CampusListsHost(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("同校清单") },
+                title = { Text("食单") },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("campus_lists_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
@@ -228,6 +234,7 @@ internal fun CampusListsHost(
                 when (section) {
                     Section.DISCOVER -> DiscoverLists(
                         container, onUpdate, onMessage,
+                        receiveFromInbox = startSection == "receive" || resumeCode,
                         onOpenDraft = { draft ->
                             section = Section.CREATOR
                             edit(draft)
@@ -236,8 +243,22 @@ internal fun CampusListsHost(
                             section = Section.CREATOR
                             edit(work.correction(owner))
                         },
-                    ) { section = Section.IMPORTED }
-                    Section.IMPORTED -> ImportedLists(container, onMerchant, onMessage)
+                        onImported = { section = Section.IMPORTED },
+                        pendingResume = pendingResume,
+                        onResumeConsumed = { pendingResume = null },
+                    )
+                    Section.IMPORTED -> ImportedLists(
+                        container, onMerchant, onMessage,
+                        onResumeCode = { code ->
+                            container.shareInbox.open(code)
+                            resumeCode = true
+                            section = Section.DISCOVER
+                        },
+                        onResumePending = { entry ->
+                            pendingResume = entry
+                            section = Section.DISCOVER
+                        },
+                    )
                     Section.CREATOR -> {
                         var login by remember { mutableStateOf(false) }
                         LaunchedEffect(store, draftRefresh) {
@@ -259,7 +280,7 @@ internal fun CampusListsHost(
                         AuthorAccountSection(container, login) { login = false }
 
                         Button(onClick = { edit(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (author == null && !hasLocalDraft) "制作清单" else "制作新清单")
+                            Text(if (author == null && !hasLocalDraft) "制作食单" else "制作新食单")
                         }
 
                         if (author != null && myWorksOwner == author?.id && myPublishedWorks.any { it.status != "removed" }) {
@@ -333,12 +354,12 @@ internal fun CampusListsHost(
                             )
                             // 访客仅保留本机草稿续编、来源标注与差异合并；投稿、已发布作品与读者反馈区块需登录后再挂载。
                             Text(
-                                "登录后可投稿、修订清单并接收读者反馈；本机草稿不会自动发布。",
+                                "登录后可投稿、修订食单并接收读者反馈；本机草稿不会自动发布。",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         } else {
                             Text(
-                                "还没有本机清单草稿。可以先制作一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。",
+                                "还没有本机食单草稿。可以先制作一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                         }
@@ -359,7 +380,7 @@ private fun MyPublishedWorksSection(
         modifier = Modifier.fillMaxWidth().testTag("creator_my_published_works"),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text("我的已发布清单", style = MaterialTheme.typography.titleMedium)
+        Text("我的已发布食单", style = MaterialTheme.typography.titleMedium)
         Text(
             "直接点编辑进入修订；保存后按审核规则提交，不必翻到投稿与审核区。",
             style = MaterialTheme.typography.bodySmall,
@@ -390,7 +411,7 @@ private fun MyPublishedWorksSection(
                             onClick = { onEdit(work) },
                             enabled = !busy,
                             modifier = Modifier.testTag("creator_edit_work_${work.id}"),
-                        ) { Text("编辑清单") }
+                        ) { Text("编辑食单") }
                         "returned" -> OutlinedButton(
                             onClick = { onEdit(work) },
                             enabled = !busy,
@@ -413,7 +434,7 @@ private fun CreatorDraftRows(
     onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
 ) {
     if (catalogCheckFailed) {
-        Text("无法检查原清单更新，请检查网络后重试。", style = MaterialTheme.typography.bodySmall)
+        Text("无法检查原食单更新，请检查网络后重试。", style = MaterialTheme.typography.bodySmall)
     }
     drafts.forEach { draft ->
         OutlinedButton(onClick = { onEdit(draft) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
@@ -423,17 +444,17 @@ private fun CreatorDraftRows(
             val sourceWork = catalogWorks.firstOrNull { it.id == draft.sourceWorkId }
             if (sourceWork != null && sourceWork.contentVersion > draft.sourceVersion) {
                 if (draft.sourceBaseline != null) {
-                    Text("原清单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版")
+                    Text("原食单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版")
                     OutlinedButton(
                         onClick = { onOpenMerge(draft, sourceWork) }, enabled = !busy,
                         modifier = Modifier.testTag("draft_view_update_${draft.id}"),
                     ) { Text("查看变化") }
                 } else {
-                    Text("原清单《${sourceWork.name}》有更新，但草稿缺少原版基线；请重新复制原清单后再合并。")
+                    Text("原食单《${sourceWork.name}》有更新，但草稿缺少原版基线；请重新复制原食单后再合并。")
                 }
             } else if (draft.sourceVersion > 0) {
                 Text(
-                    "派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版，已核对原清单。",
+                    "派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版，已核对原食单。",
                     style = MaterialTheme.typography.bodySmall,
                 )
             }

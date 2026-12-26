@@ -76,6 +76,52 @@ class PantryConsumeGroupTest {
     )
 
     @Test
+    fun independentPurchaseReceivesOnlyOnceAndRollsBackLastReceipt() = runTest {
+        val order = pantry.buy("面包店", listOf(DirectPurchaseLine("贝果", 3), DirectPurchaseLine("可颂", 2)), 5000, false)
+        val partial = pantry.receive(order, listOf(2, 2))
+        assertThat(runCatching { pantry.receive(order, listOf(2, 2)) }.isFailure).isTrue()
+        clock.advanceByMillis(1)
+        val full = pantry.receive(partial, listOf(1, 0))
+        assertThat(full.pending).isFalse()
+        pantry.undoReceipt(full)
+        assertThat(pantry.observeAll().first().sumOf { it.quantity }).isEqualTo(4)
+        assertThat(pantry.observePurchases().first().single()).isEqualTo(partial)
+        val summary = MealReviewAggregator.summarize(emptyList(), ReviewPeriod.MONTH,
+            clock.nowEpochMillis(), clock.zoneId(), emptyMap(), pantry = pantry.observeAll().first(), direct = listOf(partial))
+        assertThat(summary.spentCents).isEqualTo(5000L)
+    }
+
+    @Test
+    fun partialMealKeepsReviewAfterUndo() = runTest {
+        val mid = merchant()
+        val a = pantry.upsert(draft(mid, "贝果", "a", quantity = 5, expiresOn = null))
+        val b = pantry.upsert(draft(mid, "可颂", "b", quantity = 2, expiresOn = null))
+        pantry.consumeOne(a.id)
+        pantry.consumeOne(b.id)
+        val lines = pantry.linesForConsumption(listOf(a.id))
+        val record = meals.upsert(com.campuseats.storage.MealRecordDraft(
+            merchantId = mid, items = lines, reviewNote = "好吃",
+        ))
+        assertThat(stock("a").quantity).isEqualTo(4)
+        assertThat(pantry.undoRound(listOf(a.id, b.id))).isTrue()
+        assertThat(stock("a").quantity).isEqualTo(5)
+        assertThat(stock("b").quantity).isEqualTo(2)
+        val after = meals.allRecords().single { it.id == record.id }
+        assertThat(after.reviewNote).isEqualTo("好吃")
+        assertThat(after.items.single().consumeId).isNull()
+    }
+
+    @Test
+    fun undoDoesNotResurrectYesterday() = runTest {
+        val item = pantry.upsert(draft(merchant(), "贝果", "a", quantity = 5, expiresOn = null))
+        pantry.consumeFromGroup(listOf(item), null)
+        clock.advanceByMillis(86400000)
+        pantry.consumeFromGroup(listOf(item), null)
+        assertThat(pantry.undoPantryGroup(item.id)).isTrue()
+        assertThat(stock("a").quantity).isEqualTo(4)
+    }
+
+    @Test
     fun `group consume defaults to earliest expiring non-expired batch`() = runTest {
         val mid = merchant()
         val today = clock.today().toEpochDay().toInt()

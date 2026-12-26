@@ -14,7 +14,6 @@ import android.graphics.Color
 import android.graphics.Paint
 import androidx.core.app.ActivityOptionsCompat
 import com.campuseats.capture.MealPhotoPort
-import com.campuseats.capture.MlKitChineseOcrEngine
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -87,7 +86,6 @@ class ReleaseFeedbackDeviceTest {
             val prefs = PreferenceDataStoreFactory.create(scope = scope) { prefsFile }
             app = AppContainer(
                 clock, db, UserPreferencesRepository(prefs, clock),
-                ocrEngine = MlKitChineseOcrEngine(context),
                 mealPhotoPort = object : MealPhotoPort {
                     override suspend fun importCompressed(imageUri: String) =
                         receipt.absolutePath.takeIf { Uri.fromFile(receipt).toString() == imageUri }

@@ -22,12 +22,15 @@ fun PantryMerchantSectionHost(
     todayEpochDay: Int,
     onConsume: suspend (PantryItem) -> Boolean,
     onUndo: suspend (String) -> Boolean,
+    onUndoConsumed: suspend (List<PantryItem>) -> Boolean = { onUndo(it.last().id) },
     onLogMeal: (PantryItem) -> Unit,
+    onLogConsumed: (List<PantryItem>) -> Unit = { onLogMeal(it.last()) },
     onSaveDraft: (PantryItemDraft) -> Unit,
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
 ) {
     var showEditor by rememberSaveable { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<PantryItem?>(null) }
+    var consumedItems by remember { mutableStateOf(emptyList<PantryItem>()) }
+    val notice = consumedItems.lastOrNull()
     val scope = rememberCoroutineScope()
 
     PantryMerchantSection(
@@ -35,26 +38,33 @@ fun PantryMerchantSectionHost(
         todayEpochDay = todayEpochDay,
         onConsume = { item ->
             scope.launch {
-                if (onConsume(item)) notice = item
+                if (onConsume(item)) consumedItems = consumedItems + item
             }
         },
         onAdd = { showEditor = true },
         onLogMeal = onLogMeal,
     )
 
+    androidx.compose.runtime.LaunchedEffect(consumedItems) {
+        if (consumedItems.isNotEmpty()) {
+            kotlinx.coroutines.delay(3500)
+            consumedItems = emptyList()
+        }
+    }
     notice?.let { current ->
         PantryConsumeResultBar(
+                    count = consumedItems.size,
             item = current,
             onUndo = {
                 scope.launch {
-                    if (onUndo(current.id)) notice = null
+                    if (onUndoConsumed(consumedItems)) consumedItems = emptyList()
                 }
             },
             onLogMeal = {
-                onLogMeal(current)
-                notice = null
+                onLogConsumed(consumedItems)
+                consumedItems = emptyList()
             },
-            onDismiss = { notice = null },
+            onDismiss = { consumedItems = emptyList() },
         )
     }
 

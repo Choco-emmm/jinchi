@@ -262,7 +262,7 @@ class NavigationBaselineUiTest {
         composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
         composeRule.waitForNode(hasText("拒绝记餐", substring = true))
         composeRule.runOnIdle { assertThat(nav.currentDestination?.route).isEqualTo(AppRoutes.MEAL_NEW_UNBOUND) }
-        composeRule.onNodeWithText("绿豆沙").assertExists()
+        composeRule.onNodeWithTag("meal_item_chip_0").assertExists()
         fun records() = runBlocking { container.mealRecordRepository.observeAllRecords().first() }
         assertThat(records()).isEmpty()
 

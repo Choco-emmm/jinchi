@@ -24,7 +24,9 @@ class CatalogTest(ServiceFixture):
         self.assertEqual(["新版", "简版", "旧版"], [r["name"] for r in rows])
         self.assertEqual(dict(sample(), id=work["id"], contentVersion=1, updated=self.now,
                               importCount=0,
-                              name="新版", author="小陈", merchants=[dict(id=work["entryIds"][0], name="饭团")]),
+                              name="新版", author="小陈", merchants=[dict(id=work["entryIds"][0], name="饭团")],
+                              items=[dict(id=work["entryIds"][0], name="饭团", supplyMode="CAMPUS_GROUP_MEAL",
+                                          pickupPoints=["北门"])]),
                          rows[0])
         self.assertEqual(5, len(self.post("catalog")["works"]))
         self.assertEqual([], self.post("catalog", school="无")["works"])
@@ -43,6 +45,20 @@ class CatalogTest(ServiceFixture):
         self.post("admin/review", "admin", id=work["id"], entryIds=ids, action="remove", reason="已过期")
         self.post("catalog/select", status=404, **query)
         self.assertEqual([], self.post("catalog")["works"])
+
+    def test_recommendation_only_work_selects_and_delivers_without_merchants(self):
+        recommendations = [dict(id="r1", kind="ITEM", name="打抛饭", merchantName="泰岛蛋", reason="锅气足")]
+        work = self.publish(merchants=[], recommendations=recommendations)
+        self.assertEqual([], work["entryIds"])
+        preview = self.post("catalog/select", id=work["id"], contentVersion=1, entryIds=[])
+        self.assertEqual([], preview["content"]["merchants"])
+        self.assertEqual(recommendations, preview["content"]["recommendations"])
+        delivered = self.post(
+            "catalog/deliver", id=work["id"], contentVersion=1, entryIds=[],
+            confirmToken=preview["confirmToken"],
+        )
+        self.assertEqual([], delivered["content"]["merchants"])
+        self.assertEqual(recommendations, delivered["content"]["recommendations"])
 
     def test_import_counts_are_per_install_version_independent_and_consistent(self):
         work = self.publish(name="计数清单")

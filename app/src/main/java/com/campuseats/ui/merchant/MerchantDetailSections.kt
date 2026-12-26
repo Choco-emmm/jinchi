@@ -48,12 +48,19 @@ fun resolveDetailSections(
 ): List<DetailSection> {
     if (supplyMode == SupplyMode.ON_SITE) {
         return if (venueKind == OnSiteKind.CANTEEN) {
-            listOf(DetailSection.OVERVIEW, DetailSection.STALLS, DetailSection.RECOMMENDED_DISHES, DetailSection.RECORDS)
+            // 档口归属已由独立场所（Place）页承接，普通商家详情不再保留「档口」分区。
+            buildList {
+                add(DetailSection.OVERVIEW)
+                add(DetailSection.RECOMMENDED_DISHES)
+                if (hasRecords) add(DetailSection.RECORDS)
+                if (hasContacts) add(DetailSection.CONTACTS)
+            }
         } else {
             buildList {
                 add(DetailSection.OVERVIEW)
                 add(DetailSection.MENU)
                 if (hasRecords) add(DetailSection.RECORDS)
+                if (hasContacts) add(DetailSection.CONTACTS)
                 add(DetailSection.CONFIG)
             }
         }

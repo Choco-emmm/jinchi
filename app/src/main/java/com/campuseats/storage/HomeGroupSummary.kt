@@ -82,8 +82,19 @@ object HomeGroupSummary {
             !(activity.isClosed && activity.bookingState == BookingState.CLOSED)
 
     /**
-     * 汇总首页「待取餐」列表并按活动去重：
-     * 同一活动若已作为未结束的 [PendingPickupEntry.CampusActivityEntry] 出现，则不重复产出 [PendingPickupEntry.LegacyOrderEntry]。
+     * 待办紧急度排序键：取餐时刻优先，其次截单时刻；缺时刻的待办排最后。
+     * 用于首页折叠汇总把最急的一条放在最前，其余同类待办收入展开区。
+     */
+    fun pendingPickupUrgencyMillis(entry: PendingPickupEntry): Long = when (entry) {
+        is PendingPickupEntry.CampusActivityEntry ->
+            entry.activity.pickupAtEpochMillis ?: entry.activity.cutoffAtEpochMillis ?: Long.MAX_VALUE
+        is PendingPickupEntry.LegacyOrderEntry ->
+            entry.activity?.pickupAtEpochMillis ?: entry.activity?.cutoffAtEpochMillis ?: Long.MAX_VALUE
+    }
+
+    /**
+     * 汇总首页「待取餐」列表并去重：同一活动若已作为未结束的 [PendingPickupEntry.CampusActivityEntry]
+     * 出现，则不重复产出 [PendingPickupEntry.LegacyOrderEntry]；返回结果按紧急度升序，供首页折叠汇总置顶最急一条。
      */
     fun pendingPickupEntries(
         activities: List<GroupBuyActivity>,
@@ -123,7 +134,14 @@ object HomeGroupSummary {
                 null
             }
         }
-        return campusEntries + legacyEntries
+        return (campusEntries + legacyEntries)
+            .distinctBy { entry ->
+                when (entry) {
+                    is PendingPickupEntry.CampusActivityEntry -> "activity:${entry.activity.id}"
+                    is PendingPickupEntry.LegacyOrderEntry -> "order:${entry.order.id}"
+                }
+            }
+            .sortedBy { pendingPickupUrgencyMillis(it) }
     }
 
     /** 首页「待核实开团」兜底窗口：新落库 24 小时内进入首页提示，超时或已关闭自动退出。 */

@@ -113,7 +113,7 @@ class ContactRestrictionUiTest {
         assertThat(notificationsEnabled).isFalse()
 
         // Revision entry creates a correction draft based on the published version.
-        compose.onNodeWithText("修订清单联系方式").performScrollTo().performClick()
+        compose.onNodeWithText("修订食单联系方式").performScrollTo().performClick()
         compose.waitForIdle()
         assertThat(edited).hasSize(1)
         assertThat(edited.single().workId).isEqualTo("work-1")

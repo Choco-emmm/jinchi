@@ -142,9 +142,16 @@ internal fun drawMealCard(
     aiOrder.firstNotNullOfOrNull { key -> choices.find { it.key == key } }?.let { return it }
     val merchants = history.map { it.profile.merchant.id }
     val otherShops = choices.filter { it.profile.merchant.id !in merchants }.ifEmpty { choices }
+    val historyCanteens = history.mapNotNullTo(mutableSetOf()) { it.canteenGroupId }
+    val otherStrata = if (historyCanteens.isEmpty()) {
+        otherShops
+    } else {
+        otherShops.filter { it.canteenGroupId == null || it.canteenGroupId !in historyCanteens }
+            .ifEmpty { otherShops }
+    }
     val categories = history.flatMapTo(mutableSetOf()) { it.categories() }
-    val varied = otherShops.filter { card -> card.categories().none { it in categories } }
-        .ifEmpty { otherShops }
+    val varied = otherStrata.filter { card -> card.categories().none { it in categories } }
+        .ifEmpty { otherStrata }
     val scores = varied.map { card ->
         val familiar = card.lastEatenAtEpochMillis != null || card.profile.merchant.stance == MerchantStance.FAVORITE
         val preferred = when (preference) {
@@ -157,14 +164,24 @@ internal fun drawMealCard(
     // First draw stays within two good reviews of the strongest match.
     // Subsequent draws leave room for lower-ranked options.
     val threshold = if (history.isEmpty()) scores.maxOf { it.second } - 20.0 else Double.NEGATIVE_INFINITY
-    val weights = scores.filter { it.second >= threshold }
+    val eligibleWeights = scores.filter { it.second >= threshold }
         .map { (card, score) -> card to (score + 56.0).coerceAtLeast(1.0) }
-    var ticket = sample() * weights.sumOf { it.second }
-    for ((card, weight) in weights) {
-        ticket -= weight
-        if (ticket < 0) return card
+    // 按食堂/商家分层均衡权重：同一食堂下档口/单品再多，整体总权重仍为单层均值，不压过其他食堂或商家。
+    val strata = eligibleWeights.groupBy { (card, _) -> card.canteenGroupId ?: card.profile.merchant.id }
+        .values.map { group -> group to group.map { it.second }.average() }
+    var ticket = sample() * strata.sumOf { it.second }
+    for ((group, average) in strata) {
+        if (ticket < average) {
+            var within = ticket * group.size
+            for ((card, weight) in group) {
+                if (within < weight) return card
+                within -= weight
+            }
+            return group.last().first
+        }
+        ticket -= average
     }
-    return weights.last().first
+    return strata.last().first.last().first
 }
 
 // A diversity hint only. Never present inferred categories as menu or price evidence.

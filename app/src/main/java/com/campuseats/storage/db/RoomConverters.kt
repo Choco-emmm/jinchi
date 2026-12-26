@@ -8,17 +8,23 @@ import com.campuseats.parser.ParseMode
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerMode
 import com.campuseats.parser.WatchSourceType
+import com.campuseats.delivery.DeliveryEvidenceKind
+import com.campuseats.delivery.DeliveryMessageMode
+import com.campuseats.delivery.DeliveryStage
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CourierType
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.storage.LeadSlot
+import com.campuseats.storage.MealLine
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantMatchTier
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
+import com.campuseats.storage.PlaceKind
+import com.campuseats.storage.OnlineScheduleRule
 import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
@@ -45,6 +51,12 @@ class RoomConverters {
 
     @TypeConverter
     fun toOnSiteKind(raw: String?): OnSiteKind = OnSiteKind.fromCode(raw)
+
+    @TypeConverter
+    fun fromPlaceKind(value: PlaceKind): String = value.code
+
+    @TypeConverter
+    fun toPlaceKind(raw: String?): PlaceKind = PlaceKind.fromCode(raw)
 
     @TypeConverter
     fun fromPantryStorageType(value: PantryStorageType): String = value.name
@@ -124,6 +136,15 @@ class RoomConverters {
     }
 
     @TypeConverter
+    fun fromMealLines(lines: List<MealLine>): String = json.encodeToString(lines)
+
+    @TypeConverter
+    fun toMealLines(raw: String?): List<MealLine> {
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching { json.decodeFromString<List<MealLine>>(raw) }.getOrDefault(emptyList())
+    }
+
+    @TypeConverter
     fun fromStringList(values: List<String>): String = json.encodeToString(values)
 
     @TypeConverter
@@ -131,6 +152,24 @@ class RoomConverters {
         if (raw.isBlank()) return emptyList()
         return json.decodeFromString(raw)
     }
+
+    @TypeConverter
+    fun fromDeliveryMessageMode(value: DeliveryMessageMode): String = value.name
+
+    @TypeConverter
+    fun toDeliveryMessageMode(raw: String?): DeliveryMessageMode = DeliveryMessageMode.fromRaw(raw)
+
+    @TypeConverter
+    fun fromDeliveryStage(value: DeliveryStage): String = value.name
+
+    @TypeConverter
+    fun toDeliveryStage(raw: String?): DeliveryStage = DeliveryStage.fromRaw(raw)
+
+    @TypeConverter
+    fun fromDeliveryEvidenceKind(value: DeliveryEvidenceKind): String = value.name
+
+    @TypeConverter
+    fun toDeliveryEvidenceKind(raw: String?): DeliveryEvidenceKind = DeliveryEvidenceKind.fromRaw(raw)
 
     @TypeConverter
     fun fromCourierType(value: CourierType?): String? = value?.name
@@ -224,5 +263,15 @@ class RoomConverters {
         } else {
             BookingWindowRulesEnvelope()
         }
+    }
+
+    @TypeConverter
+    fun fromOnlineSchedule(value: OnlineScheduleRule?): String? =
+        value?.takeIf { it.isConfigured }?.let { json.encodeToString(it) }
+
+    @TypeConverter
+    fun toOnlineSchedule(raw: String?): OnlineScheduleRule? {
+        if (raw.isNullOrBlank()) return null
+        return runCatching { json.decodeFromString<OnlineScheduleRule>(raw) }.getOrNull()
     }
 }

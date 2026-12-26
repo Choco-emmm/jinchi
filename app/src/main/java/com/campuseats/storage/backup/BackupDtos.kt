@@ -1,10 +1,13 @@
 package com.campuseats.storage.backup
 
+import com.campuseats.campus.FollowedList
 import com.campuseats.foodart.FoodArtChoice
 import com.campuseats.storage.DishAlternative
+import com.campuseats.storage.MealLine
 import com.campuseats.storage.MealAlternative
 import com.campuseats.storage.TentativeMeal
 import com.campuseats.storage.MealPlanningPreferences
+import com.campuseats.storage.LocalProfile
 
 import com.campuseats.storage.AiInferredProfile
 import com.campuseats.storage.ActivityCustomEntryDto
@@ -13,6 +16,7 @@ import com.campuseats.storage.DEFAULT_ADVICE_DAILY_HOUR
 import com.campuseats.storage.DEFAULT_ADVICE_DAILY_MINUTE
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.TimeSource
+import com.campuseats.storage.OnlineScheduleRule
 import com.campuseats.storage.UserLockedProfile
 import com.campuseats.takeout.TakeoutOrderItem
 import kotlinx.serialization.Serializable
@@ -28,7 +32,7 @@ import kotlinx.serialization.json.Json
 /**
  * 「全局识别词表」定制：三类词各自的生效词。
  *
- * 仅个人全量备份携带；同校清单模板不导出个人词表偏好。群词表随各来源行往返。
+ * 仅个人全量备份携带；食单模板不导出个人词表偏好。群词表随各来源行往返。
  */
 @Serializable
 data class LocalKeywordDto(
@@ -41,7 +45,7 @@ data class LocalKeywordDto(
 }
 
 /**
- * 三温区空间配置备份视图：仅个人全量备份携带；同校清单模板不导出。
+ * 三温区空间配置备份视图：仅个人全量备份携带；食单模板不导出。
  * 未配置的温区（未设置 / 无上限 / 无备注）不写入备份文件。
  */
 @Serializable
@@ -104,7 +108,7 @@ const val BACKUP_SCHEMA_VERSION = 2
 const val BACKUP_SCHEMA_MIN_SUPPORTED = 1
 
 enum class BackupMode {
-    /** 同校清单模板：仅商家 / 渠道入口 / 自定义分组，剥离立场、私人备注与全部用餐记录。 */
+    /** 食单模板：仅商家 / 渠道入口 / 自定义分组，剥离立场、私人备注与全部用餐记录。 */
     TEMPLATE,
 
     /** 个人全量备份：全部结构化业务记录（不含本机回看配图、不含 API Key）。 */
@@ -155,6 +159,8 @@ data class MerchantDto(
     val school: String? = null,
     /** 校区；旧备份缺字段按 null 处理。 */
     val campus: String? = null,
+    /** 挂靠场所 ID；旧备份缺字段按 null 处理，不凭文本猜测归属。 */
+    val placeId: String? = null,
     /** 食堂/园所；旧备份缺字段按 null 处理。 */
     val canteen: String? = null,
     /** 楼层；旧备份缺字段按 null 处理。 */
@@ -167,6 +173,8 @@ data class MerchantDto(
     val dinnerBookingWindow: String? = null,
     /** 常用预订窗口规则集合（日 / 周 / 月重复）；旧备份缺字段按 null 处理，退回午 / 晚旧窗口兼容转换。 */
     val bookingWindowRules: List<BookingWindowRuleDto>? = null,
+    /** 线上团购长期发团规律；旧备份缺字段按未配置（不定期）恢复，不生成预计场次。 */
+    val onlineSchedule: OnlineScheduleRule? = null,
     /** 出摊节奏编码；旧备份 / 模板缺该字段时按「常驻」恢复。 */
     val schedule: String? = null,
     /** 临时出摊「今天出摊了」标记日（epochDay）；旧备份缺该字段时按未标记恢复。 */
@@ -227,8 +235,13 @@ data class MealDto(
     val excludeFromTasteProfile: Boolean = false,
     /** 未归属餐的商家名纯文本快照；旧备份或缺字段按 null 处理。 */
     val merchantNameSnapshot: String? = null,
+    /** 挂靠场所 ID；旧备份或缺字段按 null 处理。 */
+    val placeId: String? = null,
     /** 本餐所在具名档口；旧备份或缺字段按 null 处理。 */
     val stall: String? = null,
+    /** 多单品明细；旧备份缺字段按空列表处理，不补造单品关联/金额/短评。 */
+    val items: List<MealLine> = emptyList(),
+    val gifted: Boolean = false,
     /** `.zip` 备份归档内的相对图片路径（如 `photos/meals/<id>_0.jpg`）；纯 JSON 导出固定为空。 */
     val photoEntries: List<String> = emptyList(),
     /** 仅本机回滚快照使用的私有路径引用；纯 JSON 与 `.zip` 导出恒为 null，外部导入忽略。 */
@@ -300,6 +313,36 @@ data class GroupBuyActivityDto(
     val pickupNote: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+    /** 本场变动记录（B29）；旧备份 / 模板缺该字段按空列表恢复。 */
+    val changes: List<ActivityChangeEventDto> = emptyList(),
+    /** 配送进展记录（B30）；旧备份 / 模板缺该字段按空列表恢复。 */
+    val deliveryEvents: List<DeliveryEventDto> = emptyList(),
+)
+
+@Serializable
+data class ActivityChangeEventDto(
+    val id: String,
+    val kind: String,
+    val recordedAtEpochMillis: Long,
+    /** 证据来源枚举名；旧备份缺字段 / 非法枚举名按 MANUAL 回退。 */
+    val evidenceSource: String = "MANUAL",
+    val detail: String? = null,
+    val pointId: String? = null,
+)
+
+@Serializable
+data class DeliveryEventDto(
+    val id: String,
+    /** 配送阶段枚举名；旧备份缺字段 / 非法枚举名按 UNKNOWN 回退。 */
+    val stage: String = "UNKNOWN",
+    /** 证据形态枚举名；旧备份缺字段 / 非法枚举名按 AMBIGUOUS 回退。 */
+    val evidenceKind: String = "AMBIGUOUS",
+    val recordedAtEpochMillis: Long,
+    val pointId: String? = null,
+    val matchedAlias: String? = null,
+    val senderName: String? = null,
+    val detail: String? = null,
+    val sourceKey: String? = null,
 )
 
 @Serializable
@@ -307,6 +350,8 @@ data class GroupBuyOrderItemDto(
     val name: String,
     val quantity: Int,
     val unitPriceCents: Long,
+    /** 累计实收数量；旧版备份缺省为 0。 */
+    val receivedQuantity: Int = 0,
 )
 
 @Serializable
@@ -317,6 +362,10 @@ data class GroupBuyOrderDto(
     val totalPaidCents: Long? = null,
     val totalManuallyOverridden: Boolean = false,
     val shipDateEpochDay: Long? = null,
+    /** 预计收货区间（手动覆盖或自动推演）；旧版备份缺字段时按 null 恢复。 */
+    val etaStartEpochDay: Long? = null,
+    val etaEndEpochDay: Long? = null,
+    val etaManuallyOverridden: Boolean = false,
     val courier: String? = null,
     val origin: String? = null,
     /** 订单备注随全量备份保留；本机附图二进制不入 JSON。 */
@@ -336,7 +385,7 @@ data class GroupBuyOrderDto(
 
 /**
  * 囤货条目备份视图：批次级实物存货，仅个人全量备份携带；
- * 同校清单模板严格剥离私人库存，不导出本 DTO。
+ * 食单模板严格剥离私人库存，不导出本 DTO。
  */
 @Serializable
 data class PantryItemDto(
@@ -390,12 +439,13 @@ data class TrackedItemDto(
     val itemName: String,
     val tag: String,
     val targetPriceNote: String? = null,
+    val linkedOrderId: String? = null,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 )
 
 /**
- * 常用取餐点备份视图：仅个人全量备份携带；同校清单模板剥离用户私人取餐点，不导出本 DTO。
+ * 常用取餐点备份视图：仅个人全量备份携带；食单模板剥离用户私人取餐点，不导出本 DTO。
  */
 @Serializable
 data class PickupPointDto(
@@ -408,7 +458,7 @@ data class PickupPointDto(
 )
 
 /**
- * 发团来源备份视图：仅个人全量备份携带；同校清单模板剥离私人来源绑定。
+ * 发团来源备份视图：仅个人全量备份携带；食单模板剥离私人来源绑定。
  * [supportedPickupPointIds] 为该来源支持的常用取餐点 id 集合（多对多）；
  * 空集合表示未指定取餐点。旧备份缺该字段时按空集合处理。
  */
@@ -446,7 +496,73 @@ data class WatchSourceDto(
     val supportedPickupPointIds: List<String> = emptyList(),
     /** 该来源上次选择的取餐点 id；旧备份缺字段时按 null 处理。 */
     val lastPickupPointId: String? = null,
+    /** 配送通知习惯（v53 起）：`TEXT` / `IMAGE_WITH_TEXT` / `IMAGE_ONLY` / `UNKNOWN`；旧备份缺字段按未知处理。 */
+    val deliveryMessageMode: String? = null,
+    /** 指定送餐员昵称；旧备份缺字段按 null（不限制发送人）处理。 */
+    val deliveryCourier: String? = null,
     val createdAtEpochMillis: Long,
+)
+
+/**
+ * 场所备份视图（ADR-0029 / #559）：仅个人全量备份携带；食单模板剥离。
+ * 旧备份缺字段按 null / 默认类型处理，不凭商家位置文本反推归属。
+ */
+@Serializable
+data class PlaceDto(
+    val id: String,
+    val name: String,
+    val kind: String,
+    val school: String? = null,
+    val campus: String? = null,
+    val floor: String? = null,
+    /** 档口所属食堂场所 ID；非档口为 null。 */
+    val parentCanteenId: String? = null,
+    /** 档口挂靠的可选商家 ID；未关联为 null。 */
+    val merchantId: String? = null,
+    /** 档口号；旧备份缺字段按 null 处理，不作为唯一键。 */
+    val stallNumber: String? = null,
+    /** 位置说明；旧备份缺字段按 null 处理。 */
+    val locationNote: String? = null,
+    /** 场所别名；旧备份缺字段按空列表处理。 */
+    val aliases: List<String> = emptyList(),
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long,
+)
+
+/** 单品规格备份视图；随单品一并往返。 */
+@Serializable
+data class MenuItemVariantDto(
+    val id: String,
+    val name: String,
+    val referencePriceCents: Long? = null,
+    val sortOrder: Int = 0,
+)
+
+/** 单品参考价历史备份视图；只记参考价，不写实际支付。 */
+@Serializable
+data class MenuItemPriceHistoryDto(
+    val id: String,
+    val variantId: String? = null,
+    val priceCents: Long,
+    val recordedAtEpochMillis: Long,
+)
+
+/**
+ * 单品档案备份视图（ADR-0031）：仅个人全量备份携带；同校清单模板剥离。
+ * 旧备份缺字段按 null / 空列表兼容；商家缺失时单品不落地，避免外键悬空。
+ */
+@Serializable
+data class MenuItemDto(
+    val id: String,
+    val merchantId: String,
+    val placeId: String? = null,
+    val name: String,
+    val aliases: List<String> = emptyList(),
+    val referencePriceCents: Long? = null,
+    val variants: List<MenuItemVariantDto> = emptyList(),
+    val priceHistory: List<MenuItemPriceHistoryDto> = emptyList(),
+    val createdAtEpochMillis: Long,
+    val updatedAtEpochMillis: Long,
 )
 
 @Serializable
@@ -455,15 +571,19 @@ data class BackupFile(
     val mode: BackupMode,
     val exportedAtEpochMillis: Long,
     val merchants: List<MerchantDto> = emptyList(),
+    /** 场所：仅个人全量备份携带；旧备份 / 模板缺省为空列表。 */
+    val places: List<PlaceDto> = emptyList(),
+    /** 单品档案（含规格与参考价历史）：仅个人全量备份携带；旧备份 / 模板缺省为空列表。 */
+    val menuItems: List<MenuItemDto> = emptyList(),
     val channels: List<ChannelDto> = emptyList(),
     val groups: List<GroupDto> = emptyList(),
     val meals: List<MealDto> = emptyList(),
     val priceCheckPlans: List<PriceCheckPlanDto> = emptyList(),
     val groupBuyActivities: List<GroupBuyActivityDto> = emptyList(),
     val groupBuyOrders: List<GroupBuyOrderDto> = emptyList(),
-    /** 仅个人全量备份携带；模板导出固定为空，私人库存不随同校清单外泄。 */
+    /** 仅个人全量备份携带；模板导出固定为空，私人库存不随食单外泄。 */
     val pantryItems: List<PantryItemDto> = emptyList(),
-    /** 旧模板可能携带关注单品，同校清单导入时忽略。 */
+    /** 旧模板可能携带关注单品，食单导入时忽略。 */
     val trackedItems: List<TrackedItemDto> = emptyList(),
     /** 仅个人全量备份携带；缺省（旧备份或模板）表示「无画像数据」，导入时不覆盖本机画像。 */
     val tasteProfile: TasteProfileDto? = null,
@@ -485,16 +605,25 @@ data class BackupFile(
     /** 翻牌目标（用餐日 + 餐次）：仅个人全量备份携带；旧备份缺字段时保留本机现有目标。 */
     val mealTarget: MealTargetDto? = null,
     val foodArtChoices: List<FoodArtChoice> = emptyList(),
+    /** 可选本地个人资料（B35）；缺省（旧备份 / 模板）表示不覆盖本机资料。 */
+    val localProfile: LocalProfile? = null,
+    /** 概览 / 账本 / 复盘隐藏金额开关（B35）；缺省表示不覆盖本机开关。 */
+    val hideAmounts: Boolean? = null,
     /** 发团来源及其支持取餐点集合：仅全量备份携带；旧备份缺该字段时按空列表处理，模板导出固定为空。 */
     val watchSources: List<WatchSourceDto> = emptyList(),
     /** 商家 AI 推测规律（含已屏蔽墓碑）：仅全量备份携带；模板导出固定为空。 */
     val merchantSuspectedRules: List<MerchantSuspectedRuleDto> = emptyList(),
-    /** 个人备份内嵌联系人二维码，旧版备份及模板缺省为空。 */
+    /** 个人备份内嵌联系人文字资料（ADR-0032）；旧备份字段 qrBase64 仅兼容读取且不再恢复。 */
     val merchantContacts: List<MerchantContactDto> = emptyList(),
+    val purchases: List<com.campuseats.storage.Purchase> = emptyList(),
     /** 待撤销整组扣减快照：仅全量备份携带；旧备份缺字段按空列表处理，模板导出固定为空。 */
     val pendingPantryConsumes: List<PantryConsumeSnapshotDto> = emptyList(),
     /** 外卖待办订单：仅个人全量备份携带；旧备份缺字段时按空列表处理，模板导出固定为空。 */
     val takeoutOrders: List<TakeoutOrderDto> = emptyList(),
+    /** 个人追更清单（B13，含模式 / 范围 / 跳版 / 已结束条目单品）：仅全量备份携带；模板导出固定为空。 */
+    val followedLists: List<FollowedList> = emptyList(),
+    /** 多来源采纳出处（B12）：仅全量备份携带；模板导出固定为空，食单导入时忽略。 */
+    val catalogImports: List<CatalogImportDto> = emptyList(),
 )
 
 /**
@@ -514,8 +643,31 @@ data class TakeoutOrderDto(
     val pickedUpAtEpochMillis: Long? = null,
     val cancelledAtEpochMillis: Long? = null,
     val aiAssisted: Boolean = false,
+    val manual: Boolean = false,
+    val mealDateEpochDay: Long? = null,
+    val mealSlot: String? = null,
+    val mealConfirmed: Boolean = false,
+    val role: String = "UNCONFIRMED",
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
+)
+
+/**
+ * 多来源采纳出处备份行（B12）：记录每条公开条目来自哪份作品、哪个版本、哪个本机商家，
+ * 以及学校 / 校区 / 作者 / 快照。仅个人全量备份携带；食单模板不导出。
+ * 旧备份缺省为空列表，导入时按「无出处」处理，不凭名称补认作者。
+ */
+@Serializable
+data class CatalogImportDto(
+    val workId: String,
+    val entryId: String,
+    val merchantId: String,
+    val contentVersion: Int,
+    val school: String = "",
+    val campus: String = "",
+    val name: String = "",
+    val author: String = "",
+    val snapshot: String = "",
 )
 
 @Serializable
@@ -524,6 +676,7 @@ data class MerchantContactDto(
     val merchantId: String,
     val wechatId: String = "",
     val phone: String = "",
+    /** ADR-0032：仅兼容旧备份反序列化，导出固定为空、导入忽略。 */
     val qrBase64: String = "",
     val joinInstructions: String = "",
     /** 出处说明：空表示本机维护；旧备份缺字段按本机维护恢复。 */
@@ -532,7 +685,7 @@ data class MerchantContactDto(
 
 /**
  * 商家 AI 推测规律备份视图：仅个人全量备份携带；含 `ACTIVE` 与 `IGNORED` 墓碑，
- * 确保换机恢复后已划掉的规则不会复活；同校清单模板不导出。
+ * 确保换机恢复后已划掉的规则不会复活；食单模板不导出。
  */
 @Serializable
 data class MerchantSuspectedRuleDto(

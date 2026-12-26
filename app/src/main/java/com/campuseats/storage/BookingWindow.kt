@@ -101,6 +101,21 @@ data class BookingWindowRule(
     fun describeRule(): String = describeRule(this)
 }
 
+/** 工作日（周一至周五）的 ISO 星期集合。 */
+val WORKDAY_WEEKDAYS: List<Int> = listOf(1, 2, 3, 4, 5)
+
+/** 一条规则是否为「工作日」节奏：每周一至周五重复。 */
+val BookingWindowRule.isWorkdays: Boolean
+    get() = repeat == BookingRepeat.WEEKLY &&
+        weekDays.sorted().distinct() == WORKDAY_WEEKDAYS
+
+/** 规则在给定自然日是否命中（每天 / 指定星期 / 指定月日）。 */
+fun BookingWindowRule.appliesOn(date: LocalDate): Boolean = when (repeat) {
+    BookingRepeat.DAILY -> true
+    BookingRepeat.WEEKLY -> date.dayOfWeek.value in weekDays
+    BookingRepeat.MONTHLY -> date.dayOfMonth in monthDays
+}
+
 /** 格式化单条预订窗口规则摘要，含可选常规取餐时刻（` · 取餐 HH:mm`）。 */
 fun describeRule(rule: BookingWindowRule): String {
     val open = MealBookingWindow.formatMinute(rule.openMinuteOfDay)
@@ -108,6 +123,7 @@ fun describeRule(rule: BookingWindowRule): String {
     val pickup = MealBookingWindow.formatMinute(rule.pickupMinuteOfDay)
     return buildString {
         append(rule.slot.displayName)
+        if (rule.isWorkdays) append(" · 工作日")
         if (open.isNotEmpty()) {
             append(' ')
             when (rule.openDayOffset) {
@@ -239,7 +255,7 @@ object BookingWindowResolver {
         var matched: LocalDate? = null
         var date = earliest
         while (!date.isAfter(latest)) {
-            if (appliesOn(rule, date)) {
+            if (rule.appliesOn(date)) {
                 val openInstant = date.minusDays(offset.toLong())
                     .atTime(LocalTime.of(openMinute / 60, openMinute % 60))
                     .atZone(zone).toInstant()
@@ -253,12 +269,6 @@ object BookingWindowResolver {
             date = date.plusDays(1)
         }
         return matched?.let { Match(it.toEpochDay(), rule.slot) }
-    }
-
-    private fun appliesOn(rule: BookingWindowRule, date: LocalDate): Boolean = when (rule.repeat) {
-        BookingRepeat.DAILY -> true
-        BookingRepeat.WEEKLY -> date.dayOfWeek.value in rule.weekDays
-        BookingRepeat.MONTHLY -> date.dayOfMonth in rule.monthDays
     }
 }
 

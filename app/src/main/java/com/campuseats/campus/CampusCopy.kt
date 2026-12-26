@@ -1,6 +1,7 @@
 package com.campuseats.campus
 
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.normalizeListRecommendations
 import java.util.UUID
 
 /**
@@ -30,5 +31,8 @@ fun buildCopiedDraft(delivery: CatalogDelivery): CampusListDraft {
         sourceVersion = delivery.contentVersion,
         sourceEntryIds = delivery.entryIds.associate { "source:$it" to it },
         sourceBaseline = delivery,
+        themes = delivery.content.themes,
+        cover = delivery.content.cover,
+        recommendations = normalizeListRecommendations(delivery.content.recommendations),
     )
 }

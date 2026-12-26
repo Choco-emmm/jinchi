@@ -51,7 +51,7 @@ import com.campuseats.ui.components.InfoHintIcon
 import com.campuseats.ui.components.JinchiCard
 
 /**
- * 双模式备份与清单导入导出入口（ADR-0002 / ADR-0019）。
+ * 双模式备份与食单导入导出入口（ADR-0002 / ADR-0019）。
  * 文件选择与读写由上层 `DataBackupHost` 经薄端口封装，本页只负责动作分发与提示。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -64,12 +64,15 @@ fun DataBackupScreen(
     onImportFull: (FullImportMode) -> Unit,
     onExportFullJson: () -> Unit = {},
     exportSummary: ExportSummary? = null,
+    lastBackupEpochMillis: Long? = null,
     snapshots: List<String> = emptyList(),
     lastImportSummary: ImportSummary? = null,
     onRollback: (String) -> Unit = {},
     pendingLists: @Composable () -> Unit = {},
     onClearAllData: (clearAiConfig: Boolean) -> Unit = {},
 ) {
+    var showLists by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = showLists) { showLists = false }
     var pendingRollback by remember { mutableStateOf<String?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var clearAiConfig by remember { mutableStateOf(false) }
@@ -82,13 +85,13 @@ fun DataBackupScreen(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (showLists) showLists = false else onBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 title = {
                     Text(
-                        "数据备份与清单",
+                        if (showLists) "制作与导入食单" else "个人备份与恢复",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -105,22 +108,27 @@ fun DataBackupScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             pendingLists()
-            BackupCard(
-                icon = Icons.Default.Share,
-                title = "同校规则包",
-                infoHint = "挑选商家、渠道、发团规律与群规则分享给同学，不带个人备注、私聊和用餐记录。",
-                exportLabel = "制作规则包",
-                importLabel = "导入同校清单",
-                onExport = onExportTemplate,
-                onImport = onImportTemplate,
-                exportTag = "export_template_button",
-                importTag = "import_template_button",
-            )
+            if (showLists) {
+                BackupCard(
+                    icon = Icons.Default.Share,
+                    title = "食单规则包",
+                    infoHint = "挑选商家、渠道、发团规律与群规则分享给同学，不带个人备注、私聊和用餐记录。",
+                    exportLabel = "制作规则包",
+                    importLabel = "导入食单",
+                    onExport = onExportTemplate,
+                    onImport = onImportTemplate,
+                    exportTag = "export_template_button",
+                    importTag = "import_template_button",
+                )
+
+                return@Column
+            }
+            TextButton(onClick = { showLists = true }) { Text("前往制作与导入食单") }
 
             BackupCard(
                 icon = Icons.Default.Backup,
                 title = "个人全量备份",
-                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。两种备份均含商家联系方式和编码后的联系人二维码，不含 AI 密钥。",
+                infoHint = "打包全部商家、记录、囤货、偏好、词表与回看配图为 .zip，也可仅导纯文本 JSON。备份文件不加密；结构化内容含文字联系方式与个人资料，不含设备权限、微信群绑定、AI 密钥或个人图片（.zip 沿用原有回看配图能力）。",
                 exportLabel = "导出全量备份",
                 importLabel = null,
                 onExport = onExportFull,
@@ -130,6 +138,8 @@ fun DataBackupScreen(
                 secondaryExportLabel = "仅导纯文本 JSON",
                 onSecondaryExport = onExportFullJson,
                 secondaryExportTag = "export_full_json_button",
+                statusLine = formatLastBackup(lastBackupEpochMillis),
+                statusTag = "last_backup_time",
             )
 
             JinchiCard(
@@ -147,7 +157,7 @@ fun DataBackupScreen(
                         )
                         InfoHintIcon(
                             title = "导入全量备份",
-                            text = "增量合并只补缺并保留本地编辑；清空恢复前会自动留存回滚快照，再写回备份。",
+                            text = "增量合并只补缺并保留本地编辑；清空恢复前会自动留存回滚快照，再写回备份；不提供逐条冲突选择。",
                             tag = "import_full_info",
                         )
                     }
@@ -451,6 +461,8 @@ private fun BackupCard(
     secondaryExportLabel: String? = null,
     onSecondaryExport: (() -> Unit)? = null,
     secondaryExportTag: String? = null,
+    statusLine: String? = null,
+    statusTag: String? = null,
 ) {
     JinchiCard(
         modifier = Modifier.fillMaxWidth(),
@@ -473,6 +485,14 @@ private fun BackupCard(
                     fontWeight = FontWeight.SemiBold,
                 )
                 InfoHintIcon(title = title, text = infoHint, tag = "${exportTag}_info")
+            }
+            if (statusLine != null) {
+                Text(
+                    statusLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = statusTag?.let { Modifier.testTag(it) } ?: Modifier,
+                )
             }
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -497,4 +517,12 @@ private fun BackupCard(
             }
         }
     }
+}
+
+/** 格式化最近成功备份时间；未导出过时给出空态文案。 */
+internal fun formatLastBackup(epochMillis: Long?): String? {
+    if (epochMillis == null) return "尚未导出过个人备份"
+    val formatted = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
+        .format(java.util.Date(epochMillis))
+    return "最近成功备份：$formatted"
 }

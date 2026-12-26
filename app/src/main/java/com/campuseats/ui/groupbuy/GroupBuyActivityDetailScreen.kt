@@ -62,10 +62,18 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
+import com.campuseats.storage.OrderFulfillmentState
+import com.campuseats.delivery.DeliveryEvidenceKind
+import com.campuseats.delivery.DeliveryPatternAnalyzer
+import com.campuseats.delivery.DeliveryStage
+import com.campuseats.storage.ActivityChangeEvent
+import com.campuseats.storage.ActivityChangeKind
+import com.campuseats.storage.DeliveryEvent
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
@@ -155,8 +163,27 @@ fun GroupBuyActivityDetailHost(
         }
     }
     val audit = entryContext?.audit
+    val changes by produceState<List<ActivityChangeEvent>>(emptyList(), activity?.id) {
+        value = emptyList()
+        val target = activity ?: return@produceState
+        container.groupBuyRepository.observeActivityChanges(target.id).collect { value = it }
+    }
+    val deliveryEvents by produceState<List<DeliveryEvent>>(emptyList(), activity?.id) {
+        value = emptyList()
+        val target = activity ?: return@produceState
+        container.groupBuyRepository.observeDeliveryEvents(target.id).collect { value = it }
+    }
     GroupBuyActivityDetailScreen(
+        shareAction = {
+            if (activity != null && profile != null) {
+                com.campuseats.ui.settings.ActivityShareButton(
+                    container, activity, profile.merchant.name, pickupPoints.associate { it.id to it.name }, onShowMessage,
+                )
+            }
+        },
         captureAudit = audit,
+        changes = changes,
+        deliveryEvents = deliveryEvents,
         watchSources = entryContext?.sources,
         onOpenMerchantDetail = { activity?.let { onOpenMerchantDetail(it.merchantId) } },
         onCopyMerchantName = profile?.let { merchant ->
@@ -171,6 +198,7 @@ fun GroupBuyActivityDetailHost(
         pickupPoints = pickupPoints,
         rememberedPickupPointId = activity?.let { pickupMemory(it)?.lastPickupPointId },
         importedOrderIds = importedOrderIds,
+        lookupExistingItems = { container.pantryRepository.itemsForOrder(it) },
         zoneId = container.clock.zoneId(),
         nowEpochMillis = container.clock.nowEpochMillis(),
         todayEpochDay = container.clock.today().toEpochDay().toInt(),
@@ -264,7 +292,7 @@ fun GroupBuyActivityDetailHost(
             }
         },
         onImportOrder = { order, drafts ->
-            val imported = container.pantryRepository.importOrderItems(order.id, drafts)
+            val imported = container.pantryRepository.importOrderItems(order.id, drafts, order.items)
             onShowMessage("已入库 ${imported.size} 条囤货条目")
         },
         onOrderReceipt = { order, received, removeStock ->
@@ -274,6 +302,15 @@ fun GroupBuyActivityDetailHost(
                 }.onSuccess {
                     onShowMessage(if (received) "本单已收货" else "已撤销本单收货")
                 }.onFailure { onShowMessage(it.message ?: "收货状态更新失败") }
+            }
+        },
+        onRecordReceipt = { order, quantities ->
+            scope.launch {
+                runCatching {
+                    container.groupBuyOrderRepository.recordReceipt(order.id, quantities)
+                }.onSuccess {
+                    onShowMessage("已记录本次实收")
+                }.onFailure { onShowMessage(it.message ?: "记录收货失败") }
             }
         },
         onConfirmReceipt = {
@@ -310,6 +347,8 @@ fun GroupBuyActivityDetailScreen(
     pickupPoints: List<PickupPoint>,
     rememberedPickupPointId: String?,
     importedOrderIds: Set<String>,
+    /** 查询已关联到指定跟团订单的囤货批次，供收货入库前核对已入库量。 */
+    lookupExistingItems: suspend (String) -> List<PantryItem> = { emptyList() },
     zoneId: ZoneId,
     nowEpochMillis: Long,
     todayEpochDay: Int,
@@ -336,10 +375,14 @@ fun GroupBuyActivityDetailScreen(
     onDeleteOrder: (GroupBuyOrder) -> Unit = {},
     onImportOrder: suspend (GroupBuyOrder, List<PantryItemDraft>) -> Unit = { _, _ -> },
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit = { _, _, _ -> },
+    onRecordReceipt: (GroupBuyOrder, List<Int>) -> Unit = { _, _ -> },
     onConfirmReceipt: () -> Unit = {},
     onOpenAiSettings: () -> Unit = {},
     onDismissVisionEntry: (() -> Unit)? = null,
     captureAudit: CaptureAuditLog? = null,
+    changes: List<ActivityChangeEvent> = emptyList(),
+    deliveryEvents: List<DeliveryEvent> = emptyList(),
+    shareAction: @Composable () -> Unit = {},
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
@@ -347,6 +390,7 @@ fun GroupBuyActivityDetailScreen(
     var editingOrder by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
     var checkInTarget by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
     var importTarget by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
+    var receiptTarget by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
     var previewImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var previewIndex by remember { mutableIntStateOf(0) }
 
@@ -378,6 +422,7 @@ fun GroupBuyActivityDetailScreen(
                     },
                     actions = {
                         if (activity != null) {
+                            shareAction()
                             TextButton(
                                 onClick = onEdit,
                                 modifier = Modifier.testTag("activity_detail_edit"),
@@ -495,6 +540,7 @@ fun GroupBuyActivityDetailScreen(
                             orders = orders,
                             importedOrderIds = importedOrderIds,
                             onOrderReceipt = onOrderReceipt,
+                            onRequestReceipt = { receiptTarget = it },
                             showReceiptConfirm = orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(
                                 activity,
                                 nowEpochMillis,
@@ -518,6 +564,19 @@ fun GroupBuyActivityDetailScreen(
                             },
                         )
                     }
+
+                    ActivityChangeTimelineSection(
+                        activity = activity,
+                        changes = changes,
+                        pointNameById = pointNameById,
+                        zoneId = zoneId,
+                    )
+                    DeliveryTimelineSection(
+                        activity = activity,
+                        deliveryEvents = deliveryEvents,
+                        pointNameById = pointNameById,
+                        zoneId = zoneId,
+                    )
                 }
             }
         }
@@ -609,15 +668,38 @@ fun GroupBuyActivityDetailScreen(
 
     importTarget?.let { order ->
         val current = activity ?: return@let
+        val existingItems by produceState<List<PantryItem>>(emptyList(), order.id) {
+            value = lookupExistingItems(order.id)
+        }
         OrderPantryImportDialog(
             order = order,
             merchantId = current.merchantId,
             merchantName = merchantName,
             todayEpochDay = todayEpochDay,
             alreadyImported = order.id in importedOrderIds,
+            existingItems = existingItems,
             onDismiss = { importTarget = null },
             onConfirm = { drafts ->
                 onImportOrder(order, drafts)
+            },
+        )
+    }
+
+    receiptTarget?.let { order ->
+        val existingItems by produceState<List<PantryItem>>(emptyList(), order.id) {
+            value = lookupExistingItems(order.id)
+        }
+        val stockedByName = existingItems
+            .filter { it.sourceOrderId == order.id }
+            .groupBy { it.itemName.trim() }
+            .mapValues { (_, linked) -> linked.sumOf { it.quantity } }
+        OrderReceiptDialog(
+            order = order,
+            stockedByName = stockedByName,
+            onDismiss = { receiptTarget = null },
+            onConfirm = { quantities ->
+                receiptTarget = null
+                onRecordReceipt(order, quantities)
             },
         )
     }
@@ -849,6 +931,208 @@ private fun ReadOnlyActivityHeader(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
+private fun ActivityChangeTimelineSection(
+    activity: GroupBuyActivity,
+    changes: List<ActivityChangeEvent>,
+    pointNameById: Map<String, String>,
+    zoneId: ZoneId,
+) {
+    if (changes.isEmpty()) return
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_detail_changes"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "本场变动",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "最近更新 ${GroupBuyTimes.instantText(activity.updatedAtEpochMillis, zoneId)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("activity_detail_last_updated"),
+                )
+            }
+            changes.forEachIndexed { index, change ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_detail_change_$index"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        text = change.kind.displayName,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val pointLabel = change.pointId?.let { pointNameById[it] }
+                    val detail = listOfNotNull(change.detail, pointLabel)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" · ")
+                    Text(
+                        text = if (detail.isNotBlank()) detail else change.kind.displayName,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = GroupBuyTimes.instantText(change.recordedAtEpochMillis, zoneId),
+                        style = MaterialTheme.typography.bodySmall.tabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 配送进展时间线（B30）：按本机收到的配送证据展示出发 / 将到 / 已到与最近更新时刻；
+ * 纯图片、歧义与未匹配条目原样保留，不猜图内地点，也不据此标记取餐完成。
+ */
+@Composable
+private fun DeliveryTimelineSection(
+    activity: GroupBuyActivity,
+    deliveryEvents: List<DeliveryEvent>,
+    pointNameById: Map<String, String>,
+    zoneId: ZoneId,
+) {
+    if (deliveryEvents.isEmpty()) return
+    val pattern = remember(deliveryEvents, activity.actualPickupPointId) {
+        DeliveryPatternAnalyzer.summarize(
+            events = deliveryEvents,
+            chosenPointId = activity.actualPickupPointId,
+        )
+    }
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_detail_delivery"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "配送进展",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = "最近更新 ${GroupBuyTimes.instantText(activity.updatedAtEpochMillis, zoneId)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+
+            // 第一层：本次消息（逐事件证据）——以本机收到的明确配送消息为准。
+            Text(
+                text = "本次消息",
+                style = MaterialTheme.typography.bodySmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.testTag("activity_detail_delivery_evidence_label"),
+            )
+            deliveryEvents.forEachIndexed { index, event ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_detail_delivery_$index"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        text = event.stage.displayName,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                    )
+                    val pointLabel = event.pointId?.let { pointNameById[it] }
+                    val evidenceLabel = event.evidenceKind.displayName
+                    val meta = listOfNotNull(
+                        evidenceLabel.takeIf { event.evidenceKind != DeliveryEvidenceKind.TEXT },
+                        pointLabel,
+                        event.detail,
+                    ).filter { it.isNotBlank() }.joinToString(" · ")
+                    Text(
+                        text = meta.ifBlank { event.stage.displayName },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = GroupBuyTimes.instantText(event.recordedAtEpochMillis, zoneId),
+                        style = MaterialTheme.typography.bodySmall.tabularNumerals(),
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+
+            // 第二层：通常规律（仅供参考）——历史归纳，不作本次送达依据；
+            // 样本不足时不出路线 / 间隔，避免编造位置或精确倒计时。
+            if (pattern.sufficientSample) {
+                HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("activity_detail_delivery_pattern"),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = "通常规律 · 仅供参考",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val routeText = pattern.commonPointIds
+                        .mapNotNull { pointNameById[it] }
+                        .joinToString(" → ")
+                    if (routeText.isNotBlank()) {
+                        Text(
+                            text = "常见路线：$routeText",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    pattern.typicalIntervalMillis?.let { intervalMillis ->
+                        val minutes = (intervalMillis / 60_000L).toInt()
+                        Text(
+                            text = "历史间隔约 $minutes 分钟",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            } else if (pattern.cautionNote != null) {
+                Text(
+                    text = pattern.cautionNote,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("activity_detail_delivery_pattern_note"),
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun CampusMealDetailBlock(
     activity: GroupBuyActivity,
     orders: List<GroupBuyOrder>,
@@ -1022,6 +1306,7 @@ private fun OnlineGroupBuyDetailBlock(
     orders: List<GroupBuyOrder>,
     importedOrderIds: Set<String>,
     onOrderReceipt: (GroupBuyOrder, Boolean, Boolean) -> Unit,
+    onRequestReceipt: (GroupBuyOrder) -> Unit,
     showReceiptConfirm: Boolean,
     onConfirmReceipt: () -> Unit,
     onAddOrder: () -> Unit,
@@ -1118,12 +1403,17 @@ private fun OnlineGroupBuyDetailBlock(
                         val visibleItems = if (expanded || allItems.size <= 3) allItems else allItems.take(3)
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             visibleItems.forEach { item ->
+                                val ordered = item.quantity.coerceAtLeast(1)
+                                val received = item.receivedQuantity.coerceIn(0, ordered)
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                 ) {
                                     Text(
-                                        text = "${item.name} ×${item.quantity}",
+                                        text = buildString {
+                                            append("${item.name} ×$ordered")
+                                            if (received > 0) append(" · 已收 $received")
+                                        },
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                     Text(
@@ -1173,6 +1463,23 @@ private fun OnlineGroupBuyDetailBlock(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
+                        if (pending) {
+                            Button(
+                                onClick = { onRequestReceipt(order) },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text("记收货") }
+                        } else {
+                            TextButton(
+                                onClick = {
+                                    if (isImported) undo = true
+                                    else onOrderReceipt(order, false, false)
+                                },
+                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
+                            ) { Text("已收货 · 撤销") }
+                            if (order.partiallyReceived) {
+                                TextButton(onClick = { onRequestReceipt(order) }) { Text("补收货") }
+                            }
+                        }
                         if (awaitingImport) {
                             Button(
                                 onClick = { if (!isImported) onImportOrder(order) },
@@ -1181,18 +1488,7 @@ private fun OnlineGroupBuyDetailBlock(
                             ) {
                                 Text(if (isImported) "已入库" else "一键入库")
                             }
-                            TextButton(
-                                onClick = {
-                                    if (!pending && isImported) undo = true
-                                    else onOrderReceipt(order, pending, false)
-                                },
-                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
-                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
                         } else {
-                            Button(
-                                onClick = { onOrderReceipt(order, pending, false) },
-                                modifier = Modifier.testTag("detail_order_receipt_$orderIndex"),
-                            ) { Text(if (pending) "已收到货" else "已收货 · 撤销") }
                             TextButton(
                                 onClick = { if (!isImported) onImportOrder(order) },
                                 enabled = !isImported,
@@ -1294,21 +1590,26 @@ private fun OnlineGroupBuyDetailBlock(
 
 @Composable
 private fun OrderStatusPill(order: GroupBuyOrder, importedOrderIds: Set<String>, orderIndex: Int) {
-    val isImported = order.id in importedOrderIds
-    val awaitingImport = order.awaitingPantryImport(importedOrderIds)
-    val (text, container, content) = when {
-        isImported -> Triple(
+    val state = order.fulfillmentState(importedOrderIds)
+    val isImported = state == OrderFulfillmentState.IMPORTED
+    val (text, container, content) = when (state) {
+        OrderFulfillmentState.IMPORTED -> Triple(
             "已入库",
             MaterialTheme.colorScheme.secondaryContainer,
             MaterialTheme.colorScheme.onSecondaryContainer,
         )
-        awaitingImport -> Triple(
-            "已收货 · 待入库",
+        OrderFulfillmentState.AWAITING_IMPORT -> Triple(
+            if (order.partiallyReceived) "部分收货 · 待入库" else "已收货 · 待入库",
             MaterialTheme.colorScheme.tertiaryContainer,
             MaterialTheme.colorScheme.onTertiaryContainer,
         )
-        else -> Triple(
-            "在途",
+        OrderFulfillmentState.IN_TRANSIT -> Triple(
+            "运输中",
+            MaterialTheme.colorScheme.surfaceContainerHighest,
+            MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OrderFulfillmentState.PENDING_SHIPMENT -> Triple(
+            "待发货",
             MaterialTheme.colorScheme.surfaceContainerHighest,
             MaterialTheme.colorScheme.onSurfaceVariant,
         )

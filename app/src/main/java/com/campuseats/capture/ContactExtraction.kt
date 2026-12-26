@@ -167,7 +167,7 @@ class ContactExtractionService(
     private companion object {
         const val CONTACT_SYSTEM_PROMPT =
             "你是截图文案转写器。逐字提取这张截图中与联系人有关的文字：" +
-                "微信号、微信、手机号、电话、入群 / 拉群 / 备注 / 扫码说明、二维码相关文字。" +
+                "微信号、微信、手机号、电话、入群 / 拉群 / 备注等文字说明。" +
                 "每段联系人之间空一行，保留原文，不要解释、不要编造、不要补全缺失号码。没有相关内容时输出空。"
     }
 }

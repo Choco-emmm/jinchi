@@ -55,13 +55,13 @@ fun AuthorAccountSection(
             throw cancelled
         } catch (failure: Exception) {
             message = when ((failure as? CampusServiceError)?.reason) {
-                "unconfigured" -> "尚未配置同校清单服务，可继续以访客身份使用。"
+                "unconfigured" -> "尚未配置食单服务，可继续以访客身份使用。"
                 "invalid_email" -> "请检查邮箱地址。"
                 "invalid_code" -> "验证码错误或已过期，请重试或重新发送。"
                 "invalid_nickname" -> "请用 1 到 24 个字，避免邮箱、连续长数字或特殊符号。"
                 "wait" -> "请在上次发送 1 分钟后重试。"
                 "login_required" -> "登录已失效，请重新登录。"
-                else -> "暂时无法连接同校清单服务，请稍后重试。"
+                else -> "暂时无法连接食单服务，请稍后重试。"
             }
         } finally {
             busy = false
@@ -82,7 +82,7 @@ fun AuthorAccountSection(
         if (account.author.value == null) restore()
     }
     ProfileEntryCard(
-        title = "清单作者账号",
+        title = "食单作者账号",
         description = author?.nickname ?: if (restoreFailed) "点击重试登录" else "邮箱登录投稿 · 访客可制作和私发",
         tag = "author_account",
         onClick = { open = true },
@@ -96,7 +96,7 @@ fun AuthorAccountSection(
     }
     AlertDialog(
         onDismissRequest = { close() },
-        title = { Text(if (active == null) "清单作者登录" else "清单作者资料") },
+        title = { Text(if (active == null) "食单作者登录" else "食单作者资料") },
         confirmButton = { TextButton(onClick = { close() }) { Text("关闭") } },
         text = {
             Column(
@@ -106,7 +106,7 @@ fun AuthorAccountSection(
                 if (active == null) {
                     var email by remember { mutableStateOf("") }
                     var code by remember { mutableStateOf("") }
-                    Text("首次验证后自动注册。邮箱仅供登录与通知，公开署名使用昵称。登录不会上传商家库、消费记录或清单草稿。")
+                    Text("首次验证后自动注册。邮箱仅供登录与通知，公开署名使用昵称。登录不会上传商家库、消费记录或食单草稿。")
                     if (restoreFailed) {
                         TextButton(onClick = { scope.launch { restore() } }, enabled = !busy) {
                             Text("重试恢复登录")

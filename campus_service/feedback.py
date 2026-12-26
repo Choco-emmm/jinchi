@@ -63,9 +63,9 @@ def _view(row):
 def _email_body(row):
     label = "资料有误" if row["kind"] == "correction" else "补充资料"
     return (
-        f"同学对清单《{row['work_name']}》中的商家「{row['merchant_name']}」提交了{label}反馈：\n\n"
+        f"同学对食单《{row['work_name']}》中的商家「{row['merchant_name']}」提交了{label}反馈：\n\n"
         f"{row['message']}\n\n"
-        "请登录今吃，在「同校清单 → 创作中心」查看，并选择采纳到草稿或忽略。"
+        "请登录今吃，在「食单 → 创作中心」查看，并选择采纳到草稿或忽略。"
         "采纳只写入草稿，仍需核对并明确提交，按现有发布规则审核。"
     )
 
@@ -113,7 +113,7 @@ def submit(db, data, now, outbox=None):
     if outbox is not None and restrictions.email_notifications_enabled(db, work["author_id"]):
         outbox.append((
             author["email"],
-            f"今吃 · 《{row['work_name']}》收到清单反馈",
+            f"今吃 · 《{row['work_name']}》收到食单反馈",
             _email_body(row),
         ))
     # Deliberately excludes author email and token; the submitter only gets a receipt.

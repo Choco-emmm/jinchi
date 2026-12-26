@@ -28,7 +28,7 @@
   <main>
     <section id="gate">
       <h1>受保护的管理员审核台</h1>
-      <p class="muted">用于审核同校清单投稿、核对联系方式、处理商家停止分享举报。管理员令牌只保存在你这台设备的浏览器里，云服务器只在环境变量 <code>CAMPUS_ADMIN_TOKEN</code> 中配置；仓库和静态页面不包含令牌。</p>
+      <p class="muted">用于审核食单投稿、核对联系方式、处理商家停止分享举报。管理员令牌只保存在你这台设备的浏览器里，云服务器只在环境变量 <code>CAMPUS_ADMIN_TOKEN</code> 中配置；仓库和静态页面不包含令牌。</p>
       <form id="gate-form" autocomplete="off">
         <label>管理员令牌
           <input id="admin-token" type="password" autocomplete="off" spellcheck="false" required placeholder="输入云服务器上配置的 CAMPUS_ADMIN_TOKEN">
@@ -54,7 +54,7 @@
       </div>
 
       <div class="tabs" role="tablist" aria-label="审核类型">
-        <button id="tab-works" type="button" role="tab" aria-selected="true"><span>清单投稿</span><span id="works-count" class="tab-count" hidden></span></button>
+        <button id="tab-works" type="button" role="tab" aria-selected="true"><span>食单投稿</span><span id="works-count" class="tab-count" hidden></span></button>
         <button id="tab-reports" type="button" role="tab" aria-selected="false"><span>商家举报</span><span id="reports-count" class="tab-count" hidden></span></button>
         <button id="tab-restrictions" type="button" role="tab" aria-selected="false"><span>停用/复核</span><span id="restrictions-count" class="tab-count" hidden></span></button>
         <button id="tab-downloads" type="button" role="tab" aria-selected="false"><span>下载统计</span></button>

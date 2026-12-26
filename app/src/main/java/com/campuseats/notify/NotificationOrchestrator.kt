@@ -1,7 +1,10 @@
 package com.campuseats.notify
 
 import com.campuseats.capture.GroupBuyCaptureOutcome
+import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.parser.ParseMode
+import com.campuseats.reminder.GroupBuyReminderPort
+import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.InboxEnqueueRequest
@@ -45,6 +48,10 @@ class NotificationCaptureOrchestrator(
     private val dismissPort: NotificationDismissPort = NoOpNotificationDismissPort,
     /** 外卖待办编排；注入后美团等平台通知走独立授权链路，不入群团餐收件箱。 */
     private val takeoutService: TakeoutOrderService? = null,
+    /** 配送通知跟踪编排（B30）：纯履约到货 / 存柜通知归类到本场已跟团活动并落进展记录。 */
+    private val deliveryTrackingService: DeliveryTrackingService? = null,
+    /** 到餐提醒接缝；命中本人点位将到 / 已到证据时即时通知本人。 */
+    private val groupBuyReminderPort: GroupBuyReminderPort = NoOpGroupBuyReminderPort,
 ) {
 
     /**
@@ -148,8 +155,12 @@ class NotificationCaptureOrchestrator(
             recordFilteredNoise(snapshot.packageName)
             return NotificationHandleResult(decision, outcome)
         }
-        // 纯履约到货 / 存柜通知：忽略且不新建活动，捕获审计记为已忽略。
+        // 纯履约到货 / 存柜通知：忽略且不新建活动；B30 另归到本场已跟团活动记配送进展，
+        // 命中本人点位将到 / 已到才提醒，其余形态保留原通知，不收起、不猜测图内地点。
         if (outcome == GroupBuyCaptureOutcome.FulfillmentIgnored) {
+            val deliveryFailure = recordDeliveryProgress(
+                accepted.sourceKey, bodyText, snapshot.postTimeMillis,
+            )
             auditRepository.record(
                 sourceName = accepted.source.name,
                 channelId = snapshot.channelId,
@@ -157,7 +168,11 @@ class NotificationCaptureOrchestrator(
                 bodyPreview = snapshot.text,
                 outcome = "Ignored",
                 cleaned = false,
-                rejectReason = "纯履约到货 / 存柜通知",
+                rejectReason = if (deliveryFailure == null) {
+                    "纯履约到货 / 存柜通知"
+                } else {
+                    "纯履约到货 / 存柜通知；配送进展落库失败：$deliveryFailure"
+                },
             )
             return NotificationHandleResult(decision, outcome)
         }
@@ -213,6 +228,20 @@ class NotificationCaptureOrchestrator(
             hitOrigin = hit?.origin?.name,
         )
         return NotificationHandleResult(decision, outcome)
+    }
+
+    /**
+     * 配送进展归并：把纯履约通知交给配送跟踪服务归类落库。通知快照不单独携带发送人昵称，
+     * 从正文开头「昵称：」前缀解析可读发送人（解析不到则为 null，按不限制发送人处理）；
+     * 附件集合为空，纯图片由正文里的图片占位标记识别；异常时返回可写入审计的失败原因，
+     * 由调用方保留原通知并在消息记录里留下可见诊断。
+     */
+    private suspend fun recordDeliveryProgress(
+        sourceKey: String,
+        bodyText: String,
+        epochMillis: Long,
+    ): String? {
+        return deliveryTrackingService?.recordMessage(sourceKey, bodyText, epochMillis, groupBuyReminderPort)
     }
 
     /** 收起计划：[CollapsePlan.Collapse] 满足全部安全条件；[CollapsePlan.Skip] 携带保留原因。 */

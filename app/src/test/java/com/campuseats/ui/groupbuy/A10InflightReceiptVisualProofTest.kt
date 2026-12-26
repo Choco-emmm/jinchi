@@ -164,7 +164,7 @@ class A10InflightReceiptVisualProofTest {
         composeRule.onNodeWithTag("detail_order_card_0").performScrollTo()
     }
 
-    private fun emptyZones() = PantryStorageType.entries.map { storageType ->
+    private fun emptyZones() = PantryStorageType.physicalZones.map { storageType ->
         ZoneSpaceSummary(
             storageType = storageType,
             currentItemCount = 0,
@@ -200,6 +200,7 @@ class A10InflightReceiptVisualProofTest {
                 totalItemCount = 1,
                 shipLabel = null,
                 awaitingImport = true,
+                state = com.campuseats.storage.OrderFulfillmentState.AWAITING_IMPORT,
             ),
         ),
     )
@@ -236,7 +237,7 @@ class A10InflightReceiptVisualProofTest {
         val merchants = listOf(profile("m-online", "线上面包房", SupplyMode.ONLINE_BAKERY))
         mountDetail(merchants, "线上面包房", dark = false)
         composeRule.onNodeWithTag("detail_order_card_0").assertExists()
-        composeRule.onNodeWithText("在途").assertExists()
+        composeRule.onNodeWithText("运输中").assertExists()
         composeRule.onNodeWithText("已收货 · 待入库").assertExists()
         capture("detail-light-360")
     }
@@ -262,7 +263,7 @@ class A10InflightReceiptVisualProofTest {
     fun inflightLight360_visualProof() {
         mountBar(dark = false)
         composeRule.onNodeWithTag("space_overview_toggle").performClick()
-        composeRule.onNodeWithText("在途（1）").assertExists()
+        composeRule.onNodeWithText("运输中（1）").assertExists()
         composeRule.onNodeWithText("待入库（1）").assertExists()
         capture("inflight-light-360")
     }
@@ -280,7 +281,7 @@ class A10InflightReceiptVisualProofTest {
     fun inflightNarrow320_visualProof() {
         mountBar(dark = false)
         composeRule.onNodeWithTag("space_overview_toggle").performClick()
-        composeRule.onNodeWithText("在途（1）").assertExists()
+        composeRule.onNodeWithText("运输中（1）").assertExists()
         capture("inflight-narrow-320")
     }
 }

@@ -323,7 +323,7 @@
       node.hidden = !count;
       tab.title = count ? (label + ' ' + count + ' 项待处理') : (label + '，暂无待处理');
     };
-    setCount('works-count', 'tab-works', pendingWorks, '清单投稿');
+    setCount('works-count', 'tab-works', pendingWorks, '食单投稿');
     setCount('reports-count', 'tab-reports', pendingReports, '商家举报');
     setCount('restrictions-count', 'tab-restrictions', pendingAppeals, '作者复核');
   }
@@ -505,7 +505,7 @@
       reviewItems.length ? reviewItems.length + ' 条引用待核对' : '无需核对引用',
       formatTime(work.updated),
     ].join(' · ');
-    card.appendChild(makeCardHead(make('h2', '', content.name || '未命名清单'), badge, summary, card));
+    card.appendChild(makeCardHead(make('h2', '', content.name || '未命名食单'), badge, summary, card));
 
     body.appendChild(make('p', 'meta', [
       content.school || '未填学校',
@@ -658,7 +658,7 @@
               action: 'approve',
               reviewedContacts: reviewItems,
             }, state.token);
-            await loadAll('已通过《' + (content.name || '未命名清单') + '》，当前发布第 ' + (result.contentVersion || '') + ' 版。');
+            await loadAll('已通过《' + (content.name || '未命名食单') + '》，当前发布第 ' + (result.contentVersion || '') + ' 版。');
           } catch (error) {
             showError(describeError(error));
             if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -688,7 +688,7 @@
               action: 'return',
               reason,
             }, state.token);
-            await loadAll('已退回《' + (content.name || '未命名清单') + '》，作者可修改后重新投稿。');
+            await loadAll('已退回《' + (content.name || '未命名食单') + '》，作者可修改后重新投稿。');
           } catch (error) {
             showError(describeError(error));
             if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -729,7 +729,7 @@
                 action: 'remove',
                 reason,
               }, state.token);
-              await loadAll('已下架《' + (content.name || '未命名清单') + '》。');
+              await loadAll('已下架《' + (content.name || '未命名食单') + '》。');
             } catch (error) {
               showError(describeError(error));
               if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -759,7 +759,7 @@
                 action: 'remove',
                 reason,
               }, state.token);
-              await loadAll('已下架《' + (content.name || '未命名清单') + '》。');
+              await loadAll('已下架《' + (content.name || '未命名食单') + '》。');
             } catch (error) {
               showError(describeError(error));
               if (error.status === 409) await loadAll('作品已变化，已刷新列表，请重新核对。');
@@ -788,9 +788,58 @@
     return items;
   }
 
+  function shareReportPanel() {
+    const section = make('section', 'card');
+    const list = make('div');
+    const load = async () => {
+      const token = state.token;
+      list.replaceChildren(make('p', 'muted', '正在核对…'));
+      try {
+        const result = await adminPost('admin/share-reports', {}, token);
+        if (token !== state.token || !section.isConnected) return;
+        list.replaceChildren();
+        if (!result.reports.length) list.append(make('p', 'muted', '暂无待处理的分享举报。'));
+        for (const row of result.reports) {
+          const item = make('article', 'card');
+          const appeal = row.state === 'appealed';
+          item.append(make('h3', '', (appeal ? '分享复核' : '分享举报') + ' · …' + row.code.slice(-4)),
+            make('p', '', row.complaint));
+          if (appeal) item.append(make('p', '', '原处理理由 · ' + row.reason), make('p', '', '复核申请 · ' + row.appeal));
+          const options = make('select');
+          const choices = appeal ? [['upheld','维持原处理'],['restored','恢复']] :
+            [['reject','驳回举报'], ['block','停用整条分享'],
+              ...row.contacts.map(c => ['disable', '停用 · ' + c.shop + ' · ' + c.value, c])];
+          choices.forEach((choice, i) => options.add(new Option(choice[1], i)));
+          options.setAttribute('aria-label', '处理方式');
+          const reason = make('textarea');
+          reason.maxLength = 500;
+          reason.placeholder = '处理理由，分享者可见，请勿包含举报人资料';
+          const error = make('p', 'muted');
+          const submit = button('确认处理', 'primary', async () => {
+            const [action, label, field] = choices[options.selectedIndex];
+            if (!reason.value.trim()) { error.textContent = '请填写理由'; return; }
+            if (!window.confirm('确认' + label + '？')) return;
+            submit.disabled = true;
+            try {
+              await adminPost('admin/share-reports/review', {
+                id: row.id, state: row.state, action, reason: reason.value.trim(),
+                ...(field ? {field:field.field, ref:field.ref} : {})
+              }, token);
+              if (token === state.token) await load();
+            } catch (e) { error.textContent = describeError(e); submit.disabled = false; }
+          });
+          item.append(options, reason, submit, error);
+          list.append(item);
+        }
+      } catch (e) { list.replaceChildren(make('p', 'muted', describeError(e))); }
+    };
+    section.append(button('查看分享码举报与复核', 'secondary', load), list);
+    return section;
+  }
+
   function renderReports() {
     const list = $('reports-list');
-    list.replaceChildren();
+    list.replaceChildren(shareReportPanel());
     const filter = state.reportFilter;
     const filtered = state.reports
       .filter((report) => !filter || report.status === filter)
@@ -813,7 +862,7 @@
       (report.school || report.campus || '未填学校校区'),
       formatTime(report.updated),
     ].join(' · ');
-    card.appendChild(makeCardHead(make('h2', '', (report.merchantName || '未知商家') + ' · ' + (report.workName || '未知清单')), badge, summary, card));
+    card.appendChild(makeCardHead(make('h2', '', (report.merchantName || '未知商家') + ' · ' + (report.workName || '未知食单')), badge, summary, card));
 
     body.appendChild(make('p', 'meta', [
       (report.school || '') + ' ' + (report.campus || ''),
@@ -1036,7 +1085,7 @@
         appeal.authorNickname ? '作者 ' + appeal.authorNickname : '',
         '申请 ' + formatTime(appeal.created),
       ].filter(Boolean).join(' · ');
-      card.appendChild(makeCardHead(make('h2', '', (appeal.merchantName || '未知商家') + ' · ' + (appeal.workName || '未知清单')), badge, summary, card));
+      card.appendChild(makeCardHead(make('h2', '', (appeal.merchantName || '未知商家') + ' · ' + (appeal.workName || '未知食单')), badge, summary, card));
       body.appendChild(make('p', 'meta', [
         '作者 ' + (appeal.authorNickname || '—'),
         '条目 ' + (appeal.entryId || '—'),

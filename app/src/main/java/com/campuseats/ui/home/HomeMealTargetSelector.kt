@@ -3,6 +3,8 @@ package com.campuseats.ui.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -223,7 +225,7 @@ internal fun MealTargetPickerContent(
 
         val slotsForDay = availableSlotsForDay?.invoke(browsingDay) ?: availableSlots
         val slotCount = slotsForDay.size + if (showAll) 1 else 0
-        Box(Modifier.fillMaxWidth()) {
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
             val stacked = LocalDensity.current.fontScale > 1.3f || slotCount > 4
             if (stacked) {
                 Column(
@@ -248,7 +250,10 @@ internal fun MealTargetPickerContent(
                     }
                 }
             } else {
-                Row(
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                FlowRow(
+                    maxItemsInEachRow = if (slotCount == 4 && maxWidth < 344.dp * LocalDensity.current.fontScale) 2 else 4,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {

@@ -136,6 +136,9 @@ interface PantryItemDao {
     @Query("SELECT DISTINCT sourceOrderId FROM pantry_items WHERE sourceOrderId IS NOT NULL")
     fun observeDistinctSourceOrderIds(): Flow<List<String>>
 
+    @Query("SELECT * FROM pantry_items WHERE sourceOrderId = :orderId")
+    suspend fun getForOrder(orderId: String): List<PantryItemEntity>
+
     @Query("SELECT * FROM pantry_items")
     suspend fun getAll(): List<PantryItemEntity>
 
@@ -202,6 +205,9 @@ interface PantryConsumeSnapshotDao {
 
     @Query("DELETE FROM pantry_consume_snapshots WHERE pantryGroupKey = :groupKey")
     suspend fun deletePantryGroup(groupKey: String)
+
+    @Query("UPDATE pantry_consume_snapshots SET pantryGroupKey = :archived WHERE pantryGroupKey = :groupKey")
+    suspend fun archiveRound(groupKey: String, archived: String)
 
     @Query("DELETE FROM pantry_consume_snapshots WHERE itemId = :itemId")
     suspend fun deleteForItem(itemId: String)

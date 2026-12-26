@@ -107,8 +107,7 @@ data class ShareableMerchantSnapshot(
                 buildList {
                     if (contact.wechatId.isNotEmpty()) add("微信号 ${contact.wechatId}")
                     if (contact.phone.isNotEmpty()) add("电话 ${contact.phone}")
-                    if (contact.joinInstructions.isNotEmpty()) add("入群说明 ${contact.joinInstructions}")
-                    if (contact.qrBase64.isNotEmpty()) add("二维码")
+                    if (contact.joinInstructions.isNotEmpty()) add("文字说明 ${contact.joinInstructions}")
                 }.joinToString(" / ")
             }
         }
@@ -249,17 +248,16 @@ data class ShareableMerchantSnapshot(
                 RulePackContact(
                     wechatId = contact.wechatId.trim(),
                     phone = contact.phone.trim(),
-                    qrBase64 = contact.qrBase64,
+                    qrBase64 = "",
                     joinInstructions = contact.joinInstructions.trim(),
                 )
             }.filterNot {
-                it.wechatId.isEmpty() && it.phone.isEmpty() && it.qrBase64.isEmpty() && it.joinInstructions.isEmpty()
+                it.wechatId.isEmpty() && it.phone.isEmpty() && it.joinInstructions.isEmpty()
             }.distinct().sortedWith(
                 compareBy<RulePackContact>(
                     { it.wechatId },
                     { it.phone },
                     { it.joinInstructions },
-                    { it.qrBase64 },
                 ),
             )
             return ShareableMerchantSnapshot(
@@ -822,7 +820,7 @@ class CampusRuleSyncService(
             draft.name.trim() != work.content.name ||
             draft.author.trim() != work.content.author ||
             draft.note != work.content.note
-        if (metadataChanged) changedFieldLabels += "清单基本信息"
+        if (metadataChanged) changedFieldLabels += "食单基本信息"
 
         if (changedMerchants == 0 && !metadataChanged) return null
 
@@ -865,14 +863,14 @@ class CampusRuleSyncService(
                 RulePackMerchant(merchant.name, merchant.supplyMode, contacts = originalContacts),
             ).contacts
             val contactsChanged = draftContacts != originalSnapContacts
-            val finalContacts = if (!contactsChanged) {
+            val finalContacts = (if (!contactsChanged) {
                 originalContacts
             } else if (index in confirmedForDraft) {
                 val chosen = confirmedForDraft.getValue(index)
                 draftContacts.filter { it in chosen }
             } else {
                 originalContacts
-            }
+            }).map { it.copy(qrBase64 = "") }
             merchant.copy(
                 contacts = finalContacts,
                 channels = emptyList(),

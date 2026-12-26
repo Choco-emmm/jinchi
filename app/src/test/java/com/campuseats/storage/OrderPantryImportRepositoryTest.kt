@@ -294,4 +294,230 @@ class OrderPantryImportRepositoryTest {
             kotlinx.coroutines.runBlocking { pantry.importOrderItems(order.id, emptyList()) }
         }
     }
+
+    @Test
+    fun receiptFirst_thenImportLater_linksStockAndWritesNoMealRecord() = runTest {
+        val (activity, order) = setupMerchantActivityAndOrder()
+        val meals = MealRecordRepository(database, clock)
+        assertThat(meals.allRecords()).isEmpty()
+
+        // 先收货：订单进入「已收货待入库」，此时还没有囤货条目。
+        orders.setReceived(order.id, true)
+        assertThat(orders.getOrder(order.id)!!.isReceived).isTrue()
+        assertThat(pantry.observeStock().first()).isEmpty()
+        assertThat(meals.allRecords()).isEmpty()
+
+        // 稍后一键入库：整单商品一次性写入囤货，只打来源订单关联，不写用餐记录。
+        val imported = pantry.importOrderItems(order.id, draftsOf(activity, order))
+
+        assertThat(imported).hasSize(2)
+        assertThat(imported.map { it.sourceOrderId }).containsExactly(order.id, order.id)
+        assertThat(pantry.observeStock().first()).hasSize(2)
+        assertThat(meals.allRecords()).isEmpty()
+        assertThat(pantry.observeImportedOrderIds().first()).containsExactly(order.id)
+    }
+
+    @Test
+    fun partialStocking_writesOnlyChosenQuantityAndLeavesRemainderOutOfMeals() = runTest {
+        val (activity, order) = setupMerchantActivityAndOrder()
+        val meals = MealRecordRepository(database, clock)
+        // 本单 5 件：贝果 2 + 碱水 3；本次只存放 4 件（贝果 2 + 碱水 2）。
+        val partial = draftsOf(activity, order).mapIndexed { index, draft ->
+            if (index == 1) draft.copy(quantity = 2) else draft
+        }
+
+        val imported = pantry.importOrderItems(order.id, partial)
+
+        assertThat(imported).hasSize(2)
+        val byName = imported.associateBy { it.itemName }
+        assertThat(byName["原味贝果"]!!.quantity).isEqualTo(2)
+        assertThat(byName["碱水面包"]!!.quantity).isEqualTo(2)
+        // 库存只加本次入库的 4 件，剩余不自动记餐。
+        assertThat(pantry.observeStock().first().sumOf { it.quantity }).isEqualTo(4)
+        assertThat(meals.allRecords()).isEmpty()
+        // 整单退出运输：已入库订单不再进入在途 / 待入库分组。
+        assertThat(pantry.observeImportedOrderIds().first()).containsExactly(order.id)
+    }
+
+    @Test
+    fun multiRoundReceipt_importsOnlyUnimportedDelta_withoutDuplicatingBatches() = runTest {
+        val (activity, _) = setupMerchantActivityAndOrder()
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1200),
+                ),
+            ),
+        )
+        val meals = MealRecordRepository(database, clock)
+        assertThat(meals.allRecords()).isEmpty()
+
+        // 第一轮：实收 2+2，入库 4（贝果 2 + 可颂 2）。
+        orders.recordReceipt(order.id, listOf(2, 2))
+        val freshOne = requireNotNull(orders.getOrder(order.id))
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "可颂", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 1200),
+            ),
+            freshOne.items,
+        )
+        assertThat(pantry.observeStock().first().sumOf { it.quantity }).isEqualTo(4)
+
+        // 第二轮：补收 1 个贝果，只入库这 1 件；既有贝果批次补足，不新建重复批次。
+        orders.recordReceipt(order.id, listOf(1, 0))
+        val freshTwo = requireNotNull(orders.getOrder(order.id))
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 1, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+            ),
+            freshTwo.items,
+        )
+        val stock = pantry.observeStock().first()
+        assertThat(stock).hasSize(2)
+        assertThat(stock.sumOf { it.quantity }).isEqualTo(5)
+        val byName = stock.associateBy { it.itemName }
+        assertThat(byName["贝果"]!!.quantity).isEqualTo(3)
+        assertThat(byName["可颂"]!!.quantity).isEqualTo(2)
+
+        // 重复提交第二轮：幂等，不再加库存，也不产生用餐记录。
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 1, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+            ),
+            freshTwo.items,
+        )
+        assertThat(pantry.observeStock().first().sumOf { it.quantity }).isEqualTo(5)
+        assertThat(meals.allRecords()).isEmpty()
+    }
+
+    @Test
+    fun overQtyImport_isClampedToUnimportedDelta() = runTest {
+        val (activity, _) = setupMerchantActivityAndOrder()
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("贝果", 3, 900)),
+            ),
+        )
+        orders.recordReceipt(order.id, listOf(2))
+        val fresh = requireNotNull(orders.getOrder(order.id))
+
+        // 超额草稿夹到本次实收未入库的 2 件，不能超量入库。
+        pantry.importOrderItems(
+            order.id,
+            listOf(PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 99, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900)),
+            fresh.items,
+        )
+        val stock = pantry.observeStock().first()
+        assertThat(stock).hasSize(1)
+        assertThat(stock.single().quantity).isEqualTo(2)
+    }
+
+    @Test
+    fun secondRoundFailure_leavesPriorBatchesAndReceiptIntact() = runTest {
+        val (activity, _) = setupMerchantActivityAndOrder()
+        val order = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(
+                    GroupBuyOrderItem("贝果", 3, 900),
+                    GroupBuyOrderItem("可颂", 2, 1200),
+                ),
+            ),
+        )
+        orders.recordReceipt(order.id, listOf(2, 2))
+        val freshOne = requireNotNull(orders.getOrder(order.id))
+        pantry.importOrderItems(
+            order.id,
+            listOf(
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "贝果", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 900),
+                PantryItemDraft(merchantId = activity.merchantId, itemName = "可颂", quantity = 2, unit = "份", storageType = PantryStorageType.FREEZER, referencePriceCents = 1200),
+            ),
+            freshOne.items,
+        )
+
+        // 第二轮夹带空白品名：事务整体回滚，第一轮批次与实收量都不丢。
+        orders.recordReceipt(order.id, listOf(1, 0))
+        val freshTwo = requireNotNull(orders.getOrder(order.id))
+        assertThrows(IllegalArgumentException::class.java) {
+            kotlinx.coroutines.runBlocking {
+                pantry.importOrderItems(
+                    order.id,
+                    listOf(
+                        PantryItemDraft(merchantId = activity.merchantId, itemName = "   ", quantity = 1, unit = "份", storageType = PantryStorageType.FREEZER),
+                    ),
+                    freshTwo.items,
+                )
+            }
+        }
+        val stock = pantry.observeStock().first()
+        assertThat(stock).hasSize(2)
+        assertThat(stock.sumOf { it.quantity }).isEqualTo(4)
+        val restored = requireNotNull(orders.getOrder(order.id))
+        assertThat(restored.items.map { it.receivedQuantity }).containsExactly(3, 2)
+    }
+
+    @Test
+    fun undoReceiptRetainingStock_receiptAndReimportKeepSingleBatch() = runTest {        val (activity, order) = setupMerchantActivityAndOrder()
+        pantry.importOrderItems(order.id, draftsOf(activity, order))
+        val beforeUndo = pantry.observeStock().first()
+
+        // 撤销收货但保留库存：囤货批次保留，来源订单关联不丢。
+        orders.setReceived(order.id, false, removeStock = false)
+        assertThat(orders.getOrder(order.id)!!.isReceived).isFalse()
+        val afterUndo = pantry.observeStock().first()
+        assertThat(afterUndo.map { it.id }).containsExactlyElementsIn(beforeUndo.map { it.id })
+        assertThat(afterUndo.sumOf { it.quantity }).isEqualTo(beforeUndo.sumOf { it.quantity })
+
+        // 重新收货后再次入库：幂等返回既有批次，不多建任何批次。
+        orders.setReceived(order.id, true)
+        val reimported = pantry.importOrderItems(order.id, draftsOf(activity, order))
+        val afterReimport = pantry.observeStock().first()
+        assertThat(reimported.map { it.id }).containsExactlyElementsIn(beforeUndo.map { it.id })
+        assertThat(afterReimport).hasSize(2)
+        assertThat(afterReimport.sumOf { it.quantity }).isEqualTo(beforeUndo.sumOf { it.quantity })
+    }
+
+    @Test
+    fun anotherOrderStaysUnaffectedByImportAndUndo() = runTest {
+        val (activity, first) = setupMerchantActivityAndOrder()
+        val second = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("可颂", 3, 1000)),
+            ),
+        )
+        pantry.importOrderItems(first.id, draftsOf(activity, first))
+        orders.setReceived(first.id, true)
+
+        // 撤销第一单收货并删除其库存：第二单的收货状态、明细与库存都不被动到。
+        orders.setReceived(first.id, false, removeStock = true)
+        val secondOrder = orders.getOrder(second.id)!!
+        assertThat(secondOrder.isReceived).isFalse()
+        assertThat(secondOrder.items.single().name).isEqualTo("可颂")
+        assertThat(pantry.itemsForOrder(second.id)).isEmpty()
+        assertThat(pantry.observeImportedOrderIds().first()).doesNotContain(second.id)
+    }
+
+    @Test
+    fun itemsForOrder_returnsOnlyLinkedBatches() = runTest {
+        val (activity, order) = setupMerchantActivityAndOrder()
+        pantry.importOrderItems(order.id, draftsOf(activity, order))
+        // 一笔无关私人来源批次，不应计入本单核对。
+        pantry.upsert(
+            PantryItemDraft(itemName = "零散苹果", quantity = 1, unit = "个", storageType = PantryStorageType.FRIDGE),
+        )
+
+        val linked = pantry.itemsForOrder(order.id)
+        assertThat(linked).hasSize(2)
+        assertThat(linked.map { it.sourceOrderId }).containsExactly(order.id, order.id)
+        assertThat(linked.map { it.itemName }).containsExactly("原味贝果", "碱水面包")
+        assertThat(pantry.itemsForOrder("missing-order")).isEmpty()
+    }
 }

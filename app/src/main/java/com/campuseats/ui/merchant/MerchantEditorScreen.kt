@@ -67,8 +67,10 @@ import com.campuseats.storage.ChannelEntryDraft
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MerchantDraft
+import com.campuseats.storage.MerchantPlaceProposal
 import com.campuseats.storage.MerchantPrefill
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.Place
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
@@ -109,34 +111,40 @@ fun MerchantEditorScreen(
     existingMerchants: List<MerchantProfile> = emptyList(),
     /** 「查看已有」跳转到已有商家详情；为空时不展示该入口。 */
     onViewExistingMerchant: ((String) -> Unit)? = null,
+    /** #560 可挂靠的食堂清单（稳定 ID）；到店形态用于选择所属食堂。 */
+    canteens: List<Place> = emptyList(),
+    /** #560 当前商家已挂靠的档口场所；编辑时回显，复用已有档口时复用其 ID。 */
+    linkedPlace: Place? = null,
 ) {
-    var name by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.name ?: prefill.name)
+    // 统一提升已有商家与 ID，避免在超大表单函数里反复产生可空安全调用与智能转换变量。
+    val existingMerchant = existingProfile?.merchant
+    val existingMerchantId = existingMerchant?.id
+    var name by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.name ?: prefill.name)
     }
-    var supplyMode by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.supplyMode ?: initialSupplyMode)
+    var supplyMode by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.supplyMode ?: initialSupplyMode)
     }
-    // Spec2-9：到店子类型；仅 ON_SITE 有意义，非到店形态保存为 null（沿用 / 缺省 GENERIC）。
-    var venueKind by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.venueKind ?: OnSiteKind.GENERIC)
+    var venueKind by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.venueKind ?: OnSiteKind.GENERIC)
     }
-    var schedule by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.schedule ?: MerchantSchedule.PERMANENT)
+    var schedule by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.schedule ?: MerchantSchedule.PERMANENT)
     }
-    var stance by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.stance ?: MerchantStance.TO_EXPLORE)
+    var stance by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.stance ?: MerchantStance.TO_EXPLORE)
     }
-    var noteUrl by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.noteUrl ?: "")
+    var noteUrl by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.noteUrl ?: "")
     }
-    var notes by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.notes ?: "")
+    var notes by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.notes ?: "")
     }
-    var menuText by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.menuText ?: prefill.menuText ?: "")
+    var menuText by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.menuText ?: prefill.menuText ?: "")
     }
-    var menuNotice by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
-    var menuRecognizing by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    var menuNotice by remember(existingMerchantId) { mutableStateOf<String?>(null) }
+    var menuRecognizing by remember(existingMerchantId) { mutableStateOf(false) }
     var showVisionGuide by remember { mutableStateOf(false) }
     val menuEntryDisabled = visionDecision is com.campuseats.core.VisionDecision.EntryDisabled
     if (showVisionGuide) {
@@ -164,40 +172,56 @@ fun MerchantEditorScreen(
             }
         }
     }
-    var ruleNote by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.ruleNote ?: "")
+    var ruleNote by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.ruleNote ?: "")
     }
-    var personalReview by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.personalReview ?: "")
+    var personalReview by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.personalReview ?: "")
     }
-    var publicIntro by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.publicIntro ?: "")
+    var publicIntro by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.publicIntro ?: "")
     }
-    var school by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.school ?: "")
+    var school by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.school ?: "")
     }
-    var campus by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.campus ?: "")
+    var campus by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.campus ?: "")
     }
-    var canteen by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.canteen ?: "")
+    var canteen by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.canteen ?: "")
     }
-    var floor by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.floor ?: "")
+    var floor by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.floor ?: "")
     }
-    var stall by remember(existingProfile?.merchant?.id) {
-        mutableStateOf(existingProfile?.merchant?.stall ?: "")
+    var stall by remember(existingMerchantId) {
+        mutableStateOf(existingMerchant?.stall ?: "")
+    }
+    // #560 挂靠档口：所属食堂（稳定 ID）、档口号、档口名、楼层、位置说明。
+    var linkedCanteenId by remember(existingMerchantId) {
+        mutableStateOf(linkedPlace?.parentCanteenId)
+    }
+    var linkedStallName by remember(existingMerchantId) {
+        mutableStateOf(linkedPlace?.name ?: existingMerchant?.stall ?: "")
+    }
+    var linkedFloor by remember(existingMerchantId) {
+        mutableStateOf(linkedPlace?.floor ?: existingMerchant?.floor ?: "")
+    }
+    var linkedStallNumber by remember(existingMerchantId) {
+        mutableStateOf(linkedPlace?.stallNumber ?: "")
+    }
+    var linkedLocationNote by remember(existingMerchantId) {
+        mutableStateOf(linkedPlace?.locationNote ?: "")
     }
     var aliasInput by remember { mutableStateOf("") }
-    val aliases = remember(existingProfile?.merchant?.id) {
+    val aliases = remember(existingMerchantId) {
         mutableStateListOf<String>().apply {
-            existingProfile?.merchant?.aliases?.let { addAll(it) } ?: addAll(prefill.aliases)
+            existingMerchant?.aliases?.let { addAll(it) } ?: addAll(prefill.aliases)
         }
     }
-    var selectedGroupIds by remember(existingProfile?.merchant?.id) {
+    var selectedGroupIds by remember(existingMerchantId) {
         mutableStateOf(existingProfile?.groups?.map { it.id }?.toSet() ?: emptySet())
     }
-    val channelRows = remember(existingProfile?.merchant?.id) {
+    val channelRows = remember(existingMerchantId) {
         mutableStateListOf<EditableChannelRow>().apply {
             if (existingProfile != null && existingProfile.channels.isNotEmpty()) {
                 addAll(
@@ -234,8 +258,8 @@ fun MerchantEditorScreen(
     var validationError by remember { mutableStateOf<String?>(null) }
     var showNewGroupDialog by remember { mutableStateOf(false) }
     val duplicateDetector = remember { MerchantDuplicateDetector() }
-    var duplicateAcknowledgedSignature by remember(existingProfile?.merchant?.id) { mutableStateOf<String?>(null) }
-    var showDuplicateSaveDialog by remember(existingProfile?.merchant?.id) { mutableStateOf(false) }
+    var duplicateAcknowledgedSignature by remember(existingMerchantId) { mutableStateOf<String?>(null) }
+    var showDuplicateSaveDialog by remember(existingMerchantId) { mutableStateOf(false) }
     val duplicateIdentity = MerchantIdentityDraft(
         name = name.trim(),
         aliases = aliases.toList(),
@@ -250,11 +274,11 @@ fun MerchantEditorScreen(
         duplicateIdentity.school.orEmpty(),
         duplicateIdentity.campus.orEmpty(),
     ).joinToString("\u0002")
-    val duplicateCandidates = remember(duplicateIdentity, existingMerchants, existingProfile?.merchant?.id) {
+    val duplicateCandidates = remember(duplicateIdentity, existingMerchants, existingMerchantId) {
         duplicateDetector.findCandidates(
             draft = duplicateIdentity,
             merchants = existingMerchants,
-            selfId = existingProfile?.merchant?.id,
+            selfId = existingMerchantId,
         )
     }
     val showDuplicateWarning = duplicateCandidates.isNotEmpty() && duplicateAcknowledgedSignature != duplicateSignature
@@ -263,13 +287,18 @@ fun MerchantEditorScreen(
         val trimmedName = name.trim()
         val validChannels = channelRows.filter { it.rawTarget.isNotBlank() }
         validationError = null
+        val effectiveVenueKind = when {
+            supplyMode != SupplyMode.ON_SITE -> null
+            !linkedCanteenId.isNullOrBlank() -> OnSiteKind.CANTEEN
+            else -> existingMerchant?.venueKind ?: venueKind
+        }
         onSave(
             MerchantDraft(
-                id = existingProfile?.merchant?.id,
+                id = existingMerchantId,
                 name = trimmedName,
                 aliases = aliases.toList(),
                 supplyMode = supplyMode,
-                venueKind = if (supplyMode == SupplyMode.ON_SITE) venueKind else null,
+                venueKind = effectiveVenueKind,
                 schedule = schedule,
                 stance = stance,
                 noteUrl = noteUrl.trim().takeIf { it.isNotEmpty() },
@@ -283,6 +312,19 @@ fun MerchantEditorScreen(
                 canteen = canteen.trim().takeIf { it.isNotEmpty() },
                 floor = floor.trim().takeIf { it.isNotEmpty() },
                 stall = stall.trim().takeIf { it.isNotEmpty() },
+                placeProposal = if (supplyMode == SupplyMode.ON_SITE) {
+                    linkedCanteenId?.takeIf { it.isNotBlank() }?.let { canteenId ->
+                        MerchantPlaceProposal(
+                            canteenPlaceId = canteenId,
+                            existingPlaceId = linkedPlace?.id,
+                            stallName = linkedStallName.trim().takeIf { it.isNotEmpty() },
+                            floor = linkedFloor.trim().takeIf { it.isNotEmpty() },
+                            stallNumber = linkedStallNumber.trim().takeIf { it.isNotEmpty() },
+                            locationNote = linkedLocationNote.trim().takeIf { it.isNotEmpty() },
+                            aliases = emptyList(),
+                        )
+                    }
+                } else null,
                 groupIds = selectedGroupIds,
                 channels = validChannels.map { row ->
                     ChannelEntryDraft(
@@ -508,21 +550,7 @@ fun MerchantEditorScreen(
                 }
             }
 
-            // 到店子类型：仅到店形态展示；食堂 / 普通餐厅 / 饮品店 / 通用实体店。
-            if (supplyMode == SupplyMode.ON_SITE) {
-                SectionHeader("到店子类型")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OnSiteKind.entries.forEach { option ->
-                        FilterChip(
-                            selected = venueKind == option,
-                            onClick = { venueKind = option },
-                            label = { Text(option.displayName) },
-                            modifier = Modifier.testTag("venue_kind_${option.code}"),
-                        )
-                    }
-                }
-            }
-
+            // 到店场所类型由挂靠的档口 / 食堂场所表达，商家表单不再单独选旧「到店子类型」。
             // 出摊节奏
             SectionHeader("出摊节奏")
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -668,7 +696,7 @@ fun MerchantEditorScreen(
                             NoteVisibilityTag(NoteKind.MERCHANT_PRIVATE)
                         }
                     },
-                    placeholder = { Text("只记在本机：口味、份量、值不值；不进清单与分享") },
+                    placeholder = { Text("只记在本机：口味、份量、值不值；不进食单与分享") },
                     minLines = 2,
                     modifier = Modifier
                         .fillMaxWidth()
@@ -688,6 +716,75 @@ fun MerchantEditorScreen(
                 )
             }
 
+            if (supplyMode == SupplyMode.ON_SITE) {
+                EditorFormCard("档口位置（选填）") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("所属食堂", style = MaterialTheme.typography.labelMedium)
+                        if (canteens.isEmpty()) {
+                            Text(
+                                "还没有可归属的食堂，可先新增一个食堂。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        } else {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                canteens.forEach { canteen ->
+                                    FilterChip(
+                                        selected = linkedCanteenId == canteen.id,
+                                        onClick = { linkedCanteenId = canteen.id },
+                                        label = { Text(canteen.name) },
+                                        modifier = Modifier.testTag("merchant_linked_canteen_${canteen.id}"),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = linkedStallName,
+                        onValueChange = { linkedStallName = it },
+                        label = { Text("档口名（选填）") },
+                        placeholder = { Text("例如 泰岛蛋；只填档口号时自动生成展示名") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("merchant_linked_stall_name"),
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = linkedFloor,
+                            onValueChange = { linkedFloor = it },
+                            label = { Text("楼层（选填）") },
+                            placeholder = { Text("如：二楼") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("merchant_linked_floor"),
+                        )
+                        OutlinedTextField(
+                            value = linkedStallNumber,
+                            onValueChange = { linkedStallNumber = it },
+                            label = { Text("档口号（选填）") },
+                            placeholder = { Text("例如 12、A03") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("merchant_linked_stall_number"),
+                        )
+                    }
+                    OutlinedTextField(
+                        value = linkedLocationNote,
+                        onValueChange = { linkedLocationNote = it },
+                        label = { Text("位置说明（选填）") },
+                        placeholder = { Text("上扶梯左手边") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("merchant_linked_location_note"),
+                    )
+                }
+            }
+
+            if (supplyMode != SupplyMode.ON_SITE) {
             EditorFormCard("位置（选填）") {
                 OutlinedTextField(
                     value = school,
@@ -744,6 +841,7 @@ fun MerchantEditorScreen(
                         .fillMaxWidth()
                         .testTag("merchant_stall"),
                 )
+            }
             }
 
             EditorFormCard("菜单与渠道（对外展示）") {

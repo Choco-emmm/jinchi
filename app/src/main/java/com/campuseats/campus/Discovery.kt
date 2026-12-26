@@ -13,6 +13,28 @@ import kotlinx.serialization.json.*
 @Serializable
 data class CatalogMerchant(val id: String, val name: String)
 
+/**
+ * 目录条目公开投影（B11 多人推荐聚合用）。只携带可对外的公开资料，
+ * 不含联系方式、渠道、群绑定等私有字段；身份以稳定标识为准，不靠店名文本匹配。
+ */
+@Serializable
+data class CatalogEntry(
+    val id: String = "",
+    val name: String,
+    val entryKind: String = ENTRY_KIND_MERCHANT,
+    val placeId: String? = null,
+    val placeKind: String? = null,
+    val parentCanteenId: String? = null,
+    val supplyMode: String = "",
+    val aliases: List<String> = emptyList(),
+    val canteen: String? = null,
+    val floor: String? = null,
+    val stall: String? = null,
+    val ruleNote: String? = null,
+    val publicIntro: String? = null,
+    val recommendedDish: RecommendedDish? = null,
+)
+
 @Serializable
 data class CatalogWork(
     val id: String, val school: String, val campus: String, val name: String,
@@ -20,6 +42,10 @@ data class CatalogWork(
     val schemaVersion: Int, val senderAppVersion: AppVersion, val merchants: List<CatalogMerchant>,
     val importCount: Int = 0,
     val derivedFrom: DerivedOrigin? = null,
+    /** 与 [merchants] 对齐的公开条目投影；旧目录或缺省为空列表。 */
+    val items: List<CatalogEntry> = emptyList(),
+    /** 食单推荐的具体单品/场所；旧目录或旧版本缺省为空列表。 */
+    val recommendations: List<com.campuseats.storage.backup.ListRecommendation> = emptyList(),
 )
 
 @Serializable
@@ -29,10 +55,13 @@ data class CatalogDelivery(
     val importCount: Int = 0,
     /** 仅预览响应携带；确认导入后凭它按同一作品版次与商家范围换取联系方式。 */
     val confirmToken: String = "",
+    val importReceipt: String = "",
+    @kotlinx.serialization.Transient val shareCode: String? = null,
 ) {
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
-            senderAppVersion, contentVersion)
+            senderAppVersion, contentVersion, themes = themes, cover = cover,
+            recommendations = recommendations)
     }
 }
 
@@ -55,13 +84,24 @@ suspend fun CampusListService.recordCatalogImport(workId: String, deviceToken: S
 }
 
 suspend fun CampusListService.catalog(): List<CatalogWork> =
-    catalogJson.decodeFromJsonElement(post("catalog", buildJsonObject {}, null).getValue("works"))
+    catalogJson.decodeFromJsonElement<List<CatalogWork>>(post("catalog", buildJsonObject {}, null).getValue("works"))
+        .map { work ->
+            // Earlier servers sent the stable IDs only on the parallel merchants array.
+            if (work.items.isEmpty()) return@map work
+            require(work.items.size == work.merchants.size)
+            work.copy(items = work.items.zip(work.merchants) { item, merchant ->
+                require(item.name == merchant.name && (item.id.isEmpty() || item.id == merchant.id))
+                item.copy(id = merchant.id)
+            })
+        }
 
-suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): CatalogDelivery {
+suspend fun CampusListService.select(work: CatalogWork, ids: List<String>, shareCode: String? = null): CatalogDelivery {
     if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
     val names = work.merchants.associate { it.id to it.name }
-    require(ids.isNotEmpty() && ids.distinct() == ids && names.keys.containsAll(ids))
+    require(ids.distinct() == ids && names.keys.containsAll(ids))
+    require(ids.isNotEmpty() || work.recommendations.isNotEmpty())
     val response = post("catalog/select", buildJsonObject {
+        if (shareCode != null) put("shareCode", shareCode)
         put("id", work.id)
         put("contentVersion", work.contentVersion)
         put("entryIds", Json.encodeToJsonElement(ids))
@@ -74,7 +114,7 @@ suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): Cata
         require(merchants.map { it.name } == ids.map(names::getValue))
         require(merchants.all { it.contacts.isEmpty() })
     }
-    return result
+    return result.copy(shareCode = shareCode)
 }
 
 internal suspend fun CampusListService.deliverContacts(preview: CatalogDelivery): CatalogDelivery {

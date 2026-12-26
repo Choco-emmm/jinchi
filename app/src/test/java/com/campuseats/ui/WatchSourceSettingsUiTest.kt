@@ -18,6 +18,7 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.TestFixtures
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.runBlocking
+import com.campuseats.delivery.DeliveryMessageMode
 import com.campuseats.parser.ParseMode
 import com.campuseats.parser.StoredKeywordList
 import com.campuseats.parser.TriggerAttachmentKind
@@ -656,5 +657,71 @@ class WatchSourceSettingsUiTest {
             .performScrollTo()
             .performClick()
         composeRule.waitForText("“空条件群”的触发条件").assertExists()
+    }
+
+    @Test
+    fun triggerDialog_deliveryConventionSelector_savesModeAndCourier() {
+        // 第二来源编辑器的触发条件弹窗同样提供四档配送通知习惯 + 送餐员字段，保存时回写约定。
+        val target = WatchSource(
+            id = "w-8",
+            merchantId = "m-1",
+            sourceName = "吐司店团购群",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            enabled = true,
+            triggerMode = TriggerMode.CONDITIONAL,
+            parseMode = ParseMode.LOCAL_ONLY,
+            triggerKeywords = listOf("开团"),
+            createdAtEpochMillis = now,
+        )
+        var submitted: Triple<String, DeliveryMessageMode, String?>? = null
+        composeRule.setContent {
+            NotifyCaptureSettingsScreen(
+                permissionGranted = true,
+                ignoredSources = emptyList(),
+                watchSources = listOf(target),
+                merchants = listOf(profile("m-1", "吐司店")),
+                pickupPoints = emptyList(),
+                globalKeywords = StoredKeywordList(),
+                captureAlertsEnabled = true,
+                onToggleCaptureAlerts = {},
+                onAddWatchSource = { _, _, _, _, _, _, _, _, _, _, _ -> },
+                onRemoveWatchSource = {},
+                onToggleWatchSource = { _, _ -> },
+                onUpdateWatchKeywords = { _, _ -> },
+                onUpdateWatchSupportedPoints = { _, _ -> },
+                onUpdateWatchTriggerConfig = { _, _, _, _, _, _, _ -> },
+                onUpdateDeliveryConvention = { id, mode, courier ->
+                    submitted = Triple(id, mode, courier)
+                },
+                onOpenMerchant = {},
+                auditLogs = emptyList(),
+                zoneId = ZoneId.of("Asia/Shanghai"),
+                onBack = {},
+                onOpenPermissionSettings = {},
+                onRemoveIgnoredSource = {},
+                onClearAuditLogs = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("watch_manage_${"w-8".hashCode()}").performScrollTo().performClick()
+        composeRule.onNodeWithTag("watch_trigger_${"w-8".hashCode()}").performScrollTo().performClick()
+        composeRule.waitForText("“吐司店团购群”的触发条件").assertExists()
+
+        DeliveryMessageMode.entries.forEach { mode ->
+            composeRule.onNodeWithTag("watch_trigger_edit_delivery_mode_${mode.name}").assertExists()
+        }
+        composeRule.onNodeWithTag("watch_trigger_edit_delivery_courier").assertExists()
+
+        composeRule.onNodeWithTag("watch_trigger_edit_delivery_mode_IMAGE_WITH_TEXT")
+            .performScrollTo()
+            .performClick()
+        composeRule.onNodeWithTag("watch_trigger_edit_delivery_courier")
+            .performScrollTo()
+            .performTextReplacement("张师傅")
+        composeRule.onNodeWithTag("watch_trigger_edit_save").performClick()
+
+        assertThat(submitted?.first).isEqualTo("w-8")
+        assertThat(submitted?.second).isEqualTo(DeliveryMessageMode.IMAGE_WITH_TEXT)
+        assertThat(submitted?.third).isEqualTo("张师傅")
     }
 }

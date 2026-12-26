@@ -117,21 +117,59 @@ private fun List<SceneOption>.toSources(): Set<MealPlanningSource> = buildSet {
     if (SceneOption.PANTRY in this@toSources) add(MealPlanningSource.PANTRY)
 }
 
-private val likeOptions = listOf(
+internal val likeOptions = listOf(
     "米饭", "面食", "猪肉", "牛肉", "鸡肉", "海鲜", "蔬菜", "鸡蛋",
     "甜品", "辣", "汤面", "烧烤", "水果", "奶茶",
 )
 
-private val tabooOptions = listOf(
+internal val likeOptionArts: Map<String, Int> = mapOf(
+    "米饭" to R.drawable.food_rice_plain,
+    "面食" to R.drawable.food_n02_stir_fried_noodles,
+    "猪肉" to R.drawable.food_braised_pork_rice,
+    "牛肉" to R.drawable.food_beef_noodle_soup,
+    "鸡肉" to R.drawable.food_r08_chicken,
+    "海鲜" to R.drawable.food_c01_shumai,
+    "蔬菜" to R.drawable.food_w05_salad,
+    "鸡蛋" to R.drawable.food_tomato_egg_rice,
+    "甜品" to R.drawable.food_d05_cake,
+    "辣" to R.drawable.food_r03_thai_basil_rice,
+    "汤面" to R.drawable.food_n01_noodle_soup,
+    "烧烤" to R.drawable.food_w04_chicken,
+    "水果" to R.drawable.food_b02_apple,
+    "奶茶" to R.drawable.food_d01_boba,
+)
+
+internal val tabooOptions = listOf(
     "辣", "香菜", "葱蒜", "海鲜", "牛羊肉", "猪肉", "甜", "油腻", "奶制品", "坚果",
 )
 
-private val budgetOptions: List<Pair<Long?, String>> = listOf(
+internal val tabooOptionArts: Map<String, Int> = mapOf(
+    "辣" to R.drawable.food_r03_thai_basil_rice,
+    "香菜" to R.drawable.food_scallion_pancake,
+    "葱蒜" to R.drawable.food_c11_jianbing,
+    "海鲜" to R.drawable.food_c01_shumai,
+    "牛羊肉" to R.drawable.food_beef_noodle_soup,
+    "猪肉" to R.drawable.food_braised_pork_rice,
+    "甜" to R.drawable.food_d06_tart,
+    "油腻" to R.drawable.food_w04_chicken,
+    "奶制品" to R.drawable.food_d04_yogurt,
+    "坚果" to R.drawable.food_b15_cinnamon,
+)
+
+internal val budgetOptions: List<Pair<Long?, String>> = listOf(
     null to "不设预算",
     1000L to "10 元以内",
     1500L to "15 元以内",
     2000L to "20 元以内",
     3000L to "30 元以内",
+)
+
+internal val budgetOptionArts: Map<Long?, Int> = mapOf(
+    null to R.drawable.food_g01_plate,
+    1000L to R.drawable.food_c02_baozi_plain,
+    1500L to R.drawable.food_r02_egg_fried_rice,
+    2000L to R.drawable.food_r03_thai_basil_rice,
+    3000L to R.drawable.food_w03_pizza,
 )
 
 @Composable
@@ -148,6 +186,8 @@ internal fun MealGuide(
     onNotify: () -> Unit,
     onModel: () -> Unit,
     replay: Boolean = false,
+    pendingShareCount: Int = 0,
+    onPendingShares: () -> Unit = onDiscover,
 ) {
     val allOptions = SceneOption.entries
     val initialOptionNames = remember(draft, initial) {
@@ -293,24 +333,30 @@ internal fun MealGuide(
                                 }
                             }
                             OnboardingStep.TASTE_LIKES -> likeOptions.forEach { tag ->
-                                Choice(tag, null, R.drawable.food_r02_egg_fried_rice, "taste_like_$tag", tag in likes) {
+                                Choice(tag, null, likeOptionArts.getValue(tag), "taste_like_$tag", tag in likes) {
                                     toggleLike(tag, it)
                                 }
                             }
                             OnboardingStep.TASTE_TABOOS -> tabooOptions.forEach { tag ->
-                                Choice(tag, null, R.drawable.food_d06_tart, "taste_taboos_$tag", tag in taboos) {
+                                Choice(tag, null, tabooOptionArts.getValue(tag), "taste_taboos_$tag", tag in taboos) {
                                     toggleTaboo(tag, it)
                                 }
                             }
                             OnboardingStep.BUDGET -> budgetOptions.forEach { (cents, label) ->
-                                Choice(label, null, R.drawable.food_r03_thai_basil_rice, "budget_${cents ?: "none"}", budgetCents == cents) {
+                                Choice(label, null, budgetOptionArts.getValue(cents), "budget_${cents ?: "none"}", budgetCents == cents) {
                                     budgetCents = cents
                                     persist(step)
                                 }
                             }
                             OnboardingStep.LISTS -> {
+                                if (pendingShareCount > 0) {
+                                    Button(
+                                        onClick = onPendingShares,
+                                        modifier = Modifier.fillMaxWidth().testTag("onboarding_pending_share"),
+                                    ) { Text("先处理待处理食单分享（$pendingShareCount）") }
+                                }
                                 OutlinedButton(onClick = onDiscover, modifier = Modifier.fillMaxWidth().testTag("onboarding_campus_lists")) {
-                                    Text("在线选校，导入同校清单")
+                                    Text("在线选校，导入食单")
                                 }
                                 OutlinedButton(
                                     onClick = { onAddMerchant(if (SceneOption.DELIVERY in selectedOptions) SupplyMode.DELIVERY else SupplyMode.CAMPUS_GROUP_MEAL) },
@@ -318,6 +364,7 @@ internal fun MealGuide(
                                 ) { Text("手动添加商家") }
                             }
                             OnboardingStep.NOTIFY -> {
+                                com.campuseats.ui.settings.ShareClipboardSetting()
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("自动追团", style = MaterialTheme.typography.titleSmall)

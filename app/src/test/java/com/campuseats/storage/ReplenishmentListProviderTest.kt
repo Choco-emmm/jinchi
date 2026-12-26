@@ -51,14 +51,30 @@ class ReplenishmentListProviderTest {
         name: String,
         tag: TrackedItemTag,
         updatedAt: Long = 1L,
+        linkedOrderId: String? = null,
     ) = TrackedItem(
         id = id,
         merchantId = merchantId,
         itemName = name,
         tag = tag,
         targetPriceNote = null,
+        linkedOrderId = linkedOrderId,
         createdAtEpochMillis = 1L,
         updatedAtEpochMillis = updatedAt,
+    )
+
+    private fun inflight(
+        orderId: String,
+        merchantId: String,
+        itemNames: List<String>,
+    ) = InflightOrderEntry(
+        activityId = "a-$orderId",
+        orderId = orderId,
+        merchantId = merchantId,
+        merchantName = null,
+        itemNames = itemNames,
+        totalItemCount = itemNames.size,
+        shipLabel = null,
     )
 
     private fun stockItem(merchantId: String, name: String, depleted: Boolean = false) = PantryItem(
@@ -197,5 +213,55 @@ class ReplenishmentListProviderTest {
             .containsExactly("常回购面", "想尝零食")
             .inOrder()
         assertThat(entries.first().profile?.merchant?.id).isEqualTo(mid)
+    }
+
+    @Test
+    fun aggregate_inflightMatchedItem_excludedFromWishlist() {
+        val profiles = listOf(TestFixtures.merchantProfile(id = "m-1", channels = emptyList()))
+        val items = listOf(
+            trackedItem("t-1", "m-1", "在途的想尝", TrackedItemTag.WANT_TO_TRY),
+            trackedItem("t-2", "m-1", "清单上的想尝", TrackedItemTag.WANT_TO_TRY),
+        )
+        val orders = listOf(inflight("o-1", "m-1", listOf("在途的想尝")))
+
+        val entries = provider.aggregate(items, emptyList(), profiles, orders)
+
+        assertThat(entries.map { it.tracked.itemName }).containsExactly("清单上的想尝")
+    }
+
+    @Test
+    fun aggregate_inflightRemovedAfterCancellation_itemReturnsToWishlist() {
+        val profiles = listOf(TestFixtures.merchantProfile(id = "m-1", channels = emptyList()))
+        val items = listOf(trackedItem("t-1", "m-1", "在途的想尝", TrackedItemTag.WANT_TO_TRY))
+        val orders = listOf(inflight("o-1", "m-1", listOf("在途的想尝")))
+
+        assertThat(provider.aggregate(items, emptyList(), profiles, orders)).isEmpty()
+        // 订单取消 / 撤销后离开在途快照：单品随现货与在途快照自动恢复回清单。
+        assertThat(provider.aggregate(items, emptyList(), profiles, emptyList()))
+            .hasSize(1)
+    }
+
+    @Test
+    fun aggregate_linkedOrderStillInFlight_excludedByOrderId() {
+        val profiles = listOf(TestFixtures.merchantProfile(id = "m-1", channels = emptyList()))
+        val items = listOf(
+            trackedItem("t-1", "m-1", "品名不同但关联了订单", TrackedItemTag.WANT_TO_TRY, linkedOrderId = "o-1"),
+        )
+        val orders = listOf(inflight("o-1", "m-1", listOf("另一笔单品")))
+
+        val entries = provider.aggregate(items, emptyList(), profiles, orders)
+
+        assertThat(entries).isEmpty()
+    }
+
+    @Test
+    fun aggregate_avoidItemNeverAppearsEvenWhenInFlight() {
+        val profiles = listOf(TestFixtures.merchantProfile(id = "m-1", channels = emptyList()))
+        val items = listOf(
+            trackedItem("t-1", "m-1", "避雷单品", TrackedItemTag.AVOID),
+        )
+        val orders = listOf(inflight("o-1", "m-1", listOf("避雷单品")))
+
+        assertThat(provider.aggregate(items, emptyList(), profiles, orders)).isEmpty()
     }
 }

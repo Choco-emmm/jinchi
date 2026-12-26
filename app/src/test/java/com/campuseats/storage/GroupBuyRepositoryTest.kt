@@ -923,8 +923,51 @@ class GroupBuyRepositoryTest {
         assertThat(repository.getAllActivities().single()).isEqualTo(joined)
         assertThat(joined.disposition).isEqualTo(GroupBuyDisposition.JOINED)
         assertThat(joined.pickupNote).isEqualTo("16号")
-        assertThat(joined.mealDateEpochDay).isNotNull()
+        // B18：只有开团时刻（无取餐时刻）不补造已确认用餐日，留空进日期待定。
+        assertThat(joined.mealDateEpochDay).isNull()
         assertThat(GroupBuyOrderRepository(database, clock).getAllOrders()).isEmpty()
+    }
+
+    @Test
+    fun b18_onlyCutoffDoesNotFabricateConfirmedMealDate() = runTest {
+        val merchant = createMerchant("校园馆")
+        val saved = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                cutoffAtEpochMillis = now + 3_600_000L,
+                summary = "双拼 13.8",
+            ),
+        )
+        // 只有截单时刻：不把截单日期当成已确认用餐日，留空进日期待定。
+        assertThat(saved.mealDateEpochDay).isNull()
+    }
+
+    @Test
+    fun b18_declaredSlotBeatsPickupInference() = runTest {
+        val merchant = createMerchant("校园馆")
+        // 取餐时刻落在晚间（时刻推断晚餐），原文「午餐」明示优先于时刻推断。
+        val saved = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                pickupAtEpochMillis = now + 6 * 3_600_000L,
+                summary = "明天午餐团",
+            ),
+        )
+        assertThat(saved.mealSlot).isEqualTo(CampusMealSlot.LUNCH)
+    }
+
+    @Test
+    fun b18_manualSlotBeatsDeclaredText() = runTest {
+        val merchant = createMerchant("校园馆")
+        val saved = repository.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant.merchant.id,
+                mealSlot = CampusMealSlot.DINNER,
+                summary = "午餐团",
+            ),
+        )
+        // 人工指定优先于原文明示。
+        assertThat(saved.mealSlot).isEqualTo(CampusMealSlot.DINNER)
     }
 
     @Test

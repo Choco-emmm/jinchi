@@ -40,7 +40,17 @@ const STATUS_LABELS = {
 };
 
 let catalog = [];
+let aggregation = { merchants: [], dishes: [] };
+let mode = 'lists';
 let activeWork = null;
+
+const modeButtons = Array.from(document.querySelectorAll('.mode-btn'));
+
+function setMode(next) {
+  mode = next;
+  modeButtons.forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
+  render();
+}
 
 function options(select, values, prompt) {
   select.replaceChildren(new Option(prompt, ''));
@@ -101,9 +111,20 @@ function renderStatus(container, report, receiptToken) {
 
 function render() {
   works.replaceChildren();
-  const matches = catalog.filter(w => w.school === school.value && w.campus === campus.value);
-  message.textContent = !school.value ? '请先选择学校' : !campus.value ? '请选择校区' :
-    matches.length ? matches.length + ' 份清单 · 优先展示最近维护的清单' : '该校区暂无清单';
+  if (!school.value) { message.textContent = '请先选择学校'; return; }
+  if (!campus.value) { message.textContent = '请选择校区'; return; }
+  if (mode === 'lists') renderLists();
+  else if (mode === 'merchants') renderMerchants();
+  else renderDishes();
+}
+
+function campusMatches(item) {
+  return item.school === school.value && item.campus === campus.value;
+}
+
+function renderLists() {
+  const matches = catalog.filter(campusMatches);
+  message.textContent = matches.length ? matches.length + ' 份食单 · 优先展示最近维护的食单' : '该校区暂无食单';
   for (const work of matches) {
     const card = document.createElement('article');
     const date = new Date(work.updated * 1000).toLocaleDateString('zh-CN');
@@ -116,9 +137,79 @@ function render() {
       line('h2', work.name),
       line('small', work.author + ' · 第 ' + work.contentVersion + ' 版 · ' + date + ' 更新'),
       line('p', work.note || '暂无简介'),
-line('p', work.merchants.length + ' 家商家' + (work.contactMerchantCount ? '（' + work.contactMerchantCount + ' 家附联系方式）' : '') + ' · ' + (work.importCount || 0) + ' 次导入 · ' + work.merchants.map(m => m.name).join('、')),
-      action,
     );
+    if (Array.isArray(work.themes) && work.themes.length) {
+      card.append(line('p', '主题：' + work.themes.join('、')));
+    }
+    const sourceItems = Array.isArray(work.items) && work.items.length ? work.items : (work.merchants || []);
+    const dishLines = sourceItems
+      .filter(m => m.recommendedDish && m.recommendedDish.name)
+      .map(m => {
+        const dish = m.recommendedDish;
+        const parts = [m.name + ' · ' + dish.name];
+        if (dish.price) parts.push(dish.price);
+        if (dish.reason) parts.push(dish.reason);
+        return parts.join('，');
+      });
+    if (Array.isArray(work.recommendations)) {
+      for (const rec of work.recommendations) {
+        if (!rec || !rec.name) continue;
+        const prefix = rec.merchantName ? (rec.merchantName + ' · ' + rec.name) : rec.name;
+        const parts = [prefix];
+        if (rec.price) parts.push(rec.price);
+        if (rec.reason) parts.push(rec.reason);
+        dishLines.push(parts.join('，'));
+      }
+    }
+    card.append(
+line('p', work.merchants.length + ' 家商家' + (work.contactMerchantCount ? '（' + work.contactMerchantCount + ' 家附联系方式）' : '') + ' · ' + (work.importCount || 0) + ' 次导入 · ' + work.merchants.map(m => m.name).join('、')),
+    );
+    for (const dishLine of dishLines) card.append(line('p', dishLine));
+    card.append(action);
+    works.append(card);
+  }
+}
+
+function renderRecommenders(list) {
+  const out = [];
+  for (const reco of list) {
+    const date = new Date(reco.updated * 1000).toLocaleDateString('zh-CN');
+    const parts = [reco.author + ' · 《' + reco.workName + '》 · 第 ' + reco.contentVersion + ' 版'];
+    const reason = reco.dishReason || reco.storeReason;
+    if (reason) parts.push(reason);
+    parts.push(date);
+    out.push(line('p', parts.join('，')));
+  }
+  return out;
+}
+
+function renderMerchants() {
+  const matches = aggregation.merchants.filter(campusMatches);
+  message.textContent = matches.length ? matches.length + ' 位同学推荐的商家' : '该校区暂无同学推荐的商家，可切换校区或调整关键词。';
+  for (const place of matches) {
+    const card = document.createElement('article');
+    card.append(
+      line('h2', place.name),
+      line('small', place.authorCount + ' 位同学推荐'),
+    );
+    card.append(...renderRecommenders(place.recommenders));
+    for (const dish of place.dishes) {
+      card.append(line('p', '· ' + dish.name + ' · ' + dish.authorCount + ' 位推荐'));
+    }
+    works.append(card);
+  }
+}
+
+function renderDishes() {
+  const matches = aggregation.dishes.filter(campusMatches);
+  message.textContent = matches.length ? matches.length + ' 位同学推荐的美食' : '该校区暂无同学推荐的美食，可切换校区或调整关键词。';
+  for (const dish of matches) {
+    const card = document.createElement('article');
+    card.append(
+      line('h2', dish.name),
+      line('small', dish.parentName + ' · ' + dish.authorCount + ' 位同学推荐'),
+    );
+    card.append(...renderRecommenders(dish.recommenders));
     works.append(card);
   }
 }
@@ -150,7 +241,7 @@ async function apiPost(path, payload, token) {
 
 async function load() {
   retry.hidden = true;
-  message.textContent = '正在加载同校清单…';
+  message.textContent = '正在加载食单…';
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 12000);
   try {
@@ -160,22 +251,30 @@ async function load() {
     });
     if (!response.ok) throw new Error();
     catalog = (await response.json()).works;
+    try {
+      const aggResponse = await fetch('/v1/catalog/aggregations', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}',
+        credentials: 'omit',
+      });
+      if (aggResponse.ok) aggregation = await aggResponse.json();
+    } catch { aggregation = { merchants: [], dishes: [] }; }
     options(school, catalog.map(w => w.school), '请选择学校');
     if (!catalog.length) {
-      message.textContent = '暂无已发布的同校清单，请稍后再来。';
+      message.textContent = '暂无已发布的食单，请稍后再来。';
       retry.hidden = false;
       return;
     }
     changeSchool();
     document.querySelector('.filters').hidden = false;
   } catch {
-    message.textContent = navigator.onLine ? '清单加载失败，请稍后重试。' : '当前离线，请联网后重试。';
+    message.textContent = navigator.onLine ? '食单加载失败，请稍后重试。' : '当前离线，请联网后重试。';
     retry.hidden = false;
   } finally {
     clearTimeout(timeout);
   }
 }
 
+modeButtons.forEach(btn => btn.onclick = () => setMode(btn.dataset.mode));
 reportKind.onchange = syncReportKind;
 reportClose.onclick = () => { reportPanel.hidden = true; };
 
@@ -203,7 +302,7 @@ reportForm.onsubmit = async (event) => {
     supplementForm.hidden = false;
   } catch (err) {
     reportError.textContent = err.reason === 'correction_uses_author_feedback'
-      ? '普通资料纠错不进入举报流程，请在今吃向清单作者反馈。'
+      ? '普通资料纠错不进入举报流程，请在今吃向食单作者反馈。'
       : '提交失败，请检查填写内容后重试。';
     reportError.hidden = false;
   } finally {

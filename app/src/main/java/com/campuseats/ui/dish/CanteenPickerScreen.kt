@@ -39,9 +39,51 @@ import com.campuseats.storage.CanteenSelection
 import com.campuseats.storage.CanteenStallOption
 
 /**
- * 「在某个食堂内选档口和菜品」（B06 / #476 第 89 条）：
- * 先选档口，再看该档口或全部菜品，点菜品进入单品详情决定加入备选或记一餐。
- * 仅浏览，不写任何业务数据。
+ * 无法解析到食堂 / 档口时的兜底页：避免从旧入口进入后整页空白且无法返回。
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CanteenPickerUnavailableScreen(onBack: () -> Unit) {
+    Scaffold(
+        topBar = {
+            CenterAlignedTopAppBar(
+                title = { Text("按档口选菜", fontWeight = FontWeight.Bold) },
+                navigationIcon = {
+                    IconButton(onClick = onBack, modifier = Modifier.testTag("canteen_picker_back")) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
+                    }
+                },
+            )
+        },
+    ) { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .padding(20.dp)
+                .testTag("canteen_picker_unavailable"),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = "还没有找到对应的食堂档口。",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.Bold,
+            )
+            Text(
+                text = "如果这是还没挂靠食堂的商家，先在商家编辑页选择所属食堂和档口类型，保存后再回来按档口选菜。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            TextButton(onClick = onBack, modifier = Modifier.testTag("canteen_picker_unavailable_back")) {
+                Text("返回")
+            }
+        }
+    }
+}
+
+/**
+ * 「先选档口，再看菜品」（#559）：归属与选餐全部走 Place 稳定 ID，
+ * 点菜品进入单品详情决定加入备选或记一餐。仅浏览，不写任何业务数据。
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -49,11 +91,13 @@ fun CanteenPickerScreen(
     selection: CanteenSelection,
     onBack: () -> Unit,
     onOpenDish: (dishName: String, merchantId: String?) -> Unit,
-    onOpenMerchant: (String) -> Unit,
+    onOpenPlace: (String) -> Unit,
+    onOpenMenuItem: (String) -> Unit = {},
+    shareStall: @Composable (CanteenStallOption) -> Unit = {},
 ) {
-    var selectedStallKey by remember(selection.canteenId) { mutableStateOf<String?>(null) }
-    val visibleDishes = selection.dishesForStall(selectedStallKey)
-    val selectedStall = selection.stalls.firstOrNull { it.key == selectedStallKey }
+    var selectedStallPlaceId by remember(selection.canteenId) { mutableStateOf<String?>(null) }
+    val visibleDishes = selection.dishesForStall(selectedStallPlaceId)
+    val selectedStall = selection.stalls.firstOrNull { it.placeId == selectedStallPlaceId }
 
     Scaffold(
         topBar = {
@@ -84,7 +128,7 @@ fun CanteenPickerScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "先选档口，再挑菜品；点菜品可查看来源、参考价、评价与历史。",
+                text = "先选档口，再看菜品；点菜品可查看来源、参考价、评价与历史。",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -97,24 +141,31 @@ fun CanteenPickerScreen(
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FilterChip(
-                        selected = selectedStallKey == null,
-                        onClick = { selectedStallKey = null },
+                        selected = selectedStallPlaceId == null,
+                        onClick = { selectedStallPlaceId = null },
                         label = { Text("全部档口") },
                         modifier = Modifier.testTag("canteen_stall_ALL"),
                     )
                     selection.stalls.forEach { stall ->
                         FilterChip(
-                            selected = selectedStallKey == stall.key,
+                            selected = selectedStallPlaceId == stall.placeId,
                             onClick = {
-                                selectedStallKey = if (selectedStallKey == stall.key) null else stall.key
+                                selectedStallPlaceId = if (selectedStallPlaceId == stall.placeId) null else stall.placeId
                             },
                             label = { Text(stall.name) },
-                            modifier = Modifier.testTag("canteen_stall_${stall.key}"),
+                            modifier = Modifier.testTag("canteen_stall_${stall.placeId}"),
                         )
                     }
                 }
                 selectedStall?.let { stall ->
-                    StallDetailCard(stall, onOpenMerchant, onOpenDish)
+                    StallDetailCard(
+                        shareStall = shareStall,
+                        stall = stall,
+                        stallDishes = selection.dishesForStall(stall.placeId),
+                        onOpenPlace = onOpenPlace,
+                        onOpenDish = onOpenDish,
+                        onOpenMenuItem = onOpenMenuItem,
+                    )
                 }
             }
 
@@ -126,7 +177,7 @@ fun CanteenPickerScreen(
             )
             if (visibleDishes.isEmpty()) {
                 Text(
-                    text = "这个食堂还没有菜品记录，记一餐或在推荐菜里记下单品后会出现在这里。",
+                    text = "这个食堂还没有菜品记录或菜单单品，记一餐或在商家菜单里添加后会出现在这里。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("canteen_picker_empty"),
@@ -139,7 +190,10 @@ fun CanteenPickerScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { onOpenDish(dish.name, dish.merchantId) }
+                            .clickable {
+                                dish.menuItemId?.let(onOpenMenuItem)
+                                    ?: onOpenDish(dish.name, dish.merchantId)
+                            }
                             .testTag("canteen_dish_$index"),
                     ) {
                         Column(
@@ -173,14 +227,17 @@ fun CanteenPickerScreen(
 
 @Composable
 private fun StallDetailCard(
+    shareStall: @Composable (CanteenStallOption) -> Unit,
     stall: CanteenStallOption,
-    onOpenMerchant: (String) -> Unit,
+    stallDishes: List<com.campuseats.storage.CanteenDishOption>,
+    onOpenPlace: (String) -> Unit,
     onOpenDish: (String, String?) -> Unit,
+    onOpenMenuItem: (String) -> Unit,
 ) {
     Card(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
-        modifier = Modifier.fillMaxWidth().testTag("canteen_stall_card_${stall.key}"),
+        modifier = Modifier.fillMaxWidth().testTag("canteen_stall_card_${stall.placeId}"),
     ) {
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(
@@ -202,26 +259,28 @@ private fun StallDetailCard(
                         )
                     }
                 }
-                stall.merchantId?.let { merchantId ->
-                    TextButton(
-                        onClick = { onOpenMerchant(merchantId) },
-                        modifier = Modifier.testTag("canteen_stall_open_${stall.key}"),
-                    ) { Text("档口详情") }
-                }
+                shareStall(stall)
+                TextButton(
+                    onClick = { onOpenPlace(stall.placeId) },
+                    modifier = Modifier.testTag("canteen_stall_open_${stall.placeId}"),
+                ) { Text("档口详情") }
             }
-            if (stall.dishNames.isEmpty()) {
+            if (stallDishes.isEmpty()) {
                 Text(
-                    text = "这个档口还没有菜品记录",
+                    text = "这个档口还没有菜品记录或菜单单品",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    stall.dishNames.forEach { name ->
+                    stallDishes.forEach { dish ->
                         TextButton(
-                            onClick = { onOpenDish(name, stall.merchantId) },
-                            modifier = Modifier.testTag("canteen_stall_dish_${stall.key}_$name"),
-                        ) { Text(name) }
+                            onClick = {
+                                dish.menuItemId?.let(onOpenMenuItem)
+                                    ?: onOpenDish(dish.name, dish.merchantId)
+                            },
+                            modifier = Modifier.testTag("canteen_stall_dish_${stall.placeId}_${dish.name}"),
+                        ) { Text(dish.name) }
                     }
                 }
             }

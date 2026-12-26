@@ -14,6 +14,7 @@ import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.MealBookingWindow
+import com.campuseats.storage.OnlineScheduleRule
 import com.campuseats.storage.Merchant
 import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.projection
@@ -46,6 +47,8 @@ data class MerchantEntity(
     val school: String? = null,
     /** 校区；旧库为空，读取按 null 处理。 */
     val campus: String? = null,
+    /** 到店商家可选挂靠的场所 ID（ADR-0029）；旧库为空，读取按 null 处理，不凭文本猜测归属。 */
+    val placeId: String? = null,
     /** 食堂/园所；旧库为空，读取按 null 处理。 */
     val canteen: String? = null,
     /** 楼层；旧库为空，读取按 null 处理。 */
@@ -56,6 +59,8 @@ data class MerchantEntity(
     val lunchBookingWindow: BookingWindowRulesEnvelope?,
     /** 旧晚餐窗口 JSON；仅用于读取旧库数据，新数据晚餐规则并入 [lunchBookingWindow] 信封。 */
     val dinnerBookingWindow: MealBookingWindow?,
+    /** 线上团购长期发团规律 JSON；null / 空表示未配置，不生成预计场次。 */
+    val onlineSchedule: OnlineScheduleRule? = null,
     val schedule: MerchantSchedule,
     val openOnEpochDay: Int?,
     val isArchived: Boolean,
@@ -78,12 +83,14 @@ data class MerchantEntity(
         ruleNote = ruleNote,
         school = school,
         campus = campus,
+        placeId = placeId,
         canteen = canteen,
         floor = floor,
         stall = stall,
         lunchBookingWindow = combinedRules().projection(CampusMealSlot.LUNCH),
         dinnerBookingWindow = combinedRules().projection(CampusMealSlot.DINNER),
         bookingWindowRules = combinedRules(),
+        onlineScheduleRule = onlineSchedule ?: OnlineScheduleRule(),
         schedule = schedule,
         openOnEpochDay = openOnEpochDay,
         isArchived = isArchived,

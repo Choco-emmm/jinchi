@@ -1,5 +1,6 @@
 package com.campuseats.storage
 
+import androidx.room.withTransaction
 import com.campuseats.capture.MealPhotoFilePort
 import com.campuseats.core.Clock
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -21,12 +22,19 @@ class MealRecordRepository(
 ) {
     private val mealDao = database.mealRecordDao()
     private val merchantDao = database.merchantDao()
+    private val placeDao = database.placeDao()
 
     fun observeAllRecords(): Flow<List<MealRecord>> =
         mealDao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
     fun observeRecords(merchantId: String): Flow<List<MealRecord>> =
         mealDao.observeForMerchant(merchantId).map { rows -> rows.map { it.toDomain() } }
+
+    fun observeRecordsForPlace(placeId: String): Flow<List<MealRecord>> =
+        mealDao.observeForPlace(placeId).map { rows -> rows.map { it.toDomain() } }
+
+    suspend fun recordsForPlace(placeId: String): List<MealRecord> =
+        mealDao.getForPlace(placeId).map { it.toDomain() }
 
     fun observeInsights(merchantId: String): Flow<MealInsights> =
         observeRecords(merchantId).map { records -> MealInsights.from(merchantId, records) }
@@ -47,6 +55,29 @@ class MealRecordRepository(
     suspend fun allRecords(): List<MealRecord> =
         mealDao.getAllRecords().map { it.toDomain() }
 
+    /**
+     * 某稳定单品的用餐历史：只汇总明确关联到该单品 ID 的明细；
+     * 旧式仅菜名的记录与跨商家同名菜都不会混入。记录修改/删除后重新查询即同步。
+     */
+    suspend fun historyForMenuItem(menuItemId: String): List<MenuItemMealHistoryEntry> =
+        mealDao.getAllRecords()
+            .map { it.toDomain() }
+            .flatMap { record ->
+                record.items
+                    .filter { it.menuItemId == menuItemId }
+                    .map { line ->
+                        MenuItemMealHistoryEntry(
+                            mealId = record.id,
+                            eatenAtEpochMillis = record.eatenAtEpochMillis,
+                            recordMerchantId = record.merchantId,
+                            recordMerchantNameSnapshot = record.merchantNameSnapshot,
+                            recordStall = record.stall,
+                            line = line,
+                        )
+                    }
+            }
+            .sortedWith(compareByDescending<MenuItemMealHistoryEntry> { it.eatenAtEpochMillis ?: Long.MIN_VALUE })
+
     suspend fun latestRecord(merchantId: String): MealRecord? =
         mealDao.getLatestForMerchant(merchantId)?.toDomain()
 
@@ -58,9 +89,13 @@ class MealRecordRepository(
 
     suspend fun upsert(draft: MealRecordDraft): MealRecord {
         val boundMerchantId = draft.merchantId?.trim()?.takeIf { it.isNotEmpty() }
+        val boundPlaceId = draft.placeId?.trim()?.takeIf { it.isNotEmpty() }
         var snapshot = draft.merchantNameSnapshot?.trim()?.takeIf { it.isNotEmpty() }
         if (boundMerchantId != null) {
             requireNotNull(merchantDao.getMerchantWithRelations(boundMerchantId)) { "商家不存在，无法记录用餐" }
+        }
+        if (boundPlaceId != null) {
+            requireNotNull(placeDao.getById(boundPlaceId)) { "场所不存在，无法挂靠用餐" }
         }
 
         val now = clock.nowEpochMillis()
@@ -83,13 +118,21 @@ class MealRecordRepository(
         }
         val oldPhotos = existing?.photoPaths.orEmpty()
 
+        val normalizedLines = normalizeLines(draft.items)
+        val itemNames = if (normalizedLines.isNotEmpty()) {
+            normalizedLines.map { it.name }.distinct()
+        } else {
+            normalizeItems(draft.itemNames)
+        }
+        val items = if (normalizedLines.isNotEmpty()) normalizedLines else emptyList()
+
         val entity = MealRecordEntity(
             id = existing?.id ?: draft.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
             merchantId = boundMerchantId,
             channelEntryId = draft.channelEntryId?.takeIf { boundMerchantId != null && it.isNotBlank() },
             eatenAtEpochMillis = draft.eatenAtEpochMillis ?: existing?.eatenAtEpochMillis,
             mealSlot = draft.mealSlot ?: existing?.mealSlot,
-            itemNames = normalizeItems(draft.itemNames),
+            itemNames = itemNames,
             paidPriceCents = draft.paidPriceCents,
             couponNote = draft.couponNote?.trim()?.takeIf { it.isNotEmpty() },
             sentiment = draft.sentiment,
@@ -97,11 +140,25 @@ class MealRecordRepository(
             photoPaths = photos,
             excludeFromTasteProfile = draft.excludeFromTasteProfile,
             merchantNameSnapshot = snapshot,
+            placeId = boundPlaceId,
             stall = draft.stall?.trim()?.takeIf { it.isNotEmpty() },
+            items = items,
+            gifted = draft.gifted,
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
             updatedAtEpochMillis = now,
         )
-        mealDao.upsert(entity)
+        database.withTransaction {
+            val ids = entity.items.mapNotNull { it.consumeId }
+            if (ids.isNotEmpty()) {
+                val otherLinks = mealDao.getAllRecords().filter { it.id != entity.id }
+                    .flatMap { it.items }.mapNotNull { it.consumeId }.toSet()
+                val original = mealDao.getById(entity.id)?.items.orEmpty().mapNotNull { it.consumeId }
+                require(ids.distinct().size == ids.size && ids.none { it in otherLinks } &&
+                    ids.all { it in original || database.pantryConsumeSnapshotDao().byGroup(it).isNotEmpty() }
+                ) { "这次扣减已撤销或已关联用餐，请重新核对" }
+            }
+            mealDao.upsert(entity)
+        }
         sweepUnreferenced(oldPhotos - photos.toSet())
         return entity.toDomain()
     }
@@ -130,6 +187,30 @@ class MealRecordRepository(
         val referenced = mealDao.getAllRecords().flatMap { it.photoPaths }.toSet()
         candidates.forEach { path ->
             if (path !in referenced) port.deleteLocalPhoto(path)
+        }
+    }
+
+    private suspend fun normalizeLines(lines: List<MealLine>): List<MealLine> {
+        val menuItemDao = database.menuItemDao()
+        return lines.mapNotNull { raw ->
+            val name = raw.name.trim()
+            if (name.isEmpty()) return@mapNotNull null
+            val menuItemId = raw.menuItemId?.trim()?.takeIf { it.isNotEmpty() }
+            val linked = menuItemId?.let { menuItemDao.getById(it) }
+            val merchantId = raw.merchantId?.trim()?.takeIf { it.isNotEmpty() } ?: linked?.merchantId
+            val merchantName = raw.merchantNameSnapshot?.trim()?.takeIf { it.isNotEmpty() }
+                ?: merchantId?.let { merchantDao.getMerchantWithRelations(it)?.merchant?.name }
+            raw.copy(
+                name = name,
+                menuItemId = menuItemId,
+                variantName = raw.variantName?.trim()?.takeIf { it.isNotEmpty() },
+                quantity = raw.quantity.coerceAtLeast(1),
+                paidPriceCents = raw.paidPriceCents?.takeIf { it >= 0 },
+                merchantId = merchantId,
+                merchantNameSnapshot = merchantName,
+                stall = raw.stall?.trim()?.takeIf { it.isNotEmpty() },
+                reviewNote = raw.reviewNote?.trim()?.takeIf { it.isNotEmpty() },
+            )
         }
     }
 

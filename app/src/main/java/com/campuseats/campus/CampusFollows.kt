@@ -39,6 +39,65 @@ data class FollowHistoryEntry(
     val skipped: List<String> = emptyList(),
 )
 
+/**
+ * 关注关系模式（spec 102、105、140）。
+ *
+ * - [FOLLOW_ONLY]：只关注、不导入本机，仅接收后续版本提示。
+ * - [FOLLOW_AND_IMPORT]：已导入本机且继续追更；普通更新提示与已采用基线均生效。
+ * - [IMPORT_ONLY]：仅导入本机、不追更；不产生普通更新提示，资料与出处保留。
+ */
+enum class FollowMode {
+    FOLLOW_ONLY,
+    FOLLOW_AND_IMPORT,
+    IMPORT_ONLY,
+}
+
+/** 追更范围粒度（spec 140）：整份作品、指定商家/场所条目、指定单品。 */
+enum class FollowScopeKind {
+    WHOLE_WORK,
+    SELECTED_ENTRIES,
+    SELECTED_DISHES,
+}
+
+/** 单品级追更标记：条目 + 单品名；同名单品挂靠不同条目时独立记录。 */
+@Serializable
+data class FollowedDish(
+    val entryId: String,
+    val dishName: String,
+)
+
+/**
+ * 追更范围。旧版关注记录缺省为整份作品；指定店铺可同时保留其他店的单品关注。
+ * 单店入口默认范围限于该店，由调用方在选择时填入对应条目，不跨店推断。
+ */
+@Serializable
+data class FollowScope(
+    val kind: FollowScopeKind = FollowScopeKind.WHOLE_WORK,
+    val entryIds: List<String> = emptyList(),
+    val dishes: List<FollowedDish> = emptyList(),
+    val dishBaselines: Map<String, com.campuseats.storage.backup.RecommendedDish> = emptyMap(),
+) {
+    internal fun includingShops(selected: FollowScope): FollowScope =
+        if (kind == FollowScopeKind.WHOLE_WORK || selected.kind == FollowScopeKind.WHOLE_WORK) FollowScope()
+        else copy(kind = FollowScopeKind.SELECTED_ENTRIES, entryIds = (entryIds + selected.entryIds).distinct())
+
+    /** 该范围是否覆盖指定条目；单品比对时还需单品名一致。 */
+    fun covers(entryId: String, dishName: String?): Boolean = when (kind) {
+        FollowScopeKind.WHOLE_WORK -> true
+        FollowScopeKind.SELECTED_ENTRIES -> entryId in entryIds || dishes.any { it.entryId == entryId && it.dishName == dishName }
+        FollowScopeKind.SELECTED_DISHES -> dishes.any {
+            it.entryId == entryId && it.dishName == dishName
+        }
+    }
+
+    /** 范围涉及的条目 ID（单品粒度按挂靠条目取并集）。 */
+    fun coveredEntryIds(): Set<String> = when (kind) {
+        FollowScopeKind.WHOLE_WORK -> emptySet()
+        FollowScopeKind.SELECTED_ENTRIES -> entryIds.toSet() + dishes.map { it.entryId }
+        FollowScopeKind.SELECTED_DISHES -> dishes.map { it.entryId }.toSet()
+    }
+}
+
 /** 一个访客本地关注的清单。关注按作品 ID 绑定，不会随复制或导入转移。 */
 @Serializable
 data class FollowedList(
@@ -51,7 +110,28 @@ data class FollowedList(
     val followedAtEpochMillis: Long,
     val baseline: CatalogDelivery,
     val history: List<FollowHistoryEntry> = emptyList(),
-)
+    /** 关注/导入模式；旧版文件缺省为仅关注。 */
+    val mode: FollowMode = FollowMode.FOLLOW_ONLY,
+    /** 追更范围；旧版文件缺省为整份作品。 */
+    val scope: FollowScope = FollowScope(),
+    /** 用户主动跳过、不再提醒普通更新的清单版本号；不改已采用版本，也不取消关注（spec 108）。 */
+    val skippedVersions: List<Int> = emptyList(),
+    /** 作者已移除、追更结束的条目 ID；同名重建带新标识，不继承关注（spec 107、140）。 */
+    val endedEntries: List<String> = emptyList(),
+    /** 作者已移除、追更结束的单品。 */
+    val endedDishes: List<FollowedDish> = emptyList(),
+) {
+    /** 是否参与普通更新追更：仅导入与已取消关注的记录不提示。 */
+    val followsUpdates: Boolean get() = mode != FollowMode.IMPORT_ONLY
+
+    /** 该清单的指定版本是否已被跳过，普通更新提示不屏蔽联系方式停用核对。 */
+    fun isSkipped(version: Int): Boolean = version in skippedVersions
+
+    /** 单品追更是否已因原条目移除而结束。 */
+    fun hasEndedDish(dish: FollowedDish): Boolean = endedDishes.any {
+        it.entryId == dish.entryId && it.dishName == dish.dishName
+    }
+}
 
 class CampusFollowStore(private val directory: File) {
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -88,7 +168,13 @@ class CampusFollowStore(private val directory: File) {
         Unit
     }
 
-    suspend fun follow(work: CatalogWork, baseline: CatalogDelivery, now: Long): FollowedList {
+    suspend fun follow(
+        work: CatalogWork,
+        baseline: CatalogDelivery,
+        now: Long,
+        mode: FollowMode = FollowMode.FOLLOW_ONLY,
+        scope: FollowScope = FollowScope(),
+    ): FollowedList {
         require(baseline.id == work.id && baseline.contentVersion == work.contentVersion)
         val existing = get(work.id)
         val value = FollowedList(
@@ -96,6 +182,71 @@ class CampusFollowStore(private val directory: File) {
             author = work.author, adoptedVersion = work.contentVersion,
             followedAtEpochMillis = existing?.followedAtEpochMillis ?: now,
             baseline = baseline, history = existing?.history.orEmpty(),
+            mode = mode, scope = scope,
+        )
+        save(value)
+        return value
+    }
+
+    /**
+     * 从确认导入响应落一条关注记录；原始目录作品缺失时按交付内容回填元数据。
+     * 仅用于导入后顺带追更的场景；follow-only 走 [follow]。
+     */
+    suspend fun followFromDelivery(
+        work: CatalogWork?,
+        delivery: CatalogDelivery,
+        now: Long,
+        mode: FollowMode = FollowMode.FOLLOW_AND_IMPORT,
+        scope: FollowScope = FollowScope(),
+    ): FollowedList {
+        val meta = work ?: CatalogWork(
+            id = delivery.id, school = delivery.content.school, campus = delivery.content.campus,
+            name = delivery.content.name, author = delivery.content.author, note = delivery.content.note,
+            contentVersion = delivery.contentVersion, updated = delivery.updated,
+            schemaVersion = delivery.content.schemaVersion,
+            senderAppVersion = delivery.content.senderAppVersion,
+            merchants = delivery.content.merchants.mapIndexed { i, m -> CatalogMerchant("m$i", m.name) },
+        )
+        return follow(meta, delivery, now, mode, scope)
+    }
+
+    /** 调整已有关注记录的模式/范围；不存在时不创建空记录。 */
+    suspend fun update(workId: String, mode: FollowMode? = null, scope: FollowScope? = null): FollowedList? {
+        val current = get(workId) ?: return null
+        val value = current.copy(
+            mode = mode ?: current.mode,
+            scope = scope ?: current.scope,
+        )
+        save(value)
+        return value
+    }
+
+    /**
+     * 跳过某一版普通更新提示（spec 108）：只记录被跳过的版本号，不改动已采用版本、
+     * 基线资料，也不取消关注；后续版本仍按本机实际采用的资料计算差异。
+     */
+    suspend fun skipVersion(workId: String, version: Int): FollowedList? {
+        val current = get(workId) ?: return null
+        if (version in current.skippedVersions) return current
+        val value = current.copy(skippedVersions = (current.skippedVersions + version).distinct())
+        save(value)
+        return value
+    }
+
+    /**
+     * 把已被作者移除的条目/单品标记为追更结束（spec 107、140）。本机资料、群绑定与
+     * 出处保留；后续同名重建带新标识，不在已结束集合内，不继承该关注。
+     */
+    suspend fun markEnded(
+        workId: String,
+        entries: Collection<String>,
+        dishes: Collection<FollowedDish> = emptyList(),
+    ): FollowedList? {
+        val current = get(workId) ?: return null
+        val mergedDishes = (current.endedDishes + dishes).distinct()
+        val value = current.copy(
+            endedEntries = (current.endedEntries + entries).distinct(),
+            endedDishes = mergedDishes,
         )
         save(value)
         return value
@@ -115,6 +266,19 @@ class CampusFollowStore(private val directory: File) {
         fileFor(workId).delete()
         Unit
     }
+
+    /** 清空本机全部追更清单（清空恢复 / 回滚路径使用）；空目录安全返回。 */
+    suspend fun clearAll() = withContext(Dispatchers.IO) {
+        directory.listFiles().orEmpty().filter { it.extension == "json" }.forEach { it.delete() }
+        Unit
+    }
+
+    /** 用给定清单整体替换本机追更记录（清空恢复路径）；先清空再逐条落盘，保持去重。 */
+    suspend fun replaceAll(entries: List<FollowedList>) = withContext(Dispatchers.IO) {
+        clearAll()
+        entries.forEach { save(it) }
+        Unit
+    }
 }
 
 data class CatalogFieldChange(
@@ -129,7 +293,12 @@ data class CatalogUpdatedEntry(
     val old: RulePackMerchant,
     val new: RulePackMerchant,
     val changes: List<CatalogFieldChange>,
-)
+    /** 本机人工修改已偏离基线、采纳时必须保留本机的字段（冲突字段）。 */
+    val conflictFields: List<CatalogFieldChange> = emptyList(),
+) {
+    /** 存在人工修改冲突的字段；其余 changes 为可安全采纳的普通修改。 */
+    val cleanChanges: List<CatalogFieldChange> get() = changes.filter { it.field !in conflictFields.map { c -> c.field } }
+}
 
 data class CatalogRemovedEntry(val entryId: String, val name: String, val old: RulePackMerchant)
 
@@ -141,8 +310,29 @@ data class CatalogUpdatePreview(
     val updated: List<CatalogUpdatedEntry>,
     val removed: List<CatalogRemovedEntry>,
 ) {
+    /** 存在冲突字段的条目；其余为可直接采纳的普通修改条目。 */
+    val conflicts: List<CatalogUpdatedEntry> get() = updated.filter { it.conflictFields.isNotEmpty() }
+
+    /** 无冲突、可直接采纳修改的条目。 */
+    val cleanUpdates: List<CatalogUpdatedEntry> get() = updated.filter { it.conflictFields.isEmpty() }
+
     val hasChanges get() = added.isNotEmpty() || updated.isNotEmpty() || removed.isNotEmpty()
+
+    /** 差异摘要：新增 / 修改 / 冲突 / 移除 各计多少，供商家详情与预览页集中展示。 */
+    val summary: CatalogUpdateSummary get() = CatalogUpdateSummary(
+        added = added.size,
+        updated = updated.size,
+        conflicts = conflicts.size,
+        removed = removed.size,
+    )
 }
+
+data class CatalogUpdateSummary(
+    val added: Int,
+    val updated: Int,
+    val conflicts: Int,
+    val removed: Int,
+)
 
 data class CatalogUpdateSelection(
     val addedEntryIds: Set<String> = emptySet(),
@@ -202,20 +392,73 @@ class CampusCatalogUpdateService(
     private val backupService: BackupService,
     private val followStore: CampusFollowStore,
     private val clock: Clock,
+    /** 测试用：在采纳 staged 阶段中途抛错，用于验证失败回退；生产为 null。 */
+    private val applyFailureHook: (suspend () -> Unit)? = null,
 ) {
     private val lock = Mutex()
 
-    suspend fun preview(followed: FollowedList, work: CatalogWork, latest: CatalogDelivery): CatalogUpdatePreview =
-        buildCatalogUpdatePreview(work, followed.baseline, latest)
+    suspend fun preview(followed: FollowedList, work: CatalogWork, latest: CatalogDelivery): CatalogUpdatePreview {
+        val base = buildCatalogUpdatePreview(work, followed.baseline, latest)
+        return enrichConflicts(base)
+    }
+
+    /**
+     * 把本机人工修改与各条目已采纳基线快照比对，标注冲突字段。基线优先取该条目已落库的
+     * 采纳快照（部分采纳内容），缺失时退回清单整体基线，避免把部分采纳后的本机状态误判为冲突。
+     */
+    private suspend fun enrichConflicts(preview: CatalogUpdatePreview): CatalogUpdatePreview {
+        val imports = database.catalogImportDao().forWork(preview.work.id)
+        val localByEntry = imports.associate { it.entryId to it.merchantId }
+        val choices = backupService.rulePackCatalog().choices.associateBy { it.id }
+        val adoptedByEntry = imports.associate { imp ->
+            imp.entryId to runCatching { Json.decodeFromString<RulePackMerchant>(imp.snapshot) }.getOrNull()
+        }
+        val updated = preview.updated.map { entry ->
+            val choice = localByEntry[entry.entryId]?.let { choices[it] } ?: return@map entry
+            val localSnap = ShareableMerchantSnapshot.fromLocal(choice)
+            val oldSnap = ShareableMerchantSnapshot.fromWorkMerchant(adoptedByEntry[entry.entryId] ?: entry.old)
+            val conflictFields = entry.changes.filter {
+                localSnap.canonicalFieldValue(it.field) != oldSnap.canonicalFieldValue(it.field)
+            }
+            entry.copy(conflictFields = conflictFields)
+        }
+        return preview.copy(updated = updated)
+    }
+
+    /** 主动跳过指定版本：不改已采用版本、基线与关注状态（spec 108）。 */
+    suspend fun skip(workId: String, version: Int): FollowedList? = followStore.skipVersion(workId, version)
 
     suspend fun apply(
         work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
     ): CampusUpdateOutcome = lock.withLock {
         check(!selection.isEmpty) { "请至少选择一项要采纳的更新" }
-        val followed = followStore.get(work.id) ?: error("尚未关注这份清单")
+        val followed = followStore.get(work.id) ?: error("尚未关注这份食单")
         if (followed.adoptedVersion >= latest.contentVersion) {
             return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
         }
+        // 采纳前快照关注记录与该清单导入行，供失败时整体回退。
+        val originalImports = database.catalogImportDao().forWork(work.id)
+        try {
+            val staged = database.withTransaction { applyStage(work, latest, selection, followed) }
+            // 本机 DB 写入已随事务提交成功后，再落关注记录；失败时不进入这一步。
+            followStore.save(staged.followed)
+            CampusUpdateOutcome(
+                staged.followed, staged.result, staged.appliedFields,
+            )
+        } catch (t: Throwable) {
+            // Room 事务已回滚本机商家/分组/取餐点/联系方式/导入行；这里再防御性恢复关注文件
+            // 与导入行，保证 adoptedVersion、skipped/ended 标志及本机绑定不被部分写入污染。
+            followStore.save(followed)
+            restoreImports(work.id, originalImports)
+            throw t
+        }
+    }
+
+    /** 在单库事务内完成本机改动；只返回待落库的关注状态与结果，不直接写关注文件。 */
+    private suspend fun applyStage(
+        work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
+        followed: FollowedList,
+    ): StagedApply {
         val preview = buildCatalogUpdatePreview(work, followed.baseline, latest)
         val mapping = database.catalogImportDao().forWork(work.id).associate { it.entryId to it.merchantId }
         val resultAdded = mutableListOf<String>()
@@ -241,6 +484,9 @@ class CampusCatalogUpdateService(
                 d.sourceId in ids && (d.status == TemplateDiffStatus.SKIP || d.status == TemplateDiffStatus.AMBIGUOUS)
             }.map { d -> "新增 ${d.sourceId}：与本机商家重名或需确认，未自动覆盖" }
         }
+
+        // 测试用失败钩子：模拟 staged 中途失败，验证事务回退。
+        applyFailureHook?.invoke()
 
         val now = clock.nowEpochMillis()
         for (entry in preview.updated) {
@@ -290,8 +536,8 @@ class CampusCatalogUpdateService(
             }
         }
 
-        // Removals are informational by default. Explicitly selected removals only delete the draft/import
-        // mapping? Local merchants and their group/source bindings are intentionally never deleted.
+        // Removals are informational by default. Explicitly selected removals only delete the import
+        // mapping; local merchants and their group/source bindings are intentionally never deleted.
         selection.removedEntryIds.forEach { id ->
             val entry = preview.removed.firstOrNull { it.entryId == id }
             if (entry != null) {
@@ -315,13 +561,18 @@ class CampusCatalogUpdateService(
             removed = resultRemoved.distinct(),
             skipped = skipped.distinct(),
         )
+
+        // 作者已移除的范围内条目：结束该条目追更（本机资料、备注与群绑定保留）；
+        // 后续同名重建带新标识，不在已结束集合内，不继承该关注。
+        val inScopeEntries = followed.scope.coveredEntryIds().ifEmpty { followed.baseline.entryIds.toSet() }
+        val newlyEndedEntries = preview.removed.map { it.entryId }.toSet().intersect(inScopeEntries)
         val updatedFollow = followed.copy(
             name = work.name, school = work.school, campus = work.campus, author = work.author,
             adoptedVersion = latest.contentVersion, baseline = latest,
             history = followed.history + history,
+            endedEntries = (followed.endedEntries + newlyEndedEntries).distinct(),
         )
-        followStore.save(updatedFollow)
-        CampusUpdateOutcome(
+        return StagedApply(
             updatedFollow,
             CatalogUpdateApplyResult(
                 added = resultAdded, updated = resultUpdated.distinct(), removed = resultRemoved.distinct(),
@@ -330,6 +581,17 @@ class CampusCatalogUpdateService(
             appliedFields,
         )
     }
+
+    private suspend fun restoreImports(workId: String, originals: List<CatalogImport>) {
+        originals.forEach { database.catalogImportDao().delete(workId, it.entryId) }
+        if (originals.isNotEmpty()) database.catalogImportDao().save(originals)
+    }
+
+    private class StagedApply(
+        val followed: FollowedList,
+        val result: CatalogUpdateApplyResult,
+        val appliedFields: Map<String, Set<ShareableField>>,
+    )
 
     private suspend fun applyLocalField(
         merchantId: String, field: ShareableField,
@@ -391,7 +653,7 @@ class CampusCatalogUpdateService(
                 newSnap.contacts.forEach { contact ->
                     database.merchantContactDao().insert(MerchantContactEntity(
                         merchantId = merchantId, wechatId = contact.wechatId, phone = contact.phone,
-                        qrBase64 = contact.qrBase64, joinInstructions = contact.joinInstructions,
+                        qrBase64 = "", joinInstructions = contact.joinInstructions,
                     ))
                 }
             }

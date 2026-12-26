@@ -9,7 +9,7 @@ html {
   --paper: #fff9eb;
   --red: #fa5027;
   --bar: 84px;
-  color-scheme: only light;
+  color-scheme: light;
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
   scroll-padding-top: var(--bar);
@@ -51,7 +51,7 @@ header button { display: none; }
   font-weight: bold;
   padding: 10px 24px;
 }
-.cta { background: var(--red); color: white; order: 1; }
+.cta { background: #c83710; color: white; order: 1; }
 .copy .actions { display: flex; gap: 1em; font-size: clamp(16px,1.4vw,21px); }
 .copy .actions a { height: 3.25em; padding: 0 1.35em; order: 0; }
 .copy .actions svg { width: 1.15em; margin-right: .5em; fill: none; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
@@ -61,7 +61,7 @@ main { overflow: clip; }
 .copy { width: 51%; z-index: 1; }
 h1 { font: 900 min(7.45vw,116px)/1.15 Cover,sans-serif; letter-spacing: .005em; }
 h1 { position: relative; white-space: nowrap; }
-#intro em { position: relative; font-style: normal; color: var(--red); }
+#intro em { position: relative; font-style: normal; color: #df4017; }
 #intro em::after {
   content: "";
   position: absolute;
@@ -148,6 +148,28 @@ h1 { position: relative; white-space: nowrap; }
   .brand img { width: 32px; height: 30px; margin-right: 0; }
   .bar .cta { padding-inline: 12px; }
 }
+/* Keep chapter artwork and its paper palette independent of the cover. */
+@media (prefers-color-scheme: dark) and (forced-colors: none) {
+  html { background: #271c16; }
+  header, #intro, footer {
+    color-scheme: dark;
+    --ink: #fff4dd;
+    --paper: #271c16;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  header { border-color: #ffdfad38; }
+  .brand img { background: #fff4dd; border-radius: 50%; padding: 3px; }
+  nav a:hover, #intro em { color: #ff946a; }
+  #intro em::after { background: #99501e; }
+  #intro small { color: #e1c4a8; }
+  .cta { background: #ff875b; color: #27170f; }
+  .cta, .copy .actions a { box-shadow: 2px 3px #100b08; }
+  :is(.cta, .copy .actions a):hover { box-shadow: 1px 1px #100b08; }
+  .doodles .emphasis { stroke: #ffdfad; }
+  .phone { box-shadow: inset 0 0 0 2px #816856, 0 0 0 2px #ffdfad, 3px 24px 35px #100b0880; }
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .brand img { transition: transform 240ms cubic-bezier(.34,1.38,.64,1); }
   .brand:hover img { transform: rotate(-8deg) scale(1.06); }

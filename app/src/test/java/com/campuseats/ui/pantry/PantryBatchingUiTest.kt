@@ -90,6 +90,7 @@ class PantryBatchingUiTest {
                 orderId = "o-2", activityId = "a-2", merchantId = "bakery",
                 merchantName = "待入库吐司社", itemNames = listOf("吐司"), totalItemCount = 1,
                 shipLabel = null, awaitingImport = true,
+                state = com.campuseats.storage.OrderFulfillmentState.AWAITING_IMPORT,
             ),
         ),
     )

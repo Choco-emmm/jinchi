@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.CaptureLeadSource
@@ -147,10 +148,11 @@ class MerchantPickerUiTest {
                 onDeleteActivity = {},
             )
         }
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
 
         // 有候选店名但未绑定：按钮必须是「绑定商家」，不能误导为可直接转活动。
-        composeRule.onNodeWithText("绑定商家").assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_convert_0").performClick()
+        composeRule.onNodeWithText("绑定商家").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_merchant_picker_row_m-2").performClick()
         assertThat(convertedMerchantId).isEqualTo("m-2")
     }

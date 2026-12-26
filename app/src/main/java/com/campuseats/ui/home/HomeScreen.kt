@@ -65,6 +65,7 @@ import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.HomeGroupSummary
+import com.campuseats.storage.LocalProfile
 import com.campuseats.storage.MealHomeSection
 import com.campuseats.storage.MealPlanningPreferences
 import com.campuseats.storage.OnboardingDraft
@@ -117,6 +118,12 @@ data class HomeScreenSlots(
     val tasteProfileEntry: @Composable () -> Unit = {},
     val authorAccountEntry: @Composable () -> Unit = {},
     val myListsEntry: (@Composable () -> Unit)? = null,
+    val profile: LocalProfile? = null,
+    val hideAmounts: Boolean = false,
+    val onOpenReview: () -> Unit = {},
+    val onOpenCalendar: () -> Unit = {},
+    val onSaveProfile: (LocalProfile) -> Unit = {},
+    val onToggleHideAmounts: (Boolean) -> Unit = {},
     val quickAdd: QuickAddActions = QuickAddActions(),
 )
 
@@ -159,6 +166,8 @@ fun HomeScreen(
     onboardingDraft: OnboardingDraft? = null,
     onSaveOnboardingDraft: (OnboardingDraft?) -> Unit = {},
     onSaveOnboardingTaste: (List<String>, List<String>, Long?) -> Unit = { _, _, _ -> },
+    pendingShareCount: Int = 0,
+    onPendingShares: () -> Unit = onOpenCampusLists,
     keepAlivePending: Boolean = false,
     defaultProvince: String? = null,
     copyGuideDirectJump: Boolean = false,
@@ -174,6 +183,7 @@ fun HomeScreen(
     pantryStock: List<PantryItem> = emptyList(),
     pantryMerchantNames: Map<String, String> = emptyMap(),
     zoneId: ZoneId = ZoneId.systemDefault(),
+    nowEpochMillis: Long = 0L,
     bookableActivities: List<GroupBuyActivity> = emptyList(),
     onlineGroupBuyActivities: List<GroupBuyActivity> = emptyList(),
     pendingVerificationActivities: List<GroupBuyActivity> = emptyList(),
@@ -181,12 +191,18 @@ fun HomeScreen(
     pendingPickupEntries: List<PendingPickupEntry> = emptyList(),
     takeoutOrders: List<com.campuseats.takeout.TakeoutOrder> = emptyList(),
     onMarkTakeoutPickedUp: (String) -> Unit = {},
+    onConfirmTakeoutOwnMeal: (String) -> Unit = {},
+    onMarkTakeoutOtherPerson: (String) -> Unit = {},
+    onMarkTakeoutDrink: (String) -> Unit = {},
     homeMerchantNames: Map<String, String> = emptyMap(),
     onOpenGroupActivity: (GroupBuyActivity) -> Unit = {},
     onCompleteCampusActivity: (String) -> Unit = {},
     pickupPointName: (String?) -> String? = { null },
     onHomeSectionUse: (MealHomeSection) -> Unit = {},
     mealRecords: List<MealRecord> = emptyList(),
+    direct: List<com.campuseats.storage.Purchase> = emptyList(),
+    purchaseOrders: List<com.campuseats.storage.GroupBuyOrder> = emptyList(),
+    purchaseStock: List<com.campuseats.storage.PantryItem> = emptyList(),
 ) {
     if (mealPlanningOnboardingPending) {
         MealGuide(
@@ -201,6 +217,8 @@ fun HomeScreen(
             onModel = onOpenByokSettings,
             onRestore = onOpenBackup,
             onSkip = onSkipMealPlanningOnboarding,
+            pendingShareCount = pendingShareCount,
+            onPendingShares = onPendingShares,
         )
         return
     }
@@ -394,6 +412,9 @@ fun HomeScreen(
                     pendingPickupEntries = pendingPickupEntries,
                     takeoutOrders = takeoutOrders,
                     onMarkTakeoutPickedUp = onMarkTakeoutPickedUp,
+                    onConfirmTakeoutOwnMeal = onConfirmTakeoutOwnMeal,
+                    onMarkTakeoutOtherPerson = onMarkTakeoutOtherPerson,
+                    onMarkTakeoutDrink = onMarkTakeoutDrink,
                     homeMerchantNames = homeMerchantNames,
                     onOpenGroupActivity = onOpenGroupActivity,
                     onCompleteCampusActivity = onCompleteCampusActivity,
@@ -463,6 +484,17 @@ fun HomeScreen(
                         myListsEntry = slots.myListsEntry,
                         authorAccountEntry = slots.authorAccountEntry,
                         mealRecords = mealRecords,
+                        direct = direct,
+                        purchaseOrders = purchaseOrders,
+                        purchaseStock = purchaseStock,
+                        profile = slots.profile,
+                        hideAmounts = slots.hideAmounts,
+                        zoneId = zoneId,
+                        nowEpochMillis = nowEpochMillis,
+                        onOpenReview = slots.onOpenReview,
+                        onOpenCalendar = slots.onOpenCalendar,
+                        onSaveProfile = slots.onSaveProfile,
+                        onToggleHideAmounts = slots.onToggleHideAmounts,
                         copyGuideDirectJump = copyGuideDirectJump,
                         onToggleCopyGuideDirectJump = onToggleCopyGuideDirectJump,
                         onResetCopyGuideDirectJump = onResetCopyGuideDirectJump,
@@ -512,6 +544,9 @@ private fun TodayActionHomeBody(
     pendingPickupEntries: List<PendingPickupEntry>,
     takeoutOrders: List<com.campuseats.takeout.TakeoutOrder>,
     onMarkTakeoutPickedUp: (String) -> Unit,
+    onConfirmTakeoutOwnMeal: (String) -> Unit,
+    onMarkTakeoutOtherPerson: (String) -> Unit,
+    onMarkTakeoutDrink: (String) -> Unit,
     homeMerchantNames: Map<String, String>,
     onOpenGroupActivity: (GroupBuyActivity) -> Unit,
     onCompleteCampusActivity: (String) -> Unit = {},
@@ -609,6 +644,9 @@ private fun TodayActionHomeBody(
                 HomeTakeoutSection(
                     orders = takeoutOrders,
                     onMarkedPickedUp = onMarkTakeoutPickedUp,
+                    onConfirmOwnMeal = onConfirmTakeoutOwnMeal,
+                    onMarkOtherPerson = onMarkTakeoutOtherPerson,
+                    onMarkDrink = onMarkTakeoutDrink,
                 )
             }
         }

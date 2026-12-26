@@ -90,7 +90,7 @@ class RulePackImportUiTest {
     private fun chooseImport(name: String = "rules.json") {
         compose.waitForText(name).assertExists()
         compose.onNodeWithText("确认导入").assertDoesNotExist()
-        compose.waitForText("同校清单增量导入").performClick()
+        compose.waitForText("食单增量导入").performClick()
     }
 
     @Test
@@ -132,7 +132,7 @@ class RulePackImportUiTest {
         compose.waitForText("午餐档").assertIsOn()
         assertThat(runBlocking { container.backupService.exportFull() }.merchants).isEmpty()
         compose.onNodeWithText("确认导入").performClick()
-        compose.waitForText("导入同校清单")
+        compose.waitForText("个人备份与恢复")
         compose.onNodeWithText("继续导入 newer.json").assertDoesNotExist()
         assertThat(runBlocking { upgraded.backupService.exportFull() }.merchants).hasSize(1)
     }
@@ -161,9 +161,9 @@ class RulePackImportUiTest {
         compose.onNodeWithText("取消").performClick()
         deliver(send, "晚餐档")
         compose.onNodeWithText("取消").performClick()
-        compose.waitForText("导入同校清单")
+        compose.waitForText("个人备份与恢复")
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("导入同校清单").assertDoesNotExist()
+        compose.onNodeWithText("个人备份与恢复").assertDoesNotExist()
     }
 
     @Test
@@ -326,7 +326,8 @@ class RulePackImportUiTest {
         compose.waitForIdle()
         assertThat(runBlocking { container.backupService.exportFull() }.merchants).isEmpty()
         compose.runOnIdle { external.value = false }
-        click("导入同校清单")
+        click("前往制作与导入食单")
+        click("导入食单")
         chooseImport()
         compose.waitForText("分组 未选分组").assertExists()
         compose.onNodeWithText("常用取餐点 未选地点").assertExists()
@@ -337,7 +338,7 @@ class RulePackImportUiTest {
                 click()
                 click()
             }
-        compose.waitForText("导入同校清单")
+        compose.waitForText("个人备份与恢复")
         val saved = runBlocking { container.backupService.exportFull() }
         assertThat(saved.merchants.map { it.name }).containsExactly("早茶")
         assertThat(saved.groups).isEmpty()
@@ -402,7 +403,7 @@ class RulePackImportUiTest {
         compose.onNodeWithText("确认导入").assertIsNotEnabled()
         // Cancel before confirmation leaves zero added merchants, groups, pickup points, or duplicate contacts.
         compose.onNodeWithText("取消").performScrollTo().performClick()
-        compose.waitForText("导入同校清单")
+        compose.waitForText("个人备份与恢复")
         val afterCancel = runBlocking { container.backupService.exportFull() }
         assertThat(afterCancel.merchants.map { it.name }).containsExactly("老张轻食")
         assertThat(afterCancel.groups).isEmpty()
@@ -426,5 +427,43 @@ class RulePackImportUiTest {
         assertThat(afterMerge.pickupPoints.map { it.name }).containsExactly("东门")
         assertThat(afterMerge.groups.map { it.name }).containsExactly("未提交分组")
         assertThat(afterMerge.merchantContacts).hasSize(1)
+    }
+
+    @Test
+    fun personalBackupShareIsRoutedToRestoreEntryNotTemplateImport() {
+        val uri = Uri.parse("content://example.test/files/backup.json")
+        val container = newContainer()
+        shadowOf(context.contentResolver).registerInputStream(
+            uri,
+            """{"schemaVersion":2,"mode":"FULL","exportedAtEpochMillis":1,"merchants":[]}""".byteInputStream(),
+        )
+        val pending = mutableStateOf<String?>(uri.toString())
+        compose.setThemedContent {
+            CampusEatsApp(container, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+        }
+
+        // 个人全量备份与清单入口分开：不出现清单增量导入，只引导到备份恢复入口。
+        compose.waitForText("这是个人全量备份").assertIsDisplayed()
+        compose.onNodeWithText("食单增量导入").assertDoesNotExist()
+        compose.onNodeWithText("前往备份恢复").performClick()
+        compose.waitForIdle()
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
+    }
+
+    @Test
+    fun unrecognizedShareOpensInvalidDialogWithoutPreviewOrImport() {
+        val uri = Uri.parse("content://example.test/files/garbage.json")
+        val container = newContainer()
+        shadowOf(context.contentResolver).registerInputStream(uri, "这不是 JSON 文件".byteInputStream())
+        val pending = mutableStateOf<String?>(uri.toString())
+        compose.setThemedContent {
+            CampusEatsApp(container, openedRulePackUri = pending.value, onRulePackUriConsumed = { pending.value = null })
+        }
+
+        compose.waitForText("无法识别这份文件").assertIsDisplayed()
+        compose.onNodeWithText("确认导入").assertDoesNotExist()
+        compose.onNodeWithText("知道了").performClick()
+        compose.waitForIdle()
+        assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
     }
 }

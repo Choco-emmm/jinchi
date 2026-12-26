@@ -25,14 +25,14 @@ internal fun AuthorFeedbackSection(
     onIgnore: (FeedbackItem) -> Unit,
     loadFailed: Boolean = false,
 ) {
-    Text("清单反馈", style = MaterialTheme.typography.titleMedium)
+    Text("食单反馈", style = MaterialTheme.typography.titleMedium)
     Text(
-        "读者对具体清单商家的纠错或补充只发给你，不会公开展示或变成管理员举报。采纳只写入本机草稿，不自动提交或发布。",
+        "读者对具体食单商家的纠错或补充只发给你，不会公开展示或变成管理员举报。采纳只写入本机草稿，不自动提交或发布。",
         style = MaterialTheme.typography.bodySmall,
     )
     if (message.isNotBlank()) Text(message)
     if (items.isEmpty() && !loadFailed) {
-        Text("暂无清单反馈", style = MaterialTheme.typography.bodySmall)
+        Text("暂无食单反馈", style = MaterialTheme.typography.bodySmall)
         return
     }
     items.forEach { item ->
@@ -47,6 +47,9 @@ internal fun AuthorFeedbackSection(
                     "《${item.workName}》· ${item.merchantName} · 第${item.workVersion}版",
                     style = MaterialTheme.typography.bodyMedium,
                 )
+                if (item.school.isNotBlank() || item.campus.isNotBlank()) {
+                    Text("来源：${item.school} ${item.campus}".trim(), style = MaterialTheme.typography.bodySmall)
+                }
                 Text(
                     if (item.kind == "supplement") "补充资料" else "资料有误",
                     style = MaterialTheme.typography.labelMedium,

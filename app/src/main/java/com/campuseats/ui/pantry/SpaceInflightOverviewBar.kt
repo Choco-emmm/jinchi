@@ -41,6 +41,7 @@ import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.ZoneSpaceSummary
+import com.campuseats.storage.capComparisonText
 
 /**
  * 囤货视图顶部的紧凑可折叠「空间与在途排单」概览条：
@@ -87,7 +88,11 @@ fun SpaceInflightOverviewBar(
                     )
                     Text(
                         text = buildString {
-                            append("现货 $totalStock 件 · 在途 ${snapshot.inflightItemCount} 件")
+                            append("现货 $totalStock 件")
+                            if (snapshot.pendingShipmentItemCount > 0) {
+                                append(" · 待发货 ${snapshot.pendingShipmentItemCount} 件")
+                            }
+                            append(" · 运输中 ${snapshot.inflightItemCount} 件")
                             if (snapshot.awaitingImportItemCount > 0) {
                                 append(" · 待入库 ${snapshot.awaitingImportItemCount} 件")
                             }
@@ -117,9 +122,19 @@ fun SpaceInflightOverviewBar(
                     )
                 }
 
+                if (snapshot.pendingShipmentOrders.isNotEmpty()) {
+                    Text(
+                        text = "待发货（${snapshot.pendingShipmentOrders.size}）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    snapshot.pendingShipmentOrders.forEach { entry ->
+                        InflightOrderCard(entry) { onOpenActivity(entry.activityId) }
+                    }
+                }
                 if (snapshot.inflightOrders.isNotEmpty()) {
                     Text(
-                        text = "在途（${snapshot.inflightOrders.size}）",
+                        text = "运输中（${snapshot.inflightOrders.size}）",
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -229,10 +244,30 @@ private fun ZoneSpaceRow(
                 fontWeight = FontWeight.SemiBold,
             )
             Text(
-                text = "${zone.currentItemCount} 件",
+                text = zone.capComparisonText(),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+
+        // 手动状态与备注优先展示；仅在已设上限时显示件数对比，不从件数推断体积。
+        if (zone.manualStatus != PantrySpaceStatus.UNSET || !zone.capacityNote.isNullOrBlank()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (zone.manualStatus != PantrySpaceStatus.UNSET) {
+                    Text(
+                        text = zone.manualStatus.displayName,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                zone.capacityNote?.takeIf { it.isNotBlank() }?.let { note ->
+                    Text(
+                        text = "备注：$note",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         FlowRow(
@@ -312,7 +347,7 @@ private fun InflightOrderCard(entry: InflightOrderEntry, onClick: () -> Unit) {
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusPill(
-                        text = if (entry.awaitingImport) "待入库" else "在途",
+                        text = entry.state.shortLabel,
                         containerColor = if (entry.awaitingImport) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
@@ -340,6 +375,13 @@ private fun InflightOrderCard(entry: InflightOrderEntry, onClick: () -> Unit) {
             entry.shipLabel?.let { label ->
                 Text(
                     text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!entry.notes.isNullOrBlank()) {
+                Text(
+                    text = "备注：${entry.notes}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

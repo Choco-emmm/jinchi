@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet">
+  <meta name="referrer" content="no-referrer">
+  <meta name="color-scheme" content="light dark">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>朋友的分享 · 今吃</title>
+  <link rel="icon" href="../assets/favicon.svg">
+  <link rel="stylesheet" href="style.css">
+  <script defer src="main.js"></script>
+</head>
+<body>
+  <main>
+    <header><a href="../"><img src="../assets/bowl.svg" alt="">今吃</a><span>朋友分享</span></header>
+    <section aria-live="polite">
+      <p id="stamp">今吃食单</p>
+      <h1 id="title">正在查看分享…</h1>
+      <p id="note"></p>
+      <div id="cards"></div>
+    </section>
+    <button hidden id="retry">重新查看</button>
+    <footer hidden id="actions">
+      <a class="primary" id="open">打开今吃</a>
+      <button id="copy">复制口令</button>
+      <p id="hint" role="status">微信内无法打开？请在浏览器中打开，或复制口令到今吃的「发现食单」。</p>
+      <a href="../download/" target="_blank" rel="noopener noreferrer">下载今吃 ↗</a>
+      <span>安装后回到本页，再点「打开今吃」。</span>
+      <details id="report">
+        <summary>举报这条分享</summary>
+        <form id="report-form">
+          <label>请注明商家和涉及的问题，勿填写个人联系方式
+            <textarea id="complaint" required maxlength="500" rows="3"></textarea>
+          </label>
+          <button type="submit">提交举报</button>
+          <p role="status" id="report-result"></p>
+        </form>
+      </details>
+    </footer>
+  </main>
+</body>
+</html>

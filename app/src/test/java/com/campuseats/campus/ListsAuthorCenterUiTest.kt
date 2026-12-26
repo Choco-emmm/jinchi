@@ -155,8 +155,8 @@ class ListsAuthorCenterUiTest {
         compose.waitForTag("profile_creator").performScrollTo().performClick()
 
         // 无创作经历：收为制作入口，保留登录可选。
-        compose.onNodeWithText("制作清单").assertIsDisplayed()
-        compose.onNodeWithText("还没有本机清单草稿。可以先制作一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。")
+        compose.onNodeWithText("制作食单").assertIsDisplayed()
+        compose.onNodeWithText("还没有本机食单草稿。可以先制作一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。")
             .assertIsDisplayed()
 
         // 没有未读依据：不展示反馈/作品数字角标。
@@ -175,7 +175,7 @@ class ListsAuthorCenterUiTest {
         // 访客有草稿：只保留本机草稿续编、来源标注与差异合并；不挂载投稿、已发布作品与读者反馈区块。
         compose.waitForText("早餐合集").assertIsDisplayed()
         compose.onNodeWithText("投稿与审核").assertDoesNotExist()
-        compose.onNodeWithText("清单反馈").assertDoesNotExist()
+        compose.onNodeWithText("食单反馈").assertDoesNotExist()
         compose.onNodeWithText("投稿 · 早餐合集").assertDoesNotExist()
 
         // 本机草稿免登录可见并可继续编辑。

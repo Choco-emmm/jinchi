@@ -184,6 +184,92 @@ class PantrySpaceInflightServiceTest {
     }
 
     @Test
+    fun unsetStorageType_isExcludedFromPhysicalZoneCounts() = runTest {
+        val merchantId = createMerchant("未归位店")
+        stockItem(merchantId, "未归位干货", 2, PantryStorageType.UNSET)
+        stockItem(merchantId, "冷藏奶", 1, PantryStorageType.FRIDGE)
+
+        val snapshot = service.observeSnapshot().first()
+
+        // 未设置不属于任何物理温区，三温区汇总只覆盖常温 / 冷藏 / 冷冻。
+        assertThat(snapshot.zones.map { it.storageType })
+            .containsExactly(PantryStorageType.ROOM_TEMP, PantryStorageType.FRIDGE, PantryStorageType.FREEZER)
+        assertThat(snapshotZone(snapshot, PantryStorageType.ROOM_TEMP).currentItemCount).isEqualTo(0)
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(1)
+        assertThat(snapshotZone(snapshot, PantryStorageType.FREEZER).currentItemCount).isEqualTo(0)
+    }
+
+    @Test
+    fun zoneCountsRefreshAfterImportConsumeRezoneUndoAndCapClear() = runTest {
+        val merchantId = createMerchant("联动汇总店")
+        val saved = pantry.upsert(
+            PantryItemDraft(
+                merchantId = merchantId,
+                itemName = "冷藏奶",
+                quantity = 2,
+                unit = "份",
+                storageType = PantryStorageType.FRIDGE,
+            ),
+        )
+
+        // 入库后：冷藏 2 件。
+        var snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(2)
+
+        // 扣减一件：冷藏 1 件。
+        pantry.consumeOne(saved.id)
+        snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(1)
+
+        // 恢复（撤销扣减）：冷藏回到 2 件。
+        pantry.undoLastConsumption(saved.id)
+        snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(2)
+
+        // 换温区到常温：冷藏清零，常温 2 件。
+        val current = pantry.observeStock().first().single()
+        pantry.editStock(
+            current,
+            PantryItemDraft(
+                id = current.id,
+                merchantId = current.merchantId,
+                itemName = current.itemName,
+                quantity = current.quantity,
+                unit = current.unit,
+                storageType = PantryStorageType.ROOM_TEMP,
+            ),
+        )
+        snapshot = service.observeSnapshot().first()
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).currentItemCount).isEqualTo(0)
+        assertThat(snapshotZone(snapshot, PantryStorageType.ROOM_TEMP).currentItemCount).isEqualTo(2)
+
+        // 设上限后给出剩余件数；清除上限后剩余与推导状态一并回退为未设置。
+        prefs.setPantrySoftItemCap(PantryStorageType.ROOM_TEMP, 5)
+        snapshot = service.observeSnapshot().first()
+        val roomWithCap = snapshotZone(snapshot, PantryStorageType.ROOM_TEMP)
+        assertThat(roomWithCap.softItemCap).isEqualTo(5)
+        assertThat(roomWithCap.remainingAgainstCap).isEqualTo(3)
+
+        prefs.setPantrySoftItemCap(PantryStorageType.ROOM_TEMP, null)
+        snapshot = service.observeSnapshot().first()
+        val roomCleared = snapshotZone(snapshot, PantryStorageType.ROOM_TEMP)
+        assertThat(roomCleared.softItemCap).isNull()
+        assertThat(roomCleared.remainingAgainstCap).isNull()
+        assertThat(roomCleared.effectiveStatus).isEqualTo(PantrySpaceStatus.UNSET)
+    }
+
+    @Test
+    fun capacityNoteFlowsThroughToZoneSummary() = runTest {
+        val merchantId = createMerchant("备注店")
+        stockItem(merchantId, "冷藏货", 1, PantryStorageType.FRIDGE)
+        prefs.setPantryCapacityNote(PantryStorageType.FRIDGE, "两层搁架，勿叠高")
+
+        val snapshot = service.observeSnapshot().first()
+
+        assertThat(snapshotZone(snapshot, PantryStorageType.FRIDGE).capacityNote).isEqualTo("两层搁架，勿叠高")
+    }
+
+    @Test
     fun inflight_listsOnlyOnlineGroupBuyNotImported() = runTest {
         val onlineMerchantId = createMerchant("线上面包房")
         val campusMerchantId = createMerchant("食堂团餐")
@@ -252,6 +338,7 @@ class PantrySpaceInflightServiceTest {
             GroupBuyOrderDraft(
                 activityId = activity.id,
                 items = listOf(GroupBuyOrderItem("贝果", 2, 1000)),
+                shipDateEpochDay = 20_000L,
             ),
         )
         val received = orders.upsert(
@@ -266,6 +353,7 @@ class PantrySpaceInflightServiceTest {
 
         assertThat(snapshot.inflightOrders.map { it.orderId }).containsExactly(transit.id)
         assertThat(snapshot.receivedOrders.map { it.orderId }).containsExactly(received.id)
+        assertThat(snapshot.pendingShipmentOrders).isEmpty()
         assertThat(snapshot.inflightItemCount).isEqualTo(2)
         assertThat(snapshot.awaitingImportItemCount).isEqualTo(1)
         assertThat(snapshot.receivedOrders.single().awaitingImport).isTrue()
@@ -273,10 +361,66 @@ class PantrySpaceInflightServiceTest {
     }
 
     @Test
+    fun threeGroups_splitByEvidenceAndCarryNotes() = runTest {
+        val merchant = createMerchant("三态订单店")
+        val activity = activities.upsert(
+            GroupBuyActivityDraft(
+                merchantId = merchant,
+                activityMode = GroupBuyActivityMode.ONLINE_GROUP_BUY,
+                disposition = GroupBuyDisposition.JOINED,
+            ),
+        )
+        val pending = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("待定款", 1, 800)),
+                notes = "还没发货",
+            ),
+        )
+        val transit = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("在途款", 2, 900)),
+                shipDateEpochDay = 20_000L,
+                notes = "放自提柜",
+            ),
+        )
+        val received = orders.upsert(
+            GroupBuyOrderDraft(
+                activityId = activity.id,
+                items = listOf(GroupBuyOrderItem("已收款", 1, 700)),
+            ),
+        )
+        orders.setReceived(received.id, true)
+
+        val snapshot = service.observeSnapshot().first()
+
+        assertThat(snapshot.pendingShipmentOrders.map { it.orderId }).containsExactly(pending.id)
+        assertThat(snapshot.inflightOrders.map { it.orderId }).containsExactly(transit.id)
+        assertThat(snapshot.receivedOrders.map { it.orderId }).containsExactly(received.id)
+
+        val pendingEntry = snapshot.pendingShipmentOrders.single()
+        assertThat(pendingEntry.state).isEqualTo(OrderFulfillmentState.PENDING_SHIPMENT)
+        assertThat(pendingEntry.notes).isEqualTo("还没发货")
+        val transitEntry = snapshot.inflightOrders.single()
+        assertThat(transitEntry.state).isEqualTo(OrderFulfillmentState.IN_TRANSIT)
+        assertThat(transitEntry.notes).isEqualTo("放自提柜")
+        assertThat(snapshot.receivedOrders.single().state).isEqualTo(OrderFulfillmentState.AWAITING_IMPORT)
+
+        assertThat(snapshot.pendingShipmentItemCount).isEqualTo(1)
+        assertThat(snapshot.inflightItemCount).isEqualTo(2)
+        assertThat(snapshot.awaitingImportItemCount).isEqualTo(1)
+    }
+
+    @Test
     fun onlyExplicitlyReceivedOrderLeavesInflightEvenIfMerchantClosed() = runTest {
         val merchant = createMerchant("两笔订单")
         val activity = activities.upsert(GroupBuyActivityDraft(merchantId = merchant, isClosed = true))
-        val draft = GroupBuyOrderDraft(activityId = activity.id, items = listOf(GroupBuyOrderItem("吐司", 2, 1000)))
+        val draft = GroupBuyOrderDraft(
+            activityId = activity.id,
+            items = listOf(GroupBuyOrderItem("吐司", 2, 1000)),
+            shipDateEpochDay = 20_000L,
+        )
         val a = orders.upsert(draft)
         val b = orders.upsert(draft)
         orders.setReceived(a.id, true)
@@ -299,6 +443,7 @@ class PantrySpaceInflightServiceTest {
             GroupBuyOrderDraft(
                 activityId = activity.id,
                 items = listOf(GroupBuyOrderItem("冷冻贝果", 2, 1200)),
+                shipDateEpochDay = 20_000L,
             ),
         )
 
@@ -321,6 +466,8 @@ class PantrySpaceInflightServiceTest {
 
         val snapshot = service.observeSnapshot().first()
         assertThat(snapshot.inflightOrders).isEmpty()
+        assertThat(snapshot.receivedOrders).isEmpty()
+        assertThat(snapshot.pendingShipmentOrders).isEmpty()
         assertThat(snapshot.inflightItemCount).isEqualTo(0)
     }
 

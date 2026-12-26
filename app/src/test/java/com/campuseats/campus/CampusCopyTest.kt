@@ -1,6 +1,7 @@
 package com.campuseats.campus
 
 import com.campuseats.storage.backup.CampusListDraftStore
+import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.update.AppVersion
@@ -30,6 +31,25 @@ class CampusCopyTest {
                 schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current,
             ),
         )
+    }
+
+    @Test
+    fun copiesRecommendationOnlyDeliveryAndKeepsRecommendations() = runBlocking<Unit> {
+        val rec = ListRecommendation(
+            id = "r1", kind = ListRecommendation.KIND_ITEM, name = "打抛饭",
+            merchantName = "泰岛蛋", reason = "锅气足",
+        )
+        val original = CatalogDelivery(
+            id = "work-rec", contentVersion = 1, updated = 1_760_000_000L, entryIds = emptyList(),
+            content = Submission(
+                school = "示例大学", campus = "东区", name = "只推一道菜", author = "原作者", note = "",
+                merchants = emptyList(), schemaVersion = RULE_PACK_VERSION,
+                senderAppVersion = AppVersion.current, recommendations = listOf(rec),
+            ),
+        )
+        val draft = buildCopiedDraft(original)
+        assertThat(draft.merchants).isEmpty()
+        assertThat(draft.recommendations).containsExactly(rec)
     }
 
     @Test

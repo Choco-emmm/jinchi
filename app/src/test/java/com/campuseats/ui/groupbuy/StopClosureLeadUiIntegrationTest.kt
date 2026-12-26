@@ -149,6 +149,7 @@ class StopClosureLeadUiIntegrationTest {
                 onDeleteActivity = { _ -> },
             )
         }
+        composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
     }
 
     @Test
@@ -173,11 +174,11 @@ class StopClosureLeadUiIntegrationTest {
         }
 
         // AC1：线索卡片展示停接触发依据、待确认原因与候选场次列表。
-        composeRule.onNodeWithTag("lead_stop_basis_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("lead_stop_basis_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_stop_basis_0").assert(hasText("停接词“停接”", substring = true))
-        composeRule.onNodeWithTag("lead_stop_reason_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("lead_stop_reason_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_stop_reason_0").assert(hasText("只有用餐日", substring = true))
-        composeRule.onNodeWithText("2 场候选活动").assertIsDisplayed()
+        composeRule.onNodeWithText("2 场候选活动").performScrollTo().assertIsDisplayed()
 
         // AC3：未确认前活动状态保持原值。
         val lunchBefore = activities.getActivity(lunch.id)!!

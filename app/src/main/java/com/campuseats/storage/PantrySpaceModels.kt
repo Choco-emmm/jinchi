@@ -33,6 +33,13 @@ data class ZoneSpaceSummary(
     val remainingAgainstCap: Int?,
 )
 
+/**
+ * 件数对比文案：仅在已设上限时显示「16 / 20 件」；未设上限只给现货件数。
+ * 件数只反映相对用户设定上限的数量，不据此推断实际体积。
+ */
+fun ZoneSpaceSummary.capComparisonText(): String =
+    softItemCap?.let { cap -> "$currentItemCount / $cap 件" } ?: "$currentItemCount 件"
+
 /** 一笔「已下单、尚未一键入库」的线上团购跟团订单在途排单。 */
 data class InflightOrderEntry(
     val activityId: String,
@@ -45,6 +52,10 @@ data class InflightOrderEntry(
     val shipLabel: String?,
     /** true 表示已收货、等待一键入库；false 表示仍在途。 */
     val awaitingImport: Boolean = false,
+    /** 履约状态派生自订单真实证据，三处在途视图共用同一口径。 */
+    val state: OrderFulfillmentState = OrderFulfillmentState.IN_TRANSIT,
+    /** 订单备注（如有）；在途列表与订单详情保持同一订单口径。 */
+    val notes: String? = null,
 )
 
 /**
@@ -56,10 +67,19 @@ data class PantrySpaceSnapshot(
     val inflightOrders: List<InflightOrderEntry>,
     /** 已收货、等待一键入库的跟团订单；与在途订单分组展示。 */
     val receivedOrders: List<InflightOrderEntry> = emptyList(),
+    /** 待发货：已下单但尚无发货 / 预计收货证据的跟团订单，单独成组可查。 */
+    val pendingShipmentOrders: List<InflightOrderEntry> = emptyList(),
 ) {
     /** 全部在途跟团订单的件数压力合计。 */
     val inflightItemCount: Int get() = inflightOrders.sumOf { it.totalItemCount }
 
     /** 已收货待入库订单的件数合计。 */
     val awaitingImportItemCount: Int get() = receivedOrders.sumOf { it.totalItemCount }
+
+    /** 待发货订单的件数合计。 */
+    val pendingShipmentItemCount: Int get() = pendingShipmentOrders.sumOf { it.totalItemCount }
+
+    val hasPendingOrders: Boolean
+        get() = inflightOrders.isNotEmpty() || receivedOrders.isNotEmpty() ||
+            pendingShipmentOrders.isNotEmpty()
 }

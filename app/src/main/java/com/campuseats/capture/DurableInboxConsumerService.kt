@@ -2,11 +2,14 @@ package com.campuseats.capture
 
 import com.campuseats.core.Clock
 import com.campuseats.core.VisionEnvironment
+import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.parser.ParseMode
 import com.campuseats.notify.HostedBatchMessage
 import com.campuseats.notify.HostedBatchRequest
 import com.campuseats.notify.NotificationCaptureSink
 import com.campuseats.notify.NotificationInboxEnqueuer
+import com.campuseats.reminder.GroupBuyReminderPort
+import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
 import com.campuseats.storage.CaptureAuditLogRepository
 import com.campuseats.storage.DurableInboxEntry
@@ -39,6 +42,10 @@ class DurableInboxConsumerService(
     private val maxRetries: Int = DEFAULT_MAX_RETRIES,
     private val backoffBaseMillis: Long = DEFAULT_BACKOFF_BASE_MILLIS,
     private val backoffMaxMillis: Long = DEFAULT_BACKOFF_MAX_MILLIS,
+    /** 配送通知跟踪编排（B30）：纯履约到货 / 存柜通知归类到本场已跟团活动并落进展记录。 */
+    private val deliveryTrackingService: DeliveryTrackingService? = null,
+    /** 到餐提醒接缝；命中本人点位将到 / 已到证据时即时通知本人。 */
+    private val groupBuyReminderPort: GroupBuyReminderPort = NoOpGroupBuyReminderPort,
 ) : NotificationInboxEnqueuer {
     private val processing = Mutex()
 
@@ -102,6 +109,15 @@ class DurableInboxConsumerService(
     }
 
     /**
+     * 配送进展归并（B30）：纯履约通知交给配送跟踪服务归类落库。队列条目不单独携带发送人昵称，
+     * 从正文开头「昵称：」前缀解析可读发送人（解析不到则为 null，按不限制发送人处理）；
+     * 失败原因写入审计，不影响退避重试与既有捕获链路。
+     */
+    private suspend fun recordDeliveryProgress(entry: DurableInboxEntry): String? {
+        return deliveryTrackingService?.recordMessage(entry.sourceKey, entry.rawBody, entry.receivedAt, groupBuyReminderPort)
+    }
+
+    /**
      * 托管批次落地：拼接来源近 30 分钟内最多 8 条未过期历史消息作为上下文，连同本次新消息
      * 一次性交给托管执行链路按顺序执行 `actions[]`。批次成功后整批标记完成；失败按既有
      * 退避 / 超限降级策略逐条隔离处理，不丢消息。
@@ -138,7 +154,11 @@ class DurableInboxConsumerService(
                 writeAudit(entry, null, "本批新增 $created 场，本条保存失败。请在待处理队列点重新解析。")
             } else {
                 inbox.markDone(entry.id)
-                writeAudit(entry, result.byMessage[entry.id] ?: result.outcome, rejectReason = null)
+                val outcome = result.byMessage[entry.id] ?: result.outcome
+                val failure = if (outcome == GroupBuyCaptureOutcome.FulfillmentIgnored) {
+                    recordDeliveryProgress(entry)
+                } else null
+                writeAudit(entry, outcome, rejectReason = failure?.let { "配送处理失败：$it" })
             }
         }
     }
@@ -152,8 +172,10 @@ class DurableInboxConsumerService(
                     inbox.markDone(entry.id)
                     return
                 }
-                GroupBuyCaptureOutcome.FulfillmentIgnored ->
-                    writeAudit(entry, outcome, rejectReason = "纯履约到货 / 存柜通知")
+                GroupBuyCaptureOutcome.FulfillmentIgnored -> {
+                    val failure = recordDeliveryProgress(entry)
+                    writeAudit(entry, outcome, rejectReason = failure?.let { "配送处理失败：$it" } ?: "纯履约到货 / 存柜通知")
+                }
                 else -> writeAudit(entry, outcome, rejectReason = null)
             }
             inbox.markDone(entry.id)

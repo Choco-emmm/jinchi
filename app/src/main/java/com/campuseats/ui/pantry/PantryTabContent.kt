@@ -64,8 +64,10 @@ import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantrySpaceStatus
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.PriceCheckPlan
 import com.campuseats.storage.ReplenishmentEntry
 import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.TrackedItemDraft
 import com.campuseats.storage.expiryRelativeLabel
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.components.FoodArtTags
@@ -98,6 +100,7 @@ private enum class PantryPartition(val label: String, val tag: String) {
  */
 @Composable
 fun PantryTabContent(
+    purchaseSection: @Composable (Boolean) -> Unit = {},
     stock: List<PantryItem>,
     depleted: List<PantryItem>,
     merchants: List<MerchantProfile>,
@@ -108,6 +111,7 @@ fun PantryTabContent(
     /** 组内默认扣减：按最早到期且未过期批次落库，返回被扣减批次所在整组快照。 */
     onConsumeGroup: suspend (List<PantryItem>) -> PantryConsumeGroupSnapshot?,
     onUndo: suspend (String) -> Boolean,
+    onUndoConsumed: suspend (List<PantryItem>) -> Boolean = { onUndo(it.last().id) },
     onSaveDraft: (PantryItemDraft) -> Unit,
     onEditStock: suspend (PantryItem, PantryItemDraft) -> Unit,
     /** 批次余量校正并记录原因；送人 / 丢弃不写用餐记录与偏好。 */
@@ -116,8 +120,14 @@ fun PantryTabContent(
     onOpenMerchant: (String) -> Unit,
     onOpenActivity: (String) -> Unit = {},
     onLogMeal: (PantryItem) -> Unit,
+    onLogConsumed: (List<PantryItem>) -> Unit = { onLogMeal(it.last()) },
     onLaunchReplenishment: (ReplenishmentEntry) -> Unit,
     onStapleFromPantry: (PantryItem) -> Unit,
+    priceCheckPlans: List<PriceCheckPlan> = emptyList(),
+    onSetAvoid: (ReplenishmentEntry) -> Unit = {},
+    onToggleLink: (ReplenishmentEntry) -> Unit = {},
+    onLaunchPlan: (PriceCheckPlan) -> Unit = {},
+    onSaveTrackedDraft: (TrackedItemDraft) -> Unit = {},
     spaceSnapshot: PantrySpaceSnapshot,
     onSetSpaceStatus: (PantryStorageType, PantrySpaceStatus) -> Unit,
     onSetSpaceCap: (PantryStorageType, Int?) -> Unit,
@@ -144,7 +154,10 @@ fun PantryTabContent(
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var adjustItem by remember { mutableStateOf<PantryItem?>(null) }
-    var notice by remember { mutableStateOf<PantryItem?>(null) }
+    var consumedItems by remember { mutableStateOf(emptyList<PantryItem>()) }
+    val notice = consumedItems.lastOrNull()
+    var manualStockEntry by remember { mutableStateOf<ReplenishmentEntry?>(null) }
+    var noteEntry by remember { mutableStateOf<ReplenishmentEntry?>(null) }
     var showVisionGuide by remember { mutableStateOf(false) }
     val actionScope = rememberCoroutineScope()
     if (showVisionGuide) {
@@ -169,10 +182,10 @@ fun PantryTabContent(
     }
 
     // 短时反馈自动收起：新的扣减会重置计时，浮条不拦截列表连续操作。
-    LaunchedEffect(notice) {
+    LaunchedEffect(consumedItems) {
         if (notice != null) {
             delay(3_500)
-            notice = null
+            consumedItems = emptyList()
         }
     }
 
@@ -282,7 +295,7 @@ fun PantryTabContent(
                                 grid = grid,
                                 onConsume = { item ->
                                     actionScope.launch {
-                                        if (onConsume(item)) notice = item
+                                        if (onConsume(item)) consumedItems = consumedItems + item
                                     }
                                 },
                                 onConsumeGroup = { group ->
@@ -292,7 +305,7 @@ fun PantryTabContent(
                                             val touched = stockGroups
                                                 .flatMap { it.batches }
                                                 .firstOrNull { it.id == snap.itemIds.firstOrNull() }
-                                            if (touched != null) notice = touched
+                                            if (touched != null) consumedItems = consumedItems + touched
                                         }
                                     }
                                 },
@@ -307,6 +320,7 @@ fun PantryTabContent(
                 }
 
                 PantryPartition.INFLIGHT -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) { purchaseSection(false) }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         PantryInflightList(
                             snapshot = spaceSnapshot,
@@ -319,12 +333,19 @@ fun PantryTabContent(
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         ReplenishmentSection(
                             entries = replenishment,
+                            plans = priceCheckPlans,
                             onLaunch = onLaunchReplenishment,
+                            onManualStock = { manualStockEntry = it },
+                            onEditNote = { noteEntry = it },
+                            onSetAvoid = onSetAvoid,
+                            onToggleLink = onToggleLink,
+                            onLaunchPlan = onLaunchPlan,
                         )
                     }
                 }
 
                 PantryPartition.HISTORY -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) { purchaseSection(true) }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         PantryControls(
                             searchQuery = searchQuery,
@@ -372,7 +393,7 @@ fun PantryTabContent(
                                 grid = grid,
                                 onConsume = {
                                     actionScope.launch {
-                                        if (onConsume(item)) notice = item
+                                        if (onConsume(item)) consumedItems = consumedItems + item
                                     }
                                 },
                                 onAdjust = {},
@@ -393,17 +414,18 @@ fun PantryTabContent(
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 PantryConsumeResultBar(
+                    count = consumedItems.size,
                     item = current,
                     onUndo = {
                         actionScope.launch {
-                            if (onUndo(current.id)) notice = null
+                            if (onUndoConsumed(consumedItems)) consumedItems = emptyList()
                         }
                     },
                     onLogMeal = {
-                        onLogMeal(current)
-                        notice = null
+                        onLogConsumed(consumedItems)
+                        consumedItems = emptyList()
                     },
-                    onDismiss = { notice = null },
+                    onDismiss = { consumedItems = emptyList() },
                 )
             }
         }
@@ -421,7 +443,7 @@ fun PantryTabContent(
                     onSaveDraft(draft)
                 } else {
                     onEditStock(item, draft)
-                    if (notice?.id == item.id) notice = null
+                    if (notice?.id == item.id) consumedItems = emptyList()
                 }
                 editorItem = null
             },
@@ -429,7 +451,7 @@ fun PantryTabContent(
             onDelete = if (item.isDepleted) null else {
                 {
                     onDeleteStock(item)
-                    if (notice?.id == item.id) notice = null
+                    if (notice?.id == item.id) consumedItems = emptyList()
                 }
             },
         )
@@ -441,8 +463,34 @@ fun PantryTabContent(
             onDismiss = { adjustItem = null },
             onSave = { newQuantity, reason ->
                 onAdjustStock(item, newQuantity, reason)
-                if (notice?.id == item.id) notice = null
+                if (notice?.id == item.id) consumedItems = emptyList()
                 adjustItem = null
+            },
+        )
+    }
+
+    manualStockEntry?.let { entry ->
+        PantryEditorDialog(
+            existing = null,
+            merchants = merchants,
+            todayEpochDay = todayEpochDay,
+            initialMerchantId = entry.tracked.merchantId,
+            initialItemName = entry.tracked.itemName,
+            onDismiss = { manualStockEntry = null },
+            onSave = { draft ->
+                onSaveDraft(draft)
+                manualStockEntry = null
+            },
+        )
+    }
+
+    noteEntry?.let { entry ->
+        TrackedItemEditorDialog(
+            existing = entry.tracked,
+            onDismiss = { noteEntry = null },
+            onSave = { draft ->
+                onSaveTrackedDraft(draft)
+                noteEntry = null
             },
         )
     }
@@ -560,7 +608,7 @@ private fun PantryControls(
                 tag = "pantry_zone_all",
                 onClick = { onZoneChange(null) },
             )
-            PantryStorageType.entries.forEach { type ->
+            PantryStorageType.physicalZones.forEach { type ->
                 ZoneFilterChip(
                     label = type.displayName,
                     selected = zoneFilter == type,
@@ -568,6 +616,12 @@ private fun PantryControls(
                     onClick = { onZoneChange(type) },
                 )
             }
+            ZoneFilterChip(
+                label = PantryStorageType.UNSET.displayName,
+                selected = zoneFilter == PantryStorageType.UNSET,
+                tag = "pantry_zone_UNSET",
+                onClick = { onZoneChange(PantryStorageType.UNSET) },
+            )
             TextButton(onClick = { onGridChange(!grid) }) {
                 Text(if (grid) "列表" else "网格")
             }
@@ -668,6 +722,7 @@ private fun PantryGroupCard(
     onOpenEditor: (PantryItem) -> Unit,
     onOpenMerchant: (String) -> Unit,
     onLogMeal: (PantryItem) -> Unit,
+    onLogConsumed: (List<PantryItem>) -> Unit = { onLogMeal(it.last()) },
     onStapleFromPantry: (PantryItem) -> Unit,
 ) {
     val firstBatch = group.batches.first()
@@ -682,13 +737,17 @@ private fun PantryGroupCard(
             .fillMaxWidth()
             .testTag(groupTag),
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(
+            modifier = Modifier.padding(if (grid) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val groupSummary = buildString {
+                append("共 ${group.totalQuantity} ${firstBatch.unit}")
+                append(" · ${group.batchCount} 批")
+                append(" · ${groupExpiryLabel(group, todayEpochDay)}")
+            }
+            val titleColumn: @Composable (Modifier) -> Unit = { modifier ->
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(
                         text = group.itemName,
                         style = MaterialTheme.typography.titleSmall,
@@ -704,33 +763,69 @@ private fun PantryGroupCard(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = buildString {
-                            append("共 ${group.totalQuantity} ${firstBatch.unit}")
-                            append(" · ${group.batchCount} 批")
-                            append(" · ${groupExpiryLabel(group, todayEpochDay)}")
-                        },
+                        text = groupSummary,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            }
+            val consumeGroup = { onConsumeGroup(group) }
+            val toggleExpanded = { expanded = !expanded }
+
+            if (grid) {
+                // 双列卡片宽度有限：标题与汇总占满整行，胶囊和操作按钮另起一行，避免文字贴边和逐字换行。
+                titleColumn(Modifier.fillMaxWidth())
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     PantryFreshnessPill(freshness = freshness, semantic = semantic)
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        IconButton(
-                            onClick = { onConsumeGroup(group) },
+                        PantryCompactIconButton(
                             enabled = group.totalQuantity > 0,
-                            modifier = Modifier.testTag("pantry_group_consume_${firstBatch.id}"),
-                        ) {
-                            Icon(Icons.Default.Remove, contentDescription = "扣减一份")
-                        }
-                        IconButton(
-                            onClick = { expanded = !expanded },
-                            modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
-                        ) {
-                            Icon(
-                                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                contentDescription = if (expanded) "收起批次" else "展开批次",
-                            )
+                            tag = "pantry_group_consume_${firstBatch.id}",
+                            description = "扣减一份",
+                            icon = Icons.Default.Remove,
+                            onClick = consumeGroup,
+                        )
+                        PantryCompactIconButton(
+                            enabled = true,
+                            tag = "pantry_group_expand_${firstBatch.id}",
+                            description = if (expanded) "收起批次" else "展开批次",
+                            icon = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            onClick = toggleExpanded,
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    titleColumn(Modifier.weight(1f))
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        PantryFreshnessPill(freshness = freshness, semantic = semantic)
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = consumeGroup,
+                                enabled = group.totalQuantity > 0,
+                                modifier = Modifier.testTag("pantry_group_consume_${firstBatch.id}"),
+                            ) {
+                                Icon(Icons.Default.Remove, contentDescription = "扣减一份")
+                            }
+                            IconButton(
+                                onClick = toggleExpanded,
+                                modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = if (expanded) "收起批次" else "展开批次",
+                                )
+                            }
                         }
                     }
                 }
@@ -780,7 +875,7 @@ private fun PantryInflightList(
     onOpenActivity: (String) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (snapshot.inflightOrders.isEmpty() && snapshot.receivedOrders.isEmpty()) {
+        if (!snapshot.hasPendingOrders) {
             JinchiCard(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(24.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
@@ -797,14 +892,24 @@ private fun PantryInflightList(
             }
         }
 
+        if (snapshot.pendingShipmentOrders.isNotEmpty()) {
+            Text(
+                "待发货（${snapshot.pendingShipmentOrders.size}）",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+            )
+            snapshot.pendingShipmentOrders.forEach { entry ->
+                InflightEntryRow(entry, onClick = { onOpenActivity(entry.activityId) })
+            }
+        }
         if (snapshot.inflightOrders.isNotEmpty()) {
             Text(
-                "在途（${snapshot.inflightOrders.size}）",
+                "运输中（${snapshot.inflightOrders.size}）",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
             snapshot.inflightOrders.forEach { entry ->
-                InflightEntryRow(entry, awaitingImport = false, onClick = { onOpenActivity(entry.activityId) })
+                InflightEntryRow(entry, onClick = { onOpenActivity(entry.activityId) })
             }
         }
         if (snapshot.receivedOrders.isNotEmpty()) {
@@ -814,14 +919,14 @@ private fun PantryInflightList(
                 fontWeight = FontWeight.SemiBold,
             )
             snapshot.receivedOrders.forEach { entry ->
-                InflightEntryRow(entry, awaitingImport = true, onClick = { onOpenActivity(entry.activityId) })
+                InflightEntryRow(entry, onClick = { onOpenActivity(entry.activityId) })
             }
         }
     }
 }
 
 @Composable
-private fun InflightEntryRow(entry: InflightOrderEntry, awaitingImport: Boolean, onClick: () -> Unit) {
+private fun InflightEntryRow(entry: InflightOrderEntry, onClick: () -> Unit) {
     Card(
         shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
@@ -843,13 +948,13 @@ private fun InflightEntryRow(entry: InflightOrderEntry, awaitingImport: Boolean,
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     StatusPill(
-                        text = if (awaitingImport) "待入库" else "在途",
-                        containerColor = if (awaitingImport) {
+                        text = entry.state.shortLabel,
+                        containerColor = if (entry.awaitingImport) {
                             MaterialTheme.colorScheme.secondaryContainer
                         } else {
                             MaterialTheme.colorScheme.surfaceContainerHighest
                         },
-                        contentColor = if (awaitingImport) {
+                        contentColor = if (entry.awaitingImport) {
                             MaterialTheme.colorScheme.onSecondaryContainer
                         } else {
                             MaterialTheme.colorScheme.onSurfaceVariant
@@ -870,6 +975,13 @@ private fun InflightEntryRow(entry: InflightOrderEntry, awaitingImport: Boolean,
             entry.shipLabel?.let { label ->
                 Text(
                     label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!entry.notes.isNullOrBlank()) {
+                Text(
+                    "备注：${entry.notes}",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -925,13 +1037,13 @@ private fun PantryItemCard(
         onClick = if (depleted) null else onOpenEditor,
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(if (grid) 10.dp else 14.dp),
+            verticalArrangement = Arrangement.spacedBy(if (grid) 6.dp else 8.dp),
         ) {
             if (grid) {
                 FoodArtImage(
                     input = item.foodArtInput(),
-                    modifier = Modifier.fillMaxWidth().height(104.dp),
+                    modifier = Modifier.fillMaxWidth().height(96.dp),
                 )
                 Text(
                     text = item.itemName,
@@ -965,6 +1077,7 @@ private fun PantryItemCard(
                     onConsume = onConsume,
                     onAdjust = onAdjust,
                     onOpenEditor = onOpenEditor,
+                    compact = true,
                 )
                 CardActions(
                     depleted = depleted,
@@ -1057,17 +1170,28 @@ private fun PantryStepper(
     onConsume: () -> Unit,
     onAdjust: () -> Unit,
     onOpenEditor: () -> Unit,
+    compact: Boolean = false,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp),
     ) {
-        IconButton(
-            onClick = onConsume,
-            enabled = item.quantity > 0,
-            modifier = Modifier.testTag("pantry_consume_${item.id}"),
-        ) {
-            Icon(Icons.Default.Remove, contentDescription = "消耗一份")
+        if (compact) {
+            PantryCompactIconButton(
+                enabled = item.quantity > 0,
+                tag = "pantry_consume_${item.id}",
+                description = "消耗一份",
+                icon = Icons.Default.Remove,
+                onClick = onConsume,
+            )
+        } else {
+            IconButton(
+                onClick = onConsume,
+                enabled = item.quantity > 0,
+                modifier = Modifier.testTag("pantry_consume_${item.id}"),
+            ) {
+                Icon(Icons.Default.Remove, contentDescription = "消耗一份")
+            }
         }
         Box(
             modifier = Modifier
@@ -1076,17 +1200,50 @@ private fun PantryStepper(
         ) {
             Text(
                 text = "${item.quantity} ${item.unit}",
-                style = MaterialTheme.typography.titleMedium,
+                style = if (compact) MaterialTheme.typography.labelLarge else MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.testTag(FoodArtTags.quantity(item.id)),
             )
         }
-        IconButton(
-            onClick = onOpenEditor,
-            modifier = Modifier.testTag("pantry_add_${item.id}"),
-        ) {
-            Icon(Icons.Default.Add, contentDescription = "编辑批次")
+        if (compact) {
+            PantryCompactIconButton(
+                enabled = true,
+                tag = "pantry_add_${item.id}",
+                description = "编辑批次",
+                icon = Icons.Default.Add,
+                onClick = onOpenEditor,
+            )
+        } else {
+            IconButton(
+                onClick = onOpenEditor,
+                modifier = Modifier.testTag("pantry_add_${item.id}"),
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "编辑批次")
+            }
         }
+    }
+}
+
+@Composable
+private fun PantryCompactIconButton(
+    enabled: Boolean,
+    tag: String,
+    description: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(32.dp)
+            .clickable(enabled = enabled, onClick = onClick)
+            .testTag(tag),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = description,
+            modifier = Modifier.size(20.dp),
+        )
     }
 }
 

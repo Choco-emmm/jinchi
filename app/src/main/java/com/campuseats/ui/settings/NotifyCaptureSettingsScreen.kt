@@ -126,8 +126,13 @@ fun NotifyCaptureSettingsScreen(
     handlingSummary: NotificationHandlingSummary? = null,
     takeoutPlatformEnabled: Boolean = false,
     onToggleTakeoutPlatform: (Boolean) -> Unit = {},
+    taobaoTakeoutEnabled: Boolean = false,
+    onToggleTaobaoTakeout: (Boolean) -> Unit = {},
+    /** 各外卖平台进行中待办计数（平台枚举名 → 笔数）；脱敏，不含订单正文。 */
+    takeoutActiveCounts: Map<String, Int> = emptyMap(),
     onAddWatchSource: WatchSourceAddCallback = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback = { _, _, _, _, _, _, _ -> },
+    onUpdateDeliveryConvention: (String, com.campuseats.delivery.DeliveryMessageMode, String?) -> Unit = { _, _, _ -> },
     onRemoveWatchSource: (String) -> Unit = {},
     onToggleWatchSource: (String, Boolean) -> Unit = { _, _ -> },
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit = { _, _ -> },
@@ -163,6 +168,7 @@ fun NotifyCaptureSettingsScreen(
     onClearAuditLogs: () -> Unit,
     onOpenSourceWizard: () -> Unit = {},
     onOpenScreenshotImport: () -> Unit = {},
+    onOpenMessageHealth: () -> Unit = {},
 ) {
     val sourceCheckups: Map<String, List<SourceCheckupFinding>> = remember(
         watchSources, inboxEntries, globalKeywords, ignoredSources, nowMillis,
@@ -227,6 +233,10 @@ fun NotifyCaptureSettingsScreen(
             )
 
             var manual by remember { mutableStateOf(false) }
+            OutlinedButton(
+                onClick = onOpenMessageHealth,
+                modifier = Modifier.fillMaxWidth().testTag("open_message_health"),
+            ) { Text("消息与提醒健康排查") }
             SettingsCard(title = "绑定发团来源") {
                 Text(
                     "群可开免打扰：在微信群开启 @我、@所有人、群公告通知，或把团长设为“关注的群成员”，攒够 5 条通知就能一键自动配置。",
@@ -249,25 +259,31 @@ fun NotifyCaptureSettingsScreen(
 
             SettingsCard(title = "外卖待办") {
                 Text(
-                    "外卖平台的接单、入柜、取餐通知单独跟踪，默认关闭；不与群团购识别混用，也不继承群 AI 权限。AI 文字解析在「AI 设置 → 文字解析」独立开关中授权。",
+                    "外卖平台的接单、入柜、取餐通知按平台独立跟踪，默认关闭；不与群团购识别混用，也不继承群 AI 权限。AI 文字解析在「AI 设置 → 文字解析」独立开关中授权。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) {
-                        Text("美团外卖通知跟踪", style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "识别到明确接单 / 配送 / 入柜证据才形成待办；缺可读证据不猜单，抓不到通知时仍走原有手动记餐",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                    Switch(
-                        checked = takeoutPlatformEnabled,
-                        onCheckedChange = onToggleTakeoutPlatform,
-                        modifier = Modifier.testTag("takeout_platform_switch"),
-                    )
-                }
+                TakeoutPlatformRow(
+                    title = "美团外卖通知跟踪",
+                    subtitle = "识别到明确接单 / 配送 / 入柜证据才形成待办；缺可读证据不猜单，抓不到通知时仍走原有手动记餐",
+                    enabled = takeoutPlatformEnabled,
+                    activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.MEITUAN.name] ?: 0,
+                    switchTag = "takeout_platform_switch",
+                    onToggle = onToggleTakeoutPlatform,
+                )
+                TakeoutPlatformRow(
+                    title = "淘宝闪购通知跟踪",
+                    subtitle = "规则口径与美团一致：仅在明确接单 / 配送 / 入柜证据下形成待办；缺可读证据不猜单",
+                    enabled = taobaoTakeoutEnabled,
+                    activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.TAOBAO_SHANGOU.name] ?: 0,
+                    switchTag = "takeout_platform_switch_taobao",
+                    onToggle = onToggleTaobaoTakeout,
+                )
+                Text(
+                    "备份手机未安装淘宝闪购 App，暂无真机脱敏样本；当前关键词仅为合成通知行为回归，字段口径以真机样本为准。不回扫开启前历史通知，送达 / 取走均不自动记餐。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             WatchSourceCard(
                 sourcePreferences = sourcePreferences,
@@ -281,6 +297,7 @@ fun NotifyCaptureSettingsScreen(
                 onToggleCaptureAlerts = onToggleCaptureAlerts,
                 onAddWatchSource = onAddWatchSource,
                 onUpdateWatchTriggerConfig = onUpdateWatchTriggerConfig,
+                onUpdateDeliveryConvention = onUpdateDeliveryConvention,
                 onRemoveWatchSource = onRemoveWatchSource,
                 onToggleWatchSource = onToggleWatchSource,
                 onUpdateWatchKeywords = onUpdateWatchKeywords,
@@ -348,6 +365,33 @@ fun NotifyCaptureSettingsScreen(
 @Composable
 private fun SettingsCard(title: String, content: @Composable () -> Unit) {
     JinchiSectionCard(title = title) { content() }
+}
+
+/** 单个外卖平台的独立开关行；进行中笔数一并上报，脱敏不显示订单正文。 */
+@Composable
+private fun TakeoutPlatformRow(
+    title: String,
+    subtitle: String,
+    enabled: Boolean,
+    activeCount: Int,
+    switchTag: String,
+    onToggle: (Boolean) -> Unit,
+) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) {
+            Text(title, style = MaterialTheme.typography.bodyMedium)
+            Text(
+                if (activeCount > 0) "$subtitle\n进行中 $activeCount 笔待办" else subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = enabled,
+            onCheckedChange = onToggle,
+            modifier = Modifier.testTag(switchTag),
+        )
+    }
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -480,6 +524,7 @@ private fun WatchSourceCard(
     onToggleCaptureAlerts: (Boolean) -> Unit,
     onAddWatchSource: WatchSourceAddCallback,
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback,
+    onUpdateDeliveryConvention: (String, com.campuseats.delivery.DeliveryMessageMode, String?) -> Unit,
     onRemoveWatchSource: (String) -> Unit,
     onToggleWatchSource: (String, Boolean) -> Unit,
     onUpdateWatchKeywords: (String, StoredKeywordList) -> Unit,
@@ -1036,6 +1081,8 @@ private fun WatchSourceCard(
         var draftKeywords by remember(source.id) {
             mutableStateOf(source.unifiedTriggerKeywords.joinToString("，"))
         }
+        var draftDeliveryMode by remember(source.id) { mutableStateOf(source.deliveryMessageMode) }
+        var draftCourier by remember(source.id) { mutableStateOf(source.deliveryCourier.orEmpty()) }
         AlertDialog(
             onDismissRequest = { editingTriggerFor = null },
             title = { Text("“${source.sourceName}”的触发条件") },
@@ -1132,6 +1179,33 @@ private fun WatchSourceCard(
                                 .testTag("watch_trigger_edit_keywords"),
                         )
                     }
+                    androidx.compose.material3.HorizontalDivider(modifier = Modifier.padding(vertical = 4.dp))
+                    Text("配送通知习惯", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "未约定时不凭裸地点文字判断到餐；只发图片的通知不会猜图内地点。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        com.campuseats.delivery.DeliveryMessageMode.entries.forEach { option ->
+                            FilterChip(
+                                selected = draftDeliveryMode == option,
+                                onClick = { draftDeliveryMode = option },
+                                label = { Text(option.displayName) },
+                                modifier = Modifier.testTag("watch_trigger_edit_delivery_mode_${option.name}"),
+                            )
+                        }
+                    }
+                    OutlinedTextField(
+                        value = draftCourier,
+                        onValueChange = { draftCourier = it },
+                        label = { Text("指定送餐员（可选）") },
+                        supportingText = { Text("设置后仅处理该昵称发送的配送通知。") },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("watch_trigger_edit_delivery_courier"),
+                    )
                 }
             },
             confirmButton = {
@@ -1145,6 +1219,11 @@ private fun WatchSourceCard(
                             parseWatchKeywords(draftSenders),
                             draftAttachments.toList(),
                             parseWatchKeywords(draftKeywords),
+                        )
+                        onUpdateDeliveryConvention(
+                            source.id,
+                            draftDeliveryMode,
+                            draftCourier.trim().takeIf { it.isNotEmpty() },
                         )
                         editingTriggerFor = null
                     },

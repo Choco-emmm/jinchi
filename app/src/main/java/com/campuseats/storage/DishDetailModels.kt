@@ -45,6 +45,8 @@ data class DishDetail(
     val dishName: String,
     val merchantId: String?,
     val merchantName: String?,
+    /** 可选挂靠的场所 ID（食堂或档口）；未关联商家时可直接锚定场所。 */
+    val placeId: String? = null,
     val canteen: String?,
     val floor: String?,
     val stall: String?,
@@ -63,7 +65,7 @@ data class DishDetail(
     val recordCount: Int get() = mealHistory.size
     val hasMerchant: Boolean get() = !merchantId.isNullOrBlank()
 
-    /** 来源：优先同校清单 / 私人来源说明，其次商家名，再次本人记录。 */
+    /** 来源：优先食单 / 私人来源说明，其次商家名，再次本人记录。 */
     val sourceText: String
         get() = sourceLabel?.takeIf { it.isNotBlank() }
             ?: merchantName?.takeIf { it.isNotBlank() }
@@ -78,6 +80,7 @@ data class DishDetail(
         dishName = dishName,
         merchantId = merchantId,
         merchantName = merchantName,
+        placeId = placeId,
         canteen = canteen,
         floor = floor,
         stall = stall,
@@ -132,6 +135,9 @@ object DishDetailComposer {
         val recordStall = recordsInScope.firstNotNullOfOrNull {
             it.stall?.trim()?.takeIf(String::isNotEmpty)
         }
+        val resolvedPlaceId = recordsInScope.firstNotNullOfOrNull {
+            it.placeId?.trim()?.takeIf(String::isNotEmpty)
+        }
         val canteen = merchant?.canteen?.trim()?.takeIf(String::isNotEmpty)
         val floor = merchant?.floor?.trim()?.takeIf(String::isNotEmpty)
         val stall = merchant?.stall?.trim()?.takeIf(String::isNotEmpty) ?: recordStall
@@ -149,7 +155,7 @@ object DishDetailComposer {
                 .filter { it.merchantId == id }
                 .maxByOrNull { it.contentVersion }
         }?.let { imported ->
-            "同校清单《${imported.name}》" + imported.author.trim()
+            "食单《${imported.name}》" + imported.author.trim()
                 .takeIf { it.isNotEmpty() }
                 ?.let { " · $it" }
                 .orEmpty()
@@ -215,6 +221,7 @@ object DishDetailComposer {
             dishName = target,
             merchantId = profile?.merchant?.id,
             merchantName = merchant?.name,
+            placeId = resolvedPlaceId,
             canteen = canteen,
             floor = floor,
             stall = stall,

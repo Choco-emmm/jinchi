@@ -178,6 +178,11 @@ fun EatDecisionSection(
     onSaveDishMerchant: (DishAlternative) -> Unit = {},
     onOpenDish: ((String, String?) -> Unit)? = null,
     onOpenCanteen: (String) -> Unit = {},
+    canteenPlaces: List<com.campuseats.storage.Place> = emptyList(),
+    onOpenCanteenPlace: (String) -> Unit = {},
+    defaultCanteenIds: Set<String> = emptySet(),
+    targetSlotLabel: String? = null,
+    onSaveDefaultCanteens: ((Set<String>) -> Unit)? = null,
     nowEpochMillis: Long = Long.MIN_VALUE,
     onAskAiForAlternatives: (List<Recommendation>, (Pair<String, String?>?) -> Unit) -> Unit = { _, done -> done(null) },
     onSession: (String) -> Unit = {},
@@ -265,13 +270,18 @@ fun EatDecisionSection(
     LaunchedEffect(state.preference, state.source, state.pantryOnly, filters) {
         val changed = appliedPreference != state.preference || appliedSource != state.source ||
             appliedPantryOnly != state.pantryOnly || appliedFilters != filters
+        val onlyCanteenScopeChanged = appliedPreference == state.preference &&
+            appliedSource == state.source &&
+            appliedPantryOnly == state.pantryOnly &&
+            appliedFilters.copy(canteenPlaceIds = filters.canteenPlaceIds) == filters &&
+            appliedFilters.canteenPlaceIds != filters.canteenPlaceIds
         appliedPreference = state.preference
         appliedSource = state.source
         appliedPantryOnly = state.pantryOnly
         appliedFilters = filters
         if (changed) {
             state.reset()
-            showConditions = false
+            if (!onlyCanteenScopeChanged) showConditions = false
         }
     }
     // 首次展示直接翻出第一张牌，不把用户自动抽出的牌计入「翻牌」动作；筛选/换组/再翻一组后同样自动露出。
@@ -312,6 +322,30 @@ fun EatDecisionSection(
                 }
             }
         }
+        val legacyCanteens = (merchants + recommendations.map { it.profile })
+            .map { it.merchant }
+            .distinctBy { it.id }
+            .filter {
+                it.supplyMode == SupplyMode.ON_SITE &&
+                    it.venueKind == OnSiteKind.CANTEEN &&
+                    it.placeId == null
+            }
+            .map { merchant ->
+                merchants.firstOrNull { it.merchant.id == merchant.id }
+                    ?: recommendations.firstOrNull { it.profile.merchant.id == merchant.id }?.profile
+                    ?: com.campuseats.storage.MerchantProfile(merchant, emptyList(), emptyList())
+            }
+        val canteenOptions = buildList {
+            canteenPlaces.forEach { place ->
+                add(CanteenScopeOption(id = place.id, name = place.name, isPlace = true))
+            }
+            val existingIds = canteenPlaces.mapTo(mutableSetOf()) { it.id }
+            legacyCanteens.forEach { profile ->
+                if (profile.merchant.id !in existingIds) {
+                    add(CanteenScopeOption(id = profile.merchant.id, name = profile.merchant.name, isPlace = false))
+                }
+            }
+        }
         val conditions = buildList {
             add(preferenceSummary(state.preference))
             add(when {
@@ -320,6 +354,10 @@ fun EatDecisionSection(
                 state.source == SupplyMode.CAMPUS_GROUP_MEAL -> "只看团餐"
                 else -> "全部来源"
             })
+            if (filters.canteenPlaceIds.isNotEmpty()) {
+                val names = canteenOptions.filter { it.id in filters.canteenPlaceIds }.map { it.name }
+                add(if (names.isNotEmpty()) "食堂 ${names.joinToString("、")}" else "已选 ${filters.canteenPlaceIds.size} 个食堂")
+            }
             add(groups.find { it.id == filters.groupId }?.let { "分组 #${it.name}" } ?: "全部分组")
             add(filters.stance?.let { "印象 ${it.displayName}" } ?: "全部印象")
         }
@@ -388,9 +426,15 @@ fun EatDecisionSection(
         }
         fun pickFilters(next: RecommendationFilters) {
             if (next == filters) return
-            if (next.stance != null || next.groupId != null) state.pantryOnly = false
+            if (next.stance != null || next.groupId != null || next.canteenPlaceIds.isNotEmpty()) state.pantryOnly = false
+            val onlyCanteenChanged = filters.copy(canteenPlaceIds = next.canteenPlaceIds) == next &&
+                filters.canteenPlaceIds != next.canteenPlaceIds
             onFiltersChange(next)
-            closeAfterChange()
+            if (onlyCanteenChanged) {
+                state.dismissGuidance()
+            } else {
+                closeAfterChange()
+            }
         }
         if (showConditions) {
             MealConditionsPanel(
@@ -402,19 +446,14 @@ fun EatDecisionSection(
                 onSource = ::pickSource,
                 onPantryOnly = ::pickPantryOnly,
                 onFilters = ::pickFilters,
-                canteens = (merchants + recommendations.map { it.profile })
-                    .map { it.merchant }
-                    .distinctBy { it.id }
-                    .filter { it.supplyMode == SupplyMode.ON_SITE && it.venueKind == OnSiteKind.CANTEEN }
-                    .map { merchant ->
-                        merchants.firstOrNull { it.merchant.id == merchant.id }
-                            ?: recommendations.firstOrNull { it.profile.merchant.id == merchant.id }?.profile
-                            ?: com.campuseats.storage.MerchantProfile(merchant, emptyList(), emptyList())
-                    },
-                onOpenCanteen = { id ->
+                canteenOptions = canteenOptions,
+                defaultCanteenIds = defaultCanteenIds,
+                targetSlotLabel = targetSlotLabel,
+                onSaveDefaultCanteens = onSaveDefaultCanteens,
+                onOpenCanteenOption = { opt ->
                     state.dismissGuidance()
                     showConditions = false
-                    onOpenCanteen(id)
+                    if (opt.isPlace) onOpenCanteenPlace(opt.id) else onOpenCanteen(opt.id)
                 },
                 onOpenPoolRules = onOpenPoolRules?.let { open ->
                     {
@@ -647,7 +686,7 @@ fun EatDecisionSection(
                     onClick = { onOpenCanteen(current.profile.merchant.id) },
                     modifier = Modifier.align(Alignment.CenterHorizontally).testTag("eat_open_canteen_picker"),
                 ) {
-                    Text("在本食堂选档口和菜品", fontWeight = FontWeight.SemiBold)
+                    Text("按档口选菜", fontWeight = FontWeight.SemiBold)
                 }
             }
         }
@@ -732,6 +771,12 @@ private fun preferenceSummary(preference: String): String = when (preference) {
     else -> "均衡"
 }
 
+private data class CanteenScopeOption(
+    val id: String,
+    val name: String,
+    val isPlace: Boolean,
+)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MealConditionsPanel(
@@ -743,8 +788,11 @@ private fun MealConditionsPanel(
     onSource: (SupplyMode?) -> Unit,
     onPantryOnly: (Boolean) -> Unit,
     onFilters: (RecommendationFilters) -> Unit,
-    canteens: List<MerchantProfile> = emptyList(),
-    onOpenCanteen: (String) -> Unit = {},
+    canteenOptions: List<CanteenScopeOption> = emptyList(),
+    defaultCanteenIds: Set<String> = emptySet(),
+    targetSlotLabel: String? = null,
+    onSaveDefaultCanteens: ((Set<String>) -> Unit)? = null,
+    onOpenCanteenOption: (CanteenScopeOption) -> Unit = {},
     onOpenPoolRules: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -826,16 +874,71 @@ private fun MealConditionsPanel(
                     )
                 }
             }
-            // 「只看食堂」时可直接限定在某个食堂内选档口和菜品（第 89 条）。
-            if (filters.venueKind == OnSiteKind.CANTEEN && canteens.isNotEmpty()) {
+            // 食堂范围（多选）与「在某个食堂内选」直达入口（第 89 条）。
+            if (canteenOptions.isNotEmpty()) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "食堂范围",
+                        style = MaterialTheme.typography.labelLarge,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (onSaveDefaultCanteens != null) {
+                        val isDefault = filters.canteenPlaceIds == defaultCanteenIds
+                        val slotName = targetSlotLabel?.takeIf { it.isNotBlank() } ?: "本餐次"
+                        TextButton(
+                            onClick = { onSaveDefaultCanteens(filters.canteenPlaceIds) },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                            modifier = Modifier.heightIn(min = 32.dp).testTag("eat_save_canteen_default"),
+                        ) {
+                            Text(
+                                if (isDefault) "已设为${slotName}默认" else "设为${slotName}默认",
+                                style = MaterialTheme.typography.labelSmall,
+                            )
+                        }
+                    }
+                }
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MealFilterChip(
+                        selected = filters.canteenPlaceIds.isEmpty(),
+                        onClick = { onFilters(filters.copy(canteenPlaceIds = emptySet())) },
+                        label = "全部食堂",
+                        modifier = Modifier.testTag("eat_filter_canteen_ALL"),
+                    )
+                    canteenOptions.forEach { canteen ->
+                        val selected = canteen.id in filters.canteenPlaceIds
+                        MealFilterChip(
+                            selected = selected,
+                            onClick = {
+                                val next = if (selected) {
+                                    filters.canteenPlaceIds - canteen.id
+                                } else {
+                                    filters.canteenPlaceIds + canteen.id
+                                }
+                                onFilters(filters.copy(canteenPlaceIds = next))
+                            },
+                            label = canteen.name,
+                            modifier = Modifier.testTag("eat_filter_canteen_${canteen.id}"),
+                        )
+                    }
+                }
+                Text(
+                    "可多选食堂，按食堂分层均衡权重；仅改范围不影响其他餐次默认。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (filters.venueKind == OnSiteKind.CANTEEN && canteenOptions.isNotEmpty()) {
                 Text("在某个食堂内选", style = MaterialTheme.typography.labelLarge)
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    canteens.forEach { canteen ->
+                    canteenOptions.forEach { canteen ->
                         MealFilterChip(
                             selected = false,
-                            onClick = { onOpenCanteen(canteen.merchant.id) },
-                            label = canteen.merchant.name,
-                            modifier = Modifier.testTag("eat_open_canteen_${canteen.merchant.id}"),
+                            onClick = { onOpenCanteenOption(canteen) },
+                            label = canteen.name,
+                            modifier = Modifier.testTag("eat_open_canteen_${canteen.id}"),
                         )
                     }
                 }

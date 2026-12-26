@@ -28,6 +28,7 @@ class OrderRecognitionService(
     private val resolveVision: suspend () -> VisionEnvironment,
     /** 把本地图片转成 data URL；Android 实现读私有文件并压缩。 */
     private val imageDataUrlProvider: suspend (String) -> String? = { null },
+    private val imageDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     suspend fun recognize(imagePath: String): Result<OrderRecognition> {
@@ -80,7 +81,7 @@ class OrderRecognitionService(
         )
     }
 
-    private suspend fun parseImage(imagePath: String): Result<OrderRecognition> = withContext(Dispatchers.IO) {
+    private suspend fun parseImage(imagePath: String): Result<OrderRecognition> = withContext(imageDispatcher) {
         val dataUrl = readVisionImage(imagePath, imageDataUrlProvider)
             ?: return@withContext Result.failure(OrderScreenshotParseFailure("图片读取失败"))
         val aiResult = runCatching {

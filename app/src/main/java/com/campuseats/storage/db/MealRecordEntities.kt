@@ -8,6 +8,7 @@ import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import com.campuseats.storage.MealLine
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.MealSlot
@@ -42,7 +43,11 @@ data class MealRecordEntity(
     val photoPaths: List<String>,
     val excludeFromTasteProfile: Boolean = false,
     val merchantNameSnapshot: String? = null,
+    val placeId: String? = null,
     val stall: String? = null,
+    val items: List<MealLine> = emptyList(),
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    val gifted: Boolean = false,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -60,7 +65,10 @@ data class MealRecordEntity(
         photoPaths = photoPaths,
         excludeFromTasteProfile = excludeFromTasteProfile,
         merchantNameSnapshot = merchantNameSnapshot,
+        placeId = placeId,
         stall = stall,
+        items = items,
+        gifted = gifted,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )
@@ -77,6 +85,12 @@ interface MealRecordDao {
 
     @Query("SELECT * FROM meal_records WHERE merchantId = :merchantId ORDER BY eatenAtEpochMillis DESC")
     fun observeForMerchant(merchantId: String): Flow<List<MealRecordEntity>>
+
+    @Query("SELECT * FROM meal_records WHERE placeId = :placeId ORDER BY eatenAtEpochMillis DESC")
+    fun observeForPlace(placeId: String): Flow<List<MealRecordEntity>>
+
+    @Query("SELECT * FROM meal_records WHERE placeId = :placeId")
+    suspend fun getForPlace(placeId: String): List<MealRecordEntity>
 
     @Query("SELECT * FROM meal_records WHERE merchantId = :merchantId ORDER BY eatenAtEpochMillis DESC LIMIT 1")
     suspend fun getLatestForMerchant(merchantId: String): MealRecordEntity?
