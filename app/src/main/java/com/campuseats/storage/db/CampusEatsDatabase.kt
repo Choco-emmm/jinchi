@@ -26,6 +26,7 @@ import com.campuseats.storage.ChannelPlatform
         WatchSourceEntity::class,
         TasteProfileEntity::class,
         PantryItemEntity::class,
+        PurchaseRow::class,
         PantryConsumeSnapshotEntity::class,
         TrackedItemEntity::class,
         PickupPointEntity::class,
@@ -85,7 +86,7 @@ import com.campuseats.storage.ChannelPlatform
     // ADR-0032：联系人二维码下线，升级清空历史 qrBase64 内容并保留文字联系方式，升到 56。
     // #560：单品档案（menu_items / menu_item_variants / menu_item_price_history），
     // places 补档口号 / 位置说明 / 别名三列，升到 57。
-    version = 58,
+    version = 59,
     exportSchema = true,
 )
 @TypeConverters(RoomConverters::class)
@@ -94,6 +95,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
     abstract fun merchantContactDao(): MerchantContactDao
     abstract fun catalogImportDao(): CatalogImportDao
     abstract fun customGroupDao(): CustomGroupDao
+    abstract fun purchaseDao(): PurchaseDao
     abstract fun mealRecordDao(): MealRecordDao
     abstract fun groupBuyActivityDao(): GroupBuyActivityDao
     abstract fun groupBuyOrderDao(): GroupBuyOrderDao
@@ -1431,6 +1433,13 @@ abstract class CampusEatsDatabase : RoomDatabase() {
             }
         }
 
+        internal val MIGRATION_58_59 = object : Migration(58, 59) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS purchases (id TEXT NOT NULL PRIMARY KEY, body TEXT NOT NULL)")
+                db.execSQL("ALTER TABLE meal_records ADD COLUMN gifted INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         internal val MIGRATION_43_44 = object : Migration(43, 44) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -1613,6 +1622,7 @@ abstract class CampusEatsDatabase : RoomDatabase() {
                     MIGRATION_55_56,
                     MIGRATION_56_57,
                     MIGRATION_57_58,
+                    MIGRATION_58_59,
                 )
                 // V1 尚未发布，开发期结构演进优先走迁移，缺失路径直接重建本地库。
                 .fallbackToDestructiveMigration(dropAllTables = true)

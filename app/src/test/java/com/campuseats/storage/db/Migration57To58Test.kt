@@ -27,6 +27,26 @@ class Migration57To58Test {
     )
 
     @Test
+    fun migration58To59_preservesUnknownGiftAndAddsPurchases() {
+        helper.createDatabase(DB_NAME, 58).apply {
+            execSQL(
+                "INSERT INTO meal_records (id, itemNames, items, paidPriceCents, photoPaths, " +
+                    "excludeFromTasteProfile, createdAtEpochMillis, updatedAtEpochMillis) " +
+                    "VALUES ('zero','[]','[]',0,'[]',0,1,1)",
+            )
+            close()
+        }
+        helper.runMigrationsAndValidate(DB_NAME, 59, true, CampusEatsDatabase.MIGRATION_58_59).apply {
+            query("SELECT gifted FROM meal_records WHERE id='zero'").use {
+                assertThat(it.moveToFirst()).isTrue()
+                assertThat(it.getInt(0)).isEqualTo(0)
+            }
+            query("SELECT * FROM purchases").use { assertThat(it.count).isEqualTo(0) }
+            close()
+        }
+    }
+
+    @Test
     fun migration57To58_addsItemsColumn_andKeepsLegacyMealRows() {
         helper.createDatabase(DB_NAME, 57).apply {
             execSQL(

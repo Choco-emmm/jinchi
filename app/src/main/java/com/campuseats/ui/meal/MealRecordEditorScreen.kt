@@ -101,6 +101,7 @@ private val MEAL_TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern
 fun MealRecordEditorScreen(
     merchant: MerchantProfile? = null,
     existing: MealRecord?,
+    onUndoConsumption: ((Set<String>) -> Unit)? = null,
     nowEpochMillis: Long,
     zoneId: ZoneId,
     onBack: () -> Unit,
@@ -169,6 +170,7 @@ fun MealRecordEditorScreen(
     // 餐段一旦手动选择就不再随时间自动覆盖；已有记录自带餐段时视为已手动选定。
     var slotManual by remember(baseKey) { mutableStateOf(baseSlot != null) }
     var showDateTimePicker by remember { mutableStateOf(false) }
+    var gifted by remember(baseKey) { mutableStateOf(existing?.gifted ?: prefill?.gifted ?: false) }
     var priceText by remember(baseKey) { mutableStateOf(basePrice?.let { Money.formatYuanPlain(it) } ?: "") }
     val lines = remember(baseKey) {
         mutableStateListOf<MealLine>().apply {
@@ -512,6 +514,18 @@ fun MealRecordEditorScreen(
                 }
             }
 
+            if (existing == null && lines.any { it.consumeId != null }) {
+                Text("已扣减库存。移除不计入这餐的项目，保存时不会再次扣减。")
+            }
+            val linked = existing?.items.orEmpty().mapNotNull { it.consumeId }.toSet()
+            if (linked.isNotEmpty() && onUndoConsumption != null) {
+                TextButton(onClick = { onUndoConsumption(linked) }) { Text("撤销库存扣减，保留用餐记录") }
+            }
+            androidx.compose.material3.FilterChip(
+                selected = gifted,
+                onClick = { gifted = !gifted },
+                label = { Text("送给别人") },
+            )
             OutlinedTextField(
                 value = priceText,
                 onValueChange = {
@@ -800,6 +814,7 @@ fun MealRecordEditorScreen(
                                 mealSlot = mealSlot,
                                 itemNames = lines.map { it.name }.distinct(),
                                 items = lines.toList(),
+                                gifted = gifted,
                                 paidPriceCents = cents,
                                 couponNote = couponText,
                                 sentiment = sentiment,
@@ -1111,6 +1126,7 @@ private fun MealLineEditDialog(
                     modifier = Modifier.fillMaxWidth().testTag("meal_line_variant_input"),
                 )
                 OutlinedTextField(
+                    enabled = initial.consumeId == null,
                     value = quantityText,
                     onValueChange = { quantityText = it },
                     label = { Text("数量") },

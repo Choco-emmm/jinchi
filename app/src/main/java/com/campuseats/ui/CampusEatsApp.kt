@@ -49,7 +49,6 @@ import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.HomeGroupSummary
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
-import com.campuseats.storage.MealTargetAdvancer
 import com.campuseats.storage.MealTargetWindow
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.StoredMealTarget
@@ -850,25 +849,19 @@ private fun CampusEatsContent(
                     },
                     onConfirmTakeoutOwnMeal = { orderId ->
                         scope.launch {
-                            runCatching {
-                                container.takeoutOrderRepository.confirmOwnMeal(
-                                    orderId,
-                                    mealTargetEpochDay,
-                                    mealTargetSlot,
-                                )
-                            }.onSuccess { updated ->
-                                // 仅确认属于本人餐次的订单推进默认翻牌；其余归类不推进，仍可手动切回。
-                                if (updated != null && updated.advancesToNextMeal) {
-                                    val next = MealTargetAdvancer.advance(
-                                        current = StoredMealTarget(mealTargetEpochDay, mealTargetSlot),
-                                        usualSlots = preferences.mealPlanning.usualMealSlots,
-                                        today = todayEpochDay.toLong(),
-                                    )
+                            try {
+                                com.campuseats.ui.home.confirmTakeoutMeal(
+                                    container, orderId, StoredMealTarget(mealTargetEpochDay, mealTargetSlot),
+                                    preferences.mealPlanning.usualMealSlots, todayEpochDay.toLong(),
+                                )?.let { next ->
                                     mealTargetEpochDay = next.epochDay
                                     mealTargetSlot = next.slot
-                                    container.preferencesRepository.setMealTarget(next.epochDay, next.slot)
                                 }
-                            }.onFailure { showMessage(it.message ?: "操作失败") }
+                            } catch (e: kotlinx.coroutines.CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                showMessage(e.message ?: "操作失败")
+                            }
                         }
                     },
                     onMarkTakeoutOtherPerson = { orderId ->
@@ -885,6 +878,9 @@ private fun CampusEatsContent(
                     },
                     homeMerchantNames = merchantNames,
                     mealRecords = mealRecords,
+                    direct = pantryTracked.purchases,
+                    purchaseOrders = groupBuyOrders,
+                    purchaseStock = pantryTracked.stock + pantryTracked.depleted,
                     onOpenGroupActivity = { activity ->
                         navController.navigate(AppRoutes.groupActivityDetail(activity.id))
                     },

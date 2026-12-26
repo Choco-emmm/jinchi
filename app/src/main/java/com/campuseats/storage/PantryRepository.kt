@@ -24,6 +24,57 @@ class PantryRepository(
     private val snapshotDao = database.pantryConsumeSnapshotDao()
     private val merchantDao = database.merchantDao()
 
+    private val purchases = database.purchaseDao()
+
+    fun observePurchases(): Flow<List<Purchase>> = purchases.observe().map { rows ->
+        rows.map { it.purchase() }.sortedByDescending { it.boughtAt }
+    }
+
+    suspend fun buy(source: String, lines: List<DirectPurchaseLine>, paid: Long?, stockNow: Boolean) =
+        database.withTransaction {
+            val order = Purchase(UUID.randomUUID().toString(), source.trim(), lines.map { it.copy(received = 0) },
+                paid, clock.nowEpochMillis())
+            purchases.insert(order.row())
+            if (stockNow) receive(order, lines.map { it.quantity }) else order
+        }
+
+    suspend fun receive(order: Purchase, counts: List<Int>): Purchase = database.withTransaction {
+        require(purchases.find(order.id)?.purchase() == order) { "订单已更新，请重新核对" }
+        require(counts.size == order.lines.size && counts.any { it > 0 }) { "请填写实收数量" }
+        val now = maxOf(clock.nowEpochMillis(), (order.receipts.lastOrNull()?.at ?: -1L) + 1)
+        val receipts = order.receipts.toMutableList()
+        val lines = order.lines.mapIndexed { index, line ->
+            val n = counts[index]
+            require(n in 0..(line.quantity - line.received)) { "实收数量超过剩余数量" }
+            if (n > 0) {
+                val item = upsert(PantryItemDraft(
+                    itemName = line.name, quantity = n, unit = "份", storageType = PantryStorageType.UNSET,
+                    sourceLabel = order.source.ifBlank { "自主采购" }, sourceOrderId = order.id,
+                ))
+                receipts.add(PurchaseReceipt(item.id, index, n, now))
+            }
+            line.copy(received = line.received + n)
+        }
+        order.copy(lines = lines, receipts = receipts).also { purchases.update(it.row()) }
+    }
+
+    suspend fun undoReceipt(order: Purchase): Unit = database.withTransaction {
+        require(purchases.find(order.id)?.purchase() == order) { "订单已更新，请重新核对" }
+        val latest = order.receipts.last().at
+        val lines = order.lines.toMutableList()
+        val undo = order.receipts.filter { it.at == latest }
+        for (receipt in undo) {
+            val stock = dao.getById(receipt.batch)
+            require(stock != null && stock.sourceOrderId == order.id && stock.quantity == receipt.count &&
+                stock.consumedQuantity == 0L && stock.updatedAtEpochMillis == stock.createdAtEpochMillis
+            ) { "这批库存已经变更，无法撤销" }
+            dao.delete(receipt.batch)
+            val line = lines[receipt.line]
+            lines[receipt.line] = line.copy(received = line.received - receipt.count)
+        }
+        purchases.update(order.copy(lines = lines, receipts = order.receipts - undo.toSet()).row())
+    }
+
     fun observeAll(): Flow<List<PantryItem>> =
         dao.observeAll().map { rows -> rows.map { it.toDomain() } }
 
@@ -284,10 +335,16 @@ class PantryRepository(
                 updatedAtEpochMillis = now,
             )
             dao.update(updated)
+            val key = pantryGroupKey(target)
+            val previous = snapshotDao.byPantryGroup(key).maxByOrNull { it.createdAtEpochMillis }
+            if (previous != null && (now - previous.createdAtEpochMillis !in 0L..3500L ||
+                    previous.reason != reason.name)) {
+                snapshotDao.archiveRound(key, "round:$groupId")
+            }
             snapshotDao.insert(
                 PantryConsumeSnapshotEntity(
                     groupId = groupId,
-                    pantryGroupKey = pantryGroupKey(target),
+                    pantryGroupKey = key,
                     itemId = existing.id,
                     previousQuantity = snapshot.previousQuantity,
                     previousDepletedAtEpochMillis = snapshot.previousDepletedAtEpochMillis,
@@ -337,6 +394,7 @@ class PantryRepository(
             )
             restored++
         }
+        if (restored > 0) detachMealLines(setOf(groupId))
         snapshotDao.deleteGroup(groupId)
         restored > 0
     }
@@ -348,36 +406,65 @@ class PantryRepository(
      */
     suspend fun undoPantryGroup(itemId: String): Boolean = database.withTransaction {
         val anchor = snapshotDao.latestForItem(itemId) ?: return@withTransaction false
-        val rows = snapshotDao.byPantryGroup(anchor.pantryGroupKey)
-        if (rows.isEmpty()) return@withTransaction false
-        val now = clock.nowEpochMillis()
-        var restored = 0
-        rows.groupBy { it.itemId }.forEach { (id, itemRows) ->
-            val existing = dao.getById(id) ?: return@forEach
-            val matchesPostConsume = itemRows.any { row ->
-                existing.quantity == row.previousQuantity - 1 &&
-                    existing.consumedQuantity == row.previousConsumedQuantity + 1
-            }
-            if (!matchesPostConsume) return@forEach
-            val baselineQty = itemRows.maxOf { it.previousQuantity }
-            val baselineConsumed = itemRows.minOf { it.previousConsumedQuantity }
-            val baselineDepleted = itemRows.minByOrNull { it.createdAtEpochMillis }
-                ?.previousDepletedAtEpochMillis
-            dao.update(
-                existing.copy(
-                    quantity = baselineQty,
-                    consumedQuantity = baselineConsumed,
-                    depletedAtEpochMillis = baselineDepleted,
-                    updatedAtEpochMillis = now,
-                ),
-            )
-            restored++
+        val rows = snapshotDao.byPantryGroup(anchor.pantryGroupKey).sortedByDescending { it.createdAtEpochMillis }
+        val ids = mutableSetOf<String>()
+        var last = rows.firstOrNull()?.createdAtEpochMillis ?: return@withTransaction false
+        for (row in rows) {
+            if (last - row.createdAtEpochMillis > 3500L || row.reason != anchor.reason) break
+            ids.add(row.groupId)
+            last = row.createdAtEpochMillis
         }
-        snapshotDao.deletePantryGroup(anchor.pantryGroupKey)
-        restored > 0
+        anchor.groupId in ids && undoLinkedConsumption(ids)
     }
 
-    /** 查询批次所在的待撤销整组快照；无待撤销动作时返回 null。 */
+    private suspend fun detachMealLines(ids: Set<String>) {
+        val meals = database.mealRecordDao()
+        meals.getAllRecords().filter { meal -> meal.items.any { it.consumeId in ids } }.forEach { meal ->
+            meals.upsert(meal.copy(
+                items = meal.items.map { line ->
+                    if (line.consumeId in ids) line.copy(consumeId = null, consumeValueCents = null) else line
+                },
+                updatedAtEpochMillis = clock.nowEpochMillis(),
+            ))
+        }
+    }
+
+    suspend fun undoRound(ids: List<String>): Boolean = database.withTransaction {
+        val changes = ids.groupingBy { it }.eachCount().flatMap { (id, count) ->
+            snapshotDao.forItem(id)
+                .sortedWith(compareByDescending<com.campuseats.storage.db.PantryConsumeSnapshotEntity> {
+                    it.createdAtEpochMillis
+                }.thenBy { it.previousQuantity }).take(count)
+        }
+        changes.size == ids.size && undoLinkedConsumption(changes.map { it.groupId }.toSet())
+    }
+
+    suspend fun linesForConsumption(ids: List<String>): List<MealLine> = database.withTransaction {
+        val used = database.mealRecordDao().getAllRecords().flatMap { it.items }.mapNotNull { it.consumeId }.toSet()
+        ids.groupingBy { it }.eachCount().flatMap { (id, count) ->
+            val item = dao.getById(id)?.toDomain() ?: return@flatMap emptyList()
+            snapshotDao.forItem(id).filter { it.reason == PantryConsumeReason.EATEN.name && it.groupId !in used }
+                .sortedByDescending { it.createdAtEpochMillis }.take(count).map { row ->
+                    MealLine(name = item.itemName, merchantId = item.merchantId,
+                        consumeId = row.groupId, consumeValueCents = item.referencePriceCents)
+                }
+        }
+    }
+
+    suspend fun undoLinkedConsumption(ids: Set<String>): Boolean = database.withTransaction {
+        val rows = ids.map { snapshotDao.byGroup(it).singleOrNull() ?: return@withTransaction false }
+        if (rows.isEmpty()) return@withTransaction false
+        val byItem = rows.groupBy { it.itemId }
+        for ((id, changes) in byItem) {
+            val item = dao.getById(id) ?: return@withTransaction false
+            if (changes.map { it.previousQuantity }.sorted() != (1..changes.size).map { item.quantity + it } ||
+                changes.minOf { it.previousConsumedQuantity } != item.consumedQuantity - changes.size
+            ) return@withTransaction false
+        }
+        rows.sortedBy { it.previousQuantity }.forEach { check(undoGroup(it.groupId)) }
+        true
+    }
+
     suspend fun pendingGroupForItem(itemId: String): PantryConsumeGroupSnapshot? {
         val row = snapshotDao.byItem(itemId) ?: return null
         val rows = snapshotDao.byGroup(row.groupId)

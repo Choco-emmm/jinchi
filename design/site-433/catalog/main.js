@@ -141,7 +141,8 @@ function renderLists() {
     if (Array.isArray(work.themes) && work.themes.length) {
       card.append(line('p', '主题：' + work.themes.join('、')));
     }
-    const dishLines = work.merchants
+    const sourceItems = Array.isArray(work.items) && work.items.length ? work.items : (work.merchants || []);
+    const dishLines = sourceItems
       .filter(m => m.recommendedDish && m.recommendedDish.name)
       .map(m => {
         const dish = m.recommendedDish;
@@ -150,6 +151,16 @@ function renderLists() {
         if (dish.reason) parts.push(dish.reason);
         return parts.join('，');
       });
+    if (Array.isArray(work.recommendations)) {
+      for (const rec of work.recommendations) {
+        if (!rec || !rec.name) continue;
+        const prefix = rec.merchantName ? (rec.merchantName + ' · ' + rec.name) : rec.name;
+        const parts = [prefix];
+        if (rec.price) parts.push(rec.price);
+        if (rec.reason) parts.push(rec.reason);
+        dishLines.push(parts.join('，'));
+      }
+    }
     card.append(
 line('p', work.merchants.length + ' 家商家' + (work.contactMerchantCount ? '（' + work.contactMerchantCount + ' 家附联系方式）' : '') + ' · ' + (work.importCount || 0) + ' 次导入 · ' + work.merchants.map(m => m.name).join('、')),
     );

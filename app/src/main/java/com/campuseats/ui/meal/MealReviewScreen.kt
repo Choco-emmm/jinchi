@@ -55,16 +55,23 @@ fun MealReviewScreen(
     nowEpochMillis: Long,
     hideAmounts: Boolean,
     onEditRecord: (MealRecord) -> Unit,
+    onRepeat: ((MealRecord) -> Unit)? = null,
     onBack: () -> Unit,
+    direct: List<com.campuseats.storage.Purchase> = emptyList(),
+    orders: List<com.campuseats.storage.GroupBuyOrder> = emptyList(),
+    pantry: List<com.campuseats.storage.PantryItem> = emptyList(),
 ) {
     var period by remember { mutableStateOf(ReviewPeriod.WEEK) }
-    val summary = remember(records, period, nowEpochMillis, merchantNames) {
+    val summary = remember(records, period, nowEpochMillis, merchantNames, orders, pantry, direct) {
         MealReviewAggregator.summarize(
             records = records,
             period = period,
             nowEpochMillis = nowEpochMillis,
             zoneId = zoneId,
             merchantNames = merchantNames,
+            direct = direct,
+            orders = orders,
+            pantry = pantry,
         )
     }
 
@@ -168,6 +175,9 @@ fun MealReviewScreen(
                     hideAmounts = hideAmounts,
                     onClick = { onEditRecord(record) },
                 )
+                if (onRepeat != null) {
+                    androidx.compose.material3.TextButton(onClick = { onRepeat(record) }) { Text("再吃一次") }
+                }
             }
         }
     }
@@ -196,6 +206,9 @@ private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
                     tag = "review_stat_average",
                     modifier = Modifier.weight(1f),
                 )
+            }
+            if (!hideAmounts) {
+                Text("库存消耗参考价值 " + (summary.consumedValueCents?.let { Money.formatYuan(it) } ?: "—"))
             }
             Text(
                 text = "价格未知 ${summary.unknownCount} · 赠送 ${summary.giftedCount}",

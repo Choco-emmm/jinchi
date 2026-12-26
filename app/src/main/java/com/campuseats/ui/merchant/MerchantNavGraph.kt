@@ -626,7 +626,9 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     todayEpochDay = todayEpochDay,
                     onConsume = pantryTracked::consumePantryAndAwait,
                     onUndo = pantryTracked::undoPantryGroupAndAwait,
+                    onUndoConsumed = pantryTracked::undoConsumed,
                     onLogMeal = pantryTracked::logPantryMeal,
+                    onLogConsumed = pantryTracked::logConsumed,
                     onSaveDraft = pantryTracked::savePantryDraft,
                     onQuickCreateMerchant = quickCreateMerchant,
                 )
@@ -883,6 +885,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val current = state
         if (current != null) {
             MenuItemDetailScreen(
+                launcher = container.externalLaunchPort,
                 entry = current.entry,
                 history = current.history,
                 merchantName = current.merchantName,
@@ -1001,6 +1004,7 @@ internal fun NavGraphBuilder.groupListImportDestination(
         val imageUri = backStackEntry.arguments?.getString("uri").orEmpty()
         val scopedMerchantId = backStackEntry.arguments?.getString("merchantId").orEmpty().ifBlank { null }
         GroupListImportDialog(
+            launcher = container.externalLaunchPort,
             merchants = activeMerchants,
             publicTemplates = publicTemplates,
             recognition = container.groupListImportService,

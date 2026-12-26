@@ -36,6 +36,8 @@ data class MealPlanningPreferences(
     val usualMealSlots: Set<MealSlot> = setOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER),
     val decisionTimes: Map<MealSlot, String> = emptyMap(),
     val preferredSources: Set<MealPlanningSource> = MealPlanningSource.entries.toSet(),
+    /** 各餐次默认参与翻牌的食堂 ID 集合；缺省或空集合表示纳入全部食堂。 */
+    val defaultCanteenIdsBySlot: Map<MealSlot, Set<String>> = emptyMap(),
     val onboardingCompleted: Boolean = true,
 )
 
@@ -75,10 +77,12 @@ data class DishAlternative(
     val referencePriceCents: Long? = null,
     val sourceLabel: String? = null,
     val createdAtEpochMillis: Long = 0,
+    val sourceKey: String? = null,
 ) {
     /** 去重身份：同用餐日、同餐次、同菜名与同一来源视为同一条备选。 */
     val identity: String
-        get() = identityOf(day, slot, dishName, merchantId, placeId, canteen, floor, stall)
+        get() = identityOf(day, slot, dishName, merchantId, placeId, canteen, floor, stall) +
+            sourceKey?.let { "|$it" }.orEmpty()
 
     companion object {
         fun normalizedDishName(raw: String): String = raw.trim().lowercase()

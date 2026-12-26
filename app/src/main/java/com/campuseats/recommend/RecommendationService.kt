@@ -8,6 +8,10 @@ import com.campuseats.storage.RecommendationPoolPolicy
 import com.campuseats.storage.assignedOnly
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantRepository
+import com.campuseats.storage.OnSiteKind
+import com.campuseats.storage.Place
+import com.campuseats.storage.PlaceKind
+import com.campuseats.storage.SupplyMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
@@ -42,6 +46,7 @@ class RecommendationService(
     private val bookableProvider: BookableActivityProvider = NoBookableMeals,
     private val policyFlow: Flow<RecommendationPoolPolicy> = flowOf(RecommendationPoolPolicy.DEFAULT),
     private val pantryStockFlow: Flow<List<PantryItem>> = flowOf(emptyList()),
+    private val placeFlow: Flow<List<Place>> = flowOf(emptyList()),
 ) {
     fun observeRecommendations(
         filters: RecommendationFilters = RecommendationFilters(),
@@ -50,15 +55,32 @@ class RecommendationService(
     ): Flow<List<Recommendation>> {
         val merchants: Flow<List<MerchantProfile>> = merchantRepository.observeMerchants()
         val records: Flow<List<MealRecord>> = mealRecordRepository.observeAllRecords()
-        val policyAndPantry = combine(policyFlow, pantryStockFlow) { policy, stock -> policy to stock }
+        val policyPantryPlaces = combine(policyFlow, pantryStockFlow, placeFlow) { policy, stock, places ->
+            Triple(policy, stock, places)
+        }
         return combine(
             merchants,
             records,
             urgentProvider.observeUrgentCutoffs(),
             bookableProvider.observeBookableMeals(),
-            policyAndPantry,
-        ) { merchantList, recordList, urgent, bookableMeals, policyAndPantry ->
-            val (policy, pantryStock) = policyAndPantry
+            policyPantryPlaces,
+        ) { merchantList, recordList, urgent, bookableMeals, extras ->
+            val (policy, pantryStock, places) = extras
+            val canteenByPlaceId = places.mapNotNull { place ->
+                when (place.kind) {
+                    PlaceKind.CANTEEN -> place.id to place.id
+                    PlaceKind.STALL -> place.parentCanteenId?.let { place.id to it }
+                    else -> null
+                }
+            }.toMap()
+            val canteenGroupByMerchant = merchantList.mapNotNull { profile ->
+                val merchant = profile.merchant
+                val canteenId = merchant.placeId?.let(canteenByPlaceId::get)
+                    ?: merchant.id.takeIf {
+                        merchant.supplyMode == SupplyMode.ON_SITE && merchant.venueKind == OnSiteKind.CANTEEN
+                    }
+                canteenId?.let { merchant.id to it }
+            }.toMap()
             val targeted = targetEpochDay != null && targetSlot != null
             val now = clock.nowEpochMillis()
             val todayEpochDay = clock.today().toEpochDay().toInt()
@@ -80,11 +102,13 @@ class RecommendationService(
                 policy = policy,
                 bookableMeals = available.meals,
                 targetSlot = targetSlot,
+                canteenGroupByMerchant = canteenGroupByMerchant,
             )
             val targetDay = targetEpochDay ?: todayEpochDay.toLong()
             val pantryCandidates = if (
                 policy.includePantryStock && targetDay == todayEpochDay.toLong() &&
-                filters.stance == null && filters.groupId == null
+                filters.stance == null && filters.groupId == null &&
+                filters.venueKind == null && filters.canteenPlaceIds.isEmpty()
             ) {
                 val merchantNames = merchantList.associate { it.merchant.id to it.merchant.name }
                 pantryStock.asSequence()

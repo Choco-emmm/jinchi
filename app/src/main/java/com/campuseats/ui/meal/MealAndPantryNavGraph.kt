@@ -150,7 +150,24 @@ internal fun NavGraphBuilder.mealDestinations(
         val hideAmounts by remember {
             container.preferencesRepository.observeHideAmounts()
         }.collectAsState(initial = false)
+        val purchases by remember { container.groupBuyOrderRepository.observeOrders() }.collectAsState(initial = emptyList())
+        val inventory by remember { container.pantryRepository.observeAll() }.collectAsState(initial = emptyList())
+        val direct by remember { container.pantryRepository.observePurchases() }.collectAsState(initial = emptyList())
         MealReviewScreen(
+            onRepeat = { record ->
+                mealPrefill = MealRecordDraft(
+                    merchantId = record.merchantId, merchantNameSnapshot = record.merchantNameSnapshot,
+                    placeId = record.placeId, stall = record.stall, itemNames = record.itemNames,
+                    items = record.items.map {
+                        it.copy(paidPriceCents = null, sentiment = null, reviewNote = null,
+                            consumeId = null, consumeValueCents = null)
+                    },
+                )
+                navController.navigate(record.merchantId?.let { AppRoutes.newMealRecord(it) } ?: AppRoutes.MEAL_NEW_UNBOUND)
+            },
+            direct = direct,
+            orders = purchases,
+            pantry = inventory,
             records = currentMealRecords(),
             merchantNames = currentMerchantNames(),
             zoneId = container.clock.zoneId(),
@@ -332,6 +349,15 @@ internal fun NavGraphBuilder.mealDestinations(
             MealRecordEditorScreen(
                 merchant = profile,
                 existing = record,
+                onUndoConsumption = { ids ->
+                    scope.launch {
+                        val restored = container.pantryRepository.undoLinkedConsumption(ids)
+                        if (restored) {
+                            navController.popBackStack()
+                            showMessage("已恢复库存并解除关联，用餐记录和评价已保留")
+                        } else showMessage("库存已经变化，无法撤销")
+                    }
+                },
                 nowEpochMillis = container.clock.nowEpochMillis(),
                 zoneId = container.clock.zoneId(),
                 photoPort = container.mealPhotoPort,

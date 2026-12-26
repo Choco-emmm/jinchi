@@ -46,6 +46,8 @@ data class MealRecordEntity(
     val placeId: String? = null,
     val stall: String? = null,
     val items: List<MealLine> = emptyList(),
+    @androidx.room.ColumnInfo(defaultValue = "0")
+    val gifted: Boolean = false,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -66,6 +68,7 @@ data class MealRecordEntity(
         placeId = placeId,
         stall = stall,
         items = items,
+        gifted = gifted,
         createdAtEpochMillis = createdAtEpochMillis,
         updatedAtEpochMillis = updatedAtEpochMillis,
     )

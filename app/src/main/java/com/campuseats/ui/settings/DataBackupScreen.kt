@@ -71,6 +71,8 @@ fun DataBackupScreen(
     pendingLists: @Composable () -> Unit = {},
     onClearAllData: (clearAiConfig: Boolean) -> Unit = {},
 ) {
+    var showLists by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+    androidx.activity.compose.BackHandler(enabled = showLists) { showLists = false }
     var pendingRollback by remember { mutableStateOf<String?>(null) }
     var showClearConfirm by remember { mutableStateOf(false) }
     var clearAiConfig by remember { mutableStateOf(false) }
@@ -83,13 +85,13 @@ fun DataBackupScreen(
                     containerColor = MaterialTheme.colorScheme.background,
                 ),
                 navigationIcon = {
-                    IconButton(onClick = onBack) {
+                    IconButton(onClick = { if (showLists) showLists = false else onBack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
                     }
                 },
                 title = {
                     Text(
-                        "数据备份与食单",
+                        if (showLists) "制作与导入食单" else "个人备份与恢复",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold,
                     )
@@ -106,17 +108,22 @@ fun DataBackupScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             pendingLists()
-            BackupCard(
-                icon = Icons.Default.Share,
-                title = "食单规则包",
-                infoHint = "挑选商家、渠道、发团规律与群规则分享给同学，不带个人备注、私聊和用餐记录。",
-                exportLabel = "制作规则包",
-                importLabel = "导入食单",
-                onExport = onExportTemplate,
-                onImport = onImportTemplate,
-                exportTag = "export_template_button",
-                importTag = "import_template_button",
-            )
+            if (showLists) {
+                BackupCard(
+                    icon = Icons.Default.Share,
+                    title = "食单规则包",
+                    infoHint = "挑选商家、渠道、发团规律与群规则分享给同学，不带个人备注、私聊和用餐记录。",
+                    exportLabel = "制作规则包",
+                    importLabel = "导入食单",
+                    onExport = onExportTemplate,
+                    onImport = onImportTemplate,
+                    exportTag = "export_template_button",
+                    importTag = "import_template_button",
+                )
+
+                return@Column
+            }
+            TextButton(onClick = { showLists = true }) { Text("前往制作与导入食单") }
 
             BackupCard(
                 icon = Icons.Default.Backup,

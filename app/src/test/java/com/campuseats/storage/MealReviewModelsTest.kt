@@ -42,11 +42,23 @@ class MealReviewModelsTest {
         record("r1", "m-a", at(9, 12, 0), 1380, MealSlot.LUNCH, listOf("双拼")),
         record("r2", "m-b", at(9, 19, 30), 2000, MealSlot.DINNER, listOf("粥")),
         record("r3", "m-a", at(8, 12, 20), null, MealSlot.LUNCH, listOf("面")),
-        record("r4", "m-a", at(9, 13, 0), 0, MealSlot.SNACK, listOf("甜品")),
+        record("r4", "m-a", at(9, 13, 0), 0, MealSlot.SNACK, listOf("甜品")).copy(gifted = true),
         record("r5", "m-a", at(2, 12, 0), 1000, MealSlot.LUNCH, listOf("旧餐")),
     )
 
     private val names = mapOf("m-a" to "甜品商家A", "m-b" to "面包商家B")
+
+    @Test
+    fun freeMealIsNotAGiftAndFutureRecordsStayOut() {
+        val zero = records.first().copy(paidPriceCents = 0L)
+        assertThat(MealReviewAggregator.costKind(zero)).isEqualTo(MealRecordCost.PAID)
+        val summary = MealReviewAggregator.summarize(
+            listOf(zero, zero.copy(eatenAtEpochMillis = at(10, 12, 0))),
+            ReviewPeriod.MONTH, at(9, 15, 0), java.time.ZoneId.of("Asia/Shanghai"), names,
+        )
+        assertThat(summary.eatenCount).isEqualTo(1)
+        assertThat(summary.spentCents).isEqualTo(0L)
+    }
 
     @Test
     fun weeklySummaryIgnoresUnknownPriceAsZeroAndExcludesGifted() {

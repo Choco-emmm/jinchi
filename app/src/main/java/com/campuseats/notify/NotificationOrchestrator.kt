@@ -1,10 +1,8 @@
 package com.campuseats.notify
 
 import com.campuseats.capture.GroupBuyCaptureOutcome
-import com.campuseats.delivery.DeliveryNotice
 import com.campuseats.delivery.DeliveryTrackingService
 import com.campuseats.parser.ParseMode
-import com.campuseats.parser.SourceTriggerPolicy
 import com.campuseats.reminder.GroupBuyReminderPort
 import com.campuseats.reminder.NoOpGroupBuyReminderPort
 import com.campuseats.storage.BoundSourceMatch
@@ -243,25 +241,7 @@ class NotificationCaptureOrchestrator(
         bodyText: String,
         epochMillis: Long,
     ): String? {
-        val service = deliveryTrackingService ?: return null
-        return try {
-            service.handleDeliveryNotice(
-                sourceKey = sourceKey,
-                notice = DeliveryNotice(
-                    body = bodyText,
-                    senderName = SourceTriggerPolicy.senderFromBody(bodyText),
-                    attachments = emptySet(),
-                    epochMillis = epochMillis,
-                ),
-                reminderPort = groupBuyReminderPort,
-            )
-            null
-        } catch (c: CancellationException) {
-            throw c
-        } catch (t: Throwable) {
-            // 配送跟踪失败不影响既有捕获链路；原通知保留，不收起，同时留下可见诊断。
-            t.message?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: "存储或解析异常"
-        }
+        return deliveryTrackingService?.recordMessage(sourceKey, bodyText, epochMillis, groupBuyReminderPort)
     }
 
     /** 收起计划：[CollapsePlan.Collapse] 满足全部安全条件；[CollapsePlan.Skip] 携带保留原因。 */

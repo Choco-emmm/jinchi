@@ -118,21 +118,24 @@ fun sourceEntryIdsFor(work: CatalogWork, recommendation: ListRecommendation): Li
             recommendation.placeName.ifBlank { recommendation.merchantName }
         else -> recommendation.merchantName
     }
-    val byName = targetName.takeIf { it.isNotBlank() }?.let { name ->
-        work.merchants.filter { it.name.trim() == name.trim() }.map { it.id }
-    }.orEmpty()
-    val byId = when (recommendation.kind) {
-        ListRecommendation.KIND_PLACE -> work.items.filter {
-            it.entryKind == com.campuseats.storage.backup.ENTRY_KIND_PLACE &&
-                (it.placeId == recommendation.sourcePlaceId ||
-                    it.name.trim() == recommendation.placeName.trim())
-        }.map { it.id }
-        else -> work.items.filter {
-            it.entryKind != com.campuseats.storage.backup.ENTRY_KIND_PLACE &&
-                it.name.trim() == recommendation.merchantName.trim()
-        }.map { it.id }
+    val place = recommendation.kind == ListRecommendation.KIND_PLACE
+    val candidates = work.items.filter {
+        (it.entryKind == com.campuseats.storage.backup.ENTRY_KIND_PLACE) == place
     }
-    return (byId + byName).distinct()
+    if (place && !recommendation.sourcePlaceId.isNullOrBlank()) {
+        val exact = candidates.filter { it.placeId == recommendation.sourcePlaceId }
+        if (exact.isNotEmpty()) return listOfNotNull(exact.singleOrNull()?.id)
+    }
+    if (targetName.isBlank()) return emptyList()
+    val detailed = candidates.filter {
+        it.name.trim() == targetName.trim() &&
+            (place || recommendation.placeName.isBlank() || it.stall == recommendation.placeName ||
+                it.canteen == recommendation.placeName || (it.stall == null && it.canteen == null))
+    }.map { it.id }
+    val legacy = work.merchants.filter { merchant ->
+        merchant.name.trim() == targetName.trim() && work.items.none { it.id == merchant.id }
+    }.map { it.id }
+    return listOfNotNull((detailed + legacy).distinct().singleOrNull())
 }
 
 /** 把食单整理成临时翻牌队列：优先食单推荐的具体单品/场所，旧食单则退回商家条目。 */

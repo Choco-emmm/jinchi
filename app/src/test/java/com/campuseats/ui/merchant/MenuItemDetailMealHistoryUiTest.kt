@@ -97,7 +97,7 @@ class MenuItemDetailMealHistoryUiTest {
         }
         composeRule.onNodeWithTag("menu_item_review_copy_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("menu_item_reason_edit").assertTextContains("打抛叶很香")
-        composeRule.onNodeWithTag("menu_item_reason_copy").performClick()
+        composeRule.onNodeWithTag(MENU_ITEM_REASON_COPY_TAG).performClick()
 
         val clipboard = ApplicationProvider.getApplicationContext<Context>()
             .getSystemService(ClipboardManager::class.java)

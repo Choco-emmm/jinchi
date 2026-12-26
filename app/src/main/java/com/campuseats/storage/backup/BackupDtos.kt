@@ -241,6 +241,7 @@ data class MealDto(
     val stall: String? = null,
     /** 多单品明细；旧备份缺字段按空列表处理，不补造单品关联/金额/短评。 */
     val items: List<MealLine> = emptyList(),
+    val gifted: Boolean = false,
     /** `.zip` 备份归档内的相对图片路径（如 `photos/meals/<id>_0.jpg`）；纯 JSON 导出固定为空。 */
     val photoEntries: List<String> = emptyList(),
     /** 仅本机回滚快照使用的私有路径引用；纯 JSON 与 `.zip` 导出恒为 null，外部导入忽略。 */
@@ -614,6 +615,7 @@ data class BackupFile(
     val merchantSuspectedRules: List<MerchantSuspectedRuleDto> = emptyList(),
     /** 个人备份内嵌联系人文字资料（ADR-0032）；旧备份字段 qrBase64 仅兼容读取且不再恢复。 */
     val merchantContacts: List<MerchantContactDto> = emptyList(),
+    val purchases: List<com.campuseats.storage.Purchase> = emptyList(),
     /** 待撤销整组扣减快照：仅全量备份携带；旧备份缺字段按空列表处理，模板导出固定为空。 */
     val pendingPantryConsumes: List<PantryConsumeSnapshotDto> = emptyList(),
     /** 外卖待办订单：仅个人全量备份携带；旧备份缺字段时按空列表处理，模板导出固定为空。 */

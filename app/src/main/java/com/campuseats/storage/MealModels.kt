@@ -12,6 +12,8 @@ data class MealLine(
     val name: String,
     val menuItemId: String? = null,
     val variantName: String? = null,
+    val consumeId: String? = null,
+    val consumeValueCents: Long? = null,
     val quantity: Int = 1,
     val paidPriceCents: Long? = null,
     /** 保存时的单品所属商家快照，便于原单品改名/迁店后仍能读出历史来源。 */
@@ -234,6 +236,7 @@ data class MealRecord(
     val stall: String? = null,
     /** 多单品明细（#561 / #564）；旧记录为空，展示时回退到 [itemNames]，不补造关联或金额。 */
     val items: List<MealLine> = emptyList(),
+    val gifted: Boolean = false,
     val createdAtEpochMillis: Long,
     val updatedAtEpochMillis: Long,
 ) {
@@ -270,6 +273,7 @@ data class MealRecordDraft(
     val sourcePhotoUri: String? = null,
     /** 多单品明细；留空时仓库沿用 [itemNames] 作为旧式纯菜名记录，不补造关联/价格/短评。 */
     val items: List<MealLine> = emptyList(),
+    val gifted: Boolean = false,
 )
 
 /** 只保留已绑定商家的记录；未归属餐不进入画像、统计与推荐召回。 */

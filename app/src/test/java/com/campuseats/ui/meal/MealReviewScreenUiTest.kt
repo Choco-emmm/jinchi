@@ -38,6 +38,7 @@ class MealReviewScreenUiTest {
         priceCents: Long?,
         slot: MealSlot? = null,
         items: List<String> = listOf("双拼"),
+        gifted: Boolean = false,
     ) = MealRecord(
         id = id,
         merchantId = merchantId,
@@ -50,6 +51,7 @@ class MealReviewScreenUiTest {
         sentiment = null,
         reviewNote = null,
         photoPaths = emptyList(),
+        gifted = gifted,
         createdAtEpochMillis = eatenAt ?: 1L,
         updatedAtEpochMillis = eatenAt ?: 1L,
     )
@@ -58,7 +60,7 @@ class MealReviewScreenUiTest {
         record("r1", "m-a", at(9, 12, 0), 1380, MealSlot.LUNCH, listOf("双拼")),
         record("r2", "m-b", at(9, 19, 30), 2000, MealSlot.DINNER, listOf("粥")),
         record("r3", "m-a", at(8, 12, 20), null, MealSlot.LUNCH, listOf("面")),
-        record("r4", "m-a", at(9, 13, 0), 0, MealSlot.SNACK, listOf("甜品")),
+        record("r4", "m-a", at(9, 13, 0), 0, MealSlot.SNACK, listOf("甜品"), gifted = true),
     )
     private val names = mapOf("m-a" to "甜品商家A", "m-b" to "面包商家B")
 

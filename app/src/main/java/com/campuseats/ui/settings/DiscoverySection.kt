@@ -1,5 +1,6 @@
 package com.campuseats.ui.settings
 
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -915,7 +916,31 @@ private fun GuideDetailPane(
     var flipOpen by remember(work.id) { mutableStateOf(false) }
     var flipIndex by remember(work.id) { mutableStateOf(0) }
     var flipNote by remember(work.id) { mutableStateOf<String?>(null) }
-    val flipDeck = remember(work) { flipCandidates(work) }
+    val taste by remember(container) { container.tasteProfileRepository.observeProfile() }.collectAsState(null)
+    val shops by remember(container) { container.merchantRepository.observeAllMerchants() }.collectAsState(null)
+    val tracked by remember(container) { container.trackedItemRepository.observeAll() }.collectAsState(null)
+    val target by remember(container) { container.preferencesRepository.observeMealTarget() }.collectAsState(null)
+    val flipDeck = remember(work, taste, shops, tracked, target) {
+        val rules = taste?.userLocked ?: return@remember emptyList<FlipCandidate>()
+        val local = shops ?: return@remember emptyList<FlipCandidate>()
+        val excluded = tracked?.filter { it.tag == com.campuseats.storage.TrackedItemTag.AVOID }
+            ?: return@remember emptyList<FlipCandidate>()
+        val limit = rules.budget.effectiveFor(target?.slot)
+        flipCandidates(work).filter { card ->
+            val rec = work.recommendations.find { it.id == card.recommendationId }
+            val name = rec?.merchantName ?: card.title
+            val matching = local.filter { it.merchant.name == name }
+            val price = rec?.priceText?.let { raw ->
+                Regex("[0-9]+(?:[.][0-9]{1,2})?").find(raw)?.value
+            }?.let { com.campuseats.core.Money.parseYuanToCents(it) }
+            (price == null || limit == null || price <= limit) &&
+                rules.hardTaboos.none { it.isNotBlank() && (card.title + card.subtitle + card.reason).contains(it, true) } &&
+                matching.none { shop ->
+                    shop.merchant.stance == com.campuseats.storage.MerchantStance.AVOID ||
+                        excluded.any { it.merchantId == shop.merchant.id && it.itemName == card.title }
+                }
+        }.shuffled()
+    }
     val followed = follows.firstOrNull { it.workId == work.id }
     Column(
         Modifier.padding(top = 8.dp),
@@ -1135,14 +1160,43 @@ private fun GuideDetailPane(
                     }
                     if (candidate.reason.isNotBlank()) Text("理由：${candidate.reason}")
                     Text(
-                        "只是当前食单里的临时建议，不会落到你的日常翻牌范围或个人收藏。",
+                        "仅本轮有效。配料和实际售价可能不全，请向商家确认。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     Button(
                         onClick = {
-                            flipNote = "已把《${candidate.title}》加入本餐备选（仅本次）"
-                            flipOpen = false
+                            scope.launch {
+                                try {
+                                    val prefs = container.preferencesRepository
+                                    val target = com.campuseats.storage.MealTargetWindow.resolve(
+                                        prefs.observeMealTarget().first(),
+                                        prefs.observePreferences().first().mealPlanning.usualMealSlots,
+                                        container.clock.today().toEpochDay(),
+                                    )
+                                    prefs.addDishAlternative(
+                                        com.campuseats.storage.DishAlternative(
+                                            day = target.epochDay,
+                                            slot = target.slot,
+                                            dishName = candidate.title,
+                                            sourceLabel = candidate.subtitle,
+                                            sourceKey = work.id + ":" + (candidate.recommendationId
+                                                ?: candidate.sourceEntryIds.joinToString()),
+                                            merchantName = work.recommendations.find {
+                                                it.id == candidate.recommendationId
+                                            }?.merchantName?.ifBlank { null },
+                                            createdAtEpochMillis = container.clock.nowEpochMillis(),
+                                        ),
+                                    )
+                                    flipNote = "已把《${candidate.title}》加入本餐备选"
+                                    flipOpen = false
+                                } catch (e: kotlinx.coroutines.CancellationException) {
+                                    throw e
+                                } catch (_: Exception) {
+                                    flipNote = "加入备选失败，请重试"
+                                    flipOpen = false
+                                }
+                            }
                         },
                         modifier = Modifier.fillMaxWidth().testTag("campus_rec_flip_choose"),
                     ) { Text("加入本餐备选（仅本次）") }

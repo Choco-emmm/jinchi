@@ -516,7 +516,7 @@ if (showRecommendationPicker && pack == null) {
                     menuItems.forEach { item ->
                         val duplicate = recommendations.any {
                             it.kind == ListRecommendation.KIND_ITEM &&
-                                (it.sourceMenuItemId == item.id || it.name == item.name)
+                                it.sourceMenuItemId == item.id
                         }
                         val merchantName = merchantNames[item.merchantId].orEmpty()
                         val placeName = item.placeId?.let(placeNames::get).orEmpty()

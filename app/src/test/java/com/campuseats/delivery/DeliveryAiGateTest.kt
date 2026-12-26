@@ -25,6 +25,11 @@ class DeliveryAiGateTest {
     )
 
     @Test
+    fun pendingReviewBlocksAssistEvenWhenModelIsAvailable() {
+        assertThat(DeliveryAiGate.evaluate(input().copy(needsAiReview = true)).allow).isFalse()
+    }
+
+    @Test
     fun allowedWhenAllChecksPass() {
         val decision = DeliveryAiGate.evaluate(input())
         assertThat(decision.allow).isTrue()

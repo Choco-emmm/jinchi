@@ -1,5 +1,6 @@
 package com.campuseats.storage
 
+import androidx.room.withTransaction
 import com.campuseats.capture.MealPhotoFilePort
 import com.campuseats.core.Clock
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -142,10 +143,22 @@ class MealRecordRepository(
             placeId = boundPlaceId,
             stall = draft.stall?.trim()?.takeIf { it.isNotEmpty() },
             items = items,
+            gifted = draft.gifted,
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,
             updatedAtEpochMillis = now,
         )
-        mealDao.upsert(entity)
+        database.withTransaction {
+            val ids = entity.items.mapNotNull { it.consumeId }
+            if (ids.isNotEmpty()) {
+                val otherLinks = mealDao.getAllRecords().filter { it.id != entity.id }
+                    .flatMap { it.items }.mapNotNull { it.consumeId }.toSet()
+                val original = mealDao.getById(entity.id)?.items.orEmpty().mapNotNull { it.consumeId }
+                require(ids.distinct().size == ids.size && ids.none { it in otherLinks } &&
+                    ids.all { it in original || database.pantryConsumeSnapshotDao().byGroup(it).isNotEmpty() }
+                ) { "这次扣减已撤销或已关联用餐，请重新核对" }
+            }
+            mealDao.upsert(entity)
+        }
         sweepUnreferenced(oldPhotos - photos.toSet())
         return entity.toDomain()
     }

@@ -53,6 +53,26 @@ class DeliveryTrackingService(
      * @param sourceId 来源会话标识；为空或来源不存在时返回 null，不跟踪。
      * @param notice 通知正文 / 发送人 / 附件形态。
      */
+    suspend fun recordMessage(
+        key: String?, body: String, time: Long, reminders: GroupBuyReminderPort,
+    ): String? = try {
+        handleDeliveryNotice(
+            sourceKey = key,
+            notice = DeliveryNotice(
+                body = body,
+                senderName = com.campuseats.parser.SourceTriggerPolicy.senderFromBody(body),
+                attachments = emptySet(),
+                epochMillis = time,
+            ),
+            reminderPort = reminders,
+        )
+        null
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        e.message?.trim()?.take(120)?.takeIf { it.isNotEmpty() } ?: "存储或解析异常"
+    }
+
     suspend fun evaluate(sourceId: String?, notice: DeliveryNotice): DeliveryEvaluation? {
         val resolved = resolve(sourceId, notice) ?: return null
         val classification = classifyResolved(resolved, sourceId, notice)

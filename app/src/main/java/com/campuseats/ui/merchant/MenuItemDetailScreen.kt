@@ -1,8 +1,5 @@
 package com.campuseats.ui.merchant
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -69,6 +66,7 @@ fun MenuItemDetailScreen(
     onBack: () -> Unit,
     onSaveEdit: (MenuItemDraft) -> Unit = {},
     mealHistory: List<MenuItemMealHistoryEntry> = emptyList(),
+    launcher: com.campuseats.core.ExternalLaunchPort? = null,
 ) {
     var showEdit by remember(entry.item.id) { mutableStateOf(false) }
     var copyingReason by remember { mutableStateOf<String?>(null) }
@@ -296,6 +294,7 @@ fun MenuItemDetailScreen(
 
     if (copyingReason != null) {
         RecommendReasonCopyDialog(
+            external = launcher,
             initialText = MealItemReviewCopy.copyAsReason(copyingReason.orEmpty()),
             onDismiss = { copyingReason = null },
         )
@@ -315,10 +314,13 @@ fun MenuItemDetailScreen(
 
 @Composable
 private fun RecommendReasonCopyDialog(
+    external: com.campuseats.core.ExternalLaunchPort?,
     initialText: String,
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
+    val launcher = external ?: remember(context) { com.campuseats.core.AndroidExternalLaunchPort(context) }
+    var failed by remember { mutableStateOf(false) }
     var text by remember(initialText) { mutableStateOf(initialText) }
     var copied by remember(initialText) { mutableStateOf(false) }
     AlertDialog(
@@ -345,12 +347,11 @@ private fun RecommendReasonCopyDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                    clipboard?.setPrimaryClip(ClipData.newPlainText("推荐理由", text.trim()))
-                    copied = true
+                    copied = runCatching { launcher.copyToClipboard("推荐理由", text.trim()) }.isSuccess
+                    failed = !copied
                 },
-                modifier = Modifier.testTag("menu_item_reason_copy"),
-            ) { Text(if (copied) "已复制" else "复制") }
+                modifier = Modifier.testTag(MENU_ITEM_REASON_COPY_TAG),
+            ) { Text(if (copied) "已复制" else if (failed) "复制失败，重试" else "复制") }
         },
         dismissButton = {
             TextButton(
@@ -522,3 +523,4 @@ private fun MenuItemEditDialog(
         },
     )
 }
+internal const val MENU_ITEM_REASON_COPY_TAG = "menu_item_reason_copy"

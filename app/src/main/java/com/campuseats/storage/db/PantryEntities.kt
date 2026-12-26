@@ -206,6 +206,9 @@ interface PantryConsumeSnapshotDao {
     @Query("DELETE FROM pantry_consume_snapshots WHERE pantryGroupKey = :groupKey")
     suspend fun deletePantryGroup(groupKey: String)
 
+    @Query("UPDATE pantry_consume_snapshots SET pantryGroupKey = :archived WHERE pantryGroupKey = :groupKey")
+    suspend fun archiveRound(groupKey: String, archived: String)
+
     @Query("DELETE FROM pantry_consume_snapshots WHERE itemId = :itemId")
     suspend fun deleteForItem(itemId: String)
 }

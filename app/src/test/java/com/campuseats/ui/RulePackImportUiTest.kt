@@ -132,7 +132,7 @@ class RulePackImportUiTest {
         compose.waitForText("午餐档").assertIsOn()
         assertThat(runBlocking { container.backupService.exportFull() }.merchants).isEmpty()
         compose.onNodeWithText("确认导入").performClick()
-        compose.waitForText("导入食单")
+        compose.waitForText("个人备份与恢复")
         compose.onNodeWithText("继续导入 newer.json").assertDoesNotExist()
         assertThat(runBlocking { upgraded.backupService.exportFull() }.merchants).hasSize(1)
     }
@@ -161,9 +161,9 @@ class RulePackImportUiTest {
         compose.onNodeWithText("取消").performClick()
         deliver(send, "晚餐档")
         compose.onNodeWithText("取消").performClick()
-        compose.waitForText("导入食单")
+        compose.waitForText("个人备份与恢复")
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.onNodeWithText("导入食单").assertDoesNotExist()
+        compose.onNodeWithText("个人备份与恢复").assertDoesNotExist()
     }
 
     @Test
@@ -326,6 +326,7 @@ class RulePackImportUiTest {
         compose.waitForIdle()
         assertThat(runBlocking { container.backupService.exportFull() }.merchants).isEmpty()
         compose.runOnIdle { external.value = false }
+        click("前往制作与导入食单")
         click("导入食单")
         chooseImport()
         compose.waitForText("分组 未选分组").assertExists()
@@ -337,7 +338,7 @@ class RulePackImportUiTest {
                 click()
                 click()
             }
-        compose.waitForText("导入食单")
+        compose.waitForText("个人备份与恢复")
         val saved = runBlocking { container.backupService.exportFull() }
         assertThat(saved.merchants.map { it.name }).containsExactly("早茶")
         assertThat(saved.groups).isEmpty()
@@ -402,7 +403,7 @@ class RulePackImportUiTest {
         compose.onNodeWithText("确认导入").assertIsNotEnabled()
         // Cancel before confirmation leaves zero added merchants, groups, pickup points, or duplicate contacts.
         compose.onNodeWithText("取消").performScrollTo().performClick()
-        compose.waitForText("导入食单")
+        compose.waitForText("个人备份与恢复")
         val afterCancel = runBlocking { container.backupService.exportFull() }
         assertThat(afterCancel.merchants.map { it.name }).containsExactly("老张轻食")
         assertThat(afterCancel.groups).isEmpty()

@@ -155,6 +155,29 @@ class BackupServiceTest {
     }
 
     @Test
+    fun standalonePurchaseBackupPreservesPartialReceiptAndDoesNotDuplicateOnMerge() = runTest {
+        val stock = PantryRepository(database, clock)
+        val purchase = stock.buy("面包店", listOf(com.campuseats.storage.DirectPurchaseLine("贝果", 3)), 2700L, false)
+        val partial = stock.receive(purchase, listOf(2))
+        val text = service.encode(service.exportFull())
+        assertThat(service.exportTemplate().purchases).isEmpty()
+        val db = newInMemoryDb()
+        try {
+            val target = BackupService(db, clock, MerchantRepository(db, clock))
+            val snapshots = DirectoryBackupFileStore(File(tempFolder.root, "purchase-snapshot"))
+            target.importFull(target.decode(text), FullImportMode.RESTORE, snapshots)
+            target.importFull(target.decode(text), FullImportMode.MERGE, snapshots)
+            val restored = PantryRepository(db, clock)
+            assertThat(restored.observePurchases().first().single()).isEqualTo(partial)
+            assertThat(restored.observeAll().first().single().quantity).isEqualTo(2)
+            restored.undoReceipt(partial)
+            assertThat(restored.observeAll().first()).isEmpty()
+        } finally {
+            db.close()
+        }
+    }
+
+    @Test
     fun contactsOnlySuggestLocalTargetsForConfirmedRowsAndNeverChooseForUser() = runTest {
         val id = merchants.createMerchant(
             MerchantDraft(name = "东苑", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList()),

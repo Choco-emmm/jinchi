@@ -28,6 +28,7 @@ class DefaultDeliveryAiPermissionResolver(
                 groupMessageEnabled = groupMessageEnabled,
                 hostingEnabled = hostingEnabled,
                 sourceMode = source.parseMode,
+                needsAiReview = source.needsAiReview,
                 modelConfigured = configured,
                 online = online,
             ),

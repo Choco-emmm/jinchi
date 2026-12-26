@@ -402,6 +402,7 @@ open class AppContainer(
             bookableProvider = bookableActivityProvider,
             policyFlow = preferencesRepository.observePoolPolicy(),
             pantryStockFlow = pantryRepository.observeStock(),
+            placeFlow = placeRepository.observePlaces(),
         )
     }
 
@@ -893,6 +894,8 @@ open class AppContainer(
                 pendingImportsDir = appContext.noBackupFilesDir.resolve("pending-list-imports"),
                 campusDraftsDir = appContext.noBackupFilesDir.resolve("campus-list-drafts"),
                 campusSyncDir = appContext.noBackupFilesDir.resolve("campus-list-sync"),
+                campusFollowsDir = appContext.noBackupFilesDir.resolve("campus-follows"),
+                menuItemFavoritesDir = appContext.noBackupFilesDir.resolve("menu-favorites"),
                 updatesDir = java.io.File(appContext.cacheDir, "updates"),
                 backupPhotoPort = DirectoryBackupPhotoStore(java.io.File(appContext.filesDir, "meal_photos")),
                 catalogDeviceId = run {

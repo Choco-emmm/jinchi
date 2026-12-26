@@ -199,6 +199,9 @@ fun HomeScreen(
     pickupPointName: (String?) -> String? = { null },
     onHomeSectionUse: (MealHomeSection) -> Unit = {},
     mealRecords: List<MealRecord> = emptyList(),
+    direct: List<com.campuseats.storage.Purchase> = emptyList(),
+    purchaseOrders: List<com.campuseats.storage.GroupBuyOrder> = emptyList(),
+    purchaseStock: List<com.campuseats.storage.PantryItem> = emptyList(),
 ) {
     if (mealPlanningOnboardingPending) {
         MealGuide(
@@ -479,6 +482,9 @@ fun HomeScreen(
                         myListsEntry = slots.myListsEntry,
                         authorAccountEntry = slots.authorAccountEntry,
                         mealRecords = mealRecords,
+                        direct = direct,
+                        purchaseOrders = purchaseOrders,
+                        purchaseStock = purchaseStock,
                         profile = slots.profile,
                         hideAmounts = slots.hideAmounts,
                         zoneId = zoneId,

@@ -37,6 +37,7 @@ import com.campuseats.storage.MerchantContactRepository
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.purchase
 import com.campuseats.storage.StoredMealTarget
 import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.PlaceKind
@@ -372,6 +373,7 @@ class BackupService(
             takeoutOrders = takeoutOrderDao.getAll().map { it.toDto() },
             // 私人来源囤货条目归属为空，同样随全量备份保留；模板导出整段剥离。
             pantryItems = pantryItems,
+            purchases = database.purchaseDao().all().map { it.purchase() },
             trackedItems = trackedDao.getAll()
                 .filter { it.merchantId in merchantIds }
                 .map { it.toDto() },
@@ -1027,6 +1029,7 @@ class BackupService(
                 placeId = dto.placeId?.takeIf { it in knownPlaceIds },
                 stall = dto.stall,
                 items = dto.items,
+                gifted = dto.gifted,
                 createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
             )
@@ -1190,10 +1193,12 @@ class BackupService(
     }
 
     private suspend fun mergePantry(file: BackupFile, merchantIdMap: Map<String, String>) {
+        val localPurchases = database.purchaseDao().all().map { it.id }.toSet()
+        file.purchases.filterNot { it.id in localPurchases }.forEach { database.purchaseDao().insert(it.row()) }
         val existingIds = pantryDao.getAll().map { it.id }.toSet()
         val importedIds = mutableSetOf<String>()
         for (dto in file.pantryItems) {
-            if (dto.id in existingIds) continue
+            if (dto.id in existingIds || dto.sourceOrderId in localPurchases) continue
             val localId = if (dto.merchantId == null) null else merchantIdMap[dto.merchantId] ?: continue
             pantryDao.insert(dto.copy(merchantId = localId).toEntity())
             importedIds += dto.id
@@ -1505,6 +1510,7 @@ class BackupService(
                     placeId = dto.placeId?.takeIf { it in restoredPlaceIds },
                     stall = dto.stall,
                     items = dto.items,
+                    gifted = dto.gifted,
                     createdAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                     updatedAtEpochMillis = dto.eatenAtEpochMillis ?: clock.nowEpochMillis(),
                 )
@@ -1601,6 +1607,7 @@ class BackupService(
             )
         }
         file.takeoutOrders.forEach { dto -> takeoutOrderDao.upsert(dto.toEntity()) }
+        file.purchases.forEach { database.purchaseDao().insert(it.row()) }
         file.pantryItems.forEach { dto -> pantryDao.insert(dto.toEntity()) }
         val restoredPantryIds = file.pantryItems.map { it.id }.toSet()
         file.pendingPantryConsumes.forEach { dto ->
@@ -1705,6 +1712,7 @@ class BackupService(
         placeId = placeId,
         stall = stall,
         items = items,
+        gifted = gifted,
     )
 
     private fun PlaceDto.toEntity(): PlaceEntity = PlaceEntity(

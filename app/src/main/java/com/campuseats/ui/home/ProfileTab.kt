@@ -78,6 +78,9 @@ fun ProfileTabBody(
     onResetCopyGuideDirectJump: () -> Unit = {},
     authorAccountEntry: @Composable () -> Unit = {},
     mealRecords: List<MealRecord> = emptyList(),
+    direct: List<com.campuseats.storage.Purchase> = emptyList(),
+    purchaseOrders: List<com.campuseats.storage.GroupBuyOrder> = emptyList(),
+    purchaseStock: List<com.campuseats.storage.PantryItem> = emptyList(),
     profile: LocalProfile? = null,
     hideAmounts: Boolean = false,
     zoneId: ZoneId = ZoneId.systemDefault(),
@@ -123,6 +126,9 @@ fun ProfileTabBody(
     ) {
         ProfileGreetingCard(
             records = mealRecords,
+            direct = direct,
+            purchaseOrders = purchaseOrders,
+            purchaseStock = purchaseStock,
             profile = profile,
             zoneId = zoneId,
             nowEpochMillis = nowEpochMillis,
@@ -361,6 +367,9 @@ private fun SectionLabel(text: String) {
 @Composable
 private fun ProfileGreetingCard(
     records: List<MealRecord>,
+    direct: List<com.campuseats.storage.Purchase> = emptyList(),
+    purchaseOrders: List<com.campuseats.storage.GroupBuyOrder>,
+    purchaseStock: List<com.campuseats.storage.PantryItem>,
     profile: LocalProfile?,
     zoneId: ZoneId,
     nowEpochMillis: Long,
@@ -370,9 +379,13 @@ private fun ProfileGreetingCard(
     val greeting = remember(records, profile, nowEpochMillis, zoneId) {
         ProfileGreetingGenerator.generate(records, profile, nowEpochMillis, zoneId)
     }
-    val mealCount = records.size
-    val spentCents = records.mapNotNull { it.paidPriceCents }.sum()
-    val shopCount = records
+    val month = com.campuseats.storage.MealReviewAggregator.summarize(
+        records, com.campuseats.storage.ReviewPeriod.MONTH, nowEpochMillis, zoneId,
+        emptyMap(), purchaseOrders, purchaseStock, direct,
+    )
+    val mealCount = month.eatenCount
+    val spentCents = month.spentCents
+    val shopCount = month.records.filterNot { it.gifted }
         .mapNotNull { it.merchantId ?: it.merchantNameSnapshot?.takeIf(String::isNotBlank) }
         .distinct()
         .size
@@ -422,7 +435,7 @@ private fun ProfileGreetingCard(
                     }
                 }
             }
-            if (records.isNotEmpty()) {
+            if (month.hasData) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -434,7 +447,7 @@ private fun ProfileGreetingCard(
                         modifier = Modifier.weight(1f),
                     )
                     ProfileStatTile(
-                        value = if (hideAmounts) "—" else Money.formatYuan(spentCents),
+                        value = if (hideAmounts) "—" else spentCents?.let { Money.formatYuan(it) } ?: "—",
                         label = "已记支出",
                         tag = "profile_stat_spent",
                         modifier = Modifier.weight(1f),

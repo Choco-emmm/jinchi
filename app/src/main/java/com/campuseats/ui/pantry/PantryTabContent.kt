@@ -100,6 +100,7 @@ private enum class PantryPartition(val label: String, val tag: String) {
  */
 @Composable
 fun PantryTabContent(
+    purchaseSection: @Composable (Boolean) -> Unit = {},
     stock: List<PantryItem>,
     depleted: List<PantryItem>,
     merchants: List<MerchantProfile>,
@@ -110,6 +111,7 @@ fun PantryTabContent(
     /** 组内默认扣减：按最早到期且未过期批次落库，返回被扣减批次所在整组快照。 */
     onConsumeGroup: suspend (List<PantryItem>) -> PantryConsumeGroupSnapshot?,
     onUndo: suspend (String) -> Boolean,
+    onUndoConsumed: suspend (List<PantryItem>) -> Boolean = { onUndo(it.last().id) },
     onSaveDraft: (PantryItemDraft) -> Unit,
     onEditStock: suspend (PantryItem, PantryItemDraft) -> Unit,
     /** 批次余量校正并记录原因；送人 / 丢弃不写用餐记录与偏好。 */
@@ -118,6 +120,7 @@ fun PantryTabContent(
     onOpenMerchant: (String) -> Unit,
     onOpenActivity: (String) -> Unit = {},
     onLogMeal: (PantryItem) -> Unit,
+    onLogConsumed: (List<PantryItem>) -> Unit = { onLogMeal(it.last()) },
     onLaunchReplenishment: (ReplenishmentEntry) -> Unit,
     onStapleFromPantry: (PantryItem) -> Unit,
     priceCheckPlans: List<PriceCheckPlan> = emptyList(),
@@ -151,7 +154,8 @@ fun PantryTabContent(
     }
     var editorItem by remember { mutableStateOf<PantryItem?>(null) }
     var adjustItem by remember { mutableStateOf<PantryItem?>(null) }
-    var notice by remember { mutableStateOf<PantryItem?>(null) }
+    var consumedItems by remember { mutableStateOf(emptyList<PantryItem>()) }
+    val notice = consumedItems.lastOrNull()
     var manualStockEntry by remember { mutableStateOf<ReplenishmentEntry?>(null) }
     var noteEntry by remember { mutableStateOf<ReplenishmentEntry?>(null) }
     var showVisionGuide by remember { mutableStateOf(false) }
@@ -178,10 +182,10 @@ fun PantryTabContent(
     }
 
     // 短时反馈自动收起：新的扣减会重置计时，浮条不拦截列表连续操作。
-    LaunchedEffect(notice) {
+    LaunchedEffect(consumedItems) {
         if (notice != null) {
             delay(3_500)
-            notice = null
+            consumedItems = emptyList()
         }
     }
 
@@ -291,7 +295,7 @@ fun PantryTabContent(
                                 grid = grid,
                                 onConsume = { item ->
                                     actionScope.launch {
-                                        if (onConsume(item)) notice = item
+                                        if (onConsume(item)) consumedItems = consumedItems + item
                                     }
                                 },
                                 onConsumeGroup = { group ->
@@ -301,7 +305,7 @@ fun PantryTabContent(
                                             val touched = stockGroups
                                                 .flatMap { it.batches }
                                                 .firstOrNull { it.id == snap.itemIds.firstOrNull() }
-                                            if (touched != null) notice = touched
+                                            if (touched != null) consumedItems = consumedItems + touched
                                         }
                                     }
                                 },
@@ -316,6 +320,7 @@ fun PantryTabContent(
                 }
 
                 PantryPartition.INFLIGHT -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) { purchaseSection(false) }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         PantryInflightList(
                             snapshot = spaceSnapshot,
@@ -340,6 +345,7 @@ fun PantryTabContent(
                 }
 
                 PantryPartition.HISTORY -> {
+                    item(span = { GridItemSpan(maxLineSpan) }) { purchaseSection(true) }
                     item(span = { GridItemSpan(maxLineSpan) }) {
                         PantryControls(
                             searchQuery = searchQuery,
@@ -387,7 +393,7 @@ fun PantryTabContent(
                                 grid = grid,
                                 onConsume = {
                                     actionScope.launch {
-                                        if (onConsume(item)) notice = item
+                                        if (onConsume(item)) consumedItems = consumedItems + item
                                     }
                                 },
                                 onAdjust = {},
@@ -408,17 +414,18 @@ fun PantryTabContent(
                 contentAlignment = Alignment.BottomCenter,
             ) {
                 PantryConsumeResultBar(
+                    count = consumedItems.size,
                     item = current,
                     onUndo = {
                         actionScope.launch {
-                            if (onUndo(current.id)) notice = null
+                            if (onUndoConsumed(consumedItems)) consumedItems = emptyList()
                         }
                     },
                     onLogMeal = {
-                        onLogMeal(current)
-                        notice = null
+                        onLogConsumed(consumedItems)
+                        consumedItems = emptyList()
                     },
-                    onDismiss = { notice = null },
+                    onDismiss = { consumedItems = emptyList() },
                 )
             }
         }
@@ -436,7 +443,7 @@ fun PantryTabContent(
                     onSaveDraft(draft)
                 } else {
                     onEditStock(item, draft)
-                    if (notice?.id == item.id) notice = null
+                    if (notice?.id == item.id) consumedItems = emptyList()
                 }
                 editorItem = null
             },
@@ -444,7 +451,7 @@ fun PantryTabContent(
             onDelete = if (item.isDepleted) null else {
                 {
                     onDeleteStock(item)
-                    if (notice?.id == item.id) notice = null
+                    if (notice?.id == item.id) consumedItems = emptyList()
                 }
             },
         )
@@ -456,7 +463,7 @@ fun PantryTabContent(
             onDismiss = { adjustItem = null },
             onSave = { newQuantity, reason ->
                 onAdjustStock(item, newQuantity, reason)
-                if (notice?.id == item.id) notice = null
+                if (notice?.id == item.id) consumedItems = emptyList()
                 adjustItem = null
             },
         )
@@ -715,6 +722,7 @@ private fun PantryGroupCard(
     onOpenEditor: (PantryItem) -> Unit,
     onOpenMerchant: (String) -> Unit,
     onLogMeal: (PantryItem) -> Unit,
+    onLogConsumed: (List<PantryItem>) -> Unit = { onLogMeal(it.last()) },
     onStapleFromPantry: (PantryItem) -> Unit,
 ) {
     val firstBatch = group.batches.first()

@@ -29,6 +29,12 @@ class ListRecommendationsTest {
     )
 
     @Test
+    fun ambiguousNamesNeverExpandTheImportScope() {
+        val same = work().copy(merchants = listOf(CatalogMerchant("a", "小店"), CatalogMerchant("b", "小店")))
+        assertThat(sourceEntryIdsFor(same, ListRecommendation(name = "面", merchantName = "小店"))).isEmpty()
+    }
+
+    @Test
     fun normalize_trimsAndDropsBlankNames_andPublicCopyHidesLocalSourceIds() {
         val raw = listOf(
             ListRecommendation(

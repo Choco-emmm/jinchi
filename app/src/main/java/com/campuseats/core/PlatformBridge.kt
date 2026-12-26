@@ -51,7 +51,7 @@ class AndroidExternalLaunchPort(
 
     override fun copyToClipboard(label: String, text: String) {
         val manager = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        manager?.setPrimaryClip(ClipData.newPlainText(label, text))
+        checkNotNull(manager) { "无法使用剪贴板" }.setPrimaryClip(ClipData.newPlainText(label, text))
     }
 
     override fun launchApp(packageName: String): LaunchAttemptResult {

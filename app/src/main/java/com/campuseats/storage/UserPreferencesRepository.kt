@@ -407,6 +407,15 @@ class UserPreferencesRepository(
                         runCatching { MealPlanningSource.valueOf(it) }.getOrNull()
                     }
                 } else MealPlanningSource.entries.toSet(),
+                defaultCanteenIdsBySlot = prefs[KEY_MEAL_CANTEEN_SCOPES].orEmpty().mapNotNull { encoded ->
+                    val parts = encoded.split('=', limit = 2)
+                    val slot = MealSlot.fromRaw(parts.getOrNull(0))
+                    val ids = parts.getOrNull(1).orEmpty().split(',')
+                        .map { it.trim() }
+                        .filter { it.isNotEmpty() }
+                        .toSet()
+                    if (slot != null && ids.isNotEmpty()) slot to ids else null
+                }.toMap(),
                 onboardingCompleted = prefs[KEY_MEAL_ONBOARDING_COMPLETED]
                     ?: prefs.asMap().keys.any { it.name !in NON_LEGACY_ONBOARDING_KEYS },
             ),
@@ -618,6 +627,12 @@ class UserPreferencesRepository(
                 "${slot.name}=$time"
             }
             prefs[KEY_MEAL_PREFERRED_SOURCES] = preferences.preferredSources.mapTo(mutableSetOf()) { it.name }
+            prefs[KEY_MEAL_CANTEEN_SCOPES] = preferences.defaultCanteenIdsBySlot.entries
+                .mapNotNull { (slot, ids) ->
+                    val clean = ids.map { it.trim() }.filter { it.isNotEmpty() }.distinct().sorted()
+                    if (clean.isEmpty()) null else "${slot.name}=${clean.joinToString(",")}"
+                }
+                .toSet()
             prefs[KEY_MEAL_ONBOARDING_COMPLETED] = preferences.onboardingCompleted
             prefs[KEY_MEAL_PREFERENCES_INITIALIZED] = true
         }
@@ -1754,6 +1769,7 @@ class UserPreferencesRepository(
         private val KEY_MEAL_FLIP_PINNED = booleanPreferencesKey("meal_flip_cards_pinned")
         private val KEY_USUAL_MEAL_SLOTS = stringSetPreferencesKey("usual_meal_slots")
         private val KEY_MEAL_DECISION_TIMES = stringSetPreferencesKey("meal_decision_times")
+        private val KEY_MEAL_CANTEEN_SCOPES = stringSetPreferencesKey("meal_canteen_scopes")
         private val KEY_MEAL_PREFERRED_SOURCES = stringSetPreferencesKey("meal_preferred_sources")
         private val KEY_PANTRY_GRID = booleanPreferencesKey("pantry_grid")
         private val KEY_MERCHANT_SORT = stringPreferencesKey("merchant_sort")

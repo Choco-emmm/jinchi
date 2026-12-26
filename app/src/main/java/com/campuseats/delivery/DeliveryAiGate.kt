@@ -18,6 +18,7 @@ data class DeliveryAiGateInput(
     val modelConfigured: Boolean,
     /** 当前是否联网。 */
     val online: Boolean,
+    val needsAiReview: Boolean = false,
 )
 
 /**
@@ -41,6 +42,8 @@ data class DeliveryAiGateDecision(
 object DeliveryAiGate {
 
     fun evaluate(input: DeliveryAiGateInput): DeliveryAiGateDecision = when {
+        input.needsAiReview ->
+            DeliveryAiGateDecision(false, "请先复核此来源的 AI 授权")
         !input.groupMessageEnabled ->
             DeliveryAiGateDecision(false, "AI 群消息识别开关关闭，配送消息按本地规则处理")
         input.sourceMode == ParseMode.LOCAL_ONLY ->

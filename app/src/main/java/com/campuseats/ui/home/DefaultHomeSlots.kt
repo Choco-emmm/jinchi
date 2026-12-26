@@ -125,15 +125,44 @@ internal fun rememberDefaultHomeSlots(
     }
 
     val decks = remember(todayEpochDay) { mutableMapOf<Pair<Long, MealSlot>, MealDeck>() }
-    val deck = decks.getOrPut(mealTargetEpochDay to mealTargetSlot) { MealDeck() }
+    val allPlaces by remember(container) {
+        container.placeRepository.observePlaces()
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    val canteenPlaces = remember(allPlaces) {
+        allPlaces.filter { it.kind == com.campuseats.storage.PlaceKind.CANTEEN }
+    }
+    val initializedCanteenDecks = remember(todayEpochDay) { mutableSetOf<Pair<Long, MealSlot>>() }
+    val deckKey = mealTargetEpochDay to mealTargetSlot
+    val deck = decks.getOrPut(deckKey) { MealDeck() }
+    val savedSlotDefaultCanteens = preferences.mealPlanning.defaultCanteenIdsBySlot[mealTargetSlot].orEmpty()
+    LaunchedEffect(deckKey, savedSlotDefaultCanteens, canteenPlaces, activeMerchants) {
+        if (deckKey !in initializedCanteenDecks && savedSlotDefaultCanteens.isNotEmpty()) {
+            val validIds = buildSet {
+                canteenPlaces.forEach { add(it.id) }
+                activeMerchants.filter {
+                    it.merchant.supplyMode == SupplyMode.ON_SITE &&
+                        it.merchant.venueKind == OnSiteKind.CANTEEN &&
+                        it.merchant.placeId == null
+                }.forEach { add(it.merchant.id) }
+            }
+            val effective = savedSlotDefaultCanteens.intersect(validIds)
+            if (effective.isNotEmpty()) {
+                deck.filters = deck.filters.copy(canteenPlaceIds = effective)
+                initializedCanteenDecks += deckKey
+            } else if (validIds.isNotEmpty()) {
+                initializedCanteenDecks += deckKey
+            }
+        }
+    }
     var showMealTargetPicker by remember { mutableStateOf(false) }
-    var consumedPantryNotice by remember { mutableStateOf<PantryItem?>(null) }
+    var consumedItems by remember { mutableStateOf(emptyList<PantryItem>()) }
+    val consumedPantryNotice = consumedItems.lastOrNull()
 
     // 与囤货页一致：扣减结果浮条约 3.5 秒自动收起；新的扣减会重置计时。
-    LaunchedEffect(consumedPantryNotice) {
+    LaunchedEffect(consumedItems) {
         if (consumedPantryNotice != null) {
             delay(3_500)
-            consumedPantryNotice = null
+            consumedItems = emptyList()
         }
     }
 
@@ -236,7 +265,7 @@ internal fun rememberDefaultHomeSlots(
                 showMessage("这批囤货已经吃完了")
                 return@launch
             }
-            consumedPantryNotice = item
+            consumedItems = consumedItems + item
         }
     }
 
@@ -352,21 +381,22 @@ internal fun rememberDefaultHomeSlots(
         pantryNotice = consumedPantryNotice?.let { current ->
             {
                 PantryConsumeResultBar(
+                    count = consumedItems.size,
                     item = current,
                     onUndo = {
                         scope.launch {
-                            if (pantryTracked.undoPantryGroupAndAwait(current.id)) {
-                                consumedPantryNotice = null
+                            if (pantryTracked.undoConsumed(consumedItems)) {
+                                consumedItems = emptyList()
                             } else {
                                 showMessage("这次消耗已无法撤回")
                             }
                         }
                     },
                     onLogMeal = {
-                        consumedPantryNotice = null
-                        pantryTracked.logPantryMeal(current)
+                        pantryTracked.logConsumed(consumedItems)
+                        consumedItems = emptyList()
                     },
-                    onDismiss = { consumedPantryNotice = null },
+                    onDismiss = { consumedItems = emptyList() },
                 )
             }
         },
@@ -522,6 +552,23 @@ internal fun rememberDefaultHomeSlots(
                     navController.navigate(AppRoutes.dishDetail(dishName, merchantId))
                 },
                 onOpenCanteen = { id -> navController.navigate(AppRoutes.canteenPicker(id)) },
+                canteenPlaces = canteenPlaces,
+                onOpenCanteenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
+                defaultCanteenIds = savedSlotDefaultCanteens,
+                targetSlotLabel = targetSlot.displayName,
+                onSaveDefaultCanteens = { ids ->
+                    scope.launch {
+                        val updatedMap = preferences.mealPlanning.defaultCanteenIdsBySlot.toMutableMap()
+                        if (ids.isEmpty()) updatedMap.remove(targetSlot) else updatedMap[targetSlot] = ids
+                        container.preferencesRepository.updateMealPlanningPreferences(
+                            preferences.mealPlanning.copy(defaultCanteenIdsBySlot = updatedMap),
+                        )
+                        showMessage(
+                            if (ids.isEmpty()) "已恢复${targetSlot.displayName}默认纳入全部食堂"
+                            else "已保存${targetSlot.displayName}默认食堂范围（${ids.size} 个）",
+                        )
+                    }
+                },
                 onFlip = {
                     scope.launch {
                         container.preferencesRepository.recordHomeSectionUse(com.campuseats.storage.MealHomeSection.FLIP_CARDS)
@@ -692,6 +739,9 @@ internal fun rememberDefaultHomeSlots(
                 container.preferencesRepository.observePantryGrid()
             }.collectAsStateWithLifecycle(initialValue = false)
             PantryTabContent(
+                purchaseSection = { history ->
+                    com.campuseats.ui.pantry.PurchaseSection(container.pantryRepository, history, showMessage)
+                },
                 grid = grid,
                 onGridChange = { enabled ->
                     scope.launch {
@@ -713,6 +763,7 @@ internal fun rememberDefaultHomeSlots(
                 onConsume = pantryTracked::consumePantryAndAwait,
                 onConsumeGroup = pantryTracked::consumeGroupAndAwait,
                 onUndo = pantryTracked::undoPantryGroupAndAwait,
+                    onUndoConsumed = pantryTracked::undoConsumed,
                 onSaveDraft = pantryTracked::savePantryDraft,
                 onAdjustStock = { item, newQuantity, reason ->
                     val saved = container.pantryRepository.adjustQuantity(item, newQuantity, reason)
@@ -728,6 +779,7 @@ internal fun rememberDefaultHomeSlots(
                 },
                 onOpenMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 onLogMeal = pantryTracked::logPantryMeal,
+                    onLogConsumed = pantryTracked::logConsumed,
                 onLaunchReplenishment = pantryTracked::launchReplenishment,
                 onStapleFromPantry = pantryTracked::staplePantryAsStaple,
                 priceCheckPlans = pantryTracked.priceCheckPlans,

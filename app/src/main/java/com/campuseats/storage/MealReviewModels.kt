@@ -18,9 +18,9 @@ enum class ReviewPeriod(val label: String) {
 /**
  * 一条用餐记录在复盘里的费用归类。
  *
- * - [PAID]：记录了真实实付金额（>0），计入支出与均价。
+ * - [PAID]：记录了真实实付金额（含明确的零元），计入支出与均价。
  * - [UNKNOWN]：价格缺失，属于本人吃过但不计入支出、也不作零元参与均价。
- * - [GIFTED]：0 元 / 赠送记录，不算本人吃过，也不计入支出与均价。
+ * - [GIFTED]：明确标记送给他人的记录，不算本人吃过，也不计入支出与均价。
  */
 enum class MealRecordCost { PAID, UNKNOWN, GIFTED }
 
@@ -59,15 +59,16 @@ data class ReviewSummary(
     val merchants: List<ReviewMerchantStat>,
     val dishes: List<ReviewDishStat>,
     val slots: List<ReviewSlotStat>,
+    val consumedValueCents: Long? = null,
 ) {
-    val hasData: Boolean get() = records.isNotEmpty()
+    val hasData: Boolean get() = records.isNotEmpty() || spentCents != null || consumedValueCents != null
 }
 
 /** 纯函数复盘聚合器：不触碰 Room / DataStore，便于 JVM 单测覆盖口径。 */
 object MealReviewAggregator {
 
     fun costKind(record: MealRecord): MealRecordCost = when {
-        record.paidPriceCents == 0L -> MealRecordCost.GIFTED
+        record.gifted -> MealRecordCost.GIFTED
         record.paidPriceCents == null -> MealRecordCost.UNKNOWN
         else -> MealRecordCost.PAID
     }
@@ -78,15 +79,27 @@ object MealReviewAggregator {
         nowEpochMillis: Long,
         zoneId: ZoneId,
         merchantNames: Map<String, String>,
+        orders: List<GroupBuyOrder> = emptyList(),
+        pantry: List<PantryItem> = emptyList(),
+        direct: List<Purchase> = emptyList(),
     ): ReviewSummary {
         val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
         val periodStart = periodStart(period, today)
 
-        val inPeriod = records.filter { record ->
-            val instant = Instant.ofEpochMilli(effectiveTime(record))
-            val date = instant.atZone(zoneId).toLocalDate()
-            !date.isBefore(periodStart)
-        }
+        fun includes(time: Long): Boolean =
+            Instant.ofEpochMilli(time).atZone(zoneId).toLocalDate() in periodStart..today
+        val inPeriod = records.filter { includes(effectiveTime(it)) }
+        val purchases = orders.distinctBy { it.id }.filter { includes(it.createdAtEpochMillis) }
+            .mapNotNull { order ->
+                order.totalPaidCents ?: order.autoTotalCents.takeIf {
+                    order.items.isNotEmpty() && order.items.all { line -> line.unitPriceCents > 0 }
+                }
+            } + pantry.distinctBy { it.id }.filter {
+                it.sourceOrderId == null && includes(it.createdAtEpochMillis)
+            }.mapNotNull { it.allocatedPaidCents } +
+            direct.distinctBy { it.id }.filter { includes(it.boughtAt) }.mapNotNull { it.paid }
+        val inventory = inPeriod.flatMap { it.items }.filter { it.consumeId != null }
+            .distinctBy { it.consumeId }.mapNotNull { it.consumeValueCents }
 
         val eaten = inPeriod.filter { costKind(it) != MealRecordCost.GIFTED }
         val priced = eaten.filter { costKind(it) == MealRecordCost.PAID }
@@ -132,7 +145,8 @@ object MealReviewAggregator {
             period = period,
             records = inPeriod,
             eatenCount = eaten.size,
-            spentCents = if (priced.isEmpty()) null else spentCents,
+            spentCents = if (priced.isEmpty() && purchases.isEmpty()) null else spentCents + purchases.sum(),
+            consumedValueCents = inventory.takeIf { it.isNotEmpty() }?.sum(),
             pricedCount = priced.size,
             unknownCount = unknown.size,
             giftedCount = gifted.size,

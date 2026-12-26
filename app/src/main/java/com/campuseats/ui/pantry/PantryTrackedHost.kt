@@ -44,6 +44,7 @@ class PantryTrackedHost internal constructor(
     private val onPrefillMeal: (MealRecordDraft) -> Unit,
     private val onNavigateToMealRecord: (String?) -> Unit,
     private val onNavigateToMerchantDetail: (String) -> Unit,
+    private val purchaseState: State<List<com.campuseats.storage.Purchase>>,
     private val stockState: State<List<PantryItem>>,
     private val depletedState: State<List<PantryItem>>,
     private val urgentState: State<List<PantryItem>>,
@@ -52,6 +53,7 @@ class PantryTrackedHost internal constructor(
     private val spaceSnapshotState: State<PantrySpaceSnapshot>,
     private val priceCheckPlansState: State<List<PriceCheckPlan>>,
 ) {
+    val purchases get() = purchaseState.value
     val stock: List<PantryItem> get() = stockState.value
     val depleted: List<PantryItem> get() = depletedState.value
     val urgent: List<PantryItem> get() = urgentState.value
@@ -99,6 +101,41 @@ class PantryTrackedHost internal constructor(
     suspend fun undoPantryGroupAndAwait(itemId: String): Boolean =
         container.pantryRepository.undoPantryGroup(itemId)
 
+    suspend fun undoConsumed(items: List<PantryItem>): Boolean =
+        container.pantryRepository.undoRound(items.map { it.id })
+
+    fun logConsumed(items: List<PantryItem>) {
+        scope.launch {
+            val lines = container.pantryRepository.linesForConsumption(items.map { it.id })
+            if (lines.size != items.size || lines.isEmpty()) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    onMessage("这次扣减已变化，请重新核对库存")
+                }
+                return@launch
+            }
+            val merchantId = lines.map { it.merchantId }.distinct().singleOrNull()
+            val privateSnapshot = if (merchantId == null) {
+                items.mapNotNull { it.sourceLabel?.trim()?.takeIf { label -> label.isNotEmpty() } }
+                    .distinct()
+                    .singleOrNull()
+                    ?: items.singleOrNull()?.let { com.campuseats.storage.PRIVATE_SOURCE_FALLBACK }
+            } else {
+                null
+            }
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                onPrefillMeal(
+                    MealRecordDraft(
+                        merchantId = merchantId,
+                        merchantNameSnapshot = privateSnapshot,
+                        itemNames = lines.map { it.name },
+                        items = lines,
+                    ),
+                )
+                onNavigateToMealRecord(merchantId)
+            }
+        }
+    }
+
     fun logPantryMeal(item: PantryItem) {
         val merchantId = item.merchantId
         onPrefillMeal(
@@ -108,7 +145,7 @@ class PantryTrackedHost internal constructor(
                     ?: item.sourceLabel?.trim()?.takeIf { it.isNotEmpty() }
                     ?: com.campuseats.storage.PRIVATE_SOURCE_FALLBACK,
                 itemNames = listOf(item.itemName),
-                paidPriceCents = item.referencePriceCents,
+                paidPriceCents = null,
             ),
         )
         onNavigateToMealRecord(merchantId)
@@ -259,6 +296,8 @@ fun rememberPantryTrackedHost(
 ): PantryTrackedHost {
     val scope = rememberCoroutineScope()
     val settingsScope = (LocalActivity.current as? LifecycleOwner)?.lifecycleScope ?: scope
+    val purchaseState = remember(container) { container.pantryRepository.observePurchases() }
+        .collectAsState(initial = emptyList())
     val stockState = remember(container) { container.pantryRepository.observeStock() }
         .collectAsState(initial = emptyList())
     val depletedState = remember(container) { container.pantryRepository.observeDepleted() }
@@ -294,6 +333,7 @@ fun rememberPantryTrackedHost(
             onPrefillMeal = { latestPrefillMeal.value(it) },
             onNavigateToMealRecord = { latestNavigateMeal.value(it) },
             onNavigateToMerchantDetail = { latestNavigateMerchant.value(it) },
+            purchaseState = purchaseState,
             stockState = stockState,
             depletedState = depletedState,
             urgentState = urgentState,
