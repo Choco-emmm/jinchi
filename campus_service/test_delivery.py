@@ -58,6 +58,30 @@ class DeliveryTest(ServiceFixture):
         self.assertEqual("disabled", verified["status"])
         return report, ref
 
+    def test_mixed_private_batch_scopes_and_checks_public_edition(self):
+        work = self.publish(self.alice, self.content())
+        ref = dict(workId=work["id"], entryId=work["entryIds"][0])
+        entry = dict(merchant=dict(name="面包房", supplyMode="ONLINE_BAKERY", contacts=[dict(wechatId="shop123")]))
+        issued = self.post("shares/private", installation="d"*32, schemaVersion=2,
+                           senderAppVersion=sample()["senderAppVersion"],
+                           entries=[entry, dict(original=ref, includeContacts=True)])
+        preview = self.post("shares/preview", code=issued["code"])
+        self.assertNotIn("shop123", str(preview))
+        self.assertEqual(work["content"]["author"], preview["entries"][1]["origin"]["author"])
+        params = dict(code=issued["code"], confirmToken=preview["confirmToken"], versions=[0, 1])
+        self.post("shares/deliver", status=400, indices=[0, 0], **params)
+        self.post("shares/deliver", status=403, indices=[0], **dict(params, versions=[0, 2]))
+        delivered = self.post("shares/deliver", indices=[0], **params)
+        self.assertEqual([dict(entry, index=0)], delivered["entries"])
+        updated = dict(work["content"], merchants=[
+            dict(work["content"]["merchants"][0], ruleNote="新规则")
+        ] + work["content"]["merchants"][1:])
+        self.post("works/submit", self.alice, id=work["id"], baseVersion=1, entryIds=work["entryIds"], content=updated)
+        self.post("shares/deliver", status=409, indices=[1], **params)
+        self.post("shares/deliver", indices=[0], **params)
+        self.post("shares/revoke", code=issued["code"], management=issued["management"])
+        self.post("shares/deliver", status=410, indices=[0], **params)
+
     def test_selection_scope_does_not_expand_with_new_shops(self):
         merchants = [dict(name=name, supplyMode="ONLINE_BAKERY") for name in ["甲店", "乙店", "丙店"]]
         work = self.publish(self.alice, self.content(merchants=merchants))

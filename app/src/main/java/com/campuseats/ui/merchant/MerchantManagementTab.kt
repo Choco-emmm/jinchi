@@ -266,6 +266,9 @@ fun MerchantManagementTab(
             }
         },
         onBringToListEditor = onBringToListEditor,
+        shareSelected = { ids, close ->
+            com.campuseats.ui.settings.BatchShopShareDialog(container, ids, close, onMessage)
+        },
         reasons = reasons,
         onImportFavorites = onImportFavorites,
         onImportGroupList = onImportGroupList,

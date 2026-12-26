@@ -4,6 +4,7 @@ import json
 import re
 import secrets
 
+import catalog
 import publication
 from publication import ApiError, check
 
@@ -44,9 +45,7 @@ def cleanup(db, now):
     db.execute("DELETE FROM private_issues WHERE created<=?", (now - 60,))
 
 
-def issue(db, data, now):
-    check(data.keys() <= {"merchant", "senderAppVersion", "schemaVersion", "days", "installation"})
-    shop = data["merchant"]
+def _private_shop(shop, data, disabled):
     check(isinstance(shop, dict) and shop.keys() <= SHOP_FIELDS)
     check(len(json.dumps(shop, ensure_ascii=False).encode()) <= 32768)
     for field in ("pickupPoints", "contacts", "bookingWindowRules", "groupTemplates"):
@@ -63,14 +62,53 @@ def issue(db, data, now):
         url = channel["rawTarget"]
         check(isinstance(url, str) and (not url or re.fullmatch(r"https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?", url)))
     validated = {k: v for k, v in shop.items() if k not in ("channels", "venueKind")}
+    version = data["senderAppVersion"]
+    publication.validate(dict(school="私人", campus="未指定", name="分享", author="匿名", note="",
+                              senderAppVersion=version, schemaVersion=data["schemaVersion"], merchants=[validated]))
+    return publication.filter_disabled_contacts(shop, disabled)
+
+
+def _original(db, ref, disabled):
+    check(isinstance(ref, dict) and set(ref) == {"workId", "entryId"})
+    check(all(isinstance(v, str) and 0 < len(v) <= 128 for v in ref.values()))
+    row = db.execute("SELECT * FROM published WHERE work_id=?", (ref["workId"],)).fetchone()
+    if not row or ref["entryId"] not in json.loads(row["entries"]):
+        raise ApiError(404, "share_unavailable")
+    index = json.loads(row["entries"]).index(ref["entryId"])
+    content = catalog.snapshot(row)
+    shop = content["merchants"][index]
+    check(shop.get("entryKind", "MERCHANT") == "MERCHANT")
+    shop["contacts"] = catalog._text_contacts(json.loads(row["content"])["merchants"][index], disabled)
+    origin = dict(ref, author=content["author"], name=content["name"], version=row["version"],
+                  school=content["school"], campus=content["campus"])
+    return dict(merchant=shop, origin=origin), content["senderAppVersion"]
+
+
+def _batch(db, result, disabled, indices):
+    items = []
+    sender = result["senderAppVersion"]
+    for i in indices:
+        item = result["entries"][i]
+        if "original" in item:
+            entry, version = _original(db, item["original"], disabled)
+            if version["code"] > sender["code"]:
+                sender = version
+            if not item.get("includeContacts"):
+                entry["merchant"].pop("contacts", None)
+        else:
+            entry = dict(merchant=publication.filter_disabled_contacts(item["merchant"], disabled))
+        items.append(dict(entry, index=i))
+    return dict(entries=items, senderAppVersion=sender)
+
+
+def issue(db, data, now):
+    check(data.keys() <= {"merchant", "entries", "senderAppVersion", "schemaVersion", "days", "installation"})
+    check(("entries" in data) != ("merchant" in data))
     days = data.get("days", 7)
     check(type(days) is int and days in (1, 7, 30))
     installation = data["installation"]
     check(isinstance(installation, str) and re.fullmatch(r"[A-Za-z0-9_-]{24,80}", installation))
     owner = digest(installation)
-    version = data["senderAppVersion"]
-    publication.validate(dict(school="私人", campus="未指定", name="分享", author="匿名", note="",
-                              senderAppVersion=version, schemaVersion=data["schemaVersion"], merchants=[validated]))
     if (db.execute("SELECT COUNT(*) FROM private_issues WHERE owner=?", (owner,)).fetchone()[0] >= 5
             or db.execute("SELECT COUNT(*) FROM private_shares WHERE owner=?", (owner,)).fetchone()[0] >= 30
             or db.execute("SELECT COUNT(*) FROM private_issues").fetchone()[0] >= 120):
@@ -78,8 +116,28 @@ def issue(db, data, now):
     code = "S" + secrets.token_urlsafe(16)
     management = secrets.token_urlsafe(32)
     expires = now + days * 86400
-    clean = publication.filter_disabled_contacts(shop, publication.disabled_refs(db))
-    snapshot = dict(merchant=clean, schemaVersion=data["schemaVersion"], senderAppVersion=version)
+    disabled = publication.disabled_refs(db)
+    snapshot = dict(schemaVersion=data["schemaVersion"], senderAppVersion=data["senderAppVersion"])
+    if "entries" in data:
+        items = data["entries"]
+        check(isinstance(items, list) and 1 <= len(items) <= 50)
+        check(len(json.dumps(items, ensure_ascii=False).encode()) <= 524288)
+        entries = []
+        for item in items:
+            check(isinstance(item, dict))
+            if "original" in item:
+                check(item.keys() <= {"original", "includeContacts"} and type(item.get("includeContacts", False)) is bool)
+                entries.append(item)
+            else:
+                check(set(item) == {"merchant"})
+                entries.append(dict(merchant=_private_shop(item["merchant"], data, disabled)))
+        snapshot["entries"] = entries
+        # Validate the sender even when every entry references an existing work.
+        _private_shop(dict(name="食单", supplyMode="ON_SITE"), data, disabled)
+        _batch(db, snapshot, disabled, range(len(entries)))
+        code = "B" + secrets.token_urlsafe(16)
+    else:
+        snapshot["merchant"] = _private_shop(data["merchant"], data, disabled)
     db.execute("INSERT INTO private_shares VALUES (?,?,?,?,?,?)",
                (code, owner, digest(management), json.dumps(snapshot, ensure_ascii=False), now, expires))
     db.execute("INSERT INTO private_issues VALUES (?,?)", (owner, now))
@@ -90,7 +148,7 @@ def handle(db, route, data, now):
     if route == "shares/private":
         return issue(db, data, now)
     code = data.get("code")
-    check(isinstance(code, str) and re.fullmatch(r"S[A-Za-z0-9_-]{22}", code))
+    check(isinstance(code, str) and re.fullmatch(r"[SB][A-Za-z0-9_-]{22}", code))
     row = db.execute("SELECT * FROM private_shares WHERE code=? AND expires>?", (code, now)).fetchone()
     if not row:
         raise ApiError(410, "share_unavailable")
@@ -102,19 +160,43 @@ def handle(db, route, data, now):
         return {"revoked": True}
     result = json.loads(row["content"])
     result.update(created=row["created"], expires=row["expires"])
-    result["merchant"] = publication.filter_disabled_contacts(result["merchant"], publication.disabled_refs(db))
-    if route == "shares/preview":
+    disabled = publication.disabled_refs(db)
+    batch = "entries" in result
+    preview = route == "shares/preview"
+    if batch:
+        indices = list(range(len(result["entries"]))) if preview else data.get("indices")
+        check(isinstance(indices, list) and indices and all(type(i) is int and 0 <= i < len(result["entries"]) for i in indices))
+        check(len(indices) == len(set(indices)))
+        if not preview:
+            check(set(data) == {"code", "confirmToken", "indices", "versions"})
+            check(isinstance(data["versions"], list) and len(data["versions"]) == len(result["entries"]))
+            check(all(type(v) is int for v in data["versions"]))
+    if preview:
         check(set(data) == {"code"})
-        result["hasContacts"] = bool(result["merchant"].pop("contacts", []))
+        if batch:
+            result.update(_batch(db, result, disabled, indices))
+            for item in result["entries"]:
+                item["hasContacts"] = bool(item["merchant"].pop("contacts", []))
+            versions = [item.get("origin", {}).get("version", 0) for item in result["entries"]]
+        else:
+            result["merchant"] = publication.filter_disabled_contacts(result["merchant"], disabled)
+            result["hasContacts"] = bool(result["merchant"].pop("contacts", []))
         token = secrets.token_urlsafe(24)
         result["confirmToken"] = token
         db.execute("INSERT INTO private_confirmations VALUES (?,?,?)",
-                   (digest(token), code, min(now + 1800, row["expires"])))
+                   (digest(token + (json.dumps(versions) if batch else "")), code, min(now + 1800, row["expires"])))
         return result
-    check(route == "shares/deliver" and set(data) == {"code", "confirmToken"})
+    check(route == "shares/deliver" and (batch or set(data) == {"code", "confirmToken"}))
     check(isinstance(data["confirmToken"], str))
-    token = digest(data["confirmToken"])
+    token = digest(data["confirmToken"] + (json.dumps(data["versions"]) if batch else ""))
     if not db.execute("SELECT 1 FROM private_confirmations WHERE token=? AND code=? AND expires>?",
                       (token, code, now)).fetchone():
         raise ApiError(403, "confirmation_required")
+    if batch:
+        result.update(_batch(db, result, disabled, indices))
+        for item in result["entries"]:
+            if data["versions"][item["index"]] != item.get("origin", {}).get("version", 0):
+                raise ApiError(409, "share_version_changed")
+    else:
+        result["merchant"] = publication.filter_disabled_contacts(result["merchant"], disabled)
     return result

@@ -267,6 +267,115 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun batchSenderDoesNotExposeLocalIdentifiersOrManagement() {
+        val paths = mutableListOf<String>()
+        val service = CampusListService { route, body, token ->
+            assertThat(token).isNull()
+            paths += route
+            val items = body.getValue("entries").jsonArray
+            assertThat(items.map { it.jsonObject.getValue("merchant").jsonObject.getValue("name").jsonPrimitive.content })
+                .containsExactly("面包甲", "面包乙")
+            items.forEach {
+                assertThat(it.jsonObject.keys).containsExactly("merchant")
+                assertThat(it.jsonObject.getValue("merchant").jsonObject.keys).containsNoneOf("id", "contacts", "groups")
+            }
+            buildJsonObject {
+                put("code", "B" + "w".repeat(22))
+                put("management", "s".repeat(43))
+                put("created", 1760000000)
+                put("expires", 1760604800)
+            }
+        }
+        val container = newContainer(service)
+        val ids = runBlocking {
+            listOf("面包甲", "面包乙").map {
+                container.merchantRepository.createQuickMerchant(it, com.campuseats.storage.SupplyMode.ONLINE_BAKERY).merchant.id
+            }
+        }
+        compose.setThemedContent {
+            com.campuseats.ui.settings.BatchShopShareDialog(container, ids, {}, {})
+        }
+        compose.waitForText("面包乙").assertExists()
+        assertThat(paths).isEmpty()
+        compose.waitForText("生成并复制").performClick()
+        val port = container.externalLaunchPort as FakeExternalLaunchPort
+        compose.waitForCondition("batch copied") { port.clipboardCopies.isNotEmpty() }
+        assertThat(paths).containsExactly("shares/private")
+        assertThat(port.clipboardCopies.single().text).isEqualTo("今吃食单【B" + "w".repeat(22) + "】")
+    }
+
+    @Test
+    fun mixedImportRecordsOnlyOriginalSources() = runBlocking {
+        val container = newContainer(CampusListService { path, _, _ -> error(path) })
+        val origin = ShopOrigin(work.id, "e1", work.name, work.author, 2, work.school, work.campus)
+        val source = PrivatePreview(
+            created = 1760000000, expires = 1760604800, schemaVersion = RULE_PACK_VERSION,
+            senderAppVersion = AppVersion.current, entries = listOf(
+                SharedEntry(0, RulePackMerchant("甲店", "ONLINE_BAKERY"), origin),
+                SharedEntry(1, RulePackMerchant("乙店", "ONLINE_BAKERY")),
+            ),
+        )
+        val ids = setOf("0", "1")
+        val initial = container.backupService.previewTemplate(source.pack().encode().encodeToByteArray())
+        val checked = container.backupService.reviewTemplate(initial, ids)
+        container.commitPrivateShare(source, checked, ids)
+        val saved = container.database.catalogImportDao().all().single()
+        assertThat(saved.workId).isEqualTo(work.id)
+        assertThat(saved.entryId).isEqualTo("e1")
+        assertThat(saved.author).isEqualTo(work.author)
+        assertThat(saved.snapshot).doesNotContain("乙店")
+        assertThat(container.campusFollowStore.list()).isEmpty()
+        Unit
+    }
+
+    @Test
+    fun mixedBatchDeliversOnlySelectedPrivateShopAndRetainsPublicAttributionInPreview() {
+        val code = "B" + "a".repeat(22)
+        val bakery = RulePackMerchant("小麦面包", "ONLINE_BAKERY")
+        val shop = RulePackMerchant("南门食铺", "CAMPUS_GROUP_MEAL")
+        val service = CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/preview", "shares/deliver" -> {
+                    val preview = path == "shares/preview"
+                    if (!preview) {
+                        assertThat(body.getValue("indices").jsonArray.map { it.jsonPrimitive.int }).containsExactly(1)
+                        assertThat(body.getValue("versions").jsonArray.map { it.jsonPrimitive.int }).containsExactly(2, 0).inOrder()
+                    }
+                    val items = if (preview) listOf(
+                        SharedEntry(0, shop, ShopOrigin(work.id, "e1", work.name, work.author, 2, work.school, work.campus)),
+                        SharedEntry(1, bakery, hasContacts = true),
+                    ) else listOf(SharedEntry(1, bakery.copy(contacts = listOf(RulePackContact(wechatId = "bakery123")))))
+                    Json.encodeToJsonElement(PrivatePreview(
+                        created = 1760000000, expires = 1760604800, schemaVersion = RULE_PACK_VERSION,
+                        senderAppVersion = AppVersion.current, confirmToken = if (preview) "check" else "", entries = items,
+                    )).jsonObject
+                }
+                else -> error(path)
+            }
+        }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("open_shop_code").performScrollTo().performClick()
+        compose.waitForTag("shop_code_input").performTextInput(code)
+        compose.waitForTag("resolve_shop_code").performClick()
+        compose.waitForText("甲 · 食堂 · 第 2 版").assertExists()
+        compose.waitForText("南门食铺").performClick()
+        compose.waitForText("预览所选 1 家的差异").performScrollTo().performClick()
+        compose.waitForText("确认导入").performScrollTo().performClick()
+        compose.waitForCondition("mixed import") {
+            runBlocking { container.merchantRepository.observeAllMerchants().first() }.isNotEmpty()
+        }
+        val imported = runBlocking { container.backupService.rulePackCatalog() }.choices.single()
+        assertThat(imported.merchant.name).isEqualTo("小麦面包")
+        assertThat(imported.availableContacts.single().wechatId).isEqualTo("bakery123")
+    }
+
+    @Test
     fun privatePreviewCancelThenConfirmDoesNotFollowOrImportPublicWork() {
         val code = "S" + "x".repeat(22)
         var deliveries = 0

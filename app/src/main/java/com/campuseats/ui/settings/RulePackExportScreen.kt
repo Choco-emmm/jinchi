@@ -468,7 +468,7 @@ fun RulePackExportScreen(
                 pack.note?.let { Text("备注 $it") }
                 Text("请核对群名、说明、词表和外链，确保没有私人信息。参考群名不会绑定发团来源。")
                 pack.merchants.forEach { PublicMerchantCard(it) }
-                Text("请核对本次分享的联系方式。拿到文件的人可以在今吃之外直接读取和转发全部内容。")
+                Text("请核对本次分享的联系方式。拿到文件的人可以在今吃之外直接读取和转发全部内容。离线文件发出后无法撤回。")
                 Button(onClick = { onShare(pack) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
                     Text("分享规则包")
                 }

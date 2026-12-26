@@ -133,6 +133,7 @@ fun MerchantListScreen(
     onBatchSetArchived: (List<String>, Boolean) -> Unit = { _, _ -> },
     onBatchAssignGroup: (List<String>, String, GroupAssignMode) -> Unit = { _, _, _ -> },
     onBringToListEditor: (List<String>) -> Unit = {},
+    shareSelected: (@Composable (List<String>, () -> Unit) -> Unit)? = null,
     reasons: Map<String, List<MerchantMatchReason>> = emptyMap(),
     onImportFavorites: () -> Unit = {},
     onImportGroupList: () -> Unit = {},
@@ -162,6 +163,8 @@ fun MerchantListScreen(
     var showBatchStanceDialog by remember { mutableStateOf(false) }
     var showBatchArchiveDialog by remember { mutableStateOf(false) }
     var showBatchGroupDialog by remember { mutableStateOf(false) }
+    var sharing by remember { mutableStateOf<List<String>?>(null) }
+    sharing?.let { ids -> shareSelected?.invoke(ids) { sharing = null } }
     var showBatchActionsMenu by remember { mutableStateOf(false) }
     var pickedGroupId by remember { mutableStateOf<String?>(null) }
     var groupAttachMode by remember { mutableStateOf(GroupAssignMode.ATTACH) }
@@ -433,6 +436,13 @@ fun MerchantListScreen(
                                         showBatchArchiveDialog = true
                                     },
                                     modifier = Modifier.testTag("merchant_batch_action_archive"),
+                                )
+                                if (shareSelected != null) DropdownMenuItem(
+                                    text = { Text("分享所选商家") },
+                                    onClick = {
+                                        showBatchActionsMenu = false
+                                        sharing = selectedIds.toList()
+                                    },
                                 )
                                 DropdownMenuItem(
                                     text = { Text("带入食单编辑器") },

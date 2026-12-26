@@ -2,6 +2,7 @@ package com.campuseats.ui.settings
 
 import com.campuseats.campus.PrivatePreview
 import com.campuseats.campus.deliverPrivate
+import com.campuseats.campus.commitPrivateShare
 
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.BorderStroke
@@ -89,7 +90,6 @@ private sealed interface PendingReview {
         val followScope: FollowScope = FollowScope(),
     ) : PendingReview
 
-    /** 保留的本地规则包文件：确认后直接按所选条目合并，不再联网换取联系方式。 */
     class Private(val code: String, val source: PrivatePreview, override val preview: TemplateImportPreview,
                   val checked: Boolean = false) : PendingReview
 
@@ -138,6 +138,7 @@ internal fun DiscoverLists(
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
+    var batch by remember { mutableStateOf<PendingReview.Private?>(null) }
     var shared by remember { mutableStateOf<PublicShop?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var query by remember { mutableStateOf("") }
@@ -339,7 +340,7 @@ internal fun DiscoverLists(
                     (current is PendingReview.Private && current.checked),
                 privateNotice = (current as? PendingReview.Private)?.source?.let {
                     val until = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.expires * 1000))
-                    "私人分享 · 有效至 $until。" + if (it.hasContacts) "确认后获取允许分享的联系方式。" else "不含联系方式。"
+                    "私人分享 · 有效至 $until。" + if (it.items.any { item -> item.hasContacts && item.index.toString() in ids }) "确认后获取允许分享的联系方式。" else "不含联系方式。"
                 },
                 onCancel = { review = null; active = null },
                 followUpdates = followUpdates,
@@ -362,13 +363,13 @@ internal fun DiscoverLists(
                         val latest = review ?: return@runAction
                         when (latest) {
                             is PendingReview.Private -> {
-                                val contacts = container.campusListService.deliverPrivate(latest.code, latest.source)
+                                val contacts = container.campusListService.deliverPrivate(latest.code, latest.source, ids)
                                 val checked = container.backupService.reviewTemplate(
-                                    latest.preview, ids, latest.preview.decisions, mapOf(ids.single() to contacts),
+                                    latest.preview, ids, latest.preview.decisions, contacts,
                                 )
                                 review = PendingReview.Private(latest.code, latest.source, checked, true)
                                 if (checked.needsDecision) return@runAction
-                                val summary = container.backupService.confirmTemplate(checked, ids)
+                                val summary = container.commitPrivateShare(latest.source, checked, ids)
                                 review = null
                                 onMessage(summary.listImportResult())
                                 onImported()
@@ -501,6 +502,45 @@ internal fun DiscoverLists(
                 onDiscard = { runAction { imports.discard(entry); reloadPending() } },
             )
         }
+    }
+
+    batch?.let { incoming ->
+        androidx.activity.compose.BackHandler(enabled = !busy) { batch = null }
+        val safe = incoming.preview.merchants.filter {
+            it.status == com.campuseats.storage.backup.TemplateDiffStatus.ADD
+        }.map { it.sourceId }.toSet()
+        var picks by remember(incoming) { mutableStateOf(safe) }
+        Text("私人分享 · ${incoming.source.items.size} 家店", style = MaterialTheme.typography.titleLarge)
+        Text("默认只选可以直接新增的商家。核对差异后再确认导入。")
+        Row {
+            TextButton(onClick = { picks = incoming.preview.merchants.map { it.sourceId }.toSet() }) { Text("全选") }
+            TextButton(onClick = { picks = safe }) { Text("只选未导入") }
+        }
+        incoming.source.items.forEach { entry ->
+            val id = entry.index.toString()
+            val checked = id in picks
+            Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                picks = if (checked) picks - id else picks + id
+            }, verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked, null)
+                Column {
+                    Text(entry.merchant.name)
+                    val ref = entry.origin
+                    Text(if (ref == null) "个人配置" else "${ref.author} · ${ref.name} · 第 ${ref.version} 版",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+        Button(enabled = picks.isNotEmpty() && !busy, onClick = {
+            val chosen = picks
+            runAction {
+                val checked = container.backupService.reviewTemplate(incoming.preview, chosen)
+                review = PendingReview.Private(incoming.code, incoming.source, checked)
+                batch = null
+            }
+        }) { Text("预览所选 ${picks.size} 家的差异") }
+        TextButton(enabled = !busy, onClick = { batch = null }) { Text("取消") }
+        return
     }
 
     shared?.let { shop ->
@@ -652,8 +692,12 @@ internal fun DiscoverLists(
     OpenShopCode(container.campusListService, onPrivate = { code, item ->
         runAction {
             val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
-            val ids = setOf(initial.merchants.single().sourceId)
-            review = PendingReview.Private(code, item, container.backupService.reviewTemplate(initial, ids))
+            if (item.entries.isNotEmpty()) {
+                batch = PendingReview.Private(code, item, initial)
+            } else {
+                val ids = setOf(initial.merchants.single().sourceId)
+                review = PendingReview.Private(code, item, container.backupService.reviewTemplate(initial, ids))
+            }
         }
     }) { shop ->
         error = null

@@ -1,5 +1,8 @@
 package com.campuseats.campus
 
+import androidx.room.withTransaction
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.db.CatalogImport
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.backup.*
 import com.campuseats.update.AppVersion
@@ -9,7 +12,7 @@ import kotlinx.serialization.json.*
 import java.io.File
 import java.util.UUID
 
-internal val privateCode = Regex("S[A-Za-z0-9_-]{22}")
+internal val privateCode = Regex("[SB][A-Za-z0-9_-]{22}")
 private val shopUrl = Regex("https://[A-Za-z0-9.-]+(/[A-Za-z0-9._/-]*)?")
 
 internal fun RulePackChoice.privateSnapshot(includeContacts: Boolean) = RulePackMerchant(
@@ -73,19 +76,26 @@ internal class PrivateShopStore(private val dir: File) {
     }
 
     suspend fun create(service: CampusListService, shop: RulePackMerchant, days: Int, merchantId: String = ""): String =
-        withContext(Dispatchers.IO + NonCancellable) {
+        issue(service, "merchant", Json.encodeToJsonElement(shop), days, merchantId, shop.name)
+
+    suspend fun createBatch(service: CampusListService, entries: JsonArray, days: Int, name: String): String =
+        issue(service, "entries", entries, days, "", name)
+
+    private suspend fun issue(
+        service: CampusListService, key: String, content: JsonElement, days: Int, merchantId: String, name: String,
+    ): String = withContext(Dispatchers.IO + NonCancellable) {
             require(days in listOf(1, 7, 30))
             val result = service.post("shares/private", buildJsonObject {
                 put("installation", installation())
                 put("days", days)
-                put("merchant", Json.encodeToJsonElement(shop))
+                put(key, content)
                 put("schemaVersion", RULE_PACK_VERSION)
                 put("senderAppVersion", Json.encodeToJsonElement(AppVersion.current))
             }, null)
             val row = Json.decodeFromJsonElement<PrivateShareRow>(buildJsonObject {
                 result.forEach { (k,v) -> put(k,v) }
                 put("merchantId", merchantId)
-                put("name", shop.name)
+                put("name", name)
             })
             val target = file(row.code)
             try {
@@ -119,33 +129,78 @@ internal class PrivateShopStore(private val dir: File) {
 }
 
 @Serializable
+internal data class ShopOrigin(
+    val workId: String, val entryId: String, val name: String, val author: String, val version: Int,
+    val school: String, val campus: String,
+)
+
+@Serializable
+internal class SharedEntry(
+    val index: Int, val merchant: RulePackMerchant, val origin: ShopOrigin? = null, val hasContacts: Boolean = false,
+)
+
+@Serializable
 internal class PrivatePreview(
-    val merchant: RulePackMerchant, val created: Long, val expires: Long,
+    val merchant: RulePackMerchant? = null, val created: Long, val expires: Long,
     val schemaVersion: Int, val senderAppVersion: AppVersion,
     val confirmToken: String = "", val hasContacts: Boolean = false,
+    val entries: List<SharedEntry> = emptyList(),
 ) {
-    fun pack() = RulePack(RULE_PACK_TYPE, schemaVersion, created * 1000, listOf(merchant),
-        name = "私人分享 · " + merchant.name, senderAppVersion = senderAppVersion, contentVersion = 1)
+    val items get() = merchant?.let { listOf(SharedEntry(0, it, hasContacts = hasContacts)) } ?: entries
+    fun pack() = RulePack(RULE_PACK_TYPE, schemaVersion, created * 1000, items.map { it.merchant },
+        name = "私人分享 · " + (merchant?.name ?: "${entries.size} 家店"), senderAppVersion = senderAppVersion, contentVersion = 1)
 }
+
+private val privateJson = Json { ignoreUnknownKeys = true }
 
 internal suspend fun CampusListService.previewPrivate(code: String): PrivatePreview {
     require(privateCode.matches(code))
     val response = post("shares/preview", buildJsonObject { put("code", code) }, null)
-    return Json.decodeFromJsonElement<PrivatePreview>(response).also {
-        require(it.confirmToken.isNotBlank() && it.merchant.contacts.isEmpty())
+    return privateJson.decodeFromJsonElement<PrivatePreview>(response).also { preview ->
+        require(preview.confirmToken.isNotBlank() && preview.items.size in 1..50)
+        require(if (code.startsWith("B")) preview.merchant == null else preview.merchant != null && preview.entries.isEmpty())
+        preview.items.forEachIndexed { i, entry -> require(i == entry.index && entry.merchant.contacts.isEmpty()) }
     }
 }
 
-internal suspend fun CampusListService.deliverPrivate(code: String, initial: PrivatePreview): List<RulePackContact> {
+internal suspend fun CampusListService.deliverPrivate(
+    code: String, initial: PrivatePreview, ids: Set<String>,
+): Map<String, List<RulePackContact>> {
+    val selected = initial.items.filter { it.index.toString() in ids }
+    require(selected.size == ids.size && selected.isNotEmpty())
     val response = post("shares/deliver", buildJsonObject {
         put("code", code)
         put("confirmToken", initial.confirmToken)
+        if (initial.entries.isNotEmpty()) {
+            put("indices", Json.encodeToJsonElement(selected.map { it.index }))
+            put("versions", Json.encodeToJsonElement(initial.items.map { it.origin?.version ?: 0 }))
+        }
     }, null)
-    val delivered = Json.decodeFromJsonElement<PrivatePreview>(response)
-    require(delivered.merchant.copy(contacts = emptyList()) == initial.merchant &&
-        delivered.expires == initial.expires && delivered.created == initial.created &&
-        delivered.schemaVersion == initial.schemaVersion && delivered.senderAppVersion == initial.senderAppVersion)
-    return delivered.merchant.contacts.also {
-        require((initial.hasContacts || it.isEmpty()) && it.all { contact -> contact.qrBase64.isEmpty() })
+    val delivered = privateJson.decodeFromJsonElement<PrivatePreview>(response)
+    require(delivered.expires == initial.expires && delivered.created == initial.created &&
+        delivered.schemaVersion == initial.schemaVersion && delivered.senderAppVersion.code <= initial.senderAppVersion.code &&
+        delivered.items.size == selected.size)
+    return selected.zip(delivered.items).associate { (before, after) ->
+        require(before.index == after.index && before.origin == after.origin &&
+            after.merchant.copy(contacts = emptyList()) == before.merchant)
+        val contacts = after.merchant.contacts
+        require((before.hasContacts || contacts.isEmpty()) && contacts.all { it.qrBase64.isEmpty() })
+        before.index.toString() to contacts
     }
+}
+
+// Only an approved original can establish an import reference. No private code or sender is persisted.
+internal suspend fun AppContainer.commitPrivateShare(
+    source: PrivatePreview, checked: TemplateImportPreview, ids: Set<String>,
+): ImportSummary = database.withTransaction {
+    val summary = backupService.confirmTemplate(checked, ids)
+    val rows = checked.merchants.mapNotNull { diff ->
+        if (diff.sourceId !in ids) return@mapNotNull null
+        val origin = source.items[diff.sourceId.toInt()].origin ?: return@mapNotNull null
+        val localId = summary.localMerchantIds[diff.sourceId] ?: return@mapNotNull null
+        CatalogImport(origin.workId, origin.entryId, localId, origin.version, origin.school, origin.campus,
+            origin.name, origin.author, Json.encodeToString(RulePackMerchant.serializer(), diff.incoming))
+    }
+    if (rows.isNotEmpty()) database.catalogImportDao().save(rows)
+    summary
 }
