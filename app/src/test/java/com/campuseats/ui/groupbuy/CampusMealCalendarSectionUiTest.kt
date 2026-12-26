@@ -3,6 +3,7 @@ package com.campuseats.ui.groupbuy
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import com.campuseats.storage.BookingState
@@ -111,6 +112,22 @@ class CampusMealCalendarSectionUiTest {
         rule.onNodeWithTag("calendar_quick_明天").performScrollTo().performClick()
         assertThat(picks).isEqualTo(0)
         rule.onNodeWithTag("calendar_quick_all").performScrollTo().performClick()
+
+        // 校园、线上和列表互斥，首次翻月直接跳到下一个月，离开再回来仍保留。
+        rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()
+        rule.onNodeWithTag("calendar_quick_今天").assertDoesNotExist()
+        rule.onNodeWithTag("online_cal_next").performScrollTo().performClick()
+        val next = LocalDate.ofEpochDay(today).plusMonths(1)
+        val monthLabel = "${next.year}年${next.monthValue}月"
+        rule.onNodeWithText(monthLabel).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("group_view_list").performScrollTo().performClick()
+        rule.onNodeWithTag("online_cal_next").assertDoesNotExist()
+        rule.onNodeWithTag("activity_search").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()
+        rule.onNodeWithText(monthLabel).performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("section_view_calendar").performScrollTo().performClick()
+        rule.onNodeWithTag("online_cal_next").assertDoesNotExist()
+        assertThat(picks).isEqualTo(0)
 
         // 只有点「为这顿」才把日期与餐段交回宿主。
         rule.onNodeWithTag("calendar_pick_a1", useUnmergedTree = true)

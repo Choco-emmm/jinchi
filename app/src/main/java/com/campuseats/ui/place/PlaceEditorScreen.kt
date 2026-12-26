@@ -1,8 +1,14 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.campuseats.ui.place
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.material3.AlertDialog
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
@@ -19,7 +25,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,19 +52,42 @@ fun PlaceEditorScreen(
     onSave: (PlaceDraft) -> Unit,
     onAddMenuItem: ((PlaceDraft) -> Unit)? = null,
 ) {
-    var name by remember(existing?.id) { mutableStateOf(existing?.name ?: "") }
-    var kind by remember(existing?.id) {
-        mutableStateOf(existing?.kind ?: if (initialParentCanteenId.isNullOrBlank()) PlaceKind.GENERIC else PlaceKind.STALL)
+    val initialKind = existing?.kind ?: if (initialParentCanteenId.isNullOrBlank()) PlaceKind.GENERIC else PlaceKind.STALL
+    var name by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.name ?: "") }
+    var kind by rememberSaveable(existing?.id, initialParentCanteenId) {
+        mutableStateOf(initialKind)
     }
-    var school by remember(existing?.id) { mutableStateOf(existing?.school ?: "") }
-    var campus by remember(existing?.id) { mutableStateOf(existing?.campus ?: "") }
-    var floor by remember(existing?.id) { mutableStateOf(existing?.floor ?: "") }
-    var parentCanteenId by remember(existing?.id) {
+    var school by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.school ?: "") }
+    var campus by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.campus ?: "") }
+    var floor by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.floor ?: "") }
+    var parentCanteenId by rememberSaveable(existing?.id, initialParentCanteenId) {
         mutableStateOf(existing?.parentCanteenId ?: initialParentCanteenId)
     }
-    var stallNumber by remember(existing?.id) { mutableStateOf(existing?.stallNumber ?: "") }
-    var locationNote by remember(existing?.id) { mutableStateOf(existing?.locationNote ?: "") }
-    var aliases by remember(existing?.id) { mutableStateOf(existing?.aliases?.joinToString("、").orEmpty()) }
+    var stallNumber by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.stallNumber ?: "") }
+    var locationNote by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.locationNote ?: "") }
+    var aliases by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.aliases?.joinToString("、").orEmpty()) }
+
+    val dirty = name != existing?.name.orEmpty() || kind != initialKind ||
+        school != existing?.school.orEmpty() || campus != existing?.campus.orEmpty() ||
+        floor != existing?.floor.orEmpty() || parentCanteenId != (existing?.parentCanteenId ?: initialParentCanteenId) ||
+        stallNumber != existing?.stallNumber.orEmpty() || locationNote != existing?.locationNote.orEmpty() ||
+        aliases != existing?.aliases?.joinToString("、").orEmpty()
+    var confirmingExit by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(false) }
+    val requestExit: () -> Unit = { if (dirty) confirmingExit = true else onBack() }
+    BackHandler(enabled = dirty && !confirmingExit, onBack = requestExit)
+    if (confirmingExit) {
+        AlertDialog(
+            onDismissRequest = { confirmingExit = false },
+            title = { Text("要放弃这次修改吗？") },
+            text = { Text("离开后，刚才填写的场所信息将不会保存。") },
+            confirmButton = {
+                TextButton(onClick = { confirmingExit = false }) { Text("继续编辑") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingExit = false; onBack() }) { Text("放弃修改") }
+            },
+        )
+    }
 
     val isStall = kind == PlaceKind.STALL
     val trimmedName = name.trim()
@@ -84,6 +113,7 @@ fun PlaceEditorScreen(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -121,7 +151,7 @@ fun PlaceEditorScreen(
 
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Text("场所类型", style = MaterialTheme.typography.labelMedium)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         PlaceKind.entries.forEach { candidate ->
                             FilterChip(
                                 selected = kind == candidate,
@@ -160,7 +190,7 @@ fun PlaceEditorScreen(
 
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text("楼层", style = MaterialTheme.typography.labelMedium)
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             FLOOR_QUICK_OPTIONS.forEach { option ->
                                 FilterChip(
                                     selected = floor == option,
@@ -251,8 +281,8 @@ fun PlaceEditorScreen(
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = onBack, modifier = Modifier.testTag("place_editor_back")) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = requestExit, modifier = Modifier.testTag("place_editor_back")) {
                 Text("取消")
             }
             Button(

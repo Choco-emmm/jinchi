@@ -78,6 +78,7 @@ import com.campuseats.storage.ActivitySummary
 import com.campuseats.storage.ActivityCardState
 import com.campuseats.storage.ActivityListAssembler
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import com.campuseats.storage.ActivityListFilter
 import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.ActivitySearchable
@@ -115,6 +116,8 @@ import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+private enum class GroupView { LIST, CAMPUS, ONLINE }
 
 private val DAY_HEADER_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("M月d日")
 
@@ -222,11 +225,10 @@ fun GroupBuysAndLeadsSection(
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
     var segment by rememberSaveable(initialSegment) { mutableStateOf(initialSegment) }
     // B18：列表 / 日历两种视图切换；日历仅浏览本地活动，不回写系统日历与翻牌目标。
-    var showCalendar by rememberSaveable { mutableStateOf(false) }
+    var view by rememberSaveable { mutableStateOf(GroupView.LIST) }
+    val calendarState = rememberSaveableStateHolder()
     var cutoffExpanded by remember { mutableStateOf(false) }
     var keyword by rememberSaveable { mutableStateOf("") }
-    // #514：列表 / 线上日历两种视图；各自浏览位置与筛选在切换间保留。
-    var calendarView by rememberSaveable { mutableStateOf(false) }
     // 团餐日期 + 餐段筛选；null 表示全部。清除团餐筛选不影响翻牌目标。
     var mealDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var mealSlot by rememberSaveable { mutableStateOf<CampusMealSlot?>(null) }
@@ -371,32 +373,20 @@ fun GroupBuysAndLeadsSection(
             )
         }
         // ---- 开团活动时间线：全局添加入口 + 更多菜单 ----
-        Row(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SectionHeader(title = "开团活动时间线", subtitle = "共 ${activities.size} 场")
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterChip(
-                    selected = !calendarView,
-                    onClick = { calendarView = false },
-                    label = { Text("列表") },
-                    modifier = Modifier.testTag("group_view_list"),
-                )
-                FilterChip(
-                    selected = calendarView,
-                    onClick = { calendarView = true },
-                    label = { Text("日历") },
-                    modifier = Modifier.testTag("group_view_calendar"),
-                )
                 var moreMenuOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
                         onClick = { moreMenuOpen = true },
                         modifier = Modifier.testTag("group_more_menu"),
                     ) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                        Icon(Icons.Default.MoreVert, contentDescription = "更多操作", tint = MaterialTheme.colorScheme.onSurface)
                     }
                     DropdownMenu(
                         expanded = moreMenuOpen,
@@ -423,7 +413,31 @@ fun GroupBuysAndLeadsSection(
             }
         }
 
-        if (!calendarView) {
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            FilterChip(
+                selected = view == GroupView.LIST,
+                onClick = { view = GroupView.LIST },
+                label = { Text("列表") },
+                modifier = Modifier.testTag("group_view_list"),
+            )
+            FilterChip(
+                selected = view == GroupView.CAMPUS,
+                onClick = { view = GroupView.CAMPUS },
+                label = { Text("团餐日历") },
+                modifier = Modifier.testTag("section_view_calendar"),
+            )
+            FilterChip(
+                selected = view == GroupView.ONLINE,
+                onClick = { view = GroupView.ONLINE },
+                label = { Text("团购日历") },
+                modifier = Modifier.testTag("group_view_calendar"),
+            )
+        }
+
+        if (view == GroupView.LIST) {
         // 主分区下划线标签：可订中 / 待核实 / 全部 / 历史。
         SegmentTabRow(
             segment = segment,
@@ -465,12 +479,6 @@ fun GroupBuysAndLeadsSection(
                     modifier = Modifier.testTag("group_meal_filter"),
                 )
             }
-            FilterChip(
-                selected = showCalendar,
-                onClick = { showCalendar = !showCalendar },
-                label = { Text("日历") },
-                modifier = Modifier.testTag("section_view_calendar"),
-            )
         }
 
         // 次级标签筛选：轻量胶囊，与类型 / 餐段 / 关键词叠加互不清空。
@@ -549,25 +557,29 @@ fun GroupBuysAndLeadsSection(
             )
         }
 
-        if (showCalendar) {
-            CampusMealCalendarView(
-                activities = activities,
-                merchantNames = calendarMerchantNames,
-                todayEpochDay = todayEpochDay.toLong(),
-                zoneId = zoneId,
-                onOpenActivity = onOpenActivity,
-                onPickMeal = { meal -> onPickCampusMeal(meal.day, meal.slot) },
-            )
-        } else if (calendarView) {
-            OnlineGroupBuyCalendarView(
-                activities = activities,
-                orders = calendarOrders,
-                merchantNames = calendarMerchantNames,
-                todayEpochDay = todayEpochDay.toLong(),
-                zoneId = zoneId,
-                predictedSessions = calendarPredicted,
-                onOpenActivity = onOpenActivity,
-            )
+        if (view != GroupView.LIST) {
+            calendarState.SaveableStateProvider(view.name) {
+                if (view == GroupView.CAMPUS) {
+                    CampusMealCalendarView(
+                        activities = activities,
+                        merchantNames = calendarMerchantNames,
+                        todayEpochDay = todayEpochDay.toLong(),
+                        zoneId = zoneId,
+                        onOpenActivity = onOpenActivity,
+                        onPickMeal = { meal -> onPickCampusMeal(meal.day, meal.slot) },
+                    )
+                } else {
+                    OnlineGroupBuyCalendarView(
+                        activities = activities,
+                        orders = calendarOrders,
+                        merchantNames = calendarMerchantNames,
+                        todayEpochDay = todayEpochDay.toLong(),
+                        zoneId = zoneId,
+                        predictedSessions = calendarPredicted,
+                        onOpenActivity = onOpenActivity,
+                    )
+                }
+            }
         } else if (segment == ActivityListSegment.PENDING_VERIFICATION) {
             // 待核实：待补资料 / 待核实活动两级分组（新消息收件箱在列表上方全局区块）。
             val supplement = bucket.pendingSupplement.filter { it.id in filteredIds }
@@ -1068,6 +1080,7 @@ private fun SectionHeader(title: String, subtitle: String) {
     Column {
         Text(
             text = title,
+            color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
         )
@@ -1747,10 +1760,10 @@ private fun ActivityCard(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Top,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
                     ActivityFoodArt(activity, orders)
@@ -1767,7 +1780,6 @@ private fun ActivityCard(
                                 text = activity.mealSessionLabel(zoneId),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
-                                maxLines = 1,
                                 modifier = Modifier.testTag("activity_meal_${activity.id}"),
                             )
                         }

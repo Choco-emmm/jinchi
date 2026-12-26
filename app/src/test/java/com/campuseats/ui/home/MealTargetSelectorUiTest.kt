@@ -111,4 +111,27 @@ class MealTargetSelectorUiTest {
         composeRule.onNodeWithTag("bookable_slot_dinner").assertExists()
         composeRule.onNodeWithTag("bookable_slot_late_night").assertDoesNotExist()
     }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h800dp")
+    fun narrowFilterKeepsAllAndThreeMealsInTwoEqualRows() {
+        var picked: HomeMeal? = null
+        composeRule.setThemedContent {
+            MealTargetPickerContent(
+                title = "筛选校园团餐",
+                todayEpochDay = today,
+                selected = null,
+                availableSlots = listOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER),
+                tagPrefix = "bookable",
+                showAll = true,
+                onSelect = { picked = it },
+                onShowAll = {},
+            )
+        }
+        assertThat(top("bookable_all")).isEqualTo(top("bookable_slot_breakfast"))
+        assertThat(top("bookable_slot_lunch")).isGreaterThan(top("bookable_all"))
+        assertThat(top("bookable_slot_dinner")).isEqualTo(top("bookable_slot_lunch"))
+        composeRule.onNodeWithTag("bookable_slot_dinner").assertIsDisplayed().performClick()
+        assertThat(picked).isEqualTo(HomeMeal(today, MealSlot.DINNER))
+    }
 }

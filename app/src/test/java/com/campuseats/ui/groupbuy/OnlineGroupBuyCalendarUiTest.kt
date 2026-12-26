@@ -1,6 +1,8 @@
 package com.campuseats.ui.groupbuy
 
 import androidx.compose.ui.test.*
+import androidx.compose.ui.unit.dp
+import com.google.common.truth.Truth.assertThat
 import androidx.compose.ui.test.junit4.createComposeRule
 import com.campuseats.storage.BookingState
 import com.campuseats.storage.GroupBuyActivity
@@ -100,6 +102,24 @@ class OnlineGroupBuyCalendarUiTest {
                 onOpenActivity = {},
             )
         }
+    }
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h1100dp")
+    fun narrowCalendarKeepsLastWeekAlignedAndNavigatesByWeek() {
+        mount()
+        val today = LocalDate.ofEpochDay(todayEpochDay)
+        val last = today.withDayOfMonth(today.lengthOfMonth())
+        fun cell(day: LocalDate) = rule.onNodeWithTag("online_day_${day.toEpochDay()}")
+        cell(last).assertWidthIsAtLeast(48.dp).assertHeightIsAtLeast(48.dp)
+        assertThat(cell(last).fetchSemanticsNode().positionInRoot.x)
+            .isEqualTo(cell(last.minusWeeks(1)).fetchSemanticsNode().positionInRoot.x)
+        rule.onNodeWithTag("online_cal_mode_WEEK").performClick()
+        rule.onNodeWithContentDescription("下一周").performClick()
+        cell(today.plusWeeks(1)).assertExists()
+        cell(today).assertDoesNotExist()
+        rule.onNodeWithContentDescription("上一周").performClick()
+        cell(today).assertExists()
     }
 
     @Test

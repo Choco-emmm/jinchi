@@ -486,12 +486,14 @@ fun MerchantListScreen(
                     FilledTonalButton(
                         onClick = onCreateMerchant,
                         modifier = Modifier.weight(1f).testTag("merchant_create_inline_action"),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text("新建商家")
                     }
                     OutlinedButton(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
                         onClick = onOpenPlaces,
                         modifier = Modifier.testTag("merchant_open_places"),
                     ) {
@@ -511,6 +513,8 @@ fun MerchantListScreen(
                     .testTag("merchant_list"),
             ) {
                 item(key = "merchant_filter_header") {
+                    // 多选沿用当前筛选结果，给选中的商家和批量操作留出空间。
+                    if (selectionMode) return@item
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -564,11 +568,9 @@ fun MerchantListScreen(
                             }
                         }
 
-                        // 主要分类单排：供给形态。
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
+                        // 供给形态和实体店类型数量有限，窄屏换行，避免末项被截断。
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             FilterChip(
@@ -597,10 +599,8 @@ fun MerchantListScreen(
 
                         // 到店子类型（仅到店形态有意义）：食堂 / 普通餐厅 / 饮品店 / 通用实体店。
                         if (filter.supplyMode == SupplyMode.ON_SITE) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .horizontalScroll(rememberScrollState()),
+                            FlowRow(
+                                modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilterChip(
@@ -710,7 +710,7 @@ fun MerchantListScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 32.dp)
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
                                 .testTag("merchant_empty_state"),
                             verticalArrangement = Arrangement.Center,
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -721,16 +721,6 @@ fun MerchantListScreen(
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Spacer(Modifier.height(8.dp))
-                            Text(
-                                text = "点击新建商家，或批量导入已有食单 / 截图 / 食单文件。",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(Modifier.height(16.dp))
-                            Button(onClick = onCreateMerchant) {
-                                Text("新建商家")
-                            }
-                            Spacer(Modifier.height(10.dp))
                             OutlinedButton(
                                 onClick = { showBatchAddSheet = true },
                                 modifier = Modifier

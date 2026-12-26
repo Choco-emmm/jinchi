@@ -1,6 +1,8 @@
 package com.campuseats.ui.place
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import com.campuseats.storage.Place
@@ -38,6 +40,33 @@ class PlaceDetailUiTest {
         createdAtEpochMillis = 1L,
         updatedAtEpochMillis = 1L,
     )
+
+    @Test
+    @Config(sdk = [35], qualifiers = "w320dp-h1200dp")
+    fun narrowScreenCanSelectLastFloor() {
+        val canteen = canteen()
+        val stalls = (1..6).map {
+            stall("s$it", "档口$it", canteen.id).copy(floor = "第${it}层")
+        }
+        composeRule.setThemedContent {
+            PlaceDetailScreen(
+                place = canteen,
+                stalls = stalls,
+                records = emptyList(),
+                parentName = null,
+                zoneId = ZoneId.of("Asia/Shanghai"),
+                onOpenPlace = {},
+                onAddStall = {},
+                onPickStall = {},
+                onEdit = {},
+                onAddRecord = {},
+            )
+        }
+
+        composeRule.onNodeWithTag("place_floor_第6层").assertIsDisplayed().performClick()
+        composeRule.onNodeWithText("档口6").assertIsDisplayed()
+        composeRule.onNodeWithText("档口1").assertDoesNotExist()
+    }
 
     @Test
     fun canteenShowsStallsPickEntryAndAddStall() {

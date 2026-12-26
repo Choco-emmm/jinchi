@@ -9,12 +9,15 @@ import androidx.activity.result.ActivityResultRegistry
 import androidx.activity.result.ActivityResultRegistryOwner
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.isDialog
+import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.test.printToString
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextContains
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -293,10 +296,16 @@ class PantryScreenshotImportUiTest {
 
     // IO completion is posted to Compose's frame clock; advance frames even when the dialog is otherwise idle.
     private fun waitForRecognition(tag: String) {
-        composeRule.waitForCondition("OCR result: $tag", timeoutMillis = 30_000L) {
-            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
-            composeRule.mainClock.advanceTimeByFrame()
-            composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+        try {
+            composeRule.waitForCondition("AI 识图结果: $tag", timeoutMillis = 30_000L) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Snapshot.sendApplyNotifications()
+                composeRule.mainClock.advanceTimeByFrame()
+                composeRule.onAllNodes(hasTestTag(tag)).fetchSemanticsNodes().isNotEmpty()
+            }
+        } catch (failure: IllegalStateException) {
+            val trees = composeRule.onNode(isDialog(), useUnmergedTree = true)
+            error("AI 调用次数 ${l2.callCount}，${failure.message}\n" + trees.printToString())
         }
     }
 

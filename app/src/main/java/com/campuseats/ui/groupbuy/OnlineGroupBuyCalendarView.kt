@@ -7,7 +7,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -82,10 +89,10 @@ internal fun OnlineGroupBuyCalendarView(
         )
     }
 
-    var enabledTypes by remember { mutableStateOf(OnlineGroupBuyCalendar.DEFAULT_ENABLED_TYPES) }
+    var enabledTypes by rememberSaveable { mutableStateOf(OnlineGroupBuyCalendar.DEFAULT_ENABLED_TYPES) }
     var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
-    var mode by remember { mutableStateOf(OnlineCalendarViewMode.MONTH) }
-    var expandedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var mode by rememberSaveable { mutableStateOf(OnlineCalendarViewMode.MONTH) }
+    var expandedKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
 
     val filtered = remember(model, enabledTypes) {
         OnlineGroupBuyCalendar.applyFilter(model, enabledTypes)
@@ -124,15 +131,21 @@ internal fun OnlineGroupBuyCalendarView(
             mode = mode,
             onSelectDay = { selectedDay = it },
             onModeChange = { mode = it },
-            onPrevMonth = {
-                selectedDay = selectedDay?.let { day ->
-                    LocalDate.ofEpochDay(day).minusMonths(1).withDayOfMonth(1).toEpochDay()
-                } ?: todayEpochDay
+            onPrevious = {
+                val anchor = LocalDate.ofEpochDay(selectedDay ?: todayEpochDay)
+                selectedDay = if (mode == OnlineCalendarViewMode.WEEK) {
+                    anchor.minusWeeks(1).toEpochDay()
+                } else {
+                    anchor.minusMonths(1).withDayOfMonth(1).toEpochDay()
+                }
             },
-            onNextMonth = {
-                selectedDay = selectedDay?.let { day ->
-                    LocalDate.ofEpochDay(day).plusMonths(1).withDayOfMonth(1).toEpochDay()
-                } ?: todayEpochDay
+            onNext = {
+                val anchor = LocalDate.ofEpochDay(selectedDay ?: todayEpochDay)
+                selectedDay = if (mode == OnlineCalendarViewMode.WEEK) {
+                    anchor.plusWeeks(1).toEpochDay()
+                } else {
+                    anchor.plusMonths(1).withDayOfMonth(1).toEpochDay()
+                }
             },
         )
 
@@ -160,8 +173,8 @@ private fun CalendarGrid(
     mode: OnlineCalendarViewMode,
     onSelectDay: (Long) -> Unit,
     onModeChange: (OnlineCalendarViewMode) -> Unit,
-    onPrevMonth: () -> Unit,
-    onNextMonth: () -> Unit,
+    onPrevious: () -> Unit,
+    onNext: () -> Unit,
 ) {
     val anchor = LocalDate.ofEpochDay(selectedDay ?: todayEpochDay)
     val days = remember(anchor, mode) {
@@ -174,7 +187,8 @@ private fun CalendarGrid(
             val leading = first.dayOfWeek.value - 1
             val blanks = (0 until leading).map { null }
             val daysInMonth = (1..month.lengthOfMonth()).map { first.withDayOfMonth(it) }
-            blanks + daysInMonth
+            val trailing = (7 - (leading + month.lengthOfMonth()) % 7) % 7
+            blanks + daysInMonth + List(trailing) { null }
         }
     }
     val monthLabel = YearMonth.from(anchor).format(DateTimeFormatter.ofPattern("yyyy年M月"))
@@ -185,87 +199,106 @@ private fun CalendarGrid(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onPrevMonth, modifier = Modifier.testTag("online_cal_prev")) {
-                Icon(Icons.Default.ChevronLeft, contentDescription = "上一月")
+            IconButton(onClick = onPrevious, modifier = Modifier.testTag("online_cal_prev")) {
+                Icon(Icons.Default.ChevronLeft, contentDescription = if (mode == OnlineCalendarViewMode.WEEK) "上一周" else "上一月")
             }
             Text(monthLabel, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
-            Row {
-                OnlineCalendarViewMode.entries.forEach { entry ->
-                    FilterChip(
-                        selected = mode == entry,
-                        onClick = { onModeChange(entry) },
-                        label = { Text(entry.label) },
-                        modifier = Modifier.testTag("online_cal_mode_${entry.name}"),
-                    )
-                }
-                IconButton(onClick = onNextMonth, modifier = Modifier.testTag("online_cal_next")) {
-                    Icon(Icons.Default.ChevronRight, contentDescription = "下一月")
-                }
+            IconButton(onClick = onNext, modifier = Modifier.testTag("online_cal_next")) {
+                Icon(Icons.Default.ChevronRight, contentDescription = if (mode == OnlineCalendarViewMode.WEEK) "下一周" else "下一月")
             }
         }
-
-        Row(modifier = Modifier.fillMaxWidth()) {
-            listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
-                Text(
-                    label,
-                    modifier = Modifier.weight(1f),
-                    textAlign = TextAlign.Center,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OnlineCalendarViewMode.entries.forEach { entry ->
+                FilterChip(
+                    selected = mode == entry,
+                    onClick = { onModeChange(entry) },
+                    label = { Text(entry.label) },
+                    modifier = Modifier.testTag("online_cal_mode_${entry.name}"),
                 )
             }
         }
 
-        // 每周一行；月历 6 行，周历 1 行。
-        days.chunked(7).forEach { week ->
-            Row(modifier = Modifier.fillMaxWidth()) {
-                week.forEach { day ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (day != null) {
-                            val epochDay = day.toEpochDay()
-                            val isToday = epochDay == todayEpochDay
-                            val isSelected = epochDay == selectedDay
-                            val events = eventsByDay[epochDay].orEmpty()
+        // 在窄屏上让星期和日期同步滚动，避免相邻日期的点击区域重叠。
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val gridWidth = maxOf(maxWidth, 48.dp * 7)
+            Column(Modifier.horizontalScroll(rememberScrollState()).width(gridWidth)) {
+                Row(modifier = Modifier.fillMaxWidth()) {
+                    listOf("一", "二", "三", "四", "五", "六", "日").forEach { label ->
+                        Text(
+                            label,
+                            modifier = Modifier.weight(1f),
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // 每周一行；月历 6 行，周历 1 行。
+                days.chunked(7).forEach { week ->
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        week.forEach { day ->
                             Box(
                                 modifier = Modifier
-                                    .clickable { onSelectDay(epochDay) }
-                                    .padding(4.dp),
+                                    .weight(1f)
+                                    .heightIn(min = 48.dp),
                                 contentAlignment = Alignment.Center,
                             ) {
-                                if (isSelected) {
+                                if (day != null) {
+                                    val epochDay = day.toEpochDay()
+                                    val isToday = epochDay == todayEpochDay
+                                    val isSelected = epochDay == selectedDay
+                                    val events = eventsByDay[epochDay].orEmpty()
                                     Box(
                                         modifier = Modifier
-                                            .size(28.dp)
-                                            .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
-                                    )
-                                }
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                ) {
-                                    Text(
-                                        day.dayOfMonth.toString(),
-                                        style = MaterialTheme.typography.bodySmall,
-                                        fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
-                                        color = when {
-                                            isSelected -> MaterialTheme.colorScheme.onPrimary
-                                            isToday -> MaterialTheme.colorScheme.primary
-                                            else -> MaterialTheme.colorScheme.onSurface
-                                        },
-                                    )
-                                    if (events.isNotEmpty()) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            events.distinctBy { it.type }.forEach { event ->
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(6.dp)
-                                                        .background(eventColor(event.type), RoundedCornerShape(50)),
-                                                )
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("online_day_$epochDay")
+                                            .semantics {
+                                                selected = isSelected
+                                                contentDescription = buildString {
+                                                    append("${day.monthValue}月${day.dayOfMonth}日")
+                                                    if (isToday) append("，今天")
+                                                    events.groupingBy { it.type }.eachCount().forEach { (type, count) ->
+                                                        append("，${type.label}${count}项")
+                                                    }
+                                                }
+                                            }
+                                            .clickable { onSelectDay(epochDay) }
+                                            .padding(4.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        if (isSelected) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(28.dp)
+                                                    .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(50)),
+                                            )
+                                        }
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                        ) {
+                                            Text(
+                                                day.dayOfMonth.toString(),
+                                                style = MaterialTheme.typography.bodySmall,
+                                                fontWeight = if (isToday || isSelected) FontWeight.Bold else FontWeight.Normal,
+                                                color = when {
+                                                    isSelected -> MaterialTheme.colorScheme.onPrimary
+                                                    isToday -> MaterialTheme.colorScheme.primary
+                                                    else -> MaterialTheme.colorScheme.onSurface
+                                                },
+                                            )
+                                            if (events.isNotEmpty()) {
+                                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    events.distinctBy { it.type }.forEach { event ->
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .size(6.dp)
+                                                                .background(eventColor(event.type), RoundedCornerShape(50)),
+                                                        )
+                                                    }
+                                                }
                                             }
                                         }
                                     }

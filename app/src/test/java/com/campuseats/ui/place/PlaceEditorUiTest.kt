@@ -4,6 +4,8 @@ import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextInput
 import com.campuseats.storage.Place
@@ -31,6 +33,24 @@ class PlaceEditorUiTest {
         createdAtEpochMillis = 1L,
         updatedAtEpochMillis = 1L,
     )
+
+    @Test
+    fun restoredDraftSurvivesCancelUntilDiscardConfirmed() {
+        var exits = 0
+        val restoration = StateRestorationTester(composeRule)
+        restoration.setContent {
+            PlaceEditorScreen(null, null, emptyList(), onBack = { exits++ }, onSave = { error("Unexpected save") })
+        }
+        composeRule.onNodeWithTag("place_field_name").performTextInput("广工三饭")
+        restoration.emulateSavedInstanceStateRestore()
+        composeRule.onNodeWithTag("place_editor_back").performClick()
+        composeRule.onNodeWithText("继续编辑").performClick()
+        assertThat(exits).isEqualTo(0)
+        composeRule.onNodeWithText("广工三饭").assertExists()
+        composeRule.onNodeWithTag("place_editor_back").performClick()
+        composeRule.onNodeWithText("放弃修改").performClick()
+        assertThat(exits).isEqualTo(1)
+    }
 
     @Test
     fun stallRequiresExistingCanteenSelectedById() {

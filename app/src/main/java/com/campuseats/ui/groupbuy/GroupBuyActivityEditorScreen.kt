@@ -1576,8 +1576,9 @@ private data class SlotTimeWarning(
 )
 
 /**
- * 「开团与线索」顶置场景化快捷入库条。
+ * 开团页的新建和截图入口。
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GroupQuickCaptureBar(
     onCreateActivity: () -> Unit,
@@ -1597,19 +1598,14 @@ fun GroupQuickCaptureBar(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            if (leadCount > 0) {
                 Text(
-                    text = "快捷入库",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = if (leadCount > 0) "$leadCount 条线索待核实" else "手动新建一场开团活动",
-                    style = MaterialTheme.typography.labelSmall.tabularNumerals(),
+                    text = "$leadCount 条线索待核实",
+                    style = MaterialTheme.typography.labelMedium.tabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(
                     onClick = onPickScreenshot,
                     modifier = Modifier.testTag("group_capture_pick"),

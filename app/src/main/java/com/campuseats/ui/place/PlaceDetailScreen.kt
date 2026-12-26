@@ -1,9 +1,13 @@
+@file:OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+
 package com.campuseats.ui.place
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -68,6 +72,7 @@ fun PlaceDetailScreen(
     Column(
         modifier = Modifier
             .fillMaxWidth()
+            .safeDrawingPadding()
             .verticalScroll(rememberScrollState())
             .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -194,7 +199,7 @@ private fun CanteenStallsSection(
         fontWeight = FontWeight.Bold,
         modifier = Modifier.testTag("place_stalls_section"),
     )
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilledTonalButton(
             onClick = onAddStall,
             modifier = Modifier.testTag("place_add_stall"),
@@ -210,7 +215,7 @@ private fun CanteenStallsSection(
         }
     }
     if (knownFloors.size > 1) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             FilterChip(
                 selected = selectedFloor == null,
                 onClick = { selectedFloor = null },
