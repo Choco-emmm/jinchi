@@ -1,5 +1,9 @@
 package com.campuseats.ui.merchant
 
+import com.campuseats.campus.FoodShareKind
+import com.campuseats.campus.SharedFood
+import com.campuseats.ui.settings.FoodShareButton
+
 import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
@@ -637,6 +641,14 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 )
             },
             trackedSlot = { mid ->
+                profile?.merchant?.let { shop ->
+                    if (shop.supplyMode.feedsPurchaseAdvice && trackedForMerchant.isNotEmpty()) {
+                        val kind = if (shop.supplyMode == SupplyMode.RETAIL_BRAND) FoodShareKind.RETAIL else FoodShareKind.BAKERY
+                        FoodShareButton(container, trackedForMerchant.map {
+                            SharedFood(kind, it.itemName, shop.name)
+                        }.distinct(), showMessage)
+                    }
+                }
                 TrackedItemsSectionHost(
                     merchantId = mid,
                     items = trackedForMerchant,
@@ -770,6 +782,12 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             }
             CanteenPickerScreen(
                 selection = selection,
+                shareStall = { stall ->
+                    FoodShareButton(container, listOf(SharedFood(
+                        FoodShareKind.STALL, stall.name, school = current.school, campus = current.campus,
+                        canteen = current.name, floor = stall.floor, stall = stall.name,
+                    )), showMessage)
+                },
                 onBack = { navController.popBackStack() },
                 onOpenDish = { dishName, merchantId ->
                     navController.navigate(AppRoutes.dishDetail(dishName, merchantId))
@@ -826,6 +844,18 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val initialTarget = HomeMeal(resolvedTarget.epochDay, resolvedTarget.slot)
         DishDetailScreen(
             detail = detail,
+            shareAction = {
+                val shop = activeMerchants.firstOrNull { it.merchant.id == merchantId }?.merchant
+                val kind = when (shop?.supplyMode) {
+                    SupplyMode.RETAIL_BRAND -> FoodShareKind.RETAIL
+                    SupplyMode.ONLINE_BAKERY -> FoodShareKind.BAKERY
+                    else -> FoodShareKind.DISH
+                }
+                FoodShareButton(container, listOf(SharedFood(
+                    kind, detail.dishName, shop?.name ?: detail.merchantName,
+                    canteen = detail.canteen, floor = detail.floor, stall = detail.stall,
+                )), showMessage)
+            },
             todayEpochDay = todayEpochDay.toLong(),
             initialTarget = initialTarget,
             zoneId = container.clock.zoneId(),
@@ -881,13 +911,30 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 ?.let { container.merchantRepository.getMerchant(it) }
             val merchantName = merchant?.merchant?.name
             val itemLabel = merchant?.merchant?.supplyMode?.menuItemLabel() ?: "单品"
-            val placeName = entry.item.placeId
-                ?.let { container.placeRepository.getPlace(it) }?.name
-            value = MenuItemDetailUi(entry, history, merchantName, placeName, itemLabel, mealHistory)
+            val place = entry.item.placeId?.let { container.placeRepository.getPlace(it) }
+            val parent = place?.parentCanteenId?.let { container.placeRepository.getPlace(it) }
+            value = MenuItemDetailUi(entry, history, merchantName, place?.name, itemLabel, mealHistory, place, parent)
         }
         val current = state
         if (current != null) {
             MenuItemDetailScreen(
+                shareAction = {
+                    val item = current.entry.item
+                    val shop = currentActiveMerchants().firstOrNull { it.merchant.id == item.merchantId }?.merchant
+                    val kind = when (shop?.supplyMode) {
+                        SupplyMode.RETAIL_BRAND -> FoodShareKind.RETAIL
+                        SupplyMode.ONLINE_BAKERY -> FoodShareKind.BAKERY
+                        else -> FoodShareKind.DISH
+                    }
+                    FoodShareButton(container, listOf(SharedFood(
+                        kind, item.name, current.merchantName,
+                        school = current.parent?.school ?: current.place?.school,
+                        campus = current.parent?.campus ?: current.place?.campus,
+                        canteen = current.parent?.name ?: shop?.canteen,
+                        floor = current.place?.floor ?: shop?.floor, stall = current.placeName ?: shop?.stall,
+                        priceCents = item.referencePriceCents,
+                    )), showMessage)
+                },
                 launcher = container.externalLaunchPort,
                 entry = current.entry,
                 history = current.history,
@@ -1085,4 +1132,6 @@ private data class MenuItemDetailUi(
     val placeName: String?,
     val itemLabel: String,
     val mealHistory: List<com.campuseats.storage.MenuItemMealHistoryEntry> = emptyList(),
+    val place: Place? = null,
+    val parent: Place? = null,
 )

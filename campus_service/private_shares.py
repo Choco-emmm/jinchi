@@ -101,9 +101,33 @@ def _batch(db, result, disabled, indices):
     return dict(entries=items, senderAppVersion=sender)
 
 
+def _food_items(items):
+    check(isinstance(items, list) and 1 <= len(items) <= 30)
+    check(len(json.dumps(items, ensure_ascii=False).encode()) <= 65536)
+    for item in items:
+        publication.fields(item, "kind name merchant school campus canteen floor stall priceCents reason art", "name")
+        check(item["kind"] in ("DISH", "STALL", "BAKERY", "RETAIL"))
+        for field in ("name", "merchant", "school", "campus", "canteen", "floor", "stall", "reason"):
+            value = item.get(field, "")
+            publication.text(value)
+            check(len(value) <= (500 if field == "reason" else 120))
+            check(not re.search(r"data\s*:\s*image/|(?:iVBORw0KGgo|/9j/)[A-Za-z0-9+/]{12}", value, re.I))
+        if item["kind"] == "STALL":
+            check(item.get("canteen", "").strip() and item.get("stall", "") == item["name"])
+        if item["kind"] in ("BAKERY", "RETAIL"):
+            check(item.get("merchant", "").strip())
+        if "priceCents" in item:
+            check(type(item["priceCents"]) is int and 0 <= item["priceCents"] <= 100000000)
+        if "art" in item:
+            check(isinstance(item["art"], str) and re.fullmatch(r"food_[a-z0-9_]{1,59}", item["art"]))
+    check(len({(item["kind"], item["name"].strip(), item.get("merchant"), item.get("stall"))
+               for item in items}) == len(items))
+    return items
+
+
 def issue(db, data, now):
-    check(data.keys() <= {"merchant", "entries", "senderAppVersion", "schemaVersion", "days", "installation"})
-    check(("entries" in data) != ("merchant" in data))
+    check(data.keys() <= {"merchant", "entries", "items", "senderAppVersion", "schemaVersion", "days", "installation"})
+    check(len({"entries", "merchant", "items"} & data.keys()) == 1)
     days = data.get("days", 7)
     check(type(days) is int and days in (1, 7, 30))
     installation = data["installation"]
@@ -118,7 +142,11 @@ def issue(db, data, now):
     expires = now + days * 86400
     disabled = publication.disabled_refs(db)
     snapshot = dict(schemaVersion=data["schemaVersion"], senderAppVersion=data["senderAppVersion"])
-    if "entries" in data:
+    if "items" in data:
+        _private_shop(dict(name="分享", supplyMode="ON_SITE"), data, disabled)
+        snapshot["items"] = _food_items(data["items"])
+        code = "I" + secrets.token_urlsafe(16)
+    elif "entries" in data:
         items = data["entries"]
         check(isinstance(items, list) and 1 <= len(items) <= 50)
         check(len(json.dumps(items, ensure_ascii=False).encode()) <= 524288)
@@ -148,7 +176,7 @@ def handle(db, route, data, now):
     if route == "shares/private":
         return issue(db, data, now)
     code = data.get("code")
-    check(isinstance(code, str) and re.fullmatch(r"[SB][A-Za-z0-9_-]{22}", code))
+    check(isinstance(code, str) and re.fullmatch(r"[SBI][A-Za-z0-9_-]{22}", code))
     row = db.execute("SELECT * FROM private_shares WHERE code=? AND expires>?", (code, now)).fetchone()
     if not row:
         raise ApiError(410, "share_unavailable")
@@ -160,6 +188,9 @@ def handle(db, route, data, now):
         return {"revoked": True}
     result = json.loads(row["content"])
     result.update(created=row["created"], expires=row["expires"])
+    if "items" in result:
+        check(route in ("shares/preview", "shares/deliver") and set(data) == {"code"})
+        return result
     disabled = publication.disabled_refs(db)
     batch = "entries" in result
     preview = route == "shares/preview"

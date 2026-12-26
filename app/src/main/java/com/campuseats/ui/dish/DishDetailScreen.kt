@@ -64,6 +64,7 @@ internal fun DishDetailScreen(
     onAddAlternative: (day: Long, slot: MealSlot) -> Unit,
     onLogMeal: () -> Unit,
     onOpenMerchant: (String) -> Unit,
+    shareAction: @Composable () -> Unit = {},
 ) {
     var showAlternativeDialog by remember { mutableStateOf(false) }
     val dateFormatter = remember(zoneId) { DateTimeFormatter.ofPattern("M月d日").withZone(zoneId) }
@@ -81,6 +82,7 @@ internal fun DishDetailScreen(
                         modifier = Modifier.testTag("dish_detail_title"),
                     )
                 },
+                actions = { shareAction() },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("dish_detail_back")) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")

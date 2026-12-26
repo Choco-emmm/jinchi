@@ -66,6 +66,27 @@ class PrivateShareTest(ServiceFixture):
                     dict(shop, pickupPoints=["a" * 1800] * 20)]:
             self.post("shares/private", status=400, **dict(self.data, merchant=bad))
 
+    def test_item_only_has_no_merchant_payload_and_expires(self):
+        params = {k: v for k, v in self.data.items() if k != "merchant"}
+        dish = dict(kind="DISH", name="泰式打抛饭", school="广工", campus="大学城",
+                    canteen="三饭", floor="二楼", stall="泰岛蛋", priceCents=1200)
+        stall = dict(kind="STALL", name="泰岛蛋", canteen="三饭", floor="二楼", stall="泰岛蛋")
+        bagel = dict(kind="BAKERY", name="黑芝麻贝果", merchant="烘焙店", art="food_b03_bagel_plain")
+        for extra in [dict(review="私人评价"), dict(contacts=[]), dict(image="private"), dict(order="x"),
+                      dict(priceCents=True), dict(priceCents=-1), dict(reason="data:image/png;base64,abc")]:
+            self.post("shares/private", **params, items=[dict(dish, **extra)], status=400)
+        self.post("shares/private", **params, items=[dish, dish], status=400)
+        self.post("shares/private", **params, items=[dish], merchant=self.shop, status=400)
+        for items in [[dish], [stall], [bagel, dict(bagel, name="牛角包")]]:
+            issued = self.post("shares/private", **params, items=items, days=1)
+            preview = self.post("shares/preview", code=issued["code"])
+            self.assertEqual(items, preview["items"])
+            self.assertNotIn("merchant", preview)
+            self.assertNotIn("management", preview)
+            self.assertEqual(preview, self.post("shares/deliver", code=issued["code"]))
+            self.now += 86400
+            self.post("shares/deliver", code=issued["code"], status=410)
+
     def test_limits_and_expiry(self):
         for days in [0, True, 2, 31]:
             self.post("shares/private", status=400, **dict(self.data, days=days))

@@ -266,6 +266,149 @@ class DiscoveryUiTest {
         assertThat(routes).containsExactly("shares/private", "shares/revoke").inOrder()
     }
 
+    private fun assertNoTransactions(container: AppContainer) = runBlocking {
+        assertThat(container.database.groupBuyOrderDao().getAllOrders()).isEmpty()
+        assertThat(container.database.mealRecordDao().getAllRecords()).isEmpty()
+        assertThat(container.database.pantryItemDao().getAll()).isEmpty()
+    }
+
+    @Test
+    fun legacyCatalogLinksParallelItemsByStableIdEvenForSameNames() = runBlocking {
+        val fixture = work.copy(merchants = listOf(CatalogMerchant("a", "午餐"), CatalogMerchant("b", "午餐")))
+        val service = CampusListService { _, _, _ ->
+            val old = Json.encodeToJsonElement(fixture).jsonObject.toMutableMap()
+            old["items"] = buildJsonArray {
+                repeat(2) { addJsonObject { put("name", "午餐"); put("supplyMode", "CAMPUS_GROUP_MEAL") } }
+            }
+            buildJsonObject { put("works", JsonArray(listOf(JsonObject(old)))) }
+        }
+        assertThat(service.catalog().single().items.map { it.id }).containsExactly("a", "b").inOrder()
+        Unit
+    }
+
+    @Test
+    fun productShareOnlySendsCheckedItemAndDoesNotSendPersonalData() {
+        val code = "I" + "z".repeat(22)
+        val container = newContainer(CampusListService { route, body, token ->
+            assertThat(route).isEqualTo("shares/private")
+            assertThat(token).isNull()
+            val item = body.getValue("items").jsonArray.single().jsonObject
+            assertThat(item.keys).containsExactly("kind", "name", "merchant")
+            assertThat(item.getValue("name").jsonPrimitive.content).isEqualTo("可颂")
+            buildJsonObject {
+                put("code", code)
+                put("management", "s".repeat(43))
+                put("created", 1760000000)
+                put("expires", 1760604800)
+            }
+        })
+        val choices = listOf("贝果", "可颂").map { SharedFood(FoodShareKind.BAKERY, it, "小麦面包") }
+        compose.setThemedContent { com.campuseats.ui.settings.FoodShareButton(container, choices) {} }
+        compose.waitForTag("share_food").performClick()
+        compose.waitForText("可颂").performClick()
+        compose.waitForText("本次推荐语（可选）").assertExists()
+        compose.waitForCondition("share selection available") {
+            compose.onAllNodes(hasText("生成并复制") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.waitForText("生成并复制").performClick()
+        val port = container.externalLaunchPort as FakeExternalLaunchPort
+        compose.waitForCondition("selected product copied") { port.clipboardCopies.isNotEmpty() }
+        assertThat(port.clipboardCopies.single().text).isEqualTo("今吃食单【$code】")
+        assertNoTransactions(container)
+    }
+
+    @Test
+    fun revokedProductCannotCreateMerchantOrPurchase() {
+        val container = newContainer(CampusListService { path, _, _ ->
+            assertThat(path).isEqualTo("shares/deliver")
+            throw CampusServiceError(410, "share_unavailable")
+        })
+        val item = SharedFood(FoodShareKind.RETAIL, "燕麦奶", "小卖部")
+        val preview = FoodPreview(listOf(item), 1760000000, 1760604800, RULE_PACK_VERSION, AppVersion.current)
+        compose.setThemedContent {
+            androidx.compose.foundation.layout.Column {
+                com.campuseats.ui.settings.FoodPreviewPanel(container, "I" + "x".repeat(22), preview, {}, {})
+            }
+        }
+        compose.waitForText("确认时会新建商家「小卖部」。").assertExists()
+        compose.waitForText("新建商家并标记想买").performClick()
+        compose.waitForText("分享已到期或撤销。").assertExists()
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
+        assertThat(runBlocking { container.database.trackedItemDao().getAll() }).isEmpty()
+        assertNoTransactions(container)
+    }
+
+    @Test
+    fun sharedDishCanBeAddedToTomorrowDinnerWithoutCreatingMerchant() {
+        val dish = SharedFood(FoodShareKind.DISH, "泰式打抛饭", canteen = "三饭", floor = "二楼",
+            stall = "泰岛蛋", priceCents = 1200, reason = "罗勒很香")
+        val preview = FoodPreview(listOf(dish), 1760000000, 1760604800, RULE_PACK_VERSION, AppVersion.current)
+        val code = "I" + "x".repeat(22)
+        val routes = mutableListOf<String>()
+        val container = newContainer(CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/preview", "shares/deliver" -> {
+                    routes += path
+                    assertThat(body.getValue("code").jsonPrimitive.content).isEqualTo(code)
+                    Json.encodeToJsonElement(preview).jsonObject
+                }
+                else -> error(path)
+            }
+        })
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("open_shop_code").performScrollTo().performClick()
+        compose.waitForTag("shop_code_input").performTextInput(code)
+        compose.waitForTag("resolve_shop_code").performClick()
+        compose.waitForText("三饭 · 二楼 · 泰岛蛋").assertExists()
+        compose.waitForText("加入备选").performScrollTo().performClick()
+        compose.waitForTag("dish_alt_cancel").performClick()
+        assertThat(routes).containsExactly("shares/preview")
+        assertThat(runBlocking { container.preferencesRepository.readDishAlternatives() }).isEmpty()
+        compose.waitForText("加入备选").performClick()
+        compose.waitForTag("dish_alt_day_1").performClick()
+        compose.waitForTag("dish_alt_slot_DINNER").performClick()
+        compose.waitForTag("dish_alt_confirm").performClick()
+        compose.waitForCondition("saved dinner") {
+            runBlocking { container.preferencesRepository.readDishAlternatives().isNotEmpty() }
+        }
+        val saved = runBlocking { container.preferencesRepository.readDishAlternatives().single() }
+        val today = java.time.Instant.ofEpochMilli(container.clock.nowEpochMillis()).atZone(container.clock.zoneId())
+            .toLocalDate().toEpochDay()
+        assertThat(saved.day).isEqualTo(today + 1)
+        assertThat(saved.slot.name).isEqualTo("DINNER")
+        assertThat(saved.stall).isEqualTo("泰岛蛋")
+        assertThat(saved.referencePriceCents).isEqualTo(1200L)
+        assertThat(saved.sourceLabel).doesNotContain("罗勒")
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
+        assertNoTransactions(container)
+    }
+
+    @Test
+    fun sharedStallAndProductsAreIdempotentAndKeepPersonalChoices() = runBlocking {
+        val container = newContainer(CampusListService { path, _, _ -> error(path) })
+        val stall = SharedFood(FoodShareKind.STALL, "泰岛蛋", school = "广工", campus = "大学城",
+            canteen = "三饭", floor = "二楼", stall = "泰岛蛋")
+        repeat(2) { container.saveSharedStall(stall) }
+        assertThat(container.placeRepository.allPlaces().map { it.name }).containsExactly("三饭", "泰岛蛋")
+        assertThat(container.merchantRepository.observeAllMerchants().first()).isEmpty()
+        val bagel = SharedFood(FoodShareKind.BAKERY, "贝果", merchant = "面包房", reason = "好吃")
+        val retail = SharedFood(FoodShareKind.RETAIL, "牛奶", merchant = "小卖部", priceCents = 500)
+        val tracked = container.wantSharedFood(bagel, null, null)
+        container.wantSharedFood(retail, null, "3 元")
+        container.wantSharedFood(bagel, tracked.merchantId, null)
+        assertThat(container.database.trackedItemDao().getAll().size).isEqualTo(2)
+        assertThat(container.database.trackedItemDao().getAll().single { it.itemName == "牛奶" }.targetPriceNote).isEqualTo("3 元")
+        container.trackedItemRepository.setTag(tracked.id, com.campuseats.storage.TrackedItemTag.AVOID)
+        assertThat(runCatching { container.wantSharedFood(bagel, tracked.merchantId, null) }.isFailure).isTrue()
+        assertNoTransactions(container)
+        Unit
+    }
+
     @Test
     fun batchSenderDoesNotExposeLocalIdentifiersOrManagement() {
         val paths = mutableListOf<String>()
@@ -488,13 +631,13 @@ class DiscoveryUiTest {
         listOf("午餐1", "午餐9", "午餐17").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().performClick()
         }
-        compose.onNodeWithText("预览差异（3 家）").performScrollTo().performClick()
+        compose.waitForText("预览差异（3 家）").performScrollTo().performClick()
         compose.waitForText("确认导入").assertIsDisplayed()
         compose.onNodeWithText("取消").performScrollTo().performClick()
         compose.waitForIdle()
         assertThat(runBlocking { container.backupService.exportFull().merchants }).isEmpty()
 
-        compose.onNodeWithText("预览差异（3 家）").performScrollTo().performClick()
+        compose.waitForText("预览差异（3 家）").performScrollTo().performClick()
         compose.waitForText("确认导入").performScrollTo().performClick()
         compose.waitForText("食堂 · 甲").assertIsDisplayed()
         compose.onNodeWithText("大学 东区").assertIsDisplayed()
@@ -660,7 +803,7 @@ class DiscoveryUiTest {
         listOf("午餐1", "午餐9", "午餐17").forEach { label ->
             compose.onNodeWithText(label).performScrollTo().performClick()
         }
-        compose.onNodeWithText("预览差异（3 家）").performScrollTo().performClick()
+        compose.waitForText("预览差异（3 家）").performScrollTo().performClick()
         compose.waitForText("导入食单需要升级").assertIsDisplayed()
         compose.onNodeWithText("v9.9.9", substring = true).assertIsDisplayed()
         compose.onNodeWithText("v1.0", substring = true).assertIsDisplayed()
@@ -686,6 +829,64 @@ class DiscoveryUiTest {
         compose.onNodeWithText("确认导入").performScrollTo().performClick()
         compose.waitForText("午餐17 · 第2版").performScrollTo().assertIsDisplayed()
         assertThat(runBlocking { upgraded.pendingListImports.entries() }).isEmpty()
+    }
+
+    @Test
+    fun sharedOpinionsPrioritizeOneAuthorAndFollowOnlyTheirDish() {
+        val code = "R" + "r".repeat(22)
+        val dish = RecommendedDish("打抛饭", reason = "甲推荐")
+        val first = work.copy(
+            merchants = listOf(CatalogMerchant("e1", "泰岛蛋")),
+            items = listOf(CatalogEntry("e1", "泰岛蛋", recommendedDish = dish)),
+        )
+        val second = first.copy(id = "w2", author = "乙", items = listOf(
+            first.items.single().copy(recommendedDish = dish.copy(reason = "乙推荐")),
+        ))
+        val service = CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(second, first))) }
+                "shares/opinions" -> {
+                    assertThat(body.getValue("id").jsonPrimitive.content).isEqualTo(first.id)
+                    assertThat(body.getValue("focus").jsonPrimitive.boolean).isTrue()
+                    buildJsonObject { put("code", code) }
+                }
+                "shares/resolve" -> Json.encodeToJsonElement(OpinionPreview(
+                    true, true, "打抛饭", first.school, first.campus,
+                    listOf(OpinionRef(first.id, "e1", 2, true), OpinionRef(second.id, "e1", 2, false)),
+                )).jsonObject
+                "catalog/select" -> {
+                    assertThat(body.getValue("id").jsonPrimitive.content).isEqualTo(first.id)
+                    val delivery = deliveryFor(first, listOf("e1"))
+                    Json.encodeToJsonElement(delivery.copy(content = delivery.content.copy(merchants = listOf(
+                        delivery.content.merchants.single().copy(recommendedDish = dish),
+                    )))).jsonObject
+                }
+                else -> error(path)
+            }
+        }
+        val rec = aggregateCatalog(listOf(first)).dishes.single().recommenders.single()
+        val text = runBlocking { service.shareOpinions(rec, true, true) }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("open_shop_code").performScrollTo().performClick()
+        compose.waitForTag("shop_code_input").performTextInput(text)
+        compose.waitForTag("resolve_shop_code").performClick()
+        compose.waitForText("分享者指定的作者").assertExists()
+        compose.onNodeWithText("乙推荐", substring = true).assertExists()
+        compose.onAllNodesWithText("关注这道菜")[0].performScrollTo().performClick()
+        compose.waitForCondition("followed dish only") {
+            runBlocking { container.campusFollowStore.list().isNotEmpty() }
+        }
+        val followed = runBlocking { container.campusFollowStore.list().single() }
+        assertThat(followed.workId).isEqualTo(first.id)
+        assertThat(followed.scope.kind).isEqualTo(FollowScopeKind.SELECTED_DISHES)
+        assertThat(followed.scope.dishes.single().dishName).isEqualTo("打抛饭")
+        assertThat(runBlocking { container.database.catalogImportDao().all() }).isEmpty()
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
     }
 
     @Test

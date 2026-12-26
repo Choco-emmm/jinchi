@@ -9,6 +9,9 @@ from import_counts import counts_by_work
 from publication import ApiError, check
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS public_opinions (
+    code TEXT PRIMARY KEY, target TEXT NOT NULL UNIQUE
+);
 CREATE TABLE IF NOT EXISTS public_shop_codes (
     code TEXT PRIMARY KEY,
     work_id TEXT NOT NULL,
@@ -92,6 +95,8 @@ def _public_works(db):
         for merchant in merchants:
             merchant.pop("messageAccess", None)
         entries = [dict(id=key, name=m["name"]) for key, m in zip(json.loads(row["entries"]), merchants)]
+        for entry, item in zip(entries, merchants):
+            item["id"] = entry["id"]
         for entry, merchant in zip(entries, json.loads(row["content"])["merchants"]):
             if _text_contacts(merchant, disabled):
                 entry["hasContacts"] = True
@@ -282,8 +287,53 @@ def public_selection_code(db, data, now):
     return dict(code=code)
 
 
+def _opinion_groups(db, dish):
+    for place in aggregate(db, {})["merchants"]:
+        for group in (place["dishes"] if dish else [place]):
+            yield (place["school"], place["campus"], place["key"], group["key"]), group
+
+
+def opinion_code(db, data):
+    check(set(data) == {"id", "entryId", "contentVersion", "dish", "focus"})
+    check(type(data["focus"]) is bool and type(data["dish"]) is bool)
+    check(type(data["contentVersion"]) is int)
+    for key, group in _opinion_groups(db, data["dish"]):
+        recs = group["recommenders"]
+        original = next((r for r in recs if (r["workId"], r["entryId"]) == (data["id"], data["entryId"])), None)
+        if not original:
+            continue
+        if original["contentVersion"] != data["contentVersion"]:
+            raise ApiError(409, "share_version_changed")
+        refs = sorted((r["workId"], r["entryId"]) for r in recs)
+        focus = [data["id"], data["entryId"]] if data["focus"] else None
+        target = json.dumps([data["dish"], key, refs, focus])
+        db.execute("INSERT INTO public_opinions VALUES (?,?) ON CONFLICT(target) DO NOTHING",
+                   ("R" + secrets.token_urlsafe(16), target))
+        return dict(code=db.execute("SELECT code FROM public_opinions WHERE target=?", (target,)).fetchone()[0])
+    raise ApiError(404, "share_unavailable")
+
+
+def _resolve_opinions(db, code):
+    row = db.execute("SELECT target FROM public_opinions WHERE code=?", (code,)).fetchone()
+    if row:
+        dish, target, prior, focus = json.loads(row[0])
+        for key, group in _opinion_groups(db, dish):
+            if list(key) != target:
+                continue
+            current = [[r["workId"], r["entryId"]] for r in group["recommenders"]]
+            if not any(ref in prior for ref in current) or (focus and focus not in current):
+                break
+            recs = sorted(group["recommenders"], key=lambda r: [r["workId"], r["entryId"]] != focus)
+            return dict(dish=dish, focused=bool(focus), name=group["name"], school=key[0], campus=key[1],
+                        sources=[dict(id=r["workId"], entryId=r["entryId"], contentVersion=r["contentVersion"],
+                                      original=[r["workId"], r["entryId"]] in prior) for r in recs])
+    raise ApiError(404, "share_unavailable")
+
+
 def resolve_shop_code(db, data):
     check(set(data) == {"code"} and isinstance(data["code"], str))
+    if re.fullmatch(r"R[A-Za-z0-9_-]{22}", data["code"]):
+        return _resolve_opinions(db, data["code"])
     if re.fullmatch(r"M[A-Za-z0-9_-]{22}", data["code"]):
         row = db.execute("SELECT work_id,selection FROM public_selection_codes WHERE code=?", (data["code"],)).fetchone()
         if not row:

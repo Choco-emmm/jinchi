@@ -37,7 +37,7 @@ internal class PrivateShareRow(
 
 internal class PrivateShopStore(private val dir: File) {
     private fun file(code: String): File {
-        require(privateCode.matches(code))
+        require(privateCode.matches(code) || foodCode.matches(code))
         return dir.resolve(code)
     }
 
@@ -50,7 +50,7 @@ internal class PrivateShopStore(private val dir: File) {
     }
 
     suspend fun list() = withContext(Dispatchers.IO) {
-        dir.listFiles().orEmpty().filter { privateCode.matches(it.name) }.map {
+        dir.listFiles().orEmpty().filter { privateCode.matches(it.name) || foodCode.matches(it.name) }.map {
             Json.decodeFromString<PrivateShareRow>(it.readText())
         }.sortedByDescending { it.created }
     }
@@ -77,6 +77,11 @@ internal class PrivateShopStore(private val dir: File) {
 
     suspend fun create(service: CampusListService, shop: RulePackMerchant, days: Int, merchantId: String = ""): String =
         issue(service, "merchant", Json.encodeToJsonElement(shop), days, merchantId, shop.name)
+
+    suspend fun shareFood(service: CampusListService, items: List<SharedFood>, days: Int): String {
+        require(items.size in 1..30)
+        return issue(service, "items", Json.encodeToJsonElement(items), days, "", items.first().name)
+    }
 
     suspend fun createBatch(service: CampusListService, entries: JsonArray, days: Int, name: String): String =
         issue(service, "entries", entries, days, "", name)

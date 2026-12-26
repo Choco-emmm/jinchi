@@ -25,7 +25,7 @@ class CatalogTest(ServiceFixture):
         self.assertEqual(dict(sample(), id=work["id"], contentVersion=1, updated=self.now,
                               importCount=0,
                               name="新版", author="小陈", merchants=[dict(id=work["entryIds"][0], name="饭团")],
-                              items=[dict(name="饭团", supplyMode="CAMPUS_GROUP_MEAL",
+                              items=[dict(id=work["entryIds"][0], name="饭团", supplyMode="CAMPUS_GROUP_MEAL",
                                           pickupPoints=["北门"])]),
                          rows[0])
         self.assertEqual(5, len(self.post("catalog")["works"]))

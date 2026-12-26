@@ -1,9 +1,5 @@
 package com.campuseats.ui.settings
 
-import com.campuseats.campus.PrivatePreview
-import com.campuseats.campus.deliverPrivate
-import com.campuseats.campus.commitPrivateShare
-
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -138,6 +134,8 @@ internal fun DiscoverLists(
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
+    var opinions by remember { mutableStateOf<Pair<OpinionPreview, List<CurrentOpinion>>?>(null) }
+    var food by remember { mutableStateOf<Pair<String, com.campuseats.campus.FoodPreview>?>(null) }
     var batch by remember { mutableStateOf<PendingReview.Private?>(null) }
     var shared by remember { mutableStateOf<PublicShop?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
@@ -189,20 +187,22 @@ internal fun DiscoverLists(
         }
     }
 
-    fun followDish(rec: CatalogRecommendation) {
+    fun followDish(rec: CatalogRecommendation, source: CatalogWork? = null) {
         runAction {
-            val work = works.firstOrNull { it.id == rec.workId } ?: return@runAction
+            val work = source ?: works.firstOrNull { it.id == rec.workId } ?: return@runAction
             val dishName = rec.dish?.name ?: return@runAction
             val existing = container.campusFollowStore.get(rec.workId)
             if (existing != null) {
-                val dishes = (existing.scope.dishes + FollowedDish(rec.entryId, dishName)).distinct()
-                val kind = if (existing.scope.kind == FollowScopeKind.WHOLE_WORK) {
-                    FollowScopeKind.SELECTED_DISHES
-                } else existing.scope.kind
-                container.campusFollowStore.update(
-                    rec.workId,
-                    scope = FollowScope(kind = kind, entryIds = existing.scope.entryIds, dishes = dishes),
+                if (existing.scope.covers(rec.entryId, dishName)) {
+                    onMessage("当前关注范围已包含这道菜")
+                    return@runAction
+                }
+                val dishes = existing.scope.dishes + FollowedDish(rec.entryId, dishName)
+                val updated = existing.scope.copy(
+                    dishes = dishes,
+                    dishBaselines = existing.scope.dishBaselines + (rec.entryId to checkNotNull(rec.dish)),
                 )
+                container.campusFollowStore.update(rec.workId, scope = updated)
             } else {
                 val delivery = container.campusListService.select(work, listOf(rec.entryId))
                 container.campusFollowStore.follow(
@@ -504,6 +504,51 @@ internal fun DiscoverLists(
         }
     }
 
+    opinions?.let { (preview, sources) ->
+        androidx.activity.compose.BackHandler(enabled = !busy) { opinions = null }
+        Text(preview.name, style = MaterialTheme.typography.headlineSmall)
+        Text("${preview.school} · ${preview.campus} · ${sources.map { it.recommendation.author }.distinct().size} 位同学推荐")
+        sources.forEachIndexed { index, item ->
+            val rec = item.recommendation
+            val work = item.work
+            val entry = work.merchants.single { it.id == rec.entryId }
+            val original = PublicShop(work, listOf(entry))
+            val prior = follows.firstOrNull { it.workId == work.id }
+            val rules = FollowScope(FollowScopeKind.SELECTED_ENTRIES, listOf(entry.id))
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp)) {
+                    if (preview.focused && index == 0) Text("分享者指定的作者", color = MaterialTheme.colorScheme.primary)
+                    else if (item.original) Text("分享时已有的推荐", style = MaterialTheme.typography.labelMedium)
+                    Text(entry.name, style = MaterialTheme.typography.titleMedium)
+                    RecommendationLine(rec, dishLine = preview.dish)
+                    if (preview.dish && rec.dish != null && prior?.scope?.covers(entry.id, rec.dish.name) != true) {
+                        TextButton(enabled = !busy, onClick = { followDish(rec, work) }) { Text("关注这道菜") }
+                    }
+                    if (prior?.scope?.covers(entry.id, null) != true) {
+                        TextButton(enabled = !busy, onClick = {
+                            runAction {
+                                val delivered = container.campusListService.select(work, listOf(entry.id))
+                                val store = container.campusFollowStore
+                                val saved = store.get(work.id)
+                                if (saved == null) store.follow(work, delivered, container.clock.nowEpochMillis(),
+                                    FollowMode.FOLLOW_ONLY, rules)
+                                else store.update(work.id, scope = saved.scope.includingShops(rules))
+                                follows = store.list()
+                                onMessage("已关注这家店的规则")
+                            }
+                        }) { Text("关注商家规则") }
+                    }
+                    TextButton(enabled = !busy, onClick = { opinions = null; shared = original }) { Text("查看来源和导入选项") }
+                }
+            }
+        }
+        TextButton(enabled = !busy, onClick = { opinions = null }) { Text("返回目录") }
+        return
+    }
+    food?.let { (code, preview) ->
+        FoodPreviewPanel(container, code, preview, { food = null }, onMessage)
+        return
+    }
     batch?.let { incoming ->
         androidx.activity.compose.BackHandler(enabled = !busy) { batch = null }
         val safe = incoming.preview.merchants.filter {
@@ -689,7 +734,7 @@ internal fun DiscoverLists(
         return
     }
 
-    OpenShopCode(container.campusListService, onPrivate = { code, item ->
+    OpenShopCode(container.campusListService, onOpinions = { opinions = it }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
         runAction {
             val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
             if (item.entries.isNotEmpty()) {
@@ -879,9 +924,9 @@ internal fun DiscoverLists(
                 })
             }
         }
-        DiscoveryMode.MERCHANTS -> aggregation.merchants.forEach { AggregatedPlaceCard(it) }
+        DiscoveryMode.MERCHANTS -> aggregation.merchants.forEach { AggregatedPlaceCard(it, container, onMessage) }
         DiscoveryMode.DISHES -> aggregation.dishes.forEach { dish ->
-            AggregatedDishCard(dish, onFollowDish = { rec -> followDish(rec) })
+            AggregatedDishCard(dish, container, onMessage, onFollowDish = { rec -> followDish(rec) })
         }
     }
 }
@@ -894,7 +939,7 @@ private enum class DiscoveryMode(val label: String) {
 }
 
 @Composable
-private fun AggregatedPlaceCard(place: AggregatedPlace) {
+private fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer, onMessage: (String) -> Unit) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -912,9 +957,13 @@ private fun AggregatedPlaceCard(place: AggregatedPlace) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                place.recommenders.firstOrNull()?.let { ShareOpinionsButton(container, it, false, false, onMessage) }
             }
             place.recommenders.forEach { recommendation ->
-                RecommendationLine(recommendation)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { RecommendationLine(recommendation) }
+                    ShareOpinionsButton(container, recommendation, false, true, onMessage)
+                }
             }
             place.dishGroups.forEach { dish ->
                 Text(
@@ -928,7 +977,7 @@ private fun AggregatedPlaceCard(place: AggregatedPlace) {
 }
 
 @Composable
-private fun AggregatedDishCard(dish: AggregatedDish, onFollowDish: (CatalogRecommendation) -> Unit) {
+private fun AggregatedDishCard(dish: AggregatedDish, container: AppContainer, onMessage: (String) -> Unit, onFollowDish: (CatalogRecommendation) -> Unit) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -937,14 +986,20 @@ private fun AggregatedDishCard(dish: AggregatedDish, onFollowDish: (CatalogRecom
         modifier = Modifier.fillMaxWidth().testTag("campus_dish_card_${dish.key}"),
     ) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(dish.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(dish.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                dish.recommenders.firstOrNull()?.let { ShareOpinionsButton(container, it, true, false, onMessage) }
+            }
             Text(
                 "${dish.parentName} · ${dish.authorCount} 位同学推荐",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             dish.recommenders.forEach { recommendation ->
-                RecommendationLine(recommendation, dishLine = true, onFollowDish = onFollowDish)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) { RecommendationLine(recommendation, dishLine = true, onFollowDish = onFollowDish) }
+                    ShareOpinionsButton(container, recommendation, true, true, onMessage)
+                }
             }
         }
     }

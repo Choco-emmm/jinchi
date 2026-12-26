@@ -75,6 +75,7 @@ data class FollowScope(
     val kind: FollowScopeKind = FollowScopeKind.WHOLE_WORK,
     val entryIds: List<String> = emptyList(),
     val dishes: List<FollowedDish> = emptyList(),
+    val dishBaselines: Map<String, com.campuseats.storage.backup.RecommendedDish> = emptyMap(),
 ) {
     internal fun includingShops(selected: FollowScope): FollowScope =
         if (kind == FollowScopeKind.WHOLE_WORK || selected.kind == FollowScopeKind.WHOLE_WORK) FollowScope()

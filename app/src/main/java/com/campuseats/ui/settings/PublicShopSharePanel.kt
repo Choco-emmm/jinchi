@@ -16,6 +16,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 internal fun shareFailure(error: Exception): String = when {
+    error is CampusServiceError && error.status == 426 -> "分享者的今吃版本较新，请先升级再打开。"
     error is CampusServiceError && error.status == 410 -> "分享已到期或撤销。"
     error is CampusServiceError && error.status == 429 -> "生成次数或有效分享数已达上限，请稍后再试或先撤销旧分享。"
     error is CampusServiceError && error.status == 404 -> "暂时找不到这条分享，可能已下架或移除。"
@@ -100,7 +101,7 @@ private fun PublicShareDialog(
 }
 
 @Composable
-internal fun OpenShopCode(service: CampusListService, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit) {
+internal fun OpenShopCode(service: CampusListService, onOpinions: (Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit, onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) { Text("输入分享码") }
     if (!open) return
@@ -124,7 +125,9 @@ internal fun OpenShopCode(service: CampusListService, onPrivate: (String, Privat
                 busy = true
                 scope.launch {
                     try {
-                        if (privateCode.matches(code)) onPrivate(code, service.previewPrivate(code))
+                        if (opinionCode.matches(code)) onOpinions(service.openOpinions(code))
+                        else if (foodCode.matches(code)) onFood(code, service.foodPreview(code))
+                        else if (privateCode.matches(code)) onPrivate(code, service.previewPrivate(code))
                         else onResolved(service.resolveShop(code))
                         open = false
                     } catch (e: CancellationException) {
@@ -137,4 +140,45 @@ internal fun OpenShopCode(service: CampusListService, onPrivate: (String, Privat
             TextButton(onClick = { open = false }) { Text("取消") }
         }
     }
+}
+
+@Composable
+internal fun ShareOpinionsButton(
+    container: AppContainer, rec: CatalogRecommendation, dish: Boolean, focus: Boolean, onMessage: (String) -> Unit,
+) {
+    var open by remember { mutableStateOf(false) }
+    val title = if (focus) "分享${rec.author}的推荐" else "分享大家的推荐"
+    IconButton(onClick = { open = true }) { Icon(Icons.Default.Share, contentDescription = title) }
+    if (!open) return
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    AlertDialog(
+        onDismissRequest = { if (!busy) open = false },
+        title = { Text(title) },
+        text = {
+            Column {
+                Text(if (focus) "优先展示${rec.author}在《${rec.workName}》中的观点，同时保留其他同学的推荐。"
+                    else "展示同校区当前公开的推荐，作者修订后会同步更新。")
+                Text("口令可以转发，不含个人评价或联系方式。")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+            }
+        },
+        confirmButton = {
+            Button(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        val text = container.campusListService.shareOpinions(rec, dish, focus)
+                        container.externalLaunchPort.copyToClipboard("今吃食单", text)
+                        open = false
+                        onMessage("已复制食单口令")
+                    } catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { error = shareFailure(e) }
+                    finally { busy = false }
+                }
+            }) { Text("复制口令") }
+        },
+        dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("取消") } },
+    )
 }

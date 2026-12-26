@@ -67,6 +67,7 @@ fun MenuItemDetailScreen(
     onSaveEdit: (MenuItemDraft) -> Unit = {},
     mealHistory: List<MenuItemMealHistoryEntry> = emptyList(),
     launcher: com.campuseats.core.ExternalLaunchPort? = null,
+    shareAction: @Composable () -> Unit = {},
 ) {
     var showEdit by remember(entry.item.id) { mutableStateOf(false) }
     var copyingReason by remember { mutableStateOf<String?>(null) }
@@ -86,6 +87,7 @@ fun MenuItemDetailScreen(
                     Text(entry.item.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 },
                 actions = {
+                    shareAction()
                     TextButton(
                         onClick = { showEdit = true },
                         modifier = Modifier.testTag("menu_item_detail_edit"),

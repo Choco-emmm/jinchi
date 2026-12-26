@@ -86,6 +86,8 @@ class DeliveryTest(ServiceFixture):
         merchants = [dict(name=name, supplyMode="ONLINE_BAKERY") for name in ["甲店", "乙店", "丙店"]]
         work = self.publish(self.alice, self.content(merchants=merchants))
         ids = work["entryIds"]
+        catalog = self.post("catalog")["works"][0]
+        self.assertEqual(ids, [item["id"] for item in catalog["items"]])
         base = dict(id=work["id"], contentVersion=1)
         whole = self.post("shares/selection", **base, whole=True, entryIds=[])
         selected = self.post("shares/selection", **base, whole=False, entryIds=ids[:2])

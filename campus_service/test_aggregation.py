@@ -37,6 +37,24 @@ class AggregationTest(ServiceFixture):
     def aggregations(self, **filters):
         return self.post("catalog/aggregations", **filters)
 
+    def test_shared_opinions_follow_current_public_sources_without_crossing_campus(self):
+        merchants = [_merchant("泰岛蛋", dish=dict(name="打抛饭", reason="好吃"))]
+        a = self.publish(self.alice, author="甲", merchants=merchants)
+        params = dict(id=a["id"], entryId=a["entryIds"][0], contentVersion=1, dish=True)
+        group = self.post("shares/opinions", **params, focus=False)
+        focus = self.post("shares/opinions", **params, focus=True)
+        self.assertEqual(group, self.post("shares/opinions", **params, focus=False))
+        self.now += 10
+        b = self.publish(self.bob, author="乙", merchants=merchants)
+        self.publish(self.bob, author="丙", campus="南区", merchants=merchants)
+        preview = self.post("shares/resolve", **focus)
+        self.assertEqual([a["id"], b["id"]], [r["id"] for r in preview["sources"]])
+        self.assertEqual([True, False], [r["original"] for r in preview["sources"]])
+        self.assertEqual(2, self.aggregations(campus="北区")["dishes"][0]["authorCount"])
+        self.post("admin/review", "admin", id=a["id"], entryIds=a["entryIds"], action="remove", reason="下架")
+        self.post("shares/resolve", **focus, status=404)
+        self.post("shares/resolve", **group, status=404)
+
     def test_twoAuthorsSameMerchantKeepBothReasonsProvenanceAndTimes(self):
         self.publish(self.alice, author="甲", merchants=[
             _merchant("泰岛蛋", rule_note="锅气足",

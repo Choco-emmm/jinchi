@@ -132,6 +132,11 @@ class CatalogFollowCheckService(
                 scope.dishes.filterNot { scope.kind == FollowScopeKind.SELECTED_ENTRIES && it.entryId in scope.entryIds }.forEach { dish ->
                     if (followed.hasEndedDish(dish)) return@forEach
                     val stillThere = latestDishes.any { it.first == dish.entryId && it.second == dish.dishName }
+                    val previousIndex = followed.baseline.entryIds.indexOf(dish.entryId)
+                    val prior = followed.baseline.content.merchants.getOrNull(previousIndex)?.recommendedDish
+                        ?: scope.dishBaselines[dish.entryId]
+                    val current = work.items.firstOrNull { it.id == dish.entryId }?.recommendedDish
+                    if (stillThere && prior != null && prior == current) return@forEach
                     if (!stillThere) {
                         followStore.markEnded(work.id, emptyList(), listOf(dish))
                         val notice = CatalogFollowNotice(

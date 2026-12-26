@@ -19,7 +19,7 @@ data class CatalogMerchant(val id: String, val name: String)
  */
 @Serializable
 data class CatalogEntry(
-    val id: String,
+    val id: String = "",
     val name: String,
     val entryKind: String = ENTRY_KIND_MERCHANT,
     val placeId: String? = null,
@@ -82,7 +82,16 @@ suspend fun CampusListService.recordCatalogImport(workId: String, deviceToken: S
 }
 
 suspend fun CampusListService.catalog(): List<CatalogWork> =
-    catalogJson.decodeFromJsonElement(post("catalog", buildJsonObject {}, null).getValue("works"))
+    catalogJson.decodeFromJsonElement<List<CatalogWork>>(post("catalog", buildJsonObject {}, null).getValue("works"))
+        .map { work ->
+            // Earlier servers sent the stable IDs only on the parallel merchants array.
+            if (work.items.isEmpty()) return@map work
+            require(work.items.size == work.merchants.size)
+            work.copy(items = work.items.zip(work.merchants) { item, merchant ->
+                require(item.name == merchant.name && (item.id.isEmpty() || item.id == merchant.id))
+                item.copy(id = merchant.id)
+            })
+        }
 
 suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): CatalogDelivery {
     if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)

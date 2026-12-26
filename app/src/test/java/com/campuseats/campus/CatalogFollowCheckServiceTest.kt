@@ -319,6 +319,27 @@ class CatalogFollowCheckServiceTest {
     }
 
     @Test
+    fun unrelatedDishChangesDoNotNotifySelectedDish(): Unit = runBlocking {
+        initStore()
+        val selected = RecommendedDish("打抛饭", reason = "香辣")
+        fun current(version: Int, dish: RecommendedDish) = work("w-a", version, listOf("one", "two")).copy(
+            items = listOf(CatalogEntry("one", "商家 one", recommendedDish = dish),
+                CatalogEntry("two", "商家 two", recommendedDish = RecommendedDish("牛肉饭", reason = "第$version 版"))),
+        )
+        val base = current(1, selected)
+        val previous = delivery(base)
+        val baseline = previous.copy(content = previous.content.copy(merchants = base.items.map {
+            com.campuseats.storage.backup.RulePackMerchant(it.name, "ON_SITE", recommendedDish = it.recommendedDish)
+        }))
+        followStore.follow(base, baseline, clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY,
+            FollowScope(FollowScopeKind.SELECTED_DISHES, dishes = listOf(FollowedDish("one", "打抛饭"))))
+        val unchanged = service(listOf(current(2, selected))).check(force = true) as CatalogCheckOutcome.Checked
+        assertThat(unchanged.notices).isEmpty()
+        val changed = service(listOf(current(3, selected.copy(price = "12 元")))).check(force = true) as CatalogCheckOutcome.Checked
+        assertThat(changed.notices.single().dishName).isEqualTo("打抛饭")
+    }
+
+    @Test
     fun removedDishRemindsOnceAndEndsDishFollow(): Unit = runBlocking {
         initStore()
         fun dishWork(version: Int, dishes: List<Pair<String, String>>) = CatalogWork(

@@ -93,6 +93,7 @@ fun CanteenPickerScreen(
     onOpenDish: (dishName: String, merchantId: String?) -> Unit,
     onOpenPlace: (String) -> Unit,
     onOpenMenuItem: (String) -> Unit = {},
+    shareStall: @Composable (CanteenStallOption) -> Unit = {},
 ) {
     var selectedStallPlaceId by remember(selection.canteenId) { mutableStateOf<String?>(null) }
     val visibleDishes = selection.dishesForStall(selectedStallPlaceId)
@@ -158,6 +159,7 @@ fun CanteenPickerScreen(
                 }
                 selectedStall?.let { stall ->
                     StallDetailCard(
+                        shareStall = shareStall,
                         stall = stall,
                         stallDishes = selection.dishesForStall(stall.placeId),
                         onOpenPlace = onOpenPlace,
@@ -225,6 +227,7 @@ fun CanteenPickerScreen(
 
 @Composable
 private fun StallDetailCard(
+    shareStall: @Composable (CanteenStallOption) -> Unit,
     stall: CanteenStallOption,
     stallDishes: List<com.campuseats.storage.CanteenDishOption>,
     onOpenPlace: (String) -> Unit,
@@ -256,6 +259,7 @@ private fun StallDetailCard(
                         )
                     }
                 }
+                shareStall(stall)
                 TextButton(
                     onClick = { onOpenPlace(stall.placeId) },
                     modifier = Modifier.testTag("canteen_stall_open_${stall.placeId}"),
