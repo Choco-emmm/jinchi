@@ -52,12 +52,19 @@ internal fun LocalShopShareButton(
         }
     }
     LaunchedEffect(merchantId) {
-        act {
+        busy = true
+        try {
             days = store.days()
             val preferred = store.preferredSource(merchantId)
             source = sources.firstOrNull { preferred == (it.workId to it.entryId) }
             refresh()
             choice = container.backupService.rulePackCatalog().choices.single { it.id == merchantId }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = "暂时读不到这家店的资料，请关闭后重试。"
+        } finally {
+            busy = false
         }
     }
     fun copyCode(text: String) {

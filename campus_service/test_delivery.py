@@ -58,6 +58,25 @@ class DeliveryTest(ServiceFixture):
         self.assertEqual("disabled", verified["status"])
         return report, ref
 
+    def test_selection_scope_does_not_expand_with_new_shops(self):
+        merchants = [dict(name=name, supplyMode="ONLINE_BAKERY") for name in ["甲店", "乙店", "丙店"]]
+        work = self.publish(self.alice, self.content(merchants=merchants))
+        ids = work["entryIds"]
+        base = dict(id=work["id"], contentVersion=1)
+        whole = self.post("shares/selection", **base, whole=True, entryIds=[])
+        selected = self.post("shares/selection", **base, whole=False, entryIds=ids[:2])
+        self.assertEqual(selected, self.post("shares/selection", **base, whole=False, entryIds=ids[:2][::-1]))
+        self.post("shares/selection", status=400, **base, whole=False, entryIds=[])
+        self.post("shares/selection", status=400, **base, whole=True, entryIds=ids)
+        self.assertEqual(ids[:2], self.post("shares/resolve", **selected)["entryIds"])
+        self.assertEqual(ids, self.post("shares/resolve", **whole)["entryIds"])
+        updated = self.post("works/submit", self.alice, id=work["id"], baseVersion=1,
+                            entryIds=ids + [None], content=dict(work["content"], merchants=merchants + [
+                                dict(name="新店", supplyMode="ONLINE_BAKERY")]))
+        self.assertEqual(updated["entryIds"], self.post("shares/resolve", **whole)["entryIds"])
+        self.assertEqual(ids[:2], self.post("shares/resolve", **selected)["entryIds"])
+        self.post("shares/selection", status=409, **base, whole=True, entryIds=[])
+
     def test_public_shop_code_follows_only_the_original_entry(self):
         work = self.publish(self.alice, self.content())
         entry = work["entryIds"][0]

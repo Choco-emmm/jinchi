@@ -77,7 +77,7 @@ data class FollowScope(
     val dishes: List<FollowedDish> = emptyList(),
 ) {
     internal fun includingShops(selected: FollowScope): FollowScope =
-        if (kind == FollowScopeKind.WHOLE_WORK) this
+        if (kind == FollowScopeKind.WHOLE_WORK || selected.kind == FollowScopeKind.WHOLE_WORK) FollowScope()
         else copy(kind = FollowScopeKind.SELECTED_ENTRIES, entryIds = (entryIds + selected.entryIds).distinct())
 
     /** 该范围是否覆盖指定条目；单品比对时还需单品名一致。 */

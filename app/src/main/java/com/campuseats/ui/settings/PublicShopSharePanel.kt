@@ -29,17 +29,43 @@ internal fun ShareShopButton(container: AppContainer, work: CatalogWork, entry: 
     IconButton(onClick = { open = true }, modifier = Modifier.testTag("share_entry_${entry.id}")) {
         Icon(Icons.Default.Share, contentDescription = "分享${entry.name}")
     }
-    if (!open) return
+    if (open) PublicShareDialog(container, work, entry, emptySet(), onMessage) { open = false }
+}
+
+@Composable
+internal fun ShareSelectionButton(container: AppContainer, work: CatalogWork, selected: Set<String>, onMessage: (String) -> Unit) {
+    var open by remember(work.id) { mutableStateOf(false) }
+    IconButton(onClick = { open = true }, modifier = Modifier.testTag("share_public_selection")) {
+        Icon(Icons.Default.Share, contentDescription = "分享食单或所选商家")
+    }
+    if (open) PublicShareDialog(container, work, null, selected, onMessage) { open = false }
+}
+
+@Composable
+private fun PublicShareDialog(
+    container: AppContainer, work: CatalogWork, entry: CatalogMerchant?, selected: Set<String>,
+    onMessage: (String) -> Unit, close: () -> Unit,
+) {
+    var whole by remember(selected) { mutableStateOf(selected.isEmpty()) }
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     AlertDialog(
-        onDismissRequest = { open = false },
-        title = { Text("分享「${entry.name}」") },
+        onDismissRequest = { if (!busy) close() },
+        title = { Text("分享「${entry?.name ?: work.name}」") },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("${work.author} · ${work.name} · 第 ${work.contentVersion} 版")
-                Text("只分享这一家。口令可转发，始终指向最新公开版，商家移除或食单下架后失效。")
+                if (entry == null && selected.isNotEmpty()) {
+                    FilterChip(!whole, { whole = false }, label = { Text("只分享勾选的 ${selected.size} 家") }, enabled = !busy)
+                    FilterChip(whole, { whole = true }, label = { Text("分享整份食单") }, enabled = !busy)
+                }
+                Text(when {
+                    entry != null -> "只分享这一家，商家移除后失效。"
+                    whole -> "分享整份食单，包括作者以后新增的店。"
+                    else -> "只分享已选商家。作者新增的店不会自动加入。"
+                })
+                Text("口令可转发，指向最新公开版，食单下架后失效。")
                 Text("口令不含联系方式，对方确认导入后才可获取允许分享的字段。")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -50,14 +76,16 @@ internal fun ShareShopButton(container: AppContainer, work: CatalogWork, entry: 
                 busy = true
                 scope.launch {
                     try {
-                        val text = container.campusListService.shareShop(work, entry)
+                        val service = container.campusListService
+                        val text = if (entry != null) service.shareShop(work, entry)
+                            else service.shareSelection(work, if (whole) emptySet() else selected, whole)
                         try {
                             container.externalLaunchPort.copyToClipboard("今吃食单", text)
                         } catch (e: IllegalStateException) {
                             error = "复制失败，请重试。"
                             return@launch
                         }
-                        open = false
+                        close()
                         onMessage("已复制食单口令")
                     } catch (e: CancellationException) {
                         throw e
@@ -67,7 +95,7 @@ internal fun ShareShopButton(container: AppContainer, work: CatalogWork, entry: 
                 }
             }) { Text(if (busy) "正在生成…" else "复制口令") }
         },
-        dismissButton = { TextButton(onClick = { open = false }) { Text("取消") } },
+        dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("取消") } },
     )
 }
 

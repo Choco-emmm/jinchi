@@ -83,6 +83,7 @@ class DiscoveryUiTest {
             externalLaunchPort = FakeExternalLaunchPort(),
             campusListService = service,
             pendingImportsDir = pendingDir,
+            privateSharesDir = temp.newFolder(),
             currentVersion = currentVersion,
         )
     }
@@ -172,6 +173,47 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun selectedPublicShopsPreviewOnlyTheCheckedEntry() {
+        val code = "M" + "a".repeat(22)
+        val service = CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/selection" -> {
+                    assertThat(body.getValue("whole").jsonPrimitive.boolean).isFalse()
+                    assertThat(body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }).containsExactly("e1", "e9")
+                    buildJsonObject { put("code", code) }
+                }
+                "shares/resolve" -> buildJsonObject {
+                    put("id", work.id)
+                    put("contentVersion", work.contentVersion)
+                    put("whole", false)
+                    put("entryIds", Json.encodeToJsonElement(listOf("e1", "e9")))
+                }
+                "catalog/select" -> {
+                    val ids = body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }
+                    assertThat(ids).containsExactly("e9")
+                    Json.encodeToJsonElement(deliveryFor(work, ids)).jsonObject
+                }
+                else -> error(path)
+            }
+        }
+        val container = newContainer(service)
+        val text = runBlocking { service.shareSelection(work, setOf("e1", "e9"), false) }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("open_shop_code").performScrollTo().performClick()
+        compose.waitForTag("shop_code_input").performTextInput(text)
+        compose.waitForTag("resolve_shop_code").performClick()
+        compose.waitForText("午餐1").performClick()
+        compose.waitForTag("shared_shop_preview").performScrollTo().performClick()
+        compose.waitForText("取消").performScrollTo().performClick()
+        assertThat(runBlocking { container.database.catalogImportDao().all() }).isEmpty()
+    }
+
+    @Test
     fun localShareDoesNotUploadUntilConfirmedAndCanRevoke() {
         val routes = mutableListOf<String>()
         val code = "S" + "a".repeat(22)
@@ -202,7 +244,11 @@ class DiscoveryUiTest {
         }
         fun open() {
             compose.waitForTag("share_local_shop").performClick()
-            compose.waitForText("7 天").assertExists()
+            compose.waitForText("分享商家").assertExists()
+            compose.waitForCondition("loaded local snapshot") {
+                compose.onAllNodesWithText("暂时读不到", substring = true).assertCountEquals(0)
+                compose.onAllNodesWithText("7 天").fetchSemanticsNodes().isNotEmpty()
+            }
         }
         open()
         compose.onNodeWithText("取消").performClick()

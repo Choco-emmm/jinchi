@@ -15,6 +15,11 @@ CREATE TABLE IF NOT EXISTS public_shop_codes (
     entry_id TEXT NOT NULL,
     UNIQUE(work_id, entry_id)
 );
+CREATE TABLE IF NOT EXISTS public_selection_codes (
+    code TEXT PRIMARY KEY, work_id TEXT NOT NULL, selection TEXT NOT NULL, created INTEGER NOT NULL,
+    UNIQUE(work_id, selection)
+);
+CREATE INDEX IF NOT EXISTS public_selection_created ON public_selection_codes(created);
 CREATE TABLE IF NOT EXISTS catalog_confirmations (
     token TEXT PRIMARY KEY,
     work_id TEXT NOT NULL,
@@ -246,8 +251,46 @@ def public_shop_code(db, data):
     return dict(code=row["code"])
 
 
+def _current_selection(db, work_id, selected):
+    row = db.execute("SELECT * FROM published WHERE work_id=?", (work_id,)).fetchone()
+    if not row:
+        raise ApiError(404, "share_unavailable")
+    snapshot(row)
+    entries = json.loads(row["entries"])
+    if not entries or not set(selected).issubset(entries):
+        raise ApiError(404, "share_unavailable")
+    return row["version"], [key for key in entries if not selected or key in selected]
+
+
+def public_selection_code(db, data, now):
+    check(set(data) == {"id", "contentVersion", "entryIds", "whole"})
+    work_id, version, ids, whole = data["id"], data["contentVersion"], data["entryIds"], data["whole"]
+    check(isinstance(work_id, str) and 0 < len(work_id) <= 128 and type(version) is int and version > 0)
+    check(type(whole) is bool and isinstance(ids, list) and whole == (not ids))
+    check(all(isinstance(key, str) for key in ids) and len(set(ids)) == len(ids))
+    if _current_selection(db, work_id, ids)[0] != version:
+        raise ApiError(409, "share_version_changed")
+    selection = json.dumps(sorted(ids))
+    row = db.execute("SELECT code FROM public_selection_codes WHERE work_id=? AND selection=?",
+                     (work_id, selection)).fetchone()
+    if row:
+        return dict(code=row["code"])
+    if db.execute("SELECT COUNT(*) FROM public_selection_codes WHERE created>?", (now - 60,)).fetchone()[0] >= 120:
+        raise ApiError(429, "share_limit")
+    code = "M" + secrets.token_urlsafe(16)
+    db.execute("INSERT INTO public_selection_codes VALUES (?,?,?,?)", (code, work_id, selection, now))
+    return dict(code=code)
+
+
 def resolve_shop_code(db, data):
     check(set(data) == {"code"} and isinstance(data["code"], str))
+    if re.fullmatch(r"M[A-Za-z0-9_-]{22}", data["code"]):
+        row = db.execute("SELECT work_id,selection FROM public_selection_codes WHERE code=?", (data["code"],)).fetchone()
+        if not row:
+            raise ApiError(404, "share_unavailable")
+        selected = json.loads(row["selection"])
+        version, ids = _current_selection(db, row["work_id"], selected)
+        return dict(id=row["work_id"], contentVersion=version, whole=not selected, entryIds=ids)
     check(re.fullmatch(r"P[A-Za-z0-9_-]{22}", data["code"]) is not None)
     row = db.execute("SELECT work_id,entry_id FROM public_shop_codes WHERE code=?", (data["code"],)).fetchone()
     if not row:

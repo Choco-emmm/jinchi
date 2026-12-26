@@ -505,40 +505,63 @@ internal fun DiscoverLists(
 
     shared?.let { shop ->
         androidx.activity.compose.BackHandler(enabled = review == null) { if (!busy) shared = null }
-        Text(shop.entry.name, style = MaterialTheme.typography.headlineSmall)
+        val single = !shop.whole && shop.entries.size == 1
+        val imported by remember(container) { container.database.catalogImportDao().observe() }.collectAsState(emptyList())
+        val known = imported.filter { it.workId == shop.work.id }.map { it.entryId }.toSet()
+        var picked by remember(shop) { mutableStateOf<Set<String>?>(null) }
+        val chosen = picked ?: if (single) shop.ids.toSet() else shop.ids.toSet() - known
+        val scope = if (shop.whole && chosen.size == shop.entries.size) FollowScope()
+            else FollowScope(FollowScopeKind.SELECTED_ENTRIES, chosen.toList())
+        Text(if (single) shop.entries.single().name else "分享了 ${shop.entries.size} 家店",
+            style = MaterialTheme.typography.headlineSmall)
         Text("${shop.work.school} · ${shop.work.campus}")
         Text("${shop.work.author} · ${shop.work.name} · 第 ${shop.work.contentVersion} 版")
-        Text("分享范围仅限这家店。确认导入后才可获取可用的联系方式。")
+        Text("确认导入后才可获取可用的联系方式。")
+        if (!single) {
+            Row {
+                TextButton(onClick = { picked = shop.ids.toSet() }, enabled = !busy) { Text("全选") }
+                TextButton(onClick = { picked = shop.ids.toSet() - known }, enabled = !busy) { Text("只选未导入") }
+            }
+            shop.entries.forEach { item ->
+                val checked = item.id in chosen
+                Row(Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
+                    picked = if (checked) chosen - item.id else chosen + item.id
+                }, verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(checked, null)
+                    Text(item.name + if (item.id in known) " · 已导入" else "")
+                }
+            }
+        }
         TextButton(
             enabled = !busy,
             modifier = Modifier.testTag("shared_shop_original"),
-            onClick = { selected = setOf(shop.entry.id); current = shop.work; shared = null; error = null },
+            onClick = { selected = chosen; current = shop.work; shared = null; error = null },
         ) { Text("查看完整食单") }
         Button(
-            enabled = !busy,
+            enabled = !busy && chosen.isNotEmpty(),
             modifier = Modifier.testTag("shared_shop_preview"),
             onClick = {
                 runAction {
-                    val delivery = container.campusListService.select(shop.work, listOf(shop.entry.id))
-                    previewCatalog(delivery, followScope = shop.scope)
+                    val delivery = container.campusListService.select(shop.work, chosen.toList())
+                    previewCatalog(delivery, followScope = scope)
                 }
             },
-        ) { Text("预览这家店的导入差异") }
-        if (follows.none { it.workId == shop.work.id && it.scope.covers(shop.entry.id, null) }) {
+        ) { Text(if (single) "预览这家店的导入差异" else "预览所选 ${chosen.size} 家的差异") }
+        if (chosen.isNotEmpty() && follows.none { f -> f.workId == shop.work.id && chosen.all { f.scope.covers(it, null) } }) {
             OutlinedButton(enabled = !busy, onClick = {
                 runAction {
-                    val delivery = container.campusListService.select(shop.work, listOf(shop.entry.id))
+                    val delivery = container.campusListService.select(shop.work, chosen.toList())
                     val store = container.campusFollowStore
                     val previous = store.get(shop.work.id)
                     if (previous == null) {
-                        store.follow(shop.work, delivery, container.clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY, shop.scope)
+                        store.follow(shop.work, delivery, container.clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY, scope)
                     } else {
-                        store.update(shop.work.id, scope = previous.scope.includingShops(shop.scope))
+                        store.update(shop.work.id, scope = previous.scope.includingShops(scope))
                     }
                     follows = container.campusFollowStore.list()
-                    onMessage("已关注这家店，未导入商家")
+                    onMessage("已关注，未导入商家")
                 }
-            }) { Text("只关注这家店") }
+            }) { Text(if (single) "只关注这家店" else if (shop.whole && chosen.size == shop.entries.size) "只关注整份食单" else "只关注所选商家") }
         }
         TextButton(enabled = !busy, onClick = { shared = null; error = null }) { Text("返回目录") }
         return
@@ -1042,7 +1065,8 @@ private fun GuideDetailPane(
             IconButton(onClick = onBack, modifier = Modifier.testTag("campus_detail_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回目录")
             }
-            Text(work.name, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(work.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            if (work.merchants.isNotEmpty()) ShareSelectionButton(container, work, selected, onMessage)
         }
         Text(
             buildString {
