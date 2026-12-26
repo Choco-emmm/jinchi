@@ -2,6 +2,8 @@ package com.campuseats.ui.home
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +23,8 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +92,7 @@ fun HomeTakeoutSection(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TakeoutOrderRow(
     order: TakeoutOrder,
@@ -105,25 +110,30 @@ private fun TakeoutOrderRow(
     val itemSummary = order.items.joinToString("、") { "${it.name}×${it.quantity}" }
     val classified = order.role != TakeoutOrderRole.UNCONFIRMED
     val mealLabel = order.mealSlot?.let { "${order.role.displayName} · ${it.displayName}" }
+    val isActive = order.status == TakeoutOrderStatus.PENDING_DELIVERY ||
+        order.status == TakeoutOrderStatus.AWAITING_PICKUP
+    val stackActionBelow = LocalDensity.current.fontScale >= 1.2f ||
+        LocalConfiguration.current.screenWidthDp <= 360
 
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 6.dp)
-            .testTag("home_takeout_${order.id}"),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+    @Composable
+    fun InfoColumn(modifier: Modifier = Modifier) {
+        Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
                 Text(order.platform.displayName, style = MaterialTheme.typography.labelMedium)
                 Text(statusLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 mealLabel?.let { label ->
                     Text(label, style = MaterialTheme.typography.labelMedium)
                 }
-                order.pickupPointRaw?.let { point ->
-                    Text("取餐点：$point", style = MaterialTheme.typography.labelMedium)
-                }
+            }
+            order.pickupPointRaw?.takeIf { it.isNotBlank() }?.let { point ->
+                Text(
+                    text = "取餐点：$point",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Text(
                 order.merchantName ?: "外卖订单",
@@ -140,23 +150,51 @@ private fun TakeoutOrderRow(
                 )
             }
         }
-        if (order.status == TakeoutOrderStatus.PENDING_DELIVERY ||
-            order.status == TakeoutOrderStatus.AWAITING_PICKUP
-        ) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (!classified) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TonalAction("本人这餐") { onConfirmOwnMeal(order.id) }
-                        TonalAction("他人的") { onMarkOtherPerson(order.id) }
-                        TonalAction("饮料") { onMarkDrink(order.id) }
-                    }
-                }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp)
+            .testTag("home_takeout_${order.id}"),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (isActive && !stackActionBelow) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                InfoColumn(Modifier.weight(1f))
                 Button(
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     onClick = { onMarkedPickedUp(order.id) },
                     modifier = Modifier.testTag("home_takeout_picked_up_${order.id}"),
                 ) {
                     Text("我拿到了")
+                }
+            }
+        } else {
+            InfoColumn(Modifier.fillMaxWidth())
+        }
+        if (isActive && (!classified || stackActionBelow)) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (stackActionBelow) {
+                    Button(
+                        contentPadding = PaddingValues(horizontal = 12.dp),
+                        onClick = { onMarkedPickedUp(order.id) },
+                        modifier = Modifier.testTag("home_takeout_picked_up_${order.id}"),
+                    ) {
+                        Text("我拿到了")
+                    }
+                }
+                if (!classified) {
+                    TonalAction("本人这餐") { onConfirmOwnMeal(order.id) }
+                    TonalAction("他人的") { onMarkOtherPerson(order.id) }
+                    TonalAction("饮料") { onMarkDrink(order.id) }
                 }
             }
         }
@@ -169,6 +207,7 @@ private fun TonalAction(text: String, onClick: () -> Unit) {
         contentPadding = PaddingValues(horizontal = 10.dp),
         colors = ButtonDefaults.buttonColors(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         ),
         onClick = onClick,
     ) {

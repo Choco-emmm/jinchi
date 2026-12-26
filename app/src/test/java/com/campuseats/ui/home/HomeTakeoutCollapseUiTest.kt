@@ -1,15 +1,26 @@
 package com.campuseats.ui.home
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.width
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.dp
 import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.MealSlot
 import com.campuseats.takeout.TakeoutOrder
 import com.campuseats.takeout.TakeoutOrderItem
+import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
 import com.campuseats.testutil.setScrollableThemedContent
+import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -95,5 +106,44 @@ class HomeTakeoutCollapseUiTest {
         }
 
         rule.onNodeWithTag("home_takeout").assertDoesNotExist()
+    }
+
+    @Test
+    fun narrowLargeFont_keepsPickupPointHorizontalAndSeparatedFromActionButton() {
+        val takeout = TakeoutOrder(
+            id = "t-large",
+            platform = ChannelPlatform.MEITUAN,
+            platformOrderId = "t-large",
+            merchantName = "东区煎饼摊",
+            items = listOf(TakeoutOrderItem("鸡蛋灌饼", 1)),
+            pickupPointRaw = "东区外卖柜",
+            status = TakeoutOrderStatus.AWAITING_PICKUP,
+            role = TakeoutOrderRole.OWN_MEAL,
+            mealSlot = MealSlot.BREAKFAST,
+            createdAtEpochMillis = now,
+            updatedAtEpochMillis = now,
+        )
+
+        rule.setScrollableThemedContent {
+            val base = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = base.density, fontScale = 1.4f),
+            ) {
+                Box(Modifier.width(320.dp)) {
+                    HomeTakeoutSection(
+                        orders = listOf(takeout),
+                        onMarkedPickedUp = {},
+                    )
+                }
+            }
+        }
+
+        val mealBounds = rule.onNodeWithText("本人餐次 · 早餐").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val pickupBounds = rule.onNodeWithText("取餐点：东区外卖柜").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val merchantBounds = rule.onNodeWithText("东区煎饼摊").assertIsDisplayed().getUnclippedBoundsInRoot()
+        val buttonBounds = rule.onNodeWithTag("home_takeout_picked_up_t-large").assertIsDisplayed().getUnclippedBoundsInRoot()
+        // 取餐点独占信息列中的独立行（位于餐次行下方），大字窄屏下操作按钮折到商家名下方，不挤压不重叠。
+        assertThat(pickupBounds.top.value).isAtLeast(mealBounds.bottom.value)
+        assertThat(buttonBounds.top.value).isAtLeast(merchantBounds.bottom.value)
     }
 }
