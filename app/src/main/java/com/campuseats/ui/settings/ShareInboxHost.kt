@@ -74,7 +74,7 @@ internal fun ShareInboxHost(
     }
     if (!ready || pending.isEmpty()) return
     var expanded by remember { mutableStateOf(false) }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+    Column(Modifier.fillMaxWidth().statusBarsPadding().padding(horizontal = 16.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("收到 ${pending.size} 条今吃分享", Modifier.weight(1f))
             TextButton(onClick = { pending.forEach(inbox::dismiss) }) { Text("忽略") }

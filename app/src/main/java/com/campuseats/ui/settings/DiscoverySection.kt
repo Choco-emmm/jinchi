@@ -760,7 +760,7 @@ internal fun DiscoverLists(
         return
     }
 
-    OpenShopCode(container.campusListService, container.pendingShareCodes,
+    OpenShopCode(container.campusListService, container.pendingShareCodes, container.clock,
         incoming = if (receiveFromInbox && !busy) container.shareInbox.opening else null,
         consume = { code -> container.shareInbox.dismiss(code); container.shareInbox.opening = null },
         onActivity = { code, item -> activityShare = code to item }, onOpinions = { code, item -> opinionEntryCode = code; opinions = item }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
@@ -1492,7 +1492,7 @@ internal fun ImportedLists(
     }
 
     var privateNotices by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
-    LaunchedEffect(container) {
+    suspend fun loadPrivateNotices() {
         try { privateNotices = container.contactChecks.notices(container.campusListService) }
         catch (e: CancellationException) { throw e }
         catch (_: Exception) { error = "暂时无法核对私人分享的联系方式。" }
@@ -1509,6 +1509,7 @@ internal fun ImportedLists(
 
     suspend fun load() {
         reloadPending()
+        loadPrivateNotices()
         follows = container.campusFollowStore.list()
         works = runCatching { container.campusListService.catalog() }.getOrElse { works }
         follows = follows.mapNotNull { followed ->
@@ -1517,7 +1518,6 @@ internal fun ImportedLists(
             } ?: followed
         }
         loadNotice()
-        reloadPending()
     }
 
     LaunchedEffect(container) {
@@ -1640,10 +1640,10 @@ internal fun ImportedLists(
             TextButton(onClick = { onMerchant(id) }) { Text("查看本机商家") }
         }
     }
-    if (pendingCodes.isNotEmpty()) {
+    pendingCodes.takeIf { it.isNotEmpty() }?.let { savedCodes ->
         Text("待处理分享", style = MaterialTheme.typography.titleMedium)
         Text("继续时联网核对版本和有效期，确认后才会导入。", style = MaterialTheme.typography.bodySmall)
-        pendingCodes.forEach { code ->
+        savedCodes.forEach { code ->
             androidx.compose.foundation.layout.Row {
                 TextButton(enabled = !busy, onClick = { onResumeCode(code) },
                     modifier = Modifier.testTag("resume_share")) { Text("继续查看 · …${code.takeLast(4)}") }

@@ -27,9 +27,9 @@ import java.io.File
 import java.util.UUID
 import kotlinx.coroutines.*
 
-private fun Context.shareFile(extension: String): File {
+private fun Context.shareFile(extension: String, clock: com.campuseats.core.Clock): File {
     val dir = cacheDir.resolve("share-posters").apply { mkdirs() }
-    val cutoff = System.currentTimeMillis() - 86400000L
+    val cutoff = clock.nowEpochMillis() - com.campuseats.core.DAY_MILLIS
     dir.listFiles()?.filter { it.isFile && it.lastModified() < cutoff }?.forEach { it.delete() }
     return dir.resolve("${UUID.randomUUID()}.$extension")
 }
@@ -37,8 +37,8 @@ private fun Context.shareFile(extension: String): File {
 private fun Context.shareUri(file: File) =
     FileProvider.getUriForFile(this, "$packageName.posters", file)
 
-internal fun posterIntent(context: Context, image: Bitmap): Intent {
-    val file = context.shareFile("png")
+internal fun posterIntent(context: Context, image: Bitmap, clock: com.campuseats.core.Clock): Intent {
+    val file = context.shareFile("png", clock)
     file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
     val uri = context.shareUri(file)
     return Intent(Intent.ACTION_SEND).setType("image/png").apply {
@@ -87,7 +87,7 @@ internal fun SharePosterDialog(container: AppContainer, message: String, dismiss
                             val data = container.campusListService.posterContent(code)
                             poster = withContext(Dispatchers.Default) { renderPoster(context, data, requireNotNull(qr)) }
                         } else {
-                            val send = withContext(Dispatchers.IO) { posterIntent(context, page) }
+                            val send = withContext(Dispatchers.IO) { posterIntent(context, page, container.clock) }
                             context.startActivity(Intent.createChooser(send, "分享今吃海报"))
                         }
                     }
@@ -107,7 +107,7 @@ internal fun SharePosterDialog(container: AppContainer, message: String, dismiss
 }
 
 @Composable
-internal fun ShareScanner(enabled: Boolean, error: (String) -> Unit, preview: (String) -> Unit) {
+internal fun ShareScanner(enabled: Boolean, clock: com.campuseats.core.Clock, error: (String) -> Unit, preview: (String) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var path by rememberSaveable { mutableStateOf<String?>(null) }
@@ -136,7 +136,7 @@ internal fun ShareScanner(enabled: Boolean, error: (String) -> Unit, preview: (S
     Row {
         TextButton(enabled = enabled && !reading, onClick = {
             try {
-                val file = context.shareFile("jpg")
+                val file = context.shareFile("jpg", clock)
                 path = file.path
                 camera.launch(context.shareUri(file))
             } catch (e: Exception) { path = null; error("无法打开相机，请从相册选择。") }

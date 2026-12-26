@@ -101,7 +101,7 @@ private fun PublicShareDialog(
 
 @Composable
 internal fun OpenShopCode(
-    service: CampusListService, retained: PendingShareCodes, incoming: String?, consume: (String) -> Unit,
+    service: CampusListService, retained: PendingShareCodes, clock: com.campuseats.core.Clock, incoming: String?, consume: (String) -> Unit,
     onActivity: (String, ActivityPreview) -> Unit, onOpinions: (String, Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit,
     onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit,
 ) {
@@ -147,11 +147,10 @@ internal fun OpenShopCode(
         }
     }
     LaunchedEffect(incoming) {
-        if (incoming != null) {
-            open = true
-            text = incoming
-            resolve(incoming)
-        }
+        val code = incoming ?: return@LaunchedEffect
+        text = code
+        open = true
+        resolve(code)
     }
     TextButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) { Text("输入分享码") }
     if (!open) return
@@ -167,7 +166,7 @@ internal fun OpenShopCode(
             enabled = !busy, label = { Text("粘贴今吃食单口令") },
             modifier = Modifier.fillMaxWidth().testTag("shop_code_input"),
         )
-        ShareScanner(!busy, { error = it }) { code ->
+        ShareScanner(!busy, clock, { error = it }) { code ->
             text = code
             resolve(code)
         }
