@@ -162,6 +162,7 @@ open class AppContainer(
     menuItemFavoritesDir: java.io.File = java.io.File(updatesDir.parentFile, "menu-favorites-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
     val catalogDeviceId: String = java.util.UUID.randomUUID().toString(),
+    private val orderImageDispatcher: kotlinx.coroutines.CoroutineDispatcher = kotlinx.coroutines.Dispatchers.IO,
 ) {
     internal val pendingListImports = com.campuseats.storage.backup.PendingListImports(pendingImportsDir, currentVersion)
     /** 商家多选带入清单创作的一次性内存传递状态（不落库）。 */
@@ -629,6 +630,7 @@ open class AppContainer(
             clock = clock,
             resolveVision = { visionEnvironmentResolver.current() },
             imageDataUrlProvider = { path -> imageDataUrlProvider(path) },
+            imageDispatcher = orderImageDispatcher,
         )
     }
 
