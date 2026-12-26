@@ -44,8 +44,12 @@ def original(db, work_id, entry):
         raise ApiError(404, "share_unavailable")
     content = catalog.snapshot(row)
     shop = content["merchants"][json.loads(row["entries"]).index(entry)]
-    return dict(overview(shop, True), author=safe(content["author"]), work=safe(content["name"]),
-                version=row["version"], campus=location(content))
+    result = dict(overview(shop, True), author=safe(content["author"]), work=safe(content["name"]),
+                  version=row["version"], campus=location(content))
+    art = content.get("cover", {}).get("illustration", "")
+    if re.fullmatch(r"food_[a-z0-9_]{1,59}", art):
+        result["art"] = art
+    return result
 
 
 def handle(db, data, now):
@@ -58,7 +62,7 @@ def handle(db, data, now):
         else:
             ids = target["entryIds"] if "entryIds" in target else [target["entryId"]]
             entries = [original(db, target["id"], entry) for entry in ids]
-        return dict(private=False, entries=entries)
+        return dict(private=False, entries=entries, title=safe(target.get("name")))
     row = db.execute("SELECT content, expires FROM private_shares WHERE code=? AND expires>?", (code, now)).fetchone()
     if row is None:
         raise ApiError(410, "share_unavailable")
@@ -66,7 +70,7 @@ def handle(db, data, now):
     if "activity" in snapshot:
         entries = [dict(name=safe(snapshot["activity"]["merchant"]), location="开团快照")]
     elif "items" in snapshot:
-        entries = [overview(item) for item in snapshot["items"]]
+        entries = [dict(overview(item), art=item.get("art", "")) for item in snapshot["items"]]
     elif "entries" in snapshot:
         entries = []
         for entry in snapshot["entries"]:

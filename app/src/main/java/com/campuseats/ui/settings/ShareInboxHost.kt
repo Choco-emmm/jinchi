@@ -2,7 +2,6 @@ package com.campuseats.ui.settings
 
 import android.content.ClipboardManager
 import android.content.Context
-import android.content.Intent
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -46,16 +45,14 @@ internal fun ShareInboxHost(
     val lifecycle by LocalLifecycleOwner.current.lifecycle.currentStateAsState()
     val ready = safe && focused && lifecycle == Lifecycle.State.RESUMED
     val pending by inbox.pending.collectAsState()
+    var sharing by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(inbox) {
         inbox.copied.collect { message ->
-            val result = snackbar.showSnackbar("已复制分享口令", actionLabel = "系统分享", duration = SnackbarDuration.Long)
-            if (result == SnackbarResult.ActionPerformed) {
-                val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
-                try { context.startActivity(Intent.createChooser(send, "分享今吃口令")) }
-                catch (e: android.content.ActivityNotFoundException) { snackbar.showSnackbar("没有可用的分享应用，口令已复制。") }
-            }
+            val result = snackbar.showSnackbar("已复制分享口令", actionLabel = "转发与海报", duration = SnackbarDuration.Long)
+            if (result == SnackbarResult.ActionPerformed) sharing = message
         }
     }
+    sharing?.let { SharePosterDialog(container, it) { sharing = null } }
     LaunchedEffect(ready) {
         if (!ready || !context.settings().getBoolean(PREF, false)) return@LaunchedEffect
         val clip = try { context.getSystemService(ClipboardManager::class.java)?.primaryClip }

@@ -153,6 +153,10 @@ internal fun OpenShopCode(
             enabled = !busy, label = { Text("粘贴今吃食单口令") },
             modifier = Modifier.fillMaxWidth().testTag("shop_code_input"),
         )
+        ShareScanner(!busy, { error = it }) { code ->
+            text = code
+            resolve(code)
+        }
         if (text.isNotBlank() && codes.isEmpty()) Text("请粘贴完整的食单口令。")
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
         if (codes.size > 1) {

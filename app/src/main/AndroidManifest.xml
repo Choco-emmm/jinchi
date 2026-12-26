@@ -180,6 +180,15 @@
                 android:resource="@xml/camera_file_paths" />
         </provider>
         <provider
+            android:name=".campus.SharePosterProvider"
+            android:authorities="${applicationId}.posters"
+            android:exported="false"
+            android:grantUriPermissions="true">
+            <meta-data
+                android:name="android.support.FILE_PROVIDER_PATHS"
+                android:resource="@xml/share_poster_paths" />
+        </provider>
+        <provider
             android:name=".storage.backup.RulePackFileProvider"
             android:authorities="${applicationId}.rulepacks"
             android:exported="false"
