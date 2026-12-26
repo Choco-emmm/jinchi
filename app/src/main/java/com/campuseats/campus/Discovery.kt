@@ -93,12 +93,13 @@ suspend fun CampusListService.catalog(): List<CatalogWork> =
             })
         }
 
-suspend fun CampusListService.select(work: CatalogWork, ids: List<String>): CatalogDelivery {
+suspend fun CampusListService.select(work: CatalogWork, ids: List<String>, shareCode: String? = null): CatalogDelivery {
     if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)
     val names = work.merchants.associate { it.id to it.name }
     require(ids.distinct() == ids && names.keys.containsAll(ids))
     require(ids.isNotEmpty() || work.recommendations.isNotEmpty())
     val response = post("catalog/select", buildJsonObject {
+        if (shareCode != null) put("shareCode", shareCode)
         put("id", work.id)
         put("contentVersion", work.contentVersion)
         put("entryIds", Json.encodeToJsonElement(ids))

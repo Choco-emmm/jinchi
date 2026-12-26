@@ -33,6 +33,7 @@ internal class ShareInbox {
     private val ignored = linkedSetOf<String>()
     private val outgoing = Channel<String>(Channel.CONFLATED)
     val copied = outgoing.receiveAsFlow()
+    val copiedEvents = kotlinx.coroutines.flow.MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val pending = MutableStateFlow<List<String>>(emptyList())
     var opening: String? = null
     private fun ignore(code: String) {
@@ -42,6 +43,7 @@ internal class ShareInbox {
     fun copied(code: String, message: String) {
         ignore(code)
         outgoing.trySend(message)
+        copiedEvents.tryEmit(Unit)
     }
     fun offer(codes: List<String>) {
         pending.value = (pending.value + codes.filterNot { it in ignored || it == opening }).distinct().take(20)

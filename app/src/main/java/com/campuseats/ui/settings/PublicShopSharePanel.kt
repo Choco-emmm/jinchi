@@ -66,7 +66,7 @@ private fun PublicShareDialog(
                     whole -> "分享整份食单，包括作者以后新增的店。"
                     else -> "只分享已选商家。作者新增的店不会自动加入。"
                 })
-                Text("口令可转发，指向最新公开版，食单下架后失效。")
+                Text("口令指向最新公开版，食单下架后失效。卸载今吃后可能无法撤销。")
                 Text("口令不含联系方式，对方确认导入后才可获取允许分享的字段。")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
@@ -78,8 +78,8 @@ private fun PublicShareDialog(
                 scope.launch {
                     try {
                         val service = container.campusListService
-                        val text = if (entry != null) service.shareShop(work, entry)
-                            else service.shareSelection(work, if (whole) emptySet() else selected, whole)
+                        val text = if (entry != null) service.shareShop(container.privateShopStore, work, entry)
+                            else service.shareSelection(container.privateShopStore, work, if (whole) emptySet() else selected, whole)
                         try {
                             container.copyShare(text)
                         } catch (e: IllegalStateException) {
@@ -102,7 +102,7 @@ private fun PublicShareDialog(
 @Composable
 internal fun OpenShopCode(
     service: CampusListService, retained: PendingShareCodes, incoming: String?, consume: (String) -> Unit,
-    onActivity: (String, ActivityPreview) -> Unit, onOpinions: (Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit,
+    onActivity: (String, ActivityPreview) -> Unit, onOpinions: (String, Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit,
     onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
@@ -125,7 +125,7 @@ internal fun OpenShopCode(
                 } catch (_: java.io.IOException) { /* Preview is still available online. */ }
                 when {
                     activityCode.matches(code) -> onActivity(code, service.activityPreview(code))
-                    opinionCode.matches(code) -> onOpinions(service.openOpinions(code))
+                    opinionCode.matches(code) -> onOpinions(code, service.openOpinions(code))
                     foodCode.matches(code) -> onFood(code, service.foodPreview(code))
                     privateCode.matches(code) -> onPrivate(code, service.previewPrivate(code))
                     else -> onResolved(service.resolveShop(code))
@@ -205,7 +205,7 @@ internal fun ShareOpinionsButton(
             Column {
                 Text(if (focus) "优先展示${rec.author}在《${rec.workName}》中的观点，同时保留其他同学的推荐。"
                     else "展示同校区当前公开的推荐，作者修订后会同步更新。")
-                Text("口令可以转发，不含个人评价或联系方式。")
+                Text("口令可转发，不含个人评价或联系方式。卸载今吃后可能无法撤销。")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -214,7 +214,7 @@ internal fun ShareOpinionsButton(
                 busy = true
                 scope.launch {
                     try {
-                        val text = container.campusListService.shareOpinions(rec, dish, focus)
+                        val text = container.campusListService.shareOpinions(container.privateShopStore, rec, dish, focus)
                         container.copyShare(text)
                         open = false
                     } catch (e: CancellationException) { throw e }

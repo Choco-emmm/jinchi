@@ -36,10 +36,11 @@ private fun ActivityFacts(activity: SharedActivity, zone: ZoneId) {
 @Composable
 internal fun ActivityShareButton(
     container: AppContainer, activity: GroupBuyActivity, merchant: String, points: Map<String, String>,
-    onMessage: (String) -> Unit,
+    onMessage: (String) -> Unit, renew: Boolean = false,
 ) {
     var open by remember(activity.id) { mutableStateOf(false) }
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.Share, contentDescription = "分享本场开团") }
+    if (renew) TextButton(onClick = { open = true }) { Text("重新生成") }
+    else IconButton(onClick = { open = true }) { Icon(Icons.Default.Share, contentDescription = "分享本场开团") }
     if (!open) return
     val snapshot = activity.forActivityShare(merchant, points)
     val store = container.privateShopStore
@@ -91,6 +92,7 @@ internal fun ActivityShareButton(
                         Text("撤销 " + displayTime(row.created * 1000, container.clock.zoneId()) + " 的分享")
                     }
                 }
+                Text("口令可转发，卸载今吃后可能无法提前撤销。")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
             }
         },
@@ -98,7 +100,7 @@ internal fun ActivityShareButton(
             Button(enabled = !busy, onClick = {
                 launchAction {
                     val text = store.shareActivity(container.campusListService, snapshot.copy(summary = summary.trim()),
-                        days, activity.merchantId)
+                        days, activity.merchantId, activity.id)
                     load()
                     container.copyShare(text)
                     open = false

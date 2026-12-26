@@ -130,9 +130,9 @@ class DiscoveryUiTest {
             when (path) {
                 "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
                 "shares/public" -> {
-                    assertThat(body.keys).containsExactly("id", "contentVersion", "entryId")
+                    assertThat(body.keys).containsExactly("id", "contentVersion", "entryId", "installation")
                     assertThat(body.getValue("entryId").jsonPrimitive.content).isEqualTo("e1")
-                    buildJsonObject { put("code", code) }
+                    buildJsonObject { put("code", code); put("management", "creator-only"); put("created", 100); put("expires", 0) }
                 }
                 "shares/resolve" -> {
                     assertThat(body.keys).containsExactly("code")
@@ -161,6 +161,7 @@ class DiscoveryUiTest {
         }
         val copied = (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text
         assertThat(copied).isEqualTo(shareMessage(code))
+        assertThat(runBlocking { container.privateShopStore.list() }.single().management).isEqualTo("creator-only")
         compose.waitForTag("campus_detail_back").performScrollTo().performClick()
         compose.waitForTag("open_shop_code").performScrollTo().performClick()
         compose.waitForTag("shop_code_input").performTextInput(copied)
@@ -196,6 +197,46 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun managePublicForwardCopiesOnlyCodeAndRevokesAfterConfirmation() {
+        val code = "P" + "m".repeat(22)
+        var revoked = 0
+        val service = CampusListService { path, body, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/public" -> buildJsonObject {
+                    put("code", code); put("management", "secret"); put("created", 123); put("expires", 0)
+                }
+                "shares/revoke" -> {
+                    assertThat(body.getValue("management").jsonPrimitive.content).isEqualTo("secret")
+                    revoked++
+                    buildJsonObject { put("revoked", true) }
+                }
+                else -> error(path)
+            }
+        }
+        val container = newContainer(service)
+        runBlocking { service.shareShop(container.privateShopStore, work, entries.first()) }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, startSection = "imported",
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("my_shares").performScrollTo().performClick()
+        compose.waitForText("复制口令").performScrollTo().performClick()
+        assertThat((container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text)
+            .isEqualTo(shareMessage(code))
+        compose.waitForText("二维码").performScrollTo().performClick()
+        compose.waitForText("关闭").performClick()
+        compose.waitForText("撤销").performScrollTo().performClick()
+        compose.waitForText("取消").performClick()
+        assertThat(revoked).isEqualTo(0)
+        compose.waitForText("撤销").performScrollTo().performClick()
+        compose.waitForText("确认撤销").performClick()
+        compose.waitForText("本机还没有创建过分享。")
+        assertThat(revoked).isEqualTo(1)
+        assertThat(runBlocking { container.privateShopStore.list() }).isEmpty()
+    }
+
+    @Test
     fun failedShareResumesFromImportedWithFreshValidationAndNoDelivery() {
         val code = "P" + "r".repeat(22)
         var attempts = 0
@@ -218,7 +259,10 @@ class DiscoveryUiTest {
         }
         compose.waitForText("暂时无法完成，请检查网络后重试。已保留在「已导入 → 待处理分享」，可稍后继续。")
         compose.waitForText("已导入").performClick()
-        compose.waitForTag("resume_share").performScrollTo().performClick()
+        compose.waitForCondition("resume action ready after initial catalog check") {
+            compose.onAllNodes(hasTestTag("resume_share") and isEnabled()).fetchSemanticsNodes().isNotEmpty()
+        }
+        compose.onNodeWithTag("resume_share").performScrollTo().assertIsDisplayed().performClick()
         compose.waitForTag("shared_shop_original").assertExists()
         compose.waitForCondition("resumed preview clears pending code") {
             runBlocking { container.pendingShareCodes.entries() }.isEmpty()
@@ -251,7 +295,7 @@ class DiscoveryUiTest {
                 "shares/selection" -> {
                     assertThat(body.getValue("whole").jsonPrimitive.boolean).isFalse()
                     assertThat(body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }).containsExactly("e1", "e9")
-                    buildJsonObject { put("code", code) }
+                    buildJsonObject { put("code", code); put("management", "creator-only"); put("created", 100); put("expires", 0) }
                 }
                 "shares/resolve" -> buildJsonObject {
                     put("id", work.id)
@@ -268,7 +312,7 @@ class DiscoveryUiTest {
             }
         }
         val container = newContainer(service)
-        val text = runBlocking { service.shareSelection(work, setOf("e1", "e9"), false) }
+        val text = runBlocking { service.shareSelection(container.privateShopStore, work, setOf("e1", "e9"), false) }
         compose.setThemedContent {
             CampusListsHost(container = container, startInCreator = false,
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
@@ -309,7 +353,7 @@ class DiscoveryUiTest {
             container.merchantRepository.createQuickMerchant("面包房", com.campuseats.storage.SupplyMode.ONLINE_BAKERY).merchant.id
         }
         compose.setThemedContent {
-            com.campuseats.ui.settings.LocalShopShareButton(container, id, emptyList()) {}
+            com.campuseats.ui.settings.LocalShopShareButton(container, id, emptyList(), onMessage = {})
         }
         fun open() {
             compose.waitForTag("share_local_shop").performClick()
@@ -442,7 +486,7 @@ class DiscoveryUiTest {
             }
         })
         val choices = listOf("贝果", "可颂").map { SharedFood(FoodShareKind.BAKERY, it, "小麦面包") }
-        compose.setThemedContent { com.campuseats.ui.settings.FoodShareButton(container, choices) {} }
+        compose.setThemedContent { com.campuseats.ui.settings.FoodShareButton(container, choices, onMessage = {}) }
         compose.waitForTag("share_food").performClick()
         compose.waitForText("可颂").performClick()
         compose.waitForText("本次推荐语（可选）").assertExists()
@@ -988,7 +1032,7 @@ class DiscoveryUiTest {
                 "shares/opinions" -> {
                     assertThat(body.getValue("id").jsonPrimitive.content).isEqualTo(first.id)
                     assertThat(body.getValue("focus").jsonPrimitive.boolean).isTrue()
-                    buildJsonObject { put("code", code) }
+                    buildJsonObject { put("code", code); put("management", "creator-only"); put("created", 100); put("expires", 0) }
                 }
                 "shares/resolve" -> Json.encodeToJsonElement(OpinionPreview(
                     true, true, "打抛饭", first.school, first.campus,
@@ -1005,8 +1049,8 @@ class DiscoveryUiTest {
             }
         }
         val rec = aggregateCatalog(listOf(first)).dishes.single().recommenders.single()
-        val text = runBlocking { service.shareOpinions(rec, true, true) }
         val container = newContainer(service)
+        val text = runBlocking { service.shareOpinions(container.privateShopStore, rec, true, true) }
         compose.setThemedContent {
             CampusListsHost(container = container, startInCreator = false,
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})

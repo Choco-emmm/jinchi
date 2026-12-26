@@ -117,6 +117,25 @@ class DeliveryTest(ServiceFixture):
         self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"], action="remove", reason="下架")
         self.post("shares/overview", **code, status=404)
 
+    def test_forward_revocation_is_scoped_and_blocks_pending_delivery(self):
+        work = self.publish(self.alice, self.content())
+        entry = work["entryIds"][0]
+        request = dict(id=work["id"], contentVersion=1, entryId=entry)
+        original = self.post("shares/public", **request)
+        a = self.post("shares/public", installation="a"*32, **request)
+        b = self.post("shares/public", installation="b"*32, **request)
+        self.assertNotEqual(a["code"], b["code"])
+        self.assertNotIn("management", self.post("shares/overview", code=a["code"]))
+        select = dict(id=work["id"], contentVersion=1, entryIds=[entry])
+        token = self.post("catalog/select", shareCode=a["code"], **select)["confirmToken"]
+        self.post("shares/revoke", code=a["code"], management=b["management"], status=403)
+        self.post("shares/revoke", code=a["code"], management=a["management"])
+        self.post("catalog/deliver", confirmToken=token, **select, status=404)
+        self.post("shares/overview", code=a["code"], status=404)
+        self.post("shares/resolve", code=a["code"], status=404)
+        self.assertEqual(request, self.post("shares/resolve", code=b["code"]))
+        self.assertEqual(request, self.post("shares/resolve", **original))
+
     def test_public_shop_code_follows_only_the_original_entry(self):
         work = self.publish(self.alice, self.content())
         entry = work["entryIds"][0]

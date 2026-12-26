@@ -9,6 +9,14 @@ from import_counts import counts_by_work
 from publication import ApiError, check
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS public_forwards (
+    code TEXT PRIMARY KEY, original TEXT NOT NULL, owner TEXT NOT NULL, management TEXT NOT NULL,
+    created INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS public_forward_owner ON public_forwards(owner);
+CREATE TABLE IF NOT EXISTS forward_confirmations (
+    token TEXT PRIMARY KEY, code TEXT NOT NULL, expires INTEGER NOT NULL
+);
 CREATE TABLE IF NOT EXISTS public_opinions (
     code TEXT PRIMARY KEY, target TEXT NOT NULL UNIQUE
 );
@@ -332,6 +340,9 @@ def _resolve_opinions(db, code):
 
 def resolve_shop_code(db, data):
     check(set(data) == {"code"} and isinstance(data["code"], str))
+    forward = db.execute("SELECT original FROM public_forwards WHERE code=?", (data["code"],)).fetchone()
+    if forward:
+        data = dict(code=forward["original"])
     if re.fullmatch(r"R[A-Za-z0-9_-]{22}", data["code"]):
         return _resolve_opinions(db, data["code"])
     if re.fullmatch(r"M[A-Za-z0-9_-]{22}", data["code"]):
@@ -347,6 +358,19 @@ def resolve_shop_code(db, data):
         raise ApiError(404, "share_unavailable")
     version = _published_entry(db, row["work_id"], row["entry_id"])
     return dict(id=row["work_id"], entryId=row["entry_id"], contentVersion=version)
+
+
+def check_forward(db, code, work_id, version, ids):
+    target = resolve_shop_code(db, dict(code=code))
+    if "sources" in target:
+        allowed = {ref["entryId"] for ref in target["sources"]
+                   if ref["id"] == work_id and ref["contentVersion"] == version}
+    else:
+        allowed = set(target.get("entryIds", [target.get("entryId")]))
+        if target["id"] != work_id or target["contentVersion"] != version:
+            raise ApiError(409, "share_version_changed")
+    if not ids or not set(ids) <= allowed:
+        raise ApiError(403, "confirmation_mismatch")
 
 
 def select(db, data, now):
@@ -366,6 +390,10 @@ def select(db, data, now):
     content["merchants"] = [available[i] for i in ids]
     token = secrets.token_urlsafe(24)
     db.execute("DELETE FROM catalog_confirmations WHERE expires<=?", (now,))
+    db.execute("DELETE FROM forward_confirmations WHERE expires<=?", (now,))
+    if "shareCode" in data:
+        check_forward(db, data["shareCode"], row["work_id"], version, ids)
+        db.execute("INSERT INTO forward_confirmations VALUES (?,?,?)", (token, data["shareCode"], now + CONFIRM_TTL))
     db.execute(
         "INSERT INTO catalog_confirmations VALUES (?,?,?,?,?,?)",
         (token, row["work_id"], version, json.dumps(ids), now, now + CONFIRM_TTL),
@@ -404,6 +432,9 @@ def deliver(db, data, now):
         or json.loads(confirmation["entry_ids"]) != ids
     ):
         raise ApiError(403, "confirmation_mismatch")
+    origin = db.execute("SELECT code FROM forward_confirmations WHERE token=?", (token,)).fetchone()
+    if origin:
+        check_forward(db, origin["code"], work_id, version, ids)
     row = db.execute("SELECT * FROM published WHERE work_id=? AND version=?", (work_id, version)).fetchone()
     if not row:
         raise ApiError(404, "not_found")

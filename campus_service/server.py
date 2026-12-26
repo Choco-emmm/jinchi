@@ -128,6 +128,8 @@ class Request:
             return private_shares.handle(self.db, route, data, self.now)
         if route == "shares/overview":
             return share_overview.handle(self.db, data, self.now)
+        if route in {"shares/public", "shares/selection", "shares/opinions"} and "installation" in data:
+            return private_shares.forward(self.db, route, data, self.now)
         if route == "shares/opinions":
             return catalog.opinion_code(self.db, data)
         if route == "shares/selection":

@@ -135,6 +135,7 @@ internal fun DiscoverLists(
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
+    var opinionEntryCode by remember { mutableStateOf<String?>(null) }
     var opinions by remember { mutableStateOf<Pair<OpinionPreview, List<CurrentOpinion>>?>(null) }
     var activityShare by remember { mutableStateOf<Pair<String, ActivityPreview>?>(null) }
     var food by remember { mutableStateOf<Pair<String, com.campuseats.campus.FoodPreview>?>(null) }
@@ -514,7 +515,7 @@ internal fun DiscoverLists(
             val rec = item.recommendation
             val work = item.work
             val entry = work.merchants.single { it.id == rec.entryId }
-            val original = PublicShop(work, listOf(entry))
+            val original = PublicShop(work, listOf(entry), code = opinionEntryCode)
             val prior = follows.firstOrNull { it.workId == work.id }
             val rules = FollowScope(FollowScopeKind.SELECTED_ENTRIES, listOf(entry.id))
             Card(Modifier.fillMaxWidth()) {
@@ -529,7 +530,7 @@ internal fun DiscoverLists(
                     if (prior?.scope?.covers(entry.id, null) != true) {
                         TextButton(enabled = !busy, onClick = {
                             runAction {
-                                val delivered = container.campusListService.select(work, listOf(entry.id))
+                                val delivered = container.campusListService.select(work, listOf(entry.id), opinionEntryCode)
                                 val store = container.campusFollowStore
                                 val saved = store.get(work.id)
                                 if (saved == null) store.follow(work, delivered, container.clock.nowEpochMillis(),
@@ -633,7 +634,7 @@ internal fun DiscoverLists(
             modifier = Modifier.testTag("shared_shop_preview"),
             onClick = {
                 runAction {
-                    val delivery = container.campusListService.select(shop.work, chosen.toList())
+                    val delivery = container.campusListService.select(shop.work, chosen.toList(), shop.code)
                     previewCatalog(delivery, followScope = scope)
                 }
             },
@@ -641,7 +642,7 @@ internal fun DiscoverLists(
         if (chosen.isNotEmpty() && follows.none { f -> f.workId == shop.work.id && chosen.all { f.scope.covers(it, null) } }) {
             OutlinedButton(enabled = !busy, onClick = {
                 runAction {
-                    val delivery = container.campusListService.select(shop.work, chosen.toList())
+                    val delivery = container.campusListService.select(shop.work, chosen.toList(), shop.code)
                     val store = container.campusFollowStore
                     val previous = store.get(shop.work.id)
                     if (previous == null) {
@@ -743,7 +744,7 @@ internal fun DiscoverLists(
     OpenShopCode(container.campusListService, container.pendingShareCodes,
         incoming = if (receiveFromInbox && !busy) container.shareInbox.opening else null,
         consume = { code -> container.shareInbox.dismiss(code); container.shareInbox.opening = null },
-        onActivity = { code, item -> activityShare = code to item }, onOpinions = { opinions = it }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
+        onActivity = { code, item -> activityShare = code to item }, onOpinions = { code, item -> opinionEntryCode = code; opinions = item }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
         runAction {
             val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
             if (item.entries.isNotEmpty()) {
@@ -1606,6 +1607,21 @@ internal fun ImportedLists(
         )
     }
 
+    MyShares(container, names, imports, onMessage)
+    if (pendingCodes.isNotEmpty()) {
+        Text("待处理分享", style = MaterialTheme.typography.titleMedium)
+        Text("继续时联网核对版本和有效期，确认后才会导入。", style = MaterialTheme.typography.bodySmall)
+        pendingCodes.forEach { code ->
+            androidx.compose.foundation.layout.Row {
+                TextButton(enabled = !busy, onClick = { onResumeCode(code) },
+                    modifier = Modifier.testTag("resume_share")) { Text("继续查看 · …${code.takeLast(4)}") }
+                TextButton(enabled = !busy, onClick = {
+                    runAction { codes.discard(code); reloadPending() }
+                }) { Text("移除") }
+            }
+        }
+    }
+
     if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
     error?.let { if (preview == null) Text(it, color = MaterialTheme.colorScheme.error) }
     TextButton(enabled = !busy, onClick = { runAction { load() } }) { Text("刷新已导入与停用提醒") }
@@ -1753,19 +1769,6 @@ internal fun ImportedLists(
                     }
                 },
             )
-        }
-    }
-    if (pendingCodes.isNotEmpty()) {
-        Text("待处理分享", style = MaterialTheme.typography.titleMedium)
-        Text("继续时联网核对版本和有效期，确认后才会导入。", style = MaterialTheme.typography.bodySmall)
-        pendingCodes.forEach { code ->
-            androidx.compose.foundation.layout.Row {
-                TextButton(enabled = !busy, onClick = { onResumeCode(code) },
-                    modifier = Modifier.testTag("resume_share")) { Text("继续查看 · …${code.takeLast(4)}") }
-                TextButton(enabled = !busy, onClick = {
-                    runAction { codes.discard(code); reloadPending() }
-                }) { Text("移除") }
-            }
         }
     }
     if (pending.isNotEmpty()) {

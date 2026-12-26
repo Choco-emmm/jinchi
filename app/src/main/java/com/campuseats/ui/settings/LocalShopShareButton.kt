@@ -20,10 +20,11 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun LocalShopShareButton(
-    container: AppContainer, merchantId: String, sources: List<CatalogImport>, onMessage: (String) -> Unit,
+    container: AppContainer, merchantId: String, sources: List<CatalogImport>, onMessage: (String) -> Unit, renew: Boolean = false,
 ) {
     var open by remember(merchantId) { mutableStateOf(false) }
-    IconButton(onClick = { open = true }, modifier = Modifier.testTag("share_local_shop")) {
+    if (renew) TextButton(onClick = { open = true }) { Text("重新生成") }
+    else IconButton(onClick = { open = true }, modifier = Modifier.testTag("share_local_shop")) {
         Icon(Icons.Default.Share, contentDescription = "分享商家")
     }
     if (!open) return
@@ -134,7 +135,7 @@ internal fun LocalShopShareButton(
                             ?: throw CampusServiceError(404, "missing_work")
                         val entry = work.merchants.singleOrNull { it.id == original.entryId }
                             ?: throw CampusServiceError(404, "missing_entry")
-                        val text = service.shareShop(work, entry)
+                        val text = service.shareShop(store, work, entry)
                         store.preferOriginal(merchantId, work.id, entry.id)
                         copyCode(text)
                     }

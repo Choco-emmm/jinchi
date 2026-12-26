@@ -118,7 +118,7 @@ internal fun BatchShopShareDialog(
                             ?: throw CampusServiceError(404, "share_unavailable")
                         val keys = originals.values.map { it.entryId }.toSet()
                         if (!work.merchants.map { it.id }.containsAll(keys)) throw CampusServiceError(404, "share_unavailable")
-                        copy(service.shareSelection(work, keys, false))
+                        copy(service.shareSelection(store, work, keys, false))
                     } else {
                         val entries = buildJsonArray {
                             shops.forEach { local ->
@@ -136,7 +136,7 @@ internal fun BatchShopShareDialog(
                             }
                         }
                         val name = shops.first().merchant.name + "等 ${shops.size} 家"
-                        val text = store.createBatch(service, entries, days, name)
+                        val text = store.createBatch(service, entries, days, name, shops.map { it.id })
                         refresh()
                         copy(text)
                     }

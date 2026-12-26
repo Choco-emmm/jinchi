@@ -33,11 +33,12 @@ internal fun RulePackChoice.privateSnapshot(includeContacts: Boolean) = RulePack
 internal class PrivateShareRow(
     val code: String, val management: String, val created: Long, val expires: Long,
     val merchantId: String = "", val name: String = "",
+    val sourceIds: List<String> = emptyList(), val foodDraft: List<SharedFood> = emptyList(),
 )
 
 internal class PrivateShopStore(private val dir: File) {
     private fun file(code: String): File {
-        require(privateCode.matches(code) || foodCode.matches(code) || activityCode.matches(code))
+        require(parseShopCode(code) == code)
         return dir.resolve(code)
     }
 
@@ -50,7 +51,7 @@ internal class PrivateShopStore(private val dir: File) {
     }
 
     suspend fun list() = withContext(Dispatchers.IO) {
-        dir.listFiles().orEmpty().filter { privateCode.matches(it.name) || foodCode.matches(it.name) || activityCode.matches(it.name) }.map {
+        dir.listFiles().orEmpty().filter { parseShopCode(it.name) == it.name }.map {
             Json.decodeFromString<PrivateShareRow>(it.readText())
         }.sortedByDescending { it.created }
     }
@@ -78,19 +79,20 @@ internal class PrivateShopStore(private val dir: File) {
     suspend fun create(service: CampusListService, shop: RulePackMerchant, days: Int, merchantId: String = ""): String =
         issue(service, "merchant", Json.encodeToJsonElement(shop), days, merchantId, shop.name)
 
-    suspend fun shareActivity(service: CampusListService, activity: SharedActivity, days: Int, merchantId: String) =
-        issue(service, "activity", Json.encodeToJsonElement(activity), days, merchantId, activity.merchant)
+    suspend fun shareActivity(service: CampusListService, activity: SharedActivity, days: Int, merchantId: String, activityId: String = "") =
+        issue(service, "activity", Json.encodeToJsonElement(activity), days, merchantId, activity.merchant, listOf(activityId))
 
     suspend fun shareFood(service: CampusListService, items: List<SharedFood>, days: Int): String {
         require(items.size in 1..30)
-        return issue(service, "items", Json.encodeToJsonElement(items), days, "", items.first().name)
+        return issue(service, "items", Json.encodeToJsonElement(items), days, "", items.first().name, foodDraft = items)
     }
 
-    suspend fun createBatch(service: CampusListService, entries: JsonArray, days: Int, name: String): String =
-        issue(service, "entries", entries, days, "", name)
+    suspend fun createBatch(service: CampusListService, entries: JsonArray, days: Int, name: String, ids: List<String> = emptyList()): String =
+        issue(service, "entries", entries, days, "", name, ids)
 
     private suspend fun issue(
         service: CampusListService, key: String, content: JsonElement, days: Int, merchantId: String, name: String,
+        ids: List<String> = emptyList(), foodDraft: List<SharedFood> = emptyList(),
     ): String = withContext(Dispatchers.IO + NonCancellable) {
             require(days in listOf(1, 7, 30))
             val result = service.post("shares/private", buildJsonObject {
@@ -100,26 +102,47 @@ internal class PrivateShopStore(private val dir: File) {
                 put("schemaVersion", RULE_PACK_VERSION)
                 put("senderAppVersion", Json.encodeToJsonElement(AppVersion.current))
             }, null)
-            val row = Json.decodeFromJsonElement<PrivateShareRow>(buildJsonObject {
-                result.forEach { (k,v) -> put(k,v) }
-                put("merchantId", merchantId)
-                put("name", name)
-            })
-            val target = file(row.code)
-            try {
-                dir.resolve("days").writeText(days.toString())
-                val temp = dir.resolve(row.code + ".tmp")
-                try {
-                    temp.writeText(Json.encodeToString(PrivateShareRow.serializer(), row))
-                    check(temp.renameTo(target))
-                    if (key == "merchant") preference(merchantId).delete()
-                } finally { temp.delete() }
-            } catch (e: Exception) {
-                runCatching { revoke(service, row) }
-                throw e
-            }
-            "今吃食单【" + row.code + "】"
+            persist(service, result, merchantId, name, days, key == "merchant", ids, foodDraft)
         }
+
+    suspend fun forward(service: CampusListService, route: String, body: JsonObject, name: String, pattern: Regex) =
+        withContext(Dispatchers.IO + NonCancellable) {
+            val result = service.post(route, buildJsonObject {
+                body.forEach { (key, value) -> put(key, value) }
+                put("installation", installation())
+            }, null)
+            require(pattern.matches(result.getValue("code").jsonPrimitive.content))
+            persist(service, result, "", name, null, false)
+        }
+
+    private suspend fun persist(
+        service: CampusListService, result: JsonObject, merchantId: String, name: String,
+        days: Int?, clearPreference: Boolean,
+        ids: List<String> = emptyList(), foodDraft: List<SharedFood> = emptyList(),
+    ): String {
+        val row = Json.decodeFromJsonElement<PrivateShareRow>(buildJsonObject {
+            result.forEach { (k,v) -> put(k,v) }
+            put("sourceIds", Json.encodeToJsonElement(ids))
+            put("foodDraft", Json.encodeToJsonElement(foodDraft))
+            put("merchantId", merchantId)
+            put("name", name)
+        })
+        require(row.management.isNotBlank())
+        val target = file(row.code)
+        try {
+            if (days != null) dir.resolve("days").writeText(days.toString())
+            val temp = dir.resolve(row.code + ".tmp")
+            try {
+                temp.writeText(Json.encodeToString(PrivateShareRow.serializer(), row))
+                check(temp.renameTo(target))
+                if (clearPreference) preference(merchantId).delete()
+            } finally { temp.delete() }
+        } catch (e: Exception) {
+            runCatching { revoke(service, row) }
+            throw e
+        }
+        return "今吃食单【" + row.code + "】"
+    }
 
     suspend fun revoke(service: CampusListService, row: PrivateShareRow) = withContext(Dispatchers.IO) {
         try {

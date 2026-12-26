@@ -16,17 +16,14 @@ internal data class OpinionPreview(
 
 internal data class CurrentOpinion(val work: CatalogWork, val recommendation: CatalogRecommendation, val original: Boolean)
 
-internal suspend fun CampusListService.shareOpinions(rec: CatalogRecommendation, dish: Boolean, focus: Boolean): String {
-    val response = post("shares/opinions", buildJsonObject {
+internal suspend fun CampusListService.shareOpinions(store: PrivateShopStore, rec: CatalogRecommendation, dish: Boolean, focus: Boolean): String {
+    return store.forward(this, "shares/opinions", buildJsonObject {
         put("id", rec.workId)
         put("entryId", rec.entryId)
         put("contentVersion", rec.contentVersion)
         put("dish", dish)
         put("focus", focus)
-    }, null)
-    val code = response.getValue("code").jsonPrimitive.content
-    require(opinionCode.matches(code))
-    return "今吃食单【$code】"
+    }, rec.workName, opinionCode)
 }
 
 internal suspend fun CampusListService.openOpinions(code: String): Pair<OpinionPreview, List<CurrentOpinion>> {

@@ -21,6 +21,32 @@ class PrivateShopShareTest {
         ), listOf("南门"), availableContacts = listOf(RulePackContact(wechatId = "owner123", qrBase64 = "legacy")),
     )
 
+    @Test
+    fun oldManagementFilesAndExpiredFoodDraftsStayLocal() = runBlocking {
+        val dir = Files.createTempDirectory("managed-codes").toFile()
+        try {
+            val old = "S" + "a".repeat(22)
+            dir.resolve(old).writeText("""{"code":"$old","management":"secret","created":1,"expires":2}""")
+            val store = PrivateShopStore(dir)
+            assertThat(store.list().single().foodDraft).isEmpty()
+            val item = SharedFood(FoodShareKind.DISH, "打抛饭", reason = "香")
+            val code = "I" + "b".repeat(22)
+            val service = CampusListService { path, body, _ ->
+                assertThat(path).isEqualTo("shares/private")
+                assertThat(body.keys).doesNotContain("foodDraft")
+                assertThat(body.keys).doesNotContain("management")
+                buildJsonObject {
+                    put("code", code); put("management", "private"); put("created", 10); put("expires", 86410)
+                }
+            }
+            store.shareFood(service, listOf(item), 1)
+            val recovered = PrivateShopStore(dir).list().first()
+            assertThat(recovered.foodDraft).containsExactly(item)
+            assertThat(recovered.sourceIds).isEmpty()
+            assertThat(recovered.code).isEqualTo(code)
+        } finally { dir.deleteRecursively() }
+    }
+
     @Test fun outgoingProjectionDoesNotIncludeLocalIdentity() {
         val snapshot = choice.privateSnapshot(false)
         val text = Json.encodeToString(RulePackMerchant.serializer(), snapshot)

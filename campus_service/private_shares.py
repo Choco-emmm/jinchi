@@ -197,10 +197,44 @@ def issue(db, data, now):
     return dict(code=code, management=management, expires=expires, created=now)
 
 
+def forward(db, route, data, now):
+    """A creator can revoke only their wrapper, never the stable catalog reference."""
+    cleanup(db, now)
+    request = dict(data)
+    installation = request.pop("installation")
+    check(isinstance(installation, str) and re.fullmatch(r"[A-Za-z0-9_-]{24,80}", installation))
+    owner = digest(installation)
+    if (db.execute("SELECT COUNT(*) FROM private_issues WHERE owner=?", (owner,)).fetchone()[0] >= 5
+            or db.execute("SELECT COUNT(*) FROM public_forwards WHERE owner=?", (owner,)).fetchone()[0] >= 100
+            or db.execute("SELECT COUNT(*) FROM private_issues").fetchone()[0] >= 120):
+        raise ApiError(429, "share_limit")
+    if route == "shares/public":
+        original = catalog.public_shop_code(db, request)
+    elif route == "shares/selection":
+        original = catalog.public_selection_code(db, request, now)
+    else:
+        original = catalog.opinion_code(db, request)
+    code = original["code"][0] + secrets.token_urlsafe(16)
+    management = secrets.token_urlsafe(32)
+    db.execute("INSERT INTO public_forwards VALUES (?,?,?,?,?)",
+               (code, original["code"], owner, digest(management), now))
+    db.execute("INSERT INTO private_issues VALUES (?,?)", (owner, now))
+    return dict(code=code, created=now, management=management, expires=0)
+
+
 def handle(db, route, data, now):
     if route == "shares/private":
         return issue(db, data, now)
     code = data.get("code")
+    if route == "shares/revoke" and isinstance(code, str) and re.fullmatch(r"[PMR][A-Za-z0-9_-]{22}", code):
+        check(set(data) == {"code", "management"} and isinstance(data["management"], str))
+        row = db.execute("SELECT management FROM public_forwards WHERE code=?", (code,)).fetchone()
+        if not row:
+            raise ApiError(410, "share_unavailable")
+        if not secrets.compare_digest(digest(data["management"]), row["management"]):
+            raise ApiError(403, "not_owner")
+        db.execute("DELETE FROM public_forwards WHERE code=?", (code,))
+        return {"revoked": True}
     check(isinstance(code, str) and re.fullmatch(r"[SBIA][A-Za-z0-9_-]{22}", code))
     row = db.execute("SELECT * FROM private_shares WHERE code=? AND expires>?", (code, now)).fetchone()
     if not row:

@@ -27,10 +27,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>, onMessage: (String) -> Unit) {
+internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>, onMessage: (String) -> Unit, renew: Boolean = false) {
     if (choices.isEmpty()) return
     var open by remember { mutableStateOf(false) }
-    IconButton(onClick = { open = true }, modifier = Modifier.testTag("share_food")) {
+    if (renew) TextButton(onClick = { open = true }) { Text("重新生成") }
+    else IconButton(onClick = { open = true }, modifier = Modifier.testTag("share_food")) {
         Icon(Icons.Default.Share, contentDescription = if (choices.size == 1) "分享" + choices.first().name else "挑选商品分享")
     }
     if (!open) return
