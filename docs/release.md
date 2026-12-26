@@ -1,6 +1,6 @@
 # 发版与静态分发
 
-面向单开发者的发版流程：一次改 `CHANGELOG.md` + 一条命令，其余全部由 CI 完成（ADR-0005）。
+面向单开发者的发版流程：维护单源版本号与 `CHANGELOG.md`，由本机完成正式签名打包、验签与静态分发直传（ADR-0005）；`.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 仅保留手动 `workflow_dispatch` 归档能力，推送 `master` 或 tag 不再自动在 GitHub 跑 CI / 部署。
 
 ## 首次安装与迁移验收
 
@@ -30,25 +30,37 @@
 - 第二条更新说明。
 ```
 
-## 本地发版
+## 本机正式发版与直传同步（当前主流程）
+
+当前正式版统一在本机完成签名打包与静态站点同步，避免跨境 CI 同步耗时与在 GitHub 托管生产部署私钥：
+
+1. 在 `CHANGELOG.md` 顶部补充本次版本说明（`## [X.Y.Z] - YYYY-MM-DD`），并递增 `app/version.properties` 中的 `VERSION_CODE`、更新 `VERSION_NAME`。
+2. 跑通全量验证门禁（`.\scripts\gradle.ps1`），配置本机签名环境变量（`CAMPUS_EATS_KEYSTORE_FILE`、`CAMPUS_EATS_STORE_PASSWORD`、`CAMPUS_EATS_KEY_ALIAS`、`CAMPUS_EATS_KEY_PASSWORD`）后构建正式版 `arm64-v8a` APK（携带 `-PcampusListServiceUrl=https://jinchi.choconote.cn/v1`），并用 `aapt2` 与 `apksigner` 核对包名、版本号、ABI 和证书指纹。
+3. 使用 `scripts/sync-site.ps1` 直传云主机（通过环境变量 `JINCHI_DEPLOY_HOST`、`JINCHI_DEPLOY_USER`、`JINCHI_DEPLOY_PATH`、`JINCHI_DEPLOY_KEY` 传入部署参数）：
 
 ```powershell
-# 1. 先把本次更新写到 CHANGELOG.md 顶部，提交并推送到 master
-# 2. 一键发版（校验工作区干净、日志顶部版本匹配、自动递增 versionCode、提交、打标签并推送）
-.\scripts\release.ps1 0.2.0
+# 仅同步官网静态页、使用指南与审核台（保留线上 apk/ 与 latest.json）
+.\scripts\sync-site.ps1 -SiteOnly
 
-# 只校验不落盘（本地演练）
-.\scripts\release.ps1 0.2.0 -DryRun
+# 同步正式版 APK + 静态页 + latest.json（先传 APK 并核对远端 SHA-256，最后切换 latest.json）
+.\scripts\sync-site.ps1 -ApkPath .\app\build\outputs\apk\release\app-release.apk
 ```
 
-推送 `v0.2.0` 标签后，`.github/workflows/release.yml` 会依次：
+### 手动触发 GitHub Release 归档（可选）
+
+仓库保留了 `.github/workflows/release.yml` 的手动 `workflow_dispatch` 入口与辅助脚本 `scripts/release.ps1`（仅在需要向 GitHub 推送版本 tag 或手动归档 Release 时使用）。手动触发 `release.yml` 时会依次：
 
 1. 校验 4 项 Release 签名 Secrets 齐全（缺一直接失败，绝不回退 debug 签名）；
 2. 跑 `testDebugUnitTest`、`:release-tools:test`、`lintDebug` 门禁；
-3. 打包 `arm64-v8a` Release APK；
+3. 打包 `arm64-v8a` Release APK 并校验签名证书、归档 R8 mapping；
 4. 生成 `latest.json`、`index.html`、页面引用的 `assets/`、`apk/jinchi-v<版本名>.apk` 与 `release-notes.md`；
-5. 配置了部署凭证时通过 SSH/rsync 同步到个人子域名，并只保留最近 5 个 APK；
+5. 仅当额外配置了部署 Secrets 时通过 SSH/rsync 同步到目标主机，并保留最近 5 个 APK；
 6. 上传 APK 与本次更新说明到 GitHub Release 归档。
+
+```powershell
+# 辅助脚本：仅本地演练校验 CHANGELOG 与 version.properties（不落盘、不推送）
+.\scripts\release.ps1 1.0.12 -DryRun
+```
 
 ## 本地复现清单产物
 
@@ -164,11 +176,11 @@ services:
 
 HTTPS 证书（腾讯云免费证书或 certbot）签发后把 80 跳转到 443 即可；`UPDATE_MANIFEST_URL` 应指向 HTTPS 地址。
 
-### 当前生产服务器部署备注
+### 生产服务器运维要点（参考示例）
 
-- 线上共用宿主机的 Nginx 容器 `moodcopilot-icp-shell`（`nginx:alpine`），站点目录为 `/root/MoodCopilot/nginx/conf.d/choconote-sites/site`，配置文件为 `/root/MoodCopilot/nginx/conf.d/z-choconote.conf`（容器内挂载为 `/etc/nginx/conf.d`）。容器经 Docker 网关 `172.18.0.1` 访问宿主机，因此 `jinchi-campus.service` 以 `python3 -B /opt/jinchi/campus_service/server.py --host 172.18.0.1 --port 8787 --database /var/lib/jinchi/campus.sqlite3` 运行；代码在 `/opt/jinchi/campus_service`，数据目录 `/var/lib/jinchi`，环境文件 `/etc/jinchi/campus-service.env`（`root:root 600`，含 `CAMPUS_ADMIN_TOKEN` 与 SMTP 变量，SMTP 使用隐式 TLS 465）。
-- Nginx 在 http 级配置按 IP 限流：普通 `/v1/` 为 30r/s、burst 60；`/v1/auth/(code|login)` 为 60r/m、burst 15；写接口为 120r/m、burst 30；`/v1/admin/` 为 30r/m、burst 10；单 IP 并发连接上限 100，超限统一返回 429。日志沿用镜像默认格式，只记录来源、时间、请求行、状态码、来源页与 User-Agent，不记录请求体或 `Authorization` 头；后端 `Handler.log_message` 保持空实现。
-- 审核台支持四类操作：清单投稿、商家举报、停用与复核，以及「下载统计」（支持全部日期与按日筛选、按版本展示网站与 App 下载次数）。下载统计由 `campus_service/downloads.py` 增量读取 Nginx 访问日志并写入 `/var/lib/jinchi/apk-downloads.json`，后端提供 `POST /v1/admin/download-stats` 聚合结果，不保存或展示访客 IP。线上用 root 权限的 systemd 定时器每分钟采集一次（`docker inspect` 获取容器日志路径，只解析 `/apk/jinchi-*.apk` 请求，状态保存在 `/var/lib/jinchi/apk-downloads-state.json`）：
+- **服务隔离**：Nginx 容器经 Docker 网关访问宿主机回环或内网桥接地址，同校清单服务 `jinchi-campus.service` 以 `python3 -B /opt/jinchi/campus_service/server.py --host <bind-host> --port 8787 --database /var/lib/jinchi/campus.sqlite3` 运行；不直接暴露公网端口，环境变量集中在权限为 `root:root 600` 的 `/etc/jinchi/campus-service.env`（含 `CAMPUS_ADMIN_TOKEN` 与 SMTP 隐式 TLS 465 配置）。
+- **限流与日志隐私**：Nginx 在 `http` 级按 IP 限流——普通 `/v1/` 为 30r/s（burst 60）、`/v1/auth/(code|login)` 为 60r/m（burst 15）、写接口为 120r/m（burst 30）、`/v1/admin/` 为 30r/m（burst 10），单 IP 并发连接上限 100，超限统一返回 429。日志仅记录基础请求元数据，不记录请求体或 `Authorization` 头；后端 `Handler.log_message` 保持空实现。
+- **匿名下载统计**：审核台支持四类操作：清单投稿、商家举报、停用与复核，以及「下载统计」（支持全部日期与按日筛选、按版本展示官网与 App 下载次数）。下载统计由 `campus_service/downloads.py` 增量读取 Nginx 访问日志并写入 `/var/lib/jinchi/apk-downloads.json`，后端提供 `POST /v1/admin/download-stats` 聚合结果，不保存或展示访客 IP。可通过 systemd 定时器每分钟采集一次（路径按实际静态站点目录调整）：
   ```ini
   # /etc/systemd/system/jinchi-download-stats.service
   [Unit]
@@ -176,7 +188,7 @@ HTTPS 证书（腾讯云免费证书或 certbot）签发后把 80 跳转到 443 
   After=docker.service
   [Service]
   Type=oneshot
-  ExecStart=/usr/bin/python3 -B /opt/jinchi/campus_service/downloads.py --state /var/lib/jinchi/apk-downloads-state.json --output /var/lib/jinchi/apk-downloads.json --apk-dir /root/MoodCopilot/nginx/conf.d/choconote-sites/site/apk
+  ExecStart=/usr/bin/python3 -B /opt/jinchi/campus_service/downloads.py --state /var/lib/jinchi/apk-downloads-state.json --output /var/lib/jinchi/apk-downloads.json --apk-dir /srv/jinchi/site/apk
   ```
   ```ini
   # /etc/systemd/system/jinchi-download-stats.timer
@@ -190,8 +202,8 @@ HTTPS 证书（腾讯云免费证书或 certbot）签发后把 80 跳转到 443 
   WantedBy=timers.target
   ```
   启用 `systemctl daemon-reload && systemctl enable --now jinchi-download-stats.timer`，并执行一次 `systemctl start jinchi-download-stats.service` 处理已有历史日志。
-- 管理员本机令牌仅保存在 `%USERPROFILE%\.jinchi\campus_admin_token.txt`（目录与文件 ACL 仅当前用户和 SYSTEM），线上同一令牌只存在 `/etc/jinchi/campus-service.env`；不要把令牌写入仓库、静态目录或 Nginx 配置。
-- 仓库未配置 `DEPLOY_HOST` Actions Secret，且 `.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 均已改为仅手动 `workflow_dispatch`，不在 GitHub 自动跑 CI 或部署；正式版统一在本机签名构建（携带 `-PcampusListServiceUrl=https://jinchi.choconote.cn/v1`）后直接执行 `.\scripts\sync-site.ps1 -ApkPath .\app\build\outputs\apk\release\app-release.apk` 同步 APK、静态页与 `latest.json`。
+- **凭据隔离**：管理员令牌与部署私钥只保存在本机受限目录/环境变量及服务器受限 env 文件中，绝不写入仓库、静态目录或 Nginx 配置；具体宿主机路径与私有运维信息不入库。
+- **GitHub Actions 策略**：公开仓库不配置 `DEPLOY_HOST` 等生产部署 Secret，`.github/workflows/ci.yml` 与 `.github/workflows/release.yml` 保持仅手动 `workflow_dispatch`，日常发版统一走本机签名构建与 `scripts/sync-site.ps1`。
 
 ### 管理员审核台与令牌
 

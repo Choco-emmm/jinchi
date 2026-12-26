@@ -1,0 +1,37 @@
+name: 功能建议
+description: 提出新的使用场景、体验优化或架构改进建议
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        欢迎提出改进建议！今吃坚持**本地优先、零账号离线可用、不做平台爬虫或自动下单**的设计边界（见 README 与 `docs/adr/`）。
+
+  - type: textarea
+    id: scenario
+    attributes:
+      label: 使用场景与痛点
+      description: 你在日常选餐、追校园团餐、管囤货或维护同校清单时遇到了什么不便？
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的方案或交互
+      description: 你希望今吃怎样支持这个场景？如果有参考交互也欢迎说明。
+    validations:
+      required: true
+
+  - type: dropdown
+    id: boundary
+    attributes:
+      label: 是否涉及联网、AI 调用或系统权限变更
+      options:
+        - 纯本地离线功能
+        - 可选 AI（BYOK）能力
+        - 同校清单在线目录 / 创作中心
+        - 涉及新增 Android 系统权限
+        - 不确定
+    validations:
+      required: false

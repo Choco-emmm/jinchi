@@ -91,7 +91,7 @@ Building several worktrees at once contends over their own `app/build` intermedi
 
 ## Local ADB
 
-- If `adb` is not on `PATH`, check `D:\dev\platform-tools\platform-tools\adb.exe` or `$env:ANDROID_HOME\platform-tools\adb.exe`.
+- If `adb` is not on `PATH`, check `$env:ANDROID_HOME\platform-tools\adb.exe` or `%LOCALAPPDATA%\Android\Sdk\platform-tools\adb.exe`.
 - Prefer `uiautomator` text extraction over reading many full-screen PNGs, or run `.\scripts\adb-snap.ps1 -Name <label> -Filter <prefix>` to capture PNG + XML and print matching `testTag`/`text` center coordinates in one step. For ad-hoc Chinese UI dumps, dump to `/sdcard/window_dump.xml` and `adb pull` (`adb exec-out` can truncate multibyte text through PowerShell pipes).
 - Real-device forensics & downgrade recipes:
   - **Large APK install (>50 MB)**: `adb push <apk> /data/local/tmp/app.apk` then `adb shell pm install -r /data/local/tmp/app.apk`. Streaming `adb install` over a relay/VPN link is prone to timeout mid-transfer.

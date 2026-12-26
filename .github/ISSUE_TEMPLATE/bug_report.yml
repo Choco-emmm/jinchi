@@ -1,0 +1,81 @@
+name: Bug 反馈
+description: 报告应用闪退、界面异常、通知识别误判、备份恢复或同校清单相关问题
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        感谢反馈！提交前请确认：
+        - **切勿上传**包含个人信息的全量备份 `.zip` / `backup.json`、真实微信号/手机号、私人聊天记录或 API Key；
+        - 如需反馈某份同校清单中的商家资料纠错，可直接在 App 内「同校清单 → 向作者反馈」提交。
+
+  - type: input
+    id: app-version
+    attributes:
+      label: 今吃版本
+      description: 可在「我的 → 版本与更新」查看（例如 v1.0.12）
+      placeholder: v1.0.12
+    validations:
+      required: true
+
+  - type: input
+    id: device-info
+    attributes:
+      label: 设备型号与系统版本
+      description: 例如 小米 14 / HyperOS 2 / Android 15
+      placeholder: 机型 / Android 版本
+    validations:
+      required: true
+
+  - type: dropdown
+    id: module
+    attributes:
+      label: 所属模块
+      options:
+        - 今日 / 翻牌选餐 / AI 帮我选
+        - 开团 / 微信通知捕获 / AI 托管
+        - 囤货 / 食品柜 / 采购建议
+        - 商家 / 食堂到店 / 单品详情
+        - 同校清单 / 创作中心
+        - AI 视觉识图 / AI 设置
+        - 个人备份与恢复 / 应用内更新
+        - 官网（jinchi.choconote.cn）
+        - 其他
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: 问题描述
+      description: 简述发生了什么，以及你原本预期的行为
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 按顺序列出触发问题的操作步骤
+      placeholder: |
+        1. 打开「...」页面
+        2. 点击「...」
+        3. 出现异常现象
+    validations:
+      required: true
+
+  - type: textarea
+    id: extra
+    attributes:
+      label: 补充信息（脱敏截图 / 脱敏群文案示例 / 日志片段）
+      description: 若涉及通知识别或识图问题，可粘贴已打码脱敏的文案或截图
+    validations:
+      required: false
+
+  - type: checkboxes
+    id: privacy-check
+    attributes:
+      label: 隐私自检
+      options:
+        - label: 我已确认本次提交的内容和附件不包含真实 API Key、私人联系方式或未脱敏的个人备份文件
+          required: true

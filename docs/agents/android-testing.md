@@ -12,7 +12,7 @@ Check `app/src/test/java/com/campuseats/testutil/` before writing boilerplate:
 
 - **`TestFixtures.kt`**: `merchantProfile(...)`, `mealRecord(...)`, `newInMemoryDb(context)`, `newTestDataStore(dir, scope)`.
 - **`ComposeHarness.kt`**: `setThemedContent { ... }`, `setScrollableThemedContent { ... }`, `waitForTag(...).assertIsDisplayed()`, `scrollAndClickTag(...)`.
-- **Port fakes**: `FakeClock`, `FakeExternalLaunchPort`, `FakeReminderPort`, `FakeGroupBuyReminderPort`, `FakeCalendarPort`, `FakeNotificationGateway`, `FakeOcrEngine`, `FakeL2ParserClient`, `FakeL2Transport`, `FakeSecretStore`.
+- **Port fakes**: `FakeClock`, `FakeExternalLaunchPort`, `FakeReminderPort`, `FakeGroupBuyReminderPort`, `FakeCalendarPort`, `FakeNotificationGateway`, `FakeL2ParserClient`, `FakeL2Transport`, `FakeSecretStore`, `FakeVisionOverrideStore`, `FakeVisionProbeCache`.
 - **High-frequency entry signatures** (read target constructors and a sibling test first so tests compile on the first run):
   - `MerchantRepository.createMerchant(MerchantDraft(..., channels = emptyList()))`
   - `GroupBuyRepository.upsert(GroupBuyActivityDraft(...))`
