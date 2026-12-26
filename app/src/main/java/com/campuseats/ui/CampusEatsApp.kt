@@ -457,7 +457,9 @@ private fun CampusEatsContent(
             batteryOptimizationIgnored = container.batteryOptimizationPort.isIgnoringBatteryOptimizations()
         }
         val keepAlivePending = !batteryOptimizationIgnored
+        val receivedCodes = remember(sharedText) { sharedText?.let { com.campuseats.campus.shareCodes(it) }.orEmpty() }
         val sharedCandidates = remember(sharedText, quickImportText) {
+            if (quickImportText == null && receivedCodes.isNotEmpty()) return@remember emptyList()
             (quickImportText ?: sharedText)?.let { ShareTextParser.parse(it) } ?: emptyList()
         }
 
@@ -574,7 +576,8 @@ private fun CampusEatsContent(
         // 系统分享文本：先展示内容预览与适用用途，由用户指定或主动触发智能判断。
         LaunchedEffect(sharedText) {
             if (!sharedText.isNullOrBlank()) {
-                captureHost.receiveSharedText(sharedText)
+                if (receivedCodes.isNotEmpty()) container.shareInbox.offer(receivedCodes)
+                else captureHost.receiveSharedText(sharedText)
                 onSharedTextConsumed()
             }
         }
@@ -983,7 +986,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 scope = scope,
                 showMessage = ::showMessage,
                 currentActiveMerchants = { activeMerchants },
-                sharedText = (quickImportText ?: sharedText).orEmpty(),
+                sharedText = (quickImportText ?: sharedText.takeIf { receivedCodes.isEmpty() }).orEmpty(),
                 sharedCandidates = sharedCandidates,
             )
 
@@ -1124,6 +1127,13 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 Column(modifier = Modifier.fillMaxSize()) {
                     val currentEntry by navController.currentBackStackEntryAsState()
                     val inCapture = currentEntry?.destination?.route in captureRoutes
+                    com.campuseats.ui.settings.ShareInboxHost(
+                        container,
+                        safe = currentEntry?.destination?.route in setOf(AppRoutes.HOME, AppRoutes.MERCHANTS) &&
+                            preferences.mealPlanning.onboardingCompleted && !mealMerchantPickerVisible &&
+                            captureHost.task.status == null && openedRulePackUri == null && sharedImageUris.isEmpty(),
+                        snackbar = snackbarHostState,
+                    ) { navController.navigate(AppRoutes.campusListsSection("receive")) }
                     com.campuseats.ui.capture.CaptureProgress(captureHost.task) {
                         navController.navigate(AppRoutes.newUnboundMealRecord())
                     }

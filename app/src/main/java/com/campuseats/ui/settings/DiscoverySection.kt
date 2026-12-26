@@ -102,6 +102,7 @@ internal fun DiscoverLists(
     onImported: () -> Unit,
     pendingResume: PendingListImports.Entry? = null,
     onResumeConsumed: () -> Unit = {},
+    receiveFromInbox: Boolean = false,
 ) {
     val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState(initial = null)
     val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
@@ -739,7 +740,10 @@ internal fun DiscoverLists(
         return
     }
 
-    OpenShopCode(container.campusListService, onActivity = { code, item -> activityShare = code to item }, onOpinions = { opinions = it }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
+    OpenShopCode(container.campusListService,
+        incoming = if (receiveFromInbox && !busy) container.shareInbox.opening else null,
+        consume = { code -> container.shareInbox.dismiss(code); container.shareInbox.opening = null },
+        onActivity = { code, item -> activityShare = code to item }, onOpinions = { opinions = it }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
         runAction {
             val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
             if (item.entries.isNotEmpty()) {

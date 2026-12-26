@@ -2,6 +2,7 @@
 import publication
 import catalog
 import private_shares
+import share_overview
 import downloads
 import import_counts
 import reports
@@ -125,6 +126,8 @@ class Request:
                 return downloads.admin_view(self.server.download_stats_path)
         if route in {"shares/private", "shares/revoke", "shares/preview", "shares/deliver"}:
             return private_shares.handle(self.db, route, data, self.now)
+        if route == "shares/overview":
+            return share_overview.handle(self.db, data, self.now)
         if route == "shares/opinions":
             return catalog.opinion_code(self.db, data)
         if route == "shares/selection":

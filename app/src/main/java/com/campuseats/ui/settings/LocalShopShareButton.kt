@@ -69,9 +69,8 @@ internal fun LocalShopShareButton(
     }
     fun copyCode(text: String) {
         try {
-            container.externalLaunchPort.copyToClipboard("今吃食单", text)
+            container.copyShare(text)
             open = false
-            onMessage("已复制食单口令")
         } catch (e: Exception) {
             error = "复制失败，请重新复制。"
         }

@@ -104,6 +104,21 @@ class PrivateShareTest(ServiceFixture):
         self.now += 86400
         self.post("shares/preview", code=issued["code"], status=410)
 
+    def test_web_overview_is_read_only_and_cannot_disclose_private_details(self):
+        issued = self.create(merchant=dict(self.shop, pickupPoints=["秘密点"],
+                             groupTemplates=[dict(referenceName="参考规则 1", open=["特殊暗号"])]))
+        code = issued["code"]
+        view = self.post("shares/overview", code=code)
+        self.assertEqual(dict(private=True, expires=issued["expires"],
+                              entries=[dict(name=self.shop["name"], location="")]), view)
+        with closing(sqlite3.connect(self.server.database)) as db:
+            self.assertEqual(0, db.execute("SELECT COUNT(*) FROM private_confirmations").fetchone()[0])
+        self.post("shares/revoke", code=code, management=issued["management"])
+        self.post("shares/overview", code=code, status=410)
+        issued = self.create(days=1)
+        self.now += 86401
+        self.post("shares/overview", code=issued["code"], status=410)
+
     def test_limits_and_expiry(self):
         for days in [0, True, 2, 31]:
             self.post("shares/private", status=400, **dict(self.data, days=days))

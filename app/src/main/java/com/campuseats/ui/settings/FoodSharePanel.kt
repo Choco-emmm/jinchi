@@ -131,9 +131,8 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
                         act {
                             val text = store.shareFood(container.campusListService, drafts.filterIndexed { i, _ -> i in selected }, days)
                             refresh()
-                            container.externalLaunchPort.copyToClipboard("今吃食单", text)
+                            container.copyShare(text)
                             open = false
-                            onMessage("已复制分享口令")
                         }
                     }) { Text("生成并复制") }
                 }

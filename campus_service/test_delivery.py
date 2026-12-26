@@ -103,6 +103,20 @@ class DeliveryTest(ServiceFixture):
         self.assertEqual(ids[:2], self.post("shares/resolve", **selected)["entryIds"])
         self.post("shares/selection", status=409, **base, whole=True, entryIds=[])
 
+    def test_public_browser_does_not_include_contacts_or_recognition_rules(self):
+        work = self.publish(self.alice, self.content(merchants=[dict(name="早点", supplyMode="CAMPUS_GROUP_MEAL",
+            publicIntro="南门取餐", ruleNote="识别暗号", contacts=[dict(wechatId="boss123")],
+            recommendedDish=dict(name="豆浆", reason="现磨"))]))
+        code = self.post("shares/public", id=work["id"], contentVersion=1, entryId=work["entryIds"][0])
+        result = self.post("shares/overview", **code)
+        self.assertEqual("现磨", result["entries"][0]["reason"])
+        self.assertEqual("南门取餐", result["entries"][0]["intro"])
+        for secret in ["boss123", "识别暗号", "contacts", "confirmToken", "ruleNote"]:
+            self.assertNotIn(secret, str(result))
+        self.assertEqual(0, self.post("catalog")["works"][0]["importCount"])
+        self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"], action="remove", reason="下架")
+        self.post("shares/overview", **code, status=404)
+
     def test_public_shop_code_follows_only_the_original_entry(self):
         work = self.publish(self.alice, self.content())
         entry = work["entryIds"][0]

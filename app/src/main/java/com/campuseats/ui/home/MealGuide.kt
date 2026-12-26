@@ -363,6 +363,7 @@ internal fun MealGuide(
                                 ) { Text("手动添加商家") }
                             }
                             OnboardingStep.NOTIFY -> {
+                                com.campuseats.ui.settings.ShareClipboardSetting()
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Column(Modifier.weight(1f)) {
                                         Text("自动追团", style = MaterialTheme.typography.titleSmall)

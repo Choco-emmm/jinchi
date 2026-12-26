@@ -100,9 +100,8 @@ internal fun ActivityShareButton(
                     val text = store.shareActivity(container.campusListService, snapshot.copy(summary = summary.trim()),
                         days, activity.merchantId)
                     load()
-                    container.externalLaunchPort.copyToClipboard("今吃食单", text)
+                    container.copyShare(text)
                     open = false
-                    onMessage("已复制开团口令")
                 }
             }) { Text("生成并复制") }
         },

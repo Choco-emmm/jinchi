@@ -81,13 +81,12 @@ private fun PublicShareDialog(
                         val text = if (entry != null) service.shareShop(work, entry)
                             else service.shareSelection(work, if (whole) emptySet() else selected, whole)
                         try {
-                            container.externalLaunchPort.copyToClipboard("今吃食单", text)
+                            container.copyShare(text)
                         } catch (e: IllegalStateException) {
                             error = "复制失败，请重试。"
                             return@launch
                         }
                         close()
-                        onMessage("已复制食单口令")
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -101,44 +100,71 @@ private fun PublicShareDialog(
 }
 
 @Composable
-internal fun OpenShopCode(service: CampusListService, onActivity: (String, ActivityPreview) -> Unit, onOpinions: (Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit, onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit) {
+internal fun OpenShopCode(
+    service: CampusListService, incoming: String?, consume: (String) -> Unit,
+    onActivity: (String, ActivityPreview) -> Unit, onOpinions: (Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit,
+    onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit,
+) {
     var open by remember { mutableStateOf(false) }
-    TextButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) { Text("输入分享码") }
-    if (!open) return
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    val code = parseShopCode(text)
-    androidx.activity.compose.BackHandler { open = false }
+    val codes = remember(text) { shareCodes(text) }
+    fun resolve(code: String) {
+        if (busy) return
+        busy = true
+        error = null
+        consume(code)
+        scope.launch {
+            try {
+                when {
+                    activityCode.matches(code) -> onActivity(code, service.activityPreview(code))
+                    opinionCode.matches(code) -> onOpinions(service.openOpinions(code))
+                    foodCode.matches(code) -> onFood(code, service.foodPreview(code))
+                    privateCode.matches(code) -> onPrivate(code, service.previewPrivate(code))
+                    else -> onResolved(service.resolveShop(code))
+                }
+                open = false
+                text = ""
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = shareFailure(e) }
+            finally { busy = false }
+        }
+    }
+    LaunchedEffect(incoming) {
+        if (incoming != null) {
+            open = true
+            text = incoming
+            resolve(incoming)
+        }
+    }
+    TextButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) { Text("输入分享码") }
+    if (!open) return
+    fun cancel() {
+        open = false
+        text = ""
+        error = null
+    }
+    androidx.activity.compose.BackHandler { if (!busy) cancel() }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
-            value = text, onValueChange = { text = it.take(256); error = null },
+            value = text, onValueChange = { text = it.take(65536); error = null }, maxLines = 4,
             enabled = !busy, label = { Text("粘贴今吃食单口令") },
             modifier = Modifier.fillMaxWidth().testTag("shop_code_input"),
         )
-        if (text.isNotBlank() && code == null) Text("请粘贴完整的食单口令。")
+        if (text.isNotBlank() && codes.isEmpty()) Text("请粘贴完整的食单口令。")
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+        if (codes.size > 1) {
+            codes.forEachIndexed { i, code ->
+                TextButton(enabled = !busy, onClick = { resolve(code) }) { Text("查看分享 ${i + 1} · …${code.takeLast(4)}") }
+            }
+        }
         androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(enabled = code != null && !busy, modifier = Modifier.testTag("resolve_shop_code"), onClick = {
-                if (code == null || busy) return@Button
-                busy = true
-                scope.launch {
-                    try {
-                        if (activityCode.matches(code)) onActivity(code, service.activityPreview(code))
-                        else if (opinionCode.matches(code)) onOpinions(service.openOpinions(code))
-                        else if (foodCode.matches(code)) onFood(code, service.foodPreview(code))
-                        else if (privateCode.matches(code)) onPrivate(code, service.previewPrivate(code))
-                        else onResolved(service.resolveShop(code))
-                        open = false
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = shareFailure(e)
-                    } finally { busy = false }
-                }
-            }) { Text(if (busy) "正在打开…" else "查看分享") }
-            TextButton(onClick = { open = false }) { Text("取消") }
+            if (codes.size <= 1) Button(enabled = codes.size == 1 && !busy,
+                modifier = Modifier.testTag("resolve_shop_code"), onClick = { resolve(codes.single()) },
+            ) { Text(if (busy) "正在打开…" else "查看分享") }
+            TextButton(enabled = !busy, onClick = ::cancel) { Text("取消") }
         }
     }
 }
@@ -171,9 +197,8 @@ internal fun ShareOpinionsButton(
                 scope.launch {
                     try {
                         val text = container.campusListService.shareOpinions(rec, dish, focus)
-                        container.externalLaunchPort.copyToClipboard("今吃食单", text)
+                        container.copyShare(text)
                         open = false
-                        onMessage("已复制食单口令")
                     } catch (e: CancellationException) { throw e }
                     catch (e: Exception) { error = shareFailure(e) }
                     finally { busy = false }

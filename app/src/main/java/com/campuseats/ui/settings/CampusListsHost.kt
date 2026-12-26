@@ -233,6 +233,7 @@ internal fun CampusListsHost(
                 when (section) {
                     Section.DISCOVER -> DiscoverLists(
                         container, onUpdate, onMessage,
+                        receiveFromInbox = startSection == "receive",
                         onOpenDraft = { draft ->
                             section = Section.CREATOR
                             edit(draft)

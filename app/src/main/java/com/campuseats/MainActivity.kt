@@ -33,6 +33,12 @@ internal fun extractRulePackUri(intent: Intent?): String? {
 }
 
 internal fun extractSharedText(intent: Intent?): String? {
+    if (intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == "jinchi") {
+        val uri = intent.data ?: return null
+        if (uri.authority != "share" || uri.query != null || uri.fragment != null) return null
+        val code = uri.pathSegments.singleOrNull() ?: return null
+        return code.takeIf { uri.encodedPath == "/$it" && com.campuseats.campus.parseShopCode(it) == it }
+    }
     if (intent?.action != Intent.ACTION_SEND) return null
     if (intent.type?.startsWith("text/") != true) return null
     return intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }

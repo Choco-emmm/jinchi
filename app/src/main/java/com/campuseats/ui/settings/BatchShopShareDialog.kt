@@ -57,9 +57,8 @@ internal fun BatchShopShareDialog(
         }
     }
     fun copy(text: String) {
-        container.externalLaunchPort.copyToClipboard("今吃食单", text)
+        container.copyShare(text)
         close()
-        onMessage("已复制食单口令")
     }
     AlertDialog(
         onDismissRequest = { if (!busy) close() },

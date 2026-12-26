@@ -28,8 +28,9 @@ internal fun PrivacyDisclosureDialog(
                 modifier = Modifier.verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
+                com.campuseats.ui.settings.ShareClipboardSetting()
                 Text("本机保存", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-                Text("商家、记录、图片与线索全部存于本机，不上传云端。个人备份 ZIP 由你自行保存，不含 API Key。")
+                Text("商家、记录、图片与线索默认存于本机。生成分享码时，确认的内容会上传到食单服务。个人备份 ZIP 由你自行保存，不含 API Key。")
                 Text("群通知", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
                 Text("授权后仅读取系统送达的通知，屏蔽词与发送人限制始终生效。收件箱最多留 48 小时（已绑定来源 7 天），捕获日志和通知健康卡均留 7 天，可随时清空。")
                 Text("AI 外发", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)

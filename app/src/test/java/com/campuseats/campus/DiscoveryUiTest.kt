@@ -160,7 +160,7 @@ class DiscoveryUiTest {
             (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.isNotEmpty()
         }
         val copied = (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text
-        assertThat(copied).isEqualTo("今吃食单【$code】")
+        assertThat(copied).isEqualTo(shareMessage(code))
         compose.waitForTag("campus_detail_back").performScrollTo().performClick()
         compose.waitForTag("open_shop_code").performScrollTo().performClick()
         compose.waitForTag("shop_code_input").performTextInput(copied)
@@ -247,11 +247,15 @@ class DiscoveryUiTest {
             compose.waitForText("分享商家").assertExists()
             compose.waitForCondition("loaded local snapshot") {
                 compose.onAllNodesWithText("暂时读不到", substring = true).assertCountEquals(0)
-                compose.onAllNodesWithText("7 天").fetchSemanticsNodes().isNotEmpty()
+                compose.onAllNodesWithText("7 天").fetchSemanticsNodes().isNotEmpty() &&
+                    compose.onAllNodes(hasText("生成并复制") and isEnabled()).fetchSemanticsNodes().size == 1
             }
         }
         open()
         compose.onNodeWithText("取消").performClick()
+        compose.waitForCondition("dismissed before reopening") {
+            compose.onAllNodesWithText("分享商家").fetchSemanticsNodes().isEmpty()
+        }
         assertThat(routes).isEmpty()
         open()
         compose.onNodeWithText("生成并复制").performClick()
@@ -259,7 +263,10 @@ class DiscoveryUiTest {
             (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.isNotEmpty()
         }
         assertThat((container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text)
-            .isEqualTo("今吃食单【$code】")
+            .isEqualTo(shareMessage(code))
+        compose.waitForCondition("copied and closed") {
+            compose.onAllNodesWithText("分享商家").fetchSemanticsNodes().isEmpty()
+        }
         open()
         compose.waitForText("撤销分享").performScrollTo().performClick()
         compose.waitForCondition("removed private code") { runBlocking { container.privateShopStore.list() }.isEmpty() }
@@ -320,6 +327,36 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun inboxReceiptResolvesOnlySelectedCodeWithoutImporting() {
+        val code = "P" + "x".repeat(22)
+        val opened = mutableListOf<String>()
+        val container = newContainer(CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/resolve" -> {
+                    assertThat(body.keys).containsExactly("code")
+                    opened += body.getValue("code").jsonPrimitive.content
+                    buildJsonObject { put("id", work.id); put("contentVersion", 2); put("entryId", "e1") }
+                }
+                else -> error(path)
+            }
+        })
+        val other = "S" + "z".repeat(22)
+        container.shareInbox.offer(shareCodes("外卖订单" + shareMessage(code) + shareMessage(other)))
+        container.shareInbox.open(code)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, startSection = "receive",
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("shared_shop_original").assertExists()
+        assertThat(opened).containsExactly(code)
+        assertThat(container.shareInbox.pending.value).containsExactly(other)
+        assertThat(runBlocking { container.database.catalogImportDao().all() }).isEmpty()
+        assertNoTransactions(container)
+    }
+
+    @Test
     fun productShareOnlySendsCheckedItemAndDoesNotSendPersonalData() {
         val code = "I" + "z".repeat(22)
         val container = newContainer(CampusListService { route, body, token ->
@@ -346,7 +383,7 @@ class DiscoveryUiTest {
         compose.waitForText("生成并复制").performClick()
         val port = container.externalLaunchPort as FakeExternalLaunchPort
         compose.waitForCondition("selected product copied") { port.clipboardCopies.isNotEmpty() }
-        assertThat(port.clipboardCopies.single().text).isEqualTo("今吃食单【$code】")
+        assertThat(port.clipboardCopies.single().text).isEqualTo(shareMessage(code))
         assertNoTransactions(container)
     }
 
@@ -477,7 +514,7 @@ class DiscoveryUiTest {
         val port = container.externalLaunchPort as FakeExternalLaunchPort
         compose.waitForCondition("batch copied") { port.clipboardCopies.isNotEmpty() }
         assertThat(paths).containsExactly("shares/private")
-        assertThat(port.clipboardCopies.single().text).isEqualTo("今吃食单【B" + "w".repeat(22) + "】")
+        assertThat(port.clipboardCopies.single().text).isEqualTo(shareMessage("B" + "w".repeat(22)))
     }
 
     @Test
