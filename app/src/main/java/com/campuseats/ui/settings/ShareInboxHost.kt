@@ -53,8 +53,17 @@ internal fun ShareInboxHost(
         }
     }
     sharing?.let { SharePosterDialog(container, it) { sharing = null } }
-    LaunchedEffect(ready) {
-        if (!ready || !context.settings().getBoolean(PREF, false)) return@LaunchedEffect
+    val prefs = context.settings()
+    var clipboardEnabled by remember(prefs) { mutableStateOf(prefs.getBoolean(PREF, false)) }
+    DisposableEffect(prefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { current, key ->
+            if (key == PREF || key == null) clipboardEnabled = current.getBoolean(PREF, false)
+        }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    LaunchedEffect(ready, clipboardEnabled) {
+        if (!ready || !clipboardEnabled || !prefs.getBoolean(PREF, false)) return@LaunchedEffect
         val clip = try { context.getSystemService(ClipboardManager::class.java)?.primaryClip }
             catch (_: SecurityException) { null } ?: return@LaunchedEffect
         val codes = (0 until minOf(clip.itemCount, 20)).flatMap { i ->

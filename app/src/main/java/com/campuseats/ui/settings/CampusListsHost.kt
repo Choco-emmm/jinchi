@@ -99,6 +99,7 @@ internal fun CampusListsHost(
     var myPublishedWorks by remember { mutableStateOf(emptyList<AuthorWork>()) }
     var myWorksOwner by remember { mutableStateOf<String?>(null) }
     // 从「我的食单」待处理分组转到发现页续接的保留条目。
+    var resumeCode by remember { mutableStateOf(false) }
     var pendingResume by remember { mutableStateOf<com.campuseats.storage.backup.PendingListImports.Entry?>(null) }
 
     LaunchedEffect(authorAccount) {
@@ -233,7 +234,7 @@ internal fun CampusListsHost(
                 when (section) {
                     Section.DISCOVER -> DiscoverLists(
                         container, onUpdate, onMessage,
-                        receiveFromInbox = startSection == "receive",
+                        receiveFromInbox = startSection == "receive" || resumeCode,
                         onOpenDraft = { draft ->
                             section = Section.CREATOR
                             edit(draft)
@@ -248,6 +249,11 @@ internal fun CampusListsHost(
                     )
                     Section.IMPORTED -> ImportedLists(
                         container, onMerchant, onMessage,
+                        onResumeCode = { code ->
+                            container.shareInbox.open(code)
+                            resumeCode = true
+                            section = Section.DISCOVER
+                        },
                         onResumePending = { entry ->
                             pendingResume = entry
                             section = Section.DISCOVER

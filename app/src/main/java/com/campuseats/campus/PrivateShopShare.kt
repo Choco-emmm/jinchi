@@ -165,6 +165,9 @@ internal suspend fun CampusListService.previewPrivate(code: String): PrivatePrev
     require(privateCode.matches(code))
     val response = post("shares/preview", buildJsonObject { put("code", code) }, null)
     return privateJson.decodeFromJsonElement<PrivatePreview>(response).also { preview ->
+        if (preview.schemaVersion != RULE_PACK_VERSION || preview.senderAppVersion.code > AppVersion.current.code) {
+            throw CampusServiceError(426, "upgrade_required")
+        }
         require(preview.confirmToken.isNotBlank() && preview.items.size in 1..50)
         require(if (code.startsWith("B")) preview.merchant == null else preview.merchant != null && preview.entries.isEmpty())
         preview.items.forEachIndexed { i, entry -> require(i == entry.index && entry.merchant.contacts.isEmpty()) }

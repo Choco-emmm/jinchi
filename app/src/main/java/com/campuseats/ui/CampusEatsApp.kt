@@ -1130,7 +1130,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                     com.campuseats.ui.settings.ShareInboxHost(
                         container,
                         safe = currentEntry?.destination?.route in setOf(AppRoutes.HOME, AppRoutes.MERCHANTS) &&
-                            preferences.mealPlanning.onboardingCompleted && !mealMerchantPickerVisible &&
+                            !mealMerchantPickerVisible &&
                             captureHost.task.status == null && openedRulePackUri == null && sharedImageUris.isEmpty(),
                         snackbar = snackbarHostState,
                     ) { navController.navigate(AppRoutes.campusListsSection("receive")) }

@@ -740,7 +740,7 @@ internal fun DiscoverLists(
         return
     }
 
-    OpenShopCode(container.campusListService,
+    OpenShopCode(container.campusListService, container.pendingShareCodes,
         incoming = if (receiveFromInbox && !busy) container.shareInbox.opening else null,
         consume = { code -> container.shareInbox.dismiss(code); container.shareInbox.opening = null },
         onActivity = { code, item -> activityShare = code to item }, onOpinions = { opinions = it }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
@@ -1444,6 +1444,7 @@ internal fun ImportedLists(
     container: AppContainer,
     onMerchant: (String) -> Unit,
     onMessage: (String) -> Unit = {},
+    onResumeCode: (String) -> Unit = {},
     onResumePending: (PendingListImports.Entry) -> Unit = {},
 ) {
     val imports by remember { container.database.catalogImportDao().observe() }.collectAsState(emptyList())
@@ -1458,12 +1459,15 @@ internal fun ImportedLists(
     var checkError by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val codes = container.pendingShareCodes
+    var pendingCodes by remember { mutableStateOf(emptyList<String>()) }
     val pendingStore = container.pendingListImports
     var pending by remember { mutableStateOf(emptyList<PendingListImports.Entry>()) }
     val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
     val scope = rememberCoroutineScope()
 
     suspend fun reloadPending() {
+        pendingCodes = codes.entries()
         pending = pendingStore.entries()
     }
 
@@ -1477,6 +1481,7 @@ internal fun ImportedLists(
     }
 
     suspend fun load() {
+        reloadPending()
         follows = container.campusFollowStore.list()
         works = runCatching { container.campusListService.catalog() }.getOrElse { works }
         follows = follows.mapNotNull { followed ->
@@ -1750,6 +1755,19 @@ internal fun ImportedLists(
             )
         }
     }
+    if (pendingCodes.isNotEmpty()) {
+        Text("待处理分享", style = MaterialTheme.typography.titleMedium)
+        Text("继续时联网核对版本和有效期，确认后才会导入。", style = MaterialTheme.typography.bodySmall)
+        pendingCodes.forEach { code ->
+            androidx.compose.foundation.layout.Row {
+                TextButton(enabled = !busy, onClick = { onResumeCode(code) },
+                    modifier = Modifier.testTag("resume_share")) { Text("继续查看 · …${code.takeLast(4)}") }
+                TextButton(enabled = !busy, onClick = {
+                    runAction { codes.discard(code); reloadPending() }
+                }) { Text("移除") }
+            }
+        }
+    }
     if (pending.isNotEmpty()) {
         Text("待处理", style = MaterialTheme.typography.titleMedium)
         Text(
@@ -1778,7 +1796,7 @@ internal fun ImportedLists(
             )
         }
     }
-    if (imports.isEmpty() && standaloneFollows.isEmpty() && pending.isEmpty()) {
+    if (imports.isEmpty() && standaloneFollows.isEmpty() && pending.isEmpty() && pendingCodes.isEmpty()) {
         Text("尚未从目录导入食单。")
     }
 }

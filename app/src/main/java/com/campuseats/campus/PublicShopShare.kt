@@ -54,6 +54,10 @@ internal suspend fun CampusListService.resolveShop(code: String): PublicShop {
         else listOf(response.getValue("entryId").jsonPrimitive.content)
     val work = catalog().singleOrNull { it.id == id && it.contentVersion == version }
         ?: throw CampusServiceError(409, "share_version_changed")
+    if (work.schemaVersion != com.campuseats.storage.backup.RULE_PACK_VERSION ||
+        work.senderAppVersion.code > com.campuseats.update.AppVersion.current.code) {
+        throw CampusServiceError(426, "upgrade_required")
+    }
     val entries = work.merchants.filter { it.id in ids }
     if (entries.isEmpty() || entries.size != ids.size || (whole && entries != work.merchants)) {
         throw CampusServiceError(404, "share_unavailable")

@@ -173,6 +173,75 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun optingInWhileGuideIsVisibleRecognizesOnlyTheCodeWithoutNetwork() {
+        val container = newContainer(CampusListService { _, _, _ -> error("No network before opening") })
+        val code = "S" + "n".repeat(22)
+        val clipboard = context.getSystemService(android.content.ClipboardManager::class.java)!!
+        clipboard.setPrimaryClip(android.content.ClipData.newPlainText("share", shareMessage(code)))
+        val snackbar = androidx.compose.material3.SnackbarHostState()
+        compose.setThemedContent {
+            androidx.compose.foundation.layout.Column {
+                com.campuseats.ui.settings.ShareInboxHost(container, true, snackbar) {}
+                com.campuseats.ui.settings.ShareClipboardSetting()
+            }
+        }
+        compose.waitForTag("share_clipboard_opt_in").assertIsOff()
+        assertThat(container.shareInbox.pending.value).isEmpty()
+        compose.onNodeWithTag("share_clipboard_opt_in").performClick()
+        compose.waitForText("收到 1 条今吃分享")
+        assertThat(container.shareInbox.pending.value).containsExactly(code)
+        compose.waitForText("忽略").performClick()
+        compose.onNodeWithTag("share_clipboard_opt_in").performClick()
+        assertThat(container.shareInbox.pending.value).isEmpty()
+    }
+
+    @Test
+    fun failedShareResumesFromImportedWithFreshValidationAndNoDelivery() {
+        val code = "P" + "r".repeat(22)
+        var attempts = 0
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/resolve" -> {
+                    if (++attempts == 1) throw java.io.IOException()
+                    buildJsonObject { put("id", work.id); put("contentVersion", 2); put("entryId", "e1") }
+                }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                else -> error(path)
+            }
+        }
+        val container = newContainer(service)
+        container.shareInbox.open(code)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, startSection = "receive",
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForText("暂时无法完成，请检查网络后重试。已保留在「已导入 → 待处理分享」，可稍后继续。")
+        compose.waitForText("已导入").performClick()
+        compose.waitForTag("resume_share").performScrollTo().performClick()
+        compose.waitForTag("shared_shop_original").assertExists()
+        compose.waitForCondition("resumed preview clears pending code") {
+            runBlocking { container.pendingShareCodes.entries() }.isEmpty()
+        }
+        assertThat(attempts).isEqualTo(2)
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
+    }
+
+    @Test
+    fun futurePublicShareCannotReachImportPreview() {
+        val newer = work.copy(senderAppVersion = AppVersion(999, "9.9.9"))
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(newer))) }
+                "shares/resolve" -> buildJsonObject { put("id", work.id); put("contentVersion", 2); put("entryId", "e1") }
+                else -> error(path)
+            }
+        }
+        val failure = runBlocking { runCatching { service.resolveShop("P" + "r".repeat(22)) }.exceptionOrNull() }
+        assertThat((failure as CampusServiceError).status).isEqualTo(426)
+    }
+
+    @Test
     fun selectedPublicShopsPreviewOnlyTheCheckedEntry() {
         val code = "M" + "a".repeat(22)
         val service = CampusListService { path, body, token ->

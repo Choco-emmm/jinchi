@@ -170,6 +170,7 @@ open class AppContainer(
     val merchantListSeed = MerchantListSeedHolder()
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
+    internal val pendingShareCodes = com.campuseats.campus.PendingShareCodes(pendingImportsDir.resolve("share-codes"))
     internal val shareInbox = com.campuseats.campus.ShareInbox()
     internal val privateShopStore = com.campuseats.campus.PrivateShopStore(privateSharesDir)
     val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)

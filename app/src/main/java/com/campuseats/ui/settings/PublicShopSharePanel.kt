@@ -101,7 +101,7 @@ private fun PublicShareDialog(
 
 @Composable
 internal fun OpenShopCode(
-    service: CampusListService, incoming: String?, consume: (String) -> Unit,
+    service: CampusListService, retained: PendingShareCodes, incoming: String?, consume: (String) -> Unit,
     onActivity: (String, ActivityPreview) -> Unit, onOpinions: (Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit,
     onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit,
 ) {
@@ -117,7 +117,12 @@ internal fun OpenShopCode(
         error = null
         consume(code)
         scope.launch {
+            var saved = false
             try {
+                try {
+                    retained.retain(code)
+                    saved = true
+                } catch (_: java.io.IOException) { /* Preview is still available online. */ }
                 when {
                     activityCode.matches(code) -> onActivity(code, service.activityPreview(code))
                     opinionCode.matches(code) -> onOpinions(service.openOpinions(code))
@@ -127,8 +132,17 @@ internal fun OpenShopCode(
                 }
                 open = false
                 text = ""
+                if (saved) try { retained.discard(code) } catch (_: java.io.IOException) { }
             } catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = shareFailure(e) }
+            catch (e: Exception) {
+                val invalid = e is CampusServiceError && e.status in listOf(404, 410)
+                if (invalid && saved) try { retained.discard(code) } catch (_: java.io.IOException) { }
+                error = shareFailure(e) + when {
+                    invalid -> ""
+                    saved -> "已保留在「已导入 → 待处理分享」，可稍后继续。"
+                    else -> "未能保留，请保存原口令。"
+                }
+            }
             finally { busy = false }
         }
     }
