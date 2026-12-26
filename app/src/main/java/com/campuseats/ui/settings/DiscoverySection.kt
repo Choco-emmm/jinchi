@@ -761,10 +761,12 @@ internal fun DiscoverLists(
     }
 
     OpenShopCode(container.campusListService, container.pendingShareCodes, container.clock,
-        incoming = if (receiveFromInbox && !busy) container.shareInbox.opening else null,
+        incoming = if (receiveFromInbox && !busy && catalogStatus != CatalogStatus.Loading) container.shareInbox.opening else null,
         consume = { code -> container.shareInbox.dismiss(code); container.shareInbox.opening = null },
-        onActivity = { code, item -> activityShare = code to item }, onOpinions = { code, item -> opinionEntryCode = code; opinions = item }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
-        runAction {
+        onActivity = { code, item -> activityShare = code to item },
+        onOpinions = { code, item -> opinionEntryCode = code; opinions = item },
+        onFood = { code, item -> food = code to item },
+        onPrivate = { code, item ->
             val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
             if (item.entries.isNotEmpty()) {
                 batch = PendingReview.Private(code, item, initial)
@@ -772,7 +774,6 @@ internal fun DiscoverLists(
                 val ids = setOf(initial.merchants.single().sourceId)
                 review = PendingReview.Private(code, item, container.backupService.reviewTemplate(initial, ids))
             }
-        }
     }) { shop ->
         error = null
         shared = shop

@@ -628,7 +628,8 @@ class DiscoveryUiTest {
         compose.setThemedContent {
             com.campuseats.ui.settings.BatchShopShareDialog(container, ids, {}, {})
         }
-        compose.waitForText("面包乙").assertExists()
+        // The first Room catalog and local share history load on IO before the dialog enables sharing.
+        compose.waitForText("面包乙", timeoutMillis = 30_000L).assertExists()
         assertThat(paths).isEmpty()
         compose.waitForText("生成并复制").performClick()
         val port = container.externalLaunchPort as FakeExternalLaunchPort
@@ -743,6 +744,42 @@ class DiscoveryUiTest {
             val saved = receiver.backupService.rulePackCatalog().choices.single()
             assertThat(saved.availableContacts.single().wechatId).isEqualTo("demo_bakery")
         }
+    }
+
+    @Test
+    fun incomingPrivatePreviewSurvivesSlowCatalogStartup() {
+        val catalog = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val code = "S" + "w".repeat(22)
+        var previews = 0
+        val container = newContainer(CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> {
+                    catalog.await()
+                    buildJsonObject { put("works", buildJsonArray {}) }
+                }
+                "shares/preview" -> {
+                    previews++
+                    Json.encodeToJsonElement(PrivatePreview(
+                        merchant = RulePackMerchant("南门贝果", "ONLINE_BAKERY"),
+                        created = 1760000000, expires = 1760604800, schemaVersion = RULE_PACK_VERSION,
+                        senderAppVersion = AppVersion.current, confirmToken = "check",
+                    )).jsonObject
+                }
+                else -> error(path)
+            }
+        })
+        container.shareInbox.open(code)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, startSection = "receive",
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("open_shop_code")
+        compose.waitForIdle()
+        assertThat(container.shareInbox.opening).isEqualTo(code)
+        catalog.complete(Unit)
+        compose.waitForText("确认导入").assertExists()
+        assertThat(previews).isEqualTo(1)
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
     }
 
     @Test

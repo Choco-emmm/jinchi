@@ -103,7 +103,7 @@ private fun PublicShareDialog(
 internal fun OpenShopCode(
     service: CampusListService, retained: PendingShareCodes, clock: com.campuseats.core.Clock, incoming: String?, consume: (String) -> Unit,
     onActivity: (String, ActivityPreview) -> Unit, onOpinions: (String, Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit,
-    onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit,
+    onFood: (String, FoodPreview) -> Unit, onPrivate: suspend (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit,
 ) {
     var open by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
