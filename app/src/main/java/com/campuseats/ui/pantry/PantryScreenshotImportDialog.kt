@@ -38,6 +38,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.capture.screenshotFingerprint
+import com.campuseats.core.Money
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.foodart.FoodArtInput
@@ -74,15 +75,22 @@ internal fun PantryVisionGuidance(
             onDontShowAgain = onDismissVisionEntry,
         )
     }
-    Text(
-        decision.reason.disabledMessage,
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    TextButton(
-        onClick = { showGuide = true },
-        modifier = Modifier.testTag("pantry_import_open_ai_settings"),
-    ) { Text("去 AI 设置配置") }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = decision.reason.disabledMessage,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = { showGuide = true },
+            modifier = Modifier.testTag("pantry_import_open_ai_settings"),
+        ) { Text("去设置") }
+    }
 }
 
 /**
@@ -469,8 +477,18 @@ fun PantryScreenshotImportDialog(
                                     val stockedLabel = row.alreadyStockedQuantity
                                         ?.takeIf { it > 0 }
                                         ?.let { " · 已入库 $it ${row.unit.ifBlank { "份" }}" } ?: ""
+                                    val qtyInt = row.quantityText.trim().toIntOrNull() ?: 0
+                                    val purchasedInt = row.purchasedText.ifBlank { row.quantityText }.trim().toIntOrNull() ?: qtyInt
+                                    val parsedCents = Money.parseYuanToCents(row.priceText)
+                                    val priceLabel = when {
+                                        row.priceText.isBlank() -> "未填写价格"
+                                        row.priceIsTotal -> "总价 ¥${row.priceText}"
+                                        parsedCents != null && purchasedInt > 1 && parsedCents <= Long.MAX_VALUE / purchasedInt ->
+                                            "单价 ¥${row.priceText} · 计入支出 ${Money.formatYuan(parsedCents * purchasedInt)}"
+                                        else -> "¥${row.priceText}"
+                                    }
                                     Text(
-                                        "${row.quantityText.ifBlank { "0" }} ${row.unit.ifBlank { "件" }} · ${if (row.priceText.isBlank()) "未填写价格" else "¥${row.priceText}"}$stockedLabel",
+                                        "${row.quantityText.ifBlank { "0" }} ${row.unit.ifBlank { "件" }} · $priceLabel$stockedLabel",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )

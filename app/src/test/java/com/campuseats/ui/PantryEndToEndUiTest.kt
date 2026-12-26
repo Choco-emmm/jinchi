@@ -212,13 +212,13 @@ class PantryEndToEndUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("home_pantry_card").performClick()
-        composeRule.waitForTag("pantry_toggle_depleted").performClick()
+        composeRule.waitForTag("pantry_partition_history").performClick()
         val oldBatch = hasAnyAncestor(hasTestTag("pantry_card_old"))
         composeRule.waitForNode(oldBatch and hasText("111"), useUnmergedTree = true)
         for ((toggle, next) in listOf("网格" to "列表", "列表" to "网格")) {
             composeRule.onNodeWithText(toggle).performClick()
             composeRule.waitForText(next)
-            composeRule.onNodeWithTag("pantry_toggle_depleted").assertIsSelected()
+            composeRule.onNodeWithTag("pantry_partition_history").assertIsSelected()
             composeRule.onNode(oldBatch and hasText("111"), useUnmergedTree = true).assertIsDisplayed()
             composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
             composeRule.onNode(oldBatch and hasTestTag(FoodArtTags.image("food_b02_apple")), useUnmergedTree = true)
@@ -248,7 +248,11 @@ class PantryEndToEndUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("home_pantry_card").performClick()
         composeRule.waitForTag("pantry_search_input").performTextReplacement("斑斓")
-        val first = composeRule.waitForTag("pantry_card_first").assert(hasText(longName))
+        composeRule.waitForNode(
+            hasAnyAncestor(hasTestTag("pantry_group_first")) and hasText(longName),
+            useUnmergedTree = true,
+        )
+        val first = composeRule.waitForTag("pantry_card_first")
         val later = composeRule.waitForTag("pantry_card_later")
         fun firstBounds() = first.fetchSemanticsNode().boundsInRoot
         fun laterBounds() = later.fetchSemanticsNode().boundsInRoot
@@ -256,9 +260,9 @@ class PantryEndToEndUiTest {
         composeRule.onNodeWithText("网格").performClick()
         composeRule.waitForText("列表")
         composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
-        // 同规格批次聚合进同一组：展开后两批上下排列，插画仍逐批保留。
+        // 同规格批次聚合进单层分组卡：插画仅在组头渲染一次，不再套卡重复。
         composeRule.onAllNodesWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
-            .assertCountEquals(2)
+            .assertCountEquals(1)
         composeRule.onNodeWithTag(FoodArtTags.quantity("first"), useUnmergedTree = true).assert(hasText("4 个"))
         first.performClick()
         val name = composeRule.waitForTag("pantry_name_input").assert(hasText(longName))
@@ -481,7 +485,7 @@ class PantryEndToEndUiTest {
         composeRule.waitForCondition("editor closed") {
             composeRule.onAllNodesWithTag("pantry_editor_title").fetchSemanticsNodes().isEmpty()
         }
-        composeRule.waitForText("当前现货 0")
+        composeRule.waitForText("食品柜 0")
         assertThat(runBlocking { database.pantryItemDao().getAll() }).isEmpty()
     }
 

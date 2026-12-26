@@ -183,18 +183,18 @@ class PantryScreenshotImportUiTest {
             }
         }
         composeRule.waitForTag("tab_PANTRY").performClick()
-        composeRule.waitForTag("pantry_import_button").performScrollTo()
+        composeRule.waitForTag("pantry_import_button")
     }
 
     @Test
     fun cancelScreenshotPickerStaysOnHistoryWithoutOpeningChecklist() {
         openPantry()
         enableVision()
-        composeRule.onNodeWithTag("pantry_toggle_depleted").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pantry_partition_history").performClick()
         click("pantry_import_button")
         composeRule.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
         composeRule.runOnIdle { picker.finish(null) }
-        composeRule.onNodeWithTag("pantry_toggle_depleted").assertIsSelected()
+        composeRule.onNodeWithTag("pantry_partition_history").assertIsSelected()
         composeRule.onNodeWithTag("pantry_import_cancel").assertDoesNotExist()
         assertThat(allItems()).isEmpty()
     }
@@ -233,7 +233,7 @@ class PantryScreenshotImportUiTest {
         composeRule.waitForTag("pantry_import_name_1").assertTextContains("吐司")
         composeRule.onNodeWithTag("pantry_source_label_input").assertTextContains("老妈寄的")
         click("pantry_save_button")
-        composeRule.waitForText("当前现货 2")
+        composeRule.waitForText("食品柜 2")
         val items = allItems()
         assertThat(items.map { it.itemName }).containsExactly("核桃", "吐司")
         items.forEach {
@@ -270,11 +270,11 @@ class PantryScreenshotImportUiTest {
         composeRule.onNodeWithText("识别异常；可重试或继续手动填写。").assertDoesNotExist()
         composeRule.onNodeWithTag("pantry_import_name_0").assertTextContains("红豆贝果")
         click("pantry_import_confirm")
-        composeRule.waitForText("当前现货 2")
+        composeRule.waitForText("食品柜 2")
 
         click("tab_GROUP_BUYS")
         click("tab_PANTRY")
-        composeRule.waitForText("当前现货 2")
+        composeRule.waitForText("食品柜 2")
         pickAndCheckFirstRow("content://demo/second", "吐司")
         click("pantry_import_confirm")
         composeRule.waitForText("这张截图里的商品还有在库记录，没有重复添加；可编辑现有条目，或在现货列表把这张截图对应的全部批次删除后再重新识别")

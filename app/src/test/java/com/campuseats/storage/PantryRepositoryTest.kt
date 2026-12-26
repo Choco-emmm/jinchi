@@ -365,6 +365,56 @@ class PantryRepositoryTest {
     }
 
     @Test
+    fun editStock_standalonePriceChangeUpdatesAllocatedPaidAndClearingClearsIt() = runTest {
+        val intake = PantryItemDraft(
+            itemName = "误填整箱价的燕麦奶",
+            quantity = 10,
+            purchasedQuantity = 10,
+            allocatedPaidCents = 30_000L, // 误按单价 30 元 × 10 份写入 300 元
+            referencePriceCents = 3_000L,
+            unit = "盒",
+            storageType = PantryStorageType.FRIDGE,
+        )
+        val saved = pantry.upsert(intake)
+        val current = pantry.observeStock().first().single()
+
+        // 手动更正参考单价为 3 元 → 独立囤货实付总额同步更新为 30 元，不再锁死在 300 元。
+        val fixed = pantry.editStock(
+            current,
+            intake.copy(id = saved.id, referencePriceCents = 300L),
+        )
+        assertThat(fixed.referencePriceCents).isEqualTo(300L)
+        assertThat(fixed.allocatedPaidCents).isEqualTo(3_000L)
+
+        // 清空参考单价 → 实付总额同步清空。
+        val cleared = pantry.editStock(
+            fixed,
+            intake.copy(id = saved.id, referencePriceCents = null),
+        )
+        assertThat(cleared.referencePriceCents).isNull()
+        assertThat(cleared.allocatedPaidCents).isNull()
+
+        // 即使批次已耗尽，也可单独更正或清空月度支出金额。
+        val depletedSeed = pantry.upsert(
+            PantryItemDraft(
+                itemName = "已吃完的误填批次",
+                quantity = 1,
+                purchasedQuantity = 5,
+                allocatedPaidCents = 50_000L,
+                referencePriceCents = 10_000L,
+                unit = "袋",
+                storageType = PantryStorageType.ROOM_TEMP,
+            ),
+        )
+        pantry.consumeOne(depletedSeed.id)
+        val correctedDepleted = pantry.updateStandaloneAllocatedPaid(depletedSeed.id, 5_000L)
+        assertThat(correctedDepleted.allocatedPaidCents).isEqualTo(5_000L)
+        assertThat(correctedDepleted.referencePriceCents).isEqualTo(1_000L)
+        val clearedDepleted = pantry.updateStandaloneAllocatedPaid(depletedSeed.id, null)
+        assertThat(clearedDepleted.allocatedPaidCents).isNull()
+    }
+
+    @Test
     fun privateItem_doesNotCreateMerchantRecord() = runTest {
         val before = merchants.observeMerchants().first().size
 

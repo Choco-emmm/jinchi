@@ -46,14 +46,14 @@ class PlaceRepository(
             else -> rawName
         }
         require(name.isNotEmpty()) { "场所名称不能为空" }
-        val school = draft.school?.trim()?.takeIf { it.isNotEmpty() }
-        val campus = draft.campus?.trim()?.takeIf { it.isNotEmpty() }
         val floor = draft.floor?.trim()?.takeIf { it.isNotEmpty() }
         val locationNote = draft.locationNote?.trim()?.takeIf { it.isNotEmpty() }
         val aliases = draft.aliases.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         val merchantId = draft.merchantId?.trim()?.takeIf { it.isNotEmpty() }
 
         val parentCanteenId: String?
+        val school: String?
+        val campus: String?
         when (draft.kind) {
             PlaceKind.STALL -> {
                 val canteenId = draft.parentCanteenId?.trim()?.takeIf { it.isNotEmpty() }
@@ -61,8 +61,15 @@ class PlaceRepository(
                 val canteen = requireNotNull(placeDao.getById(canteenId)) { "所属食堂不存在" }
                 require(canteen.kind == PlaceKind.CANTEEN) { "档口只能隶属于食堂，不能挂到另一个档口" }
                 parentCanteenId = canteenId
+                // 档口直接沿用所属食堂的学校与校区，避免重复填写或与所属食堂冲突。
+                school = canteen.school?.trim()?.takeIf { it.isNotEmpty() }
+                campus = canteen.campus?.trim()?.takeIf { it.isNotEmpty() }
             }
-            else -> parentCanteenId = null
+            else -> {
+                parentCanteenId = null
+                school = draft.school?.trim()?.takeIf { it.isNotEmpty() }
+                campus = draft.campus?.trim()?.takeIf { it.isNotEmpty() }
+            }
         }
 
         if (merchantId != null) {
@@ -84,7 +91,13 @@ class PlaceRepository(
                 }) &&
                 row.name.trim().lowercase() == normalizedName
         }
-        require(conflict == null) { "该校区已存在同名${draft.kind.displayName}：$name" }
+        require(conflict == null) {
+            if (school != null || campus != null) {
+                "该校区已存在同名${draft.kind.displayName}：$name"
+            } else {
+                "已存在同名${draft.kind.displayName}：$name"
+            }
+        }
 
         val entity = PlaceEntity(
             id = existing?.id ?: draft.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),

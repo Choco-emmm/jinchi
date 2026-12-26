@@ -90,6 +90,9 @@ fun PlaceEditorScreen(
     }
 
     val isStall = kind == PlaceKind.STALL
+    val showSchoolCampus = kind == PlaceKind.CANTEEN
+    val effectiveSchool = if (showSchoolCampus) school else ""
+    val effectiveCampus = if (showSchoolCampus) campus else ""
     val trimmedName = name.trim()
     val trimmedNumber = stallNumber.trim()
     // 档口名称与档口号至少一项；档口必须归属食堂。
@@ -100,8 +103,8 @@ fun PlaceEditorScreen(
             id = existing?.id,
             name = trimmedName,
             kind = kind,
-            school = school.trim().takeIf { it.isNotEmpty() },
-            campus = campus.trim().takeIf { it.isNotEmpty() },
+            school = effectiveSchool.trim().takeIf { it.isNotEmpty() },
+            campus = effectiveCampus.trim().takeIf { it.isNotEmpty() },
             floor = floor.trim().takeIf { it.isNotEmpty() },
             parentCanteenId = parentCanteenId,
             stallNumber = trimmedNumber.takeIf { it.isNotEmpty() },
@@ -239,25 +242,27 @@ fun PlaceEditorScreen(
                     )
                 }
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedTextField(
-                        value = school,
-                        onValueChange = { school = it },
-                        label = { Text("学校") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("place_field_school"),
-                    )
-                    OutlinedTextField(
-                        value = campus,
-                        onValueChange = { campus = it },
-                        label = { Text("校区") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("place_field_campus"),
-                    )
+                if (showSchoolCampus) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = school,
+                            onValueChange = { school = it },
+                            label = { Text("学校") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("place_field_school"),
+                        )
+                        OutlinedTextField(
+                            value = campus,
+                            onValueChange = { campus = it },
+                            label = { Text("校区") },
+                            singleLine = true,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("place_field_campus"),
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = aliases,

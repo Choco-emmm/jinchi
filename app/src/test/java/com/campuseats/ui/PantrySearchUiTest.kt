@@ -44,10 +44,10 @@ class PantrySearchUiTest {
         composeRule.onNodeWithTag("pantry_card_current").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_other-current").assertDoesNotExist()
 
-        composeRule.onNodeWithTag("pantry_toggle_depleted").performClick()
+        composeRule.onNodeWithTag("pantry_partition_history").performClick()
         composeRule.onNodeWithTag("pantry_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_history").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_toggle_stock").performClick()
+        composeRule.onNodeWithTag("pantry_partition_pantry").performClick()
         composeRule.onNodeWithTag("pantry_card_current").assertIsDisplayed()
 
         composeRule.onNodeWithTag("pantry_search_clear").performClick()

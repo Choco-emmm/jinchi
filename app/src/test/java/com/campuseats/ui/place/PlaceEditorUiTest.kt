@@ -96,4 +96,50 @@ class PlaceEditorUiTest {
         composeRule.onNodeWithTag("place_kind_CANTEEN").performClick()
         composeRule.onNodeWithTag("place_editor_save").assertIsNotEnabled()
     }
+
+    @Test
+    fun nonCampusKindsHideSchoolAndCampusAndOmitThemOnSave() {
+        val saved = mutableListOf<PlaceDraft>()
+        composeRule.setThemedContent {
+            PlaceEditorScreen(
+                existing = null,
+                initialParentCanteenId = null,
+                canteens = listOf(canteen),
+                onBack = {},
+                onSave = { saved += it },
+            )
+        }
+
+        // 默认通用场所：不显示学校与校区。
+        composeRule.onNodeWithTag("place_field_school").assertDoesNotExist()
+        composeRule.onNodeWithTag("place_field_campus").assertDoesNotExist()
+
+        // 切到食堂：显示并可填写学校与校区。
+        composeRule.onNodeWithTag("place_kind_CANTEEN").performClick()
+        composeRule.onNodeWithTag("place_field_school").assertExists().performTextInput("广工")
+        composeRule.onNodeWithTag("place_field_campus").assertExists().performTextInput("大学城")
+
+        // 切到档口：归属食堂自带学校与校区，不再重复让用户填。
+        composeRule.onNodeWithTag("place_kind_STALL").performClick()
+        composeRule.onNodeWithTag("place_field_school").assertDoesNotExist()
+        composeRule.onNodeWithTag("place_field_campus").assertDoesNotExist()
+
+        // 切到普通餐厅与饮品店：隐藏学校与校区，且保存时不带出先前填写的校园字段。
+        composeRule.onNodeWithTag("place_kind_DRINK_SHOP").performClick()
+        composeRule.onNodeWithTag("place_field_school").assertDoesNotExist()
+        composeRule.onNodeWithTag("place_field_campus").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("place_kind_RESTAURANT").performClick()
+        composeRule.onNodeWithTag("place_field_school").assertDoesNotExist()
+        composeRule.onNodeWithTag("place_field_campus").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("place_field_name").performTextInput("阿强烧腊")
+        composeRule.onNodeWithTag("place_editor_save").performClick()
+
+        assertThat(saved).hasSize(1)
+        val draft = saved.single()
+        assertThat(draft.kind).isEqualTo(PlaceKind.RESTAURANT)
+        assertThat(draft.school).isNull()
+        assertThat(draft.campus).isNull()
+    }
 }

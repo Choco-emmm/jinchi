@@ -9,6 +9,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.unit.dp
 import androidx.navigation.NavGraphBuilder
 import androidx.navigation.NavHostController
 import androidx.navigation.NavType
@@ -153,6 +154,8 @@ internal fun NavGraphBuilder.mealDestinations(
         val purchases by remember { container.groupBuyOrderRepository.observeOrders() }.collectAsState(initial = emptyList())
         val inventory by remember { container.pantryRepository.observeAll() }.collectAsState(initial = emptyList())
         val direct by remember { container.pantryRepository.observePurchases() }.collectAsState(initial = emptyList())
+        var editingPantry by remember { mutableStateOf<com.campuseats.storage.PantryItem?>(null) }
+        var editingDepletedSpend by remember { mutableStateOf<com.campuseats.storage.PantryItem?>(null) }
         MealReviewScreen(
             onRepeat = { record ->
                 mealPrefill = MealRecordDraft(
@@ -176,8 +179,94 @@ internal fun NavGraphBuilder.mealDestinations(
             onEditRecord = { record ->
                 navController.navigate(AppRoutes.editMealRecord(record.id, record.merchantId))
             },
+            onOpenActivity = { activityId ->
+                navController.navigate(AppRoutes.groupActivityDetail(activityId))
+            },
+            onEditPantryItem = { item ->
+                if (item.isDepleted) {
+                    editingDepletedSpend = item
+                } else {
+                    editingPantry = item
+                }
+            },
             onBack = { navController.popBackStack() },
         )
+        editingPantry?.let { target ->
+            com.campuseats.ui.pantry.PantryEditorDialog(
+                existing = target,
+                merchants = currentActiveMerchants(),
+                todayEpochDay = container.clock.today().toEpochDay().toInt(),
+                onDismiss = { editingPantry = null },
+                onSave = { draft ->
+                    container.pantryRepository.editStock(target, draft)
+                    editingPantry = null
+                },
+                onDelete = {
+                    container.pantryRepository.delete(target.id)
+                    editingPantry = null
+                },
+            )
+        }
+        editingDepletedSpend?.let { target ->
+            var amountText by remember(target.id) {
+                mutableStateOf(
+                    target.allocatedPaidCents?.let { com.campuseats.core.Money.formatYuanPlain(it) }.orEmpty(),
+                )
+            }
+            var errorText by remember(target.id) { mutableStateOf<String?>(null) }
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { editingDepletedSpend = null },
+                title = { androidx.compose.material3.Text("更正囤货支出") },
+                text = {
+                    androidx.compose.foundation.layout.Column(
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                    ) {
+                        androidx.compose.material3.Text(
+                            "${target.itemName}（已用完批次）当前计入支出 ${com.campuseats.core.Money.formatYuan(target.allocatedPaidCents)}。留空保存可从支出中移除。",
+                            style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                        )
+                        androidx.compose.material3.OutlinedTextField(
+                            value = amountText,
+                            onValueChange = { amountText = it; errorText = null },
+                            label = { androidx.compose.material3.Text("这批实付总额（元，留空清除）") },
+                            singleLine = true,
+                        )
+                        errorText?.let {
+                            androidx.compose.material3.Text(
+                                it,
+                                color = androidx.compose.material3.MaterialTheme.colorScheme.error,
+                                style = androidx.compose.material3.MaterialTheme.typography.bodySmall,
+                            )
+                        }
+                    }
+                },
+                confirmButton = {
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            val trimmed = amountText.trim()
+                            val parsed = if (trimmed.isEmpty()) null else com.campuseats.core.Money.parseYuanToCents(trimmed)
+                            if (trimmed.isNotEmpty() && (parsed == null || parsed < 0)) {
+                                errorText = "请输入有效金额"
+                            } else {
+                                scope.launch {
+                                    runCatching { container.pantryRepository.updateStandaloneAllocatedPaid(target.id, parsed) }
+                                        .onSuccess {
+                                            editingDepletedSpend = null
+                                            showMessage("已更新该批囤货支出")
+                                        }
+                                        .onFailure { showMessage(it.message ?: "更新失败") }
+                                }
+                            }
+                        },
+                    ) { androidx.compose.material3.Text("保存") }
+                },
+                dismissButton = {
+                    androidx.compose.material3.TextButton(onClick = { editingDepletedSpend = null }) {
+                        androidx.compose.material3.Text("取消")
+                    }
+                },
+            )
+        }
     }
 
     composable(AppRoutes.MEAL_CALENDAR) {

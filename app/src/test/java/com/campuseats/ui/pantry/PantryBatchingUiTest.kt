@@ -121,8 +121,14 @@ class PantryBatchingUiTest {
         // 展开后逐批数量 / 日期 / 价格可查。
         composeRule.onNodeWithTag("pantry_card_a").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_b").assertIsDisplayed()
-        // 不同来源 / 品名不强并，独立成组。
+        // 不同来源 / 品名不强并，单批直接渲染扁平卡片，不再包外层组头和重复扣减按钮。
         composeRule.onNodeWithTag("pantry_group_c").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_card_c").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_group_consume_c").assertDoesNotExist()
+        composeRule.onNodeWithTag("pantry_group_expand_c").assertDoesNotExist()
+        // 顶部统一分区芯片已承接现货/历史切换，不再重复渲染第二排现货/历史开关。
+        composeRule.onNodeWithTag("pantry_toggle_stock").assertDoesNotExist()
+        composeRule.onNodeWithTag("pantry_toggle_depleted").assertDoesNotExist()
     }
 
     @Test

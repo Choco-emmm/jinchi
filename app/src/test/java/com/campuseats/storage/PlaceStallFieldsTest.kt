@@ -61,6 +61,9 @@ class PlaceStallFieldsTest {
         assertThat(listed.locationNote).isEqualTo("上扶梯左手边")
         assertThat(listed.aliases).containsExactly("泰岛")
         assertThat(stall.floor).isEqualTo("二楼")
+        // 档口自动沿用所属食堂的学校与校区。
+        assertThat(listed.school).isEqualTo("广东工业大学")
+        assertThat(listed.campus).isEqualTo("大学城校区")
     }
 
     @Test

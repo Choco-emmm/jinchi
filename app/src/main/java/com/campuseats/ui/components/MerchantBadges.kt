@@ -11,6 +11,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
@@ -36,6 +37,9 @@ fun StatusPill(
             style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = fontFeatureSettings),
             fontWeight = FontWeight.Medium,
             color = contentColor,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
             modifier = textModifier,
         )
     }

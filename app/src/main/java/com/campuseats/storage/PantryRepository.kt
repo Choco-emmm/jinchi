@@ -199,19 +199,58 @@ class PantryRepository(
                 "购买总份数不能少于原入库量"
             }
         }
-        // 购买总份数变了但没手动改参考单价时，按这单已分摊的实付总额重新折算，避免参考价停在旧值。
+        // 购买总份数变了但没手动改参考单价时，按这单已分摊的实付总额重新折算，避免参考价停在旧值；
+        // 若用户手动改了独立囤货（非订单一键入库）的参考单价或将其清空，同步重算计入支出的实付总额，
+        // 避免初次录入误填高价后永远锁死在月度支出里。
         val allocatedPaid = original.allocatedPaidCents
+        val nextAllocatedPaid = when {
+            original.sourceOrderId != null -> allocatedPaid
+            draft.referencePriceCents != original.referencePriceCents -> {
+                val unitPrice = draft.referencePriceCents
+                if (unitPrice == null) {
+                    null
+                } else {
+                    val count = (draft.purchasedQuantity
+                        ?: original.purchasedQuantity
+                        ?: original.initialStockQuantity
+                        ?: draft.quantity).coerceAtLeast(1)
+                    if (unitPrice <= Long.MAX_VALUE / count) unitPrice * count else null
+                }
+            }
+            else -> allocatedPaid
+        }
         val normalized = if (
             draft.purchasedQuantity != null &&
             draft.purchasedQuantity != original.purchasedQuantity &&
             draft.referencePriceCents == original.referencePriceCents &&
             allocatedPaid != null
         ) {
-            draft.copy(referencePriceCents = roundedUnitPriceCents(allocatedPaid, draft.purchasedQuantity))
+            draft.copy(
+                referencePriceCents = roundedUnitPriceCents(allocatedPaid, draft.purchasedQuantity),
+                allocatedPaidCents = nextAllocatedPaid,
+            )
         } else {
-            draft
+            draft.copy(allocatedPaidCents = nextAllocatedPaid)
         }
         return save(normalized, original)
+    }
+
+    /** 更正或清空独立囤货（含已耗尽批次）计入月度支出的实付总额；订单来源批次不走此口径。 */
+    suspend fun updateStandaloneAllocatedPaid(id: String, allocatedPaidCents: Long?): PantryItem {
+        require(allocatedPaidCents == null || allocatedPaidCents >= 0) { "实付金额不能为负" }
+        return database.withTransaction {
+            val existing = requireNotNull(dao.getById(id)) { "囤货记录不存在" }
+            require(existing.sourceOrderId == null) { "订单入库批次请到原订单核对实付金额" }
+            val count = (existing.purchasedQuantity ?: existing.initialStockQuantity ?: existing.quantity).coerceAtLeast(1)
+            val nextUnit = allocatedPaidCents?.let { roundedUnitPriceCents(it, count) }
+            val updated = existing.copy(
+                allocatedPaidCents = allocatedPaidCents,
+                referencePriceCents = nextUnit,
+                updatedAtEpochMillis = clock.nowEpochMillis(),
+            )
+            dao.update(updated)
+            updated.toDomain()
+        }
     }
 
     private suspend fun save(draft: PantryItemDraft, original: PantryItem?): PantryItem {
@@ -283,6 +322,7 @@ class PantryRepository(
             existing = existing,
         ).copy(
             id = existing?.id ?: draft.id?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+            allocatedPaidCents = if (original != null) draft.allocatedPaidCents else if (existing == null) draft.allocatedPaidCents else existing.allocatedPaidCents,
             // 再次入库数量大于 0 时清空耗尽状态；归零则写入耗尽时间。
             depletedAtEpochMillis = if (draft.quantity <= 0) now else null,
             createdAtEpochMillis = existing?.createdAtEpochMillis ?: now,

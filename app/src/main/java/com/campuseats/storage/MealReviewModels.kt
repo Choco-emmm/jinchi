@@ -41,11 +41,31 @@ data class ReviewSlotStat(
     val count: Int,
 )
 
+/** 计入已记支出的非用餐采购来源类型，供复盘页透明拆分对账。 */
+enum class ReviewPurchaseKind(val label: String) {
+    GROUP_BUY_ORDER("跟团订单"),
+    PANTRY_IMPORT("囤货入库"),
+    DIRECT_PURCHASE("自主采购"),
+}
+
+/** 单笔计入周期支出的采购明细（跟团订单 / 直接入库囤货 / 自主采购）。 */
+data class ReviewPurchaseEntry(
+    val id: String,
+    val kind: ReviewPurchaseKind,
+    val title: String,
+    val detail: String? = null,
+    val timeEpochMillis: Long,
+    val amountCents: Long,
+    val activityId: String? = null,
+    val pantryItemId: String? = null,
+)
+
 /**
  * 一个周期内的复盘汇总。
  *
  * 金额类字段在没有对应记录时为 `null`，界面按「— / 暂无」展示，绝不把未知价格记成 0 元。
- * [records] 保留周期内原始记录，方便界面追溯到原记录并进入编辑。
+ * [records] 保留周期内原始用餐记录，[purchaseEntries] 保留同期计入总支出的跟团/囤货/采购明细，
+ * 避免总额与下方原始记录列表对不上账。
  */
 data class ReviewSummary(
     val period: ReviewPeriod,
@@ -60,6 +80,9 @@ data class ReviewSummary(
     val dishes: List<ReviewDishStat>,
     val slots: List<ReviewSlotStat>,
     val consumedValueCents: Long? = null,
+    val mealSpentCents: Long? = null,
+    val purchaseSpentCents: Long? = null,
+    val purchaseEntries: List<ReviewPurchaseEntry> = emptyList(),
 ) {
     val hasData: Boolean get() = records.isNotEmpty() || spentCents != null || consumedValueCents != null
 }
@@ -89,15 +112,66 @@ object MealReviewAggregator {
         fun includes(time: Long): Boolean =
             Instant.ofEpochMilli(time).atZone(zoneId).toLocalDate() in periodStart..today
         val inPeriod = records.filter { includes(effectiveTime(it)) }
-        val purchases = orders.distinctBy { it.id }.filter { includes(it.createdAtEpochMillis) }
+        val orderEntries = orders.distinctBy { it.id }
+            .filter { includes(it.createdAtEpochMillis) }
             .mapNotNull { order ->
-                order.totalPaidCents ?: order.autoTotalCents.takeIf {
+                val amount = order.totalPaidCents ?: order.autoTotalCents.takeIf {
                     order.items.isNotEmpty() && order.items.all { line -> line.unitPriceCents > 0 }
+                } ?: return@mapNotNull null
+                val title = order.items.map { it.name.trim() }.filter { it.isNotEmpty() }
+                    .joinToString("、")
+                    .ifBlank { "跟团订单" }
+                ReviewPurchaseEntry(
+                    id = "order:${order.id}",
+                    kind = ReviewPurchaseKind.GROUP_BUY_ORDER,
+                    title = title,
+                    detail = "${order.itemCount} 件",
+                    timeEpochMillis = order.createdAtEpochMillis,
+                    amountCents = amount,
+                    activityId = order.activityId,
+                )
+            }
+        val pantryEntries = pantry.distinctBy { it.id }
+            .filter { it.sourceOrderId == null && includes(it.createdAtEpochMillis) }
+            .mapNotNull { item ->
+                val paid = item.allocatedPaidCents ?: return@mapNotNull null
+                val count = (item.purchasedQuantity ?: item.initialStockQuantity ?: item.quantity).coerceAtLeast(1)
+                val source = item.merchantId?.let { merchantNames[it] }
+                    ?: item.sourceLabel?.takeIf(String::isNotBlank)
+                val detail = buildString {
+                    append("$count ${item.unit}")
+                    source?.let { append(" · $it") }
+                    if (item.isDepleted) append(" · 已用完")
                 }
-            } + pantry.distinctBy { it.id }.filter {
-                it.sourceOrderId == null && includes(it.createdAtEpochMillis)
-            }.mapNotNull { it.allocatedPaidCents } +
-            direct.distinctBy { it.id }.filter { includes(it.boughtAt) }.mapNotNull { it.paid }
+                ReviewPurchaseEntry(
+                    id = "pantry:${item.id}",
+                    kind = ReviewPurchaseKind.PANTRY_IMPORT,
+                    title = item.itemName,
+                    detail = detail,
+                    timeEpochMillis = item.createdAtEpochMillis,
+                    amountCents = paid,
+                    pantryItemId = item.id,
+                )
+            }
+        val directEntries = direct.distinctBy { it.id }
+            .filter { includes(it.boughtAt) }
+            .mapNotNull { order ->
+                val paid = order.paid ?: return@mapNotNull null
+                val title = order.lines.map { it.name.trim() }.filter { it.isNotEmpty() }
+                    .joinToString("、")
+                    .ifBlank { order.source.ifBlank { "自主采购" } }
+                ReviewPurchaseEntry(
+                    id = "direct:${order.id}",
+                    kind = ReviewPurchaseKind.DIRECT_PURCHASE,
+                    title = title,
+                    detail = order.source.takeIf(String::isNotBlank),
+                    timeEpochMillis = order.boughtAt,
+                    amountCents = paid,
+                )
+            }
+        val purchaseEntries = (orderEntries + pantryEntries + directEntries)
+            .sortedByDescending { it.timeEpochMillis }
+        val purchaseSpentCents = if (purchaseEntries.isEmpty()) null else purchaseEntries.sumOf { it.amountCents }
         val inventory = inPeriod.flatMap { it.items }.filter { it.consumeId != null }
             .distinctBy { it.consumeId }.mapNotNull { it.consumeValueCents }
 
@@ -106,8 +180,8 @@ object MealReviewAggregator {
         val unknown = eaten.filter { costKind(it) == MealRecordCost.UNKNOWN }
         val gifted = inPeriod.filter { costKind(it) == MealRecordCost.GIFTED }
 
-        val spentCents = priced.sumOf { it.paidPriceCents ?: 0L }
-        val averageCents = if (priced.isEmpty()) null else spentCents / priced.size
+        val mealSpentCents = if (priced.isEmpty()) null else priced.sumOf { it.paidPriceCents ?: 0L }
+        val averageCents = if (priced.isEmpty()) null else (mealSpentCents ?: 0L) / priced.size
 
         val merchants = eaten
             .groupBy { record -> record.merchantId ?: "snapshot:" + record.merchantNameSnapshot.orEmpty() }
@@ -141,11 +215,17 @@ object MealReviewAggregator {
             }
             .sortedWith(compareByDescending<ReviewSlotStat> { it.count }.thenBy { it.label })
 
+        val totalSpentCents = if (mealSpentCents == null && purchaseSpentCents == null) {
+            null
+        } else {
+            (mealSpentCents ?: 0L) + (purchaseSpentCents ?: 0L)
+        }
+
         return ReviewSummary(
             period = period,
             records = inPeriod,
             eatenCount = eaten.size,
-            spentCents = if (priced.isEmpty() && purchases.isEmpty()) null else spentCents + purchases.sum(),
+            spentCents = totalSpentCents,
             consumedValueCents = inventory.takeIf { it.isNotEmpty() }?.sum(),
             pricedCount = priced.size,
             unknownCount = unknown.size,
@@ -154,6 +234,9 @@ object MealReviewAggregator {
             merchants = merchants,
             dishes = dishes,
             slots = slots,
+            mealSpentCents = mealSpentCents,
+            purchaseSpentCents = purchaseSpentCents,
+            purchaseEntries = purchaseEntries,
         )
     }
 

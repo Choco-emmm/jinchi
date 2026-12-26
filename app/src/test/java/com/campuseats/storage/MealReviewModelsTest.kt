@@ -114,6 +114,69 @@ class MealReviewModelsTest {
         // r5（10-02）在本月内。
         assertThat(month.eatenCount).isEqualTo(4)
         assertThat(month.spentCents).isEqualTo(4380L)
+        assertThat(month.mealSpentCents).isEqualTo(4380L)
+        assertThat(month.purchaseSpentCents).isNull()
+        assertThat(month.purchaseEntries).isEmpty()
+    }
+
+    @Test
+    fun summaryBreaksDownMealAndPurchaseSpendWithTraceableEntries() {
+        val standalonePantry = PantryItem(
+            id = "p-1",
+            merchantId = "m-b",
+            itemName = "贝果整箱",
+            quantity = 6,
+            purchasedQuantity = 6,
+            allocatedPaidCents = 6000L,
+            unit = "袋",
+            storageType = PantryStorageType.FREEZER,
+            producedOnEpochDay = null,
+            expiresOnEpochDay = null,
+            referencePriceCents = 1000L,
+            sourceOrderId = null,
+            note = null,
+            depletedAtEpochMillis = null,
+            createdAtEpochMillis = at(3, 14, 0),
+            updatedAtEpochMillis = at(3, 14, 0),
+        )
+        val orderBackedPantry = standalonePantry.copy(
+            id = "p-2",
+            sourceOrderId = "o-1",
+            allocatedPaidCents = 4500L,
+        )
+        val order = GroupBuyOrder(
+            id = "o-1",
+            activityId = "act-1",
+            items = listOf(GroupBuyOrderItem(name = "海盐卷", quantity = 3, unitPriceCents = 1500L)),
+            totalPaidCents = 4500L,
+            totalManuallyOverridden = true,
+            shipDateEpochDay = null,
+            courier = null,
+            origin = null,
+            createdAtEpochMillis = at(5, 10, 0),
+            updatedAtEpochMillis = at(5, 10, 0),
+        )
+
+        val month = MealReviewAggregator.summarize(
+            records = records,
+            period = ReviewPeriod.MONTH,
+            nowEpochMillis = now,
+            zoneId = zone,
+            merchantNames = names,
+            orders = listOf(order),
+            pantry = listOf(standalonePantry, orderBackedPantry),
+        )
+
+        assertThat(month.mealSpentCents).isEqualTo(4380L)
+        // 仅计跟团订单 4500 + 独立囤货 6000，不重复计订单入库的 orderBackedPantry。
+        assertThat(month.purchaseSpentCents).isEqualTo(10_500L)
+        assertThat(month.spentCents).isEqualTo(14_880L)
+        assertThat(month.purchaseEntries.map { it.kind }).containsExactly(
+            ReviewPurchaseKind.GROUP_BUY_ORDER,
+            ReviewPurchaseKind.PANTRY_IMPORT,
+        ).inOrder()
+        assertThat(month.purchaseEntries[0].activityId).isEqualTo("act-1")
+        assertThat(month.purchaseEntries[1].pantryItemId).isEqualTo("p-1")
     }
 
     @Test

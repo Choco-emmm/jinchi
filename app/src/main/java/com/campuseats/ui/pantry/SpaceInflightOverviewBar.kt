@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
@@ -62,7 +63,7 @@ fun SpaceInflightOverviewBar(
     val totalStock = snapshot.zones.sumOf { it.currentItemCount }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
         modifier = modifier
@@ -70,7 +71,7 @@ fun SpaceInflightOverviewBar(
             .testTag(testTag),
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = if (expanded) 12.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             Row(
@@ -80,30 +81,39 @@ fun SpaceInflightOverviewBar(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                val summaryText = buildString {
+                    append("现货 $totalStock 件")
+                    if (snapshot.pendingShipmentItemCount > 0) {
+                        append(" · 待发货 ${snapshot.pendingShipmentItemCount} 件")
+                    }
+                    if (snapshot.inflightItemCount > 0) {
+                        append(" · 运输中 ${snapshot.inflightItemCount} 件")
+                    }
+                    if (snapshot.awaitingImportItemCount > 0) {
+                        append(" · 待入库 ${snapshot.awaitingImportItemCount} 件")
+                    }
+                }
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
-                        text = "空间与在途排单",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        text = "空间",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = buildString {
-                            append("现货 $totalStock 件")
-                            if (snapshot.pendingShipmentItemCount > 0) {
-                                append(" · 待发货 ${snapshot.pendingShipmentItemCount} 件")
-                            }
-                            append(" · 运输中 ${snapshot.inflightItemCount} 件")
-                            if (snapshot.awaitingImportItemCount > 0) {
-                                append(" · 待入库 ${snapshot.awaitingImportItemCount} 件")
-                            }
-                        },
+                        text = summaryText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 IconButton(
                     onClick = { expanded = !expanded },
-                    modifier = Modifier.testTag("space_overview_toggle"),
+                    modifier = Modifier
+                        .size(36.dp)
+                        .testTag("space_overview_toggle"),
                 ) {
                     Icon(
                         imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,

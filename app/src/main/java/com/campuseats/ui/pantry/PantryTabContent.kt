@@ -3,6 +3,7 @@ package com.campuseats.ui.pantry
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +21,7 @@ import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Clear
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -213,6 +216,10 @@ fun PantryTabContent(
     }
     val searchActive = searchQuery.isNotBlank()
 
+    val inflightCount = spaceSnapshot.pendingShipmentOrders.size +
+        spaceSnapshot.inflightOrders.size +
+        spaceSnapshot.receivedOrders.size
+
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -223,11 +230,15 @@ fun PantryTabContent(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             item(span = { GridItemSpan(maxLineSpan) }) {
                 PantryPartitionRow(
                     partition = partition,
+                    stockCount = filteredStock.size,
+                    inflightCount = inflightCount,
+                    wantCount = replenishment.size,
+                    depletedCount = filteredDepleted.size,
                     onSelect = ::choosePartition,
                 )
             }
@@ -253,11 +264,6 @@ fun PantryTabContent(
                             onGridChange = onGridChange,
                             sortOption = sortOption,
                             onSortChange = { sortName = it.name },
-                            showDepleted = showDepleted,
-                            stockCount = filteredStock.size,
-                            depletedCount = filteredDepleted.size,
-                            onToggleStock = { choosePartition(PantryPartition.PANTRY) },
-                            onToggleDepleted = { choosePartition(PantryPartition.HISTORY) },
                             recognition = recognition,
                             photoPort = photoPort,
                             visionDecision = visionDecision,
@@ -356,11 +362,6 @@ fun PantryTabContent(
                             onGridChange = onGridChange,
                             sortOption = sortOption,
                             onSortChange = { sortName = it.name },
-                            showDepleted = showDepleted,
-                            stockCount = filteredStock.size,
-                            depletedCount = filteredDepleted.size,
-                            onToggleStock = { choosePartition(PantryPartition.PANTRY) },
-                            onToggleDepleted = { choosePartition(PantryPartition.HISTORY) },
                             recognition = recognition,
                             photoPort = photoPort,
                             visionDecision = visionDecision,
@@ -528,14 +529,29 @@ fun PantryTabContent(
 @Composable
 private fun PantryPartitionRow(
     partition: PantryPartition,
+    stockCount: Int,
+    inflightCount: Int,
+    wantCount: Int,
+    depletedCount: Int,
     onSelect: (PantryPartition) -> Unit,
 ) {
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
         PantryPartition.entries.forEach { next ->
+            val label = when (next) {
+                PantryPartition.PANTRY -> "${next.label} $stockCount"
+                PantryPartition.INFLIGHT -> if (inflightCount > 0) "${next.label} $inflightCount" else next.label
+                PantryPartition.WANT -> if (wantCount > 0) "${next.label} $wantCount" else next.label
+                PantryPartition.HISTORY -> "${next.label} $depletedCount"
+            }
             FilterChip(
                 selected = partition == next,
                 onClick = { onSelect(next) },
-                label = { Text(next.label) },
+                label = { Text(label) },
                 modifier = Modifier.testTag(next.tag),
             )
         }
@@ -552,11 +568,6 @@ private fun PantryControls(
     onGridChange: (Boolean) -> Unit,
     sortOption: PantrySortOption,
     onSortChange: (PantrySortOption) -> Unit,
-    showDepleted: Boolean,
-    stockCount: Int,
-    depletedCount: Int,
-    onToggleStock: () -> Unit,
-    onToggleDepleted: () -> Unit,
     recognition: OrderRecognitionService?,
     photoPort: MealPhotoPort?,
     visionDecision: VisionDecision?,
@@ -564,22 +575,7 @@ private fun PantryControls(
     onManualClick: () -> Unit,
     visionGuidance: (@Composable () -> Unit)?,
 ) {
-    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = !showDepleted,
-                onClick = onToggleStock,
-                label = { Text("当前现货 $stockCount") },
-                modifier = Modifier.testTag("pantry_toggle_stock"),
-            )
-            FilterChip(
-                selected = showDepleted,
-                onClick = onToggleDepleted,
-                label = { Text("历史批次 $depletedCount") },
-                modifier = Modifier.testTag("pantry_toggle_depleted"),
-            )
-        }
-
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = searchQuery,
             onValueChange = onSearchChange,
@@ -601,7 +597,13 @@ private fun PantryControls(
             },
         )
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             ZoneFilterChip(
                 label = "全部温区",
                 selected = zoneFilter == null,
@@ -622,12 +624,15 @@ private fun PantryControls(
                 tag = "pantry_zone_UNSET",
                 onClick = { onZoneChange(PantryStorageType.UNSET) },
             )
-            TextButton(onClick = { onGridChange(!grid) }) {
-                Text(if (grid) "列表" else "网格")
-            }
         }
 
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
             PantrySortOption.entries.forEach { option ->
                 FilterChip(
                     selected = sortOption == option,
@@ -639,23 +644,35 @@ private fun PantryControls(
         }
 
         val entryDisabled = visionDecision is VisionDecision.EntryDisabled
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (visionDecision !is VisionDecision.EntryHidden) {
-                OutlinedButton(
-                    onClick = onImportClick,
-                    enabled = recognition != null && photoPort != null,
-                    modifier = Modifier.testTag("pantry_import_button"),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(
+                    onClick = onManualClick,
+                    modifier = Modifier.testTag("pantry_add_button"),
                 ) {
-                    Text(if (entryDisabled) "识图暂不可用" else "截图识别")
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("入库")
+                }
+                if (visionDecision !is VisionDecision.EntryHidden) {
+                    OutlinedButton(
+                        onClick = onImportClick,
+                        enabled = recognition != null && photoPort != null,
+                        modifier = Modifier.testTag("pantry_import_button"),
+                    ) {
+                        Text(if (entryDisabled) "识图暂不可用" else "截图识别")
+                    }
                 }
             }
-            TextButton(
-                onClick = onManualClick,
-                modifier = Modifier.testTag("pantry_add_button"),
-            ) {
-                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(4.dp))
-                Text("入库")
+            TextButton(onClick = { onGridChange(!grid) }) {
+                Text(if (grid) "列表" else "网格")
             }
         }
 
@@ -708,7 +725,10 @@ private fun PantryEmptyState(
     }
 }
 
-/** 聚合组卡片：头部展示总量、批次数与最近到期日；展开后逐批查看数量、日期与价格。 */
+/**
+ * 现货条目呈现：单批直接渲染单层扁平卡片（不套组壳、不重复品名与按钮）；
+ * 多批合为单张分组卡片，展开后以分割线与紧凑批次行展示每批数量、日期与价格，避免卡片套卡片。
+ */
 @Composable
 private fun PantryGroupCard(
     group: PantryBatchGroup,
@@ -727,7 +747,30 @@ private fun PantryGroupCard(
 ) {
     val firstBatch = group.batches.first()
     val groupTag = "pantry_group_${firstBatch.id}"
-    // 默认展开：单批也保留既有批次卡片与扣减/编辑/记餐入口，旧稳定 tag 保持可达。
+
+    if (group.batches.size == 1) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag(groupTag),
+        ) {
+            PantryItemCard(
+                item = firstBatch,
+                merchantName = firstBatch.merchantId?.let { merchantNames[it] },
+                todayEpochDay = todayEpochDay,
+                depleted = depleted,
+                grid = grid,
+                onConsume = { onConsume(firstBatch) },
+                onAdjust = { onAdjust(firstBatch) },
+                onOpenEditor = { onOpenEditor(firstBatch) },
+                onOpenMerchant = { firstBatch.merchantId?.let(onOpenMerchant) },
+                onLogMeal = { onLogMeal(firstBatch) },
+                onStapleFromPantry = { onStapleFromPantry(firstBatch) },
+            )
+        }
+        return
+    }
+
     var expanded by rememberSaveable(groupTag) { mutableStateOf(true) }
     val freshness = group.freshness(todayEpochDay)
     val semantic = LocalSemanticColors.current
@@ -747,20 +790,28 @@ private fun PantryGroupCard(
                 append(" · ${groupExpiryLabel(group, todayEpochDay)}")
             }
             val titleColumn: @Composable (Modifier) -> Unit = { modifier ->
-                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = group.itemName,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
+                Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = group.itemName,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (!grid) {
+                            PantryFreshnessPill(freshness = freshness, semantic = semantic)
+                        }
+                    }
+                    SourceLine(
                         text = groupSourceLine(group, merchantNames),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                        bound = firstBatch.merchantId != null,
+                        onClick = { firstBatch.merchantId?.let(onOpenMerchant) },
+                        itemId = firstBatch.id,
                     )
                     Text(
                         text = groupSummary,
@@ -775,7 +826,10 @@ private fun PantryGroupCard(
             val toggleExpanded = { expanded = !expanded }
 
             if (grid) {
-                // 双列卡片宽度有限：标题与汇总占满整行，胶囊和操作按钮另起一行，避免文字贴边和逐字换行。
+                FoodArtImage(
+                    input = firstBatch.foodArtInput(),
+                    modifier = Modifier.fillMaxWidth().height(84.dp),
+                )
                 titleColumn(Modifier.fillMaxWidth())
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -806,26 +860,27 @@ private fun PantryGroupCard(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
+                    FoodArtImage(
+                        input = firstBatch.foodArtInput(),
+                        modifier = Modifier.padding(end = 10.dp).size(44.dp),
+                    )
                     titleColumn(Modifier.weight(1f))
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        PantryFreshnessPill(freshness = freshness, semantic = semantic)
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(
-                                onClick = consumeGroup,
-                                enabled = group.totalQuantity > 0,
-                                modifier = Modifier.testTag("pantry_group_consume_${firstBatch.id}"),
-                            ) {
-                                Icon(Icons.Default.Remove, contentDescription = "扣减一份")
-                            }
-                            IconButton(
-                                onClick = toggleExpanded,
-                                modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
-                            ) {
-                                Icon(
-                                    imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                                    contentDescription = if (expanded) "收起批次" else "展开批次",
-                                )
-                            }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = consumeGroup,
+                            enabled = group.totalQuantity > 0,
+                            modifier = Modifier.testTag("pantry_group_consume_${firstBatch.id}"),
+                        ) {
+                            Icon(Icons.Default.Remove, contentDescription = "扣减一份")
+                        }
+                        IconButton(
+                            onClick = toggleExpanded,
+                            modifier = Modifier.testTag("pantry_group_expand_${firstBatch.id}"),
+                        ) {
+                            Icon(
+                                imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                contentDescription = if (expanded) "收起批次" else "展开批次",
+                            )
                         }
                     }
                 }
@@ -833,20 +888,126 @@ private fun PantryGroupCard(
 
             if (expanded) {
                 group.batches.forEach { item ->
-                    PantryItemCard(
+                    HorizontalDivider(
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                    )
+                    PantryBatchRow(
                         item = item,
-                        merchantName = item.merchantId?.let { merchantNames[it] },
                         todayEpochDay = todayEpochDay,
                         depleted = depleted,
                         grid = grid,
                         onConsume = { onConsume(item) },
                         onAdjust = { onAdjust(item) },
                         onOpenEditor = { onOpenEditor(item) },
-                        onOpenMerchant = { item.merchantId?.let(onOpenMerchant) },
                         onLogMeal = { onLogMeal(item) },
                         onStapleFromPantry = { onStapleFromPantry(item) },
                     )
                 }
+            }
+        }
+    }
+}
+
+/** 多批分组卡片内部的轻量批次行：不套外框、不重复商品名和来源，只展示本批日期、余量与操作。 */
+@Composable
+private fun PantryBatchRow(
+    item: PantryItem,
+    todayEpochDay: Int,
+    depleted: Boolean,
+    grid: Boolean,
+    onConsume: () -> Unit,
+    onAdjust: () -> Unit,
+    onOpenEditor: () -> Unit,
+    onLogMeal: () -> Unit,
+    onStapleFromPantry: () -> Unit,
+) {
+    val freshness = item.freshness(todayEpochDay)
+    val semantic = LocalSemanticColors.current
+    val dateLine = pantryDateLine(item, todayEpochDay)
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(if (depleted) Modifier else Modifier.clickable(onClick = onOpenEditor))
+            .padding(vertical = 4.dp)
+            .testTag("pantry_card_${item.id}"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        if (grid) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                PantryFreshnessPill(freshness = freshness, semantic = semantic)
+                Text(
+                    text = expiryRelativeLabel(item.daysUntilExpiry(todayEpochDay)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            PantryStepper(
+                item = item,
+                onConsume = onConsume,
+                onAdjust = onAdjust,
+                onOpenEditor = onOpenEditor,
+                compact = true,
+            )
+            CardActions(
+                depleted = depleted,
+                item = item,
+                onLogMeal = onLogMeal,
+                onOpenEditor = onOpenEditor,
+                onStapleFromPantry = onStapleFromPantry,
+            )
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        PantryFreshnessPill(freshness = freshness, semantic = semantic)
+                        Text(
+                            text = dateLine,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (item.referencePriceCents != null) {
+                        Text(
+                            text = "参考价 ${item.referencePriceText}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                PantryStepper(
+                    item = item,
+                    onConsume = onConsume,
+                    onAdjust = onAdjust,
+                    onOpenEditor = onOpenEditor,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+            ) {
+                CardActions(
+                    depleted = depleted,
+                    item = item,
+                    onLogMeal = onLogMeal,
+                    onOpenEditor = onOpenEditor,
+                    onStapleFromPantry = onStapleFromPantry,
+                )
             }
         }
     }
@@ -1043,7 +1204,7 @@ private fun PantryItemCard(
             if (grid) {
                 FoodArtImage(
                     input = item.foodArtInput(),
-                    modifier = Modifier.fillMaxWidth().height(96.dp),
+                    modifier = Modifier.fillMaxWidth().height(88.dp),
                 )
                 Text(
                     text = item.itemName,
@@ -1052,24 +1213,38 @@ private fun PantryItemCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     Text(
                         text = item.storageType.displayName,
-                        style = MaterialTheme.typography.bodyMedium,
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                    if (affiliation != null) {
+                        val affiliationModifier = Modifier
+                            .testTag(FoodArtTags.merchant(item.id))
+                            .then(if (item.merchantId != null) Modifier.clickable(onClick = onOpenMerchant) else Modifier)
+                        Text(
+                            text = "· $affiliation",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = affiliationModifier,
+                        )
+                    }
                 }
-                SourceLine(
-                    text = sourceLine,
-                    bound = item.merchantId != null,
-                    onClick = onOpenMerchant,
-                    itemId = item.id,
-                )
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
                     PantryFreshnessPill(freshness = freshness, semantic = semantic)
                     Text(
                         text = expiryRelativeLabel(item.daysUntilExpiry(todayEpochDay)),
                         style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
                 PantryStepper(
@@ -1094,10 +1269,14 @@ private fun PantryItemCard(
                 ) {
                     FoodArtImage(
                         input = item.foodArtInput(),
-                        modifier = Modifier.padding(end = 8.dp).size(44.dp),
+                        modifier = Modifier.padding(end = 10.dp).size(44.dp),
                     )
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            itemVerticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Text(
                                 text = item.itemName,
                                 style = MaterialTheme.typography.titleSmall,
@@ -1126,21 +1305,28 @@ private fun PantryItemCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
 
-                if (item.referencePriceCents != null) {
-                    Text(
-                        text = "参考价 ${item.referencePriceText}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (item.referencePriceCents != null) {
+                        Text(
+                            text = "参考价 ${item.referencePriceText}",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    } else {
+                        Spacer(Modifier.width(1.dp))
+                    }
+                    CardActions(
+                        depleted = depleted,
+                        item = item,
+                        onLogMeal = onLogMeal,
+                        onOpenEditor = onOpenEditor,
+                        onStapleFromPantry = onStapleFromPantry,
                     )
                 }
-
-                CardActions(
-                    depleted = depleted,
-                    item = item,
-                    onLogMeal = onLogMeal,
-                    onOpenEditor = onOpenEditor,
-                    onStapleFromPantry = onStapleFromPantry,
-                )
             }
         }
     }
@@ -1287,13 +1473,12 @@ private fun CardActions(
 private fun pantryDateLine(item: PantryItem, todayEpochDay: Int): String {
     val parts = mutableListOf<String>()
     item.producedOnEpochDay?.let { produced ->
-        val stored = todayEpochDay - produced
-        parts += "生产 ${LocalDate.ofEpochDay(produced.toLong()).format(PANTRY_DAY_FORMATTER)}（已存 ${stored} 天）"
+        parts += "生产 ${LocalDate.ofEpochDay(produced.toLong()).format(PANTRY_DAY_FORMATTER)}"
     }
     item.expiresOnEpochDay?.let { expiry ->
         val label = expiryRelativeLabel(item.daysUntilExpiry(todayEpochDay))
         parts += "到期 ${LocalDate.ofEpochDay(expiry.toLong()).format(PANTRY_DAY_FORMATTER)} · $label"
     }
     if (parts.isEmpty()) parts += "无到期日"
-    return parts.joinToString("，")
+    return parts.joinToString(" · ")
 }

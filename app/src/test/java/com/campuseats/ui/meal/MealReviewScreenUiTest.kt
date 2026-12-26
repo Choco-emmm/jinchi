@@ -143,4 +143,46 @@ class MealReviewScreenUiTest {
         composeRule.onNodeWithTag("review_period_MONTH").performClick()
         composeRule.onNodeWithTag("review_period_MONTH").assertIsDisplayed()
     }
+
+    @Test
+    fun showsPurchaseBreakdownAndAllowsOpeningPantryEntry() {
+        val pantryItem = com.campuseats.storage.PantryItem(
+            id = "p-1",
+            merchantId = "m-b",
+            itemName = "全麦贝果",
+            quantity = 4,
+            purchasedQuantity = 4,
+            allocatedPaidCents = 4800L,
+            unit = "袋",
+            storageType = com.campuseats.storage.PantryStorageType.FREEZER,
+            producedOnEpochDay = null,
+            expiresOnEpochDay = null,
+            referencePriceCents = 1200L,
+            sourceOrderId = null,
+            note = null,
+            depletedAtEpochMillis = null,
+            createdAtEpochMillis = at(8, 15, 0),
+            updatedAtEpochMillis = at(8, 15, 0),
+        )
+        var clickedPantryId: String? = null
+        composeRule.setThemedContent {
+            MealReviewScreen(
+                records = records,
+                merchantNames = names,
+                zoneId = zone,
+                nowEpochMillis = now,
+                hideAmounts = false,
+                onEditRecord = {},
+                onBack = {},
+                pantry = listOf(pantryItem),
+                onEditPantryItem = { clickedPantryId = it.id },
+            )
+        }
+
+        composeRule.onNodeWithTag("review_spent_breakdown").assertIsDisplayed()
+        composeRule.onNodeWithText("支出构成：用餐 ¥33.80 · 跟团/囤货 ¥48.00").assertIsDisplayed()
+        composeRule.onNodeWithTag("review_purchase_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("review_purchase_pantry:p-1").assertIsDisplayed().performClick()
+        assertThat(clickedPantryId).isEqualTo("p-1")
+    }
 }

@@ -32,9 +32,12 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.core.Money
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealReviewAggregator
+import com.campuseats.storage.PantryItem
 import com.campuseats.storage.ReviewPeriod
+import com.campuseats.storage.ReviewPurchaseEntry
 import com.campuseats.storage.ReviewSummary
 import com.campuseats.ui.components.JinchiCard
+import com.campuseats.ui.components.StatusPill
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -59,9 +62,12 @@ fun MealReviewScreen(
     onBack: () -> Unit,
     direct: List<com.campuseats.storage.Purchase> = emptyList(),
     orders: List<com.campuseats.storage.GroupBuyOrder> = emptyList(),
-    pantry: List<com.campuseats.storage.PantryItem> = emptyList(),
+    pantry: List<PantryItem> = emptyList(),
+    onOpenActivity: ((String) -> Unit)? = null,
+    onEditPantryItem: ((PantryItem) -> Unit)? = null,
 ) {
     var period by remember { mutableStateOf(ReviewPeriod.WEEK) }
+    val pantryById = remember(pantry) { pantry.associateBy { it.id } }
     val summary = remember(records, period, nowEpochMillis, merchantNames, orders, pantry, direct) {
         MealReviewAggregator.summarize(
             records = records,
@@ -158,25 +164,57 @@ fun MealReviewScreen(
                 )
             }
 
-            item {
-                Text(
-                    text = "原始记录",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            if (summary.records.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "原始记录",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                items(summary.records, key = { it.id }) { record ->
+                    ReviewRecordRow(
+                        record = record,
+                        merchantName = record.merchantId?.let { merchantNames[it] }
+                            ?: record.merchantNameSnapshot
+                            ?: "未绑定商家",
+                        zoneId = zoneId,
+                        hideAmounts = hideAmounts,
+                        onClick = { onEditRecord(record) },
+                    )
+                    if (onRepeat != null) {
+                        androidx.compose.material3.TextButton(onClick = { onRepeat(record) }) { Text("再吃一次") }
+                    }
+                }
             }
-            items(summary.records, key = { it.id }) { record ->
-                ReviewRecordRow(
-                    record = record,
-                    merchantName = record.merchantId?.let { merchantNames[it] }
-                        ?: record.merchantNameSnapshot
-                        ?: "未绑定商家",
-                    zoneId = zoneId,
-                    hideAmounts = hideAmounts,
-                    onClick = { onEditRecord(record) },
-                )
-                if (onRepeat != null) {
-                    androidx.compose.material3.TextButton(onClick = { onRepeat(record) }) { Text("再吃一次") }
+
+            if (summary.purchaseEntries.isNotEmpty()) {
+                item {
+                    Text(
+                        text = "跟团与囤货支出（${summary.purchaseEntries.size}）",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.testTag("review_purchase_section"),
+                    )
+                }
+                items(summary.purchaseEntries, key = { it.id }) { entry ->
+                    val onClick: (() -> Unit)? = when {
+                        entry.activityId != null && onOpenActivity != null -> {
+                            { onOpenActivity(entry.activityId) }
+                        }
+                        entry.pantryItemId != null && onEditPantryItem != null -> {
+                            pantryById[entry.pantryItemId]?.let { item ->
+                                { onEditPantryItem(item) }
+                            }
+                        }
+                        else -> null
+                    }
+                    ReviewPurchaseRow(
+                        entry = entry,
+                        zoneId = zoneId,
+                        hideAmounts = hideAmounts,
+                        onClick = onClick,
+                    )
                 }
             }
         }
@@ -205,6 +243,14 @@ private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
                     label = "单餐均价",
                     tag = "review_stat_average",
                     modifier = Modifier.weight(1f),
+                )
+            }
+            if (!hideAmounts && summary.purchaseSpentCents != null) {
+                Text(
+                    text = "支出构成：用餐 ${Money.formatYuan(summary.mealSpentCents ?: 0L)} · 跟团/囤货 ${Money.formatYuan(summary.purchaseSpentCents)}",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("review_spent_breakdown"),
                 )
             }
             if (!hideAmounts) {
@@ -312,6 +358,63 @@ private fun ReviewRecordRow(
             if (!hideAmounts) {
                 Text(
                     record.paidPriceText,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewPurchaseRow(
+    entry: ReviewPurchaseEntry,
+    zoneId: ZoneId,
+    hideAmounts: Boolean,
+    onClick: (() -> Unit)?,
+) {
+    JinchiCard(
+        onClick = onClick,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("review_purchase_${entry.id}"),
+    ) {
+        Row(
+            Modifier.padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    StatusPill(
+                        text = entry.kind.label,
+                        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Text(
+                        text = entry.title,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                    )
+                }
+                val meta = listOfNotNull(
+                    Instant.ofEpochMilli(entry.timeEpochMillis).atZone(zoneId).format(TIME_LABEL),
+                    entry.detail?.takeIf(String::isNotBlank),
+                ).joinToString(" · ")
+                Text(
+                    text = meta,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (!hideAmounts) {
+                Text(
+                    text = Money.formatYuan(entry.amountCents),
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
