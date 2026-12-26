@@ -1,0 +1,356 @@
+{
+  "schemaVersion": 2,
+  "mode": "FULL",
+  "exportedAtEpochMillis": 1797922800000,
+  "groupIds": ["g-campus", "g-west"],
+  "groups": [
+    {"id": "g-campus", "name": "大学城校区", "sortOrder": 0},
+    {"id": "g-west", "name": "西区饭搭子", "sortOrder": 1}
+  ],
+  "merchants": [
+    {
+      "id": "m-laowang",
+      "name": "老王手工饺子",
+      "aliases": ["老王饺子"],
+      "supplyMode": "CAMPUS_GROUP_MEAL",
+      "stance": "FAVORITE",
+      "notes": "手工现包，午饭和晚饭都有团",
+      "menuText": "猪肉白菜饺子 15\n酸汤水饺 16\n玉米鲜肉饺子 16",
+      "ruleNote": "每天上午开团，满 20 份截单",
+      "schedule": "PERMANENT",
+      "groupIds": ["g-campus", "g-west"],
+      "defaultPickupPointIds": ["pp-north", "pp-dorm"],
+      "isArchived": false
+    },
+    {
+      "id": "m-qinghe",
+      "name": "青禾轻食",
+      "aliases": ["青禾沙拉"],
+      "supplyMode": "CAMPUS_GROUP_MEAL",
+      "stance": "FAVORITE",
+      "notes": "低油少盐，鸡胸肉现煎",
+      "menuText": "鸡胸肉藜麦碗 19.9\n照烧豆腐饭 16.8\n牛油果沙拉 22",
+      "ruleNote": "工作日十点半开团",
+      "schedule": "PERMANENT",
+      "groupIds": ["g-campus"],
+      "defaultPickupPointIds": ["pp-north"],
+      "isArchived": false
+    },
+    {
+      "id": "m-amei",
+      "name": "阿梅煲仔饭",
+      "aliases": ["阿梅煲仔"],
+      "supplyMode": "CAMPUS_GROUP_MEAL",
+      "stance": "NEUTRAL",
+      "notes": "锅巴香，等待约十五分钟",
+      "menuText": "腊味煲仔饭 18\n滑鸡煲仔饭 17\n排骨煲仔饭 19",
+      "ruleNote": "每天下午开晚饭团",
+      "schedule": "PERMANENT",
+      "groupIds": ["g-west"],
+      "defaultPickupPointIds": ["pp-south"],
+      "isArchived": false
+    },
+    {
+      "id": "m-maixiang",
+      "name": "麦香早餐车",
+      "aliases": ["麦香早餐"],
+      "supplyMode": "DELIVERY",
+      "stance": "FAVORITE",
+      "notes": "七点前出摊，豆浆现磨",
+      "menuText": "鲜肉包 3\n豆浆 4\n鸡蛋饼 8",
+      "schedule": "PERMANENT",
+      "groupIds": ["g-west"],
+      "isArchived": false
+    },
+    {
+      "id": "m-shenye",
+      "name": "深夜粥铺",
+      "aliases": ["深夜粥"],
+      "supplyMode": "DELIVERY",
+      "stance": "TO_EXPLORE",
+      "notes": "夜宵时段营业到两点",
+      "menuText": "皮蛋瘦肉粥 12\n虾仁肠粉 14\n流沙包 8",
+      "schedule": "PERMANENT",
+      "groupIds": ["g-campus"],
+      "isArchived": false
+    },
+    {
+      "id": "m-snack",
+      "name": "山姆零食拼团",
+      "aliases": ["山姆拼团"],
+      "supplyMode": "ONLINE_BAKERY",
+      "stance": "NEUTRAL",
+      "notes": "整箱分装，次日到校门",
+      "menuText": "瑞士卷 68\n麻薯 36\n坚果礼盒 99",
+      "schedule": "PERMANENT",
+      "groupIds": ["g-west"],
+      "isArchived": false
+    }
+  ],
+  "channels": [
+    {
+      "id": "c-laowang",
+      "merchantId": "m-laowang",
+      "platform": "WECHAT_GROUP",
+      "label": "西区团餐 3 群",
+      "rawTarget": "3 群接龙",
+      "isPreferred": true
+    },
+    {
+      "id": "c-qinghe",
+      "merchantId": "m-qinghe",
+      "platform": "MINI_PROGRAM",
+      "label": "青禾团餐小程序",
+      "rawTarget": "青禾小程序",
+      "isPreferred": true
+    },
+    {
+      "id": "c-amei",
+      "merchantId": "m-amei",
+      "platform": "WECHAT_GROUP",
+      "label": "西区饭搭子群",
+      "rawTarget": "饭搭子群接龙",
+      "isPreferred": true
+    }
+  ],
+  "pickupPoints": [
+    {"id": "pp-north", "name": "北门快递站", "aliases": ["北门"], "sortOrder": 0, "createdAtEpochMillis": 1797904800000, "updatedAtEpochMillis": 1797904800000},
+    {"id": "pp-south", "name": "南苑食堂门口", "aliases": ["南苑"], "sortOrder": 1, "createdAtEpochMillis": 1797904800000, "updatedAtEpochMillis": 1797904800000},
+    {"id": "pp-dorm", "name": "二栋宿舍楼下", "aliases": ["二栋"], "sortOrder": 2, "createdAtEpochMillis": 1797904800000, "updatedAtEpochMillis": 1797904800000}
+  ],
+  "groupBuyActivities": [
+    {
+      "id": "a-laowang-lunch",
+      "merchantId": "m-laowang",
+      "activityMode": "CAMPUS_GROUP_MEAL",
+      "channelEntryId": "c-laowang",
+      "openAtEpochMillis": 1797904800000,
+      "cutoffAtEpochMillis": 1797924480000,
+      "cutoffIsEstimated": false,
+      "pickupAtEpochMillis": 1797925200000,
+      "summary": "猪肉白菜饺子 15 元 / 份，15:28 截单",
+      "isClosed": false,
+      "disposition": "WATCHING",
+      "tags": ["午饭", "手工现包"],
+      "pickupPointId": "pp-north",
+      "pickupPointRaw": "北门快递站",
+      "providedPickupPointIds": ["pp-north", "pp-dorm"],
+      "timeSource": "MANUAL",
+      "mealDateEpochDay": 20809,
+      "mealSlot": "LUNCH",
+      "bookingState": "ACCEPTING",
+      "followed": true,
+      "createdAtEpochMillis": 1797904800000,
+      "updatedAtEpochMillis": 1797904800000
+    },
+    {
+      "id": "a-qinghe-lunch",
+      "merchantId": "m-qinghe",
+      "activityMode": "CAMPUS_GROUP_MEAL",
+      "channelEntryId": "c-qinghe",
+      "openAtEpochMillis": 1797906600000,
+      "cutoffAtEpochMillis": 1797933600000,
+      "pickupAtEpochMillis": 1797935400000,
+      "summary": "鸡胸肉藜麦碗 19.9 元，18:00 截单",
+      "isClosed": false,
+      "disposition": "WATCHING",
+      "tags": ["轻食"],
+      "pickupPointId": "pp-north",
+      "pickupPointRaw": "北门快递站",
+      "providedPickupPointIds": ["pp-north"],
+      "timeSource": "MANUAL",
+      "mealDateEpochDay": 20809,
+      "mealSlot": "LUNCH",
+      "bookingState": "ACCEPTING",
+      "followed": false,
+      "createdAtEpochMillis": 1797906600000,
+      "updatedAtEpochMillis": 1797906600000
+    },
+    {
+      "id": "a-amei-dinner",
+      "merchantId": "m-amei",
+      "activityMode": "CAMPUS_GROUP_MEAL",
+      "channelEntryId": "c-amei",
+      "openAtEpochMillis": 1797912000000,
+      "cutoffAtEpochMillis": 1797928200000,
+      "pickupAtEpochMillis": 1797931800000,
+      "summary": "腊味煲仔饭 18 元，17:30 南苑取餐",
+      "isClosed": false,
+      "disposition": "JOINED",
+      "tags": ["晚饭"],
+      "pickupPointId": "pp-south",
+      "pickupPointRaw": "南苑食堂门口",
+      "providedPickupPointIds": ["pp-south", "pp-north"],
+      "timeSource": "MANUAL",
+      "mealDateEpochDay": 20809,
+      "mealSlot": "DINNER",
+      "bookingState": "ACCEPTING",
+      "followed": true,
+      "actualPickupPointId": "pp-south",
+      "pickupNote": "下课后顺路取",
+      "createdAtEpochMillis": 1797912000000,
+      "updatedAtEpochMillis": 1797912000000
+    },
+    {
+      "id": "a-snack-online",
+      "merchantId": "m-snack",
+      "activityMode": "ONLINE_GROUP_BUY",
+      "openAtEpochMillis": 1797987600000,
+      "cutoffAtEpochMillis": 1798027200000,
+      "summary": "瑞士卷和麻薯整箱拼团，明天 20:00 截单",
+      "isClosed": false,
+      "disposition": "PENDING",
+      "tags": ["零食", "拼团"],
+      "timeSource": "MANUAL",
+      "mealDateEpochDay": 20810,
+      "bookingState": "ACCEPTING",
+      "followed": false,
+      "createdAtEpochMillis": 1797922800000,
+      "updatedAtEpochMillis": 1797922800000
+    }
+  ],
+  "groupBuyOrders": [
+    {
+      "id": "o-amei-dinner",
+      "activityId": "a-amei-dinner",
+      "items": [
+        {"name": "腊味煲仔饭", "quantity": 1, "unitPriceCents": 1800},
+        {"name": "冻柠茶", "quantity": 1, "unitPriceCents": 600}
+      ],
+      "totalPaidCents": 2400,
+      "totalManuallyOverridden": false,
+      "pickupPointId": "pp-south",
+      "pickupPointRaw": "南苑食堂门口",
+      "received": false,
+      "createdAtEpochMillis": 1797912300000,
+      "updatedAtEpochMillis": 1797912300000
+    }
+  ],
+  "meals": [
+    {
+      "id": "meal-laowang-1",
+      "merchantId": "m-laowang",
+      "channelEntryId": "c-laowang",
+      "eatenAtEpochMillis": 1797843600000,
+      "mealSlot": "LUNCH",
+      "itemNames": ["猪肉白菜饺子"],
+      "paidPriceCents": 1500,
+      "sentiment": "GOOD",
+      "reviewNote": "皮薄馅足，醋很香",
+      "createdAtEpochMillis": 1797843600000,
+      "updatedAtEpochMillis": 1797843600000
+    },
+    {
+      "id": "meal-qinghe-1",
+      "merchantId": "m-qinghe",
+      "channelEntryId": "c-qinghe",
+      "eatenAtEpochMillis": 1797847200000,
+      "mealSlot": "LUNCH",
+      "itemNames": ["鸡胸肉藜麦碗"],
+      "paidPriceCents": 1990,
+      "sentiment": "GOOD",
+      "reviewNote": "酱汁分开装，蔬菜新鲜",
+      "createdAtEpochMillis": 1797847200000,
+      "updatedAtEpochMillis": 1797847200000
+    },
+    {
+      "id": "meal-maixiang-1",
+      "merchantId": "m-maixiang",
+      "eatenAtEpochMillis": 1797814800000,
+      "mealSlot": "BREAKFAST",
+      "itemNames": ["鲜肉包", "豆浆"],
+      "paidPriceCents": 700,
+      "sentiment": "GOOD",
+      "createdAtEpochMillis": 1797814800000,
+      "updatedAtEpochMillis": 1797814800000
+    }
+  ],
+  "pantryItems": [
+    {
+      "id": "p-pantry-milk",
+      "merchantId": "m-maixiang",
+      "itemName": "鲜牛奶",
+      "quantity": 4,
+      "unit": "盒",
+      "storageType": "FRIDGE",
+      "producedOnEpochDay": 20808,
+      "expiresOnEpochDay": 20811,
+      "reminderDaysBefore": 3,
+      "referencePriceCents": 450,
+      "createdAtEpochMillis": 1797904800000,
+      "updatedAtEpochMillis": 1797904800000,
+      "purchasedQuantity": 6,
+      "initialStockQuantity": 6,
+      "allocatedPaidCents": 2700,
+      "consumedQuantity": 2
+    },
+    {
+      "id": "p-pantry-dumpling",
+      "merchantId": "m-laowang",
+      "itemName": "速冻玉米饺",
+      "quantity": 1,
+      "unit": "袋",
+      "storageType": "FREEZER",
+      "producedOnEpochDay": 20810,
+      "expiresOnEpochDay": 20829,
+      "reminderDaysBefore": 3,
+      "referencePriceCents": 1600,
+      "createdAtEpochMillis": 1797921000000,
+      "updatedAtEpochMillis": 1797921000000
+    },
+    {
+      "id": "p-pantry-egg",
+      "itemName": "鸡蛋",
+      "quantity": 6,
+      "unit": "个",
+      "storageType": "FRIDGE",
+      "producedOnEpochDay": 20809,
+      "expiresOnEpochDay": 20816,
+      "reminderDaysBefore": 3,
+      "referencePriceCents": 150,
+      "createdAtEpochMillis": 1797921000000,
+      "updatedAtEpochMillis": 1797921000000
+    }
+  ],
+  "watchSources": [
+    {
+      "id": "s-laowang",
+      "merchantId": "m-laowang",
+      "sourceName": "西区团餐 3 群",
+      "sourceType": "WECHAT_GROUP",
+      "enabled": true,
+      "signalCreatesActivity": false,
+      "triggerMode": "CONDITIONAL",
+      "triggerAtAll": true,
+      "triggerSenders": ["团长小林"],
+      "triggerAttachments": ["TEXT"],
+      "triggerKeywords": ["开团", "接龙"],
+      "parseMode": "LOCAL_ONLY",
+      "supportedPickupPointIds": ["pp-north", "pp-dorm"],
+      "lastPickupPointId": "pp-north",
+      "createdAtEpochMillis": 1797904800000
+    }
+  ],
+  "mealPlanning": {
+    "enabledScenes": ["GROUP_BUYS", "DELIVERY", "PANTRY"],
+    "homeSections": ["GROUP_OVERVIEW", "FLIP_CARDS", "ONLINE_GROUP_BUYS"],
+    "homeSectionOrder": ["GROUP_OVERVIEW", "FLIP_CARDS", "ONLINE_GROUP_BUYS"],
+    "homeSectionUsage": {},
+    "smartHomeOrder": true,
+    "flipCardsPinned": false,
+    "usualMealSlots": ["BREAKFAST", "LUNCH", "DINNER", "LATE_NIGHT"],
+    "decisionTimes": {},
+    "preferredSources": ["DELIVERY", "CAMPUS_GROUP_MEAL", "ONLINE_GROUP_BUY", "PANTRY"],
+    "onboardingCompleted": true
+  },
+  "tentativeMeals": [
+    {"day": 20809, "slot": "LUNCH", "merchantId": "m-laowang", "activityId": "a-laowang-lunch"},
+    {"day": 20809, "slot": "DINNER", "merchantId": "m-amei", "activityId": "a-amei-dinner"},
+    {"day": 20810, "slot": "LUNCH", "merchantId": "m-qinghe", "activityId": "a-qinghe-lunch"}
+  ],
+  "mealAlternatives": [
+    {"day": 20809, "slot": "LUNCH", "merchantId": "m-qinghe", "activityId": "a-qinghe-lunch"},
+    {"day": 20809, "slot": "LUNCH", "merchantId": "m-amei", "activityId": "a-amei-dinner"},
+    {"day": 20809, "slot": "DINNER", "merchantId": "m-laowang", "activityId": "a-laowang-lunch"}
+  ]
+}
