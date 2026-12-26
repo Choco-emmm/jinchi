@@ -38,6 +38,7 @@ fun RulePackImportPreviewScreen(
     onCancel: () -> Unit,
     confirming: Boolean = false,
     contactsChecked: Boolean = false,
+    privateNotice: String? = null,
     onDecide: ((String, MatchDecision) -> Unit)? = null,
     onConfirm: () -> Unit,
     followUpdates: Boolean = false,
@@ -48,12 +49,14 @@ fun RulePackImportPreviewScreen(
             Modifier.fillMaxSize().padding(insets).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            privateNotice?.let { Text(it) }
             SourceHeader(preview)
 
             Text(when {
                 preview.reviewedIds == null -> "仅补充缺少的资料，保留本机设置。选定后在本机核对联系方式。"
                 preview.needsDecision || preview.decisions.isNotEmpty() -> "共享联系人可能对应不同配送范围，请核对后确认。"
                 contactsChecked -> "已在本机完成联系方式核对，确认后写入所选变化。"
+                privateNotice != null -> "只补充缺少的资料，确认前不会写入。"
                 else -> "已按食单规则核对本机资料；点击确认导入后才会获取所选商家的联系方式，并在本机再次核对重复。确认前不会写入。"
             })
 

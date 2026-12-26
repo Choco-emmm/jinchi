@@ -121,6 +121,160 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun publicShopClipboardSharesOnlyOneEntryAndPreviewDoesNotDeliverContacts() {
+        val code = "P" + "a".repeat(22)
+        var deliveries = 0
+        val service = CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/public" -> {
+                    assertThat(body.keys).containsExactly("id", "contentVersion", "entryId")
+                    assertThat(body.getValue("entryId").jsonPrimitive.content).isEqualTo("e1")
+                    buildJsonObject { put("code", code) }
+                }
+                "shares/resolve" -> {
+                    assertThat(body.keys).containsExactly("code")
+                    assertThat(body.getValue("code").jsonPrimitive.content).isEqualTo(code)
+                    buildJsonObject { put("id", work.id); put("contentVersion", 2); put("entryId", "e1") }
+                }
+                "catalog/select" -> {
+                    assertThat(body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }).containsExactly("e1")
+                    Json.encodeToJsonElement(deliveryFor(work, listOf("e1"))).jsonObject
+                }
+                "catalog/deliver" -> { deliveries++; error("unexpected delivery") }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                else -> error(path)
+            }
+        }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        openGuideCard(work.id)
+        compose.waitForTag("share_entry_e1").performScrollTo().performClick()
+        compose.waitForTag("copy_public_code").performClick()
+        compose.waitForCondition("shop code") {
+            (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.isNotEmpty()
+        }
+        val copied = (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text
+        assertThat(copied).isEqualTo("今吃食单【$code】")
+        compose.waitForTag("campus_detail_back").performScrollTo().performClick()
+        compose.waitForTag("open_shop_code").performScrollTo().performClick()
+        compose.waitForTag("shop_code_input").performTextInput(copied)
+        compose.waitForTag("resolve_shop_code").performClick()
+        compose.waitForTag("shared_shop_original").assertExists()
+        compose.waitForTag("shared_shop_preview").performScrollTo().performClick()
+        compose.waitForText("取消").performClick()
+        assertThat(deliveries).isEqualTo(0)
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
+    }
+
+    @Test
+    fun localShareDoesNotUploadUntilConfirmedAndCanRevoke() {
+        val routes = mutableListOf<String>()
+        val code = "S" + "a".repeat(22)
+        val service = CampusListService { path, body, token ->
+            routes += path
+            assertThat(token).isNull()
+            when (path) {
+                "shares/private" -> {
+                    assertThat(body.getValue("merchant").jsonObject.keys).doesNotContain("contacts")
+                    assertThat(body.getValue("days").jsonPrimitive.int).isEqualTo(7)
+                    buildJsonObject {
+                        put("code", code)
+                        put("management", "b".repeat(43))
+                        put("created", 1760000000)
+                        put("expires", 1760604800)
+                    }
+                }
+                "shares/revoke" -> buildJsonObject { put("revoked", true) }
+                else -> error(path)
+            }
+        }
+        val container = newContainer(service)
+        val id = runBlocking {
+            container.merchantRepository.createQuickMerchant("面包房", com.campuseats.storage.SupplyMode.ONLINE_BAKERY).merchant.id
+        }
+        compose.setThemedContent {
+            com.campuseats.ui.settings.LocalShopShareButton(container, id, emptyList()) {}
+        }
+        fun open() {
+            compose.waitForTag("share_local_shop").performClick()
+            compose.waitForText("7 天").assertExists()
+        }
+        open()
+        compose.onNodeWithText("取消").performClick()
+        assertThat(routes).isEmpty()
+        open()
+        compose.onNodeWithText("生成并复制").performClick()
+        compose.waitForCondition("copied private code") {
+            (container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.isNotEmpty()
+        }
+        assertThat((container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text)
+            .isEqualTo("今吃食单【$code】")
+        open()
+        compose.waitForText("撤销分享").performScrollTo().performClick()
+        compose.waitForCondition("removed private code") { runBlocking { container.privateShopStore.list() }.isEmpty() }
+        assertThat(routes).containsExactly("shares/private", "shares/revoke").inOrder()
+    }
+
+    @Test
+    fun privatePreviewCancelThenConfirmDoesNotFollowOrImportPublicWork() {
+        val code = "S" + "x".repeat(22)
+        var deliveries = 0
+        val service = CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/preview", "shares/deliver" -> {
+                    assertThat(body.getValue("code").jsonPrimitive.content).isEqualTo(code)
+                    val preview = path == "shares/preview"
+                    if (!preview) {
+                        assertThat(body.getValue("confirmToken").jsonPrimitive.content).isEqualTo("check")
+                        deliveries++
+                    }
+                    Json.encodeToJsonElement(PrivatePreview(
+                        merchant = RulePackMerchant("新面包房", "ONLINE_BAKERY",
+                            contacts = if (preview) emptyList() else listOf(RulePackContact(wechatId = "bakery123"))),
+                        created = 1760000000, expires = 1760604800, schemaVersion = RULE_PACK_VERSION,
+                        senderAppVersion = AppVersion.current, hasContacts = preview,
+                        confirmToken = if (preview) "check" else "",
+                    )).jsonObject
+                }
+                else -> error(path)
+            }
+        }
+        val container = newContainer(service)
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        fun preview() {
+            compose.waitForTag("open_shop_code").performScrollTo().performClick()
+            compose.waitForTag("shop_code_input").performTextInput(code)
+            compose.waitForTag("resolve_shop_code").performClick()
+            compose.waitForText("确认导入").assertExists()
+            compose.onNodeWithText("bakery123", substring = true).assertDoesNotExist()
+        }
+        preview()
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+        assertThat(deliveries).isEqualTo(0)
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
+        preview()
+        compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForCondition("private import") {
+            runBlocking { container.merchantRepository.observeAllMerchants().first() }.isNotEmpty()
+        }
+        assertThat(deliveries).isEqualTo(1)
+        assertThat(runBlocking { container.database.catalogImportDao().all() }).isEmpty()
+        assertThat(runBlocking { container.campusFollowStore.list() }).isEmpty()
+        val imported = runBlocking { container.backupService.rulePackCatalog() }.choices.single()
+        assertThat(imported.availableContacts.single().wechatId).isEqualTo("bakery123")
+    }
+
+    @Test
     fun selectsSchoolLocallySearchesPreviewsCancelsThenImportsThreeOfTwentyIntoImportedTab() {
         val requests = mutableListOf<Pair<String, JsonObject>>()
         val service = CampusListService { path, body, token ->

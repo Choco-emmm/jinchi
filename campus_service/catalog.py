@@ -1,5 +1,6 @@
 """Anonymous reads only use the current, moderated snapshot."""
 import json
+import re
 import secrets
 import unicodedata
 
@@ -8,6 +9,12 @@ from import_counts import counts_by_work
 from publication import ApiError, check
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS public_shop_codes (
+    code TEXT PRIMARY KEY,
+    work_id TEXT NOT NULL,
+    entry_id TEXT NOT NULL,
+    UNIQUE(work_id, entry_id)
+);
 CREATE TABLE IF NOT EXISTS catalog_confirmations (
     token TEXT PRIMARY KEY,
     work_id TEXT NOT NULL,
@@ -44,6 +51,27 @@ def snapshot(row):
     return public
 
 
+def _text_contacts(merchant, disabled):
+    # Old approved snapshots may still contain contact artwork. Do not advertise or deliver it.
+    filtered = publication.filter_disabled_contacts(merchant, disabled)
+    contacts = []
+    for contact in filtered.get("contacts", []):
+        fields = {key: contact[key] for key in ("wechatId", "phone", "joinInstructions") if key in contact}
+        if any(value.strip() for value in fields.values()):
+            contacts.append(fields)
+    return contacts
+
+
+def _scope_recommendations(content, ids, available):
+    if not ids or len(ids) == len(available) or not content.get("recommendations"):
+        return
+    names = [item["name"] for item in available.values()]
+    chosen = {available[key]["name"] for key in ids if names.count(available[key]["name"]) == 1}
+    content["recommendations"] = [
+        rec for rec in content["recommendations"] if rec.get("merchantName") in chosen
+    ]
+
+
 def _public_works(db):
     """Published public works with id+name entries and a contacts-free public item projection."""
     import_totals = counts_by_work(db)
@@ -60,8 +88,7 @@ def _public_works(db):
             merchant.pop("messageAccess", None)
         entries = [dict(id=key, name=m["name"]) for key, m in zip(json.loads(row["entries"]), merchants)]
         for entry, merchant in zip(entries, json.loads(row["content"])["merchants"]):
-            available = publication.filter_disabled_contacts(merchant, disabled)
-            if available.get("contacts"):
+            if _text_contacts(merchant, disabled):
                 entry["hasContacts"] = True
         if count := sum("hasContacts" in entry for entry in entries):
             content["contactMerchantCount"] = count
@@ -196,6 +223,39 @@ def aggregate(db, data):
     return {"merchants": places, "dishes": dishes}
 
 
+def _published_entry(db, work_id, entry_id):
+    row = db.execute("SELECT * FROM published WHERE work_id=?", (work_id,)).fetchone()
+    if not row or entry_id not in json.loads(row["entries"]):
+        raise ApiError(404, "share_unavailable")
+    snapshot(row)
+    return row["version"]
+
+
+def public_shop_code(db, data):
+    """One alias per approved shop. No copy of its content or contacts."""
+    check(set(data) == {"id", "contentVersion", "entryId"})
+    work_id, entry_id, version = data["id"], data["entryId"], data["contentVersion"]
+    check(all(isinstance(value, str) and 0 < len(value) <= 128 for value in (work_id, entry_id)))
+    check(type(version) is int and version > 0)
+    if _published_entry(db, work_id, entry_id) != version:
+        raise ApiError(409, "share_version_changed")
+    db.execute("INSERT INTO public_shop_codes VALUES (?,?,?) ON CONFLICT(work_id,entry_id) DO NOTHING",
+               ("P" + secrets.token_urlsafe(16), work_id, entry_id))
+    row = db.execute("SELECT code FROM public_shop_codes WHERE work_id=? AND entry_id=?",
+                     (work_id, entry_id)).fetchone()
+    return dict(code=row["code"])
+
+
+def resolve_shop_code(db, data):
+    check(set(data) == {"code"} and isinstance(data["code"], str))
+    check(re.fullmatch(r"P[A-Za-z0-9_-]{22}", data["code"]) is not None)
+    row = db.execute("SELECT work_id,entry_id FROM public_shop_codes WHERE code=?", (data["code"],)).fetchone()
+    if not row:
+        raise ApiError(404, "share_unavailable")
+    version = _published_entry(db, row["work_id"], row["entry_id"])
+    return dict(id=row["work_id"], entryId=row["entry_id"], contentVersion=version)
+
+
 def select(db, data, now):
     version = data["contentVersion"]
     check(type(version) is int and 0 < version < 2**63)
@@ -209,6 +269,7 @@ def select(db, data, now):
     check(len(set(ids)) == len(ids))
     if not ids:
         check(bool(content.get("recommendations")), "entryIds", "invalid_text")
+    _scope_recommendations(content, ids, available)
     content["merchants"] = [available[i] for i in ids]
     token = secrets.token_urlsafe(24)
     db.execute("DELETE FROM catalog_confirmations WHERE expires<=?", (now,))
@@ -264,14 +325,11 @@ def deliver(db, data, now):
     delivered = []
     for entry_id in ids:
         merchant = dict(public_by_id[entry_id])
-        filtered = publication.filter_disabled_contacts(raw_by_id[entry_id], disabled)
-        contacts = [
-            {key: contact[key] for key in ("wechatId", "phone", "joinInstructions", "qrBase64") if key in contact}
-            for contact in filtered.get("contacts", [])
-        ]
+        contacts = _text_contacts(raw_by_id[entry_id], disabled)
         if contacts:
             merchant["contacts"] = contacts
         delivered.append(merchant)
+    _scope_recommendations(content, ids, public_by_id)
     content["merchants"] = delivered
     publication.validate(content)
     return dict(id=work_id, contentVersion=version, updated=row["published"],

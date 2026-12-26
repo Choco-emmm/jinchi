@@ -16,7 +16,10 @@ const val PENDING_REASON_UPGRADE = "upgrade"
 const val PENDING_REASON_OFFLINE = "offline"
 
 @Serializable
-internal data class CatalogRevision(val listId: String, val contentVersion: Int, val entryIds: List<String> = emptyList())
+internal data class CatalogRevision(
+    val listId: String, val contentVersion: Int, val entryIds: List<String> = emptyList(),
+    val followSelectedOnly: Boolean = false,
+)
 
 @Serializable
 internal data class PendingListImport(

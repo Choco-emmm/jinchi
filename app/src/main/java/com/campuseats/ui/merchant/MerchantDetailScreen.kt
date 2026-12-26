@@ -205,6 +205,7 @@ fun MerchantDetailScreen(
     hasRecords: Boolean = false,
     /** B08：联系人分区是否有本机维护或确认导入资料；为空隐藏。 */
     hasContacts: Boolean = false,
+    shareAction: @Composable () -> Unit = {},
 ) {
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
@@ -261,6 +262,7 @@ fun MerchantDetailScreen(
                 },
                 actions = {
                     if (profile != null) {
+                        shareAction()
                         IconButton(onClick = onEdit, modifier = Modifier.testTag("detail_edit_button")) {
                             Icon(Icons.Default.Edit, contentDescription = "编辑商家")
                         }

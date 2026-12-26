@@ -32,6 +32,18 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CampusFollowTest {
+    @Test fun singleShopDoesNotReplaceOlderFollows() {
+        val original = FollowScope(FollowScopeKind.SELECTED_DISHES, dishes = listOf(FollowedDish("a", "可颂")))
+        val shop = FollowScope(FollowScopeKind.SELECTED_ENTRIES, entryIds = listOf("b"))
+        val combined = original.includingShops(shop).includingShops(shop)
+        assertThat(combined.entryIds).containsExactly("b")
+        assertThat(combined.coveredEntryIds()).containsExactly("a", "b")
+        assertThat(combined.covers("a", "可颂")).isTrue()
+        assertThat(combined.covers("a", null)).isFalse()
+        assertThat(combined.covers("b", null)).isTrue()
+        assertThat(FollowScope().includingShops(shop)).isEqualTo(FollowScope())
+    }
+
     @get:Rule val tempFolder = TemporaryFolder()
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)

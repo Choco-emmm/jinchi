@@ -222,14 +222,14 @@ class PublicationTest(test_auth.ServiceFixture):
         oversized = base64.b64encode(b"\x89PNG\r\n\x1a\n" + b"\x00" * (256 * 1024)).decode()
         content = sample()
         merchant = content["merchants"][0]
-        for invalid in ("secret", "c2VjcmV0", None, oversized):
+        for invalid in ("secret", "c2VjcmV0", None, oversized, qr, jpeg_qr):
             merchant["contacts"] = [dict(qrBase64=invalid)]
             self.post("works/submit", token, 400, content=content)
         merchant["contacts"] = [dict(wechatId="\u200b")]
         self.post("works/submit", token, 400, content=content)
-        merchant["contacts"] = [dict(qrBase64=qr), dict(wechatId="   ", phone="+86 138-0000-0000")]
+        merchant["contacts"] = [dict(wechatId="owner_copied"), dict(wechatId="   ", phone="+86 138-0000-0000")]
         self.post("works/submit", token, content=dict(content, name="原清单"))
-        merchant["contacts"] = [dict(qrBase64=qr), dict(phone="0086 13800000000")]
+        merchant["contacts"] = [dict(wechatId="owner_copied"), dict(phone="0086 13800000000")]
         self.post("works/submit", bob, content=dict(content, name="副本"))
         by_name = {item["content"]["name"]: item for item in self.post("admin/works", "admin")["works"]}
         first, second = by_name["原清单"], by_name["副本"]
@@ -245,9 +245,9 @@ class PublicationTest(test_auth.ServiceFixture):
         live_v2 = self.post("works/submit", token, id=first["id"], baseVersion=1,
                             entryIds=first["entryIds"], content=v2)
         self.assertEqual(("published", 2), (live_v2["status"], live_v2["contentVersion"]))
-        qr_ref = first["contactReview"][0]["refs"]["qrBase64"]
-        self.post("admin/contact-usages", token, 403, field="qrBase64", ref=qr_ref)
-        usages = self.post("admin/contact-usages", "admin", field="qrBase64", ref=qr_ref)["usages"]
+        contact_ref = first["contactReview"][0]["refs"]["wechatId"]
+        self.post("admin/contact-usages", token, 403, field="wechatId", ref=contact_ref)
+        usages = self.post("admin/contact-usages", "admin", field="wechatId", ref=contact_ref)["usages"]
         self.assertEqual(
             sorted([
                 dict(workId=first["id"], contentVersion=1, entryId=first["entryIds"][0], index=0),
@@ -256,15 +256,15 @@ class PublicationTest(test_auth.ServiceFixture):
             ], key=lambda item: (item["workId"], item["contentVersion"])),
             usages,
         )
-        # JPEG QR is also accepted for review and never exposed publicly.
+        # A revision cannot reintroduce a contact QR through the text fields either.
         v3 = dict(v2)
-        v3["merchants"] = [dict(v2["merchants"][0], contacts=[dict(qrBase64=jpeg_qr)])]
-        pending_v3 = self.post("works/submit", token, id=first["id"], baseVersion=2,
-                               entryIds=first["entryIds"], content=v3)
-        self.assertEqual("pending", pending_v3["status"])
-        self.assertNotIn(qr, str(self.post("catalog")))
-        self.assertNotIn(qr, str(self.post("catalog/select", id=first["id"], contentVersion=2,
-                                          entryIds=first["entryIds"])))
+        v3["merchants"] = [dict(v2["merchants"][0], contacts=[dict(joinInstructions="data:image/jpeg;base64," + jpeg_qr)])]
+        self.post("works/submit", token, 400, id=first["id"], baseVersion=2,
+                  entryIds=first["entryIds"], content=v3)
+        self.assertNotIn("owner_copied", str(self.post("catalog")))
+        self.assertNotIn("owner_copied", str(self.post("catalog/select", id=first["id"], contentVersion=2,
+                                                       entryIds=first["entryIds"])))
+
 
     def test_disguised_text_rejected_with_valid_contacts_and_contact_removal_requires_review(self):
         request = self.published(2)

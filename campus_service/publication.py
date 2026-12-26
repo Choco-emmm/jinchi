@@ -303,14 +303,12 @@ def validate(content):
         for contact in items(merchant, "contacts"):
             fields(contact, "wechatId phone joinInstructions qrBase64")
             qr = contact.get("qrBase64", "")
-            check(isinstance(qr, str))
-            if qr:
-                image = base64.b64decode(qr, validate=True)
-                check(len(image) <= 256 * 1024 and base64.b64encode(image).decode() == qr)
-                check(image.startswith((b"\xff\xd8\xff", b"\x89PNG\r\n\x1a\n")))
+            check(qr == "", f"{prefix}.contacts", "text_contacts_only")
             for key, limit in (("wechatId", 128), ("phone", 64), ("joinInstructions", 4096)):
                 value = contact.get(key, "")
                 check(isinstance(value, str) and len(value) <= limit)
+                check(not re.search(r"data\s*:\s*image/|(?:iVBORw0KGgo|/9j/)[A-Za-z0-9+/]{12}", value, re.I),
+                      f"{prefix}.contacts", "text_contacts_only")
             check(any(value.strip() for value in contact.values()) and bool(contact_refs(contact)))
             if contact.get("phone"):
                 check(re.search(r"\d", contact["phone"]))
@@ -379,7 +377,10 @@ def revise(db, owner, row, data, now):
     saved_content = json.loads(row["content"])
     saved_content["senderAppVersion"] = content["senderAppVersion"]
     if row["status"] in ("published", "pending") and content == saved_content and all(
-        key is None or key == saved for key, saved in zip(entries, current)
+        # A null ID on the current published version requests a new entry, even
+        # when its text is identical. Retries against an older base keep the assigned ID.
+        key == saved or (key is None and (row["status"] == "pending" or data.get("baseVersion") != row["version"]))
+        for key, saved in zip(entries, current)
     ):
         return work(row, db=db)
     if row["status"] not in ("published", "returned") or data.get("baseVersion") != row["version"]:

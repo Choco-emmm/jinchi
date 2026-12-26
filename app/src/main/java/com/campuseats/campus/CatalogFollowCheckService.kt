@@ -126,21 +126,24 @@ class CatalogFollowCheckService(
                         deduped.putIfAbsent(notice.dedupeKey, notice)
                     }
                 }
-                FollowScopeKind.SELECTED_DISHES -> scope.dishes.forEach { dish ->
+                FollowScopeKind.SELECTED_DISHES -> Unit
+            }
+            if (scope.kind != FollowScopeKind.WHOLE_WORK) {
+                scope.dishes.filterNot { scope.kind == FollowScopeKind.SELECTED_ENTRIES && it.entryId in scope.entryIds }.forEach { dish ->
                     if (followed.hasEndedDish(dish)) return@forEach
                     val stillThere = latestDishes.any { it.first == dish.entryId && it.second == dish.dishName }
                     if (!stillThere) {
                         followStore.markEnded(work.id, emptyList(), listOf(dish))
                         val notice = CatalogFollowNotice(
                             work.id, work.name, work.author, followed.adoptedVersion,
-                            work.contentVersion, scope.kind, entryId = dish.entryId,
+                            work.contentVersion, FollowScopeKind.SELECTED_DISHES, entryId = dish.entryId,
                             dishName = dish.dishName, ended = true,
                         )
                         deduped.putIfAbsent(notice.dedupeKey, notice)
                     } else {
                         val notice = CatalogFollowNotice(
                             work.id, work.name, work.author,
-                            followed.adoptedVersion, work.contentVersion, scope.kind,
+                            followed.adoptedVersion, work.contentVersion, FollowScopeKind.SELECTED_DISHES,
                             entryId = dish.entryId, dishName = dish.dishName,
                         )
                         deduped.putIfAbsent(notice.dedupeKey, notice)

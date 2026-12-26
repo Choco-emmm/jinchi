@@ -58,6 +58,45 @@ class DeliveryTest(ServiceFixture):
         self.assertEqual("disabled", verified["status"])
         return report, ref
 
+    def test_public_shop_code_follows_only_the_original_entry(self):
+        work = self.publish(self.alice, self.content())
+        entry = work["entryIds"][0]
+        request = dict(id=work["id"], contentVersion=1, entryId=entry)
+        issued = self.post("shares/public", **request)
+        self.assertEqual({"code"}, set(issued))
+        self.assertEqual(issued, self.post("shares/public", **request))
+        self.assertEqual({"id": work["id"], "entryId": entry, "contentVersion": 1},
+                         self.post("shares/resolve", **issued))
+        self.post("shares/public", status=400, **request, contacts=["not allowed"])
+        self.post("shares/public", status=404, **dict(request, entryId="absent"))
+        self.post("shares/resolve", status=404, code="P" + "a" * 22)
+        self.post("shares/resolve", status=400, code="")
+        self.post("shares/resolve", status=400, **issued, extra="private")
+        self.post("catalog/deliver", status=403, id=work["id"], contentVersion=1,
+                  entryIds=[entry], confirmToken=issued["code"])
+        updated = dict(work["content"], merchants=[
+            dict(work["content"]["merchants"][0], ruleNote="新规则")
+        ] + work["content"]["merchants"][1:])
+        self.post("works/submit", self.alice, id=work["id"], baseVersion=1,
+                  entryIds=work["entryIds"], content=updated)
+        self.assertEqual(2, self.post("shares/resolve", **issued)["contentVersion"])
+        self.post("shares/public", status=409, **request)
+        self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
+                  action="remove", reason="下架")
+        self.post("shares/resolve", status=404, **issued)
+
+    def test_recreated_shop_with_same_name_cannot_inherit_code(self):
+        work = self.publish(self.alice, self.content())
+        issued = self.post("shares/public", id=work["id"], contentVersion=1,
+                           entryId=work["entryIds"][0])
+        revised = self.post("works/submit", self.alice, id=work["id"], baseVersion=1,
+                            entryIds=[None] + work["entryIds"][1:], content=work["content"])
+        self.assertNotEqual(revised["entryIds"][0], work["entryIds"][0])
+        retry = self.post("works/submit", self.alice, id=work["id"], baseVersion=1,
+                          entryIds=[None] + work["entryIds"][1:], content=work["content"])
+        self.assertEqual(retry["entryIds"], revised["entryIds"])
+        self.post("shares/resolve", status=404, **issued)
+
     def test_preview_and_unconfirmed_requests_never_return_contacts(self):
         merchants = [
             dict(

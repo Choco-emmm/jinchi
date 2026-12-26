@@ -375,6 +375,9 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             pantryForMerchant.isNotEmpty() || trackedForMerchant.isNotEmpty()
 
         MerchantDetailScreen(
+            shareAction = {
+                com.campuseats.ui.settings.LocalShopShareButton(container, merchantId, importedCatalogForMerchant, showMessage)
+            },
             sourcePreferences = preferences,
             artHistory = rememberMerchantArtHistory(container)[merchantId].orEmpty(),
             profile = profile,

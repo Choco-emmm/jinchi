@@ -158,6 +158,7 @@ open class AppContainer(
     pendingImportsDir: java.io.File = java.io.File(updatesDir.parentFile, "pending-" + java.util.UUID.randomUUID()),
     campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
     campusSyncDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-sync-" + java.util.UUID.randomUUID()),
+    privateSharesDir: java.io.File = java.io.File(updatesDir.parentFile, "private-shares-" + java.util.UUID.randomUUID()),
     campusFollowsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-follows-" + java.util.UUID.randomUUID()),
     menuItemFavoritesDir: java.io.File = java.io.File(updatesDir.parentFile, "menu-favorites-" + java.util.UUID.randomUUID()),
     private val currentVersion: com.campuseats.update.AppVersion = com.campuseats.update.AppVersion.current,
@@ -169,6 +170,7 @@ open class AppContainer(
     val merchantListSeed = MerchantListSeedHolder()
     val authorAccount = com.campuseats.campus.AuthorAccount(campusListService, authorTokenStore)
     val campusListDraftStore = com.campuseats.storage.backup.CampusListDraftStore(campusDraftsDir)
+    internal val privateShopStore = com.campuseats.campus.PrivateShopStore(privateSharesDir)
     val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
     val menuItemFavoriteStore = com.campuseats.campus.MenuItemFavoriteStore(menuItemFavoritesDir)
     val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
@@ -896,6 +898,7 @@ open class AppContainer(
                 pendingImportsDir = appContext.noBackupFilesDir.resolve("pending-list-imports"),
                 campusDraftsDir = appContext.noBackupFilesDir.resolve("campus-list-drafts"),
                 campusSyncDir = appContext.noBackupFilesDir.resolve("campus-list-sync"),
+                privateSharesDir = appContext.noBackupFilesDir.resolve("private-shares"),
                 campusFollowsDir = appContext.noBackupFilesDir.resolve("campus-follows"),
                 menuItemFavoritesDir = appContext.noBackupFilesDir.resolve("menu-favorites"),
                 updatesDir = java.io.File(appContext.cacheDir, "updates"),

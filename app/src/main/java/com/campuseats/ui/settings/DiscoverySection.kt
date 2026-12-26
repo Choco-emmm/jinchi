@@ -1,5 +1,8 @@
 package com.campuseats.ui.settings
 
+import com.campuseats.campus.PrivatePreview
+import com.campuseats.campus.deliverPrivate
+
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -83,9 +86,13 @@ private sealed interface PendingReview {
         val delivery: CatalogDelivery,
         override val preview: TemplateImportPreview,
         val contactsDelivery: CatalogDelivery? = null,
+        val followScope: FollowScope = FollowScope(),
     ) : PendingReview
 
     /** 保留的本地规则包文件：确认后直接按所选条目合并，不再联网换取联系方式。 */
+    class Private(val code: String, val source: PrivatePreview, override val preview: TemplateImportPreview,
+                  val checked: Boolean = false) : PendingReview
+
     data class Template(val entry: PendingListImports.Entry, override val preview: TemplateImportPreview) : PendingReview
 }
 
@@ -131,6 +138,7 @@ internal fun DiscoverLists(
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
+    var shared by remember { mutableStateOf<PublicShop?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
     var query by remember { mutableStateOf("") }
     var pending by remember { mutableStateOf(emptyList<PendingListImports.Entry>()) }
@@ -163,6 +171,7 @@ internal fun DiscoverLists(
                 throw e
             } catch (e: Exception) {
                 error = when {
+                    e is CampusServiceError && e.status == 410 -> shareFailure(e)
                     e is CampusServiceError && e.status == 404 -> STALE
                     e is CampusServiceError && e.reason.startsWith("confirmation_") ->
                         "导入确认已失效，请重新预览后再确认导入。"
@@ -242,14 +251,20 @@ internal fun DiscoverLists(
     }
     LaunchedEffect(container) { refreshCatalog() }
 
-    suspend fun previewCatalog(delivery: CatalogDelivery, entry: PendingListImports.Entry? = null) {
+    suspend fun previewCatalog(delivery: CatalogDelivery, entry: PendingListImports.Entry? = null, followScope: FollowScope = FollowScope()) {
         try {
             followUpdates = prefs.catalogDefaultFollowOnImport
-            review = PendingReview.Catalog(delivery, container.previewCatalog(delivery))
+            val scope = if (entry?.info?.catalog?.followSelectedOnly == true) {
+                FollowScope(kind = FollowScopeKind.SELECTED_ENTRIES, entryIds = delivery.entryIds)
+            } else followScope
+            review = PendingReview.Catalog(delivery, container.previewCatalog(delivery), followScope = scope)
             active = entry
         } catch (e: RulePackUpgradeRequired) {
             if (entry == null) {
-                val revision = CatalogRevision(delivery.id, delivery.contentVersion, delivery.entryIds)
+                val revision = CatalogRevision(
+                    delivery.id, delivery.contentVersion, delivery.entryIds,
+                    followSelectedOnly = followScope.kind == FollowScopeKind.SELECTED_ENTRIES,
+                )
                 imports.retain(
                     PendingListImport(delivery.content.name, e.sender, revision, reason = PENDING_REASON_UPGRADE),
                 )
@@ -320,10 +335,15 @@ internal fun DiscoverLists(
         Dialog(onDismissRequest = { if (!busy) { review = null; active = null } }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             RulePackImportPreviewScreen(
                 preview = diff, selectedIds = ids, onToggle = {}, confirming = busy,
-                contactsChecked = current is PendingReview.Catalog && current.contactsDelivery != null,
+                contactsChecked = (current is PendingReview.Catalog && current.contactsDelivery != null) ||
+                    (current is PendingReview.Private && current.checked),
+                privateNotice = (current as? PendingReview.Private)?.source?.let {
+                    val until = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.expires * 1000))
+                    "私人分享 · 有效至 $until。" + if (it.hasContacts) "确认后获取允许分享的联系方式。" else "不含联系方式。"
+                },
                 onCancel = { review = null; active = null },
                 followUpdates = followUpdates,
-                onFollowUpdatesChange = { followUpdates = it },
+                onFollowUpdatesChange = if (current is PendingReview.Private) null else { value -> followUpdates = value },
                 onDecide = { id, decision ->
                     runAction {
                         val latest = review ?: return@runAction
@@ -332,6 +352,7 @@ internal fun DiscoverLists(
                         )
                         review = when (latest) {
                             is PendingReview.Catalog -> latest.copy(preview = updated)
+                            is PendingReview.Private -> PendingReview.Private(latest.code, latest.source, updated, latest.checked)
                             is PendingReview.Template -> latest.copy(preview = updated)
                         }
                     }
@@ -340,6 +361,18 @@ internal fun DiscoverLists(
                     runAction {
                         val latest = review ?: return@runAction
                         when (latest) {
+                            is PendingReview.Private -> {
+                                val contacts = container.campusListService.deliverPrivate(latest.code, latest.source)
+                                val checked = container.backupService.reviewTemplate(
+                                    latest.preview, ids, latest.preview.decisions, mapOf(ids.single() to contacts),
+                                )
+                                review = PendingReview.Private(latest.code, latest.source, checked, true)
+                                if (checked.needsDecision) return@runAction
+                                val summary = container.backupService.confirmTemplate(checked, ids)
+                                review = null
+                                onMessage(summary.listImportResult())
+                                onImported()
+                            }
                             is PendingReview.Template -> {
                                 val summary = container.backupService.confirmTemplate(
                                     latest.preview, checkNotNull(latest.preview.reviewedIds),
@@ -382,13 +415,19 @@ internal fun DiscoverLists(
                                     )
                                 }
                                 if (followUpdates && result.rows.isNotEmpty()) {
-                                    // 导入后顺带追更：整份作品范围；不勾选则仅导入、不产生更新提示。
+                                    // 单店分享只追更所选店铺；不勾选则仅导入、不产生更新提示。
                                     // 关注记录独立于导入事务，落盘失败不回滚已导入资料，也不阻塞结果提示。
                                     runCatching {
-                                        container.campusFollowStore.followFromDelivery(
-                                            null, delivered, container.clock.nowEpochMillis(),
-                                            FollowMode.FOLLOW_AND_IMPORT, FollowScope(),
-                                        )
+                                        val store = container.campusFollowStore
+                                        val previous = store.get(delivered.id)
+                                        if (previous != null && latest.followScope.kind == FollowScopeKind.SELECTED_ENTRIES) {
+                                            store.update(delivered.id, FollowMode.FOLLOW_AND_IMPORT,
+                                                previous.scope.includingShops(latest.followScope))
+                                        } else {
+                                            store.followFromDelivery(null, delivered, container.clock.nowEpochMillis(),
+                                                FollowMode.FOLLOW_AND_IMPORT, latest.followScope)
+                                        }
+                                        follows = store.list()
                                     }
                                 }
                                 active?.let { imports.discard(it) }
@@ -464,6 +503,47 @@ internal fun DiscoverLists(
         }
     }
 
+    shared?.let { shop ->
+        androidx.activity.compose.BackHandler(enabled = review == null) { if (!busy) shared = null }
+        Text(shop.entry.name, style = MaterialTheme.typography.headlineSmall)
+        Text("${shop.work.school} · ${shop.work.campus}")
+        Text("${shop.work.author} · ${shop.work.name} · 第 ${shop.work.contentVersion} 版")
+        Text("分享范围仅限这家店。确认导入后才可获取可用的联系方式。")
+        TextButton(
+            enabled = !busy,
+            modifier = Modifier.testTag("shared_shop_original"),
+            onClick = { selected = setOf(shop.entry.id); current = shop.work; shared = null; error = null },
+        ) { Text("查看完整食单") }
+        Button(
+            enabled = !busy,
+            modifier = Modifier.testTag("shared_shop_preview"),
+            onClick = {
+                runAction {
+                    val delivery = container.campusListService.select(shop.work, listOf(shop.entry.id))
+                    previewCatalog(delivery, followScope = shop.scope)
+                }
+            },
+        ) { Text("预览这家店的导入差异") }
+        if (follows.none { it.workId == shop.work.id && it.scope.covers(shop.entry.id, null) }) {
+            OutlinedButton(enabled = !busy, onClick = {
+                runAction {
+                    val delivery = container.campusListService.select(shop.work, listOf(shop.entry.id))
+                    val store = container.campusFollowStore
+                    val previous = store.get(shop.work.id)
+                    if (previous == null) {
+                        store.follow(shop.work, delivery, container.clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY, shop.scope)
+                    } else {
+                        store.update(shop.work.id, scope = previous.scope.includingShops(shop.scope))
+                    }
+                    follows = container.campusFollowStore.list()
+                    onMessage("已关注这家店，未导入商家")
+                }
+            }) { Text("只关注这家店") }
+        }
+        TextButton(enabled = !busy, onClick = { shared = null; error = null }) { Text("返回目录") }
+        return
+    }
+
     current?.let { work ->
         val activeAuthor = author
         val ownWork = if (activeAuthor != null && myWorksOwner == activeAuthor.id) {
@@ -478,6 +558,7 @@ internal fun DiscoverLists(
             selected = selected,
             busy = busy,
             onBack = { current = null; error = null },
+            onMessage = onMessage,
             onToggleMerchant = { id ->
                 selected = if (id in selected) selected - id else selected + id
             },
@@ -545,6 +626,16 @@ internal fun DiscoverLists(
         return
     }
 
+    OpenShopCode(container.campusListService, onPrivate = { code, item ->
+        runAction {
+            val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
+            val ids = setOf(initial.merchants.single().sourceId)
+            review = PendingReview.Private(code, item, container.backupService.reviewTemplate(initial, ids))
+        }
+    }) { shop ->
+        error = null
+        shared = shop
+    }
     var mode by remember { mutableStateOf(DiscoveryMode.LISTS) }
     val campusWorks = works.filter { it.matchesCampus(school, campus) }
     val matches = campusWorks.filter { w ->
@@ -900,6 +991,7 @@ private fun GuideDetailPane(
     selected: Set<String>,
     busy: Boolean,
     onBack: () -> Unit,
+    onMessage: (String) -> Unit,
     onToggleMerchant: (String) -> Unit,
     onFollow: (FollowScope) -> Unit,
     onUnfollow: () -> Unit,
@@ -1136,6 +1228,7 @@ private fun GuideDetailPane(
                     style = MaterialTheme.typography.bodyLarge,
                     modifier = Modifier.weight(1f).padding(start = 10.dp),
                 )
+                ShareShopButton(container, work, merchant, onMessage)
                 Checkbox(checked, null)
             }
         }

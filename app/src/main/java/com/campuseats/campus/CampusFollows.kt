@@ -67,7 +67,7 @@ data class FollowedDish(
 )
 
 /**
- * 追更范围。旧版关注记录缺省为整份作品；条目/单品集合仅在对应粒度下生效。
+ * 追更范围。旧版关注记录缺省为整份作品；指定店铺可同时保留其他店的单品关注。
  * 单店入口默认范围限于该店，由调用方在选择时填入对应条目，不跨店推断。
  */
 @Serializable
@@ -76,10 +76,14 @@ data class FollowScope(
     val entryIds: List<String> = emptyList(),
     val dishes: List<FollowedDish> = emptyList(),
 ) {
+    internal fun includingShops(selected: FollowScope): FollowScope =
+        if (kind == FollowScopeKind.WHOLE_WORK) this
+        else copy(kind = FollowScopeKind.SELECTED_ENTRIES, entryIds = (entryIds + selected.entryIds).distinct())
+
     /** 该范围是否覆盖指定条目；单品比对时还需单品名一致。 */
     fun covers(entryId: String, dishName: String?): Boolean = when (kind) {
         FollowScopeKind.WHOLE_WORK -> true
-        FollowScopeKind.SELECTED_ENTRIES -> entryId in entryIds
+        FollowScopeKind.SELECTED_ENTRIES -> entryId in entryIds || dishes.any { it.entryId == entryId && it.dishName == dishName }
         FollowScopeKind.SELECTED_DISHES -> dishes.any {
             it.entryId == entryId && it.dishName == dishName
         }
@@ -88,7 +92,7 @@ data class FollowScope(
     /** 范围涉及的条目 ID（单品粒度按挂靠条目取并集）。 */
     fun coveredEntryIds(): Set<String> = when (kind) {
         FollowScopeKind.WHOLE_WORK -> emptySet()
-        FollowScopeKind.SELECTED_ENTRIES -> entryIds.toSet()
+        FollowScopeKind.SELECTED_ENTRIES -> entryIds.toSet() + dishes.map { it.entryId }
         FollowScopeKind.SELECTED_DISHES -> dishes.map { it.entryId }.toSet()
     }
 }
