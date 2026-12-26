@@ -788,9 +788,58 @@
     return items;
   }
 
+  function shareReportPanel() {
+    const section = make('section', 'card');
+    const list = make('div');
+    const load = async () => {
+      const token = state.token;
+      list.replaceChildren(make('p', 'muted', '正在核对…'));
+      try {
+        const result = await adminPost('admin/share-reports', {}, token);
+        if (token !== state.token || !section.isConnected) return;
+        list.replaceChildren();
+        if (!result.reports.length) list.append(make('p', 'muted', '暂无待处理的分享举报。'));
+        for (const row of result.reports) {
+          const item = make('article', 'card');
+          const appeal = row.state === 'appealed';
+          item.append(make('h3', '', (appeal ? '分享复核' : '分享举报') + ' · …' + row.code.slice(-4)),
+            make('p', '', row.complaint));
+          if (appeal) item.append(make('p', '', '原处理理由 · ' + row.reason), make('p', '', '复核申请 · ' + row.appeal));
+          const options = make('select');
+          const choices = appeal ? [['upheld','维持原处理'],['restored','恢复']] :
+            [['reject','驳回举报'], ['block','停用整条分享'],
+              ...row.contacts.map(c => ['disable', '停用 · ' + c.shop + ' · ' + c.value, c])];
+          choices.forEach((choice, i) => options.add(new Option(choice[1], i)));
+          options.setAttribute('aria-label', '处理方式');
+          const reason = make('textarea');
+          reason.maxLength = 500;
+          reason.placeholder = '处理理由，分享者可见，请勿包含举报人资料';
+          const error = make('p', 'muted');
+          const submit = button('确认处理', 'primary', async () => {
+            const [action, label, field] = choices[options.selectedIndex];
+            if (!reason.value.trim()) { error.textContent = '请填写理由'; return; }
+            if (!window.confirm('确认' + label + '？')) return;
+            submit.disabled = true;
+            try {
+              await adminPost('admin/share-reports/review', {
+                id: row.id, state: row.state, action, reason: reason.value.trim(),
+                ...(field ? {field:field.field, ref:field.ref} : {})
+              }, token);
+              if (token === state.token) await load();
+            } catch (e) { error.textContent = describeError(e); submit.disabled = false; }
+          });
+          item.append(options, reason, submit, error);
+          list.append(item);
+        }
+      } catch (e) { list.replaceChildren(make('p', 'muted', describeError(e))); }
+    };
+    section.append(button('查看分享码举报与复核', 'secondary', load), list);
+    return section;
+  }
+
   function renderReports() {
     const list = $('reports-list');
-    list.replaceChildren();
+    list.replaceChildren(shareReportPanel());
     const filter = state.reportFilter;
     const filtered = state.reports
       .filter((report) => !filter || report.status === filter)

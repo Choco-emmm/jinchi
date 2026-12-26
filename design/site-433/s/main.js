@@ -1,6 +1,6 @@
 "use strict";
 const el = id => document.getElementById(id);
-let active = null, timer, request = 0;
+let active = null, timer, request = 0, draftCode = null;
 function reset() {
   request++;
   clearTimeout(timer);
@@ -55,6 +55,12 @@ async function load() {
       for (const time of item.times || []) line(card, "p", time);
       if (card.childElementCount) el("cards").append(card);
     }
+    if (draftCode !== code) {
+      el("report").open = false;
+      el("report-form").reset();
+      el("report-result").textContent = "";
+      draftCode = code;
+    }
     active = code;
     el("open").href = "jinchi://share/" + code;
     el("actions").hidden = false;
@@ -78,3 +84,24 @@ window.addEventListener("hashchange", load);
 window.addEventListener("pagehide", reset);
 window.addEventListener("pageshow", load);
 document.addEventListener("visibilitychange", () => document.hidden ? reset() : load());
+
+el("report-form").onsubmit = async event => {
+  event.preventDefault();
+  const message = el("complaint").value.trim(), code = active;
+  if (!code || !message) return;
+  const submit = event.currentTarget.querySelector("button");
+  submit.disabled = true;
+  try {
+    const result = await fetch("/v1/shares/report", {
+      method:"POST", credentials:"omit", headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({code, message})
+    });
+    if (!result.ok) throw Error();
+    if (draftCode === code) {
+      el("complaint").value = "";
+      el("report-result").textContent = "已提交，管理员会核对这条分享。";
+    }
+  } catch {
+    if (draftCode === code) el("report-result").textContent = "暂时无法提交，请稍后重试。";
+  } finally { submit.disabled = false; }
+};

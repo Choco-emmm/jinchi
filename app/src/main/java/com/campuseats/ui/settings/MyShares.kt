@@ -62,6 +62,7 @@ internal fun MyShares(
             if (row.expires > 0 && row.expires <= now) {
                 RenewShare(container, row, names, imports, message)
             } else {
+                ShareState(container, row, message) { RenewShare(container, row, names, imports, message) }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
                         try { container.copyShare(row.code) }

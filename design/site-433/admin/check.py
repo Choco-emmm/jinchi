@@ -46,6 +46,33 @@ class AdminUi(CatalogTest):
             )
         page.goto(origin + "admin/index.html")
 
+    def test_share_reports_require_reason_and_hide_reporter(self):
+        issued = self.post("shares/private", installation="a"*32, senderAppVersion=sample()["senderAppVersion"],
+                           schemaVersion=2, merchant=dict(name="面包房", supplyMode="ONLINE_BAKERY",
+                                                         contacts=[dict(phone="13800000000")]))
+        self.post("shares/report", code=issued["code"], message="举报人私密留言")
+        with sync_playwright() as pw:
+            browser = pw.chromium.launch(channel=os.getenv("BROWSER_CHANNEL"))
+            page = browser.new_page(viewport={"width": 360, "height": 720})
+            page.set_default_timeout(5000)
+            self.open_admin(page, "http://127.0.0.1:%d/" % self.server.server_port)
+            page.locator("#admin-token").fill("admin")
+            page.locator("#gate-submit").click()
+            page.locator("#tab-reports").click()
+            page.get_by_text("查看分享码举报与复核").click()
+            card = page.locator("#reports-list article").filter(has_text="举报人私密留言")
+            card.locator("select").select_option(index=2)
+            card.get_by_text("确认处理").click()
+            expect(card).to_contain_text("请填写理由")
+            card.locator("textarea").fill("核实后停用电话")
+            page.once("dialog", lambda dialog: dialog.accept())
+            card.get_by_text("确认处理").click()
+            expect(page.locator("#reports-list")).to_contain_text("暂无待处理的分享举报")
+            view = self.post("shares/decisions", code=issued["code"], management=issued["management"])
+            self.assertNotIn("举报人私密留言", json.dumps(view, ensure_ascii=False))
+            self.assertEqual("phone", view["decisions"][0]["field"])
+            browser.close()
+
     def test_token_gate_local_storage_and_protected_review_flow(self):
         # Pending work with a contact to exercise contact confirmation.
         pending_with_contacts = self.post("works/submit", self.author, content=dict(

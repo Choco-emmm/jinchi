@@ -341,6 +341,9 @@ internal fun DiscoverLists(
                 preview = diff, selectedIds = ids, onToggle = {}, confirming = busy,
                 contactsChecked = (current is PendingReview.Catalog && current.contactsDelivery != null) ||
                     (current is PendingReview.Private && current.checked),
+                reportAction = {
+                    if (current is PendingReview.Private) ReportShare(container, current.code, onMessage)
+                },
                 privateNotice = (current as? PendingReview.Private)?.source?.let {
                     val until = java.text.DateFormat.getDateTimeInstance().format(java.util.Date(it.expires * 1000))
                     "私人分享 · 有效至 $until。" + if (it.items.any { item -> item.hasContacts && item.index.toString() in ids }) "确认后获取允许分享的联系方式。" else "不含联系方式。"
@@ -366,13 +369,16 @@ internal fun DiscoverLists(
                         val latest = review ?: return@runAction
                         when (latest) {
                             is PendingReview.Private -> {
-                                val contacts = container.campusListService.deliverPrivate(latest.code, latest.source, ids)
+                                var receipts = emptyMap<String, List<String>>()
+                                val contacts = container.campusListService.deliverPrivate(latest.code, latest.source, ids) { receipts = it }
                                 val checked = container.backupService.reviewTemplate(
                                     latest.preview, ids, latest.preview.decisions, contacts,
                                 )
                                 review = PendingReview.Private(latest.code, latest.source, checked, true)
                                 if (checked.needsDecision) return@runAction
                                 val summary = container.commitPrivateShare(latest.source, checked, ids)
+                                try { container.contactChecks.save(receipts, summary.localMerchantIds) }
+                                catch (_: java.io.IOException) { onMessage("已导入，但无法保存联系方式核对凭据。") }
                                 review = null
                                 onMessage(summary.listImportResult())
                                 onImported()
@@ -391,7 +397,7 @@ internal fun DiscoverLists(
                             is PendingReview.Catalog -> {
                                 var delivered = latest.contactsDelivery
                                 var checked = latest.preview
-                                if (delivered == null) {
+                                if (delivered == null || latest.delivery.shareCode != null) {
                                     // 联系方式只在用户确认导入后按已预览的作品版次与商家范围单独获取。
                                     delivered = container.campusListService.deliverContacts(latest.delivery)
                                     checked = container.recheckCatalogDelivery(checked, delivered)
@@ -508,6 +514,7 @@ internal fun DiscoverLists(
     }
 
     opinions?.let { (preview, sources) ->
+        opinionEntryCode?.let { ReportShare(container, it, onMessage) }
         androidx.activity.compose.BackHandler(enabled = !busy) { opinions = null }
         Text(preview.name, style = MaterialTheme.typography.headlineSmall)
         Text("${preview.school} · ${preview.campus} · ${sources.map { it.recommendation.author }.distinct().size} 位同学推荐")
@@ -549,15 +556,18 @@ internal fun DiscoverLists(
         return
     }
     activityShare?.let { (code, preview) ->
+        ReportShare(container, code, onMessage)
         ActivityPreviewPanel(container, code, preview, { activityShare = null }, onMessage)
         return
     }
     food?.let { (code, preview) ->
+        ReportShare(container, code, onMessage)
         FoodPreviewPanel(container, code, preview, { food = null }, onMessage)
         return
     }
     batch?.let { incoming ->
         androidx.activity.compose.BackHandler(enabled = !busy) { batch = null }
+        ReportShare(container, incoming.code, onMessage)
         val safe = incoming.preview.merchants.filter {
             it.status == com.campuseats.storage.backup.TemplateDiffStatus.ADD
         }.map { it.sourceId }.toSet()
@@ -596,6 +606,7 @@ internal fun DiscoverLists(
     }
 
     shared?.let { shop ->
+        shop.code?.let { ReportShare(container, it, onMessage) }
         androidx.activity.compose.BackHandler(enabled = review == null) { if (!busy) shared = null }
         val single = !shop.whole && shop.entries.size == 1
         val imported by remember(container) { container.database.catalogImportDao().observe() }.collectAsState(emptyList())
@@ -1472,6 +1483,13 @@ internal fun ImportedLists(
         pending = pendingStore.entries()
     }
 
+    var privateNotices by remember { mutableStateOf(emptyList<Pair<String, String>>()) }
+    LaunchedEffect(container) {
+        try { privateNotices = container.contactChecks.notices(container.campusListService) }
+        catch (e: CancellationException) { throw e }
+        catch (_: Exception) { error = "暂时无法核对私人分享的联系方式。" }
+    }
+
     suspend fun loadNotice() {
         val items = imports.map { it.workId to it.entryId }.distinct()
         if (items.isEmpty()) {
@@ -1608,6 +1626,12 @@ internal fun ImportedLists(
     }
 
     MyShares(container, names, imports, onMessage)
+    privateNotices.forEach { (id, label) ->
+        names[id]?.let { name ->
+            Text("《$name》曾分享的${label}已停用，请核对。本机资料已保留。")
+            TextButton(onClick = { onMerchant(id) }) { Text("查看本机商家") }
+        }
+    }
     if (pendingCodes.isNotEmpty()) {
         Text("待处理分享", style = MaterialTheme.typography.titleMedium)
         Text("继续时联网核对版本和有效期，确认后才会导入。", style = MaterialTheme.typography.bodySmall)

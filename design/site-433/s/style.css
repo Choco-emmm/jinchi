@@ -23,3 +23,8 @@ footer { margin-top:26px }
 footer p { margin:16px 0 }
 footer span { display:block; margin-top:8px }
 [hidden] { display:none!important }
+
+#report { grid-column: 1/-1; margin-top: .75rem; font-size: .9rem; }
+#report summary { cursor: pointer; }
+#report textarea { box-sizing: border-box; width: 100%; margin: .6rem 0; font: inherit; }
+#report label { display: block; margin-top: .8rem; }

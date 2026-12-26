@@ -9,6 +9,10 @@ import publication
 from publication import ApiError, check
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS share_contact_checks (
+    field TEXT NOT NULL, ref TEXT NOT NULL, receipt TEXT NOT NULL UNIQUE,
+    PRIMARY KEY(field, ref)
+);
 CREATE TABLE IF NOT EXISTS private_shares (
     code TEXT PRIMARY KEY, owner TEXT NOT NULL, management TEXT NOT NULL,
     content TEXT NOT NULL, created INTEGER NOT NULL, expires INTEGER NOT NULL
@@ -222,6 +226,28 @@ def forward(db, route, data, now):
     return dict(code=code, created=now, management=management, expires=0)
 
 
+def check_receipts(db, data):
+    receipts = data["receipts"]
+    check(set(data) == {"receipts"} and isinstance(receipts, list) and len(receipts) <= 100)
+    check(all(isinstance(r, str) and re.fullmatch(r"[A-Za-z0-9_-]{24}", r) for r in receipts))
+    notices = []
+    for receipt in set(receipts):
+        row = db.execute("SELECT c.field FROM share_contact_checks c JOIN disabled_contacts d "
+                         "ON c.field=d.field AND c.ref=d.ref WHERE c.receipt=?", (receipt,)).fetchone()
+        if row:
+            notices.append(dict(receipt=receipt, field=row["field"]))
+    return dict(notices=notices)
+
+
+def _receipts(db, shop):
+    result = []
+    for contact in shop.get("contacts", []):
+        for field, ref in publication.contact_refs(contact).items():
+            db.execute("INSERT OR IGNORE INTO share_contact_checks VALUES (?,?,?)", (field, ref, secrets.token_urlsafe(18)))
+            result.append(db.execute("SELECT receipt FROM share_contact_checks WHERE field=? AND ref=?", (field, ref)).fetchone()[0])
+    return result
+
+
 def handle(db, route, data, now):
     if route == "shares/private":
         return issue(db, data, now)
@@ -245,6 +271,7 @@ def handle(db, route, data, now):
             raise ApiError(403, "not_owner")
         db.execute("DELETE FROM private_shares WHERE code=?", (code,))
         return {"revoked": True}
+    catalog.check_share_access(db, code)
     result = json.loads(row["content"])
     result.update(created=row["created"], expires=row["expires"])
     if "items" in result or "activity" in result:
@@ -289,4 +316,6 @@ def handle(db, route, data, now):
                 raise ApiError(409, "share_version_changed")
     else:
         result["merchant"] = publication.filter_disabled_contacts(result["merchant"], disabled)
+    entries = result["entries"] if batch else [dict(index=0, merchant=result["merchant"])]
+    result["checks"] = {str(item["index"]): _receipts(db, item["merchant"]) for item in entries}
     return result

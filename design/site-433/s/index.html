@@ -28,6 +28,16 @@
       <p id="hint" role="status">微信内无法打开？请在浏览器中打开，或复制口令到今吃的「发现食单」。</p>
       <a href="../download/" target="_blank" rel="noopener noreferrer">下载今吃 ↗</a>
       <span>安装后回到本页，再点「打开今吃」。</span>
+      <details id="report">
+        <summary>举报这条分享</summary>
+        <form id="report-form">
+          <label>请注明商家和涉及的问题，勿填写个人联系方式
+            <textarea id="complaint" required maxlength="500" rows="3"></textarea>
+          </label>
+          <button type="submit">提交举报</button>
+          <p role="status" id="report-result"></p>
+        </form>
+      </details>
     </footer>
   </main>
 </body>

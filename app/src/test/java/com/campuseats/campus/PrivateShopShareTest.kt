@@ -22,6 +22,29 @@ class PrivateShopShareTest {
     )
 
     @Test
+    fun noticesSendOnlyIssuedReceiptsAndIgnoreForeignIds() = runBlocking {
+        val receipt = "a".repeat(24)
+        val dir = Files.createTempDirectory("notices").toFile()
+        try {
+            val store = ContactChecks(dir)
+            store.save(mapOf("0" to listOf(receipt, "../invalid"), "1" to listOf("x".repeat(24))),
+                mapOf("0" to "local-shop"))
+            val notices = store.notices(CampusListService { path, body, _ ->
+                assertThat(path).isEqualTo("shares/notices")
+                assertThat(body.keys).containsExactly("receipts")
+                assertThat(body.getValue("receipts").jsonArray.single().jsonPrimitive.content).isEqualTo(receipt)
+                buildJsonObject {
+                    putJsonArray("notices") {
+                        addJsonObject { put("receipt", receipt); put("field", "phone") }
+                        addJsonObject { put("receipt", "../invalid"); put("field", "phone") }
+                    }
+                }
+            })
+            assertThat(notices).containsExactly("local-shop" to "电话").inOrder()
+        } finally { dir.deleteRecursively() }
+    }
+
+    @Test
     fun oldManagementFilesAndExpiredFoodDraftsStayLocal() = runBlocking {
         val dir = Files.createTempDirectory("managed-codes").toFile()
         try {

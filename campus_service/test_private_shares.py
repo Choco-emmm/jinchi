@@ -17,6 +17,47 @@ class PrivateShareTest(ServiceFixture):
     def create(self, **changes):
         return self.post("shares/private", **dict(self.data, **changes))
 
+    def test_creator_appeals_without_reporter_details_and_old_tokens_are_checked(self):
+        self.server.admin_token = "admin"
+        issued = self.create()
+        code = issued["code"]
+        key = dict(code=code, management=issued["management"])
+        def preview():
+            return self.post("shares/preview", code=code)["confirmToken"]
+        def report():
+            self.post("shares/report", code=code, message="private reporter note")
+            return self.post("admin/share-reports", "admin")["reports"][0]
+        def review(row, action, **extra):
+            self.post("admin/share-reports/review", "admin", id=row["id"], state=row["state"],
+                      reason="merchant request", action=action, **extra)
+        receipt = self.post("shares/deliver", code=code, confirmToken=preview())["checks"]["0"]
+        self.assertEqual([], self.post("shares/notices", receipts=receipt)["notices"])
+        token = preview()
+        row = report()
+        self.post("admin/share-reports", status=403)
+        phone = next(item for item in row["contacts"] if item["field"] == "phone")
+        review(row, "disable", field="phone", ref=phone["ref"])
+        delivered = self.post("shares/deliver", code=code, confirmToken=token)
+        self.assertEqual(["phone"], [r["field"] for r in self.post("shares/notices", receipts=receipt)["notices"]])
+        self.assertEqual([dict(wechatId="shop_only")], delivered["merchant"]["contacts"])
+        self.post("shares/decisions", code=code, management=code, status=403)
+        decision = self.post("shares/decisions", **key)["decisions"][0]
+        self.assertNotIn("reporter", json.dumps(decision))
+        self.assertEqual("merchant request", decision["reason"])
+        self.post("shares/appeal", **key, id=row["id"], message="please check")
+        self.assertNotIn("phone", self.post("shares/deliver", code=code, confirmToken=preview())["merchant"]["contacts"][0])
+        review(self.post("admin/share-reports", "admin")["reports"][0], "restored")
+        self.assertIn("phone", self.post("shares/deliver", code=code, confirmToken=preview())["merchant"]["contacts"][0])
+        token = preview()
+        row = report()
+        review(row, "block")
+        self.post("shares/appeal", **key, id=row["id"], message="please check")
+        self.post("shares/overview", code=code, status=410)
+        self.post("shares/deliver", code=code, confirmToken=token, status=410)
+        self.post("shares/preview", code=code, status=410)
+        review(self.post("admin/share-reports", "admin")["reports"][0], "upheld")
+        self.post("shares/preview", code=code, status=410)
+
     def test_preview_delivery_disable_and_revoke(self):
         issued = self.create()
         self.assertEqual(self.now + 7 * 86400, issued["expires"])

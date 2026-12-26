@@ -39,6 +39,7 @@ fun RulePackImportPreviewScreen(
     confirming: Boolean = false,
     contactsChecked: Boolean = false,
     privateNotice: String? = null,
+    reportAction: (@Composable () -> Unit)? = null,
     onDecide: ((String, MatchDecision) -> Unit)? = null,
     onConfirm: () -> Unit,
     followUpdates: Boolean = false,
@@ -50,6 +51,7 @@ fun RulePackImportPreviewScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             privateNotice?.let { Text(it) }
+            reportAction?.invoke()
             SourceHeader(preview)
 
             Text(when {

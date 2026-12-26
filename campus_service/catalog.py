@@ -338,8 +338,15 @@ def _resolve_opinions(db, code):
     raise ApiError(404, "share_unavailable")
 
 
+def check_share_access(db, code):
+    if db.execute("SELECT 1 FROM share_reports WHERE code=? AND field='' "
+                  "AND state IN ('blocked','appealed','upheld')", (code,)).fetchone():
+        raise ApiError(410, "share_unavailable")
+
+
 def resolve_shop_code(db, data):
     check(set(data) == {"code"} and isinstance(data["code"], str))
+    check_share_access(db, data["code"])
     forward = db.execute("SELECT original FROM public_forwards WHERE code=?", (data["code"],)).fetchone()
     if forward:
         data = dict(code=forward["original"])

@@ -55,6 +55,7 @@ def original(db, work_id, entry):
 def handle(db, data, now):
     code = data.get("code")
     check(set(data) == {"code"} and isinstance(code, str) and re.fullmatch(r"[PMRSBIA][A-Za-z0-9_-]{22}", code))
+    catalog.check_share_access(db, code)
     if code[0] in "PMR":
         target = catalog.resolve_shop_code(db, data)
         if "sources" in target:

@@ -55,6 +55,7 @@ data class CatalogDelivery(
     val importCount: Int = 0,
     /** 仅预览响应携带；确认导入后凭它按同一作品版次与商家范围换取联系方式。 */
     val confirmToken: String = "",
+    @kotlinx.serialization.Transient val shareCode: String? = null,
 ) {
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
@@ -112,7 +113,7 @@ suspend fun CampusListService.select(work: CatalogWork, ids: List<String>, share
         require(merchants.map { it.name } == ids.map(names::getValue))
         require(merchants.all { it.contacts.isEmpty() })
     }
-    return result
+    return result.copy(shareCode = shareCode)
 }
 
 internal suspend fun CampusListService.deliverContacts(preview: CatalogDelivery): CatalogDelivery {

@@ -199,6 +199,7 @@ internal suspend fun CampusListService.previewPrivate(code: String): PrivatePrev
 
 internal suspend fun CampusListService.deliverPrivate(
     code: String, initial: PrivatePreview, ids: Set<String>,
+    checks: (Map<String, List<String>>) -> Unit = {},
 ): Map<String, List<RulePackContact>> {
     val selected = initial.items.filter { it.index.toString() in ids }
     require(selected.size == ids.size && selected.isNotEmpty())
@@ -214,6 +215,7 @@ internal suspend fun CampusListService.deliverPrivate(
     require(delivered.expires == initial.expires && delivered.created == initial.created &&
         delivered.schemaVersion == initial.schemaVersion && delivered.senderAppVersion.code <= initial.senderAppVersion.code &&
         delivered.items.size == selected.size)
+    response["checks"]?.let { checks(Json.decodeFromJsonElement(it)) }
     return selected.zip(delivered.items).associate { (before, after) ->
         require(before.index == after.index && before.origin == after.origin &&
             after.merchant.copy(contacts = emptyList()) == before.merchant)

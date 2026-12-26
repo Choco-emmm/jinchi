@@ -15,6 +15,9 @@ PUBLIC = "P" + "b" * 22
 def handle(route):
     request = route.request
     path = urlparse(request.url).path
+    if path == "/v1/shares/report":
+        assert json.loads(request.post_data) == dict(code=CODE, message="联系方式有误")
+        return route.fulfill(json=dict(submitted=True))
     if path == "/v1/shares/overview":
         assert request.method == "POST"
         body = json.loads(request.post_data)
@@ -42,6 +45,10 @@ with sync_playwright() as pw:
         expect(page.locator("meta[name=robots]")).to_have_attribute("content", "noindex,nofollow,noarchive,nosnippet")
         expect(page.locator("#open")).to_have_attribute("href", "jinchi://share/" + CODE)
         expect(page.locator("footer a").last).to_have_attribute("target", "_blank")
+        page.locator("#report summary").click()
+        page.locator("#complaint").fill("联系方式有误")
+        page.locator("#report-form button").click()
+        expect(page.locator("#report-result")).to_contain_text("已提交")
         page.evaluate("code => location.hash = code", PUBLIC)
         expect(page.locator("h1")).to_have_text("泰岛蛋")
         expect(page.locator("#cards")).to_contain_text("小林")

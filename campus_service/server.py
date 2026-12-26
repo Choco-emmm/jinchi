@@ -6,6 +6,7 @@ import share_overview
 import downloads
 import import_counts
 import reports
+import share_reports
 import restrictions
 import feedback
 import os
@@ -117,6 +118,8 @@ class Request:
                 return restrictions.admin_list(self.db, data)
             if route == "admin/contact-appeals/review":
                 return restrictions.review_appeal(self.db, data, self.now, self.outbox)
+            if route in ("admin/share-reports", "admin/share-reports/review"):
+                return share_reports.handle(self.db, route, data, self.now)
             if route == "admin/reports":
                 return reports.list_admin(self.db, data)
             if route == "admin/reports/review":
@@ -124,6 +127,10 @@ class Request:
             if route == "admin/download-stats":
                 check(data == {})
                 return downloads.admin_view(self.server.download_stats_path)
+        if route == "shares/notices":
+            return private_shares.check_receipts(self.db, data)
+        if route in ("shares/report", "shares/appeal", "shares/decisions"):
+            return share_reports.handle(self.db, route, data, self.now)
         if route in {"shares/private", "shares/revoke", "shares/preview", "shares/deliver"}:
             return private_shares.handle(self.db, route, data, self.now)
         if route == "shares/overview":
@@ -279,7 +286,7 @@ def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1
     with closing(sqlite3.connect(database)) as db:
         db.executescript(
             SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA
-            + restrictions.SCHEMA + catalog.SCHEMA + feedback.SCHEMA + private_shares.SCHEMA
+            + restrictions.SCHEMA + catalog.SCHEMA + feedback.SCHEMA + private_shares.SCHEMA + share_reports.SCHEMA
         )
     server = _CampusHTTPServer((host, port), Handler)
     server.database = database
