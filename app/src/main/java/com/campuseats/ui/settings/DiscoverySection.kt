@@ -1501,11 +1501,13 @@ internal fun ImportedLists(
 
     suspend fun loadNotice() {
         val items = imports.map { it.workId to it.entryId }.distinct()
-        if (items.isEmpty()) {
-            notices = emptyList()
-            return
+        notices = if (items.isEmpty()) emptyList() else try {
+            container.campusListService.contactNotices(items)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            notices
         }
-        notices = runCatching { container.campusListService.contactNotices(items) }.getOrElse { notices }
     }
 
     suspend fun load() {
