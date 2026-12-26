@@ -138,7 +138,7 @@ chmod -R u+rwX,go+rX,go-w '$RemotePath'
         $pruneScript = (Get-Content (Join-Path $RepoRoot "scripts\prune-release-apks.sh") -Raw) -replace "`r`n", "`n"
         $manifest = Get-Content (Join-Path $distDir "latest.json") -Raw -Encoding UTF8 | ConvertFrom-Json
         $apkRel = $manifest.latest.apkUrl
-        $pruneScript | & ssh @sshArgs $remoteTarget "cd '$RemotePath' && bash -s -- '$apkRel'"
+        $pruneScript | & ssh @sshArgs $remoteTarget "cd '$RemotePath' && tr -d '\r' | sed '1s/^\xef\xbb\xbf//' | bash -s -- '$apkRel'"
         if ($LASTEXITCODE -ne 0) { throw "清理旧 APK 失败" }
     } else {
         Write-Host "[4/4] 纯官网同步完成（未改动线上 latest.json 与 APK）。" -ForegroundColor Green
