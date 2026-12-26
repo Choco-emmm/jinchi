@@ -5,10 +5,19 @@ merchant library, or personal data is uploaded. One installation contributes at 
 one count per work across all content versions.
 """
 import hashlib
+import secrets
 
 from publication import ApiError, check
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS share_deliveries (
+    receipt TEXT PRIMARY KEY, code TEXT NOT NULL, work_id TEXT NOT NULL,
+    expires INTEGER NOT NULL, used_by TEXT
+);
+CREATE INDEX IF NOT EXISTS share_delivery_expiry ON share_deliveries(expires);
+CREATE TABLE IF NOT EXISTS share_import_counts (
+    code TEXT NOT NULL, device_digest TEXT NOT NULL, PRIMARY KEY(code, device_digest)
+);
 CREATE TABLE IF NOT EXISTS catalog_import_counts (
     work_id TEXT NOT NULL REFERENCES works,
     device_digest TEXT NOT NULL,
@@ -56,3 +65,25 @@ def record(db, data, now):
         (work_id, digest, now),
     )
     return {"workId": work_id, "importCount": count_for(db, work_id)}
+
+def delivery(db, code, now, work_id=""):
+    receipt = secrets.token_urlsafe(24)
+    db.execute("DELETE FROM share_deliveries WHERE expires<=?", (now,))
+    db.execute("INSERT INTO share_deliveries VALUES (?,?,?,?,NULL)",
+               (_digest(receipt), code, work_id, now + 1800))
+    return receipt
+
+
+def record_share(db, data, now):
+    check(set(data) == {"receipt", "deviceToken"})
+    receipt = _digest(data["receipt"])
+    digest = _digest(data["deviceToken"])
+    row = db.execute("SELECT * FROM share_deliveries WHERE receipt=? AND expires>?", (receipt, now)).fetchone()
+    if not row or row["used_by"] not in (None, digest):
+        raise ApiError(403, "delivery_required")
+    if not row["used_by"]:
+        db.execute("UPDATE share_deliveries SET used_by=? WHERE receipt=?", (digest, receipt))
+        db.execute("INSERT OR IGNORE INTO share_import_counts VALUES (?,?)", (row["code"], digest))
+        if row["work_id"]:
+            db.execute("INSERT OR IGNORE INTO catalog_import_counts VALUES (?,?,?)", (row["work_id"], digest, now))
+    return dict(recorded=True)

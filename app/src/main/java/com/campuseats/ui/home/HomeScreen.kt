@@ -167,6 +167,7 @@ fun HomeScreen(
     onSaveOnboardingDraft: (OnboardingDraft?) -> Unit = {},
     onSaveOnboardingTaste: (List<String>, List<String>, Long?) -> Unit = { _, _, _ -> },
     pendingShareCount: Int = 0,
+    onPendingShares: () -> Unit = onOpenCampusLists,
     keepAlivePending: Boolean = false,
     defaultProvince: String? = null,
     copyGuideDirectJump: Boolean = false,
@@ -217,6 +218,7 @@ fun HomeScreen(
             onRestore = onOpenBackup,
             onSkip = onSkipMealPlanningOnboarding,
             pendingShareCount = pendingShareCount,
+            onPendingShares = onPendingShares,
         )
         return
     }

@@ -94,6 +94,12 @@ android {
     buildTypes {
         debug {
             applicationIdSuffix = ".debug"
+            // Isolated USB integration tests via adb reverse. Release keeps the HTTPS-only setting.
+            providers.gradleProperty("campusListLoopbackPort").orNull?.let { raw ->
+                val port = raw.toInt()
+                require(port in 1024..65535)
+                buildConfigField("String", "CAMPUS_LIST_SERVICE_URL", "\"http://127.0.0.1:$port/v1\"")
+            }
         }
         release {
             isMinifyEnabled = true

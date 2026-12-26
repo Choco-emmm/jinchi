@@ -127,6 +127,12 @@ class Request:
             if route == "admin/download-stats":
                 check(data == {})
                 return downloads.admin_view(self.server.download_stats_path)
+        if route == "shares/import":
+            return import_counts.record_share(self.db, data, self.now)
+        if route == "shares/count":
+            code = share_reports.owner(self.db, data, self.now)
+            total = self.db.execute("SELECT COUNT(*) FROM share_import_counts WHERE code=?", (code,)).fetchone()[0]
+            return dict(importCount=total)
         if route == "shares/notices":
             return private_shares.check_receipts(self.db, data)
         if route in ("shares/report", "shares/appeal", "shares/decisions"):

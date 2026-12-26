@@ -5,6 +5,7 @@ import secrets
 import unicodedata
 
 import publication
+import import_counts
 from import_counts import counts_by_work
 from publication import ApiError, check
 
@@ -463,8 +464,11 @@ def deliver(db, data, now):
     _scope_recommendations(content, ids, public_by_id)
     content["merchants"] = delivered
     publication.validate(content)
-    return dict(id=work_id, contentVersion=version, updated=row["published"],
-                importCount=publication.import_count(db, work_id), entryIds=ids, content=content)
+    result = dict(id=work_id, contentVersion=version, updated=row["published"],
+                  importCount=publication.import_count(db, work_id), entryIds=ids, content=content)
+    if origin and ids:
+        result["importReceipt"] = import_counts.delivery(db, origin["code"], now, work_id)
+    return result
 
 
 def notices(db, data):

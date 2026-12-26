@@ -142,8 +142,9 @@ internal fun ActivityPreviewPanel(
             busy = true
             scope.launch {
                 try {
-                    check(container.campusListService.activityPreview(code, true) == preview)
-                    container.saveActivityMerchant(activity)
+                    var receipt = ""
+                    check(container.campusListService.activityPreview(code, true) { receipt = it } == preview)
+                    if (container.saveActivityMerchant(activity)) container.recordShareWrite(receipt)
                     onMessage("已保存商家")
                 } catch (e: CancellationException) { throw e }
                 catch (e: Exception) { error = shareFailure(e) }

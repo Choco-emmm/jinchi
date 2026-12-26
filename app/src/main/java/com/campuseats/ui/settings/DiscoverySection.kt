@@ -370,13 +370,17 @@ internal fun DiscoverLists(
                         when (latest) {
                             is PendingReview.Private -> {
                                 var receipts = emptyMap<String, List<String>>()
-                                val contacts = container.campusListService.deliverPrivate(latest.code, latest.source, ids) { receipts = it }
+                                var receipt = ""
+                                val contacts = container.campusListService.deliverPrivate(
+                                    latest.code, latest.source, ids, receipt = { receipt = it }, checks = { receipts = it },
+                                )
                                 val checked = container.backupService.reviewTemplate(
                                     latest.preview, ids, latest.preview.decisions, contacts,
                                 )
                                 review = PendingReview.Private(latest.code, latest.source, checked, true)
                                 if (checked.needsDecision) return@runAction
                                 val summary = container.commitPrivateShare(latest.source, checked, ids)
+                                if (summary.wroteMerchant) container.recordShareWrite(receipt)
                                 try { container.contactChecks.save(receipts, summary.localMerchantIds) }
                                 catch (_: java.io.IOException) { onMessage("已导入，但无法保存联系方式核对凭据。") }
                                 review = null
@@ -411,7 +415,11 @@ internal fun DiscoverLists(
                                 val outcome = buildCatalogImportOutcome(checked, result.summary)
                                 if (result.rows.isNotEmpty()) {
                                     try {
-                                        container.campusListService.recordCatalogImport(delivered.id, container.catalogDeviceId)
+                                        if (latest.delivery.shareCode != null) {
+                                            if (result.summary.wroteMerchant) container.recordShareWrite(delivered.importReceipt)
+                                        } else if (result.summary.wroteMerchant) {
+                                            container.campusListService.recordCatalogImport(delivered.id, container.catalogDeviceId)
+                                        }
                                     } catch (cancelled: CancellationException) {
                                         throw cancelled
                                     } catch (_: Exception) {

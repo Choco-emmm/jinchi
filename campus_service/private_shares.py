@@ -5,6 +5,7 @@ import re
 import secrets
 
 import catalog
+import import_counts
 import publication
 from publication import ApiError, check
 
@@ -275,6 +276,10 @@ def handle(db, route, data, now):
     result = json.loads(row["content"])
     result.update(created=row["created"], expires=row["expires"])
     if "items" in result or "activity" in result:
+        if "activity" in result and route == "shares/deliver" and data.get("withReceipt") is True:
+            check(set(data) == {"code", "withReceipt"})
+            result["importReceipt"] = import_counts.delivery(db, code, now)
+            return result
         check(route in ("shares/preview", "shares/deliver") and set(data) == {"code"})
         return result
     disabled = publication.disabled_refs(db)
@@ -317,5 +322,6 @@ def handle(db, route, data, now):
     else:
         result["merchant"] = publication.filter_disabled_contacts(result["merchant"], disabled)
     entries = result["entries"] if batch else [dict(index=0, merchant=result["merchant"])]
+    result["importReceipt"] = import_counts.delivery(db, code, now)
     result["checks"] = {str(item["index"]): _receipts(db, item["merchant"]) for item in entries}
     return result

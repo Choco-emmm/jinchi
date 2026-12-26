@@ -57,11 +57,15 @@ internal data class ActivityPreview(
     }
 }
 
-internal suspend fun CampusListService.activityPreview(code: String, confirming: Boolean = false): ActivityPreview {
+internal suspend fun CampusListService.activityPreview(code: String, confirming: Boolean = false, receipt: (String) -> Unit = {}): ActivityPreview {
     require(activityCode.matches(code))
     val response = post(if (confirming) "shares/deliver" else "shares/preview",
-        buildJsonObject { put("code", code) }, null)
-    val value = Json.decodeFromJsonElement<ActivityPreview>(response)
+        buildJsonObject {
+            put("code", code)
+            if (confirming) put("withReceipt", true)
+        }, null)
+    response["importReceipt"]?.let { receipt(it.jsonPrimitive.content) }
+    val value = Json.decodeFromJsonElement<ActivityPreview>(JsonObject(response - "importReceipt"))
     if (value.schemaVersion != RULE_PACK_VERSION || value.senderAppVersion.code > AppVersion.current.code) {
         throw CampusServiceError(426, "upgrade_required")
     }
@@ -73,5 +77,7 @@ internal suspend fun AppContainer.saveActivityMerchant(snapshot: SharedActivity)
         it.deletedAtEpochMillis == null && it.name == snapshot.merchant && it.supplyMode == snapshot.supply
     }
     require(matches.size <= 1) { "有多个同名商家，请到商家页核对。" }
-    matches.singleOrNull()?.id ?: merchantRepository.createQuickMerchant(snapshot.merchant, snapshot.supply).merchant.id
+    if (matches.isNotEmpty()) return@withTransaction false
+    merchantRepository.createQuickMerchant(snapshot.merchant, snapshot.supply)
+    true
 }

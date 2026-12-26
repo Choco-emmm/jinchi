@@ -741,7 +741,7 @@ private fun CampusEatsContent(
                 )
                 var pendingShareCount by rememberSaveable { mutableIntStateOf(0) }
                 LaunchedEffect(Unit) {
-                    pendingShareCount = runCatching { container.pendingListImports.entries().size }.getOrDefault(0)
+                    pendingShareCount = runCatching { container.pendingListImports.entries().size + container.pendingShareCodes.entries().size }.getOrDefault(0)
                 }
                 if (!preferences.mealPlanning.onboardingCompleted && !firstSteps.welcome) return@composable
                 HomeScreen(
@@ -794,6 +794,7 @@ private fun CampusEatsContent(
                     },
                     onboardingDraft = onboardingDraft,
                     pendingShareCount = pendingShareCount,
+                    onPendingShares = { navController.navigate(AppRoutes.campusListsSection("imported")) },
                     onSaveOnboardingDraft = { draft ->
                         scope.launch { container.preferencesRepository.saveOnboardingDraft(draft) }
                     },

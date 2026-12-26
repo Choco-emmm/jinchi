@@ -117,6 +117,41 @@ class DeliveryTest(ServiceFixture):
         self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"], action="remove", reason="下架")
         self.post("shares/overview", **code, status=404)
 
+    def test_import_count_is_per_forward_per_installation_and_scoped_to_delivery(self):
+        work = self.publish(self.alice, self.content())
+        entry = work["entryIds"][0]
+        request = dict(id=work["id"], contentVersion=1, entryId=entry)
+        a, b = [self.post("shares/public", installation=k*32, **request) for k in "ab"]
+        def count(row):
+            result = self.post("shares/count", code=row["code"], management=row["management"])
+            self.assertEqual({"importCount"}, set(result))
+            return result["importCount"]
+        def delivery(row):
+            scope = dict(id=work["id"], contentVersion=1, entryIds=[entry])
+            token = self.post("catalog/select", shareCode=row["code"], **scope)["confirmToken"]
+            self.post("shares/import", receipt=token, deviceToken="device-1", status=403)
+            return self.post("catalog/deliver", confirmToken=token, **scope)["importReceipt"]
+        receipt = delivery(a)
+        self.assertEqual(0, count(a))
+        self.post("shares/count", code=a["code"], management=b["management"], status=403)
+        for token in (receipt, receipt, delivery(a), delivery(b)):
+            self.post("shares/import", receipt=token, deviceToken="device-1")
+        self.post("shares/import", receipt=receipt, deviceToken="device-2", status=403)
+        self.assertEqual(1, count(a))
+        self.assertEqual(1, count(b))
+        self.post("shares/import", receipt=delivery(a), deviceToken="device-2")
+        self.assertEqual(2, count(a))
+        self.assertEqual(2, self.post("catalog/import", workId=work["id"], deviceToken="device-1")["importCount"])
+        private = self.post("shares/private", installation="c"*32, entries=[dict(
+            original=dict(workId=work["id"], entryId=entry), includeContacts=False)],
+            schemaVersion=2, senderAppVersion=sample()["senderAppVersion"])
+        preview = self.post("shares/preview", code=private["code"])
+        delivered = self.post("shares/deliver", code=private["code"], indices=[0], versions=[1],
+                              confirmToken=preview["confirmToken"])
+        self.post("shares/import", receipt=delivered["importReceipt"], deviceToken="device-3")
+        self.assertEqual(1, count(private))
+        self.assertEqual(2, self.post("catalog/import", workId=work["id"], deviceToken="device-1")["importCount"])
+
     def test_forward_revocation_is_scoped_and_blocks_pending_delivery(self):
         work = self.publish(self.alice, self.content())
         entry = work["entryIds"][0]

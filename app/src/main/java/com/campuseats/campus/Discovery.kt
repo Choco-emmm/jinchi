@@ -55,6 +55,7 @@ data class CatalogDelivery(
     val importCount: Int = 0,
     /** 仅预览响应携带；确认导入后凭它按同一作品版次与商家范围换取联系方式。 */
     val confirmToken: String = "",
+    val importReceipt: String = "",
     @kotlinx.serialization.Transient val shareCode: String? = null,
 ) {
     fun pack() = with(content) {

@@ -62,6 +62,17 @@ internal fun MyShares(
             if (row.expires > 0 && row.expires <= now) {
                 RenewShare(container, row, names, imports, message)
             } else {
+                var count by remember { mutableStateOf<Int?>(null) }
+                var querying by remember { mutableStateOf(false) }
+                TextButton(enabled = !querying, onClick = {
+                    querying = true
+                    scope.launch {
+                        try { count = container.campusListService.shareCount(row) }
+                        catch (e: CancellationException) { throw e }
+                        catch (_: Exception) { message("暂时无法获取导入设备数。") }
+                        finally { querying = false }
+                    }
+                }) { Text(count?.let { "已成功导入 · $it 台设备" } ?: "查看成功导入设备数") }
                 ShareState(container, row, message) { RenewShare(container, row, names, imports, message) }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {

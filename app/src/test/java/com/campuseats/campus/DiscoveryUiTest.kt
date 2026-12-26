@@ -206,6 +206,10 @@ class DiscoveryUiTest {
                 "shares/public" -> buildJsonObject {
                     put("code", code); put("management", "secret"); put("created", 123); put("expires", 0)
                 }
+                "shares/count" -> {
+                    assertThat(body.getValue("management").jsonPrimitive.content).isEqualTo("secret")
+                    buildJsonObject { put("importCount", 3) }
+                }
                 "shares/revoke" -> {
                     assertThat(body.getValue("management").jsonPrimitive.content).isEqualTo("secret")
                     revoked++
@@ -221,6 +225,8 @@ class DiscoveryUiTest {
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         compose.waitForTag("my_shares").performScrollTo().performClick()
+        compose.waitForText("查看成功导入设备数").performScrollTo().performClick()
+        compose.waitForText("已成功导入 · 3 台设备").assertExists()
         compose.waitForText("复制口令").performScrollTo().performClick()
         assertThat((container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text)
             .isEqualTo(shareMessage(code))
@@ -417,7 +423,8 @@ class DiscoveryUiTest {
             when (path) {
                 "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
                 "shares/preview", "shares/deliver" -> {
-                    assertThat(body.keys).containsExactly("code")
+                    if (path == "shares/preview") assertThat(body.keys).containsExactly("code")
+                    else assertThat(body.keys).containsExactly("code", "withReceipt")
                     Json.encodeToJsonElement(preview).jsonObject
                 }
                 else -> error(path)
@@ -702,9 +709,47 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun twoInstallationsAgainstLoopbackService() {
+        val port = System.getenv("JINCHI_TEST_SERVICE_PORT")?.toIntOrNull()
+        org.junit.Assume.assumeTrue("Requires isolated campus_service fixture", port != null && port in 1..65535)
+        val url = "http://127.0.0.1:$port/v1"
+        val sender = newContainer(HttpCampusListService(url))
+        val receiver = newContainer(HttpCampusListService(url))
+        assertThat(sender.catalogDeviceId).isNotEqualTo(receiver.catalogDeviceId)
+        runBlocking {
+            val store = sender.privateShopStore
+            val entry = RulePackMerchant("测试面包房", "ONLINE_BAKERY", contacts = listOf(RulePackContact(wechatId = "demo_bakery")))
+            val issued = store.create(sender.campusListService, entry, 1)
+            val row = store.list().single()
+            val code = shareCodes(shareMessage(shareCodes(issued).single())).single()
+            val service = receiver.campusListService
+            assertThat(receiver.privateShopStore.list()).isEmpty()
+            val preview = service.previewPrivate(code)
+            assertThat(preview.merchant!!.contacts).isEmpty()
+            assertThat(sender.campusListService.shareCount(row)).isEqualTo(0)
+            val ids = setOf("0")
+            var receipt = ""
+            val contacts = service.deliverPrivate(code, preview, ids, receipt = { receipt = it })
+            val initial = receiver.backupService.previewTemplate(preview.pack().encode().encodeToByteArray())
+            val checked = receiver.backupService.reviewTemplate(initial, ids, deliveredContacts = contacts)
+            val summary = receiver.commitPrivateShare(preview, checked, ids)
+            assertThat(summary.wroteMerchant).isTrue()
+            repeat(2) { receiver.recordShareWrite(receipt) }
+            assertThat(sender.campusListService.shareCount(row)).isEqualTo(1)
+            val again = service.previewPrivate(code)
+            store.revoke(sender.campusListService, row)
+            assertThat((runCatching { service.previewPrivate(code) }.exceptionOrNull() as CampusServiceError).status).isEqualTo(410)
+            assertThat((runCatching { service.deliverPrivate(code, again, ids) }.exceptionOrNull() as CampusServiceError).status).isEqualTo(410)
+            val saved = receiver.backupService.rulePackCatalog().choices.single()
+            assertThat(saved.availableContacts.single().wechatId).isEqualTo("demo_bakery")
+        }
+    }
+
+    @Test
     fun privatePreviewCancelThenConfirmDoesNotFollowOrImportPublicWork() {
         val code = "S" + "x".repeat(22)
         var deliveries = 0
+        var reports = 0
         val service = CampusListService { path, body, token ->
             assertThat(token).isNull()
             when (path) {
@@ -716,13 +761,20 @@ class DiscoveryUiTest {
                         assertThat(body.getValue("confirmToken").jsonPrimitive.content).isEqualTo("check")
                         deliveries++
                     }
-                    Json.encodeToJsonElement(PrivatePreview(
+                    val result = Json.encodeToJsonElement(PrivatePreview(
                         merchant = RulePackMerchant("新面包房", "ONLINE_BAKERY",
                             contacts = if (preview) emptyList() else listOf(RulePackContact(wechatId = "bakery123"))),
                         created = 1760000000, expires = 1760604800, schemaVersion = RULE_PACK_VERSION,
                         senderAppVersion = AppVersion.current, hasContacts = preview,
                         confirmToken = if (preview) "check" else "",
                     )).jsonObject
+                    if (preview) result else JsonObject(result + ("importReceipt" to JsonPrimitive("delivery-proof")))
+                }
+                "shares/import" -> {
+                    assertThat(body.keys).containsExactly("receipt", "deviceToken")
+                    assertThat(body.getValue("receipt").jsonPrimitive.content).isEqualTo("delivery-proof")
+                    reports++
+                    throw IOException("offline after commit")
                 }
                 else -> error(path)
             }
@@ -742,12 +794,14 @@ class DiscoveryUiTest {
         preview()
         compose.onNodeWithText("取消").performScrollTo().performClick()
         assertThat(deliveries).isEqualTo(0)
+        assertThat(reports).isEqualTo(0)
         assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
         preview()
         compose.onNodeWithText("确认导入").performScrollTo().performClick()
         compose.waitForCondition("private import") {
             runBlocking { container.merchantRepository.observeAllMerchants().first() }.isNotEmpty()
         }
+        compose.waitForCondition("post commit acknowledgement") { reports == 1 }
         assertThat(deliveries).isEqualTo(1)
         assertThat(runBlocking { container.database.catalogImportDao().all() }).isEmpty()
         assertThat(runBlocking { container.campusFollowStore.list() }).isEmpty()
