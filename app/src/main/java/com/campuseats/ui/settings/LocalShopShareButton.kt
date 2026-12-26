@@ -38,7 +38,7 @@ internal fun LocalShopShareButton(
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     suspend fun refresh() {
-        rows = store.list().filter { it.merchantId == merchantId && it.expires > container.clock.nowEpochMillis() / 1000 }
+        rows = store.list().filter { it.code.startsWith("S") && it.merchantId == merchantId && it.expires > container.clock.nowEpochMillis() / 1000 }
     }
     fun act(block: suspend () -> Unit) {
         if (busy) return

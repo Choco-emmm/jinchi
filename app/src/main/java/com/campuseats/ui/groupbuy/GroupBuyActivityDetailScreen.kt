@@ -174,6 +174,13 @@ fun GroupBuyActivityDetailHost(
         container.groupBuyRepository.observeDeliveryEvents(target.id).collect { value = it }
     }
     GroupBuyActivityDetailScreen(
+        shareAction = {
+            if (activity != null && profile != null) {
+                com.campuseats.ui.settings.ActivityShareButton(
+                    container, activity, profile.merchant.name, pickupPoints.associate { it.id to it.name }, onShowMessage,
+                )
+            }
+        },
         captureAudit = audit,
         changes = changes,
         deliveryEvents = deliveryEvents,
@@ -375,6 +382,7 @@ fun GroupBuyActivityDetailScreen(
     captureAudit: CaptureAuditLog? = null,
     changes: List<ActivityChangeEvent> = emptyList(),
     deliveryEvents: List<DeliveryEvent> = emptyList(),
+    shareAction: @Composable () -> Unit = {},
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
@@ -414,6 +422,7 @@ fun GroupBuyActivityDetailScreen(
                     },
                     actions = {
                         if (activity != null) {
+                            shareAction()
                             TextButton(
                                 onClick = onEdit,
                                 modifier = Modifier.testTag("activity_detail_edit"),

@@ -135,6 +135,7 @@ internal fun DiscoverLists(
     var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
     var opinions by remember { mutableStateOf<Pair<OpinionPreview, List<CurrentOpinion>>?>(null) }
+    var activityShare by remember { mutableStateOf<Pair<String, ActivityPreview>?>(null) }
     var food by remember { mutableStateOf<Pair<String, com.campuseats.campus.FoodPreview>?>(null) }
     var batch by remember { mutableStateOf<PendingReview.Private?>(null) }
     var shared by remember { mutableStateOf<PublicShop?>(null) }
@@ -545,6 +546,10 @@ internal fun DiscoverLists(
         TextButton(enabled = !busy, onClick = { opinions = null }) { Text("返回目录") }
         return
     }
+    activityShare?.let { (code, preview) ->
+        ActivityPreviewPanel(container, code, preview, { activityShare = null }, onMessage)
+        return
+    }
     food?.let { (code, preview) ->
         FoodPreviewPanel(container, code, preview, { food = null }, onMessage)
         return
@@ -734,7 +739,7 @@ internal fun DiscoverLists(
         return
     }
 
-    OpenShopCode(container.campusListService, onOpinions = { opinions = it }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
+    OpenShopCode(container.campusListService, onActivity = { code, item -> activityShare = code to item }, onOpinions = { opinions = it }, onFood = { code, item -> food = code to item }, onPrivate = { code, item ->
         runAction {
             val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
             if (item.entries.isNotEmpty()) {

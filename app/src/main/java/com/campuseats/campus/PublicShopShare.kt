@@ -16,7 +16,7 @@ internal data class PublicShop(val work: CatalogWork, val entries: List<CatalogM
 }
 
 internal fun parseShopCode(text: String): String? =
-    text.trim().removeSurrounding("今吃食单【", "】").takeIf { codePattern.matches(it) || selectionPattern.matches(it) || opinionCode.matches(it) || foodCode.matches(it) || privateCode.matches(it) }
+    text.trim().removeSurrounding("今吃食单【", "】").takeIf { codePattern.matches(it) || selectionPattern.matches(it) || activityCode.matches(it) || opinionCode.matches(it) || foodCode.matches(it) || privateCode.matches(it) }
 
 internal suspend fun CampusListService.shareShop(work: CatalogWork, entry: CatalogMerchant): String {
     require(entry in work.merchants)

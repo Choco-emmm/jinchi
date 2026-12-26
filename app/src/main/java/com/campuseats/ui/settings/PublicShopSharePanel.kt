@@ -101,7 +101,7 @@ private fun PublicShareDialog(
 }
 
 @Composable
-internal fun OpenShopCode(service: CampusListService, onOpinions: (Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit, onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit) {
+internal fun OpenShopCode(service: CampusListService, onActivity: (String, ActivityPreview) -> Unit, onOpinions: (Pair<OpinionPreview, List<CurrentOpinion>>) -> Unit, onFood: (String, FoodPreview) -> Unit, onPrivate: (String, PrivatePreview) -> Unit, onResolved: (PublicShop) -> Unit) {
     var open by remember { mutableStateOf(false) }
     TextButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) { Text("输入分享码") }
     if (!open) return
@@ -125,7 +125,8 @@ internal fun OpenShopCode(service: CampusListService, onOpinions: (Pair<OpinionP
                 busy = true
                 scope.launch {
                     try {
-                        if (opinionCode.matches(code)) onOpinions(service.openOpinions(code))
+                        if (activityCode.matches(code)) onActivity(code, service.activityPreview(code))
+                        else if (opinionCode.matches(code)) onOpinions(service.openOpinions(code))
                         else if (foodCode.matches(code)) onFood(code, service.foodPreview(code))
                         else if (privateCode.matches(code)) onPrivate(code, service.previewPrivate(code))
                         else onResolved(service.resolveShop(code))

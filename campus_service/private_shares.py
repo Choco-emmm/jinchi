@@ -125,9 +125,30 @@ def _food_items(items):
     return items
 
 
+def _activity(value):
+    publication.fields(value, "merchant mode mealDay slot cutoff closed points summary", "merchant")
+    check(value["mode"] in ("CAMPUS_GROUP_MEAL", "ONLINE_GROUP_BUY"))
+    check(len(value["merchant"]) <= 120 and type(value["closed"]) is bool)
+    if "mealDay" in value:
+        check(type(value["mealDay"]) is int and 0 <= value["mealDay"] <= 100000)
+    if "slot" in value:
+        check(value["slot"] in ("BREAKFAST", "LUNCH", "DINNER"))
+    if "cutoff" in value:
+        check(type(value["cutoff"]) is int and 0 < value["cutoff"] < 10**13)
+    summary = value.get("summary", "")
+    publication.text(summary)
+    check(len(summary) <= 240 and not any(c in summary for c in ("@", "\n", "\r")))
+    points = value.get("points", [])
+    check(isinstance(points, list) and len(points) <= 30)
+    for point in points:
+        publication.text(point)
+        check(0 < len(point.strip()) <= 120)
+    return value
+
+
 def issue(db, data, now):
-    check(data.keys() <= {"merchant", "entries", "items", "senderAppVersion", "schemaVersion", "days", "installation"})
-    check(len({"entries", "merchant", "items"} & data.keys()) == 1)
+    check(data.keys() <= {"merchant", "entries", "items", "activity", "senderAppVersion", "schemaVersion", "days", "installation"})
+    check(len({"entries", "merchant", "items", "activity"} & data.keys()) == 1)
     days = data.get("days", 7)
     check(type(days) is int and days in (1, 7, 30))
     installation = data["installation"]
@@ -142,7 +163,11 @@ def issue(db, data, now):
     expires = now + days * 86400
     disabled = publication.disabled_refs(db)
     snapshot = dict(schemaVersion=data["schemaVersion"], senderAppVersion=data["senderAppVersion"])
-    if "items" in data:
+    if "activity" in data:
+        _private_shop(dict(name="分享", supplyMode="ON_SITE"), data, disabled)
+        snapshot["activity"] = _activity(data["activity"])
+        code = "A" + secrets.token_urlsafe(16)
+    elif "items" in data:
         _private_shop(dict(name="分享", supplyMode="ON_SITE"), data, disabled)
         snapshot["items"] = _food_items(data["items"])
         code = "I" + secrets.token_urlsafe(16)
@@ -176,7 +201,7 @@ def handle(db, route, data, now):
     if route == "shares/private":
         return issue(db, data, now)
     code = data.get("code")
-    check(isinstance(code, str) and re.fullmatch(r"[SBI][A-Za-z0-9_-]{22}", code))
+    check(isinstance(code, str) and re.fullmatch(r"[SBIA][A-Za-z0-9_-]{22}", code))
     row = db.execute("SELECT * FROM private_shares WHERE code=? AND expires>?", (code, now)).fetchone()
     if not row:
         raise ApiError(410, "share_unavailable")
@@ -188,7 +213,7 @@ def handle(db, route, data, now):
         return {"revoked": True}
     result = json.loads(row["content"])
     result.update(created=row["created"], expires=row["expires"])
-    if "items" in result:
+    if "items" in result or "activity" in result:
         check(route in ("shares/preview", "shares/deliver") and set(data) == {"code"})
         return result
     disabled = publication.disabled_refs(db)

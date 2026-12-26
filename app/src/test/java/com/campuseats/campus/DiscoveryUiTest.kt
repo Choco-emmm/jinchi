@@ -287,6 +287,39 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun cutoffDoesNotPreventSavingOnlyTheMerchant() {
+        val code = "A" + "z".repeat(22)
+        val activity = SharedActivity("早安早餐", com.campuseats.storage.GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
+            mealDay = 20372, slot = com.campuseats.storage.CampusMealSlot.BREAKFAST, closed = true)
+        val preview = ActivityPreview(activity, 1759999000, 1760604800, RULE_PACK_VERSION, AppVersion.current)
+        val container = newContainer(CampusListService { path, body, token ->
+            assertThat(token).isNull()
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
+                "shares/preview", "shares/deliver" -> {
+                    assertThat(body.keys).containsExactly("code")
+                    Json.encodeToJsonElement(preview).jsonObject
+                }
+                else -> error(path)
+            }
+        })
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("open_shop_code").performScrollTo().performClick()
+        compose.waitForTag("shop_code_input").performTextInput(code)
+        compose.waitForTag("resolve_shop_code").performClick()
+        compose.waitForText("已截单").assertExists()
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first() }).isEmpty()
+        compose.waitForText("保存商家").performScrollTo().performClick()
+        compose.waitForText("本机已有同名商家").assertExists()
+        assertThat(runBlocking { container.merchantRepository.observeAllMerchants().first().single().merchant.name }).isEqualTo("早安早餐")
+        assertThat(runBlocking { container.groupBuyRepository.getAllActivities() }).isEmpty()
+        assertNoTransactions(container)
+    }
+
+    @Test
     fun productShareOnlySendsCheckedItemAndDoesNotSendPersonalData() {
         val code = "I" + "z".repeat(22)
         val container = newContainer(CampusListService { route, body, token ->

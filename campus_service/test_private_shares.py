@@ -87,6 +87,23 @@ class PrivateShareTest(ServiceFixture):
             self.now += 86400
             self.post("shares/deliver", code=issued["code"], status=410)
 
+    def test_closed_activity_remains_available_without_chat_or_order_data(self):
+        args = {k: v for k, v in self.data.items() if k != "merchant"}
+        activity = dict(merchant="早餐铺", mode="CAMPUS_GROUP_MEAL", mealDay=20001, slot="BREAKFAST",
+                        cutoff=(self.now + 300) * 1000, closed=False, points=["三饭"], summary="有豆浆")
+        for patch in [dict(rawMessage="群原文"), dict(sender="骑手"), dict(groupName="私群"),
+                      dict(actualPickupPointId="x"), dict(orderId="x"), dict(slot="UNKNOWN"),
+                      dict(summary="@所有人"), dict(closed="false")]:
+            self.post("shares/private", **args, activity=dict(activity, **patch), status=400)
+        issued = self.post("shares/private", **args, activity=activity, days=1)
+        self.now += 1200
+        preview = self.post("shares/preview", code=issued["code"])
+        self.assertEqual(activity, preview["activity"])
+        self.assertLess(preview["created"], self.now)
+        self.assertEqual(preview, self.post("shares/deliver", code=issued["code"]))
+        self.now += 86400
+        self.post("shares/preview", code=issued["code"], status=410)
+
     def test_limits_and_expiry(self):
         for days in [0, True, 2, 31]:
             self.post("shares/private", status=400, **dict(self.data, days=days))
