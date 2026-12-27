@@ -54,6 +54,7 @@ import com.campuseats.ui.lists.DraftBackupDialog
 import com.campuseats.ui.lists.FoodListAutosaveController
 import com.campuseats.ui.lists.FoodListEditorScreen
 import com.campuseats.ui.lists.MyFoodListsScreen
+import com.campuseats.ui.lists.PublishFoodListScreen
 import com.campuseats.ui.lists.mergeMyFoodLists
 import com.campuseats.ui.lists.newPrivateDraft
 import com.campuseats.ui.merchant.NotificationSourceWizardHost
@@ -104,6 +105,9 @@ internal fun CampusListsHost(
     var publicationRefresh by remember { mutableIntStateOf(0) }
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
+    var publishingDraft by remember { mutableStateOf<CampusListDraft?>(null) }
+    var editorTarget by remember { mutableStateOf<String?>(null) }
+    var publishingWork by remember { mutableStateOf<AuthorWork?>(null) }
     var exportDraft by remember { mutableStateOf<CampusListDraft?>(null) }
     var exportCatalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editorSessionVersion by remember { mutableIntStateOf(0) }
@@ -363,6 +367,100 @@ internal fun CampusListsHost(
         )
     }
 
+    val activePublishingDraft = publishingDraft
+    if (activePublishingDraft != null) {
+        var pendingSyncCount by remember(activePublishingDraft.id) { mutableIntStateOf(0) }
+        LaunchedEffect(activePublishingDraft.workId, author?.id) {
+            val owner = author?.id ?: return@LaunchedEffect
+            val workId = activePublishingDraft.workId ?: return@LaunchedEffect
+            runCatchingUnlessCancelled {
+                container.campusRuleSyncService.pendingDiffs(owner)
+                    .firstOrNull { it.work.id == workId }?.fieldCount ?: 0
+            }.onSuccess { pendingSyncCount = it }
+        }
+        PublishFoodListScreen(
+            localPendingSyncCount = pendingSyncCount,
+            initialDraft = activePublishingDraft,
+            account = container.authorAccount,
+            initialWork = publishingWork
+                ?: myPublishedWorks.firstOrNull { it.id == activePublishingDraft.workId },
+            onBack = {
+                publishingDraft = null
+                publishingWork = null
+                draftRefresh++
+                publicationRefresh++
+            },
+            onUpdateDraft = { updated ->
+                store.save(updated)
+                publishingDraft = updated
+                if (editing?.id == updated.id) {
+                    editing = updated
+                    editorSessionVersion++
+                }
+                drafts = store.list()
+                draftRefresh++
+                syncRefresh++
+            },
+            onPrivateShare = { latest ->
+                publishingDraft = null
+                publishingWork = null
+                val existingCatalog = catalog
+                if (existingCatalog != null) {
+                    exportDraft = latest
+                    exportCatalog = latest.resume(existingCatalog)
+                } else {
+                    busy = true
+                    scope.launch {
+                        runCatchingUnlessCancelled { container.backupService.rulePackCatalog() }
+                            .onSuccess { loaded ->
+                                exportDraft = latest
+                                exportCatalog = latest.resume(loaded)
+                            }
+                            .onFailure { onMessage("无法读取商家，请重试") }
+                        busy = false
+                    }
+                }
+            },
+            onBackupExport = {
+                showDraftBackupDialog = true
+            },
+            onResumeEdit = { latest ->
+                publishingDraft = null
+                publishingWork = null
+                edit(latest)
+            },
+            onJumpToFix = { target, latest ->
+                publishingDraft = null
+                publishingWork = null
+                if (target == "diff:local_sync") {
+                    editing = null
+                    catalog = null
+                    scope.launch { myListsScrollState.scrollToItem(0) }
+                } else {
+                    editorTarget = target
+                    if (editing?.id == latest.id && catalog != null) editing = latest else edit(latest)
+                }
+            },
+            onWorkSubmitted = { owner, submittedDraft, submitted ->
+                runCatchingUnlessCancelled {
+                    container.campusRuleSyncService.recordSubmittedWork(owner, submittedDraft, submitted)
+                }
+                myPublishedWorks = (myPublishedWorks.filterNot { it.id == submitted.id } + submitted)
+                myWorksOwner = owner
+                publishingWork = submitted
+                draftRefresh++
+                syncRefresh++
+                publicationRefresh++
+            },
+            onWorkStatusLoaded = { owner, loadedWork ->
+                myPublishedWorks = (myPublishedWorks.filterNot { it.id == loadedWork.id } + loadedWork)
+                myWorksOwner = owner
+                publishingWork = loadedWork
+            },
+        )
+        return
+    }
+
     val activeEditingDraft = editing
     val activeEditorCatalog = catalog
     if (activeEditingDraft != null && activeEditorCatalog != null) {
@@ -376,6 +474,8 @@ internal fun CampusListsHost(
         }
         FoodListEditorScreen(
             controller = autosaveController,
+            initialFixTarget = editorTarget,
+            onFixTargetOpened = { editorTarget = null },
             catalog = activeEditorCatalog,
             onBack = {
                 editing = null
@@ -384,8 +484,8 @@ internal fun CampusListsHost(
                 syncRefresh++
             },
             onShareAndPublish = { latestDraft ->
-                exportDraft = latestDraft
-                exportCatalog = latestDraft.resume(activeEditorCatalog)
+                publishingDraft = latestDraft
+                publishingWork = myPublishedWorks.firstOrNull { it.id == latestDraft.workId }
             },
             onOpenBackup = { showDraftBackupDialog = true },
             places = editorPlaces,
@@ -689,6 +789,15 @@ internal fun CampusListsHost(
                                 work != null -> author?.id?.let { owner -> editPublishedWork(owner, work) }
                             }
                         },
+                        onOpenStatus = { item ->
+                            val work = item.work ?: return@MyFoodListsScreen
+                            val owner = author?.id
+                            val targetDraft = item.draft
+                                ?: owner?.let { drafts.firstOrNull { d -> d.workId == work.id && d.owner == it } }
+                                ?: work.correction(owner.orEmpty())
+                            publishingDraft = targetDraft
+                            publishingWork = work
+                        },
                         onOpenMerge = { draft, work -> openMerge(draft, work) },
                         onOpenImported = { section = Section.IMPORTED },
                         onOpenPending = { section = Section.IMPORTED },
@@ -717,6 +826,10 @@ internal fun CampusListsHost(
                                     PublicationSection(
                                         account = container.authorAccount,
                                         drafts = mine,
+                                        onFirstSubmission = { draft ->
+                                            publishingDraft = draft
+                                            publishingWork = activeWorks.firstOrNull { it.id == draft.workId }
+                                        },
                                         onEdit = { edit(it) },
                                         onLogin = { login = true },
                                         refreshSignal = publicationRefresh,

@@ -1,0 +1,719 @@
+package com.campuseats.ui.lists
+
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextInput
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.campus.AuthorAccount
+import com.campuseats.campus.AuthorWork
+import com.campuseats.campus.CampusListService
+import com.campuseats.campus.CampusScopeTarget
+import com.campuseats.campus.ContactRestriction
+import com.campuseats.campus.FeedbackItem
+import com.campuseats.campus.HttpCampusListService
+import com.campuseats.campus.REGION_GZ_UNIVERSITY_TOWN
+import com.campuseats.campus.SCOPE_ANYWHERE
+import com.campuseats.campus.SCOPE_MULTI_CAMPUS
+import com.campuseats.campus.SCOPE_REGION
+import com.campuseats.campus.SCOPE_SINGLE_CAMPUS
+import com.campuseats.campus.SCOPE_VERSION
+import com.campuseats.campus.Submission
+import com.campuseats.campus.forReview
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.ChannelPlatform
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.GroupRuleTemplate
+import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackChannel
+import com.campuseats.storage.backup.RulePackContact
+import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.testutil.FakeClock
+import com.campuseats.testutil.FakeExternalLaunchPort
+import com.campuseats.testutil.FakeSecretStore
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.testutil.UiResourceLifecycleRule
+import com.campuseats.testutil.setThemedContent
+import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForTag
+import com.campuseats.testutil.waitForText
+import com.campuseats.ui.settings.CampusListsHost
+import com.campuseats.update.AppVersion
+import com.google.common.truth.Truth.assertThat
+import com.sun.net.httpserver.HttpServer
+import java.net.InetSocketAddress
+import java.util.UUID
+import java.util.concurrent.CopyOnWriteArrayList
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.After
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w360dp-h900dp")
+class PublishFoodListUiTest {
+
+    private val compose = createComposeRule()
+    private val resources = UiResourceLifecycleRule()
+    private val temp = TemporaryFolder()
+
+    @get:Rule
+    val rules = uiTestRuleChain(resources, compose, temp)
+
+    private val dbs = mutableListOf<CampusEatsDatabase>()
+    private val scopes = mutableListOf<CoroutineScope>()
+    private val servers = mutableListOf<HttpServer>()
+
+    @After
+    fun tearDown() {
+        servers.forEach { it.stop(0) }
+        servers.clear()
+        scopes.forEach { it.cancel() }
+        scopes.clear()
+        dbs.forEach { it.close() }
+        dbs.clear()
+    }
+
+    private fun scrollToTag(tag: String) {
+        compose.onNodeWithTag("publish_food_list_scroll")
+            .performScrollToNode(hasTestTag(tag))
+    }
+
+    private fun sampleDraft(
+        id: String = UUID.randomUUID().toString(),
+        scopeKind: String = SCOPE_SINGLE_CAMPUS,
+        school: String = "广东工业大学",
+        campus: String = "大学城校区",
+        scopeTargets: List<CampusScopeTarget> = emptyList(),
+        region: String = "",
+        qrBase64: String = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=",
+        wechatId: String = "bakery_wx",
+    ): CampusListDraft {
+        val merchant = RulePackMerchant(
+            name = "麦香面包",
+            supplyMode = "CAMPUS_GROUP_MEAL",
+            channels = listOf(
+                RulePackChannel(ChannelPlatform.WECHAT_GROUP, "内部私密群", "secret-group-id"),
+            ),
+            groupTemplates = listOf(GroupRuleTemplate("私密群名", open = listOf("开团"))),
+            pickupPoints = listOf("东区门口"),
+            contacts = listOf(
+                RulePackContact(
+                    wechatId = wechatId,
+                    phone = "13800001111",
+                    qrBase64 = qrBase64,
+                    joinInstructions = "备注大学城",
+                ),
+            ),
+        )
+        return CampusListDraft(
+            id = id,
+            name = "大学城面包食单",
+            author = "面包爱好者",
+            note = "精选常吃面包房",
+            merchants = linkedMapOf("local-m1" to merchant),
+            school = school,
+            campus = campus,
+            sourceWorkId = "origin-work-1",
+            sourceAuthor = "原作者甲",
+            sourceName = "城南早餐原单",
+            sourceVersion = 3,
+            recommendations = listOf(
+                ListRecommendation(
+                    id = "rec-1",
+                    kind = ListRecommendation.KIND_ITEM,
+                    name = "海盐卷",
+                    merchantName = "麦香面包",
+                    priceText = "8元",
+                    sourceMenuItemId = "private-menu-99",
+                    sourcePlaceId = "private-place-77",
+                ),
+            ),
+            scopeKind = scopeKind,
+            scopeTargets = scopeTargets,
+            region = region,
+            sections = listOf("私人分区草稿"),
+        )
+    }
+
+    @Test
+    fun publicPreviewStripsPrivateMembershipsQrAndUnauthorizedFieldsAcrossAllFourScopes() {
+        val singleDraft = sampleDraft(scopeKind = SCOPE_SINGLE_CAMPUS)
+        val singlePreview = buildPublicSubmissionPreview(singleDraft, authorNickname = "兜底昵称",
+            selectedContactsByMerchantKey = singleDraft.merchants.mapValues { it.value.contacts.toSet() })
+        assertThat(buildPublicSubmissionPreview(singleDraft).submission.merchants.single().contacts).isEmpty()
+        val switched = buildPublicSubmissionPreview(singleDraft.copy(scopeKind = SCOPE_ANYWHERE)).submission
+        assertThat(switched.school).isEmpty()
+        assertThat(switched.campus).isEmpty()
+        val singleJson = Json.encodeToJsonElement(singlePreview.submission).toString()
+
+        assertThat(singlePreview.strippedChannelCount).isEqualTo(1)
+        assertThat(singlePreview.strippedQrCount).isEqualTo(1)
+        assertThat(singlePreview.strippedPrivateLinkCount).isEqualTo(1)
+        assertThat(singlePreview.sourceOriginText).contains("城南早餐原单")
+        assertThat(singlePreview.sourceOriginText).contains("原作者甲")
+        assertThat(singlePreview.submission.minScopeVersion).isNull()
+
+        // 严格剥离私人群聊、二维码、私有回链 ID 与私人分区
+        listOf(
+            "内部私密群",
+            "secret-group-id",
+            "私密群名",
+            "iVBORw0KGgo",
+            "private-menu-99",
+            "private-place-77",
+            "私人分区草稿",
+        ).forEach { forbidden ->
+            assertThat(singleJson).doesNotContain(forbidden)
+        }
+        assertThat(singleJson).contains("bakery_wx")
+        assertThat(singleJson).contains("东区门口")
+
+        // 多校区
+        val multiDraft = sampleDraft(
+            scopeKind = SCOPE_MULTI_CAMPUS,
+            school = "",
+            campus = "",
+            scopeTargets = listOf(
+                CampusScopeTarget("中山大学", "大学城校区"),
+                CampusScopeTarget("华南理工大学", "大学城校区"),
+            ),
+        )
+        val multiPreview = buildPublicSubmissionPreview(multiDraft)
+        assertThat(multiPreview.submission.scopeKind).isEqualTo(SCOPE_MULTI_CAMPUS)
+        assertThat(multiPreview.submission.scopeTargets).hasSize(2)
+        assertThat(multiPreview.submission.minScopeVersion).isEqualTo(SCOPE_VERSION)
+
+        // 地域
+        val regionDraft = sampleDraft(
+            scopeKind = SCOPE_REGION,
+            school = "",
+            campus = "",
+            region = REGION_GZ_UNIVERSITY_TOWN,
+        )
+        val regionPreview = buildPublicSubmissionPreview(regionDraft)
+        assertThat(regionPreview.submission.scopeKind).isEqualTo(SCOPE_REGION)
+        assertThat(regionPreview.submission.region).isEqualTo(REGION_GZ_UNIVERSITY_TOWN)
+        assertThat(regionPreview.submission.minScopeVersion).isEqualTo(SCOPE_VERSION)
+
+        // 不限地点
+        val anywhereDraft = sampleDraft(
+            scopeKind = SCOPE_ANYWHERE,
+            school = "",
+            campus = "",
+        )
+        val anywherePreview = buildPublicSubmissionPreview(anywhereDraft)
+        assertThat(anywherePreview.submission.scopeKind).isEqualTo(SCOPE_ANYWHERE)
+        assertThat(anywherePreview.submission.minScopeVersion).isEqualTo(SCOPE_VERSION)
+    }
+
+    @Test
+    fun checklistFlagsOrdinaryMissingItemsWithoutBlockingAndNeverBypassesDisabledContact() {
+        val m1 = RulePackMerchant(
+            name = "早茶铺",
+            supplyMode = "CAMPUS_GROUP_MEAL",
+            pickupPoints = emptyList(),
+            contacts = listOf(RulePackContact(wechatId = "secret_disabled_wx")),
+        )
+        val m2 = RulePackMerchant(
+            name = "早茶铺", // 重复商家
+            supplyMode = "CAMPUS_GROUP_MEAL",
+            pickupPoints = emptyList(),
+            contacts = emptyList(),
+        )
+        val draft = CampusListDraft(
+            id = "d-check",
+            name = "早餐单",
+            author = "作者",
+            note = "说明",
+            merchants = linkedMapOf("k1" to m1, "k2" to m2),
+            school = "中山大学",
+            campus = "大学城校区",
+            workId = "work-9",
+            baseVersion = 1,
+            entryIds = mapOf("k1" to "e1", "k2" to "e2"),
+            recommendations = listOf(
+                ListRecommendation(id = "r1", name = "肠粉", merchantName = "早茶铺"),
+                ListRecommendation(id = "r2", name = "肠粉", merchantName = "早茶铺"),
+            ),
+        )
+        val baseWork = AuthorWork(
+            id = "work-9",
+            status = "published",
+            reason = "",
+            contentVersion = 1,
+            content = draft.copy(note = "旧说明").forReview("作者"),
+            entryIds = listOf("e1", "e2"),
+        )
+        val feedback = listOf(
+            FeedbackItem(
+                id = "fb-1",
+                workId = "work-9",
+                entryId = "e1",
+                message = "周末不开团",
+                status = "open",
+                merchantName = "早茶铺",
+            ),
+        )
+
+        // 1. 仅存在常规缺失、重复、待处理反馈、本地差异：均提醒且带跳转 ID，但绝不阻断投稿！
+        val reminderReport = evaluatePublishChecklist(
+            draft = draft,
+            existingWork = baseWork,
+            pendingFeedback = feedback,
+            contactRestrictions = emptyList(),
+            localPendingSyncCount = 2,
+        )
+        assertThat(reminderReport.canSubmit).isTrue()
+        assertThat(reminderReport.blockers).isEmpty()
+        val kinds = reminderReport.reminders.map { it.kind }.toSet()
+        assertThat(kinds).containsAtLeast(
+            PublishCheckKind.DUPLICATE_RECOMMENDATION,
+            PublishCheckKind.MISSING_PICKUP_POINTS,
+            PublishCheckKind.MISSING_CONTACTS,
+            PublishCheckKind.PENDING_FEEDBACK,
+            PublishCheckKind.LOCAL_DIFFS,
+        )
+        assertThat(reminderReport.reminders.all { it.jumpTargetId.isNotBlank() }).isTrue()
+
+        // 2. 存在已停用的联系方式：必须阻断，不可绕过！
+        val restriction = ContactRestriction(
+            workId = "work-9",
+            workName = "早餐单",
+            merchantName = "早茶铺",
+            entryId = "e1",
+            field = "wechatId",
+            ref = "ref-1",
+            maskedValue = "se***wx",
+            reason = "商家申请停用个人微信号",
+            nextStep = "请取消勾选或更换为商家号",
+        )
+        val blockedReport = evaluatePublishChecklist(
+            draft = draft,
+            selectedContactsByMerchantKey = mapOf("k1" to m1.contacts.toSet()),
+            existingWork = baseWork,
+            pendingFeedback = feedback,
+            contactRestrictions = listOf(restriction),
+        )
+        val phone = restriction.copy(field = "phone", maskedValue = "138****11")
+        assertThat(matchesDisabledContact(RulePackContact(phone = "138 0000 1111"), phone)).isTrue()
+        assertThat(matchesDisabledContact(RulePackContact(phone = "138 0000 1122"), phone)).isFalse()
+        assertThat(blockedReport.canSubmit).isFalse()
+        assertThat(blockedReport.hasDisabledContactConflict).isTrue()
+        assertThat(blockedReport.blockers.single().jumpTargetId).isEqualTo("contact:k1:wechatId")
+
+        // 3. 取消勾选该停用联系方式后，阻断解除
+        val unblockedReport = evaluatePublishChecklist(
+            draft = draft,
+            selectedContactsByMerchantKey = mapOf("k1" to emptySet(), "k2" to emptySet()),
+            existingWork = baseWork,
+            pendingFeedback = feedback,
+            contactRestrictions = listOf(restriction),
+        )
+        assertThat(unblockedReport.canSubmit).isTrue()
+        assertThat(unblockedReport.hasDisabledContactConflict).isFalse()
+    }
+
+    @Test
+    fun fullLoopbackFlowCoversCancelLoginFirstSubmitReturnedFixResubmitAndApproved() {
+        val state = LoopbackCampusState()
+        val server = startLoopbackServer(state)
+        val baseUrl = "http://127.0.0.1:${server.address.port}/v1"
+        val account = AuthorAccount(HttpCampusListService(baseUrl), FakeSecretStore())
+
+        val initialDraft = sampleDraft(id = "draft-loopback-1")
+        val savedDrafts = mutableListOf(initialDraft)
+        var privateShareTriggered = false
+        var backupExportTriggered = false
+        var resumedDraft: CampusListDraft? = null
+
+        compose.setThemedContent {
+            PublishFoodListScreen(
+                initialDraft = initialDraft,
+                account = account,
+                onBack = {},
+                onUpdateDraft = { updated -> savedDrafts += updated },
+                onPrivateShare = { privateShareTriggered = true },
+                onBackupExport = { backupExportTriggered = true },
+                onResumeEdit = { resumedDraft = it },
+            )
+        }
+
+        // 1. 私下分享与备份导出无需登录，不触发 auth/ 或 works/
+        compose.waitForTag("publish_private_share_btn").performClick()
+        compose.waitForIdle()
+        assertThat(privateShareTriggered).isTrue()
+        compose.onNodeWithTag("publish_backup_export_btn").performClick()
+        compose.waitForIdle()
+        assertThat(backupExportTriggered).isTrue()
+        assertThat(state.calledPaths).isEmpty()
+
+        // 2. 首次投稿审核原因清晰可见
+        scrollToTag("publish_first_review_notice")
+        compose.onNodeWithText("为什么首次公开投稿需要审核？").assertIsDisplayed()
+
+        scrollToTag("publish_contact_local-m1_0")
+        compose.onNodeWithTag("publish_contact_local-m1_0").performClick()
+
+        // 3. 公开投稿触发邮箱登录门禁；取消登录不丢草稿、不调用提交接口
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").assertIsEnabled().performClick()
+        compose.waitForTag("publish_login_dialog").assertIsDisplayed()
+        compose.onNodeWithTag("publish_login_cancel").performClick()
+        compose.waitForIdle()
+        assertThat(state.submissions).isEmpty()
+        assertThat(savedDrafts.last().id).isEqualTo("draft-loopback-1")
+        assertThat(savedDrafts.last().name).isEqualTo("大学城面包食单")
+
+        // 4. 登录后核对，再明确提交首稿至本地 loopback 服务
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").performClick()
+        compose.waitForTag("publish_login_dialog").assertIsDisplayed()
+        compose.onNodeWithTag("publish_login_email").performTextInput("author@example.org")
+        compose.onNodeWithTag("publish_login_send_code").performClick()
+        compose.waitForText("验证码已发送，10 分钟内有效。")
+        compose.onNodeWithTag("publish_login_code").performTextInput("654321")
+        compose.onNodeWithTag("publish_login_confirm").performClick()
+
+        // 提交成功进入「审核中」，且脱敏校验通过
+        compose.waitForText("已登录，请核对公开内容后确认投稿。")
+        assertThat(state.submissions).isEmpty()
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").performClick()
+        compose.waitForText("审核中").assertIsDisplayed()
+        assertThat(state.submissions).hasSize(1)
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").assertIsNotEnabled()
+        scrollToTag("publish_refresh_status_btn")
+        val firstPayload = state.submissions.first().toString()
+        assertThat(firstPayload).doesNotContain("内部私密群")
+        assertThat(firstPayload).doesNotContain("iVBORw0KGgo")
+        assertThat(firstPayload).doesNotContain("private-menu-99")
+        assertThat(firstPayload).contains("bakery_wx")
+
+        // 5. 服务端退回作品并附退回原因 -> 刷新进度 -> 显示退回原因 -> 返回原草稿修改（保留原 draft.id 与 workId）
+        state.workStatus = "returned"
+        state.returnReason = "请补充东区取餐点具体位置"
+        compose.onNodeWithTag("publish_refresh_status_btn").performClick()
+        compose.waitForTag("publish_return_reason").assertIsDisplayed()
+        compose.onNodeWithText("退回原因：请补充东区取餐点具体位置").assertIsDisplayed()
+        scrollToTag("publish_resume_return_edit_btn")
+        compose.onNodeWithTag("publish_resume_return_edit_btn").performClick()
+        compose.waitForIdle()
+        assertThat(resumedDraft).isNotNull()
+        assertThat(resumedDraft!!.id).isEqualTo("draft-loopback-1")
+        assertThat(resumedDraft!!.workId).isEqualTo("work-loopback-1")
+
+        // 6. 修改简介并重新提交 -> 携带同一个 workId，不创建重复投稿
+        scrollToTag("publish_input_note")
+        compose.onNodeWithTag("publish_input_note").performTextInput("（已补充东区门岗）")
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").performClick()
+        compose.waitForText("审核中")
+        assertThat(state.submissions).hasSize(2)
+        assertThat(state.submissions.last()["id"]?.jsonPrimitive?.content).isEqualTo("work-loopback-1")
+
+        // 7. 服务端审核通过 -> 刷新进度 -> 显示「已发布」并可打开查看已发布作品
+        state.workStatus = "published"
+        state.contentVersion = 1
+        state.returnReason = ""
+        scrollToTag("publish_refresh_status_btn")
+        compose.onNodeWithTag("publish_refresh_status_btn").performClick()
+        compose.waitForTag("publish_view_published_btn").assertIsDisplayed()
+        compose.onNodeWithTag("publish_view_published_btn").performClick()
+        compose.waitForTag("publish_published_viewer").assertIsDisplayed()
+        compose.onNodeWithText("已发布作品 · 第 1 版").assertIsDisplayed()
+        compose.onNodeWithTag("publish_published_viewer_close").performClick()
+    }
+
+    @Test
+    fun offlineSubmissionFailurePreservesDraftWithoutDataLoss() {
+        val account = AuthorAccount(CampusListService { path, _, _ ->
+            when (path) {
+                "auth/login" -> buildJsonObject {
+                    put("id", "author-offline")
+                    put("nickname", "离线测试")
+                    put("token", "tok-off")
+                }
+                else -> throw java.io.IOException("network offline")
+            }
+        }, FakeSecretStore())
+        runBlocking { account.login("off@example.org", "123456") }
+
+        val draft = sampleDraft(id = "draft-offline-safe")
+        val saved = mutableListOf(draft)
+        compose.setThemedContent {
+            PublishFoodListScreen(
+                initialDraft = draft,
+                account = account,
+                onBack = {},
+                onUpdateDraft = { saved += it },
+                onPrivateShare = {},
+                onBackupExport = {},
+                onResumeEdit = {},
+            )
+        }
+
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").performClick()
+        compose.waitForTag("publish_submit_error").assertIsDisplayed()
+        assertThat(saved.last().id).isEqualTo("draft-offline-safe")
+        assertThat(saved.last().merchants).hasSize(1)
+    }
+
+    @Test
+    fun scopeSelectorSupportsAllFourScopesAndDisabledContactDisablesSubmitButton() {
+        val restrictedDraft = sampleDraft(id = "draft-scope-test", wechatId = "raw_secret_wx")
+            .copy(workId = "work-r1", entryIds = mapOf("local-m1" to "entry-1"))
+        val account = AuthorAccount(CampusListService { path, _, _ ->
+            when (path) {
+                "auth/login" -> buildJsonObject {
+                    put("id", "a1")
+                    put("nickname", "作者")
+                    put("token", "tok-1")
+                }
+                "works/mine" -> buildJsonObject { put("works", JsonArray(emptyList())) }
+                "works/feedback" -> buildJsonObject { put("feedback", JsonArray(emptyList())) }
+                "works/contact-restrictions" -> buildJsonObject {
+                    put("emailNotifications", true)
+                    put(
+                        "restrictions",
+                        buildJsonArray {
+                            add(
+                                buildJsonObject {
+                                    put("workId", "work-r1")
+                                    put("workName", "大学城面包食单")
+                                    put("merchantName", "麦香面包")
+                                    put("entryId", "entry-1")
+                                    put("field", "wechatId")
+                                    put("ref", "ref-disabled")
+                                    put("maskedValue", "ra***wx")
+                                    put("reason", "商家要求停用")
+                                    put("nextStep", "请取消勾选该微信号")
+                                },
+                            )
+                        },
+                    )
+                }
+                else -> buildJsonObject {}
+            }
+        }, FakeSecretStore())
+        runBlocking { account.login("a@example.org", "123456") }
+
+        var latestDraft = restrictedDraft
+        compose.setThemedContent {
+            PublishFoodListScreen(
+                initialDraft = restrictedDraft,
+                account = account,
+                onBack = {},
+                onUpdateDraft = { latestDraft = it },
+                onPrivateShare = {},
+                onBackupExport = {},
+                onResumeEdit = {},
+            )
+        }
+
+        // 主动勾选停用联系方式后，投稿按钮被阻断
+        scrollToTag("publish_contact_local-m1_0")
+        compose.onNodeWithTag("publish_contact_local-m1_0").performClick()
+        scrollToTag("publish_submit_btn")
+        compose.waitForIdle()
+        compose.onNodeWithTag("publish_submit_btn").assertIsNotEnabled()
+
+        // 切换 4 种适用范围：不限地点 -> 地域 -> 多校区
+        scrollToTag("publish_scope_ANYWHERE")
+        compose.onNodeWithTag("publish_scope_ANYWHERE").performClick()
+        compose.waitForIdle()
+        assertThat(latestDraft.scopeKind).isEqualTo(SCOPE_ANYWHERE)
+
+        compose.onNodeWithTag("publish_scope_REGION").performClick()
+        compose.waitForIdle()
+        assertThat(latestDraft.scopeKind).isEqualTo(SCOPE_REGION)
+        assertThat(latestDraft.region).isEqualTo(REGION_GZ_UNIVERSITY_TOWN)
+
+        compose.onNodeWithTag("publish_scope_MULTI_CAMPUS").performClick()
+        scrollToTag("publish_multi_quick_ut")
+        compose.waitForTag("publish_multi_quick_ut").performClick()
+        compose.waitForIdle()
+        assertThat(latestDraft.scopeKind).isEqualTo(SCOPE_MULTI_CAMPUS)
+        assertThat(latestDraft.scopeTargets).hasSize(2)
+
+        // 取消勾选停用的联系方式后，投稿按钮恢复可用
+        scrollToTag("publish_contact_local-m1_0")
+        compose.onNodeWithTag("publish_contact_local-m1_0").performClick()
+        scrollToTag("publish_submit_btn")
+        compose.onNodeWithTag("publish_submit_btn").assertIsEnabled()
+    }
+
+    @Test
+    fun myFoodListsStatusActionMountsPublishScreenFromCampusListsHost() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TestFixtures.newInMemoryDb(context)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        dbs += db
+        scopes += scope
+        val prefsDir = temp.newFolder("c05_host_prefs")
+        val dataStore = TestFixtures.newTestDataStore(prefsDir, scope)
+        val returnedWork = AuthorWork(
+            id = "work-ret-1",
+            status = "returned",
+            reason = "请核对营业时间",
+            contentVersion = 0,
+            content = Submission(
+                school = "广东工业大学",
+                campus = "大学城校区",
+                name = "夜宵食单",
+                author = "测试作者",
+                note = "夜宵推荐",
+                merchants = listOf(RulePackMerchant("烤串店", "CAMPUS_GROUP_MEAL")),
+                schemaVersion = RULE_PACK_VERSION,
+                senderAppVersion = AppVersion.current,
+            ),
+            entryIds = listOf("e-ret-1"),
+        )
+        val service = CampusListService { path, _, _ ->
+            when (path) {
+                "auth/me" -> buildJsonObject {
+                    put("id", "author-host")
+                    put("nickname", "测试作者")
+                }
+                "works/mine" -> buildJsonObject {
+                    put("works", Json.encodeToJsonElement(listOf(returnedWork)))
+                }
+                "works/contact-restrictions" -> buildJsonObject {
+                    put("restrictions", JsonArray(emptyList()))
+                    put("emailNotifications", true)
+                }
+                "works/feedback" -> buildJsonObject {
+                    put("feedback", JsonArray(emptyList()))
+                }
+                "catalog" -> buildJsonObject { put("works", JsonArray(emptyList())) }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                else -> buildJsonObject {}
+            }
+        }
+        val container = AppContainer(
+            clock = FakeClock(1_760_000_000_000L),
+            database = db,
+            preferencesRepository = UserPreferencesRepository(dataStore),
+            externalLaunchPort = FakeExternalLaunchPort(),
+            campusListService = service,
+            authorTokenStore = FakeSecretStore("tok-host"),
+            campusDraftsDir = temp.newFolder("c05_host_drafts"),
+            campusSyncDir = temp.newFolder("c05_host_sync"),
+        )
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
+
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+
+        compose.waitForTag("my_food_list_status_work:work-ret-1").performClick()
+        compose.waitForTag("publish_food_list_screen").assertIsDisplayed()
+        scrollToTag("publish_return_reason")
+        compose.waitForTag("publish_return_reason").assertIsDisplayed()
+        compose.onNodeWithText("退回原因：请核对营业时间").assertIsDisplayed()
+    }
+
+    private class LoopbackCampusState {
+        val calledPaths = CopyOnWriteArrayList<String>()
+        val submissions = CopyOnWriteArrayList<JsonObject>()
+        @Volatile var workStatus: String = "pending"
+        @Volatile var returnReason: String = ""
+        @Volatile var contentVersion: Int = 0
+        @Volatile var lastContent: JsonObject? = null
+    }
+
+    private fun startLoopbackServer(state: LoopbackCampusState): HttpServer {
+        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
+        server.createContext("/v1/") { exchange ->
+            val path = exchange.requestURI.path.removePrefix("/v1/")
+            state.calledPaths += path
+            val rawBody = exchange.requestBody.bufferedReader().use { it.readText() }
+            val body = runCatching { Json.parseToJsonElement(rawBody).jsonObject }
+                .getOrDefault(JsonObject(emptyMap()))
+            val responseJson = when (path) {
+                "auth/code" -> buildJsonObject { put("ok", true) }
+                "auth/login" -> buildJsonObject {
+                    put("id", "author-loopback")
+                    put("nickname", "回环作者")
+                    put("token", "loopback-token")
+                }
+                "auth/me" -> buildJsonObject {
+                    put("id", "author-loopback")
+                    put("nickname", "回环作者")
+                }
+                "works/submit" -> {
+                    state.submissions += body
+                    state.workStatus = "pending"
+                    state.returnReason = ""
+                    state.lastContent = body.getValue("content").jsonObject
+                    buildWorkJson(state)
+                }
+                "works/mine" -> buildJsonObject {
+                    val items = if (state.lastContent != null) listOf(buildWorkJson(state)) else emptyList()
+                    put("works", JsonArray(items))
+                }
+                "works/contact-restrictions" -> buildJsonObject {
+                    put("emailNotifications", true)
+                    put("restrictions", JsonArray(emptyList()))
+                }
+                "works/feedback" -> buildJsonObject {
+                    put("feedback", JsonArray(emptyList()))
+                }
+                else -> buildJsonObject {}
+            }
+            val bytes = responseJson.toString().toByteArray(Charsets.UTF_8)
+            exchange.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
+            exchange.sendResponseHeaders(200, bytes.size.toLong())
+            exchange.responseBody.use { it.write(bytes) }
+        }
+        server.start()
+        servers += server
+        return server
+    }
+
+    private fun buildWorkJson(state: LoopbackCampusState): JsonObject = buildJsonObject {
+        put("id", "work-loopback-1")
+        put("status", state.workStatus)
+        put("reason", state.returnReason)
+        put("contentVersion", state.contentVersion)
+        put("content", state.lastContent ?: buildJsonObject {})
+        put("entryIds", JsonArray(listOf(JsonPrimitive("entry-loopback-1"))))
+    }
+}

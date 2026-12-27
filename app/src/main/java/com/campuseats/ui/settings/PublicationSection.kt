@@ -36,6 +36,7 @@ internal fun PublicationSection(
     refreshSignal: Int = 0,
     onWorksLoaded: suspend (String, List<AuthorWork>) -> Unit = { _, _ -> },
     onWorkSubmitted: suspend (String, CampusListDraft, AuthorWork) -> Unit = { _, _, _ -> },
+    onFirstSubmission: ((CampusListDraft) -> Unit)? = null,
     onAdoptFeedback: suspend (String, AuthorWork, FeedbackItem) -> Unit = { _, _, _ -> },
 ) {
     val author by account.author.collectAsState()
@@ -46,8 +47,12 @@ internal fun PublicationSection(
     Text("投稿与审核", style = MaterialTheme.typography.titleMedium)
     drafts.filter { it.owner == null || it.owner == active?.id }.forEach { draft ->
         OutlinedButton(onClick = {
-            chosen = draft
-            if (active == null) onLogin()
+            if (onFirstSubmission != null && draft.baseVersion == 0) {
+                onFirstSubmission(draft)
+            } else {
+                chosen = draft
+                if (active == null) onLogin()
+            }
         }) {
             val action = when {
                 draft.baseVersion > 0 -> "提交修订"
