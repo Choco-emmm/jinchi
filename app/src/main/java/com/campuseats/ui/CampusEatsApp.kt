@@ -66,7 +66,10 @@ import com.campuseats.ui.components.rememberChannelGuideCoordinator
 import com.campuseats.ui.eat.PoolRulesHost
 import com.campuseats.ui.eat.rememberDailyRecommendationHost
 import com.campuseats.ui.groupbuy.ActivityPickupMemory
+import com.campuseats.ui.groupbuy.ExternalReturnConfirmHost
 import com.campuseats.ui.groupbuy.LocalCalendarPermission
+import com.campuseats.ui.groupbuy.LocalExternalReturnConfirm
+import com.campuseats.ui.groupbuy.rememberExternalReturnConfirmCoordinator
 import com.campuseats.ui.groupbuy.activityDeletionHandler
 import com.campuseats.ui.groupbuy.activityPickupMemory
 import com.campuseats.ui.groupbuy.groupActivityDestinations
@@ -205,21 +208,10 @@ fun CampusEatsApp(
     onSharedTextConsumed: () -> Unit = {},
     onSharedImagesConsumed: () -> Unit = {},
 ) {
-    CompositionLocalProvider(LocalCalendarPermission provides container.calendarPermissionPort) {
+    val externalReturn = rememberExternalReturnConfirmCoordinator(container.clock)
+    CompositionLocalProvider(LocalCalendarPermission provides container.calendarPermissionPort, LocalExternalReturnConfirm provides externalReturn) {
         ProvideFoodArt(container.preferencesRepository) {
-            CampusEatsContent(
-                container,
-                homeSlots,
-                merchantRecordsSlot,
-                sharedText,
-                sharedImageUris,
-                openGroupActivityId,
-                openPurchaseAdvice,
-                openedRulePackUri,
-                onRulePackUriConsumed,
-                onSharedTextConsumed,
-                onSharedImagesConsumed,
-            )
+            CampusEatsContent(container, homeSlots, merchantRecordsSlot, sharedText, sharedImageUris, openGroupActivityId, openPurchaseAdvice, openedRulePackUri, onRulePackUriConsumed, onSharedTextConsumed, onSharedImagesConsumed)
         }
     }
 }
@@ -1190,7 +1182,15 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                         },
                     )
                 }
-
+                LocalExternalReturnConfirm.current?.let { returnConfirm ->
+                    ExternalReturnConfirmHost(
+                        coordinator = returnConfirm, activities = groupBuyActivities, pickupPoints = pickupPoints,
+                        supportedPointsFor = { supportedPickupPoints(it.merchantId) }, rememberedPointIdFor = { pickupMemory(it)?.lastPickupPointId },
+                        onJoinCampus = { target, pointId, note -> runCatching { container.groupBuyRepository.joinCampusActivity(target.id, pointId, note, pickupMemory(target)?.sourceId); Unit } },
+                        onUndoCampusJoin = { snapshot -> runCatching { container.groupBuyRepository.undoCampusJoin(snapshot); Unit } },
+                        onShowMessage = ::showMessage, modifier = Modifier.align(Alignment.BottomCenter),
+                    )
+                }
             }
         }
     }

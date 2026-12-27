@@ -146,6 +146,7 @@ fun GroupBuyActivityDetailHost(
     onSaveOrder: (GroupBuyOrderDraft, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val externalReturn = LocalExternalReturnConfirm.current
     val state by produceState<DetailActivityState>(DetailActivityState.Loading, activityId) {
         container.groupBuyRepository.observeActivity(activityId).collect { loaded ->
             value = if (loaded == null) DetailActivityState.NotFound else DetailActivityState.Ready(loaded)
@@ -260,7 +261,22 @@ fun GroupBuyActivityDetailHost(
             }
         },
         onLaunchChannel = { entry ->
-            guide.launchChannel(entry, profile?.merchant?.name, skipGuide = preferences.copyGuideDirectJump)
+            val target = activity
+            guide.launchChannel(
+                entry,
+                profile?.merchant?.name,
+                skipGuide = preferences.copyGuideDirectJump,
+                onLaunched = target?.let { launched ->
+                    {
+                        externalReturn?.arm(
+                            activityId = launched.id,
+                            merchantName = merchantName,
+                            mealSlotLabel = launched.mealSlotLabel(),
+                            alreadyJoined = launched.disposition == GroupBuyDisposition.JOINED,
+                        )
+                    }
+                },
+            )
         },
         onJoinCampus = { pointId, note ->
             val target = activity ?: return@GroupBuyActivityDetailScreen

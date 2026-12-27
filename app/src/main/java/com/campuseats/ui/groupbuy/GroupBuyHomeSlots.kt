@@ -25,6 +25,7 @@ import com.campuseats.storage.CaptureAuditLog
 import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
+import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.LeadSlotSelection
 import com.campuseats.storage.MealRecordDraft
@@ -118,6 +119,7 @@ internal fun rememberGroupBuyHomeSlots(
     }
     val listenerConnected by container.notificationListenerConnectionController.connectionState.collectAsState()
     val quickFollowBarSlot = remember { QuickFollowBarSlot() }
+    val externalReturn = LocalExternalReturnConfirm.current
 
     val groupImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -348,6 +350,14 @@ internal fun rememberGroupBuyHomeSlots(
                             entry,
                             profile?.merchant?.name,
                             skipGuide = preferences.copyGuideDirectJump,
+                            onLaunched = {
+                                externalReturn?.arm(
+                                    activityId = activity.id,
+                                    merchantName = profile?.merchant?.name ?: "本次商家",
+                                    mealSlotLabel = activity.mealSlotLabel(),
+                                    alreadyJoined = activity.disposition == GroupBuyDisposition.JOINED,
+                                )
+                            },
                         )
                     } else if (profile == null) {
                         showMessage("该商家已不存在")

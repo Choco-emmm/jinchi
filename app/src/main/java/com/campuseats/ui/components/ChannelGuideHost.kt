@@ -31,25 +31,39 @@ class ChannelGuideCoordinator internal constructor(
     var pendingGuideNeverAsk by mutableStateOf(false)
         private set
     private var taobaoShareHintShown = false
+    private var pendingOnLaunched: (() -> Unit)? = null
 
     fun launchPreferred(profile: MerchantProfile, skipGuide: Boolean) {
-        present(launcher.launchPreferred(profile, skipGuide = skipGuide))
+        pendingOnLaunched = null
+        present(launcher.launchPreferred(profile, skipGuide = skipGuide), onLaunched = null)
     }
 
-    fun launchChannel(entry: ChannelEntry, merchantName: String?, skipGuide: Boolean) {
-        present(launcher.launch(entry, merchantName = merchantName, skipGuide = skipGuide))
+    fun launchChannel(
+        entry: ChannelEntry,
+        merchantName: String?,
+        skipGuide: Boolean,
+        onLaunched: (() -> Unit)? = null,
+    ) {
+        pendingOnLaunched = null
+        present(launcher.launch(entry, merchantName = merchantName, skipGuide = skipGuide), onLaunched = onLaunched)
     }
 
     /** 链式比价等外部流程交回的结果：待确认项进入引导，其余结果交界面汇总。 */
     fun presentOutcome(outcome: ChannelLaunchOutcome) {
-        present(outcome)
+        pendingOnLaunched = null
+        present(outcome, onLaunched = null)
     }
 
-    private fun present(outcome: ChannelLaunchOutcome) {
+    private fun present(outcome: ChannelLaunchOutcome, onLaunched: (() -> Unit)?) {
         if (outcome.status == ChannelLaunchStatus.AWAITING_CONFIRMATION) {
             pendingGuideNeverAsk = false
             pendingGuide = outcome.guide
+            pendingOnLaunched = onLaunched
         } else {
+            pendingOnLaunched = null
+            if (outcome.status.isExternalAppLaunched()) {
+                onLaunched?.invoke()
+            }
             if (outcome.taobaoShareHint) {
                 if (taobaoShareHintShown) return
                 taobaoShareHintShown = true
@@ -60,18 +74,24 @@ class ChannelGuideCoordinator internal constructor(
 
     fun confirm() {
         val guide = pendingGuide ?: return
+        val onLaunched = pendingOnLaunched
+        pendingOnLaunched = null
         if (pendingGuideNeverAsk) {
             scope.launch { preferences.setCopyGuideDirectJump(true) }
         }
         val outcome = launcher.launchConfirmed(guide)
         pendingGuide = null
         pendingGuideNeverAsk = false
+        if (outcome.status.isExternalAppLaunched()) {
+            onLaunched?.invoke()
+        }
         onMessage(outcome.message)
     }
 
     fun dismiss() {
         pendingGuide = null
         pendingGuideNeverAsk = false
+        pendingOnLaunched = null
     }
 
     /** 引导弹窗槽位：根壳层挂载此 Composable 即可。 */
@@ -100,3 +120,7 @@ fun rememberChannelGuideCoordinator(
         ChannelGuideCoordinator(launcher, preferences, scope) { latestMessage(it) }
     }
 }
+
+private fun ChannelLaunchStatus.isExternalAppLaunched(): Boolean =
+    this == ChannelLaunchStatus.OPENED_DIRECT_LINK ||
+        this == ChannelLaunchStatus.COPIED_AND_LAUNCHED_APP
