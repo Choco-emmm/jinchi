@@ -36,7 +36,7 @@ class OnboardingPlannerTest {
     }
 
     @Test
-    fun groupBuyIncludesNotifyStepAfterListsRegardlessOfFollowToggle() {
+    fun groupBuyOnlySkipsMealPrefsAndKeepsNotifyAfterLists() {
         val steps = OnboardingPlanner.plan(
             scenes = setOf(MealPlanningScene.GROUP_BUYS),
             autoFollow = false,
@@ -44,16 +44,30 @@ class OnboardingPlannerTest {
         assertThat(steps).containsExactly(
             OnboardingStep.WELCOME,
             OnboardingStep.SCENES,
-            OnboardingStep.MEAL_SLOTS,
-            OnboardingStep.TASTE_LIKES,
-            OnboardingStep.TASTE_TABOOS,
-            OnboardingStep.BUDGET,
             OnboardingStep.LISTS,
             OnboardingStep.NOTIFY,
             OnboardingStep.READY,
         ).inOrder()
+        assertThat(steps).doesNotContain(OnboardingStep.MEAL_SLOTS)
+        assertThat(steps).doesNotContain(OnboardingStep.TASTE_LIKES)
+        assertThat(steps).doesNotContain(OnboardingStep.TASTE_TABOOS)
+        assertThat(steps).doesNotContain(OnboardingStep.BUDGET)
         assertThat(steps.indexOf(OnboardingStep.LISTS))
             .isLessThan(steps.indexOf(OnboardingStep.NOTIFY))
+    }
+
+    @Test
+    fun logMealOnlyWithoutMealPrefsSkipsTasteBudgetListsAndNotify() {
+        val steps = OnboardingPlanner.plan(
+            scenes = setOf(MealPlanningScene.DELIVERY),
+            autoFollow = false,
+            wantsMealPrefs = false,
+        )
+        assertThat(steps).containsExactly(
+            OnboardingStep.WELCOME,
+            OnboardingStep.SCENES,
+            OnboardingStep.READY,
+        ).inOrder()
     }
 
     @Test
