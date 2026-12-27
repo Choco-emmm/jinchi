@@ -208,6 +208,26 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
     }))
 }
 
+suspend fun AuthorAccount.submitPartial(owner: String, payload: PartialSubmissionPayload): AuthorWork {
+    val content = payload.submission
+    val textOnlyContent = content.copy(merchants = content.merchants.map { merchant ->
+        merchant.withPublicPlaceIds().copy(contacts = merchant.contacts.map { it.copy(qrBase64 = "") })
+    })
+    return wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
+        put("id", payload.workId)
+        put("baseVersion", payload.baseVersion)
+        put("entryIds", wire.encodeToJsonElement(payload.entryIds))
+        if (payload.hasRevisionDetails && payload.baseVersion > 0) {
+            put("clearedFields", buildJsonArray {
+                if (content.themes.isEmpty()) add("themes")
+                if (content.cover == null) add("cover")
+                if (content.recommendations.isEmpty()) add("recommendations")
+            })
+        }
+        put("content", wire.encodeToJsonElement(textOnlyContent))
+    }))
+}
+
 suspend fun AuthorAccount.contactRestrictions(owner: String): ContactRestrictionsInfo =
     wire.decodeFromJsonElement(post(owner, "works/contact-restrictions", buildJsonObject {}))
 
