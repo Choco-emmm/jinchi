@@ -2,6 +2,7 @@ package com.campuseats.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -110,6 +111,7 @@ data class HomeScreenSlots(
     val priceCheckSection: @Composable () -> Unit = {},
     val groupQuickCapture: @Composable () -> Unit = {},
     val groupActivityContent: (@Composable (List<MerchantProfile>, ActivityListSegment, GroupBuyActivityMode?) -> Unit)? = null,
+    val groupBottomOverlay: (@Composable () -> Unit)? = null,
     val onConsumeStock: ((PantryItem) -> Unit)? = null,
     val onEditStock: ((PantryItem) -> Unit)? = null,
     val pantryNotice: (@Composable () -> Unit)? = null,
@@ -440,19 +442,30 @@ fun HomeScreen(
                         openFromToday(HomeTab.GROUP_BUYS)
                     },
                 )
-                HomeTab.GROUP_BUYS -> GroupBuysAndLeadsTabBody(
-                    merchants = groupBuyMerchants,
-                    slots = slots,
-                    contentPadding = PaddingValues(0.dp),
-                    initialSegment = groupInitialSegment,
-                    initialMode = groupInitialMode,
-                    onCreateMerchant = { onCreateMerchant(SupplyMode.ONLINE_BAKERY) },
-                    onOpenMerchants = onOpenMerchants,
-                    onOpenMerchantDetail = onOpenMerchantDetail,
-                    onLaunchPreferred = onLaunchPreferred,
-                    onEditMerchant = onEditMerchant,
+                HomeTab.GROUP_BUYS -> Box(
                     modifier = Modifier.fillMaxSize().padding(innerPadding),
-                )
+                ) {
+                    GroupBuysAndLeadsTabBody(
+                        merchants = groupBuyMerchants,
+                        slots = slots,
+                        contentPadding = PaddingValues(0.dp),
+                        initialSegment = groupInitialSegment,
+                        initialMode = groupInitialMode,
+                        onCreateMerchant = { onCreateMerchant(SupplyMode.ONLINE_BAKERY) },
+                        onOpenMerchants = onOpenMerchants,
+                        onOpenMerchantDetail = onOpenMerchantDetail,
+                        onLaunchPreferred = onLaunchPreferred,
+                        onEditMerchant = onEditMerchant,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    slots.groupBottomOverlay?.let { overlay ->
+                        Box(
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        ) {
+                            overlay()
+                        }
+                    }
+                }
                 HomeTab.PANTRY -> slots.pantryBody(
                     Modifier.fillMaxSize().padding(innerPadding),
                     PaddingValues(0.dp),

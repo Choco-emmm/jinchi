@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -58,6 +60,7 @@ import com.campuseats.core.VisionDecision
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
+import com.campuseats.storage.CampusJoinUndoSnapshot
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureAuditLog
 import com.campuseats.storage.ChannelEntry
@@ -84,6 +87,7 @@ import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
+import com.campuseats.storage.toCampusJoinUndoSnapshot
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.components.JinchiCard
 import com.campuseats.ui.components.JinchiTitle
@@ -269,12 +273,21 @@ fun GroupBuyActivityDetailHost(
                         pickupMemory(target)?.sourceId,
                     )
                 }.onSuccess {
-                    onShowMessage(
-                        if (target.disposition == GroupBuyDisposition.JOINED) "已更新取餐信息" else "已跟团",
-                    )
+                    if (target.disposition == GroupBuyDisposition.JOINED) {
+                        onShowMessage("已更新取餐信息")
+                    } else if (singleConfirmedPickupPoint(target, pickupPoints) == null) {
+                        onShowMessage("已跟团")
+                    }
                 }.onFailure {
                     onShowMessage(it.message ?: "保存跟团信息失败")
                 }
+            }
+        },
+        onUndoCampusJoin = { snapshot ->
+            scope.launch {
+                runCatching { container.groupBuyRepository.undoCampusJoin(snapshot) }
+                    .onSuccess { onShowMessage("已撤销本地跟团记录，微信订单不受影响") }
+                    .onFailure { onShowMessage(it.message ?: "撤销失败") }
             }
         },
         onCompleteCampus = {
@@ -384,6 +397,7 @@ fun GroupBuyActivityDetailScreen(
     onOpenMerchantDetail: () -> Unit = {},
     onCopyMerchantName: (() -> Unit)? = null,
     onJoinCampus: (String?, String?) -> Unit = { _, _ -> },
+    onUndoCampusJoin: (CampusJoinUndoSnapshot) -> Unit = {},
     onCompleteCampus: () -> Unit = {},
     onLogMeal: (MealRecordDraft) -> Unit = {},
     onSavePantryDraft: (PantryItemDraft) -> Unit = {},
@@ -402,6 +416,14 @@ fun GroupBuyActivityDetailScreen(
     shareAction: @Composable () -> Unit = {},
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
+    var quickFollowFeedback by remember(activity?.id) { mutableStateOf<QuickFollowFeedback?>(null) }
+    var quickFollowSequence by remember(activity?.id) { mutableStateOf(0L) }
+    var quickJoining by remember(activity?.id) { mutableStateOf(false) }
+    LaunchedEffect(activity?.disposition) {
+        if (activity?.disposition == GroupBuyDisposition.JOINED) {
+            quickJoining = false
+        }
+    }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var orderDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var editingOrder by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
@@ -419,6 +441,30 @@ fun GroupBuyActivityDetailScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = {
+                quickFollowFeedback?.let { feedback ->
+                    QuickFollowSnackbarBar(
+                        feedback = feedback,
+                        onEdit = {
+                            quickFollowFeedback = null
+                            joinDialogOpen = true
+                        },
+                        onUndo = {
+                            quickFollowFeedback = null
+                            quickJoining = false
+                            onUndoCampusJoin(feedback.snapshot)
+                        },
+                        onDismiss = {
+                            if (quickFollowFeedback?.sequence == feedback.sequence) {
+                                quickFollowFeedback = null
+                            }
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .navigationBarsPadding(),
+                    )
+                }
+            },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -594,7 +640,29 @@ fun GroupBuyActivityDetailScreen(
                             activity = activity,
                             orders = orders,
                             pointNameById = pointNameById,
-                            onOpenJoinDialog = { joinDialogOpen = true },
+                            onOpenJoinDialog = {
+                                val singlePoint = if (activity.disposition != GroupBuyDisposition.JOINED) {
+                                    singleConfirmedPickupPoint(activity, pickupPoints)
+                                } else {
+                                    null
+                                }
+                                if (singlePoint != null) {
+                                    if (!quickJoining) {
+                                        quickJoining = true
+                                        val snapshot = activity.toCampusJoinUndoSnapshot()
+                                        quickFollowSequence += 1L
+                                        quickFollowFeedback = QuickFollowFeedback(
+                                            snapshot = snapshot,
+                                            pointName = singlePoint.name,
+                                            merchantName = merchantName,
+                                            sequence = quickFollowSequence,
+                                        )
+                                        onJoinCampus(singlePoint.id, null)
+                                    }
+                                } else {
+                                    joinDialogOpen = true
+                                }
+                            },
                             onLogMeal = {
                                 onLogMeal(
                                     MealRecordDraft(

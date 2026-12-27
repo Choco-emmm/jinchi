@@ -776,6 +776,7 @@ internal fun rememberDefaultHomeSlots(
         },
         groupQuickCapture = groupSlots.groupQuickCapture,
         groupActivityContent = groupSlots.groupActivityContent,
+        groupBottomOverlay = groupSlots.groupBottomOverlay,
         onConsumeStock = { eatingStock = it },
         onEditStock = { editingStock = it },
         pantryBody = { bodyModifier, contentPadding ->
