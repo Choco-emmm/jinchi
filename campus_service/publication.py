@@ -121,7 +121,7 @@ def import_count(db, work_id):
 
 # Older clients included private group names. Only accept them on input.
 MERCHANT_FIELDS = (
-    "name supplyMode aliases canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints "
+    "name supplyMode venueKind aliases canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints "
     "messageAccess publicIntro entryKind placeId placeKind parentCanteenId recommendedDish"
 ).split()
 
@@ -204,6 +204,7 @@ ADVICE_OPTIONS = {"NO_MUTE_ALL", "MUTE_ALLOW_ALL", "MUTE_ALLOW_ME", "GROUP_ANNOU
 LIST_COVER_KINDS = {"COLLAGE", "ILLUSTRATION", "PHOTO"}
 ENTRY_KINDS = {"MERCHANT", "PLACE"}
 PLACE_SUPPLY_MODE = "PLACE"
+VENUE_KINDS = ("GENERIC", "CANTEEN", "RESTAURANT", "DRINK_SHOP")
 PLACE_KINDS = {"CANTEEN", "STALL", "RESTAURANT", "DRINK_SHOP", "GENERIC"}
 DISH_PERIODS = {"BREAKFAST", "LUNCH", "DINNER"}
 MAX_LIST_THEMES = 5
@@ -298,6 +299,8 @@ def validate(content):
             "name",
             prefix,
         )
+        check(merchant.get("venueKind", "GENERIC") in VENUE_KINDS,
+              prefix + ".venueKind", "unknown_venue_kind")
         entry_kind = merchant.get("entryKind", "MERCHANT")
         check(entry_kind in ENTRY_KINDS, prefix + ".entryKind", "unknown_entry_kind")
         if entry_kind == "PLACE":
