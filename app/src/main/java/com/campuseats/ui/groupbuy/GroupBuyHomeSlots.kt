@@ -87,6 +87,7 @@ internal fun rememberGroupBuyHomeSlots(
     val unboundDiscardCounts by remember {
         container.preferencesRepository.observeUnboundGroupDiscardCounts()
     }.collectAsState(initial = emptyMap())
+    val listenerConnected by container.notificationListenerConnectionController.connectionState.collectAsState()
     val quickFollowBarSlot = remember { QuickFollowBarSlot() }
 
     val groupImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -433,6 +434,14 @@ internal fun rememberGroupBuyHomeSlots(
                 onUpgradeSourceToAiHosted = upgrades.upgrade,
                 onDismissUpgradeHint = upgrades.dismiss,
                 onPickCampusMeal = { day, slot -> onPickCampusMeal(HomeMeal(day, slot)) },
+                hasEnabledWatchSource = watchSources.any { it.enabled },
+                hasNotificationPermission = listenerConnected,
+                hasReceivedNotification = auditLogs.isNotEmpty(),
+                onAddMerchant = { navController.navigate(AppRoutes.campusListsSection("discover")) },
+                onBindWatchSource = { navController.navigate(AppRoutes.MERCHANTS) },
+                onRequestNotificationPermission = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
+                onOpenMessageHealth = { navController.navigate(AppRoutes.SETTINGS_MESSAGE_HEALTH) },
+                onBrowseMerchants = { navController.navigate(AppRoutes.MERCHANTS) },
             )
         },
         groupBottomOverlay = {

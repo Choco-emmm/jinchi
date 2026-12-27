@@ -118,7 +118,25 @@ internal fun CampusListsHost(
     val onboardingDraft by container.preferencesRepository.observeOnboardingDraft().collectAsState(initial = null)
     val watchSources by container.watchSourceRepository.observeAll().collectAsState(initial = emptyList())
     val auditLogs by container.captureAuditLogRepository.observeLogs().collectAsState(initial = emptyList())
+    val durableInboxEntries by container.durableInboxRepository.observeAll().collectAsState(initial = emptyList())
     val allMerchants by container.merchantRepository.observeAllMerchants().collectAsState(initial = emptyList())
+    var showRecommendationDialog by remember { mutableStateOf(false) }
+    var recommendationMerchantId by remember { mutableStateOf<String?>(null) }
+    var submittingRecommendations by remember { mutableStateOf(false) }
+    var hasNotificationAccess by remember { mutableStateOf(container.notificationGateway.isPermissionGranted()) }
+    var activeNotificationSessions by remember { mutableStateOf(emptyList<com.campuseats.notify.ActiveNotificationSourceItem>()) }
+    LaunchedEffect(importSuccessJson, showRecommendationDialog, watchSources) {
+        if (importSuccessJson != null) {
+            val granted = container.notificationGateway.isPermissionGranted()
+            hasNotificationAccess = granted
+            activeNotificationSessions = if (granted) {
+                runCatchingUnlessCancelled { container.activeNotificationSource.activeSessions() }
+                    .getOrDefault(emptyList())
+            } else {
+                emptyList()
+            }
+        }
+    }
     val wizardHost = rememberNotificationSourceWizardHost(
         container = container,
         scope = scope,
@@ -242,6 +260,38 @@ internal fun CampusListsHost(
         val boundMerchantIds = remember(watchSources) {
             watchSources.mapNotNull { it.merchantId }.toSet()
         }
+        val authorizedCandidates = remember(
+            hasNotificationAccess,
+            activeNotificationSessions,
+            durableInboxEntries,
+            watchSources,
+            prefs.ignoredSources,
+        ) {
+            collectAuthorizedGroupCandidates(
+                hasNotificationAccess = hasNotificationAccess,
+                systemSessions = activeNotificationSessions,
+                inboxEntries = durableInboxEntries,
+                boundSourceNames = watchSources.map { it.sourceName }.toSet(),
+                ignoredSourceNames = prefs.ignoredSources.toSet(),
+                nowEpochMillis = container.clock.nowEpochMillis(),
+            )
+        }
+        val recommendations = remember(
+            successState.items,
+            boundMerchantIds,
+            authorizedCandidates,
+            hasNotificationAccess,
+        ) {
+            GroupLinkRecommendationMatcher.match(
+                importedMerchants = successState.items,
+                boundMerchantIds = boundMerchantIds,
+                candidates = authorizedCandidates,
+                hasNotificationAccess = hasNotificationAccess,
+            )
+        }
+        val unlinkedGroupBuyMerchants = remember(successState.groupBuyItems, boundMerchantIds) {
+            successState.groupBuyItems.filter { it.localId !in boundMerchantIds }
+        }
         val goal = remember(prefs.mealPlanning.enabledScenes, onboardingDraft?.scenes, successState.hasGroupBuyMerchants) {
             resolveImportGuideGoal(
                 enabledScenes = prefs.mealPlanning.enabledScenes,
@@ -253,8 +303,20 @@ internal fun CampusListsHost(
             state = successState,
             goal = goal,
             boundMerchantIds = boundMerchantIds,
-            onLinkMerchant = { merchantId -> wizardHost.openForMerchant(merchantId) },
-            onBatchLink = { wizardHost.open() },
+            groupRecommendations = recommendations,
+            hasNotificationAccess = hasNotificationAccess,
+            onLinkMerchant = { merchantId ->
+                recommendationMerchantId = merchantId
+                showRecommendationDialog = true
+            },
+            onBatchLink = {
+                recommendationMerchantId = null
+                showRecommendationDialog = true
+            },
+            onOpenRecommendations = {
+                recommendationMerchantId = null
+                showRecommendationDialog = true
+            },
             onOpenMerchant = onMerchant,
             onStartFlipping = {
                 importSuccessJson = null
@@ -269,6 +331,66 @@ internal fun CampusListsHost(
                 section = Section.IMPORTED
             },
         )
+        if (showRecommendationDialog) {
+            GroupLinkRecommendationDialog(
+                unlinkedMerchants = unlinkedGroupBuyMerchants,
+                recommendations = recommendations,
+                allAuthorizedCandidates = authorizedCandidates,
+                hasNotificationAccess = hasNotificationAccess,
+                zoneId = container.clock.zoneId(),
+                scopedMerchantId = recommendationMerchantId,
+                submitting = submittingRecommendations,
+                onConfirm = { recommendedDrafts, manualDrafts ->
+                    if (submittingRecommendations) return@GroupLinkRecommendationDialog
+                    submittingRecommendations = true
+                    scope.launch {
+                        val liveGranted = container.notificationGateway.isPermissionGranted()
+                        hasNotificationAccess = liveGranted
+                        runCatchingUnlessCancelled {
+                            commitRecommendedGroupLinks(
+                                recommendedDrafts = recommendedDrafts,
+                                manualDrafts = manualDrafts,
+                                hasNotificationAccess = liveGranted,
+                                watchSourceRepository = container.watchSourceRepository,
+                                globalKeywords = prefs.globalKeywords,
+                            )
+                        }.onSuccess { result ->
+                            showRecommendationDialog = false
+                            recommendationMerchantId = null
+                            onMessage(
+                                when {
+                                    result.rejectedNoPermission && result.boundCount == 0 ->
+                                        "通知权限已失效，未自动绑定，请重新授权或手动填写"
+                                    result.boundCount > 0 && result.skippedAlreadyBound > 0 ->
+                                        "已关联 ${result.boundCount} 个群，另有 ${result.skippedAlreadyBound} 项已关联未覆盖"
+                                    result.boundCount > 0 ->
+                                        "已关联 ${result.boundCount} 个微信群"
+                                    result.skippedAlreadyBound > 0 ->
+                                        "所选商家或群已关联，未重复覆盖"
+                                    else -> "未关联任何群"
+                                },
+                            )
+                        }.onFailure {
+                            onMessage(it.message ?: "关联失败，请重试")
+                        }
+                        submittingRecommendations = false
+                    }
+                },
+                onOpenScreenshotImport = { scopedId ->
+                    showRecommendationDialog = false
+                    recommendationMerchantId = null
+                    if (scopedId != null) {
+                        wizardHost.openForMerchant(scopedId)
+                    } else {
+                        wizardHost.open()
+                    }
+                },
+                onDismiss = {
+                    showRecommendationDialog = false
+                    recommendationMerchantId = null
+                },
+            )
+        }
         NotificationSourceWizardHost(wizardHost)
         return
     }
