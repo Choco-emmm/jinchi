@@ -34,6 +34,21 @@ class CampusMealCalendarTest {
     )
 
     @Test
+    fun unhandledActivitiesUseBookingStageForCalendarStatus() {
+        val unknown = activity("unknown", 0, CampusMealSlot.LUNCH)
+        val open = unknown.copy(id = "open", openAtEpochMillis = 10, cutoffAtEpochMillis = 30)
+        val model = CampusMealCalendar.build(
+            listOf(open, unknown, open.copy(id = "later", openAtEpochMillis = 25), open.copy(id = "past", cutoffAtEpochMillis = 15)),
+            nowEpochMillis = 20,
+            zoneId = java.time.ZoneOffset.UTC,
+        )
+        assertThat(model.known.single().items.map { it.status }).containsExactly(
+            CampusCalendarStatus.BOOKABLE, CampusCalendarStatus.PENDING,
+            CampusCalendarStatus.UPCOMING, CampusCalendarStatus.CUTOFF,
+        ).inOrder()
+    }
+
+    @Test
     fun `same meal groups together with joined and other counts`() {
         val day = 100L
         val a = activity("a", day, CampusMealSlot.LUNCH, disposition = GroupBuyDisposition.JOINED)

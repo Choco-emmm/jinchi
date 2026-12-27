@@ -314,6 +314,8 @@ class GroupBuyHomeVisualRefactorUiTest {
             merchants = merchants,
         )
 
+        rule.onNodeWithText("全类型").assertIsDisplayed()
+        rule.onNodeWithText("不限状态").assertIsDisplayed()
         val rowBounds = rule.onNodeWithTag("group_filter_row").assertIsDisplayed().getBoundsInRoot()
         val modeAll = rule.onNodeWithTag("filter_mode_ALL").getBoundsInRoot()
         val mealFilter = rule.onNodeWithTag("group_meal_filter").getBoundsInRoot()

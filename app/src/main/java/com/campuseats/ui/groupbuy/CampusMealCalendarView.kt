@@ -44,7 +44,7 @@ import java.time.ZoneId
  * B18 校园团餐日历视图：本地活动按「用餐日 + 餐段」归场展示。
  *
  * 浏览（切换今天 / 明天 / 后天、周 / 月）只改内部状态，不会带回翻牌目标；
- * 只有点某场活动的「为这顿」才通过 [onPickMeal] 把日期与餐段交回宿主。
+ * 只有点某场活动的「去翻这顿」才通过 [onPickMeal] 把日期与餐段交回宿主。
  * 视图只读本地活动，不写入系统日历。
  */
 @Composable
@@ -56,10 +56,11 @@ internal fun CampusMealCalendarView(
     onOpenActivity: (GroupBuyActivity) -> Unit,
     onPickMeal: (HomeMeal) -> Unit,
     modifier: Modifier = Modifier,
+    nowEpochMillis: Long = System.currentTimeMillis(),
     isHistory: (GroupBuyActivity) -> Boolean = { it.isClosed },
 ) {
-    val model = remember(activities, isHistory) {
-        CampusMealCalendar.build(activities, isHistory = isHistory)
+    val model = remember(activities, nowEpochMillis, zoneId, isHistory) {
+        CampusMealCalendar.build(activities, nowEpochMillis, zoneId, isHistory)
     }
 
     // 快捷定位偏移：0 今天、1 明天、2 后天；null 表示展示全部。
@@ -253,7 +254,7 @@ private fun CalendarGroupCard(
                             enabled = canPick,
                             modifier = Modifier.testTag("calendar_pick_${activity.id}"),
                         ) {
-                            Text("为这顿")
+                            Text("去翻这顿")
                         }
                     }
                 }
@@ -274,7 +275,7 @@ private fun StatusDot(status: CampusCalendarStatus) {
 @Composable
 private fun statusColor(status: CampusCalendarStatus) = when (status) {
     CampusCalendarStatus.JOINED -> MaterialTheme.colorScheme.primary
-    CampusCalendarStatus.CLOSED -> MaterialTheme.colorScheme.onSurfaceVariant
+    CampusCalendarStatus.UPCOMING, CampusCalendarStatus.CUTOFF, CampusCalendarStatus.CLOSED -> MaterialTheme.colorScheme.onSurfaceVariant
     CampusCalendarStatus.PENDING -> MaterialTheme.colorScheme.tertiary
     CampusCalendarStatus.BOOKABLE -> MaterialTheme.colorScheme.secondary
 }

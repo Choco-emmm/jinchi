@@ -214,11 +214,11 @@ internal fun GroupBuyFilterStrip(
             .horizontalScroll(rememberScrollState())
             .testTag("group_filter_row"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         if (showModeFilter) {
             InlineTextToggle(
-                label = "全部",
+                label = "全类型",
                 selected = selectedMode == null,
                 onClick = { onSelectMode(null) },
                 tag = "filter_mode_ALL",
@@ -231,9 +231,10 @@ internal fun GroupBuyFilterStrip(
                     tag = "filter_mode_${mode.name}",
                 )
             }
+            Box(Modifier.width(1.dp).height(14.dp).background(MaterialTheme.colorScheme.outlineVariant))
         }
         InlineTextToggle(
-            label = "全部活动",
+            label = "不限状态",
             selected = segment == ActivityListSegment.ALL,
             onClick = onSelectAllSegment,
             tag = "segment_ALL",
@@ -303,7 +304,7 @@ private fun InlineTextToggle(
         modifier = Modifier
             .testTag(tag)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
+            .padding(horizontal = 1.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

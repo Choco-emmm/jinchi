@@ -608,7 +608,8 @@ fun GroupBuysAndLeadsSection(
             calendarState.SaveableStateProvider(view.name) {
                 if (view == GroupView.CAMPUS) {
                     CampusMealCalendarView(
-                        activities = activities,
+                        activities = bucket.all,
+                        nowEpochMillis = nowEpochMillis,
                         merchantNames = calendarMerchantNames,
                         todayEpochDay = orderConfig.todayEpochDay.toLong(),
                         zoneId = zoneId,

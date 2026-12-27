@@ -18,15 +18,22 @@ enum class CampusCalendarStatus(val label: String) {
     BOOKABLE("可订"),
     JOINED("已跟"),
     CLOSED("已结束"),
+    UPCOMING("待开订"),
+    CUTOFF("已截单"),
     PENDING("待核实"),
     ;
 
     companion object {
-        fun of(activity: GroupBuyActivity): CampusCalendarStatus = when {
-            activity.isClosed -> CLOSED
+        fun of(activity: GroupBuyActivity, stage: ActivityStage): CampusCalendarStatus = when {
+            activity.isClosed || stage == ActivityStage.ENDED -> CLOSED
             activity.disposition == GroupBuyDisposition.JOINED -> JOINED
-            activity.disposition == GroupBuyDisposition.PENDING -> PENDING
-            else -> BOOKABLE
+            else -> when (stage) {
+                ActivityStage.PENDING_VERIFICATION -> PENDING
+                ActivityStage.UPCOMING -> UPCOMING
+                ActivityStage.CUTOFF -> CUTOFF
+                ActivityStage.BOOKABLE -> BOOKABLE
+                ActivityStage.ENDED -> CLOSED
+            }
         }
     }
 }
@@ -79,6 +86,8 @@ object CampusMealCalendar {
      */
     fun build(
         activities: List<GroupBuyActivity>,
+        nowEpochMillis: Long = System.currentTimeMillis(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
         isHistory: (GroupBuyActivity) -> Boolean = { false },
     ): CampusCalendarModel {
         val campus = activities.filter {
@@ -91,7 +100,7 @@ object CampusMealCalendar {
         campus.forEach { activity ->
             val item = CampusCalendarItem(
                 activity = activity,
-                status = CampusCalendarStatus.of(activity),
+                status = CampusCalendarStatus.of(activity, ActivityStageRules.derive(activity, nowEpochMillis, zoneId)),
                 joined = activity.disposition == GroupBuyDisposition.JOINED,
             )
             val day = activity.mealDateEpochDay
