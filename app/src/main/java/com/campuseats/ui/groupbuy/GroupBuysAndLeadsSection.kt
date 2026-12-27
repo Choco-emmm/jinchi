@@ -216,6 +216,16 @@ fun GroupBuysAndLeadsSection(
     onDismissUpgradeHint: (String) -> Unit = {},
     /** B18：日历视图点「为这顿」后，把选中的日期与餐段交回宿主翻牌目标；浏览不触发。 */
     onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
+    /** U13：当前餐次已加入备选的活动 ID 集合。 */
+    alternativeActivityIds: Set<String> = emptySet(),
+    /** U13：当前餐次暂不考虑（仅本餐收起）的活动 ID 集合。 */
+    dismissedActivityIds: Set<String> = emptySet(),
+    /** U13：把开团活动幂等加入本餐备选。 */
+    onAddAlternative: (GroupBuyActivity) -> Unit = {},
+    /** U13：仅在本餐收起该活动，不改商家印象、关注或活动状态。 */
+    onDismissForMeal: (GroupBuyActivity) -> Unit = {},
+    /** U13：找回本餐暂不考虑的活动。 */
+    onRestoreForMeal: (GroupBuyActivity) -> Unit = {},
     hasEnabledWatchSource: Boolean = false,
     hasNotificationPermission: Boolean = false,
     hasReceivedNotification: Boolean = false,
@@ -299,6 +309,7 @@ fun GroupBuysAndLeadsSection(
     var selectedLeadIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
     var settingsDialogOpen by remember { mutableStateOf(false) }
     var showSimulation by remember { mutableStateOf(false) }
+    var dismissedExpanded by remember { mutableStateOf(false) }
 
     val availableTags = remember(activities) {
         activities.flatMap { it.tags }.distinct()
@@ -625,7 +636,36 @@ fun GroupBuysAndLeadsSection(
                 upgradeHintForActivity = upgradeHintForActivity,
                 onUpgradeSourceToAiHosted = onUpgradeSourceToAiHosted,
                 onDismissUpgradeHint = onDismissUpgradeHint,
+                alternativeActivityIds = alternativeActivityIds,
+                onAddAlternative = onAddAlternative,
+                onDismissForMeal = onDismissForMeal,
             )
+        }
+
+        val dismissedInView = remember(filteredActivities, dismissedActivityIds, segment) {
+            if (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) {
+                filteredActivities.filter { it.id in dismissedActivityIds }
+            } else {
+                emptyList()
+            }
+        }
+        val activeFilteredActivities = remember(filteredActivities, dismissedActivityIds, segment) {
+            if (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) {
+                filteredActivities.filterNot { it.id in dismissedActivityIds }
+            } else {
+                filteredActivities
+            }
+        }
+        val dismissedSection: @Composable () -> Unit = {
+            if (dismissedInView.isNotEmpty()) {
+                MealDismissedSection(
+                    activities = dismissedInView,
+                    merchantNames = calendarMerchantNames,
+                    expanded = dismissedExpanded,
+                    onToggleExpanded = { dismissedExpanded = !dismissedExpanded },
+                    onRestore = onRestoreForMeal,
+                )
+            }
         }
 
         val filteredIds = filteredActivities.map { it.id }.toSet()
@@ -798,13 +838,16 @@ fun GroupBuysAndLeadsSection(
                 )
             }
         } else when (segment) {
-            ActivityListSegment.BOOKABLE,
+            ActivityListSegment.BOOKABLE -> {
+                if (activeFilteredActivities.isNotEmpty()) timeline(activeFilteredActivities)
+                dismissedSection()
+            }
             ActivityListSegment.HISTORY -> timeline(filteredActivities)
             ActivityListSegment.ALL -> {
-                val primary = filteredActivities.filter {
+                val primary = activeFilteredActivities.filter {
                     ActivityStageRules.derive(it, nowEpochMillis, zoneId) != ActivityStage.CUTOFF
                 }
-                val cutoff = filteredActivities.filter {
+                val cutoff = activeFilteredActivities.filter {
                     ActivityStageRules.derive(it, nowEpochMillis, zoneId) == ActivityStage.CUTOFF
                 }
                 if (primary.isNotEmpty()) timeline(primary)
@@ -837,6 +880,7 @@ fun GroupBuysAndLeadsSection(
                     }
                     if (cutoffExpanded) timeline(cutoff)
                 }
+                dismissedSection()
             }
             else -> timeline(filteredActivities)
         }
@@ -1807,6 +1851,9 @@ private fun ActivityTimeline(
     upgradeHintForActivity: (GroupBuyActivity) -> IrregularSourceUpgradeHint? = { null },
     onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
     onDismissUpgradeHint: (String) -> Unit = {},
+    alternativeActivityIds: Set<String> = emptySet(),
+    onAddAlternative: (GroupBuyActivity) -> Unit = {},
+    onDismissForMeal: (GroupBuyActivity) -> Unit = {},
 ) {
     val nameById = merchants.associate { it.merchant.id to it.merchant.name }
     val channelsByMerchant = merchants.associate { it.merchant.id to it.channels }
@@ -1863,6 +1910,9 @@ private fun ActivityTimeline(
                     upgradeHint = upgradeHintForActivity(activity),
                     onUpgradeSourceToAiHosted = onUpgradeSourceToAiHosted,
                     onDismissUpgradeHint = onDismissUpgradeHint,
+                    isAlternative = activity.id in alternativeActivityIds,
+                    onAddAlternative = { onAddAlternative(activity) },
+                    onDismissForMeal = { onDismissForMeal(activity) },
                 )
                 if (idx < dayActivities.lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -1906,6 +1956,9 @@ private fun ActivityCard(
     upgradeHint: IrregularSourceUpgradeHint? = null,
     onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
     onDismissUpgradeHint: (String) -> Unit = {},
+    isAlternative: Boolean = false,
+    onAddAlternative: () -> Unit = {},
+    onDismissForMeal: () -> Unit = {},
 ) {
     var orderDialogOpen by remember(activity.id) { mutableStateOf(false) }
     val campus = activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
@@ -2194,18 +2247,47 @@ private fun ActivityCard(
             }
         }
 
-        // 次级行：仅在存在渠道入口 / 预告跳过 / 确认收货 / 升级提示时紧凑呈现，普通可订行零冗余高度。
-        val showSubRow = (cardState == ActivityCardState.UPCOMING_PREVIEW && activity.disposition != GroupBuyDisposition.JOINED) ||
+        // 次级行：紧凑呈现本餐备选、这次不考虑、渠道入口或确认收货；FlowRow 保证 320dp 窄屏与大字号自动换行不截断。
+        val showMealActions = activity.disposition != GroupBuyDisposition.JOINED &&
+            stage != ActivityStage.PENDING_VERIFICATION &&
+            !backfill
+        val showSubRow = showMealActions ||
+            (cardState == ActivityCardState.UPCOMING_PREVIEW && activity.disposition != GroupBuyDisposition.JOINED) ||
             (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) ||
             (channelEntry != null && cardState == ActivityCardState.UPCOMING_PREVIEW)
         if (showSubRow) {
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(start = 44.dp),
-                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (showMealActions) {
+                    Text(
+                        text = if (isAlternative) "已备选" else "加入备选",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isAlternative) {
+                            MaterialTheme.colorScheme.secondary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        modifier = Modifier
+                            .clickable(onClick = onAddAlternative)
+                            .padding(vertical = 2.dp)
+                            .testTag("add_alternative_${activity.id}"),
+                    )
+                    Text(
+                        text = "这次不考虑",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clickable(onClick = onDismissForMeal)
+                            .padding(vertical = 2.dp)
+                            .testTag("dismiss_for_meal_${activity.id}"),
+                    )
+                }
                 if (channelEntry != null && cardState == ActivityCardState.UPCOMING_PREVIEW) {
                     val prefix = if (activity.channelChoice is com.campuseats.storage.ActivityChannelChoice.Custom) {
                         "本场入口："
@@ -2220,6 +2302,7 @@ private fun ActivityCard(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .clickable { onLaunchChannel() }
+                            .padding(vertical = 2.dp)
                             .testTag("activity_channel_${activity.id}"),
                     )
                 }
@@ -2231,6 +2314,7 @@ private fun ActivityCard(
                         color = MaterialTheme.colorScheme.primary,
                         modifier = Modifier
                             .clickable { onConfirmReceipt() }
+                            .padding(vertical = 2.dp)
                             .testTag("confirm_receipt_${activity.id}"),
                     )
                 }
@@ -2241,6 +2325,7 @@ private fun ActivityCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .clickable { onSetDisposition(GroupBuyDisposition.SKIPPED) }
+                            .padding(vertical = 2.dp)
                             .testTag("skip_activity_${activity.id}"),
                     )
                 }
@@ -2352,6 +2437,82 @@ private fun ActivityCard(
             },
             confirmButton = { TextButton(onClick = { reminderDialogOpen = false }) { Text("关闭") } },
         )
+    }
+}
+
+@Composable
+private fun MealDismissedSection(
+    activities: List<GroupBuyActivity>,
+    merchantNames: Map<String, String>,
+    expanded: Boolean,
+    onToggleExpanded: () -> Unit,
+    onRestore: (GroupBuyActivity) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggleExpanded)
+                .padding(vertical = 8.dp)
+                .testTag("meal_dismissed_section"),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "本餐暂不考虑（${activities.size}）",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = if (expanded) "收起" else "展开",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        if (expanded) {
+            activities.forEach { activity ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = merchantNames[activity.merchantId] ?: "未知商家",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val detail = buildList {
+                            activity.mealSlot?.displayName?.let(::add)
+                            activity.summary.takeIf { it.isNotBlank() }?.let(::add)
+                        }.joinToString(" · ")
+                        if (detail.isNotBlank()) {
+                            Text(
+                                text = detail,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                    }
+                    TextButton(
+                        onClick = { onRestore(activity) },
+                        modifier = Modifier.testTag("restore_for_meal_${activity.id}"),
+                    ) {
+                        Text("找回")
+                    }
+                }
+            }
+        }
     }
 }
 

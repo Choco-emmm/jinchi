@@ -28,6 +28,7 @@ import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.LeadSlotSelection
 import com.campuseats.storage.MealRecordDraft
+import com.campuseats.storage.MealTargetWindow
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
@@ -87,6 +88,34 @@ internal fun rememberGroupBuyHomeSlots(
     val unboundDiscardCounts by remember {
         container.preferencesRepository.observeUnboundGroupDiscardCounts()
     }.collectAsState(initial = emptyMap())
+    val persistedMealTarget by remember(container) {
+        container.preferencesRepository.observeMealTarget()
+    }.collectAsState(initial = null)
+    val resolvedMealTarget = MealTargetWindow.resolve(
+        stored = persistedMealTarget,
+        usualSlots = preferences.mealPlanning.usualMealSlots,
+        today = todayEpochDay.toLong(),
+    )
+    val targetDay = resolvedMealTarget.epochDay
+    val targetSlot = resolvedMealTarget.slot
+    val mealAlternatives by remember(container) {
+        container.preferencesRepository.observeMealAlternatives()
+    }.collectAsState(initial = emptyList())
+    val dismissedMealActivities by remember(container) {
+        container.preferencesRepository.observeDismissedMealActivities()
+    }.collectAsState(initial = emptyList())
+    val alternativeActivityIds = remember(mealAlternatives, targetDay, targetSlot) {
+        mealAlternatives
+            .filter { it.day == targetDay && it.slot == targetSlot }
+            .mapNotNull { it.activityId }
+            .toSet()
+    }
+    val dismissedActivityIds = remember(dismissedMealActivities, targetDay, targetSlot) {
+        dismissedMealActivities
+            .filter { it.day == targetDay && it.slot == targetSlot }
+            .map { it.activityId }
+            .toSet()
+    }
     val listenerConnected by container.notificationListenerConnectionController.connectionState.collectAsState()
     val quickFollowBarSlot = remember { QuickFollowBarSlot() }
 
@@ -434,6 +463,39 @@ internal fun rememberGroupBuyHomeSlots(
                 onUpgradeSourceToAiHosted = upgrades.upgrade,
                 onDismissUpgradeHint = upgrades.dismiss,
                 onPickCampusMeal = { day, slot -> onPickCampusMeal(HomeMeal(day, slot)) },
+                alternativeActivityIds = alternativeActivityIds,
+                dismissedActivityIds = dismissedActivityIds,
+                onAddAlternative = { activity ->
+                    scope.launch {
+                        container.preferencesRepository.keepAlternative(
+                            day = targetDay,
+                            slot = targetSlot,
+                            merchantId = activity.merchantId,
+                            activityId = activity.id,
+                        )
+                        showMessage("已加入本餐备选")
+                    }
+                },
+                onDismissForMeal = { activity ->
+                    scope.launch {
+                        container.preferencesRepository.dismissMealActivity(
+                            day = targetDay,
+                            slot = targetSlot,
+                            activityId = activity.id,
+                        )
+                        showMessage("本餐已收起，可在底部找回")
+                    }
+                },
+                onRestoreForMeal = { activity ->
+                    scope.launch {
+                        container.preferencesRepository.restoreMealActivity(
+                            day = targetDay,
+                            slot = targetSlot,
+                            activityId = activity.id,
+                        )
+                        showMessage("已找回本餐活动")
+                    }
+                },
                 hasEnabledWatchSource = watchSources.any { it.enabled },
                 hasNotificationPermission = listenerConnected,
                 hasReceivedNotification = auditLogs.isNotEmpty(),
