@@ -152,7 +152,8 @@ class QuickFollowSinglePointUiTest {
 
         // First merchant: tap once -> immediate follow, no dialog, bottom feedback shown
         rule.onNodeWithTag("record_order_a1").performScrollTo().performClick()
-        rule.waitForTag("quick_follow_snackbar").assertIsDisplayed()
+        rule.waitForTag("quick_follow_snackbar")
+        rule.onNodeWithTag("quick_follow_snackbar").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("campus_join_save").assertDoesNotExist()
         assertThat(joinedCalls).containsExactly("a1" to "pp-1")
 
@@ -161,11 +162,11 @@ class QuickFollowSinglePointUiTest {
         rule.waitForIdle()
         assertThat(joinedCalls).containsExactly("a1" to "pp-1", "a2" to "pp-1")
         rule.onNodeWithTag("campus_join_save").assertDoesNotExist()
-        rule.onNodeWithTag("quick_follow_edit").assertIsDisplayed()
-        rule.onNodeWithTag("quick_follow_undo").assertIsDisplayed()
+        rule.onNodeWithTag("quick_follow_edit").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("quick_follow_undo").performScrollTo().assertIsDisplayed()
 
         // Undo only reverts a2, leaving a1 joined
-        rule.onNodeWithTag("quick_follow_undo").performClick()
+        rule.onNodeWithTag("quick_follow_undo").performScrollTo().performClick()
         rule.waitForIdle()
         assertThat(undoneIds).containsExactly("a2")
         assertThat(activities.first { it.id == "a1" }.disposition).isEqualTo(GroupBuyDisposition.JOINED)
@@ -208,7 +209,8 @@ class QuickFollowSinglePointUiTest {
         }
 
         rule.onNodeWithTag("record_order_a1").performScrollTo().performClick()
-        rule.waitForTag("quick_follow_edit").performClick()
+        rule.waitForTag("quick_follow_edit")
+        rule.onNodeWithTag("quick_follow_edit").performScrollTo().performClick()
         rule.waitForTag("campus_join_save").assertIsDisplayed()
     }
 
