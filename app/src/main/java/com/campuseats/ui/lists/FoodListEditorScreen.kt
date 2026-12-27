@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -83,6 +85,8 @@ import com.campuseats.campus.SCOPE_MULTI_CAMPUS
 import com.campuseats.campus.SCOPE_REGION
 import com.campuseats.campus.SCOPE_SINGLE_CAMPUS
 import com.campuseats.campus.UNIVERSITY_TOWN_CAMPUS
+import com.campuseats.storage.MenuItem
+import com.campuseats.storage.Place
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackCatalog
@@ -111,6 +115,9 @@ fun FoodListEditorScreen(
     onOpenBackup: (() -> Unit)? = null,
     coverContent: (@Composable (CampusListDraft) -> Unit)? = null,
     previewContent: (@Composable (CampusListDraft, () -> Unit) -> Unit)? = null,
+    places: List<Place> = emptyList(),
+    menuItems: List<MenuItem> = emptyList(),
+    onSaveManualToMerchantLibrary: ((ManualRecommendationEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val draft by controller.currentDraft.collectAsState()
@@ -129,6 +136,7 @@ fun FoodListEditorScreen(
     var showPreview by remember { mutableStateOf(false) }
     var editingMerchantKey by remember { mutableStateOf<String?>(null) }
     var editingRecommendation by remember { mutableStateOf<ListRecommendation?>(null) }
+    val editorListState = rememberLazyListState()
 
     val handleBack: () -> Unit = {
         scope.launch {
@@ -268,6 +276,7 @@ fun FoodListEditorScreen(
         },
     ) { padding ->
         LazyColumn(
+            state = editorListState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -450,23 +459,37 @@ fun FoodListEditorScreen(
     }
 
     if (showAddDialog) {
-        QuickAddRecommendationDialog(
-            draft = draft,
-            catalog = catalog,
-            onDismiss = { showAddDialog = false },
-            onAddManual = { rec ->
-                controller.update { current ->
-                    current.copy(recommendations = current.recommendations + rec)
-                }
-                showAddDialog = false
-            },
-            onAddMerchant = { localId, merchant ->
-                controller.update { current ->
-                    current.copy(merchants = current.merchants + (localId to merchant))
-                }
-                showAddDialog = false
-            },
-        )
+        Dialog(
+            onDismissRequest = { showAddDialog = false },
+            properties = DialogProperties(usePlatformDefaultWidth = false),
+        ) {
+            AddRecommendationScreen(
+                draft = draft,
+                catalog = catalog,
+                places = places,
+                menuItems = menuItems,
+                onCancel = { showAddDialog = false },
+                onConfirm = { result ->
+                    if (result.addedCount > 0) {
+                        controller.update { current ->
+                            val mergedMerchants = LinkedHashMap(current.merchants).apply {
+                                result.updatedDraft.merchants.forEach { (id, m) -> putIfAbsent(id, m) }
+                            }
+                            val existingRecIds = current.recommendations.mapTo(mutableSetOf()) { it.id }
+                            val addedRecs = result.updatedDraft.recommendations.filterNot { it.id in existingRecIds }
+                            current.copy(
+                                merchants = mergedMerchants,
+                                recommendations = current.recommendations + addedRecs,
+                            )
+                        }
+                        result.merchantsToSaveToLibrary.forEach { entry ->
+                            onSaveManualToMerchantLibrary?.invoke(entry)
+                        }
+                    }
+                    showAddDialog = false
+                },
+            )
+        }
     }
 
     editingMerchantKey?.let { key ->
