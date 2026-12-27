@@ -426,6 +426,23 @@ class MixedListContentTest(test_auth.ServiceFixture):
         self.post("works/submit", self.author, 409, id=key, entryIds=ids, baseVersion=2, content=dict(batch, recommendations=[first]))
         self.assertEqual(ordinary, self.post("works/version", self.author, id=key, version=3)["content"])
 
+    def test_ordinary_and_batch_cutoff_edits_publish_identical_contents(self):
+        initial = dict(themes=["午餐"], cover=dict(kind="ILLUSTRATION", illustration="rice"),
+                       recommendations=[dict(id="item1", kind="ITEM", name="豆花", reason="少糖")],
+                       merchants=[dict(name=name, supplyMode="CAMPUS_GROUP_MEAL",
+                                       bookingWindowRules=[dict(id="r0", slot="LUNCH", cutoffMinuteOfDay=660)])
+                                  for name in ("甲", "乙")])
+        for batch in (False, True):
+            original = self.publish(**initial)
+            expected = original["content"]
+            expected["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"] = 630
+            outgoing = dict(sample(), merchants=expected["merchants"]) if batch else expected
+            self.post("works/submit", self.author, id=original["id"], entryIds=original["entryIds"],
+                      baseVersion=1, content=outgoing)
+            restored = self.post("works/version", self.author, id=original["id"], version=2)
+            self.assertEqual(original["entryIds"], restored["entryIds"])
+            self.assertEqual(expected, restored["content"])
+
     def test_item_only_revision_and_explicit_clear(self):
         item = dict(id="item", kind="ITEM", name="布丁")
         place = dict(id="place", kind="PLACE", name="二楼")
@@ -461,10 +478,12 @@ class MixedListContentTest(test_auth.ServiceFixture):
         selected = self.post("catalog/select", id=work["id"], contentVersion=1,
                              entryIds=work["entryIds"])
         public = selected["content"]["merchants"]
-        self.assertEqual("place-canteen-1", public[0]["placeId"])
+        self.assertNotIn("place-canteen-1", str(selected))
+        self.assertNotIn("place-stall-1", str(selected))
         self.assertEqual("CANTEEN", public[0]["placeKind"])
-        self.assertEqual("place-stall-1", public[1]["placeId"])
-        self.assertEqual("place-canteen-1", public[1]["parentCanteenId"])
+        self.assertNotEqual(public[0]["placeId"], public[1]["placeId"])
+        self.assertEqual(public[0]["placeId"], public[1]["parentCanteenId"])
+        self.assertEqual(work["content"]["merchants"], public)
         # 场所身份不回退到名称文本匹配；私有位置字段不进入公开快照。
         self.assertNotIn("canteen", public[0])
 

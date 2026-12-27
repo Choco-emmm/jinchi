@@ -65,8 +65,7 @@ def snapshot(row):
         public["cover"] = content["cover"]
     if "recommendations" in content:
         public["recommendations"] = content["recommendations"]
-    keys = publication.MERCHANT_FIELDS
-    public["merchants"] = [{key: m[key] for key in keys if key in m} for m in content["merchants"]]
+    public["merchants"] = [publication.shareable_merchant(m) for m in content["merchants"]]
     publication.validate(public)
     return public
 

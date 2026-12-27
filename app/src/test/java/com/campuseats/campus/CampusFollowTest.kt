@@ -51,12 +51,15 @@ class CampusFollowTest {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
 
-    private fun newContainer(followsDir: java.io.File): AppContainer {
+    private fun newContainer(followsDir: java.io.File, persistent: Boolean = false): AppContainer {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val clock = FakeClock(TestFixtures.DEFAULT_NOW_EPOCH_MILLIS)
         return AppContainer(
             clock = clock,
-            database = TestFixtures.newInMemoryDb(context),
+            database = if (persistent) androidx.room.Room.databaseBuilder(
+                context, com.campuseats.storage.db.CampusEatsDatabase::class.java,
+                "follow-${followsDir.name}.db",
+            ).allowMainThreadQueries().build() else TestFixtures.newInMemoryDb(context),
             preferencesRepository = UserPreferencesRepository(
                 TestFixtures.newTestDataStore(tempFolder.newFolder(), scope), clock,
             ),
@@ -95,10 +98,13 @@ class CampusFollowTest {
     @Test
     fun timeOnlyPreviewKeepsDeliveredContactsAndBothBaselinesAcrossReopen(): Unit = runBlocking {
         val dir = tempFolder.newFolder()
-        val app = newContainer(dir)
+        val app = newContainer(dir, persistent = true)
         val shop = oldMerchant("甲店").copy(contacts = listOf(RulePackContact(phone = "13800001111")))
         val v8 = delivery(8, listOf("e1" to shop))
         val row = app.commitCatalog(v8, app.previewCatalog(v8)).rows.single()
+        app.database.catalogImportDao().save(listOf(row.copy(
+            snapshot = row.snapshot.replaceFirst("{", """{"groups":["旧分组"],"""),
+        )))
         val shops = listOf("e1" to shop.name)
         val followed = app.campusFollowStore.follow(work(8, shops), v8, 1L)
         val v9 = delivery(9, listOf("e1" to shop.copy(
@@ -106,6 +112,8 @@ class CampusFollowTest {
         )))
         val service = app.campusCatalogUpdateService
         val preview = service.preview(followed, work(9, shops), v9)
+        val unknown = v9.copy(contactStates = mapOf("e1" to CatalogContactState("future", "rev9")))
+        assertThat(service.preview(followed, work(9, shops), unknown).updated).isEqualTo(preview.updated)
         assertThat(preview.updated.single().changes.map { it.field }).containsExactly(ShareableField.BOOKING_WINDOWS)
         service.apply(work(9, shops), v9, CatalogUpdateSelection(updatedFields = mapOf(
             "e1" to setOf(ShareableField.BOOKING_WINDOWS, ShareableField.CONTACTS),
@@ -114,7 +122,12 @@ class CampusFollowTest {
         val saved = CampusFollowStore(dir).get(v8.id)!!.baseline.content.merchants.single()
         assertThat(saved.contacts).isEqualTo(shop.contacts)
         assertThat(saved.bookingWindowRules.single().cutoffMinuteOfDay).isEqualTo(600)
-        val imported = app.database.catalogImportDao().forWork(v8.id).single()
+        app.database.close()
+        val reopened = newContainer(dir, persistent = true)
+        val imported = reopened.database.catalogImportDao().forWork(v8.id).single()
+        assertThat(reopened.merchantContactRepository.listForMerchant(row.merchantId).single().phone)
+            .isEqualTo("13800001111")
+        reopened.database.close()
         assertThat(Json.decodeFromString<RulePackMerchant>(imported.snapshot).contacts).isEqualTo(shop.contacts)
     }
 
@@ -157,6 +170,42 @@ class CampusFollowTest {
         val saved = CampusFollowStore(dir).get(v8.id)!!.baseline
         assertThat(saved.content.merchants.first().contacts).isEqualTo(replacement.contacts)
         assertThat(saved.contactStates).isEqualTo(states)
+    }
+
+    @Test
+    fun sharedNumberSurvivesFirstRemovalAndDisappearsAfterLastSource(): Unit = runBlocking {
+        val app = newContainer(tempFolder.newFolder())
+        val shop = oldMerchant("共用店").copy(contacts = listOf(RulePackContact(phone = "13800001111")))
+        val works = listOf("甲食单", "乙食单").map { name ->
+            val work = work(8, listOf("e1" to shop.name)).copy(id = name, name = name)
+            val initial = delivery(8, listOf("e1" to shop))
+            val incoming = initial.copy(id = name, content = initial.content.copy(name = name))
+            val row = app.commitCatalog(incoming, app.previewCatalog(incoming)).rows.single()
+            app.database.catalogImportDao().save(listOf(row.copy(
+                snapshot = row.snapshot.replaceFirst("{", """{"groups":["旧分组"],"""),
+            )))
+            app.campusFollowStore.follow(work, incoming, 1L)
+            work to row.merchantId
+        }
+        val localId = works.first().second
+        assertThat(works.last().second).isEqualTo(localId)
+        assertThat(app.merchantContactRepository.listForMerchant(localId).single().sourceLabel).isEqualTo("甲食单")
+        works.forEachIndexed { index, (source, _) ->
+            val blank = delivery(9, listOf("e1" to shop.copy(contacts = emptyList())))
+            val removed = blank.copy(
+                id = source.id, content = blank.content.copy(name = source.name),
+                contactStates = mapOf("e1" to CatalogContactState("removed", "rev9")),
+            )
+            app.campusCatalogUpdateService.apply(
+                source.copy(contentVersion = 9), removed,
+                CatalogUpdateSelection(updatedFields = mapOf("e1" to setOf(ShareableField.CONTACTS))),
+                CampusListService { _, _, _ -> Json.encodeToJsonElement(removed.copy(confirmToken = "proof")).jsonObject },
+            )
+            val remaining = app.merchantContactRepository.listForMerchant(localId)
+            if (index == 0) assertThat(remaining.single().sourceLabel).isEqualTo("乙食单")
+            else assertThat(remaining).isEmpty()
+        }
+        app.database.close()
     }
 
     @Test
@@ -300,7 +349,7 @@ class CampusFollowTest {
         )
         val saved = container.backupService.exportFull()
         assertThat(saved.merchants.single().name).isEqualTo("老张新店")
-        assertThat(saved.merchants.single().groupIds).containsExactlyElementsIn(ids)
+        assertThat(saved.merchants.single().groupIds).containsExactlyElementsIn(ids).inOrder()
         assertThat(saved.groups).isEqualTo(before.groups)
         container.database.close()
     }

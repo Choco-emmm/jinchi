@@ -153,5 +153,6 @@ class AggregationTest(ServiceFixture):
         ])
         merchants = self.aggregations()["merchants"]
         self.assertEqual(2, len(merchants))
-        first = next(m for m in merchants if m["placeId"] == "place-1")
-        self.assertEqual(2, first["authorCount"])
+        self.assertNotIn("place-1", str(merchants))
+        self.assertNotIn("place-2", str(merchants))
+        self.assertEqual([1, 2], sorted(m["authorCount"] for m in merchants))

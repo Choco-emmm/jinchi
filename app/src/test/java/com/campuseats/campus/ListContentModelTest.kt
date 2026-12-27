@@ -11,6 +11,8 @@ import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.storage.backup.RULE_PACK_TYPE
 import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePack
+import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.normalizeThemes
 import com.campuseats.storage.backup.normalized
@@ -186,6 +188,24 @@ class ListContentModelTest {
         ).validated()
         assertThat(pack.themes).containsExactly("午餐", "清淡")
         assertThat(deriveListCategories(pack.merchants)).isNotEmpty()
+    }
+
+    @Test
+    fun publicPlacesKeepHierarchyAndStableIdentityWithoutLocalIds() {
+        val local = entries().take(2).associateBy { it.placeId!! }
+        val catalog = RulePackCatalog(local.map { RulePackChoice(it.key, it.value, emptyList()) }, 1L)
+        val pack = catalog.preview(local.keys)
+        assertThat(pack.encode()).doesNotContain("place-canteen-1")
+        assertThat(pack.encode()).doesNotContain("place-stall-1")
+        val (canteen, stall) = pack.merchants
+        assertThat(canteen.placeId).isNotNull()
+        assertThat(stall.parentCanteenId).isEqualTo(canteen.placeId)
+        assertThat(stall.placeId).isNotEqualTo(canteen.placeId)
+        val draft = CampusListDraft("draft", "三饭", "作者", "", local)
+        val submitted = draft.forReview("作者")
+        assertThat(submitted.merchants.map { it.placeId }).isEqualTo(pack.merchants.map { it.placeId })
+        val revision = draft.copy(merchants = local.keys.zip(submitted.merchants).toMap()).forReview("作者")
+        assertThat(revision.merchants).isEqualTo(submitted.merchants)
     }
 
     @Test

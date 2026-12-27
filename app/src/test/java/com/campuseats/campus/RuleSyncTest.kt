@@ -498,6 +498,43 @@ class RuleSyncTest {
     }
 
     @Test
+    fun omittedContactsRemainInRebasedDraftUntilConfirmed(): Unit = runBlocking {
+        val id = container.merchantRepository.createMerchant(
+            MerchantDraft(
+                name = "小店", supplyMode = SupplyMode.CAMPUS_GROUP_MEAL,
+                bookingWindowRules = listOf(lunchRule(cutoffMinute = 660)), channels = emptyList(),
+            ),
+        ).merchant.id
+        val work = publishWorkFromLocal("午餐", listOf(id))
+        val entry = work.entryIds.single()
+        val sync = container.campusRuleSyncService
+        container.merchantRepository.updateBookingWindowRules(id, listOf(lunchRule(cutoffMinute = 620)))
+        container.merchantContactRepository.save(MerchantContact(merchantId = id, wechatId = "boss_new"))
+        val draft = sync.stageIntoDrafts(OWNER_ID, setOf(
+            SyncSelectionKey(work.id, entry, ShareableField.BOOKING_WINDOWS),
+            SyncSelectionKey(work.id, entry, ShareableField.CONTACTS),
+        )).single()
+        val result = sync.submitStagedWorks(OWNER_ID, "作者甲", setOf(draft.id)).single()
+        assertThat(result.outcome).isEqualTo(BatchSubmitItemResult.Outcome.PUBLISHED)
+        val live = fakeService.liveWork(work.id)
+        assertThat(live.content.merchants.single().contacts).isEmpty()
+        assertThat(live.content.merchants.single().bookingWindowRules.single().cutoffMinuteOfDay).isEqualTo(620)
+        val disk = com.campuseats.storage.backup.CampusListDraftStore(java.io.File(tempFolder.root, "drafts"))
+        val reopened = disk.list().single()
+        val contact = RulePackContact(wechatId = "boss_new")
+        assertThat(reopened.id).isEqualTo(draft.id)
+        assertThat(reopened.baseVersion).isEqualTo(2)
+        assertThat(reopened.entryIds[id]).isEqualTo(entry)
+        assertThat(reopened.merchants.getValue(id).contacts).containsExactly(contact)
+        assertThat(sync.stagedWorkReviews(OWNER_ID).single().canSubmitNow).isTrue()
+        val confirmed = sync.submitStagedWorks(
+            OWNER_ID, "作者甲", setOf(draft.id), mapOf(draft.id to mapOf(0 to setOf(contact))),
+        ).single()
+        assertThat(confirmed.outcome).isEqualTo(BatchSubmitItemResult.Outcome.PENDING_REVIEW)
+        assertThat(disk.list()).isEmpty()
+    }
+
+    @Test
     fun rejectedSubmissionReportsServerFieldAndDetail() = runBlocking {
         val merchantId = container.merchantRepository.createMerchant(
             MerchantDraft(
