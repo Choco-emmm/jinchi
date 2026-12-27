@@ -18,7 +18,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.BackupMode
+import com.campuseats.storage.backup.CREATOR_DRAFT_BACKUP_DEFAULT_FILENAME
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.CreatorDraftBackup
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
@@ -31,6 +33,7 @@ import com.campuseats.storage.backup.RulePackFileError
 import com.campuseats.storage.backup.RulePackUpgradeRequired
 import com.campuseats.storage.backup.TemplateImportPreview
 import com.campuseats.storage.backup.classifyReceivedShare
+import com.campuseats.ui.lists.DraftBackupExportWarningDialog
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
@@ -42,6 +45,7 @@ private class ReceivedDocument(val name: String, val bytes: ByteArray)
 private sealed interface PendingImport {
     data object Template : PendingImport
     data class Full(val mode: FullImportMode) : PendingImport
+    data object CreatorDrafts : PendingImport
 }
 
 /**
@@ -75,6 +79,9 @@ fun DataBackupHost(
     val imports = container.pendingListImports
     var retained by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var resuming by remember { mutableStateOf<Entry?>(null) }
+    var draftCount by remember { mutableStateOf(0) }
+    var showDraftExportWarning by remember { mutableStateOf(false) }
+    var draftBackupBusy by remember { mutableStateOf(false) }
 
     suspend fun refresh() {
         retained = imports.entries().filter { it.info?.catalog == null }
@@ -88,6 +95,7 @@ fun DataBackupHost(
     LaunchedEffect(Unit) {
         snapshots = container.backupService.listSnapshots(container.backupFileStore)
         lastBackupEpochMillis = container.preferencesRepository.observePreferences().first().lastBackupEpochMillis
+        draftCount = runCatching { container.campusListDraftStore.list().size }.getOrDefault(0)
     }
 
     fun receiveDocument(uri: String) {
@@ -209,26 +217,71 @@ fun DataBackupHost(
         }
     }
 
+    val createDraftBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        draftBackupBusy = true
+        scope.launch {
+            runCatching {
+                val result = CreatorDraftBackup.export(
+                    store = container.campusListDraftStore,
+                    exportedAtEpochMillis = container.clock.nowEpochMillis(),
+                )
+                val store = container.backupDocumentStore ?: error("文档存储未初始化")
+                store.writeText(uri.toString(), result.json)
+                result
+            }.onSuccess { result ->
+                showDraftExportWarning = false
+                draftCount = result.draftCount
+                onMessage("已导出创作者草稿备份（共 ${result.draftCount} 份）")
+            }.onFailure { onMessage(it.message ?: "导出草稿备份失败") }
+            draftBackupBusy = false
+        }
+    }
+
     val openDocumentLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenDocument()
     ) { uri ->
         val pending = pendingImport
         pendingImport = null
         if (uri == null || pending == null) return@rememberLauncherForActivityResult
-        if (pending !is PendingImport.Full) {
-            receiveDocument(uri.toString())
-            return@rememberLauncherForActivityResult
-        }
-        scope.launch {
-            runCatching {
-                val store = container.backupDocumentStore ?: error("文档存储未初始化")
-                val bytes = store.readBytes(uri.toString())
-                container.backupService.importFullArchive(bytes, pending.mode, container.backupFileStore)
-            }.onSuccess { summary ->
-                lastImportSummary = summary
-                snapshots = container.backupService.listSnapshots(container.backupFileStore)
-                onMessage(importResultMessage(pending, summary))
-            }.onFailure { onMessage(it.message ?: "导入失败") }
+        when (pending) {
+            PendingImport.Template -> {
+                receiveDocument(uri.toString())
+            }
+            PendingImport.CreatorDrafts -> {
+                draftBackupBusy = true
+                scope.launch {
+                    runCatching {
+                        val store = container.backupDocumentStore ?: error("文档存储未初始化")
+                        val text = store.readText(uri.toString())
+                        val summary = CreatorDraftBackup.restoreIncremental(
+                            store = container.campusListDraftStore,
+                            text = text,
+                        )
+                        val count = container.campusListDraftStore.list().size
+                        summary to count
+                    }.onSuccess { (summary, count) ->
+                        draftCount = count
+                        onMessage(CreatorDraftBackup.formatRestoreSummary(summary))
+                    }.onFailure { onMessage(it.message ?: "恢复草稿备份失败") }
+                    draftBackupBusy = false
+                }
+            }
+            is PendingImport.Full -> {
+                scope.launch {
+                    runCatching {
+                        val store = container.backupDocumentStore ?: error("文档存储未初始化")
+                        val bytes = store.readBytes(uri.toString())
+                        container.backupService.importFullArchive(bytes, pending.mode, container.backupFileStore)
+                    }.onSuccess { summary ->
+                        lastImportSummary = summary
+                        snapshots = container.backupService.listSnapshots(container.backupFileStore)
+                        onMessage(importResultMessage(pending, summary))
+                    }.onFailure { onMessage(it.message ?: "导入失败") }
+                }
+            }
         }
     }
 
@@ -364,6 +417,21 @@ fun DataBackupHost(
         return
     }
 
+    if (showDraftExportWarning) {
+        DraftBackupExportWarningDialog(
+            draftCount = draftCount,
+            busy = draftBackupBusy,
+            onConfirmExport = {
+                runCatching {
+                    createDraftBackupLauncher.launch(CREATOR_DRAFT_BACKUP_DEFAULT_FILENAME)
+                }.onFailure {
+                    onMessage("无法打开文件选择器，请重试")
+                }
+            },
+            onDismiss = { showDraftExportWarning = false },
+        )
+    }
+
     DataBackupScreen(
         onBack = onBack,
         pendingLists = {
@@ -443,6 +511,18 @@ fun DataBackupHost(
                     onMessage("已清空全部本地数据，可随时回滚快照：$snapshotName")
                 }.onFailure { onMessage(it.message ?: "清空数据失败") }
             }
+        },
+        draftCount = draftCount,
+        onExportDraftBackup = {
+            if (draftCount <= 0) {
+                onMessage("当前本机暂无可导出的食单草稿")
+            } else {
+                showDraftExportWarning = true
+            }
+        },
+        onRestoreDraftBackup = {
+            pendingImport = PendingImport.CreatorDrafts
+            openDocumentLauncher.launch(IMPORT_MIME_TYPES)
         },
     )
 }
@@ -556,4 +636,5 @@ private fun importResultMessage(pending: PendingImport, summary: ImportSummary):
             "计划 +${summary.plansAdded}，活动 +${summary.activitiesAdded}；" +
             "跳过 ${summary.skipped} 条，冲突 ${summary.conflicts} 条"
     }
+    PendingImport.CreatorDrafts -> "创作者草稿已恢复"
 }

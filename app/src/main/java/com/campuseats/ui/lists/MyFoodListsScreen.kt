@@ -68,6 +68,7 @@ fun MyFoodListsScreen(
     onOpenPending: () -> Unit,
     onOpenUpdates: () -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenDraftBackup: () -> Unit = {},
     modifier: Modifier = Modifier,
     headerContent: (@Composable () -> Unit)? = null,
     footerContent: (@Composable () -> Unit)? = null,
@@ -168,6 +169,11 @@ fun MyFoodListsScreen(
                     onClick = onOpenBackup,
                     label = { Text("个人备份") },
                     modifier = Modifier.testTag("my_food_lists_shortcut_backup"),
+                )
+                SuggestionChip(
+                    onClick = onOpenDraftBackup,
+                    label = { Text("草稿备份") },
+                    modifier = Modifier.testTag("my_food_lists_shortcut_draft_backup"),
                 )
             }
         }

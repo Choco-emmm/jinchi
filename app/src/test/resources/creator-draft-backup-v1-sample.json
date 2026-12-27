@@ -1,0 +1,170 @@
+{
+    "type": "JINCHI_CREATOR_DRAFT_BACKUP",
+    "schemaVersion": 1,
+    "minSupportedSchemaVersion": 1,
+    "exportedAtEpochMillis": 1761000000000,
+    "drafts": [
+        {
+            "id": "11111111-1111-4111-8111-111111111111",
+            "name": "示例高校周边夜宵清单",
+            "author": "示例创作者",
+            "note": "本机整理草稿，含多个校区与推荐单品",
+            "merchants": {
+                "local-merchant-demo-01": {
+                    "name": "示例脆皮鸡拌饭",
+                    "supplyMode": "CAMPUS_GROUP_MEAL",
+                    "aliases": [
+                        "脆皮鸡"
+                    ],
+                    "channels": [
+                        {
+                            "platform": "WECHAT_GROUP",
+                            "label": "晚间团餐接龙",
+                            "rawTarget": "示例群接龙入口"
+                        }
+                    ],
+                    "canteen": "示例三饭",
+                    "floor": "二楼",
+                    "stall": "示例二号档口",
+                    "ruleNote": "工作日 16:30 开团，17:30 截单",
+                    "pickupPoints": [
+                        "西区宿舍楼下",
+                        "图书馆北门"
+                    ],
+                    "contacts": [
+                        {
+                            "wechatId": "demo_shop_wx_01",
+                            "phone": "13800000001",
+                            "joinInstructions": "添加好友备注校区与楼栋"
+                        }
+                    ],
+                    "messageAccess": {
+                        "options": [
+                            "MUTE_ALLOW_ME",
+                            "MUTE_ALLOW_ALL",
+                            "GROUP_ANNOUNCEMENT"
+                        ],
+                        "note": "开团前一般会发群公告"
+                    },
+                    "publicIntro": "分量足，支持微辣或免辣",
+                    "placeId": "place-demo-stall-01",
+                    "placeKind": "STALL",
+                    "parentCanteenId": "place-demo-canteen-01",
+                    "recommendedDish": {
+                        "name": "蜜汁脆皮鸡饭",
+                        "price": "15元",
+                        "location": "示例三饭二楼",
+                        "mealPeriods": [
+                            "LUNCH",
+                            "DINNER"
+                        ],
+                        "reason": "外皮酥脆，出餐稳定"
+                    }
+                }
+            },
+            "school": "示例大学",
+            "campus": "北校区",
+            "themes": [
+                "夜宵",
+                "性价比"
+            ],
+            "cover": {
+                "kind": "ILLUSTRATION",
+                "illustration": "rice_bowl"
+            },
+            "recommendations": [
+                {
+                    "id": "rec-demo-01",
+                    "kind": "ITEM",
+                    "name": "双拼烧鸭饭",
+                    "merchantName": "示例烧腊铺",
+                    "placeName": "示例二饭一楼",
+                    "priceText": "16元",
+                    "reason": "现斩不柴，配例汤",
+                    "coverIllustration": "roast_duck",
+                    "sourceMenuItemId": "local-menu-demo-01",
+                    "sourcePlaceId": "place-demo-canteen-02"
+                }
+            ],
+            "scopeKind": "MULTI_CAMPUS",
+            "scopeTargets": [
+                {
+                    "school": "示例大学",
+                    "campus": "北校区"
+                },
+                {
+                    "school": "示例大学",
+                    "campus": "南校区"
+                }
+            ],
+            "region": "示例大学城",
+            "sortOrder": 0,
+            "createdAtEpochMillis": 1760900000000,
+            "updatedAtEpochMillis": 1760950000000,
+            "sections": [
+                "正餐主推",
+                "深夜加餐"
+            ],
+            "titleCustomized": true,
+            "coverCustomized": true
+        },
+        {
+            "id": "22222222-2222-4222-8222-222222222222",
+            "name": "示例烘焙修订草稿",
+            "author": "示例创作者",
+            "note": "基于原清单第 2 版继续修订",
+            "merchants": {
+                "local-merchant-demo-02": {
+                    "name": "示例贝果工作室",
+                    "supplyMode": "ONLINE_GROUP_BUY",
+                    "publicIntro": "每周三晚开放预订"
+                }
+            },
+            "school": "示例大学",
+            "campus": "北校区",
+            "workId": "work-demo-02",
+            "owner": "author-demo-01",
+            "baseVersion": 2,
+            "entryIds": {
+                "local-merchant-demo-02": "entry-demo-02"
+            },
+            "sourceWorkId": "work-origin-01",
+            "sourceAuthor": "原作者示例",
+            "sourceName": "原校园烘焙清单",
+            "sourceVersion": 1,
+            "sourceEntryIds": {
+                "local-merchant-demo-02": "origin-entry-01"
+            },
+            "sourceBaseline": {
+                "id": "work-origin-01",
+                "contentVersion": 1,
+                "updated": 1760800000,
+                "entryIds": [
+                    "origin-entry-01"
+                ],
+                "content": {
+                    "school": "示例大学",
+                    "campus": "北校区",
+                    "name": "原校园烘焙清单",
+                    "author": "原作者示例",
+                    "note": "原清单说明",
+                    "merchants": [
+                        {
+                            "name": "示例贝果工作室",
+                            "supplyMode": "ONLINE_GROUP_BUY"
+                        }
+                    ],
+                    "schemaVersion": 2,
+                    "senderAppVersion": {
+                        "code": 100,
+                        "name": "1.0.0"
+                    }
+                }
+            },
+            "hasRevisionDetails": true,
+            "sortOrder": 1,
+            "createdAtEpochMillis": 1760910000000,
+            "updatedAtEpochMillis": 1760960000000
+        }
+    ]
+}

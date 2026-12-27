@@ -44,6 +44,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.backup.BackupMode
+import com.campuseats.storage.backup.CREATOR_DRAFT_BACKUP_PLAINTEXT_WARNING
 import com.campuseats.storage.backup.ExportSummary
 import com.campuseats.storage.backup.FullImportMode
 import com.campuseats.storage.backup.ImportSummary
@@ -70,6 +71,9 @@ fun DataBackupScreen(
     onRollback: (String) -> Unit = {},
     pendingLists: @Composable () -> Unit = {},
     onClearAllData: (clearAiConfig: Boolean) -> Unit = {},
+    draftCount: Int = 0,
+    onExportDraftBackup: () -> Unit = {},
+    onRestoreDraftBackup: () -> Unit = {},
 ) {
     var showLists by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     androidx.activity.compose.BackHandler(enabled = showLists) { showLists = false }
@@ -177,6 +181,20 @@ fun DataBackupScreen(
                     }
                 }
             }
+
+            BackupCard(
+                icon = Icons.Default.Backup,
+                title = "创作者草稿备份",
+                infoHint = "$CREATOR_DRAFT_BACKUP_PLAINTEXT_WARNING 恢复时自动保留本机较新修改，不触发发布。",
+                exportLabel = "导出草稿备份",
+                importLabel = "增量恢复草稿",
+                onExport = onExportDraftBackup,
+                onImport = onRestoreDraftBackup,
+                exportTag = "export_draft_backup_button",
+                importTag = "import_draft_backup_button",
+                statusLine = if (draftCount > 0) "本机共 $draftCount 份食单草稿" else "本机暂无食单草稿",
+                statusTag = "draft_backup_count",
+            )
 
             exportSummary?.let { summary ->
                 ExportSummaryCard(summary)

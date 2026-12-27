@@ -1,5 +1,7 @@
 package com.campuseats.ui.settings
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -41,9 +43,12 @@ import com.campuseats.campus.buildDraftUpdatePreview
 import com.campuseats.campus.catalog
 import com.campuseats.campus.select
 import com.campuseats.core.AppContainer
+import com.campuseats.storage.backup.CREATOR_DRAFT_BACKUP_DEFAULT_FILENAME
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.CreatorDraftBackup
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.displayTitle
+import com.campuseats.ui.lists.DraftBackupDialog
 import com.campuseats.ui.lists.FoodListAutosaveController
 import com.campuseats.ui.lists.FoodListEditorScreen
 import com.campuseats.ui.lists.MyFoodListsScreen
@@ -108,6 +113,53 @@ internal fun CampusListsHost(
     // 从「我的食单」待处理分组转到发现页续接的保留条目。
     var resumeCode by remember { mutableStateOf(false) }
     var pendingResume by remember { mutableStateOf<com.campuseats.storage.backup.PendingListImports.Entry?>(null) }
+    var showDraftBackupDialog by remember { mutableStateOf(false) }
+
+    val exportDraftBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            runCatchingUnlessCancelled {
+                val result = CreatorDraftBackup.export(store, container.clock.nowEpochMillis())
+                val documentStore = container.backupDocumentStore ?: error("文档存储未初始化")
+                documentStore.writeText(uri.toString(), result.json)
+                result
+            }.onSuccess { result ->
+                showDraftBackupDialog = false
+                onMessage("已导出创作者草稿备份（共 ${result.draftCount} 份）")
+            }.onFailure { error ->
+                onMessage(error.message ?: "导出草稿备份失败，请重试")
+            }
+            busy = false
+        }
+    }
+
+    val restoreDraftBackupLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            runCatchingUnlessCancelled {
+                val documentStore = container.backupDocumentStore ?: error("文档存储未初始化")
+                val text = documentStore.readText(uri.toString())
+                val summary = CreatorDraftBackup.restoreIncremental(store, text)
+                val refreshed = store.list()
+                summary to refreshed
+            }.onSuccess { (summary, refreshed) ->
+                drafts = refreshed
+                draftRefresh++
+                syncRefresh++
+                showDraftBackupDialog = false
+                onMessage(CreatorDraftBackup.formatRestoreSummary(summary))
+            }.onFailure { error ->
+                onMessage(error.message ?: "恢复草稿备份失败，请检查文件格式")
+            }
+            busy = false
+        }
+    }
 
     LaunchedEffect(authorAccount) {
         if (authorAccount.author.value == null) {
@@ -276,6 +328,28 @@ internal fun CampusListsHost(
         )
     }
 
+    if (showDraftBackupDialog) {
+        DraftBackupDialog(
+            draftCount = drafts.size,
+            busy = busy,
+            onExport = {
+                runCatching {
+                    exportDraftBackupLauncher.launch(CREATOR_DRAFT_BACKUP_DEFAULT_FILENAME)
+                }.onFailure {
+                    onMessage("无法打开文件选择器，请重试")
+                }
+            },
+            onRestore = {
+                runCatching {
+                    restoreDraftBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }.onFailure {
+                    onMessage("无法打开文件选择器，请重试")
+                }
+            },
+            onDismiss = { showDraftBackupDialog = false },
+        )
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -404,6 +478,7 @@ internal fun CampusListsHost(
                         onOpenPending = { section = Section.IMPORTED },
                         onOpenUpdates = onUpdate,
                         onOpenBackup = onOpenBackup,
+                        onOpenDraftBackup = { showDraftBackupDialog = true },
                         modifier = Modifier.weight(1f),
                         headerContent = {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
