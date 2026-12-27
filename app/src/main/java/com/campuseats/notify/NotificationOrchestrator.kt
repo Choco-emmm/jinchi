@@ -211,6 +211,11 @@ class NotificationCaptureOrchestrator(
             is CollapsePlan.Skip -> null
         }
 
+        if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
+            outcome.activities.firstOrNull()?.id?.let { firstId ->
+                runCatching { preferences.recordFirstCapturedGroupBuyActivity(firstId) }
+            }
+        }
         val leadId = (outcome as? GroupBuyCaptureOutcome.LeadCreated)?.lead?.id
         val activityId = when (outcome) {
             is GroupBuyCaptureOutcome.AutoPromoted -> outcome.activities.firstOrNull()?.id

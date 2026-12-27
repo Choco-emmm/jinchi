@@ -42,6 +42,12 @@ import kotlinx.coroutines.flow.map
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
+/** 首次真实捕获开团活动的状态（U06）：仅记录首次由真实通知新增的开团活动，反馈展示一次后永不重复。 */
+data class FirstCapturedGroupBuyState(
+    val activityId: String? = null,
+    val feedbackShown: Boolean = false,
+)
+
 private val Context.userPreferencesDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "campus_eats_user_preferences",
 )
@@ -558,6 +564,40 @@ class UserPreferencesRepository(
 
     /** 测试接缝：直接写入坏数据，核对草稿解码的失败回退。 */
     internal fun dataStoreForTest(): DataStore<Preferences> = dataStore
+
+    /** 观察首次真实捕获开团活动的反馈状态。 */
+    fun observeFirstCapturedGroupBuy(): Flow<FirstCapturedGroupBuyState> = dataStore.data
+        .map { prefs ->
+            FirstCapturedGroupBuyState(
+                activityId = prefs[KEY_FIRST_CAPTURED_ACTIVITY_ID]?.takeIf { it.isNotBlank() },
+                feedbackShown = prefs[KEY_FIRST_CAPTURED_FEEDBACK_SHOWN] == true,
+            )
+        }
+        .distinctUntilChanged()
+
+    /**
+     * 记录首次由真实通知捕获并新增的开团活动 ID。
+     * 若此前已经记录过或已展示过反馈，则保持原状并返回 false。
+     */
+    suspend fun recordFirstCapturedGroupBuyActivity(activityId: String): Boolean {
+        val trimmed = activityId.trim()
+        if (trimmed.isEmpty()) return false
+        var recorded = false
+        dataStore.edit { prefs ->
+            if (prefs[KEY_FIRST_CAPTURED_FEEDBACK_SHOWN] == true) return@edit
+            if (!prefs[KEY_FIRST_CAPTURED_ACTIVITY_ID].isNullOrBlank()) return@edit
+            prefs[KEY_FIRST_CAPTURED_ACTIVITY_ID] = trimmed
+            recorded = true
+        }
+        return recorded
+    }
+
+    /** 标记首次真实开团反馈已展示或已处理，后续切页与重启不再重复。 */
+    suspend fun markFirstCapturedGroupBuyFeedbackShown() {
+        dataStore.edit { prefs ->
+            prefs[KEY_FIRST_CAPTURED_FEEDBACK_SHOWN] = true
+        }
+    }
 
     fun observeStartupPending(): Flow<Boolean> = dataStore.data.map { it[KEY_STARTUP_PENDING] == true }
 
@@ -1785,6 +1825,8 @@ class UserPreferencesRepository(
         private val KEY_CATALOG_IN_APP_MARKERS_ENABLED = booleanPreferencesKey("catalog_in_app_markers_enabled")
         private val KEY_LAST_CATALOG_CHECK_EPOCH_MILLIS = longPreferencesKey("last_catalog_check_epoch_millis")
         private val KEY_LAST_BACKUP_EPOCH_MILLIS = longPreferencesKey("last_backup_epoch_millis")
+        private val KEY_FIRST_CAPTURED_ACTIVITY_ID = stringPreferencesKey("first_captured_group_buy_activity_id")
+        private val KEY_FIRST_CAPTURED_FEEDBACK_SHOWN = booleanPreferencesKey("first_captured_group_buy_feedback_shown")
         /**
          * 不应把新装用户误判为「旧版升级老用户」的键集合：
          * 包含新版选餐/首页键，以及冷启动或后台自动写入的更新检查、通知健康、词表指纹等系统键。
@@ -1824,6 +1866,8 @@ class UserPreferencesRepository(
             "catalog_in_app_markers_enabled",
             "last_catalog_check_epoch_millis",
             "last_backup_epoch_millis",
+            "first_captured_group_buy_activity_id",
+            "first_captured_group_buy_feedback_shown",
         )
 
         private val SYSTEM_PRESERVED_KEYS = setOf(
