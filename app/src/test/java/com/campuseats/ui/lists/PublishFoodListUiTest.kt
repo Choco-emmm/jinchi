@@ -50,8 +50,11 @@ import com.campuseats.testutil.waitForText
 import com.campuseats.ui.settings.CampusListsHost
 import com.campuseats.update.AppVersion
 import com.google.common.truth.Truth.assertThat
-import com.sun.net.httpserver.HttpServer
-import java.net.InetSocketAddress
+import java.net.InetAddress
+import java.net.ServerSocket
+import java.net.Socket
+import java.net.SocketException
+import kotlinx.coroutines.launch
 import java.util.UUID
 import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
@@ -90,11 +93,11 @@ class PublishFoodListUiTest {
 
     private val dbs = mutableListOf<CampusEatsDatabase>()
     private val scopes = mutableListOf<CoroutineScope>()
-    private val servers = mutableListOf<HttpServer>()
+    private val servers = mutableListOf<ServerSocket>()
 
     @After
     fun tearDown() {
-        servers.forEach { it.stop(0) }
+        servers.forEach { it.close() }
         servers.clear()
         scopes.forEach { it.cancel() }
         scopes.clear()
@@ -346,7 +349,7 @@ class PublishFoodListUiTest {
     fun fullLoopbackFlowCoversCancelLoginFirstSubmitReturnedFixResubmitAndApproved() {
         val state = LoopbackCampusState()
         val server = startLoopbackServer(state)
-        val baseUrl = "http://127.0.0.1:${server.address.port}/v1"
+        val baseUrl = "http://127.0.0.1:${server.localPort}/v1"
         val account = AuthorAccount(HttpCampusListService(baseUrl), FakeSecretStore())
 
         val initialDraft = sampleDraft(id = "draft-loopback-1")
@@ -659,53 +662,68 @@ class PublishFoodListUiTest {
         @Volatile var lastContent: JsonObject? = null
     }
 
-    private fun startLoopbackServer(state: LoopbackCampusState): HttpServer {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/v1/") { exchange ->
-            val path = exchange.requestURI.path.removePrefix("/v1/")
-            state.calledPaths += path
-            val rawBody = exchange.requestBody.bufferedReader().use { it.readText() }
-            val body = runCatching { Json.parseToJsonElement(rawBody).jsonObject }
-                .getOrDefault(JsonObject(emptyMap()))
-            val responseJson = when (path) {
-                "auth/code" -> buildJsonObject { put("ok", true) }
-                "auth/login" -> buildJsonObject {
-                    put("id", "author-loopback")
-                    put("nickname", "回环作者")
-                    put("token", "loopback-token")
-                }
-                "auth/me" -> buildJsonObject {
-                    put("id", "author-loopback")
-                    put("nickname", "回环作者")
-                }
-                "works/submit" -> {
-                    state.submissions += body
-                    state.workStatus = "pending"
-                    state.returnReason = ""
-                    state.lastContent = body.getValue("content").jsonObject
-                    buildWorkJson(state)
-                }
-                "works/mine" -> buildJsonObject {
-                    val items = if (state.lastContent != null) listOf(buildWorkJson(state)) else emptyList()
-                    put("works", JsonArray(items))
-                }
-                "works/contact-restrictions" -> buildJsonObject {
-                    put("emailNotifications", true)
-                    put("restrictions", JsonArray(emptyList()))
-                }
-                "works/feedback" -> buildJsonObject {
-                    put("feedback", JsonArray(emptyList()))
-                }
-                else -> buildJsonObject {}
-            }
-            val bytes = responseJson.toString().toByteArray(Charsets.UTF_8)
-            exchange.responseHeaders.add("Content-Type", "application/json; charset=utf-8")
-            exchange.sendResponseHeaders(200, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
-        }
-        server.start()
+    private fun startLoopbackServer(state: LoopbackCampusState): ServerSocket {
+        val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         servers += server
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scopes += scope
+        scope.launch {
+            while (!server.isClosed) {
+                try {
+                    server.accept().use { respond(it, state) }
+                } catch (failure: SocketException) {
+                    if (!server.isClosed) throw failure
+                }
+            }
+        }
         return server
+    }
+
+    private fun respond(socket: Socket, state: LoopbackCampusState) {
+        socket.soTimeout = 10_000
+        // 同 AuthorAccountTest，先按字节计数，再解码含中文的 UTF-8 投稿内容。
+        val input = socket.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+        val path = input.readLine().split(' ')[1].removePrefix("/v1/")
+        state.calledPaths += path
+        val headers = generateSequence { input.readLine() }.takeWhile { it.isNotEmpty() }
+            .associate { it.substringBefore(':').lowercase() to it.substringAfter(':').trim() }
+        val payload = ByteArray(headers.getValue("content-length").toInt()) { input.read().toByte() }
+        val body = Json.parseToJsonElement(payload.decodeToString()).jsonObject
+        val responseJson = when (path) {
+            "auth/code" -> buildJsonObject { put("ok", true) }
+            "auth/login" -> buildJsonObject {
+                put("id", "author-loopback")
+                put("nickname", "回环作者")
+                put("token", "loopback-token")
+            }
+            "auth/me" -> buildJsonObject {
+                put("id", "author-loopback")
+                put("nickname", "回环作者")
+            }
+            "works/submit" -> {
+                state.submissions += body
+                state.workStatus = "pending"
+                state.returnReason = ""
+                state.lastContent = body.getValue("content").jsonObject
+                buildWorkJson(state)
+            }
+            "works/mine" -> buildJsonObject {
+                val items = if (state.lastContent != null) listOf(buildWorkJson(state)) else emptyList()
+                put("works", JsonArray(items))
+            }
+            "works/contact-restrictions" -> buildJsonObject {
+                put("emailNotifications", true)
+                put("restrictions", JsonArray(emptyList()))
+            }
+            "works/feedback" -> buildJsonObject {
+                put("feedback", JsonArray(emptyList()))
+            }
+            else -> buildJsonObject {}
+        }
+        val bytes = responseJson.toString().toByteArray(Charsets.UTF_8)
+        val head = "HTTP/1.1 200 OK\r\nContent-Type: application/json; charset=utf-8\r\n" +
+            "Content-Length: ${bytes.size}\r\nConnection: close\r\n\r\n"
+        socket.getOutputStream().write(head.toByteArray() + bytes)
     }
 
     private fun buildWorkJson(state: LoopbackCampusState): JsonObject = buildJsonObject {
