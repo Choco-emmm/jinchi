@@ -58,7 +58,7 @@ def snapshot(row):
     public = {key: content[key] for key in
               ("name", "author", "note", "schemaVersion", "senderAppVersion")}
     public["school"], public["campus"] = content.get("school", ""), content.get("campus", "")
-    for key in ("scopeKind", "scopeTargets", "region", "minScopeVersion"):
+    for key in ("scopeKind", "scopeTargets", "region", "minScopeVersion", "sections", "entryOrder"):
         if key in content:
             public[key] = content[key]
     if "derivedFrom" in content:
@@ -102,13 +102,15 @@ def _contact_states(db, row, ids, disabled):
 
 
 def _scope_recommendations(content, ids, available):
-    if not ids or len(ids) == len(available) or not content.get("recommendations"):
-        return
-    names = [item["name"] for item in available.values()]
-    chosen = {available[key]["name"] for key in ids if names.count(available[key]["name"]) == 1}
-    content["recommendations"] = [
-        rec for rec in content["recommendations"] if rec.get("merchantName") in chosen
-    ]
+    if ids and len(ids) < len(available) and content.get("recommendations"):
+        names = [item["name"] for item in available.values()]
+        chosen = {available[key]["name"] for key in ids if names.count(available[key]["name"]) == 1}
+        content["recommendations"] = [
+            rec for rec in content["recommendations"] if rec.get("merchantName") in chosen
+        ]
+    if "entryOrder" in content:
+        content["entryOrder"] = publication.remap_order(content["entryOrder"], available, ids,
+                                                          content.get("recommendations", []))
 
 
 def _public_works(db):

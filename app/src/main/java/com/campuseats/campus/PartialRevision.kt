@@ -24,6 +24,7 @@ enum class PartialMetadataField(val code: String, val label: String) {
     THEMES("themes", "主题"),
     COVER("cover", "封面"),
     SCOPE("scope", "适用范围"),
+    ORGANIZATION("organization", "章节与推荐排序"),
 }
 
 data class PartialEntryChange(
@@ -163,7 +164,7 @@ suspend fun openOrReuseRevisionDraft(
             merchants = fresh.merchants.mapKeys { remapped.getValue(it.key) },
             entryIds = fresh.entryIds.mapKeys { remapped.getValue(it.key) },
             sourceEntryIds = fresh.sourceEntryIds.mapKeys { remapped.getValue(it.key) },
-        )
+        ).withOrganization(work.content, remapped.values.toList())
     }
     draftStore.save(draft)
     return draft
@@ -208,7 +209,7 @@ fun computePartialRevisionDiff(
     require(draft.workId == baseWork.id) { "草稿与目标作品不匹配" }
     val baseContent = baseWork.content
     val baseByEntry = baseWork.entryIds.zip(baseContent.merchants)
-        .associate { (entryId, merchant) -> entryId to merchant.normalizedForPartialComparison() }
+        .associate { (entryId, merchant) -> entryId to merchant.normalizedForPartialComparison().copy(section = null) }
 
     val added = mutableListOf<PartialEntryChange>()
     val modified = mutableListOf<PartialEntryChange>()
@@ -216,7 +217,7 @@ fun computePartialRevisionDiff(
 
     val seenBaseEntries = mutableSetOf<String>()
     draft.merchants.forEach { (localKey, rawMerchant) ->
-        val projected = rawMerchant.normalizedForPartialComparison()
+        val projected = rawMerchant.normalizedForPartialComparison().copy(section = null)
         val entryId = draft.entryIds[localKey]
         val prior = entryId?.let(baseByEntry::get)
         if (entryId == null || prior == null) {
@@ -281,7 +282,7 @@ fun computePartialRevisionDiff(
                     recommendationId = rec.id,
                     changedFieldLabels = listOf("新增单品或场所推荐"),
                 )
-            } else if (prior != rec) {
+            } else if (prior.copy(section = null) != rec.copy(section = null)) {
                 modified += PartialEntryChange(
                     changeKey = PartialChangeKeys.recommendationModified(rec.id),
                     entryType = PartialEntryType.RECOMMENDATION,
@@ -322,6 +323,14 @@ fun computePartialRevisionDiff(
     }
     if (draft.scope() != baseContent.normalizedScope()) {
         metadataChanges += PartialMetadataChange(PartialMetadataField.SCOPE, "适用范围已修改")
+    }
+
+    val localByEntry = draft.entryIds.entries.associate { it.value to it.key }
+    val base = draft.withOrganization(baseContent, baseWork.entryIds.map { localByEntry[it] ?: it })
+    if (draft.sections != base.sections || draft.entryOrder != base.entryOrder ||
+        draft.merchantSections != base.merchantSections || draft.recommendationSections != base.recommendationSections
+    ) {
+        metadataChanges += PartialMetadataChange(PartialMetadataField.ORGANIZATION, "章节或推荐排序已修改")
     }
 
     // Keep nickname reference consistent with forReview projection when needed
@@ -435,20 +444,39 @@ fun buildPartialSubmission(
     }
     val nextCover = if (PartialMetadataField.COVER in validMetadata) draft.cover else baseContent.cover
 
+    // 只提交勾选的章节改动。商家删减后重新计算公开序号，避免把其他章节或未选的本机键带入投稿。
+    val localByEntry = draft.entryIds.entries.associate { it.value to it.key }
+    val baseKeys = baseWork.entryIds.map { localByEntry[it] ?: it }
+    val organization = if (PartialMetadataField.ORGANIZATION in validMetadata) draft else
+        draft.copy(recommendations = baseContent.recommendations).withOrganization(baseContent, baseKeys)
+    val keys = nextEntryIds.filterNotNull().map { localByEntry[it] ?: it } + addedLocalKeys
+    val keyPositions = keys.withIndex().associate { it.value to it.index }
+    val recTokens = nextRecs.mapTo(mutableSetOf()) { "r:${it.id}" }
+    val order = organization.entryOrder.mapNotNull { token ->
+        when {
+            token.startsWith("m:") -> keyPositions[token.removePrefix("m:")]?.let { "m:$it" }
+            token in recTokens -> token
+            else -> null
+        }
+    }.distinct()
     val submission = Submission(
         school = nextScope.school,
         campus = nextScope.campus,
         name = nextName,
         author = baseContent.author.ifBlank { nickname },
         note = nextNote,
-        merchants = nextMerchants,
+        merchants = nextMerchants.mapIndexed { index, merchant ->
+            merchant.copy(section = organization.merchantSections[keys[index]])
+        },
+        sections = organization.sections,
+        entryOrder = order,
         schemaVersion = RULE_PACK_VERSION,
         senderAppVersion = AppVersion.current,
         derivedFrom = baseContent.derivedFrom,
         entrySources = if (hasEntrySources) nextEntrySources else emptyList(),
         themes = nextThemes,
         cover = nextCover,
-        recommendations = nextRecs,
+        recommendations = nextRecs.map { it.copy(section = organization.recommendationSections[it.id]) },
         scopeKind = nextScope.kind.takeIf { it != SCOPE_SINGLE_CAMPUS },
         scopeTargets = nextScope.targets.takeIf { nextScope.kind == SCOPE_MULTI_CAMPUS },
         region = nextScope.region.takeIf { nextScope.kind == SCOPE_REGION && it.isNotBlank() },
@@ -538,7 +566,7 @@ fun rebaseRemainingDraft(
                 nextMerchant = publishedMerchant
             }
         }
-        rebasedMerchants[localKey] = nextMerchant
+        rebasedMerchants[localKey] = nextMerchant.copy(section = null)
         rebasedEntryIds[localKey] = entryId
         if (sourceId != null) {
             rebasedSourceEntryIds[localKey] = sourceId
@@ -598,7 +626,7 @@ fun rebaseRemainingDraft(
         merchants = rebasedMerchants,
         entryIds = rebasedEntryIds,
         sourceEntryIds = rebasedSourceEntryIds,
-        recommendations = rebasedRecs,
+        recommendations = rebasedRecs.map { it.copy(section = null) },
         baseVersion = updatedWork.contentVersion,
         hasRevisionDetails = true,
     )

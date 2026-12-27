@@ -64,6 +64,23 @@ data class ReaderPreviewRecommendation(
     val reason: String,
 )
 
+sealed interface ReaderPreviewEntry {
+    val itemKey: String
+
+    data class Merchant(val value: ReaderPreviewMerchant) : ReaderPreviewEntry {
+        override val itemKey: String get() = "preview_m:${value.key}"
+    }
+
+    data class Recommendation(val value: ReaderPreviewRecommendation) : ReaderPreviewEntry {
+        override val itemKey: String get() = "preview_r:${value.id}"
+    }
+}
+
+data class ReaderPreviewSection(
+    val title: String?,
+    val items: List<ReaderPreviewEntry>,
+)
+
 data class ReaderPreviewModel(
     val title: String,
     val authorLabel: String,
@@ -73,6 +90,9 @@ data class ReaderPreviewModel(
     val coverTheme: String,
     val merchants: List<ReaderPreviewMerchant>,
     val recommendations: List<ReaderPreviewRecommendation>,
+    val sections: List<String> = emptyList(),
+    val groupedSections: List<ReaderPreviewSection> = emptyList(),
+    val orderedEntries: List<ReaderPreviewEntry> = emptyList(),
 ) {
     val totalCount: Int get() = merchants.size + recommendations.size
 }
@@ -81,30 +101,65 @@ data class ReaderPreviewModel(
  * 将作者草稿投影为严格脱敏的读者视角模型：
  * 1. 若传入 [selectedMerchantKeys] / [selectedRecommendationIds]，未选中的条目会被剔除；
  * 2. 永远不带出 `ruleNote`、`contacts`、`channels`、`groupTemplates`、`bookingWindowRules`、
- *    `messageAccess`、`placeId`、`parentCanteenId`、`sourceMenuItemId`、`sourcePlaceId`。
+ *    `messageAccess`、`placeId`、`parentCanteenId`、`sourceMenuItemId`、`sourcePlaceId`；
+ * 3. 完整保留章节名称、归属与推荐顺序（未建章节时保持扁平列表）。
  */
 fun buildReaderPreviewModel(
     draft: CampusListDraft,
     selectedMerchantKeys: Set<String>? = null,
     selectedRecommendationIds: Set<String>? = null,
 ): ReaderPreviewModel {
-    val filteredMerchantEntries = draft.merchants.entries.filter { (key, _) ->
-        selectedMerchantKeys == null || key in selectedMerchantKeys
+    val filteredMerchants = LinkedHashMap<String, RulePackMerchant>()
+    draft.merchants.forEach { (key, merchant) ->
+        if (selectedMerchantKeys == null || key in selectedMerchantKeys) {
+            filteredMerchants[key] = merchant
+        }
     }
     val filteredRecs = draft.recommendations.filter { rec ->
         selectedRecommendationIds == null || rec.id in selectedRecommendationIds
     }
-
-    val previewMerchants = filteredMerchantEntries.map { (key, merchant) ->
-        merchant.toReaderPreview(key)
-    }
-    val previewRecs = filteredRecs.map { rec ->
-        rec.toReaderPreview()
-    }
     val filteredDraft = draft.copy(
-        merchants = filteredMerchantEntries.associate { it.key to it.value },
+        merchants = filteredMerchants,
         recommendations = filteredRecs,
     )
+
+    val orderedDomainEntries = FoodListSections.orderedEntries(filteredDraft)
+    val previewMerchants = mutableListOf<ReaderPreviewMerchant>()
+    val previewRecs = mutableListOf<ReaderPreviewRecommendation>()
+    val orderedPreviewEntries = orderedDomainEntries.map { entry ->
+        when (entry) {
+            is FoodListEntry.MerchantEntry -> {
+                val projected = entry.merchant.toReaderPreview(entry.localId)
+                previewMerchants += projected
+                ReaderPreviewEntry.Merchant(projected)
+            }
+            is FoodListEntry.RecommendationEntry -> {
+                val projected = entry.recommendation.toReaderPreview()
+                previewRecs += projected
+                ReaderPreviewEntry.Recommendation(projected)
+            }
+        }
+    }
+
+    val normalizedSections = FoodListSections.normalizedSections(filteredDraft.sections)
+    val groupedPreviewSections = if (normalizedSections.isEmpty()) {
+        emptyList()
+    } else {
+        FoodListSections.groupedEntries(filteredDraft, includeEmptySections = false).map { group ->
+            ReaderPreviewSection(
+                title = group.sectionName,
+                items = group.entries.map { entry ->
+                    when (entry) {
+                        is FoodListEntry.MerchantEntry ->
+                            ReaderPreviewEntry.Merchant(entry.merchant.toReaderPreview(entry.localId))
+                        is FoodListEntry.RecommendationEntry ->
+                            ReaderPreviewEntry.Recommendation(entry.recommendation.toReaderPreview())
+                    }
+                },
+            )
+        }
+    }
+
     val auto = FoodListAutoMetadata.generate(filteredDraft)
     val themeCode = resolveCoverThemeCode(draft)
 
@@ -117,6 +172,9 @@ fun buildReaderPreviewModel(
         coverTheme = themeCode,
         merchants = previewMerchants,
         recommendations = previewRecs,
+        sections = normalizedSections,
+        groupedSections = groupedPreviewSections,
+        orderedEntries = orderedPreviewEntries,
     )
 }
 
@@ -325,114 +383,141 @@ fun FoodListReaderPreviewScreen(
                 }
             }
 
-            items(model.merchants, key = { "preview_m:${it.key}" }) { merchant ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("food_list_reader_preview_merchant_${merchant.key}"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = merchant.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            Text(
-                                text = merchant.supplyModeLabel,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
+            if (model.groupedSections.isNotEmpty()) {
+                model.groupedSections.forEach { group ->
+                    item(key = group.title?.let { "preview_section:$it" } ?: "preview_unsectioned") {
+                        FoodListSectionHeaderRow(
+                            sectionName = group.title,
+                            itemCount = group.items.size,
+                            testTag = "food_list_reader_preview_section_${group.title ?: "unsectioned"}",
+                        )
+                    }
+                    items(group.items, key = { it.itemKey }) { entry ->
+                        when (entry) {
+                            is ReaderPreviewEntry.Merchant -> ReaderPreviewMerchantCard(entry.value)
+                            is ReaderPreviewEntry.Recommendation -> ReaderPreviewRecommendationCard(entry.value)
                         }
-                        if (merchant.locationSummary.isNotBlank()) {
-                            Text(
-                                text = merchant.locationSummary,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                        if (merchant.recommendedDishName != null) {
-                            val dishLine = if (merchant.recommendedDishPrice != null) {
-                                "推荐：${merchant.recommendedDishName} · ${merchant.recommendedDishPrice}"
-                            } else {
-                                "推荐：${merchant.recommendedDishName}"
-                            }
-                            Text(
-                                text = dishLine,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.primary,
-                            )
-                        }
-                        if (merchant.publicIntro.isNotBlank()) {
-                            Text(
-                                text = merchant.publicIntro,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
+                    }
+                }
+            } else {
+                items(model.orderedEntries, key = { it.itemKey }) { entry ->
+                    when (entry) {
+                        is ReaderPreviewEntry.Merchant -> ReaderPreviewMerchantCard(entry.value)
+                        is ReaderPreviewEntry.Recommendation -> ReaderPreviewRecommendationCard(entry.value)
                     }
                 }
             }
+        }
+    }
+}
 
-            items(model.recommendations, key = { "preview_r:${it.id}" }) { rec ->
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("food_list_reader_preview_rec_${rec.id}"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = rec.name,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            if (rec.priceText.isNotBlank()) {
-                                Text(
-                                    text = rec.priceText,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
-                        val metaParts = listOf(rec.kindLabel, rec.subtitle).filter { it.isNotBlank() }
-                        Text(
-                            text = metaParts.joinToString(" · "),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        if (rec.reason.isNotBlank()) {
-                            Text(
-                                text = rec.reason,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurface,
-                            )
-                        }
-                    }
+@Composable
+private fun ReaderPreviewMerchantCard(merchant: ReaderPreviewMerchant) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("food_list_reader_preview_merchant_${merchant.key}"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = merchant.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = merchant.supplyModeLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (merchant.locationSummary.isNotBlank()) {
+                Text(
+                    text = merchant.locationSummary,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            if (merchant.recommendedDishName != null) {
+                val dishLine = if (merchant.recommendedDishPrice != null) {
+                    "推荐：${merchant.recommendedDishName} · ${merchant.recommendedDishPrice}"
+                } else {
+                    "推荐：${merchant.recommendedDishName}"
                 }
+                Text(
+                    text = dishLine,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            if (merchant.publicIntro.isNotBlank()) {
+                Text(
+                    text = merchant.publicIntro,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReaderPreviewRecommendationCard(rec: ReaderPreviewRecommendation) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("food_list_reader_preview_rec_${rec.id}"),
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = rec.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                if (rec.priceText.isNotBlank()) {
+                    Text(
+                        text = rec.priceText,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+            val metaParts = listOf(rec.kindLabel, rec.subtitle).filter { it.isNotBlank() }
+            Text(
+                text = metaParts.joinToString(" · "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (rec.reason.isNotBlank()) {
+                Text(
+                    text = rec.reason,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
             }
         }
     }

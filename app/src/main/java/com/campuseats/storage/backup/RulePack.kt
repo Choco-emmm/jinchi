@@ -66,6 +66,8 @@ data class ListRecommendation(
     /** 仅本机草稿用于回链菜单单品/场所，公开分享时清空，不携带个人数据。 */
     val sourceMenuItemId: String? = null,
     val sourcePlaceId: String? = null,
+    /** 所属章节名（可选）；与供给形态正交，旧内容缺省为 null。 */
+    val section: String? = null,
 ) {
     fun normalized(): ListRecommendation? {
         val cleanedName = name.trim()
@@ -78,6 +80,7 @@ data class ListRecommendation(
             priceText = priceText.trim(),
             reason = reason.trim().take(RecommendedDish.MAX_REASON),
             coverIllustration = coverIllustration?.trim()?.takeIf { it.isNotEmpty() },
+            section = section?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -154,6 +157,9 @@ data class RulePack(
     val cover: ListCover? = null,
     /** 食单推荐的具体单品或场所（#565）；旧清单缺省为空列表，仅使用商家/场所条目推荐。 */
     val recommendations: List<ListRecommendation> = emptyList(),
+    /** 食单章节名称列表（C07）；与供给形态正交，旧清单缺省为空列表。 */
+    val sections: List<String> = emptyList(),
+    val entryOrder: List<String> = emptyList(),
 ) {
     fun encode(): String = backupJson.encodeToString(this)
 }
@@ -280,6 +286,8 @@ data class RulePackMerchant(
     val parentCanteenId: String? = null,
     /** 本条清单下的推荐菜（公开单品推荐）；旧清单缺字段为 null。 */
     val recommendedDish: RecommendedDish? = null,
+    /** 所属章节名（可选）；与供给形态正交，旧清单缺字段为 null。 */
+    val section: String? = null,
 ) {
     val isPlaceEntry: Boolean get() = entryKind == ENTRY_KIND_PLACE
 }
@@ -404,9 +412,11 @@ data class RulePackCatalog(
         themes: List<String> = emptyList(),
         cover: ListCover? = null,
         recommendations: List<ListRecommendation> = emptyList(),
+        sections: List<String> = emptyList(),
     ): RulePack {
         val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts, extraContacts).values.toList()
         val normalizedRecommendations = normalizeListRecommendations(recommendations)
+        val normalizedSections = sections.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
         require(merchants.isNotEmpty() || normalizedRecommendations.isNotEmpty()) { "请先选择商家或推荐单品/场所" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
@@ -419,6 +429,7 @@ data class RulePackCatalog(
             themes = normalizeThemes(themes),
             cover = cover,
             recommendations = normalizedRecommendations.map { it.publicCopy() },
+            sections = normalizedSections,
         )
     }
 }

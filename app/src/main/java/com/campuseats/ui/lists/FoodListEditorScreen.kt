@@ -29,14 +29,11 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -132,6 +129,7 @@ fun FoodListEditorScreen(
     var showScopeDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showBatchDialog by remember { mutableStateOf(false) }
+    var showSectionsDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
     var showCoverPicker by remember { mutableStateOf(false) }
@@ -160,8 +158,9 @@ fun FoodListEditorScreen(
         }
     }
 
-    val merchantEntries = remember(draft.merchants) { draft.merchants.entries.toList() }
-    val totalCount = merchantEntries.size + draft.recommendations.size
+    val sectionGroups = remember(draft) { FoodListSections.groupedEntries(draft, includeEmptySections = true) }
+    val normalizedSections = remember(draft.sections) { FoodListSections.normalizedSections(draft.sections) }
+    val totalCount = draft.merchants.size + draft.recommendations.size
 
     Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
@@ -219,6 +218,14 @@ fun FoodListEditorScreen(
                                     showBatchDialog = true
                                 },
                                 modifier = Modifier.testTag("food_list_editor_menu_batch"),
+                            )
+                            DropdownMenuItem(
+                                text = { Text("管理章节") },
+                                onClick = {
+                                    showMoreMenu = false
+                                    showSectionsDialog = true
+                                },
+                                modifier = Modifier.testTag("food_list_editor_menu_sections"),
                             )
                             if (onOpenBackup != null) {
                                 DropdownMenuItem(
@@ -351,11 +358,15 @@ fun FoodListEditorScreen(
                         text = "食单推荐（$totalCount）",
                         style = MaterialTheme.typography.titleMedium,
                     )
-                    Text(
-                        text = "点条目可改推荐理由",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    TextButton(
+                        onClick = { showSectionsDialog = true },
+                        modifier = Modifier.testTag("food_list_editor_manage_sections"),
+                    ) {
+                        Text(
+                            if (normalizedSections.isEmpty()) "管理章节"
+                            else "章节（${normalizedSections.size}）",
+                        )
+                    }
                 }
             }
 
@@ -387,19 +398,57 @@ fun FoodListEditorScreen(
                 }
             }
 
-            items(merchantEntries, key = { "merchant:${it.key}" }) { (localId, merchant) ->
-                MerchantRecommendationCard(
-                    localId = localId,
-                    merchant = merchant,
-                    onClick = { editingMerchantKey = localId },
-                )
-            }
-
-            items(draft.recommendations, key = { "rec:${it.id}" }) { rec ->
-                StandaloneRecommendationCard(
-                    recommendation = rec,
-                    onClick = { editingRecommendation = rec },
-                )
+            if (normalizedSections.isEmpty()) {
+                val flatEntries = sectionGroups.firstOrNull()?.entries.orEmpty()
+                items(flatEntries, key = { it.entryKey }) { entry ->
+                    when (entry) {
+                        is FoodListEntry.MerchantEntry -> MerchantRecommendationCard(
+                            localId = entry.localId,
+                            merchant = entry.merchant,
+                            onClick = { editingMerchantKey = entry.localId },
+                        )
+                        is FoodListEntry.RecommendationEntry -> StandaloneRecommendationCard(
+                            recommendation = entry.recommendation,
+                            onClick = { editingRecommendation = entry.recommendation },
+                        )
+                    }
+                }
+            } else {
+                sectionGroups.forEach { group ->
+                    val headerKey = group.sectionName?.let { "section_header:$it" } ?: "ungrouped_header"
+                    val headerTag = "food_list_editor_section_header_${group.sectionName ?: "unsectioned"}"
+                    item(key = headerKey) {
+                        FoodListSectionHeaderRow(
+                            sectionName = group.sectionName,
+                            itemCount = group.entries.size,
+                            testTag = headerTag,
+                        )
+                    }
+                    if (group.entries.isEmpty() && group.sectionName != null) {
+                        item(key = "section_empty:${group.sectionName}") {
+                            Text(
+                                text = "该章节暂无推荐，可在「批量整理」中移入。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 4.dp),
+                            )
+                        }
+                    } else {
+                        items(group.entries, key = { it.entryKey }) { entry ->
+                            when (entry) {
+                                is FoodListEntry.MerchantEntry -> MerchantRecommendationCard(
+                                    localId = entry.localId,
+                                    merchant = entry.merchant,
+                                    onClick = { editingMerchantKey = entry.localId },
+                                )
+                                is FoodListEntry.RecommendationEntry -> StandaloneRecommendationCard(
+                                    recommendation = entry.recommendation,
+                                    onClick = { editingRecommendation = entry.recommendation },
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             item(key = "add_recommendation_cta") {
@@ -506,18 +555,24 @@ fun FoodListEditorScreen(
         if (merchant != null) {
             MerchantEditDialog(
                 merchant = merchant,
+                sections = normalizedSections,
+                currentSection = FoodListSections.sectionOf(draft, FoodListSections.merchantEntryKey(key)),
                 onDismiss = { editingMerchantKey = null },
-                onSave = { updated ->
+                onSave = { updated, selectedSection ->
                     controller.update { current ->
-                        current.copy(merchants = current.merchants + (key to updated))
+                        val withMerchant = current.copy(merchants = current.merchants + (key to updated))
+                        if (normalizedSections.isEmpty()) withMerchant
+                        else FoodListSections.assignSection(withMerchant, FoodListSections.merchantEntryKey(key), selectedSection)
                     }
                     editingMerchantKey = null
                 },
                 onRemove = {
                     controller.update { current ->
-                        current.copy(
-                            merchants = current.merchants - key,
-                            entryIds = current.entryIds - key,
+                        FoodListSections.cleanupEntryMetadata(
+                            current.copy(
+                                merchants = current.merchants - key,
+                                entryIds = current.entryIds - key,
+                            ),
                         )
                     }
                     editingMerchantKey = null
@@ -531,21 +586,27 @@ fun FoodListEditorScreen(
     editingRecommendation?.let { rec ->
         RecommendationEditDialog(
             recommendation = rec,
+            sections = normalizedSections,
+            currentSection = FoodListSections.sectionOf(draft, FoodListSections.recEntryKey(rec.id)),
             onDismiss = { editingRecommendation = null },
-            onSave = { updated ->
+            onSave = { updated, selectedSection ->
                 controller.update { current ->
-                    current.copy(
+                    val withRec = current.copy(
                         recommendations = current.recommendations.map {
                             if (it.id == rec.id) updated else it
                         },
                     )
+                    if (normalizedSections.isEmpty()) withRec
+                    else FoodListSections.assignSection(withRec, FoodListSections.recEntryKey(rec.id), selectedSection)
                 }
                 editingRecommendation = null
             },
             onRemove = {
                 controller.update { current ->
-                    current.copy(
-                        recommendations = current.recommendations.filterNot { it.id == rec.id },
+                    FoodListSections.cleanupEntryMetadata(
+                        current.copy(
+                            recommendations = current.recommendations.filterNot { it.id == rec.id },
+                        ),
                     )
                 }
                 editingRecommendation = null
@@ -554,19 +615,21 @@ fun FoodListEditorScreen(
     }
 
     if (showBatchDialog) {
-        BatchManageDialog(
+        FoodListBatchOrganizeDialog(
             draft = draft,
             onDismiss = { showBatchDialog = false },
-            onApply = { updatedMerchants, updatedRecs, removedMerchantKeys ->
-                controller.update { current ->
-                    current.copy(
-                        merchants = updatedMerchants,
-                        entryIds = current.entryIds - removedMerchantKeys,
-                        recommendations = updatedRecs,
-                    )
-                }
+            onApply = { transform ->
+                controller.update(transform)
                 showBatchDialog = false
             },
+        )
+    }
+
+    if (showSectionsDialog) {
+        SectionManagerDialog(
+            draft = draft,
+            onUpdateDraft = { transform -> controller.update(transform) },
+            onDismiss = { showSectionsDialog = false },
         )
     }
 
@@ -1383,12 +1446,15 @@ private fun QuickAddRecommendationDialog(
 @Composable
 private fun MerchantEditDialog(
     merchant: RulePackMerchant,
+    sections: List<String> = emptyList(),
+    currentSection: String? = null,
     onDismiss: () -> Unit,
-    onSave: (RulePackMerchant) -> Unit,
+    onSave: (RulePackMerchant, String?) -> Unit,
     onRemove: () -> Unit,
 ) {
     var name by remember(merchant) { mutableStateOf(merchant.name) }
     var intro by remember(merchant) { mutableStateOf(merchant.publicIntro.orEmpty()) }
+    var selectedSection by remember(merchant, currentSection) { mutableStateOf(currentSection) }
 
     AlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1418,6 +1484,11 @@ private fun MerchantEditDialog(
                         .fillMaxWidth()
                         .testTag("food_list_editor_item_reason"),
                 )
+                SectionPickerChipsRow(
+                    sections = sections,
+                    selectedSection = selectedSection,
+                    onSelect = { selectedSection = it },
+                )
                 Text(
                     text = "只修改这份食单里的推荐文案，不会改动你的本机商家库。",
                     style = MaterialTheme.typography.bodySmall,
@@ -1442,6 +1513,7 @@ private fun MerchantEditDialog(
                             name = name.trim(),
                             publicIntro = intro.trim().ifEmpty { null },
                         ),
+                        selectedSection,
                     )
                 },
                 modifier = Modifier.testTag("food_list_editor_item_confirm"),
@@ -1458,8 +1530,10 @@ private fun MerchantEditDialog(
 @Composable
 private fun RecommendationEditDialog(
     recommendation: ListRecommendation,
+    sections: List<String> = emptyList(),
+    currentSection: String? = null,
     onDismiss: () -> Unit,
-    onSave: (ListRecommendation) -> Unit,
+    onSave: (ListRecommendation, String?) -> Unit,
     onRemove: () -> Unit,
 ) {
     var name by remember(recommendation.id) { mutableStateOf(recommendation.name) }
@@ -1474,6 +1548,7 @@ private fun RecommendationEditDialog(
     }
     var price by remember(recommendation.id) { mutableStateOf(recommendation.priceText) }
     var reason by remember(recommendation.id) { mutableStateOf(recommendation.reason) }
+    var selectedSection by remember(recommendation.id, currentSection) { mutableStateOf(currentSection) }
 
     AlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1517,6 +1592,11 @@ private fun RecommendationEditDialog(
                         .fillMaxWidth()
                         .testTag("food_list_editor_item_reason"),
                 )
+                SectionPickerChipsRow(
+                    sections = sections,
+                    selectedSection = selectedSection,
+                    onSelect = { selectedSection = it },
+                )
                 TextButton(
                     onClick = onRemove,
                     modifier = Modifier.testTag("food_list_editor_item_remove"),
@@ -1540,156 +1620,12 @@ private fun RecommendationEditDialog(
                             priceText = price.trim(),
                             reason = reason.trim(),
                         ),
+                        selectedSection,
                     )
                 },
                 modifier = Modifier.testTag("food_list_editor_item_confirm"),
             ) {
                 Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text("取消") }
-        },
-    )
-}
-
-@Composable
-private fun BatchManageDialog(
-    draft: CampusListDraft,
-    onDismiss: () -> Unit,
-    onApply: (Map<String, RulePackMerchant>, List<ListRecommendation>, Set<String>) -> Unit,
-) {
-    val merchantKeys = remember(draft.id) {
-        mutableStateListOf<String>().apply { addAll(draft.merchants.keys) }
-    }
-    val recs = remember(draft.id) {
-        mutableStateListOf<ListRecommendation>().apply { addAll(draft.recommendations) }
-    }
-    val selectedMerchantKeys = remember(draft.id) { mutableStateListOf<String>() }
-    val selectedRecIds = remember(draft.id) { mutableStateListOf<String>() }
-
-    AlertDialog(
-        properties = DialogProperties(usePlatformDefaultWidth = false),
-        onDismissRequest = onDismiss,
-        modifier = Modifier
-            .fillMaxWidth(0.92f)
-            .testTag("food_list_editor_batch_dialog"),
-        title = { Text("批量整理") },
-        text = {
-            Column(
-                modifier = Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (merchantKeys.isEmpty() && recs.isEmpty()) {
-                    Text(
-                        text = "当前食单还没有推荐条目，添加后可在这里调整顺序或批量移除。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                } else {
-                    Text(
-                        text = "勾选需要移除的条目，或使用上下箭头调整顺序（仅影响本食单，不删本机商家）。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    merchantKeys.forEachIndexed { index, key ->
-                        val merchant = draft.merchants[key] ?: return@forEachIndexed
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = key in selectedMerchantKeys,
-                                onCheckedChange = { checked ->
-                                    if (checked) selectedMerchantKeys.add(key) else selectedMerchantKeys.remove(key)
-                                },
-                                modifier = Modifier.testTag("food_list_editor_batch_check_m_$key"),
-                            )
-                            Text(
-                                text = merchant.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            IconButton(
-                                enabled = index > 0,
-                                onClick = {
-                                    val moved = merchantKeys.removeAt(index)
-                                    merchantKeys.add(index - 1, moved)
-                                },
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "上移")
-                            }
-                            IconButton(
-                                enabled = index < merchantKeys.lastIndex,
-                                onClick = {
-                                    val moved = merchantKeys.removeAt(index)
-                                    merchantKeys.add(index + 1, moved)
-                                },
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "下移")
-                            }
-                        }
-                    }
-                    recs.forEachIndexed { index, rec ->
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Checkbox(
-                                checked = rec.id in selectedRecIds,
-                                onCheckedChange = { checked ->
-                                    if (checked) selectedRecIds.add(rec.id) else selectedRecIds.remove(rec.id)
-                                },
-                                modifier = Modifier.testTag("food_list_editor_batch_check_r_${rec.id}"),
-                            )
-                            Text(
-                                text = rec.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            IconButton(
-                                enabled = index > 0,
-                                onClick = {
-                                    val moved = recs.removeAt(index)
-                                    recs.add(index - 1, moved)
-                                },
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowUp, contentDescription = "上移")
-                            }
-                            IconButton(
-                                enabled = index < recs.lastIndex,
-                                onClick = {
-                                    val moved = recs.removeAt(index)
-                                    recs.add(index + 1, moved)
-                                },
-                            ) {
-                                Icon(Icons.Default.KeyboardArrowDown, contentDescription = "下移")
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    val removedMerchants = selectedMerchantKeys.toSet()
-                    val nextMerchants = LinkedHashMap<String, RulePackMerchant>()
-                    merchantKeys.filterNot { it in removedMerchants }.forEach { k ->
-                        draft.merchants[k]?.let { nextMerchants[k] = it }
-                    }
-                    val removedRecs = selectedRecIds.toSet()
-                    val nextRecs = recs.filterNot { it.id in removedRecs }
-                    onApply(nextMerchants, nextRecs, removedMerchants)
-                },
-                modifier = Modifier.testTag("food_list_editor_batch_apply"),
-            ) {
-                val removeCount = selectedMerchantKeys.size + selectedRecIds.size
-                Text(if (removeCount > 0) "移除 $removeCount 项并保存" else "完成整理")
             }
         },
         dismissButton = {
