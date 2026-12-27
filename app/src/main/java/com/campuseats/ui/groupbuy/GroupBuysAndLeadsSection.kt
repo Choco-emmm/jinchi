@@ -211,6 +211,14 @@ fun GroupBuysAndLeadsSection(
     onDismissUpgradeHint: (String) -> Unit = {},
     /** B18：日历视图点「为这顿」后，把选中的日期与餐段交回宿主翻牌目标；浏览不触发。 */
     onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
+    hasEnabledWatchSource: Boolean = false,
+    hasNotificationPermission: Boolean = false,
+    hasReceivedNotification: Boolean = false,
+    onAddMerchant: () -> Unit = {},
+    onBindWatchSource: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
+    onOpenMessageHealth: () -> Unit = {},
+    onBrowseMerchants: () -> Unit = {},
 ) {
     var convertingLead by remember { mutableStateOf<CaptureLead?>(null) }
     var bindingLead by remember { mutableStateOf<CaptureLead?>(null) }
@@ -640,31 +648,76 @@ fun GroupBuysAndLeadsSection(
                 }
             }
         } else if (filteredActivities.isEmpty()) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth(),
+            val hasActiveFilter = selectedMode != null ||
+                selectedTag != null ||
+                keyword.isNotBlank() ||
+                mealDay != null ||
+                mealSlot != null
+            val hasFilteredOutActivities = hasActiveFilter && segmentActivities.isNotEmpty()
+            val hasCutoffActivities = activities.any {
+                ActivityStageRules.derive(it, nowEpochMillis, zoneId) == ActivityStage.CUTOFF
+            }
+            val hasCampusActivities = activities.any {
+                it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
+            }
+            if (segment == ActivityListSegment.HISTORY &&
+                activities.isNotEmpty() &&
+                !hasFilteredOutActivities
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        text = when {
-                            activities.isEmpty() -> {
-                                "暂无开团活动，点记跟团新建或从线索转化。"
-                            }
-                            else -> "当前筛选条件下没有开团活动。"
-                        },
+                        text = "暂无历史活动。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp),
                     )
-                    if (activities.isEmpty()) {
-                        TextButton(
-                            onClick = { showSimulation = true },
-                            modifier = Modifier.testTag("group_buy_try_simulation"),
-                        ) {
-                            Text("体验示例开团")
-                        }
-                    }
                 }
+            } else {
+                val emptyReason = resolveGroupBuyEmptyState(
+                    hasMerchants = merchants.isNotEmpty(),
+                    hasEnabledWatchSource = hasEnabledWatchSource,
+                    hasNotificationPermission = hasNotificationPermission,
+                    hasReceivedNotification = hasReceivedNotification,
+                    hasAnyActivities = activities.isNotEmpty(),
+                    hasFilteredOutActivities = hasFilteredOutActivities,
+                    hasCutoffActivities = hasCutoffActivities,
+                    hasCampusActivities = hasCampusActivities,
+                    isBookableOrEmptyList = activities.isEmpty() ||
+                        segment == ActivityListSegment.BOOKABLE,
+                )
+                GroupBuyEmptyStateCard(
+                    reason = emptyReason,
+                    hasCampusActivities = hasCampusActivities,
+                    onPrimaryAction = {
+                        when (emptyReason) {
+                            GroupBuyEmptyReason.FILTER_NO_RESULTS -> {
+                                selectedMode = null
+                                selectedTag = null
+                                keyword = ""
+                                mealDay = null
+                                mealSlot = null
+                            }
+                            GroupBuyEmptyReason.ALL_CUTOFF -> {
+                                if (hasCampusActivities) {
+                                    view = GroupView.CAMPUS
+                                } else {
+                                    segment = ActivityListSegment.HISTORY
+                                }
+                            }
+                            GroupBuyEmptyReason.NO_MERCHANTS -> onAddMerchant()
+                            GroupBuyEmptyReason.NO_WATCH_SOURCES -> onBindWatchSource()
+                            GroupBuyEmptyReason.MISSING_NOTIFICATION_PERMISSION ->
+                                onRequestNotificationPermission()
+                            GroupBuyEmptyReason.WAITING_FIRST_NOTIFICATION -> onOpenMessageHealth()
+                            GroupBuyEmptyReason.RECEIVED_NO_GROUP_BUY -> onBrowseMerchants()
+                        }
+                    },
+                    onTrySimulation = { showSimulation = true },
+                )
             }
         } else when (segment) {
             ActivityListSegment.BOOKABLE,
