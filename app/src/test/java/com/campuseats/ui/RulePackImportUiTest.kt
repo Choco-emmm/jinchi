@@ -255,7 +255,7 @@ class RulePackImportUiTest {
         val uri = Uri.parse("content://example.test/files/rules.json")
         val pack = RulePack("CAMPUS_RULE_PACK", 1, 1, listOf(
             RulePackMerchant("早饭", "DELIVERY"),
-            RulePackMerchant("午饭", "DELIVERY", groups = listOf("团餐"), ruleNote = "分享者设置"),
+            RulePackMerchant("午饭", "DELIVERY", pickupPoints = listOf("北门"), ruleNote = "分享者设置"),
             RulePackMerchant("晚饭", "DELIVERY"),
             RulePackMerchant("夜宵", "DELIVERY", aliases = listOf("东区", "西区")),
         ))
@@ -290,7 +290,7 @@ class RulePackImportUiTest {
         val pack = RulePack("CAMPUS_RULE_PACK", 1, 1, listOf(
             RulePackMerchant("早茶", "DELIVERY"),
             RulePackMerchant(
-                "晚餐", "DELIVERY", groups = listOf("未选分组"), pickupPoints = listOf("未选地点"),
+                "晚餐", "DELIVERY", pickupPoints = listOf("未选地点"),
                 channels = listOf(RulePackChannel(ChannelPlatform.MEITUAN, "南门", "午饭")),
             ),
         ))
@@ -329,8 +329,8 @@ class RulePackImportUiTest {
         click("前往制作与导入食单")
         click("导入食单")
         chooseImport()
-        compose.waitForText("分组 未选分组").assertExists()
-        compose.onNodeWithText("常用取餐点 未选地点").assertExists()
+        compose.waitForText("常用取餐点 未选地点").assertExists()
+        compose.onNodeWithText("分组 未选分组").assertDoesNotExist()
         compose.onNodeWithText("美团 · 南门 · 午饭").assertExists()
         click("晚餐")
         compose.waitForText("确认导入").performScrollTo().assertIsDisplayed()
@@ -368,12 +368,12 @@ class RulePackImportUiTest {
             updatedAtEpochMillis = 1,
             merchants = listOf(
                 RulePackMerchant(
-                    "老张轻食（东区）", "DELIVERY", groups = listOf("未提交分组"),
+                    "老张轻食（东区）", "DELIVERY",
                     ruleNote = "外部备注", pickupPoints = listOf("东门"),
                     contacts = listOf(com.campuseats.storage.backup.RulePackContact("WX_OWNER")),
                 ),
                 RulePackMerchant(
-                    "未选门店", "DELIVERY", groups = listOf("未选分组"),
+                    "未选门店", "DELIVERY",
                     contacts = listOf(com.campuseats.storage.backup.RulePackContact("wx_owner")),
                 ),
             ),
@@ -425,7 +425,7 @@ class RulePackImportUiTest {
         assertThat(afterMerge.merchants.map { it.id }).containsExactly(localId)
         assertThat(afterMerge.merchants.single().ruleNote).isEqualTo("手动备注")
         assertThat(afterMerge.pickupPoints.map { it.name }).containsExactly("东门")
-        assertThat(afterMerge.groups.map { it.name }).containsExactly("未提交分组")
+        assertThat(afterMerge.groups).isEmpty()
         assertThat(afterMerge.merchantContacts).hasSize(1)
     }
 

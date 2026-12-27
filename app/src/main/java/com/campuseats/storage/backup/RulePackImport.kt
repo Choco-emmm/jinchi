@@ -14,9 +14,7 @@ import com.campuseats.storage.PlaceKind
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.ChannelEntryEntity
-import com.campuseats.storage.db.CustomGroupEntity
 import com.campuseats.storage.db.MerchantEntity
-import com.campuseats.storage.db.MerchantGroupCrossRef
 import com.campuseats.storage.db.MerchantPickupPointEntity
 import com.campuseats.storage.db.MerchantWithRelations
 import com.campuseats.storage.db.PickupPointEntity
@@ -35,7 +33,6 @@ data class TemplateMerchantDiff internal constructor(
     val incoming: RulePackMerchant,
     val status: TemplateDiffStatus,
     val channels: List<RulePackChannel>,
-    val groups: List<String>,
     val pickupPoints: List<String>,
     val missingGroupTemplates: List<GroupRuleTemplate>,
     internal val target: MerchantWithRelations?,
@@ -186,15 +183,12 @@ internal fun decodePublicFile(bytes: ByteArray): RulePack {
 internal fun BackupFile.publicPack(): RulePack {
     require(mode == BackupMode.TEMPLATE) { PERSONAL_BACKUP_MESSAGE }
     require(schemaVersion in BACKUP_SCHEMA_MIN_SUPPORTED..BACKUP_SCHEMA_VERSION) { BAD_VERSION }
-    val groupNames = groups.associate { it.id to it.name }
-    require(groupNames.size == groups.size && groups.none { it.id.isBlank() })
     require(merchants.distinctBy { it.id }.size == merchants.size && merchants.none { it.id.isBlank() })
     val entries = channels.groupBy { it.merchantId }
     return RulePack(RULE_PACK_TYPE, LEGACY_RULE_PACK_VERSION, exportedAtEpochMillis, merchants.map { dto ->
         RulePackMerchant(
             name = dto.name, aliases = dto.aliases, supplyMode = dto.supplyMode,
             venueKind = dto.venueKind,
-            groups = dto.groupIds.mapNotNull(groupNames::get),
             channels = entries[dto.id].orEmpty().mapNotNull { channel ->
                 val platform = runCatching { ChannelPlatform.fromRaw(channel.platform) }.getOrNull()
                     ?: return@mapNotNull null
@@ -254,7 +248,6 @@ internal fun RulePack.validated(): RulePack {
                 aliases = cleanNames(row.aliases),
                 bookingWindowRules = row.bookingWindowRules.filter { it.isConfigured }
                     .map { it.checkedWindow() }.distinctBy { it.copy(id = "") },
-                groups = cleanNames(row.groups),
                 pickupPoints = cleanNames(row.pickupPoints),
                 contacts = if (schemaVersion == LEGACY_RULE_PACK_VERSION) emptyList() else row.contacts.map {
                     // ADR-0032：旧清单即便携带二维码也不导入、不校验图片，只保留文字联系方式。
@@ -375,8 +368,6 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(
         }
         val knownChannels = target?.channels.orEmpty().map { it.platform to normalizeName(it.label) }.toSet()
         val missingChannels = row.channels.filterNot { (it.platform to normalizeName(it.label)) in knownChannels }
-        val knownGroups = target?.groups.orEmpty().map { normalizeName(it.name) }.toSet()
-        val missingGroups = row.groups.filterNot { normalizeName(it) in knownGroups }
         val localPoints = defaults[target?.merchant?.id].orEmpty().map { it.pickupPointId }
         val knownPoints = localPoints.mapNotNull { pointNames[it] }.map(::normalizeName)
         val points = if (localPoints.isEmpty() || decision is MatchDecision.Merge) {
@@ -391,7 +382,7 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(
             merchantContactDao().listForMerchant(target.merchant.id).map { it.forSharing() }
         }
         val diff = TemplateMerchantDiff(
-            i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, missingGroups, points, missingTemplates, target, localPoints,
+            i.toString(), row, TemplateDiffStatus.SKIP, missingChannels, points, missingTemplates, target, localPoints,
             candidates = options,
             missingContacts = row.contacts.filterNot { incoming -> knownContacts.any { incoming.isCoveredBy(it) } },
         )
@@ -400,7 +391,7 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(
             row.isPlaceEntry -> TemplateDiffStatus.SKIP
             ambiguous && decision == null -> TemplateDiffStatus.AMBIGUOUS
             target == null -> TemplateDiffStatus.ADD
-            missingChannels.isNotEmpty() || missingGroups.isNotEmpty() || points.isNotEmpty() ||
+            missingChannels.isNotEmpty() || points.isNotEmpty() ||
                 diff.missingWindows.isNotEmpty() || diff.missingRuleNote != null -> TemplateDiffStatus.FILL
             missingTemplates.isNotEmpty() || diff.missingContacts.isNotEmpty() -> TemplateDiffStatus.FILL
             else -> TemplateDiffStatus.SKIP
@@ -454,9 +445,7 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
         skipped = preview.merchants.size - selected.size,
         merchantsFilled = 0,
     )
-    val groups = customGroupDao().getAllGroups().associateBy { normalizeName(it.name) }.toMutableMap()
     val points = pickupPointDao().getAll().associateBy { normalizeName(it.name) }.toMutableMap()
-    var groupOrder = customGroupDao().maxSortOrder()
     val written = mutableSetOf<String>()
     for (original in fresh) {
         // Several confirmed rows may add data to the same shop. Recompute gaps after prior writes.
@@ -525,15 +514,6 @@ internal suspend fun CampusEatsDatabase.commitPublicPack(
             ChannelEntryEntity(UUID.randomUUID().toString(), id, it.platform, it.label, it.rawTarget, false, now)
         })
         summary.channelsAdded += diff.channels.size
-        merchantDao().insertGroupCrossRefs(diff.groups.map { name ->
-            val group = groups.getOrPut(normalizeName(name)) {
-                val created = CustomGroupEntity(UUID.randomUUID().toString(), name, ++groupOrder, now)
-                customGroupDao().insertGroup(created)
-                summary.groupsAdded++
-                created
-            }
-            MerchantGroupCrossRef(id, group.id)
-        })
         merchantPickupPointDao().insertAll(diff.pickupPoints.mapIndexed { index, name ->
             val point = points.getOrPut(normalizeName(name)) {
                 val created = PickupPointEntity(UUID.randomUUID().toString(), name, emptyList(), points.size, now, now)

@@ -8,11 +8,10 @@ import com.campuseats.storage.backup.BackupService
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.TemplateDiffStatus
 import com.campuseats.storage.backup.TemplateImportPreview
+import com.campuseats.storage.backup.backupJson
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.CatalogImport
-import com.campuseats.storage.db.CustomGroupEntity
 import com.campuseats.storage.MerchantContact as MerchantContactEntity
-import com.campuseats.storage.db.MerchantGroupCrossRef
 import com.campuseats.storage.db.MerchantPickupPointEntity
 import com.campuseats.storage.db.PickupPointEntity
 import kotlinx.coroutines.Dispatchers
@@ -411,7 +410,7 @@ class CampusCatalogUpdateService(
         val localByEntry = imports.associate { it.entryId to it.merchantId }
         val choices = backupService.rulePackCatalog().choices.associateBy { it.id }
         val adoptedByEntry = imports.associate { imp ->
-            imp.entryId to runCatching { Json.decodeFromString<RulePackMerchant>(imp.snapshot) }.getOrNull()
+            imp.entryId to runCatching { backupJson.decodeFromString<RulePackMerchant>(imp.snapshot) }.getOrNull()
         }
         val updated = preview.updated.map { entry ->
             val choice = localByEntry[entry.entryId]?.let { choices[it] } ?: return@map entry
@@ -446,7 +445,7 @@ class CampusCatalogUpdateService(
                 staged.followed, staged.result, staged.appliedFields,
             )
         } catch (t: Throwable) {
-            // Room 事务已回滚本机商家/分组/取餐点/联系方式/导入行；这里再防御性恢复关注文件
+            // Room 事务已回滚本机商家/取餐点/联系方式/导入行；这里再防御性恢复关注文件
             // 与导入行，保证 adoptedVersion、skipped/ended 标志及本机绑定不被部分写入污染。
             followStore.save(followed)
             restoreImports(work.id, originalImports)
@@ -618,18 +617,6 @@ class CampusCatalogUpdateService(
                 merchantDao.updateMerchant(entity.copy(
                     name = newSnap.name, supplyMode = supplyMode, aliases = newSnap.aliases, updatedAtEpochMillis = now,
                 ))
-                val groups = newSnap.groups.map { name ->
-                    database.customGroupDao().getByName(name) ?: run {
-                        val max = database.customGroupDao().maxSortOrder()
-                        CustomGroupEntity(UUID.randomUUID().toString(), name, max + 1, now).also {
-                            database.customGroupDao().insertGroup(it)
-                        }
-                    }
-                }
-                merchantDao.deleteGroupCrossRefsForMerchant(merchantId)
-                if (groups.isNotEmpty()) {
-                    merchantDao.insertGroupCrossRefs(groups.map { MerchantGroupCrossRef(merchantId, it.id) })
-                }
             }
             ShareableField.PICKUP_POINTS -> {
                 val existingPoints = database.pickupPointDao().getAll()

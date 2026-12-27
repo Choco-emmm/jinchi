@@ -135,7 +135,7 @@ fun RulePackExportScreen(
         includeArchived = includeArchived,
     )
     val filterGroups = remember(catalog.choices) {
-        catalog.choices.flatMap { it.merchant.groups }.distinct()
+        catalog.choices.flatMap { it.groups }.distinct()
     }
     val visibleChoices = remember(catalog.choices, filter) { catalog.filterChoices(filter) }
     val visibleIds = remember(visibleChoices) { visibleChoices.map { it.id }.toSet() }
@@ -844,7 +844,6 @@ private fun PublicFields(source: RulePackMerchant, value: RulePackMerchant, chan
             modifier = Modifier.fillMaxWidth().testTag("pack_rule_note"),
         )
         ChooseFields(source.aliases, value.aliases, { "别名 · $it" }) { change(value.copy(aliases = it)) }
-        ChooseFields(source.groups, value.groups, { "分组 · $it" }) { change(value.copy(groups = it)) }
         ChooseFields(source.channels, value.channels, { "渠道入口 · ${it.label} ${it.rawTarget}" }) {
             change(value.copy(channels = it))
         }
@@ -1083,7 +1082,6 @@ internal fun PublicMerchantCard(shop: RulePackMerchant) {
                 }
             }
             PublicList("别名", shop.aliases)
-            PublicList("分组", shop.groups)
             shop.channels.forEach {
                 Text(listOf(it.platform.displayName, it.label, it.rawTarget).filter(String::isNotBlank).distinct().joinToString(" · "))
             }

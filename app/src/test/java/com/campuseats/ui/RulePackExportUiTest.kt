@@ -92,14 +92,14 @@ class RulePackExportUiTest {
             }
         }
         val shop = RulePackMerchant(
-            name = "示例早茶", supplyMode = "CAMPUS_GROUP_MEAL", groups = listOf("早点"),
+            name = "示例早茶", supplyMode = "CAMPUS_GROUP_MEAL",
             channels = listOf(RulePackChannel(ChannelPlatform.WEIDIAN, "正门店", "https://example.com/tea")),
             groupTemplates = listOf(GroupRuleTemplate("早茶五群", open = listOf("开炉"))),
             ruleNote = "只在上课日发团",
         )
         val catalog = RulePackCatalog(
             listOf(
-                RulePackChoice("a", shop, listOf("食堂东门", "私人地点"), availableContacts = listOf(
+                RulePackChoice("a", shop, listOf("食堂东门", "私人地点"), groups = listOf("早点"), availableContacts = listOf(
                     RulePackContact(wechatId = "wx_tea"), RulePackContact(phone = "5550000"),
                 )),
                 RulePackChoice("b", RulePackMerchant("另一家", "DELIVERY"), emptyList()),
@@ -137,7 +137,7 @@ class RulePackExportUiTest {
         compose.onNodeWithText("微信号 wx_tea").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("直接读取和转发", substring = true).performScrollTo().assertIsDisplayed()
         listOf("共 1 家商家", "更新时间", "测试署名", "食堂东门", "早茶五群", "开炉", "只在上课日发团",
-            "早点", "https://example.com/tea").forEach {
+            "https://example.com/tea").forEach {
             compose.onNodeWithText(it, substring = true).performScrollTo().assertIsDisplayed()
         }
         compose.onNodeWithText("私人地点", substring = true).assertDoesNotExist()
@@ -167,6 +167,7 @@ class RulePackExportUiTest {
         runBlocking { store.writeRulePack(Uri.fromFile(destination).toString(), saved!!) }
         assertThat(json).isEqualTo(saved!!.encode())
         assertThat(json).contains("wx_tea")
+        assertThat(json).doesNotContain("早点")
         assertThat(json).doesNotContain("5550000")
         assertThat(destination.readText()).isEqualTo(json)
     }
@@ -174,13 +175,14 @@ class RulePackExportUiTest {
     @Test
     fun filteredBatchSharesOnlySelectedPublicValuesWithoutChangingLocalRules() {
         val shop = RulePackMerchant(
-            "柳园早茶", "CAMPUS_GROUP_MEAL", groups = listOf("早餐", "私人分组"), ruleNote = "本机规则",
+            "柳园早茶", "CAMPUS_GROUP_MEAL", ruleNote = "本机规则",
         )
         val catalog = RulePackCatalog(
             listOf(
-                RulePackChoice("local-tea", shop, listOf("南门", "宿舍"), MerchantStance.FAVORITE),
-                RulePackChoice("local-bun", shop.copy(name = "柳园包点", groups = listOf("早餐"), ruleNote = null),
-                    emptyList(), MerchantStance.FAVORITE),
+                RulePackChoice("local-tea", shop, listOf("南门", "宿舍"), MerchantStance.FAVORITE,
+                    groups = listOf("早餐", "私人分组")),
+                RulePackChoice("local-bun", shop.copy(name = "柳园包点", ruleNote = null),
+                    emptyList(), MerchantStance.FAVORITE, groups = listOf("早餐")),
                 RulePackChoice("local-other", shop.copy(name = "未选早餐"), emptyList()),
             ), 1_760_000_000_000L,
         )
@@ -200,14 +202,14 @@ class RulePackExportUiTest {
         compose.onNodeWithText("南门").performScrollTo().performClick()
         click("pack_edit_local-tea")
         compose.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("每周一开团")
-        compose.onNodeWithText("分组 · 私人分组").performScrollTo().performClick()
+        compose.onNodeWithText("分组 · 私人分组").assertDoesNotExist()
         compose.onNodeWithText("预览规则包").performScrollTo().performClick()
         compose.onNodeWithText("分享规则包").performScrollTo().performClick()
         assertThat(shared!!.merchants.map { it.name }).containsExactly("柳园早茶", "柳园包点")
         val json = shared!!.encode()
         assertThat(json).contains("每周一开团")
         assertThat(json).contains("南门")
-        listOf("私人分组", "本机规则", "宿舍", "未选早餐", "local-", "FAVORITE", "stance").forEach {
+        listOf("私人分组", "早餐", "groups", "本机规则", "宿舍", "未选早餐", "local-", "FAVORITE", "stance").forEach {
             assertThat(json).doesNotContain(it)
         }
         assertThat(catalog.preview(setOf("local-tea")).merchants.single().ruleNote).isEqualTo("本机规则")
@@ -225,7 +227,7 @@ class RulePackExportUiTest {
             archived: Boolean = false,
         ) = RulePackChoice(
             id = id,
-            merchant = RulePackMerchant(name = name, supplyMode = mode, aliases = aliases, groups = groups),
+            merchant = RulePackMerchant(name = name, supplyMode = mode, aliases = aliases), groups = groups,
             availablePoints = emptyList(),
             stance = stance,
             isArchived = archived,

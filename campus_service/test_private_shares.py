@@ -160,6 +160,17 @@ class PrivateShareTest(ServiceFixture):
         self.now += 86401
         self.post("shares/overview", code=issued["code"], status=410)
 
+    def test_legacy_private_shop_only_delivers_shareable_fields(self):
+        code = self.create()["code"]
+        with closing(sqlite3.connect(self.server.database)) as db, db:
+            old = dict(merchant=dict(self.shop, groups=["私人甲", "私人乙"], groupId="local"),
+                       senderAppVersion=sample()["senderAppVersion"], schemaVersion=2)
+            db.execute("UPDATE private_shares SET content=? WHERE code=?", (json.dumps(old), code))
+        preview = self.post("shares/preview", code=code)
+        self.assertNotIn("groups", preview["merchant"])
+        delivered = self.post("shares/deliver", code=code, confirmToken=preview["confirmToken"])
+        self.assertEqual(self.shop, delivered["merchant"])
+
     def test_limits_and_expiry(self):
         for days in [0, True, 2, 31]:
             self.post("shares/private", status=400, **dict(self.data, days=days))

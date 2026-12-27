@@ -12,13 +12,13 @@ class PrivateShopShareTest {
     private val choice = RulePackChoice(
         "private-id",
         RulePackMerchant("面包房", "ONLINE_BAKERY",
-            groups = listOf("私人收藏"), aliases = listOf("我的别名"),
+            aliases = listOf("我的别名"),
             channels = listOf(
                 RulePackChannel(ChannelPlatform.WECHAT_GROUP, "内部群", "群号"),
                 RulePackChannel(ChannelPlatform.MEITUAN, "私人收藏", "https://example.org/store/1?token=secret#id"),
             ),
             groupTemplates = listOf(GroupRuleTemplate("实际群名", open = listOf("预订"))),
-        ), listOf("南门"), availableContacts = listOf(RulePackContact(wechatId = "owner123", qrBase64 = "legacy")),
+        ), listOf("南门"), groups = listOf("私人收藏", "私有乙"), availableContacts = listOf(RulePackContact(wechatId = "owner123", qrBase64 = "legacy")),
     )
 
     @Test
@@ -73,7 +73,7 @@ class PrivateShopShareTest {
     @Test fun outgoingProjectionDoesNotIncludeLocalIdentity() {
         val snapshot = choice.privateSnapshot(false)
         val text = Json.encodeToString(RulePackMerchant.serializer(), snapshot)
-        listOf("私人收藏", "我的别名", "实际群名", "内部群", "群号", "owner123", "legacy", "private-id")
+        listOf("私人收藏", "私有乙", "我的别名", "实际群名", "内部群", "群号", "owner123", "legacy", "private-id")
             .forEach { assertThat(text).doesNotContain(it) }
         assertThat(snapshot.channels.single().rawTarget).isEqualTo("https://example.org/store/1")
         assertThat(snapshot.pickupPoints).containsExactly("南门")
