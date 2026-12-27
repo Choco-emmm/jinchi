@@ -1,6 +1,9 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import com.campuseats.campus.CampusDeliveryKey
+import com.campuseats.campus.CampusDeliveryRule
+import com.campuseats.campus.ruleForCampus
 import com.campuseats.storage.BookingRepeat
 import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.BookingWindowRulesEnvelope
@@ -243,12 +246,37 @@ internal fun RulePack.validated(): RulePack {
                 // 旧清单缺字段回落 GENERIC；未知非空编码在此显式失败，不静默归到默认场所类型。
                 OnSiteKind.fromCode(row.venueKind)
             }
+            val validatedCampusRules = row.campusDeliveryRules.also { rules ->
+                require(rules.size <= CampusDeliveryRule.MAX_RULES_PER_MERCHANT) { BAD_FILE }
+            }.map { rule ->
+                val school = rule.school.trim()
+                val campus = rule.campus.trim()
+                val cutoffText = rule.cutoffText.trim()
+                val ruleNote = rule.ruleNote.trim()
+                require(school.length <= CampusDeliveryRule.MAX_SCHOOL_LEN) { BAD_FILE }
+                require(campus.isNotEmpty() && campus.length <= CampusDeliveryRule.MAX_CAMPUS_LEN) { BAD_FILE }
+                require(cutoffText.length <= CampusDeliveryRule.MAX_CUTOFF_TEXT_LEN) { BAD_FILE }
+                require(ruleNote.length <= CampusDeliveryRule.MAX_RULE_NOTE_LEN) { BAD_FILE }
+                rule.copy(
+                    school = school,
+                    campus = campus,
+                    cutoffText = cutoffText,
+                    bookingWindowRules = rule.bookingWindowRules.filter { it.isConfigured }
+                        .map { it.checkedWindow() }.distinctBy { it.copy(id = "") },
+                    pickupPoints = cleanNames(rule.pickupPoints),
+                    ruleNote = ruleNote,
+                )
+            }
+            require(validatedCampusRules.map { it.key }.distinct().size == validatedCampusRules.size) { BAD_FILE }
             row.copy(
                 name = row.name.trim(),
                 aliases = cleanNames(row.aliases),
+                floor = row.floor?.trim()?.takeIf { it.isNotEmpty() },
+                location = row.location?.trim()?.takeIf { it.isNotEmpty() },
                 bookingWindowRules = row.bookingWindowRules.filter { it.isConfigured }
                     .map { it.checkedWindow() }.distinctBy { it.copy(id = "") },
                 pickupPoints = cleanNames(row.pickupPoints),
+                campusDeliveryRules = validatedCampusRules,
                 contacts = if (schemaVersion == LEGACY_RULE_PACK_VERSION) emptyList() else row.contacts.map {
                     // ADR-0032：旧清单即便携带二维码也不导入、不校验图片，只保留文字联系方式。
                     it.copy(qrBase64 = "")
@@ -368,10 +396,17 @@ internal suspend fun CampusEatsDatabase.previewPublicPack(
         }
         val knownChannels = target?.channels.orEmpty().map { it.platform to normalizeName(it.label) }.toSet()
         val missingChannels = row.channels.filterNot { (it.platform to normalizeName(it.label)) in knownChannels }
+        val matchedCampusRule = if (row.campusDeliveryRules.isNotEmpty() && context.campus != null) {
+            row.ruleForCampus(context.campus.schoolId, context.campus.campusId.orEmpty())
+        } else null
+        val incomingPickupPoints = when {
+            row.campusDeliveryRules.isNotEmpty() && context.campus != null -> matchedCampusRule?.pickupPoints.orEmpty()
+            else -> row.pickupPoints
+        }
         val localPoints = defaults[target?.merchant?.id].orEmpty().map { it.pickupPointId }
         val knownPoints = localPoints.mapNotNull { pointNames[it] }.map(::normalizeName)
         val points = if (localPoints.isEmpty() || decision is MatchDecision.Merge) {
-            row.pickupPoints.filterNot { normalizeName(it) in knownPoints }
+            incomingPickupPoints.filterNot { normalizeName(it) in knownPoints }
         } else emptyList()
         val knownTemplates = targetId?.let { publicGroupTemplateDao().listForMerchant(it) }.orEmpty()
         val qualifier = context.campus?.displayLabel()?.takeIf {

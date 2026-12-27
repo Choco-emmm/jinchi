@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import com.campuseats.campus.CampusDeliveryRule
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.WatchSourceType
@@ -256,10 +257,14 @@ data class RulePackMerchant(
     val floor: String? = null,
     /** 具名档口（如 泰岛蛋）；可选，旧清单缺字段为 null。 */
     val stall: String? = null,
+    /** 场所/档口位置说明（如 扶梯上来左手边）；无需档口编号。旧清单缺字段为 null。 */
+    val location: String? = null,
     val ruleNote: String? = null,
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
     val pickupPoints: List<String> = emptyList(),
+    /** 显式配置的分校区配送规则（F18）；绝不从 REGION 或食单展示范围反推。旧清单缺字段为空列表。 */
+    val campusDeliveryRules: List<CampusDeliveryRule> = emptyList(),
     val contacts: List<RulePackContact> = emptyList(),
     /** 可选；旧清单缺少该字段时为 null，正常导入且不展示。 */
     val messageAccess: MessageAccessAdvice? = null,
@@ -446,6 +451,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
                 placeKind = domain.kind.code,
                 parentCanteenId = domain.parentCanteenId?.let(::publicPlaceId),
                 floor = domain.floor,
+                location = domain.locationNote,
             ),
         )
     }

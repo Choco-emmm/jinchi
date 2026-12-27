@@ -158,7 +158,8 @@ def catalog(db, data):
     scoped, upgrade = _scoped_works(db, data)
     for work in scoped:
         merchants = work["items"]
-        coverage = (sum(bool(m.get("pickupPoints") or m.get("groupTemplates") or m.get("bookingWindowRules"))
+        coverage = (sum(bool(m.get("pickupPoints") or m.get("groupTemplates")
+                            or m.get("bookingWindowRules") or m.get("campusDeliveryRules"))
                        for m in merchants) / len(merchants)) if merchants else 0.0
         rank = (work["updated"], bool(work["note"].strip()), coverage, work["id"])
         ranked.append((rank, work))

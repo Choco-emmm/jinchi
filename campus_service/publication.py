@@ -6,6 +6,7 @@ import sqlite3
 import unicodedata
 import secrets
 
+import delivery_rules
 import locations
 
 SCHEMA = """
@@ -123,8 +124,8 @@ def import_count(db, work_id):
 
 # Older clients included private group names. Only accept them on input.
 MERCHANT_FIELDS = (
-    "name supplyMode venueKind aliases canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints "
-    "messageAccess publicIntro entryKind placeId placeKind parentCanteenId recommendedDish"
+    "name supplyMode venueKind aliases canteen floor stall location ruleNote bookingWindowRules groupTemplates pickupPoints "
+    "messageAccess publicIntro entryKind placeId placeKind parentCanteenId recommendedDish campusDeliveryRules"
 ).split()
 
 
@@ -135,7 +136,7 @@ def shareable_merchant(merchant, keys=MERCHANT_FIELDS):
         value = result.get(key)
         if isinstance(value, str) and value.strip() and not re.fullmatch(r"jp1_[0-9a-f]{64}", value):
             result[key] = "jp1_" + hashlib.sha256(("jinchi-place:" + value).encode()).hexdigest()
-    return result
+    return delivery_rules.project_merchant_delivery(result)
 
 
 def shareable_content(content):
@@ -345,6 +346,8 @@ def validate(content):
         text(merchant.get("ruleNote", ""), f"{prefix}.ruleNote")
         for key in ("canteen", "floor", "stall"):
             text(merchant.get(key, ""), f"{prefix}.{key}")
+        delivery_rules.validate_place_location(merchant, prefix, check, text)
+        delivery_rules.validate_campus_delivery_rules(merchant, prefix, check, text, fields, items)
         text(merchant.get("publicIntro", ""), f"{prefix}.publicIntro")
         check(len(merchant.get("publicIntro", "")) <= 1000)
         for key in ("aliases", "groups", "pickupPoints"):
