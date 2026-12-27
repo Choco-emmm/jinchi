@@ -393,7 +393,7 @@ internal fun CampusListsHost(
             onSaveManualToMerchantLibrary = { entry ->
                 scope.launch {
                     runCatchingUnlessCancelled {
-                        val merchantName = entry.merchantName.ifBlank { entry.name }
+                        val merchantName = entry.merchantOrPlace.ifBlank { entry.name }
                         container.merchantRepository.createQuickMerchant(
                             name = merchantName,
                             supplyMode = SupplyMode.ON_SITE,
