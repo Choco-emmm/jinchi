@@ -9,6 +9,7 @@ import com.campuseats.storage.BookingWindowRule
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
@@ -22,6 +23,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.jsonObject
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -88,6 +91,137 @@ class CampusFollowTest {
         id = "r-lunch", slot = CampusMealSlot.LUNCH, repeat = BookingRepeat.DAILY,
         openMinuteOfDay = 9 * 60, cutoffMinuteOfDay = cutoffMinute, pickupMinuteOfDay = 12 * 60,
     )
+
+    @Test
+    fun timeOnlyPreviewKeepsDeliveredContactsAndBothBaselinesAcrossReopen(): Unit = runBlocking {
+        val dir = tempFolder.newFolder()
+        val app = newContainer(dir)
+        val shop = oldMerchant("甲店").copy(contacts = listOf(RulePackContact(phone = "13800001111")))
+        val v8 = delivery(8, listOf("e1" to shop))
+        val row = app.commitCatalog(v8, app.previewCatalog(v8)).rows.single()
+        val shops = listOf("e1" to shop.name)
+        val followed = app.campusFollowStore.follow(work(8, shops), v8, 1L)
+        val v9 = delivery(9, listOf("e1" to shop.copy(
+            contacts = emptyList(), bookingWindowRules = listOf(lunchRule(600)),
+        )))
+        val service = app.campusCatalogUpdateService
+        val preview = service.preview(followed, work(9, shops), v9)
+        assertThat(preview.updated.single().changes.map { it.field }).containsExactly(ShareableField.BOOKING_WINDOWS)
+        service.apply(work(9, shops), v9, CatalogUpdateSelection(updatedFields = mapOf(
+            "e1" to setOf(ShareableField.BOOKING_WINDOWS, ShareableField.CONTACTS),
+        )))
+        assertThat(app.merchantContactRepository.listForMerchant(row.merchantId).single().phone).isEqualTo("13800001111")
+        val saved = CampusFollowStore(dir).get(v8.id)!!.baseline.content.merchants.single()
+        assertThat(saved.contacts).isEqualTo(shop.contacts)
+        assertThat(saved.bookingWindowRules.single().cutoffMinuteOfDay).isEqualTo(600)
+        val imported = app.database.catalogImportDao().forWork(v8.id).single()
+        assertThat(Json.decodeFromString<RulePackMerchant>(imported.snapshot).contacts).isEqualTo(shop.contacts)
+    }
+
+    @Test
+    fun contactChangeRequiresExactReconfirmationAndPreservesIndependentRows(): Unit = runBlocking {
+        val dir = tempFolder.newFolder()
+        val app = newContainer(dir)
+        val shop = oldMerchant("甲店").copy(contacts = listOf(RulePackContact(phone = "13800001111")))
+        val other = oldMerchant("乙店")
+        val shops = listOf("e1" to shop.name, "e2" to other.name)
+        val v8 = delivery(8, listOf("e1" to shop, "e2" to other))
+        val row = app.commitCatalog(v8, app.previewCatalog(v8)).rows.first { it.entryId == "e1" }
+        val followed = app.campusFollowStore.follow(work(8, shops), v8, 1L)
+        app.merchantContactRepository.save(com.campuseats.storage.MerchantContact(row.merchantId, phone = "13900008888"))
+        val empty = shop.copy(contacts = emptyList())
+        val states = mapOf("e1" to CatalogContactState("available", "rev2"))
+        val v9 = delivery(9, listOf("e1" to empty, "e2" to other)).copy(contactStates = states)
+        val service = app.campusCatalogUpdateService
+        val preview = service.preview(followed, work(9, shops), v9)
+        val change = preview.updated.single().cleanChanges.single()
+        assertThat(change.field).isEqualTo(ShareableField.CONTACTS)
+        assertThat(change.oldValue).doesNotContain("13800001111")
+        val selected = CatalogUpdateSelection(updatedFields = mapOf("e1" to setOf(ShareableField.CONTACTS)))
+        val offline = CampusListService { _, _, _ -> throw java.io.IOException() }
+        assertThat(runCatching { service.apply(work(9, shops), v9, selected, offline) }.isFailure).isTrue()
+        assertThat(CampusFollowStore(dir).get(v8.id)!!.adoptedVersion).isEqualTo(8)
+        val replacement = shop.copy(contacts = listOf(RulePackContact(phone = "13800002222")))
+        val remote = CampusListService { path, body, _ ->
+            assertThat(body.getValue("entryIds").toString()).isEqualTo("""["e1"]""")
+            val response = when (path) {
+                "catalog/select" -> delivery(9, listOf("e1" to empty)).copy(confirmToken = "proof")
+                "catalog/deliver" -> delivery(9, listOf("e1" to replacement))
+                else -> error(path)
+            }
+            Json.encodeToJsonElement(response.copy(contactStates = states)).jsonObject
+        }
+        service.apply(work(9, shops), v9, selected, remote)
+        assertThat(app.merchantContactRepository.listForMerchant(row.merchantId).map { it.phone })
+            .containsExactly("13900008888", "13800002222")
+        val saved = CampusFollowStore(dir).get(v8.id)!!.baseline
+        assertThat(saved.content.merchants.first().contacts).isEqualTo(replacement.contacts)
+        assertThat(saved.contactStates).isEqualTo(states)
+    }
+
+    @Test
+    fun disabledWithinEditionRemovesOnlyConfirmedSourceAndKeepsLocalEdit(): Unit = runBlocking {
+        val app = newContainer(tempFolder.newFolder())
+        val shop = oldMerchant("甲店").copy(contacts = listOf(RulePackContact(phone = "13800001111")))
+        val work = work(8, listOf("e1" to shop.name))
+        val original = delivery(8, listOf("e1" to shop))
+        val row = app.commitCatalog(original, app.previewCatalog(original)).rows.single()
+        val followed = app.campusFollowStore.follow(work, original, 1L)
+        val local = app.merchantContactRepository
+        val contact = local.listForMerchant(row.merchantId).single()
+        local.save(contact.copy(phone = "13800009999"))
+        val stopped = delivery(8, listOf("e1" to shop.copy(contacts = emptyList()))).copy(
+            contactStates = mapOf("e1" to CatalogContactState("disabled", "blocked")),
+        )
+        val service = app.campusCatalogUpdateService
+        val conflict = service.preview(followed, work, stopped).conflicts.single()
+        assertThat(conflict.conflictFields.single().field).isEqualTo(ShareableField.CONTACTS)
+        val remote = CampusListService { _, _, _ ->
+            Json.encodeToJsonElement(stopped.copy(confirmToken = "proof")).jsonObject
+        }
+        val selected = CatalogUpdateSelection(updatedFields = mapOf("e1" to setOf(ShareableField.CONTACTS)))
+        service.apply(work, stopped, selected, remote)
+        assertThat(local.listForMerchant(row.merchantId).single().phone).isEqualTo("13800009999")
+        local.save(contact)
+        val independent = com.campuseats.storage.MerchantContact(row.merchantId, phone = "13900008888")
+        local.save(independent)
+        val applied = service.apply(work, stopped, selected, remote)
+        assertThat(applied.followed.baseline.content.merchants.single().contacts).isEmpty()
+        assertThat(local.listForMerchant(row.merchantId)).containsExactly(independent)
+        assertThat(service.apply(work, stopped, selected, remote).result.alreadyApplied).isTrue()
+    }
+
+    @Test
+    fun disablingOneFieldKeepsAllowedWechatAndOtherSource(): Unit = runBlocking {
+        val app = newContainer(tempFolder.newFolder())
+        val shop = oldMerchant("甲店").copy(contacts = listOf(
+            RulePackContact(wechatId = "allowed_shop", phone = "13800001111"),
+        ))
+        val original = delivery(8, listOf("e1" to shop))
+        val row = app.commitCatalog(original, app.previewCatalog(original)).rows.single()
+        val shops = listOf("e1" to shop.name)
+        app.campusFollowStore.follow(work(8, shops), original, 1L)
+        val independent = com.campuseats.storage.MerchantContact(row.merchantId, phone = "13900008888")
+        val second = com.campuseats.storage.MerchantContact(row.merchantId, phone = "13900007777", sourceLabel = "乙食单")
+        app.merchantContactRepository.save(independent)
+        app.merchantContactRepository.save(second)
+        val allowed = shop.copy(contacts = listOf(RulePackContact(wechatId = "allowed_shop")))
+        val stopped = delivery(9, listOf("e1" to shop.copy(contacts = emptyList()))).copy(
+            contactStates = mapOf("e1" to CatalogContactState("disabled", "partially-blocked")),
+        )
+        val remote = CampusListService { path, _, _ ->
+            val result = if (path == "catalog/select") stopped.copy(confirmToken = "proof")
+                else stopped.copy(content = stopped.content.copy(merchants = listOf(allowed)))
+            Json.encodeToJsonElement(result).jsonObject
+        }
+        val selected = CatalogUpdateSelection(updatedFields = mapOf("e1" to setOf(ShareableField.CONTACTS)))
+        val applied = app.campusCatalogUpdateService.apply(work(9, shops), stopped, selected, remote)
+        assertThat(applied.followed.baseline.content.merchants.single().contacts).isEqualTo(allowed.contacts)
+        val contacts = app.merchantContactRepository.listForMerchant(row.merchantId)
+        assertThat(contacts).containsAtLeast(independent, second)
+        assertThat(contacts.single { it.wechatId == "allowed_shop" }.phone).isEmpty()
+        assertThat(contacts.map { it.phone }).doesNotContain("13800001111")
+    }
 
     @Test
     fun selectiveUpdateKeepsManualTimeRemovedMerchantBindingAndIsIdempotentAcrossReopen() = runBlocking {

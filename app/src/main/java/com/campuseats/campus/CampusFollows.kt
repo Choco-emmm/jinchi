@@ -6,6 +6,8 @@ import com.campuseats.storage.BookingWindowRulesEnvelope
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.BackupService
 import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.forSharing
+import com.campuseats.storage.backup.keys
 import com.campuseats.storage.backup.TemplateDiffStatus
 import com.campuseats.storage.backup.TemplateImportPreview
 import com.campuseats.storage.backup.backupJson
@@ -371,7 +373,19 @@ internal fun buildCatalogUpdatePreview(
         val new = newEntries.getValue(id)
         val oldSnap = ShareableMerchantSnapshot.fromWorkMerchant(old)
         val newSnap = ShareableMerchantSnapshot.fromWorkMerchant(new)
-        val changes = ShareableField.entries.mapNotNull { field ->
+        val changes = ShareableField.entries.mapNotNull fieldChange@{ field ->
+            if (field == ShareableField.CONTACTS) {
+                val state = latest.contactStates[id] ?: return@fieldChange null
+                if (state.revision.isBlank() || state == baseline.contactStates[id]) return@fieldChange null
+                val label = when (state.status) {
+                    "available" -> "确认后获取文字联系方式"
+                    "disabled" -> "部分或全部已停用，确认后仅保留允许交付的内容"
+                    "removed" -> "作者已移除，确认后移除本来源资料"
+                    else -> return@fieldChange null
+                }
+                if (state.status != "available" && old.contacts.isEmpty() && new.contacts.isEmpty()) return@fieldChange null
+                return@fieldChange CatalogFieldChange(field, "上次交付", label)
+            }
             val oldValue = oldSnap.canonicalFieldValue(field)
             val newValue = newSnap.canonicalFieldValue(field)
             if (oldValue == newValue) null else CatalogFieldChange(field, oldValue, newValue)
@@ -397,7 +411,19 @@ class CampusCatalogUpdateService(
     private val lock = Mutex()
 
     suspend fun preview(followed: FollowedList, work: CatalogWork, latest: CatalogDelivery): CatalogUpdatePreview {
-        val base = buildCatalogUpdatePreview(work, followed.baseline, latest)
+        val delivery = if (latest.contentVersion == followed.adoptedVersion) {
+            // A stop-sharing decision can change without a publication. Restrict this review to
+            // previously followed rows; a whole-work preview must not expand a one-shop follow.
+            val ids = followed.baseline.entryIds
+            val shops = latest.entryIds.zip(latest.content.merchants).toMap()
+            latest.copy(
+                entryIds = ids,
+                content = latest.content.copy(merchants = ids.map { shops.getValue(it) }),
+                contactStates = latest.contactStates.filterKeys { it in ids },
+                confirmToken = "",
+            )
+        } else latest
+        val base = buildCatalogUpdatePreview(work, followed.baseline, delivery)
         return enrichConflicts(base)
     }
 
@@ -412,12 +438,19 @@ class CampusCatalogUpdateService(
         val adoptedByEntry = imports.associate { imp ->
             imp.entryId to runCatching { backupJson.decodeFromString<RulePackMerchant>(imp.snapshot) }.getOrNull()
         }
-        val updated = preview.updated.map { entry ->
-            val choice = localByEntry[entry.entryId]?.let { choices[it] } ?: return@map entry
+        val updated = preview.updated.mapNotNull { candidate ->
+            val changes = candidate.changes.filter {
+                if (it.field == ShareableField.CONTACTS) candidate.entryId in localByEntry
+                else preview.baselineVersion != preview.latest.contentVersion
+            }
+            if (changes.isEmpty()) return@mapNotNull null
+            val entry = candidate.copy(changes = changes)
+            val choice = localByEntry[entry.entryId]?.let { choices[it] } ?: return@mapNotNull entry
             val localSnap = ShareableMerchantSnapshot.fromLocal(choice)
             val oldSnap = ShareableMerchantSnapshot.fromWorkMerchant(adoptedByEntry[entry.entryId] ?: entry.old)
             val conflictFields = entry.changes.filter {
-                localSnap.canonicalFieldValue(it.field) != oldSnap.canonicalFieldValue(it.field)
+                if (it.field == ShareableField.CONTACTS) !localSnap.contacts.containsAll(oldSnap.contacts)
+                else localSnap.canonicalFieldValue(it.field) != oldSnap.canonicalFieldValue(it.field)
             }
             entry.copy(conflictFields = conflictFields)
         }
@@ -429,16 +462,53 @@ class CampusCatalogUpdateService(
 
     suspend fun apply(
         work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
+        service: CampusListService? = null,
     ): CampusUpdateOutcome = lock.withLock {
         check(!selection.isEmpty) { "请至少选择一项要采纳的更新" }
         val followed = followStore.get(work.id) ?: error("尚未关注这份食单")
-        if (followed.adoptedVersion >= latest.contentVersion) {
+        val sameVersion = followed.adoptedVersion == latest.contentVersion
+        val contactsOnly = selection.addedEntryIds.isEmpty() && selection.removedEntryIds.isEmpty() &&
+            selection.updatedFields.values.flatten().all { it == ShareableField.CONTACTS }
+        if (followed.adoptedVersion > latest.contentVersion || (sameVersion && !contactsOnly)) {
             return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
+        }
+        require(work.contentVersion == latest.contentVersion && work.id == latest.id)
+        require(latest.content.merchants.all { it.contacts.isEmpty() })
+        if (sameVersion) require(latest.entryIds == followed.baseline.entryIds)
+        val selectedIds = buildCatalogUpdatePreview(work, followed.baseline, latest).updated.filter { entry ->
+            ShareableField.CONTACTS in selection.updatedFields[entry.entryId].orEmpty() &&
+                entry.changes.any { it.field == ShareableField.CONTACTS }
+        }.map { it.entryId }
+        if (sameVersion && selectedIds.isEmpty()) {
+            return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
+        }
+        val confirmed = if (selectedIds.isEmpty()) latest else {
+            val mapped = database.catalogImportDao().forWork(work.id).map { it.entryId }
+            check(mapped.containsAll(selectedIds)) { "请先导入所选商家" }
+            val api = checkNotNull(service)
+            val scoped = api.select(work, selectedIds)
+            check(scoped.contactStates == latest.contactStates.filterKeys { it in selectedIds }) {
+                "联系方式状态已变化，请重新核对"
+            }
+            val delivery = api.deliverContacts(scoped)
+            val contacts = selectedIds.mapIndexed { index, id ->
+                val state = latest.contactStates.getValue(id)
+                check(delivery.contactStates[id] == state) {
+                    "联系方式状态已变化，请重新核对"
+                }
+                val values = delivery.content.merchants[index].contacts
+                check(state.status != "available" || values.isNotEmpty())
+                check(state.status != "removed" || values.isEmpty())
+                id to values
+            }.toMap()
+            latest.copy(content = latest.content.copy(merchants = latest.content.merchants.mapIndexed { index, shop ->
+                shop.copy(contacts = contacts[latest.entryIds[index]].orEmpty())
+            }))
         }
         // 采纳前快照关注记录与该清单导入行，供失败时整体回退。
         val originalImports = database.catalogImportDao().forWork(work.id)
         try {
-            val staged = database.withTransaction { applyStage(work, latest, selection, followed) }
+            val staged = database.withTransaction { applyStage(work, confirmed, selection, followed) }
             // 本机 DB 写入已随事务提交成功后，再落关注记录；失败时不进入这一步。
             followStore.save(staged.followed)
             CampusUpdateOutcome(
@@ -512,6 +582,11 @@ class CampusCatalogUpdateService(
                     safe += field
                     continue
                 }
+                if (field == ShareableField.CONTACTS) {
+                    if (replaceDeliveredContacts(work.id, entry, localId, oldSnap, newSnap)) safe += field
+                    else conflicts += "${entry.name} · 联系方式：本机已修改或存在重复，保留本机"
+                    continue
+                }
                 if (localSnap.canonicalFieldValue(field) != oldSnap.canonicalFieldValue(field)) {
                     conflicts += "${entry.name} · ${field.label}：已有人工修改，保留本机"
                 } else if (field !in SUPPORTED_UPDATE_FIELDS) {
@@ -529,7 +604,10 @@ class CampusCatalogUpdateService(
                 if (changedEntry != null) {
                     database.catalogImportDao().save(listOf(changedEntry.copy(
                         contentVersion = latest.contentVersion,
-                        snapshot = Json.encodeToString(entry.new),
+                        snapshot = Json.encodeToString(entry.new.copy(
+                            contacts = if (ShareableField.CONTACTS in safe) entry.new.contacts
+                            else Json.decodeFromString<RulePackMerchant>(changedEntry.snapshot).contacts,
+                        )),
                     )))
                 }
             }
@@ -565,9 +643,20 @@ class CampusCatalogUpdateService(
         // 后续同名重建带新标识，不在已结束集合内，不继承该关注。
         val inScopeEntries = followed.scope.coveredEntryIds().ifEmpty { followed.baseline.entryIds.toSet() }
         val newlyEndedEntries = preview.removed.map { it.entryId }.toSet().intersect(inScopeEntries)
+        val previous = followed.baseline.entryIds.zip(followed.baseline.content.merchants).toMap()
+        val retained = latest.content.merchants.mapIndexed { index, merchant ->
+            val id = latest.entryIds[index]
+            if (ShareableField.CONTACTS in appliedFields[id].orEmpty()) merchant
+            else merchant.copy(contacts = previous[id]?.contacts.orEmpty())
+        }
+        val revisions = latest.entryIds.mapNotNull { id ->
+            val source = if (ShareableField.CONTACTS in appliedFields[id].orEmpty()) latest else followed.baseline
+            source.contactStates[id]?.let { id to it }
+        }.toMap()
         val updatedFollow = followed.copy(
             name = work.name, school = work.school, campus = work.campus, author = work.author,
-            adoptedVersion = latest.contentVersion, baseline = latest,
+            adoptedVersion = latest.contentVersion,
+            baseline = latest.copy(content = latest.content.copy(merchants = retained), confirmToken = "", contactStates = revisions),
             history = followed.history + history,
             endedEntries = (followed.endedEntries + newlyEndedEntries).distinct(),
         )
@@ -591,6 +680,37 @@ class CampusCatalogUpdateService(
         val result: CatalogUpdateApplyResult,
         val appliedFields: Map<String, Set<ShareableField>>,
     )
+
+    private suspend fun replaceDeliveredContacts(
+        workId: String, entry: CatalogUpdatedEntry, merchantId: String,
+        old: ShareableMerchantSnapshot, new: ShareableMerchantSnapshot,
+    ): Boolean {
+        val sources = database.catalogImportDao().all().filter { it.merchantId == merchantId }
+        val current = sources.singleOrNull { it.workId == workId && it.entryId == entry.entryId } ?: return false
+        val snapshots = sources.associateWith {
+            runCatching { Json.decodeFromString<RulePackMerchant>(it.snapshot) }.getOrNull() ?: return false
+        }
+        if (ShareableMerchantSnapshot.fromWorkMerchant(snapshots.getValue(current)).contacts != old.contacts) return false
+        val shared = snapshots.filterKeys { it != current }.values.flatMap { it.contacts }.toSet()
+        val dao = database.merchantContactDao()
+        val all = dao.listAll()
+        val local = all.filter { it.merchantId == merchantId }
+        val replacements = new.contacts.filterNot { it in old.contacts }.flatMap { it.keys() }.toSet()
+        if (all.any { it.merchantId != merchantId && it.forSharing().keys().any(replacements::contains) }) return false
+        // The import snapshot proves what was delivered. A matching private row alone is never proof of ownership.
+        val owned = old.contacts.map { value ->
+            local.singleOrNull { it.forSharing() == value && it.sourceLabel == current.name } ?: return false
+        }
+        owned.filter { it.forSharing() !in shared && it.forSharing() !in new.contacts }
+            .forEach { dao.remove(merchantId, it.id) }
+        new.contacts.filter { value -> local.none { it.forSharing() == value } }.forEach { value ->
+            dao.insert(MerchantContactEntity(
+                merchantId = merchantId, wechatId = value.wechatId, phone = value.phone,
+                joinInstructions = value.joinInstructions, sourceLabel = current.name,
+            ))
+        }
+        return true
+    }
 
     private suspend fun applyLocalField(
         merchantId: String, field: ShareableField,
@@ -633,15 +753,6 @@ class CampusCatalogUpdateService(
                     database.merchantPickupPointDao().insertAll(points.mapIndexed { index, point ->
                         MerchantPickupPointEntity(merchantId, point.id, index)
                     })
-                }
-            }
-            ShareableField.CONTACTS -> {
-                database.merchantContactDao().deleteForMerchant(merchantId)
-                newSnap.contacts.forEach { contact ->
-                    database.merchantContactDao().insert(MerchantContactEntity(
-                        merchantId = merchantId, wechatId = contact.wechatId, phone = contact.phone,
-                        qrBase64 = "", joinInstructions = contact.joinInstructions,
-                    ))
                 }
             }
             ShareableField.MESSAGE_ACCESS -> Unit

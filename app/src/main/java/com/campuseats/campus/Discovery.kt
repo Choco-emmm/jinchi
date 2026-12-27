@@ -48,6 +48,10 @@ data class CatalogWork(
     val recommendations: List<com.campuseats.storage.backup.ListRecommendation> = emptyList(),
 )
 
+/** Missing state on older servers means not delivered, including an empty contacts array. */
+@Serializable
+data class CatalogContactState(val status: String, val revision: String)
+
 @Serializable
 data class CatalogDelivery(
     val id: String, val contentVersion: Int, val updated: Long,
@@ -57,6 +61,7 @@ data class CatalogDelivery(
     val confirmToken: String = "",
     val importReceipt: String = "",
     @kotlinx.serialization.Transient val shareCode: String? = null,
+    val contactStates: Map<String, CatalogContactState> = emptyMap(),
 ) {
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
@@ -108,6 +113,7 @@ suspend fun CampusListService.select(work: CatalogWork, ids: List<String>, share
     }, null)
     val result = catalogJson.decodeFromJsonElement<CatalogDelivery>(response)
     require(result.id == work.id && result.contentVersion == work.contentVersion && result.entryIds == ids)
+    require(ids.containsAll(result.contactStates.keys))
     with(result.content) {
         require(school == work.school && campus == work.campus && name == work.name && author == work.author)
         require(schemaVersion == work.schemaVersion && senderAppVersion == work.senderAppVersion)
@@ -130,6 +136,7 @@ internal suspend fun CampusListService.deliverContacts(preview: CatalogDelivery)
     }, null)
     val result = catalogJson.decodeFromJsonElement<CatalogDelivery>(response)
     require(result.id == preview.id && result.contentVersion == preview.contentVersion && result.entryIds == ids)
+    require(ids.containsAll(result.contactStates.keys))
     with(result.content) {
         require(school == preview.content.school && campus == preview.content.campus &&
             name == preview.content.name && author == preview.content.author)
@@ -137,7 +144,7 @@ internal suspend fun CampusListService.deliverContacts(preview: CatalogDelivery)
             senderAppVersion == preview.content.senderAppVersion)
         require(merchants.map { it.name } == names)
         require(merchants.all { merchant -> merchant.contacts.all {
-            it.wechatId.length <= 128 && it.phone.length <= 64 && it.joinInstructions.length <= 4096
+            it.qrBase64.isEmpty() && it.wechatId.length <= 128 && it.phone.length <= 64 && it.joinInstructions.length <= 4096
         } })
     }
     return result

@@ -85,6 +85,52 @@ class DeliveryTest(ServiceFixture):
         self.assertEqual("disabled", verified["status"])
         return report, ref
 
+    def test_preview_contact_revision_is_scoped_and_tracks_disabled_fields(self):
+        shop = dict(name="甲店", supplyMode="DELIVERY", contacts=[dict(phone="13800001111")])
+        work = self.publish(self.alice, self.content(merchants=[
+            shop, dict(shop, name="乙店"), dict(name="丙店", supplyMode="DELIVERY"),
+        ]))
+        a, b, c = work["entryIds"]
+        preview = self.preview(work, [a, c])
+        self.assertNotIn("13800001111", str(preview))
+        states = preview["contactStates"]
+        self.assertEqual({a, c}, set(states))
+        self.assertEqual("available", states[a]["status"])
+        self.assertEqual("removed", states[c]["status"])
+        self.assertNotEqual(states[a], self.preview(work, [b])["contactStates"][b])
+        self.assertEqual(states, self.deliver(work, preview)["contactStates"])
+        self.report_and_disable(work, a, "phone", "13800001111")
+        stopped = self.preview(work, [a])["contactStates"][a]
+        self.assertEqual("disabled", stopped["status"])
+        self.assertNotEqual(states[a]["revision"], stopped["revision"])
+        self.assertEqual(stopped, self.deliver(work, preview)["contactStates"][a])
+
+    def test_contact_revision_survives_rule_update_but_changes_for_new_number_and_removal(self):
+        shop = dict(name="甲店", supplyMode="DELIVERY", contacts=[dict(phone="13800001111")])
+        work = self.publish(self.alice, self.content(merchants=[shop]))
+        entry = work["entryIds"][0]
+        first = self.preview(work)["contactStates"][entry]
+
+        def revise(base, merchant):
+            self.post("works/submit", self.alice, id=work["id"], baseVersion=base,
+                      entryIds=[entry], content=self.content(merchants=[merchant]))
+            review = next(w for w in self.post("admin/works", "admin")["works"] if w["id"] == work["id"])
+            if review["status"] == "pending":
+                self.post("admin/review", "admin", id=work["id"], entryIds=[entry], action="approve",
+                          reviewToken=review["reviewToken"], reviewedContacts=review.get("contactReview", []))
+            return self.preview(work, version=base + 1)
+
+        updated = revise(1, dict(shop, ruleNote="上午十点截止"))
+        self.assertEqual(first, updated["contactStates"][entry])
+        changed = revise(2, dict(shop, contacts=[dict(phone="13800002222")]))
+        self.assertNotIn("13800002222", str(changed))
+        self.assertNotEqual(first, changed["contactStates"][entry])
+        delivered = self.deliver(work, changed, version=3)
+        self.assertEqual([dict(phone="13800002222")], delivered["content"]["merchants"][0]["contacts"])
+        removed = revise(3, dict(shop, contacts=[]))
+        self.assertEqual("removed", removed["contactStates"][entry]["status"])
+        self.assertNotIn("contacts", self.deliver(work, removed, version=4)["content"]["merchants"][0])
+
     def test_mixed_private_batch_scopes_and_checks_public_edition(self):
         work = self.publish(self.alice, self.content())
         ref = dict(workId=work["id"], entryId=work["entryIds"][0])

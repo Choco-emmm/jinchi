@@ -1,4 +1,5 @@
 """Anonymous reads only use the current, moderated snapshot."""
+import hmac
 import json
 import re
 import secrets
@@ -32,6 +33,10 @@ CREATE TABLE IF NOT EXISTS public_selection_codes (
     UNIQUE(work_id, selection)
 );
 CREATE INDEX IF NOT EXISTS public_selection_created ON public_selection_codes(created);
+CREATE TABLE IF NOT EXISTS catalog_revision_key (
+    id INTEGER PRIMARY KEY CHECK (id=1), secret BLOB NOT NULL
+);
+INSERT OR IGNORE INTO catalog_revision_key VALUES (1, randomblob(32));
 CREATE TABLE IF NOT EXISTS catalog_confirmations (
     token TEXT PRIMARY KEY,
     work_id TEXT NOT NULL,
@@ -75,6 +80,20 @@ def _text_contacts(merchant, disabled):
         if any(value.strip() for value in fields.values()):
             contacts.append(fields)
     return contacts
+
+
+def _contact_states(db, row, ids, disabled):
+    # Bind the opaque revision to this source. Plain hashes allow guessing short phone numbers.
+    secret = db.execute("SELECT secret FROM catalog_revision_key WHERE id=1").fetchone()[0]
+    raw = dict(zip(json.loads(row["entries"]), json.loads(row["content"])["merchants"]))
+    states = {}
+    for entry in ids:
+        allowed = _text_contacts(raw[entry], disabled)
+        blocked = allowed != _text_contacts(raw[entry], set())
+        status = "disabled" if blocked else ("available" if allowed else "removed")
+        scope = json.dumps([row["work_id"], entry, status, allowed], sort_keys=True).encode()
+        states[entry] = dict(status=status, revision=hmac.digest(secret, scope, "sha256").hex())
+    return states
 
 
 def _scope_recommendations(content, ids, available):
@@ -406,7 +425,8 @@ def select(db, data, now):
     )
     return dict(id=row["work_id"], contentVersion=version, updated=row["published"],
                 importCount=publication.import_count(db, row["work_id"]), entryIds=ids,
-                confirmToken=token, content=content)
+                confirmToken=token, content=content,
+                contactStates=_contact_states(db, row, ids, publication.disabled_refs(db)))
 
 
 def _scope(data):
@@ -463,7 +483,8 @@ def deliver(db, data, now):
     content["merchants"] = delivered
     publication.validate(content)
     result = dict(id=work_id, contentVersion=version, updated=row["published"],
-                  importCount=publication.import_count(db, work_id), entryIds=ids, content=content)
+                  importCount=publication.import_count(db, work_id), entryIds=ids, content=content,
+                  contactStates=_contact_states(db, row, ids, disabled))
     if origin and ids:
         result["importReceipt"] = import_counts.delivery(db, origin["code"], now, work_id)
     return result

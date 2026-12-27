@@ -1619,7 +1619,7 @@ internal fun ImportedLists(
             onApply = {
                 runAction {
                     val current = preview ?: return@runAction
-                    val outcome = container.campusCatalogUpdateService.apply(current.work, current.latest, selection)
+                    val outcome = container.campusCatalogUpdateService.apply(current.work, current.latest, selection, container.campusListService)
                     if (outcome.result.alreadyApplied) {
                         onMessage("已采纳《${current.work.name}》第${current.latest.contentVersion}版，无需重复应用")
                     } else {
@@ -1859,6 +1859,9 @@ private fun FollowedListInlineBlock(
     if (markersEnabled && latest != null && latest.contentVersion > followed.adoptedVersion) {
         Text("发现更新 · 第${latest.contentVersion}版（新增 ${latest.merchants.count { m -> followed.baseline.entryIds.none { it == m.id } }} 家）")
         Button(enabled = !busy, onClick = onPreviewUpdate) { Text("查看更新") }
+    } else if (latest != null && latest.contentVersion == followed.adoptedVersion &&
+        followed.mode != FollowMode.FOLLOW_ONLY) {
+        TextButton(enabled = !busy, onClick = onPreviewUpdate) { Text("核对联系方式") }
     }
     TextButton(enabled = !busy, onClick = onUnfollow) { Text("取消关注") }
 }
@@ -1948,7 +1951,7 @@ internal fun CatalogUpdateDialog(
 ) {
     Dialog(onDismissRequest = { if (!busy) onCancel() }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxWidth().padding(12.dp)) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 Text(
                     "《${preview.work.name}》· ${preview.work.author} · 第${preview.baselineVersion}版 → 第${preview.latest.contentVersion}版",
                     style = MaterialTheme.typography.titleMedium,
@@ -2007,7 +2010,8 @@ internal fun CatalogUpdateDialog(
                 if (!preview.hasChanges) Text("这一版与原版次内容一致。")
                 error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(enabled = !busy && !selection.isEmpty, onClick = onApply) { Text("采纳所选更新") }
+                    Button(enabled = !busy && !selection.isEmpty, onClick = onApply) { Text(if (selection.updatedFields.values.any { ShareableField.CONTACTS in it })
+                        "确认获取所选联系方式并采纳" else "采纳所选更新") }
                     TextButton(enabled = !busy, onClick = onCancel) { Text("取消") }
                 }
             }
