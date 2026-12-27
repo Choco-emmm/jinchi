@@ -240,8 +240,8 @@ private fun CampusEatsContent(
             runCatching { container.preferencesRepository.migrateLegacyDeliveryBlockKeywords() }
             if (openedRulePackUri == null && container.pendingListImports.readyFile() != null) {
                 navController.currentBackStackEntryFlow.first()
-                if (navController.currentDestination?.route != AppRoutes.BACKUP) {
-                    navController.navigate(AppRoutes.BACKUP)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    if (navController.currentDestination?.route != AppRoutes.BACKUP) navController.navigate(AppRoutes.BACKUP)
                 }
             }
         }
@@ -249,8 +249,8 @@ private fun CampusEatsContent(
         LaunchedEffect(openedRulePackUri) {
             if (openedRulePackUri != null) {
                 navController.currentBackStackEntryFlow.first()
-                if (navController.currentDestination?.route != AppRoutes.BACKUP) {
-                    navController.navigate(AppRoutes.BACKUP)
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
+                    if (navController.currentDestination?.route != AppRoutes.BACKUP) navController.navigate(AppRoutes.BACKUP)
                 }
             }
         }

@@ -404,11 +404,10 @@ class CampusEatsUiTest {
         composeRule.waitForNode(hasContentDescription("返回"))
         composeRule.onNode(hasContentDescription("返回")).performClick()
         composeRule.waitForTag("meal_planning_onboarding_setup").performClick()
-        // 仅保留囤货：取消外卖、校园团餐、线上团购
-        listOf("scene_option_delivery", "scene_option_campus", "scene_option_online").forEach {
+        // 仅保留囤货：取消外卖/挑餐、校园团餐、线上团购（U01 仅选囤货直接完成并进入囤货页）
+        listOf("scene_option_pick_meal", "scene_option_campus", "scene_option_online").forEach {
             composeRule.waitForTag(it).performScrollTo().performClick()
         }
-        composeRule.waitForTag("onboarding_next").performClick()
         composeRule.waitForTag("onboarding_finish").performClick()
         composeRule.waitForTag("tab_PANTRY").assertIsDisplayed()
         composeRule.onNodeWithTag("tab_GROUP_BUYS").assertDoesNotExist()

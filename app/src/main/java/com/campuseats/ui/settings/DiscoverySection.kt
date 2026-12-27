@@ -490,6 +490,7 @@ internal fun DiscoverLists(
                                         onImportSuccess(catalogSuccess)
                                     } else {
                                         onMessage(zeroNewImportMessage(catalogSuccess))
+                                        onImported()
                                     }
                                 }
                             }

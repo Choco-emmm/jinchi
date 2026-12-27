@@ -2288,7 +2288,11 @@ private fun ActivityCard(
                             .testTag("dismiss_for_meal_${activity.id}"),
                     )
                 }
-                if (channelEntry != null && cardState == ActivityCardState.UPCOMING_PREVIEW) {
+                if (channelEntry != null && (
+                    cardState == ActivityCardState.UPCOMING_PREVIEW ||
+                        activity.channelChoice is com.campuseats.storage.ActivityChannelChoice.Custom
+                    )
+                ) {
                     val prefix = if (activity.channelChoice is com.campuseats.storage.ActivityChannelChoice.Custom) {
                         "本场入口："
                     } else {

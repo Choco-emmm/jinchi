@@ -64,6 +64,7 @@ internal fun findUrgentChalkboardActivities(
     zoneId: ZoneId,
 ): List<GroupBuyActivity> = activities
     .asSequence()
+    .filter { it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL }
     .filter { !it.isClosed }
     .filter { it.disposition != GroupBuyDisposition.JOINED && it.disposition != GroupBuyDisposition.SKIPPED }
     .filter { !it.cutoffIsEstimated && it.cutoffAtEpochMillis != null }
@@ -305,9 +306,9 @@ private fun InlineTextToggle(
     val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
     Column(
         modifier = Modifier
+            .testTag(tag)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 1.dp, vertical = 5.dp)
-            .testTag(tag),
+            .padding(horizontal = 4.dp, vertical = 6.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(

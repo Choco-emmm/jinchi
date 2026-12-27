@@ -27,6 +27,7 @@ import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureLead
 import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.CaptureLeadStatus
+import androidx.compose.ui.test.assertIsSelected
 import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.CourierType
@@ -528,8 +529,10 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("activity_card_0").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("甜品商家A").assertIsDisplayed()
-        composeRule.onNodeWithText("校园团餐·到点自提").assertIsDisplayed()
+        // 临近截单活动同时出现在开团黑板与列表卡片中，校验卡片本身内容
+        composeRule.onAllNodesWithText("甜品商家A").assertCountEquals(2)
+        // U08 紧凑团餐卡片显示餐段标签而非完整活动形态文案
+        composeRule.onNodeWithTag("activity_meal_a-1", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("12 分钟后截单").assertIsDisplayed()
         composeRule.onNodeWithText("双拼 13.8 元").assertIsDisplayed()
         // 待开团预告：主操作为「关注」，跳过为次要操作，删除收进「更多」菜单。
@@ -685,7 +688,7 @@ class GroupBuyUiTest {
             }
         }
 
-        composeRule.onNodeWithText("AI 识别").performScrollTo().assertIsDisplayed()
+        // U08 紧凑列表卡片不再展示「AI 识别」徽标，仍保留未匹配取餐点提示
         composeRule.onNodeWithText("未匹配：七饭天台").performScrollTo().assertIsDisplayed()
     }
 
@@ -1574,22 +1577,28 @@ class GroupBuyUiTest {
         composeRule.onNodeWithText("无标签团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("饭团团").performScrollTo().assertIsDisplayed()
 
-        // 按形态筛选：线上团购不出现，校园团餐两张都在。
+        // 按形态筛选：先将外层列表滚回筛选栏（嵌套 horizontalScroll 内 performScrollTo 不会滚动外层 verticalScroll）。
+        composeRule.onNodeWithTag("group_filter_row").performScrollTo()
         composeRule.onNodeWithTag("filter_mode_CAMPUS_GROUP_MEAL").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("filter_mode_CAMPUS_GROUP_MEAL").assertIsSelected()
         composeRule.waitForText("面包团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("无标签团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("饭团团").assertDoesNotExist()
 
         // 叠加标签筛选：无标签旧活动被滤掉，只剩面包团。
+        composeRule.onNodeWithTag("group_filter_row").performScrollTo()
         composeRule.onNodeWithTag("filter_tag_0").performScrollTo().performClick()
         composeRule.waitForText("面包团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("无标签团").assertDoesNotExist()
 
         // 形态切到线上团购且标签仍是面包：组合条件下无匹配。
+        composeRule.onNodeWithTag("group_filter_row").performScrollTo()
         composeRule.onNodeWithTag("filter_mode_ONLINE_GROUP_BUY").performScrollTo().performClick()
         composeRule.waitForText("当前筛选条件下没有开团活动。").performScrollTo().assertIsDisplayed()
 
         // 取消标签、保留线上团购：饭团团回到列表。
+        composeRule.onNodeWithTag("group_filter_row").performScrollTo()
         composeRule.onNodeWithTag("filter_tag_0").performScrollTo().performClick()
         composeRule.waitForText("饭团团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("面包团").assertDoesNotExist()

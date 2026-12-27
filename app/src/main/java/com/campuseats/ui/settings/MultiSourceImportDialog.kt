@@ -244,6 +244,7 @@ internal fun MultiSourceImportDialog(
                                         onImportSuccess(multiSuccess)
                                     } else {
                                         onMessage(zeroNewImportMessage(multiSuccess))
+                                        onImported()
                                     }
                                     onCancel()
                                 } catch (cancelled: CancellationException) {

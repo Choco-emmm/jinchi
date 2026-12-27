@@ -458,7 +458,7 @@ class GroupSourceUiTest {
         openMerchantDetail("团餐店")
 
         // 已有内容的区块默认展开：来源卡片与库存条目直接可见
-        composeRule.onNodeWithText("午团群").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("detail_source_card_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("双拼饭").performScrollTo().assertIsDisplayed()
     }
 
