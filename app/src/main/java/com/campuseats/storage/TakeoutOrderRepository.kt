@@ -258,11 +258,21 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
         platform: ChannelPlatform,
         now: Long,
     ): MatchOutcome {
-        // 有可靠订单号时只按「平台 + 订单号」匹配（含终态，供守卫拦截迟到消息）；
-        // 订单号未命中也不按商家名兜底串单，保证同店两单按订单号分别跟踪。
+        // 有可靠订单号时优先按「平台 + 订单号」匹配（含终态，供守卫拦截迟到消息）；
+        // 若未命中且同平台同店恰好只有一笔尚未补齐订单号的非人工进行中待办（如先收到骑手取货通知、
+        // 后收到带 orderId 的超级岛焦点通知），则合并回填订单号，避免同一单建出两张卡片。
         signal.platformOrderId?.let { orderId ->
-            val row = dao.getByPlatformOrderId(platform.name, orderId) ?: return MatchOutcome.None
-            return MatchOutcome.Found(row.toDomain())
+            dao.getByPlatformOrderId(platform.name, orderId)?.let {
+                return MatchOutcome.Found(it.toDomain())
+            }
+            signal.merchantName?.let { name ->
+                val withoutOrderId = dao.getActiveByMerchant(name).map { it.toDomain() }
+                    .filter { it.platform == platform && !it.manual && it.platformOrderId == null }
+                if (withoutOrderId.size == 1) {
+                    return MatchOutcome.Found(withoutOrderId.single())
+                }
+            }
+            return MatchOutcome.None
         }
         // 缺订单号时按 ADR-0030 防串单：
         // - 命中 90 分钟内人工单 → 返回歧义，不覆盖人工记录；

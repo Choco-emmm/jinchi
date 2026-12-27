@@ -131,8 +131,8 @@ fun NotifyCaptureSettingsScreen(
     onToggleTaobaoTakeout: (Boolean) -> Unit = {},
     /** 各外卖平台进行中待办计数（平台枚举名 → 笔数）；脱敏，不含订单正文。 */
     takeoutActiveCounts: Map<String, Int> = emptyMap(),
-    /** 实验门禁：实单验收通过前仅在 Debug 包显示外卖通知实验开关（ADR-0030）。 */
-    showExperimentalTakeout: Boolean = com.campuseats.BuildConfig.DEBUG,
+    /** 二期实验门禁：淘宝闪购仍待隔离普通电商快递通知，仅在 Debug 包显示；美团已在正式版开放。 */
+    showExperimentalTaobao: Boolean = com.campuseats.BuildConfig.DEBUG,
     diagnosticAvailable: Boolean = false,
     diagnosticEnabledPackages: Set<String> = emptySet(),
     diagnosticEntryCount: Int = 0,
@@ -266,31 +266,33 @@ fun NotifyCaptureSettingsScreen(
                 }
             }
 
-            if (showExperimentalTakeout) {
+            run {
                 var diagnosticPreview by remember { mutableStateOf<String?>(null) }
                 val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
-                SettingsCard(title = "外卖待办（实验）") {
+                SettingsCard(title = "外卖待办") {
                     Text(
-                        "实单验收完成前仅限实验使用，默认关闭；第一阶段纯本地规则运行、零 AI 外发，任何通知均不自动结单，始终由你手动点我拿到了确认。",
+                        "默认关闭，按平台手动开启；纯本地规则运行、零 AI 外发，任何通知均不自动结单，始终由你手动点我拿到了确认。",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                     TakeoutPlatformRow(
                         title = "美团外卖通知跟踪",
-                        subtitle = "第一阶段主验：覆盖接单、配送中、直放取餐点已送达/已到达与放柜通知；不自动记餐",
+                        subtitle = "覆盖接单、配送中、直放取餐点送达与放柜通知；不自动记餐",
                         enabled = takeoutPlatformEnabled,
                         activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.MEITUAN.name] ?: 0,
                         switchTag = "takeout_platform_switch",
                         onToggle = onToggleTakeoutPlatform,
                     )
-                    TakeoutPlatformRow(
-                        title = "淘宝闪购通知跟踪（二期）",
-                        subtitle = "待隔离淘宝普通电商快递通知后再实单开放",
-                        enabled = taobaoTakeoutEnabled,
-                        activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.TAOBAO_SHANGOU.name] ?: 0,
-                        switchTag = "takeout_platform_switch_taobao",
-                        onToggle = onToggleTaobaoTakeout,
-                    )
+                    if (showExperimentalTaobao) {
+                        TakeoutPlatformRow(
+                            title = "淘宝闪购通知跟踪（二期）",
+                            subtitle = "待隔离淘宝普通电商快递通知后再实单开放",
+                            enabled = taobaoTakeoutEnabled,
+                            activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.TAOBAO_SHANGOU.name] ?: 0,
+                            switchTag = "takeout_platform_switch_taobao",
+                            onToggle = onToggleTaobaoTakeout,
+                        )
+                    }
                     if (diagnosticAvailable) {
                         HorizontalDivider()
                         Text(

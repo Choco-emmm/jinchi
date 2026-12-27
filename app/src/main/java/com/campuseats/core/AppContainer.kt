@@ -242,7 +242,14 @@ open class AppContainer(
             repository = takeoutOrderRepository,
             preferences = preferencesRepository,
             l2Client = l2Client,
-            experimentalEnabled = com.campuseats.BuildConfig.DEBUG,
+            allowedPlatforms = if (com.campuseats.BuildConfig.DEBUG) {
+                setOf(
+                    com.campuseats.storage.ChannelPlatform.MEITUAN,
+                    com.campuseats.storage.ChannelPlatform.TAOBAO_SHANGOU,
+                )
+            } else {
+                setOf(com.campuseats.storage.ChannelPlatform.MEITUAN)
+            },
         )
     }
 

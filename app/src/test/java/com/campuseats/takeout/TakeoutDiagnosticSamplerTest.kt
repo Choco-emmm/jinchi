@@ -91,4 +91,87 @@ class TakeoutDiagnosticSamplerTest {
         assertThat(recorder.observeEntries().first()).isEmpty()
         assertThat(recorder.exportJsonl()).isEmpty()
     }
+
+    @Test
+    fun redactorStripsSensitiveDataFromMiuiFocusPayloadWhileKeepingDeliverySignal() {
+        val clock = FakeClock(1_760_000_000_000L)
+        val focusPayload = """
+            {
+              "param_v2": {
+                "business": "delivery",
+                "orderId": "20261227998877",
+                "baseInfo": {
+                  "title": "外卖已送达",
+                  "content": "骑手张师傅已送至西区3栋405室，取餐码:A8901，联系13812345678",
+                  "colorTitle": "#FF5500"
+                }
+              }
+            }
+        """.trimIndent()
+        val snap = NotificationSnapshot(
+            packageName = PlatformPackages.MEITUAN,
+            channelId = "mipush|com.sankuai.meituan|102328",
+            category = null,
+            title = "您的外卖订单正在进行中",
+            text = "您可前往订单详情页查看具体进展",
+            key = "0|com.sankuai.meituan|202|null|10001",
+            tag = null,
+            id = 202,
+            postTimeMillis = clock.nowEpochMillis(),
+            extrasKeys = listOf("android.text", "android.title", "miui.focus.param"),
+            liveFocusPayload = focusPayload,
+        )
+
+        val entry = TakeoutDiagnosticRedactor.toRedactedEntry(snap, clock.nowEpochMillis())
+        assertThat(entry.hasLiveFocusPayload).isTrue()
+        assertThat(entry.redactedFocusBusiness).isEqualTo("delivery")
+        assertThat(entry.localParserKind).isEqualTo("DELIVERED_NOTICE")
+        assertThat(entry.localParserHasMerchant).isFalse()
+        assertThat(entry.redactedFocusSummary).isNotNull()
+        assertThat(entry.redactedFocusSummary).doesNotContain("13812345678")
+        assertThat(entry.redactedFocusSummary).doesNotContain("A8901")
+        assertThat(entry.redactedFocusSummary).doesNotContain("20261227998877")
+        assertThat(entry.redactedFocusSummary).doesNotContain("张师傅")
+        assertThat(entry.redactedFocusSummary).doesNotContain("405")
+        assertThat(entry.redactedFocusSummary).contains("<PHONE>")
+        assertThat(entry.redactedFocusSummary).contains("取餐码:<CODE>")
+        assertThat(entry.redactedFocusSummary).contains("<ADDR>")
+        assertThat(entry.redactedFocusSummary).contains("骑手<NAME>")
+        assertThat(entry.redactedFocusFields.keys).doesNotContain("baseInfo.colorTitle")
+        assertThat(entry.redactedFocusFields["orderId"]).isEqualTo("<ID_14>")
+    }
+
+    @Test
+    fun redactorPreservesRiderActionVerbsAndDetectsRealMeituanDeliveredMerchant() {
+        assertThat(TakeoutDiagnosticRedactor.redact("骑手已取到商品")).isEqualTo("骑手已取到商品")
+        assertThat(TakeoutDiagnosticRedactor.redact("骑手将为您继续配送")).isEqualTo("骑手将为您继续配送")
+        assertThat(TakeoutDiagnosticRedactor.redact("骑手张师傅正在送餐")).isEqualTo("骑手<NAME>正在送餐")
+
+        val clock = FakeClock(1_760_000_000_000L)
+        val realDelivered = NotificationSnapshot(
+            packageName = PlatformPackages.MEITUAN,
+            channelId = "mipush|com.sankuai.meituan|102328",
+            category = null,
+            title = "您的外卖订单正在进行中",
+            text = "您可前往订单详情页查看具体进展",
+            key = "0|com.sankuai.meituan|102328|real|1",
+            tag = null,
+            id = 1,
+            postTimeMillis = clock.nowEpochMillis(),
+            liveFocusPayload = """
+                {
+                  "param_v2": {
+                    "orderId": "1234567890123456789",
+                    "title": "商品已送达",
+                    "content": "Fresh Box波奇饭·沙拉•减脂•健身餐（大学城店）",
+                    "desc1": "祝您用餐愉快"
+                  }
+                }
+            """.trimIndent(),
+        )
+        val entry = TakeoutDiagnosticRedactor.toRedactedEntry(realDelivered, clock.nowEpochMillis())
+        assertThat(entry.localParserKind).isEqualTo("DELIVERED_NOTICE")
+        assertThat(entry.localParserHasMerchant).isTrue()
+        assertThat(entry.redactedFocusFields["orderId"]).isEqualTo("<ID_19>")
+    }
 }

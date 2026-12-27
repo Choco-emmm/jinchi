@@ -331,7 +331,7 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                 }
             },
             takeoutActiveCounts = takeoutCounts.mapKeys { it.key.name },
-            showExperimentalTakeout = com.campuseats.BuildConfig.DEBUG,
+            showExperimentalTaobao = com.campuseats.BuildConfig.DEBUG,
             diagnosticAvailable = container.takeoutDiagnosticRecorder.isAvailable,
             diagnosticEnabledPackages = container.takeoutDiagnosticRecorder
                 .observeEnabledPackages()

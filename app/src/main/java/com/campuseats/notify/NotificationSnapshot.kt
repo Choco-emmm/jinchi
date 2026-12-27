@@ -42,6 +42,8 @@ data class NotificationSnapshot(
     val bigTitle: String? = null,
     /** 仅键名列表（不含值），供 Debug 脱敏诊断核对平台下发了哪些 extras 字段。 */
     val extrasKeys: List<String> = emptyList(),
+    /** 厂商实况 / 焦点通知原始负载（如小米 `miui.focus.param` JSON，或华为/OPPO/vivo 同类扩展文本）。 */
+    val liveFocusPayload: String? = null,
 ) {
     /**
      * 标题 + 正文拼接的展示文本，供关键词 / 源渠道匹配使用；扩展长文本比基础摘要

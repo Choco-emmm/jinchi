@@ -22,7 +22,10 @@ class TakeoutOrderService(
     private val preferences: UserPreferencesRepository,
     @Suppress("UNUSED_PARAMETER")
     private val l2Client: L2ParserClient? = null,
-    private val experimentalEnabled: Boolean = true,
+    private val allowedPlatforms: Set<ChannelPlatform> = setOf(
+        ChannelPlatform.MEITUAN,
+        ChannelPlatform.TAOBAO_SHANGOU,
+    ),
 ) {
     private val dedupLock = Any()
     private val lastSignatureByKey = object : LinkedHashMap<String, String>(64, 0.75f, true) {
@@ -31,16 +34,17 @@ class TakeoutOrderService(
     }
 
     suspend fun handle(snapshot: NotificationSnapshot): TakeoutApplyResult? {
-        if (!experimentalEnabled) return null
-        val prefs = preferences.observePreferences().first()
         val platform = ChannelPlatform.byPackage(snapshot.packageName) ?: return null
+        if (platform !in allowedPlatforms) return null
+        val prefs = preferences.observePreferences().first()
         if (platform.name !in prefs.takeoutEnabledPlatforms) return null
         if (snapshot.isGroupSummary) {
             return TakeoutApplyResult.NoChange("忽略系统组汇总通知")
         }
 
+        val focus = TakeoutFocusNotificationExtractor.extract(snapshot.liveFocusPayload)
         val dedupKey = "${snapshot.packageName}\u0000${snapshot.key}"
-        val signature = buildSignature(snapshot)
+        val signature = buildSignature(snapshot, focus)
         synchronized(dedupLock) {
             if (lastSignatureByKey[dedupKey] == signature) {
                 return TakeoutApplyResult.NoChange("重复通知已去重")
@@ -48,22 +52,39 @@ class TakeoutOrderService(
             lastSignatureByKey[dedupKey] = signature
         }
 
-        val signal = TakeoutNotificationParser.classify(
-            snapshot.title,
-            snapshot.resolvableBody,
+        val (effectiveTitle, effectiveBody) = TakeoutFocusNotificationExtractor.resolveEffectiveTitleAndBody(snapshot)
+        val parsed = TakeoutNotificationParser.classify(
+            effectiveTitle,
+            effectiveBody,
             platform,
         )
+        val signal = if (
+            parsed.kind != TakeoutSignalKind.UNKNOWN &&
+            parsed.platformOrderId == null &&
+            focus?.orderId != null &&
+            ORDER_ID_PATTERN.matches(focus.orderId)
+        ) {
+            parsed.copy(platformOrderId = focus.orderId)
+        } else {
+            parsed
+        }
         return repository.applySignal(signal, aiAssisted = false, platform = platform)
     }
 
-    private fun buildSignature(snapshot: NotificationSnapshot): String = listOf(
+    private fun buildSignature(
+        snapshot: NotificationSnapshot,
+        focus: FocusNotificationContent?,
+    ): String = listOf(
         snapshot.title?.trim().orEmpty(),
         snapshot.resolvableBody.trim(),
         snapshot.subText?.trim().orEmpty(),
         snapshot.bigTitle?.trim().orEmpty(),
+        focus?.combinedText.orEmpty(),
+        focus?.isCancelled?.toString().orEmpty(),
     ).joinToString("\u0000")
 
     private companion object {
         const val MAX_DEDUP_KEYS = 256
+        val ORDER_ID_PATTERN = Regex("[A-Za-z0-9_\\-]{6,40}")
     }
 }

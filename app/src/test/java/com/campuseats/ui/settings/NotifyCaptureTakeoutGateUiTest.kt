@@ -19,13 +19,13 @@ class NotifyCaptureTakeoutGateUiTest {
     val rule = createComposeRule()
 
     @Test
-    fun releaseModeHidesTakeoutSwitchesAndDiagnosticControls() {
+    fun releaseModeShowsMeituanAndHidesTaobaoAndDiagnosticControls() {
         rule.setThemedContent {
             NotifyCaptureSettingsScreen(
                 permissionGranted = true,
                 ignoredSources = emptyList(),
-                showExperimentalTakeout = false,
-                diagnosticAvailable = true,
+                showExperimentalTaobao = false,
+                diagnosticAvailable = false,
                 auditLogs = emptyList(),
                 zoneId = ZoneId.of("Asia/Shanghai"),
                 onBack = {},
@@ -35,20 +35,20 @@ class NotifyCaptureTakeoutGateUiTest {
             )
         }
 
-        rule.onNodeWithText("外卖待办（实验）").assertDoesNotExist()
-        rule.onNodeWithTag("takeout_platform_switch").assertDoesNotExist()
+        rule.onNodeWithText("外卖待办").assertExists()
+        rule.onNodeWithTag("takeout_platform_switch").assertExists()
         rule.onNodeWithTag("takeout_platform_switch_taobao").assertDoesNotExist()
         rule.onNodeWithTag("takeout_diag_meituan_switch").assertDoesNotExist()
         rule.onNodeWithTag("takeout_diag_taobao_switch").assertDoesNotExist()
     }
 
     @Test
-    fun debugModeExposesTakeoutSwitchesAndDiagnosticControls() {
+    fun debugModeExposesMeituanTaobaoAndDiagnosticControls() {
         rule.setThemedContent {
             NotifyCaptureSettingsScreen(
                 permissionGranted = true,
                 ignoredSources = emptyList(),
-                showExperimentalTakeout = true,
+                showExperimentalTaobao = true,
                 diagnosticAvailable = true,
                 auditLogs = emptyList(),
                 zoneId = ZoneId.of("Asia/Shanghai"),
@@ -59,7 +59,7 @@ class NotifyCaptureTakeoutGateUiTest {
             )
         }
 
-        rule.onNodeWithText("外卖待办（实验）").assertExists()
+        rule.onNodeWithText("外卖待办").assertExists()
         rule.onNodeWithTag("takeout_platform_switch").assertExists()
         rule.onNodeWithTag("takeout_platform_switch_taobao").assertExists()
         rule.onNodeWithTag("takeout_diag_meituan_switch").assertExists()
