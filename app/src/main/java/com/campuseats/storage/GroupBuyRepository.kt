@@ -788,7 +788,9 @@ class GroupBuyRepository(
         }
 
         if (mealDateEpochDay != null) {
-            val activityDate = activity.mealDateEpochDay ?: activityDateEpochDay(activity, zone)
+            val activityDate = activity.mealDateEpochDay ?: MealIdentity.mealDateEpochDay(
+                activity.openAtEpochMillis, activity.cutoffAtEpochMillis, activity.pickupAtEpochMillis, zone,
+            )
             if (activityDate != null && activityDate != mealDateEpochDay) return false
         }
         if (mealSlot != null) {

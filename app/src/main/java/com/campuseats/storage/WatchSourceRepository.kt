@@ -148,18 +148,33 @@ class WatchSourceRepository(
         dao.listForMerchant(merchantId).resolve(globalKeywords.first())
 
     private fun StoredKeywordList.forStorage(global: StoredKeywordList?): StoredKeywordList =
-        normalized().let { if (global == null) it else it.withGlobalOverrides(global) }
+        normalized().withoutStopWordsInOpen().let { if (global == null) it else it.withGlobalOverrides(global) }
+
+    /** 停接词不得混入开团词或触发词（防止旧脏配置导致截单消息被误判为开团）。 */
+    private fun StoredKeywordList.withoutStopWordsInOpen(): StoredKeywordList {
+        val stopSet = stop.map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+        if (stopSet.isEmpty()) return this
+        val cleanedOpen = open.filterNot { it.trim() in stopSet }
+        val cleanedAddOpen = globalAdditions.open.filterNot { it.trim() in stopSet }
+        return if (cleanedOpen.size == open.size && cleanedAddOpen.size == globalAdditions.open.size) {
+            this
+        } else {
+            copy(open = cleanedOpen, globalAdditions = globalAdditions.copy(open = cleanedAddOpen))
+        }
+    }
 
     /** 历史屏蔽词与生效词一同编辑。删除或恢复后不能再由旧列补回。 */
-    private fun WatchSourceEntity.withEditedWords(words: StoredKeywordList): WatchSourceEntity =
-        copy(
-            keywordList = words,
-            triggerKeywords = words.open,
+    private fun WatchSourceEntity.withEditedWords(words: StoredKeywordList): WatchSourceEntity {
+        val sanitized = words.withoutStopWordsInOpen()
+        return copy(
+            keywordList = sanitized,
+            triggerKeywords = sanitized.open,
             ignoredKeywords = ignoredKeywords.filter {
-                it.trim() in words.block && (LocalKeywordCategory.BLOCK !in words.followsGlobal.orEmpty() ||
-                    it.trim() in words.globalAdditions.block)
+                it.trim() in sanitized.block && (LocalKeywordCategory.BLOCK !in sanitized.followsGlobal.orEmpty() ||
+                    it.trim() in sanitized.globalAdditions.block)
             },
         )
+    }
 
     private fun WatchSourceEntity.resolvedWords(global: StoredKeywordList?): StoredKeywordList {
         val legacy = keywordList.followsGlobal == null
@@ -168,7 +183,7 @@ class WatchSourceRepository(
         } else keywordList
         // 旧版历史屏蔽词列可能复制过旧内置配送 / 履约 / 物流词；这些词已改由系统事件路由处理。
         val legacyIgnored = ignoredKeywords.filterNot { it.trim() in LEGACY_DELIVERY_EVENT_WORDS }
-        if (global == null) return local.copy(block = local.block + legacyIgnored).normalized()
+        if (global == null) return local.copy(block = local.block + legacyIgnored).normalized().withoutStopWordsInOpen()
         // 旧版可能只存触发词。补齐缺失的截团和屏蔽词，保留清空的触发条件。
         val inherited = local.followsGlobal ?: LocalKeywordCategory.entries.filter {
             val words = local.words(it)
@@ -190,7 +205,7 @@ class WatchSourceRepository(
             globalAdditions = if (LocalKeywordCategory.BLOCK in inherited) {
                 local.globalAdditions.copy(block = local.globalAdditions.block + legacyIgnored)
             } else local.globalAdditions,
-        ).normalized()
+        ).normalized().withoutStopWordsInOpen()
     }
 
     /** 全局词表首次变更前，按旧值识别旧版复制的词表，之后只按标记继承。 */
@@ -288,6 +303,7 @@ class WatchSourceRepository(
             } else {
                 normalizedKeywords
             }
+            val sanitizedKeywordList = resolvedKeywordList.forStorage(global)
             val resolvedTriggerMode = if (signalCreatesActivity) TriggerMode.ANY_NOTIFICATION else triggerMode
             val entity = WatchSourceEntity(
                 id = existing?.id ?: "ws-${java.util.UUID.randomUUID()}",
@@ -296,14 +312,14 @@ class WatchSourceRepository(
                 sourceType = sourceType,
                 enabled = existing?.enabled ?: true,
                 ignoredKeywords = existing?.ignoredKeywords ?: emptyList(),
-                keywordList = existing?.keywordList ?: resolvedKeywordList.forStorage(global),
+                keywordList = existing?.keywordList ?: sanitizedKeywordList,
                 signalCreatesActivity = false,
                 triggerMode = existing?.triggerMode ?: resolvedTriggerMode,
                 triggerAtAll = existing?.triggerAtAll ?: triggerAtAll ?: newSourceAtAll.first(),
                 triggerSenders = existing?.triggerSenders ?: triggerSenders.map { it.trim() }.filter { it.isNotEmpty() },
                 triggerAttachments = existing?.triggerAttachments
                     ?: triggerAttachments.map { it.name }.distinct(),
-                triggerKeywords = existing?.triggerKeywords ?: unifiedOpen,
+                triggerKeywords = existing?.triggerKeywords ?: sanitizedKeywordList.open,
                 parseMode = existing?.parseMode ?: parseMode,
                 lastPickupPointId = existing?.lastPickupPointId,
                 deliveryMessageMode = existing?.deliveryMessageMode ?: DeliveryMessageMode.UNKNOWN,

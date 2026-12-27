@@ -697,4 +697,36 @@ class WatchSourceRepositoryTest {
             assertThat(source.triggerKeywords).containsExactly("开团")
         }
     }
+
+    @Test
+    fun saveAndResolveStripStopWordsFromOpenAndTriggerKeywords() = runTest {
+        seedMerchant("m-clean")
+        val dirty = StoredKeywordList(
+            open = listOf("开团", "下单", "截单", "停接", "截团"),
+            stop = listOf("截单", "停接", "截团"),
+            block = emptyList(),
+            followsGlobal = emptySet(),
+        )
+        val saved = repository.save(
+            merchantId = "m-clean",
+            sourceName = "面包群",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            keywordList = dirty,
+            triggerKeywords = listOf("开团", "截单", "停接"),
+        )
+        assertThat(saved.keywordList.open).containsExactly("开团", "下单")
+        assertThat(saved.triggerKeywords).containsExactly("开团", "下单")
+
+        // 模拟历史库中已存有污染行：读取时同样清洗掉停接词。
+        val raw = database.watchSourceDao().get(saved.id)!!
+        database.watchSourceDao().upsert(
+            raw.copy(
+                keywordList = dirty,
+                triggerKeywords = listOf("开团", "截单", "停接"),
+            ),
+        )
+        val reloaded = repository.get(saved.id)!!
+        assertThat(reloaded.keywordList.open).containsExactly("开团", "下单")
+        assertThat(reloaded.triggerKeywords).containsExactly("开团", "下单")
+    }
 }
