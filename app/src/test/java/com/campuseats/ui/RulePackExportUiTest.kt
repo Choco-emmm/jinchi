@@ -32,6 +32,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.storage.ChannelPlatform
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.backup.AndroidBackupDocumentStore
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListCover
 import com.campuseats.storage.backup.MessageAccessAdvice
 import com.campuseats.storage.backup.GroupRuleTemplate
 import com.campuseats.storage.backup.RulePack
@@ -57,6 +59,25 @@ import java.io.File
 @Config(sdk = [35])
 class RulePackExportUiTest {
     @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun savingRevisionKeepsExistingPhotoAndMultiWordTheme() {
+        val merchant = RulePackMerchant("饭团", "CAMPUS_GROUP_MEAL")
+        val draft = CampusListDraft(
+            "draft", "午餐", "甲", "", mapOf("entry" to merchant),
+            workId = "work", baseVersion = 1, themes = listOf("校园 午餐"),
+            cover = ListCover(kind = "PHOTO", image = "YWJj"),
+        )
+        var saved: CampusListDraft? = null
+        compose.setThemedContent {
+            RulePackExportScreen(
+                draft.resume(RulePackCatalog(emptyList(), 1L)), onCancel = {}, onSave = {}, onShare = {},
+                draft = draft, onSaveDraft = { saved = it },
+            )
+        }
+        compose.onNodeWithText("保存草稿").performScrollTo().performClick()
+        compose.runOnIdle { assertThat(saved).isEqualTo(draft) }
+    }
 
     @Test
     fun shareProviderGrantsAccessOnlyToRulePackCache() {

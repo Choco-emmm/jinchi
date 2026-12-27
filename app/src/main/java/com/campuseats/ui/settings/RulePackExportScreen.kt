@@ -114,10 +114,13 @@ fun RulePackExportScreen(
         mutableStateOf(draft?.recommendations.orEmpty())
     }
     var showRecommendationPicker by remember { mutableStateOf(false) }
-    val themes = normalizeThemes(themesText.split("、", ",", "，", " ", "　"))
+    val themes = if (draft != null && themesText == draft.themes.joinToString("、")) draft.themes
+    else normalizeThemes(themesText.split("、", ",", "，", " ", "　"))
     val cover = run {
         val illustration = coverIllustration.trim().ifBlank { null }
-        if (coverKind == ListCover.KIND_COLLAGE && illustration == null) null
+        val existing = draft?.cover
+        if (existing != null && existing.kind == coverKind && existing.illustration.orEmpty() == coverIllustration) existing
+        else if (coverKind == ListCover.KIND_COLLAGE && illustration == null) null
         else ListCover(kind = coverKind, illustration = illustration)
     }
 

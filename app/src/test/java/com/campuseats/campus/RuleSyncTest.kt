@@ -24,6 +24,8 @@ import com.campuseats.storage.SuspectedRuleCandidate
 import com.campuseats.storage.SuspectedRuleCategory
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListCover
+import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.testutil.FakeClock
@@ -526,6 +528,75 @@ class RuleSyncTest {
         assertThat(result.outcome).isEqualTo(BatchSubmitItemResult.Outcome.FAILED)
         assertThat(result.message).contains("merchants[0].ruleNote")
         assertThat(result.message).contains("contact_or_link")
+    }
+
+    @Test
+    fun syncingOneCutoffKeepsTheSameCompleteWorkAsOrdinaryRevision() = runBlocking {
+        val ids = listOf("甲", "乙").map { name ->
+            container.merchantRepository.createMerchant(
+                MerchantDraft(
+                    name = name, supplyMode = SupplyMode.CAMPUS_GROUP_MEAL, channels = emptyList(),
+                    bookingWindowRules = listOf(lunchRule(cutoffMinute = 660)),
+                ),
+            ).merchant.id
+        }
+        val draft = CampusListDraft(
+            java.util.UUID.randomUUID().toString(), "午餐", "作者甲", "周一",
+            ids.zip(listOf("甲", "乙")).associate { (id, name) ->
+                id to RulePackMerchant(name, "CAMPUS_GROUP_MEAL",
+                    bookingWindowRules = listOf(lunchRule(cutoffMinute = 660)))
+            }, "示例大学", "北区", owner = OWNER_ID,
+            themes = listOf("午餐"), cover = ListCover("ILLUSTRATION", "rice"),
+            sourceWorkId = "origin", sourceVersion = 1, sourceAuthor = "林", sourceName = "出处",
+            sourceEntryIds = mapOf(ids.first() to "source"),
+            recommendations = listOf(
+                ListRecommendation(name = "豆花", reason = "少糖"),
+                ListRecommendation(name = "二食堂", kind = "PLACE"),
+            ),
+        )
+        val submitted = container.authorAccount.submit(OWNER_ID, draft, draft.forReview("作者甲"))
+        val work = fakeService.approvePending(submitted.id)
+        val sync = container.campusRuleSyncService
+        sync.recordSubmittedWork(OWNER_ID, draft, work)
+        container.merchantRepository.updateBookingWindowRules(ids.first(), listOf(lunchRule(cutoffMinute = 630)))
+        val staged = sync.stageIntoDrafts(
+            OWNER_ID, setOf(SyncSelectionKey(work.id, work.entryIds.first(), ShareableField.BOOKING_WINDOWS)),
+        ).single()
+        val ordinary = work.correction(OWNER_ID)
+        val changed = ordinary.copy(merchants = ordinary.merchants.mapValues { (id, merchant) ->
+            if (id == work.entryIds.first()) merchant.copy(bookingWindowRules = listOf(lunchRule(cutoffMinute = 630)))
+            else merchant
+        })
+        assertThat(staged.forReview("作者甲")).isEqualTo(changed.forReview("作者甲"))
+        sync.submitStagedWorks(OWNER_ID, "作者甲", setOf(staged.id))
+        assertThat(fakeService.liveWork(work.id).content).isEqualTo(changed.forReview("作者甲"))
+    }
+
+    @Test
+    fun ordinaryAndBatchReviewsAgreeOnItemOnlyDraftChangesAndStaleBase() = runBlocking {
+        val item = ListRecommendation(name = "豆花")
+        val place = ListRecommendation(name = "食堂", kind = "PLACE")
+        val original = CampusListDraft(
+            java.util.UUID.randomUUID().toString(), "午餐", "作者甲", "", emptyMap(),
+            "示例大学", "北区", recommendations = listOf(item, place),
+        )
+        val submitted = container.authorAccount.submit(OWNER_ID, original, original.forReview("作者甲"))
+        val work = fakeService.approvePending(submitted.id)
+        val sync = container.campusRuleSyncService
+        sync.recordSubmittedWork(OWNER_ID, original, work)
+        val draft = work.correction(OWNER_ID).copy(
+            recommendations = listOf(item.copy(reason = "少糖"), ListRecommendation(name = "年糕")),
+        )
+        container.campusListDraftStore.save(draft)
+        val review = sync.stagedWorkReviews(OWNER_ID).single()
+        assertThat(review).isEqualTo(draft.revisionReview(work))
+        assertThat(review.changedMerchantCount).isEqualTo(0)
+        assertThat(review.changeSummary).isEqualTo("新增 1 项 · 修改 1 项 · 移除 1 项")
+        sync.syncWorks(OWNER_ID, listOf(work.copy(contentVersion = 2)))
+        assertThat(sync.stagedWorkReviews(OWNER_ID).single().canSubmitNow).isFalse()
+        val result = sync.submitStagedWorks(OWNER_ID, "作者甲", setOf(draft.id)).single()
+        assertThat(result.outcome).isEqualTo(BatchSubmitItemResult.Outcome.FAILED)
+        assertThat(container.campusListDraftStore.list().single()).isEqualTo(draft)
     }
 
     private suspend fun publishWorkFromLocal(

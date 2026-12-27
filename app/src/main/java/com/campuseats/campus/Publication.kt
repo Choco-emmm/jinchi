@@ -93,6 +93,7 @@ data class AuthorWork(
             themes = content.themes,
             cover = content.cover,
             recommendations = content.recommendations,
+            hasRevisionDetails = true,
         )
     }
 }
@@ -180,6 +181,13 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
         if (draft.baseVersion > 0) {
             put("baseVersion", draft.baseVersion)
             put("entryIds", wire.encodeToJsonElement(draft.merchants.keys.map { draft.entryIds[it] }))
+        }
+        if (draft.hasRevisionDetails && draft.baseVersion > 0) {
+            put("clearedFields", buildJsonArray {
+                if (content.themes.isEmpty()) add("themes")
+                if (content.cover == null) add("cover")
+                if (content.recommendations.isEmpty()) add("recommendations")
+            })
         }
         put("content", wire.encodeToJsonElement(textOnlyContent))
     }))

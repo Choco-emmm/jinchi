@@ -37,6 +37,8 @@ data class CampusListDraft(
     val cover: ListCover? = null,
     /** 食单推荐的具体单品/场所；旧草稿缺字段回落空列表。 */
     val recommendations: List<ListRecommendation> = emptyList(),
+    /** 旧批量修订没有带回这些字段，不能把默认空值解释为删除。 */
+    val hasRevisionDetails: Boolean = false,
 ) {
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }
