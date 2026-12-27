@@ -132,10 +132,10 @@ internal fun GroupBuyChalkboard(
                 .background(semantic.chalkboard)
                 .border(BorderStroke(1.5.dp, semantic.chalkboardBorder), shape)
                 .clickable { onOpenActivity(first) }
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("group_chalkboard"),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Column(
                 modifier = Modifier.weight(1f),
@@ -156,6 +156,15 @@ internal fun GroupBuyChalkboard(
                         fontWeight = FontWeight.Bold,
                         color = semantic.chalkboardAccent,
                     )
+                    Text(
+                        text = merchantName,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = semantic.onChalkboard,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     if (urgentActivities.size > 1) {
                         Text(
                             text = "共 ${urgentActivities.size} 场",
@@ -165,30 +174,16 @@ internal fun GroupBuyChalkboard(
                     }
                 }
                 Text(
-                    text = merchantName,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = semantic.onChalkboard,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = metaLine,
-                    style = MaterialTheme.typography.labelMedium.tabularNumerals(),
+                    text = buildString {
+                        append(metaLine)
+                        if (pointsText.isNotBlank()) append(" · $pointsText")
+                    },
+                    style = MaterialTheme.typography.labelSmall.tabularNumerals(),
                     fontWeight = FontWeight.SemiBold,
                     color = semantic.chalkboardAccent,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                if (pointsText.isNotBlank()) {
-                    Text(
-                        text = "取餐：$pointsText",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = semantic.onChalkboard.copy(alpha = 0.82f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
             }
             ActivityFoodArt(activity = first, orders = emptyList())
         }
@@ -308,7 +303,7 @@ private fun InlineTextToggle(
         modifier = Modifier
             .testTag(tag)
             .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 6.dp),
+            .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
         Text(
@@ -343,12 +338,12 @@ internal fun GroupBuyCompactSearchBar(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 38.dp),
+            .heightIn(min = 32.dp),
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 10.dp, vertical = 6.dp),
+                .padding(horizontal = 10.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {

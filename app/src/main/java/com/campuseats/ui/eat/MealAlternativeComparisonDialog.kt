@@ -108,7 +108,12 @@ internal fun MealAlternativeComparisonDialog(
                     ComparisonViewMode.ROW_BY_ROW
                 }
                 val activeMode = userSelectedMode ?: defaultMode
-                val columnWidth = if (largeFont) 136.dp else 118.dp
+                val labelWidth = 54.dp
+                val columnWidth = when {
+                    largeFont -> 136.dp
+                    entries.size == 2 -> ((maxWidth - labelWidth - 12.dp) / 2).coerceAtLeast(110.dp)
+                    else -> 118.dp
+                }
 
                 Column(
                     modifier = Modifier.fillMaxWidth(),
@@ -303,7 +308,7 @@ private fun SideBySideComparisonTable(
     columnWidth: Dp,
     onChooseEntry: (String) -> Unit,
 ) {
-    val labelWidth = 58.dp
+    val labelWidth = 54.dp
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -325,7 +330,7 @@ private fun SideBySideComparisonTable(
             modifier = Modifier
                 .weight(1f)
                 .horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             entries.forEach { entry ->
                 Column(

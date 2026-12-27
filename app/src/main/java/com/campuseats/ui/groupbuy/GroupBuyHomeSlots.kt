@@ -105,10 +105,18 @@ internal fun rememberGroupBuyHomeSlots(
     val dismissedMealActivities by remember(container) {
         container.preferencesRepository.observeDismissedMealActivities()
     }.collectAsState(initial = emptyList())
-    val alternativeActivityIds = remember(mealAlternatives, targetDay, targetSlot) {
-        mealAlternatives
-            .filter { it.day == targetDay && it.slot == targetSlot }
-            .mapNotNull { it.activityId }
+    val alternativeActivityIds = remember(mealAlternatives, groupBuyActivities, targetDay, targetSlot) {
+        val savedTargets = mealAlternatives.mapNotNull { alt ->
+            alt.activityId?.let { Triple(alt.day, alt.slot, it) }
+        }.toSet()
+        groupBuyActivities
+            .filter { activity ->
+                val (altDay, altSlot) = com.campuseats.ui.eat.resolveActivityAlternativeTarget(
+                    activity, targetDay, targetSlot,
+                )
+                Triple(altDay, altSlot, activity.id) in savedTargets
+            }
+            .map { it.id }
             .toSet()
     }
     val dismissedActivityIds = remember(dismissedMealActivities, targetDay, targetSlot) {
@@ -476,14 +484,29 @@ internal fun rememberGroupBuyHomeSlots(
                 alternativeActivityIds = alternativeActivityIds,
                 dismissedActivityIds = dismissedActivityIds,
                 onAddAlternative = { activity ->
+                    val (altDay, altSlot) = com.campuseats.ui.eat.resolveActivityAlternativeTarget(
+                        activity, targetDay, targetSlot,
+                    )
                     scope.launch {
                         container.preferencesRepository.keepAlternative(
-                            day = targetDay,
-                            slot = targetSlot,
+                            day = altDay,
+                            slot = altSlot,
                             merchantId = activity.merchantId,
                             activityId = activity.id,
                         )
-                        showMessage("已加入本餐备选")
+                        val label = if (altDay == targetDay && altSlot == targetSlot) {
+                            "已加入本餐备选"
+                        } else {
+                            val dayWord = when (altDay - todayEpochDay.toLong()) {
+                                0L -> "今天"
+                                1L -> "明天"
+                                else -> java.time.LocalDate.ofEpochDay(altDay).format(
+                                    java.time.format.DateTimeFormatter.ofPattern("M月d日"),
+                                )
+                            }
+                            "已加入${dayWord}${altSlot.displayName}备选"
+                        }
+                        showMessage(label)
                     }
                 },
                 onDismissForMeal = { activity ->

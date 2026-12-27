@@ -261,11 +261,12 @@ internal fun CatalogImportSuccessGuide(
                     .padding(horizontal = 16.dp, vertical = 12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                val unlinkedGroupBuyItems = groupBuyItems.filter { it.localId !in boundMerchantIds }
                 val (primaryLabel, primaryAction) = when (goal) {
-                    ImportGuideGoal.GROUP_BUY -> if (groupBuyItems.size == 1) {
-                        "关联 ${groupBuyItems.first().name}" to { onLinkMerchant(groupBuyItems.first().localId) }
-                    } else {
-                        "批量关联 ${groupBuyItems.size} 家团餐店" to onBatchLink
+                    ImportGuideGoal.GROUP_BUY -> when (unlinkedGroupBuyItems.size) {
+                        0 -> "完成，去看看" to onSkipLater
+                        1 -> "关联 ${unlinkedGroupBuyItems.first().name}" to { onLinkMerchant(unlinkedGroupBuyItems.first().localId) }
+                        else -> "批量关联 ${unlinkedGroupBuyItems.size} 家团餐店" to onBatchLink
                     }
                     ImportGuideGoal.FLIP -> "开始翻牌选餐" to onStartFlipping
                     ImportGuideGoal.BROWSE -> "逛逛食单里的店" to onBrowseList
@@ -422,7 +423,7 @@ internal fun CatalogImportSuccessGuide(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (groupBuyItems.size > 1) {
+                        if (groupBuyItems.size > 1 && groupBuyItems.any { it.localId !in boundMerchantIds }) {
                             TextButton(
                                 onClick = onBatchLink,
                                 modifier = Modifier.testTag("catalog_import_batch_link"),

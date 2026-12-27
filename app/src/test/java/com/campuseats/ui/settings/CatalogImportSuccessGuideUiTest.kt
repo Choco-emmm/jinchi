@@ -231,4 +231,48 @@ class CatalogImportSuccessGuideUiTest {
         composeRule.onNodeWithTag("catalog_import_primary_action").assertIsDisplayed()
         composeRule.onNodeWithTag("catalog_import_skip_later").assertIsDisplayed()
     }
+
+    @Test
+    fun primaryBatchLinkCta_updatesLiveAsMerchantsAreLinked() {
+        val state = CatalogImportSuccessState(
+            listName = "大学城食单",
+            subtitle = "广工",
+            newlyAddedCount = 3,
+            updatedExistingCount = 0,
+            skippedCount = 0,
+            items = listOf(
+                ImportedMerchantItem("m1", "晴日饭堂", SupplyMode.CAMPUS_GROUP_MEAL.code, "三饭", true, true),
+                ImportedMerchantItem("m2", "云杉食坊", SupplyMode.CAMPUS_GROUP_MEAL.code, "西门", true, true),
+                ImportedMerchantItem("m3", "南风手作", SupplyMode.CAMPUS_GROUP_MEAL.code, "东门", true, true),
+            ),
+        )
+        val boundState = androidx.compose.runtime.mutableStateOf(emptySet<String>())
+        var doneClicked = false
+
+        composeRule.setContent {
+            CampusEatsTheme(darkTheme = false) {
+                CatalogImportSuccessGuide(
+                    state = state,
+                    goal = ImportGuideGoal.GROUP_BUY,
+                    boundMerchantIds = boundState.value,
+                    onLinkMerchant = {},
+                    onBatchLink = {},
+                    onOpenMerchant = {},
+                    onStartFlipping = {},
+                    onBrowseList = {},
+                    onSkipLater = { doneClicked = true },
+                )
+            }
+        }
+
+        composeRule.onNodeWithText("批量关联 3 家团餐店").assertIsDisplayed()
+        composeRule.runOnIdle { boundState.value = setOf("m1") }
+        composeRule.onNodeWithText("批量关联 2 家团餐店").assertIsDisplayed()
+        composeRule.runOnIdle { boundState.value = setOf("m1", "m2") }
+        composeRule.onNodeWithText("关联 南风手作").assertIsDisplayed()
+        composeRule.runOnIdle { boundState.value = setOf("m1", "m2", "m3") }
+        composeRule.onNodeWithText("完成，去看看").assertIsDisplayed().performClick()
+        assertThat(doneClicked).isTrue()
+        composeRule.onNodeWithTag("catalog_import_batch_link").assertDoesNotExist()
+    }
 }

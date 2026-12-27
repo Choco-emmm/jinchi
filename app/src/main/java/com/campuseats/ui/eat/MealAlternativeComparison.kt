@@ -4,7 +4,10 @@ import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationReason
 import com.campuseats.recommend.isPantrySyntheticMerchantId
+import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.DishAlternative
+import com.campuseats.storage.GroupBuyActivity
+import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.MealAlternative
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantStance
@@ -13,6 +16,28 @@ import com.campuseats.storage.SupplyMode
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+
+/**
+ * 解析一条开团活动加入「本餐备选」时应写入的目标日期与餐段：
+ * 校园团餐优先使用活动自身的用餐日与餐段（避免在「今天午餐」视图加入「晚餐」活动后错位为不可订）。
+ */
+internal fun resolveActivityAlternativeTarget(
+    activity: GroupBuyActivity,
+    fallbackDay: Long,
+    fallbackSlot: MealSlot,
+): Pair<Long, MealSlot> {
+    if (activity.activityMode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
+        return fallbackDay to fallbackSlot
+    }
+    val day = activity.mealDateEpochDay ?: fallbackDay
+    val slot = when (activity.mealSlot) {
+        CampusMealSlot.BREAKFAST -> MealSlot.BREAKFAST
+        CampusMealSlot.LUNCH -> MealSlot.LUNCH
+        CampusMealSlot.DINNER -> MealSlot.DINNER
+        null -> fallbackSlot
+    }
+    return day to slot
+}
 
 /**
  * 统一的本餐备选对比条目，用于并排与逐行视图共用同一份口径。

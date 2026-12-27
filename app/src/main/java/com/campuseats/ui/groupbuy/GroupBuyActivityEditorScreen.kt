@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -1602,19 +1603,19 @@ fun GroupQuickCaptureBar(
         Spacer(Modifier.weight(1f))
         OutlinedButton(
             onClick = onPickScreenshot,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            modifier = Modifier.testTag("group_capture_pick"),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+            modifier = Modifier.heightIn(min = 30.dp).testTag("group_capture_pick"),
         ) {
-            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(15.dp))
+            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(14.dp))
             Spacer(Modifier.width(4.dp))
-            Text("截屏识别", style = MaterialTheme.typography.labelMedium)
+            Text("截屏识别", style = MaterialTheme.typography.labelSmall)
         }
         OutlinedButton(
             onClick = onCreateActivity,
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-            modifier = Modifier.testTag("create_group_activity_button"),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+            modifier = Modifier.heightIn(min = 30.dp).testTag("create_group_activity_button"),
         ) {
-            Text("新建活动", style = MaterialTheme.typography.labelMedium)
+            Text("新建活动", style = MaterialTheme.typography.labelSmall)
         }
     }
 }

@@ -378,7 +378,7 @@ fun GroupBuysAndLeadsSection(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         var adjustingSuggestion by remember(windowSuggestion?.dedupeKey) {
             mutableStateOf<BookingWindowSuggestion?>(null)
@@ -474,17 +474,32 @@ fun GroupBuysAndLeadsSection(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionHeader(
-                title = "开团活动时间线",
-                subtitle = headerSubtitle,
+            Row(
                 modifier = Modifier.weight(1f),
-            )
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = "开团活动时间线",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Text(
+                    text = headerSubtitle,
+                    style = MaterialTheme.typography.labelSmall.tabularNumerals(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 var moreMenuOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
                         onClick = { moreMenuOpen = true },
-                        modifier = Modifier.size(36.dp).testTag("group_more_menu"),
+                        modifier = Modifier.size(32.dp).testTag("group_more_menu"),
                     ) {
                         Icon(Icons.Default.MoreVert, contentDescription = "更多操作", tint = MaterialTheme.colorScheme.onSurface)
                     }
@@ -504,12 +519,12 @@ fun GroupBuysAndLeadsSection(
                 }
                 Button(
                     onClick = { quickChooserOpen = true },
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.heightIn(min = 34.dp).testTag("quick_record_order"),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                    modifier = Modifier.heightIn(min = 30.dp).testTag("quick_record_order"),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("记跟团", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text("记跟团", style = MaterialTheme.typography.labelMedium, maxLines = 1, softWrap = false)
                 }
             }
         }
@@ -1191,7 +1206,7 @@ private fun SegmentTabRow(
                         onClick = { onSegmentChange(candidate) },
                     )
                     .testTag("segment_${candidate.name}")
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -1997,9 +2012,9 @@ private fun ActivityCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 9.dp)
+            .padding(vertical = 5.dp)
             .testTag("activity_card_$index"),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2275,7 +2290,6 @@ private fun ActivityCard(
                         },
                         modifier = Modifier
                             .clickable(onClick = onAddAlternative)
-                            .padding(vertical = 2.dp)
                             .testTag("add_alternative_${activity.id}"),
                     )
                     Text(
@@ -2284,7 +2298,6 @@ private fun ActivityCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier
                             .clickable(onClick = onDismissForMeal)
-                            .padding(vertical = 2.dp)
                             .testTag("dismiss_for_meal_${activity.id}"),
                     )
                 }

@@ -67,4 +67,35 @@ class MealAlternativeAndDismissalTest {
         prefs.restoreMealActivity(today, MealSlot.LUNCH, "activity-1")
         assertThat(prefs.observeDismissedMealActivities().first()).isEmpty()
     }
+
+    @Test
+    fun resolveActivityAlternativeTarget_usesCampusActivityMealSlotInsteadOfFallback() {
+        val today = 20_370L
+        val dinnerActivity = GroupBuyActivity(
+            id = "dinner-1",
+            merchantId = "m-1",
+            activityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
+            channelEntryId = null,
+            openAtEpochMillis = null,
+            cutoffAtEpochMillis = null,
+            cutoffIsEstimated = false,
+            pickupAtEpochMillis = null,
+            summary = "晚餐黑椒牛柳意面",
+            isClosed = false,
+            disposition = GroupBuyDisposition.PENDING,
+            manuallyEdited = false,
+            mealDateEpochDay = today,
+            mealSlot = CampusMealSlot.DINNER,
+            createdAtEpochMillis = 0L,
+            updatedAtEpochMillis = 0L,
+        )
+        // When Today is on lunch, adding a dinner activity must route to (today, DINNER).
+        val (day, slot) = com.campuseats.ui.eat.resolveActivityAlternativeTarget(
+            activity = dinnerActivity,
+            fallbackDay = today,
+            fallbackSlot = MealSlot.LUNCH,
+        )
+        assertThat(day).isEqualTo(today)
+        assertThat(slot).isEqualTo(MealSlot.DINNER)
+    }
 }
