@@ -116,6 +116,8 @@ fun FoodListEditorScreen(
     menuItems: List<MenuItem> = emptyList(),
     onSaveManualToMerchantLibrary: ((ManualRecommendationEntry) -> Unit)? = null,
     modifier: Modifier = Modifier,
+    initialFixTarget: String? = null,
+    onFixTargetOpened: () -> Unit = {},
 ) {
     val draft by controller.currentDraft.collectAsState()
     val saveState by controller.saveState.collectAsState()
@@ -136,6 +138,17 @@ fun FoodListEditorScreen(
     var editingMerchantKey by remember { mutableStateOf<String?>(null) }
     var editingRecommendation by remember { mutableStateOf<ListRecommendation?>(null) }
     val editorListState = rememberLazyListState()
+
+    androidx.compose.runtime.LaunchedEffect(initialFixTarget) {
+        val target = initialFixTarget ?: return@LaunchedEffect
+        val key = target.substringAfter(':')
+        when (target.substringBefore(':')) {
+            "merchant" -> editingMerchantKey = key.takeIf { it in draft.merchants }
+            "recommendation" -> editingRecommendation = draft.recommendations.find { it.id == key }
+            "editor" -> showAddDialog = true
+        }
+        onFixTargetOpened()
+    }
 
     val handleBack: () -> Unit = {
         scope.launch {
@@ -1455,6 +1468,7 @@ private fun MerchantEditDialog(
     var name by remember(merchant) { mutableStateOf(merchant.name) }
     var intro by remember(merchant) { mutableStateOf(merchant.publicIntro.orEmpty()) }
     var selectedSection by remember(merchant, currentSection) { mutableStateOf(currentSection) }
+    var pickup by remember(merchant) { mutableStateOf(merchant.pickupPoints.joinToString("\n")) }
 
     AlertDialog(
         properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -1464,7 +1478,7 @@ private fun MerchantEditDialog(
             .testTag("food_list_editor_item_dialog"),
         title = { Text("编辑推荐商家") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 OutlinedTextField(
                     value = name,
                     onValueChange = { name = it },
@@ -1489,8 +1503,17 @@ private fun MerchantEditDialog(
                     selectedSection = selectedSection,
                     onSelect = { selectedSection = it },
                 )
+                if (!merchant.isPlaceEntry) {
+                    OutlinedTextField(
+                        value = pickup,
+                        onValueChange = { pickup = it },
+                        label = { Text("取餐点（每行一个）") },
+                        maxLines = 3,
+                        modifier = Modifier.fillMaxWidth().testTag("food_list_editor_item_pickup"),
+                    )
+                }
                 Text(
-                    text = "只修改这份食单里的推荐文案，不会改动你的本机商家库。",
+                    text = "只修改这份食单，不会改动本机商家库。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1512,6 +1535,7 @@ private fun MerchantEditDialog(
                         merchant.copy(
                             name = name.trim(),
                             publicIntro = intro.trim().ifEmpty { null },
+                            pickupPoints = pickup.lines().map { it.trim() }.filter { it.isNotEmpty() }.distinct(),
                         ),
                         selectedSection,
                     )

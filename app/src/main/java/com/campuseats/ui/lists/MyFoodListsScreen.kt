@@ -63,6 +63,7 @@ fun MyFoodListsScreen(
     onCreateQuickDraft: (String) -> Unit,
     onOpenFullEditor: () -> Unit,
     onOpenItem: (MyFoodListItem) -> Unit,
+    onOpenStatus: ((MyFoodListItem) -> Unit)? = null,
     onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
     onOpenImported: () -> Unit,
     onOpenPending: () -> Unit,
@@ -265,6 +266,7 @@ fun MyFoodListsScreen(
                     item = item,
                     busy = busy,
                     onClick = { onOpenItem(item) },
+                    onOpenStatus = onOpenStatus?.let { handler -> { handler(item) } },
                     onOpenMerge = onOpenMerge,
                 )
             }
@@ -283,6 +285,7 @@ private fun MyFoodListCard(
     item: MyFoodListItem,
     busy: Boolean,
     onClick: () -> Unit,
+    onOpenStatus: (() -> Unit)? = null,
     onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
 ) {
     JinchiCard(
@@ -343,6 +346,21 @@ private fun MyFoodListCard(
                     modifier = Modifier.testTag("my_food_list_action_${item.key}"),
                 ) {
                     Text(item.actionLabel)
+                }
+
+                if (onOpenStatus != null && item.work != null) {
+                    val statusActionLabel = when (item.status) {
+                        MyFoodListStatus.PENDING_REVIEW -> "查看进度"
+                        MyFoodListStatus.NEEDS_CHANGES -> "退回原因"
+                        else -> "发布状态"
+                    }
+                    TextButton(
+                        onClick = onOpenStatus,
+                        enabled = !busy,
+                        modifier = Modifier.testTag("my_food_list_status_${item.key}"),
+                    ) {
+                        Text(statusActionLabel)
+                    }
                 }
 
                 val draft = item.draft
