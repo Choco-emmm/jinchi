@@ -100,6 +100,7 @@ internal fun DiscoverLists(
     onOpenDraft: (CampusListDraft) -> Unit = {},
     onEditWork: (String, AuthorWork) -> Unit = { _, _ -> },
     onImported: () -> Unit,
+    onImportSuccess: (CatalogImportSuccessState) -> Unit = { onImported() },
     pendingResume: PendingListImports.Entry? = null,
     onResumeConsumed: () -> Unit = {},
     receiveFromInbox: Boolean = false,
@@ -384,8 +385,18 @@ internal fun DiscoverLists(
                                 try { container.contactChecks.save(receipts, summary.localMerchantIds) }
                                 catch (_: java.io.IOException) { onMessage("已导入，但无法保存联系方式核对凭据。") }
                                 review = null
-                                onMessage(summary.listImportResult())
-                                onImported()
+                                val privateSuccess = buildCatalogImportSuccessState(
+                                    listName = "私人分享",
+                                    subtitle = "${latest.source.items.size} 家店",
+                                    preview = checked,
+                                    summary = summary,
+                                    selectedIds = ids,
+                                )
+                                if (privateSuccess.newlyAddedCount > 0) {
+                                    onImportSuccess(privateSuccess)
+                                } else {
+                                    onMessage(zeroNewImportMessage(privateSuccess))
+                                }
                             }
                             is PendingReview.Template -> {
                                 val summary = container.backupService.confirmTemplate(
@@ -395,8 +406,18 @@ internal fun DiscoverLists(
                                 active = null
                                 reloadPending()
                                 review = null
-                                onMessage(summary.listImportResult())
-                                onImported()
+                                val templateSuccess = buildCatalogImportSuccessState(
+                                    listName = latest.entry.name,
+                                    subtitle = "",
+                                    preview = latest.preview,
+                                    summary = summary,
+                                    selectedIds = checkNotNull(latest.preview.reviewedIds),
+                                )
+                                if (templateSuccess.newlyAddedCount > 0) {
+                                    onImportSuccess(templateSuccess)
+                                } else {
+                                    onMessage(zeroNewImportMessage(templateSuccess))
+                                }
                             }
                             is PendingReview.Catalog -> {
                                 var delivered = latest.contactsDelivery
@@ -455,14 +476,21 @@ internal fun DiscoverLists(
                                 if (result.rows.isEmpty()) {
                                     onMessage("已跳过全部商家")
                                 } else {
-                                    onMessage(buildString {
-                                        append(result.summary.listImportResult())
-                                        if (outcome.contactableMerchants.isNotEmpty()) {
-                                            append("；其中 ${outcome.contactableMerchants.size} 家可联系老板进群：")
-                                            append(outcome.contactableMerchants.joinToString("、"))
-                                        }
-                                    })
-                                    onImported()
+                                    val catalogSuccess = buildCatalogImportSuccessState(
+                                        listName = delivered.content.name,
+                                        subtitle = listOfNotNull(
+                                            delivered.content.school.trim().takeIf { it.isNotEmpty() },
+                                            delivered.content.campus.trim().takeIf { it.isNotEmpty() },
+                                        ).joinToString(" · "),
+                                        preview = checked,
+                                        summary = result.summary,
+                                        selectedIds = checkNotNull(checked.reviewedIds),
+                                    )
+                                    if (catalogSuccess.newlyAddedCount > 0) {
+                                        onImportSuccess(catalogSuccess)
+                                    } else {
+                                        onMessage(zeroNewImportMessage(catalogSuccess))
+                                    }
                                 }
                             }
                         }
@@ -479,6 +507,7 @@ internal fun DiscoverLists(
             onCancel = { multiSource = null; bulkMode = false },
             onMessage = onMessage,
             onImported = { onImported() },
+            onImportSuccess = onImportSuccess,
         )
     }
 

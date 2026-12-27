@@ -65,6 +65,7 @@ internal fun MultiSourceImportDialog(
     onCancel: () -> Unit,
     onMessage: (String) -> Unit,
     onImported: () -> Unit,
+    onImportSuccess: (CatalogImportSuccessState) -> Unit = { onImported() },
 ) {
     val scope = rememberCoroutineScope()
     var deliveries by remember { mutableStateOf<List<MultiSourceDelivery>>(emptyList()) }
@@ -219,9 +220,31 @@ internal fun MultiSourceImportDialog(
                                             }
                                         }
                                     }
-                                    val total = results.sumOf { it.rows.size }
-                                    onMessage(if (total == 0) "已跳过全部商家" else "已导入 $total 个推荐条目")
-                                    onImported()
+                                    val newlyAdded = results.sumOf { it.summary.merchantsAdded }
+                                    val updatedExisting = results.sumOf { it.summary.merchantsFilled ?: 0 }
+                                    val skippedCount = results.sumOf { it.summary.skipped }
+                                    val committedDeliveries = deliveries.filter { it.work.id in selectedWorkIds }
+                                    val importedItems = committedDeliveries.zip(results) { delivery, result ->
+                                        buildCatalogImportSuccessState(
+                                            listName = delivery.work.name,
+                                            subtitle = "",
+                                            preview = delivery.preview,
+                                            summary = result.summary,
+                                        ).items
+                                    }.flatten().distinctBy { it.localId }
+                                    val multiSuccess = CatalogImportSuccessState(
+                                        listName = if (works.size == 1) works.first().name else "${works.size} 份食单",
+                                        subtitle = "",
+                                        newlyAddedCount = newlyAdded,
+                                        updatedExistingCount = updatedExisting,
+                                        skippedCount = skippedCount,
+                                        items = importedItems,
+                                    )
+                                    if (multiSuccess.newlyAddedCount > 0) {
+                                        onImportSuccess(multiSuccess)
+                                    } else {
+                                        onMessage(zeroNewImportMessage(multiSuccess))
+                                    }
                                     onCancel()
                                 } catch (cancelled: CancellationException) {
                                     throw cancelled
