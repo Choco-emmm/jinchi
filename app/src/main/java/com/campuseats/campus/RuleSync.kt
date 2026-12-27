@@ -828,7 +828,9 @@ class CampusRuleSyncService(
     }
 
     private fun findDraftForWork(drafts: List<CampusListDraft>, work: AuthorWork): CampusListDraft? =
-        drafts.firstOrNull { it.workId == work.id && it.baseVersion == work.contentVersion }
+        drafts.firstOrNull()?.owner?.let { owner ->
+            findRevisionDraft(drafts, owner, work.id, work.contentVersion)
+        }
 
     private fun seedSnapshotForMerchant(
         localId: String,
