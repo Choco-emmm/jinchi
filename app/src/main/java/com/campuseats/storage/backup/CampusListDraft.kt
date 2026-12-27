@@ -43,7 +43,18 @@ data class CampusListDraft(
     val scopeKind: String = "SINGLE_CAMPUS",
     val scopeTargets: List<com.campuseats.campus.CampusScopeTarget> = emptyList(),
     val region: String = "",
+    val sortOrder: Int = 0,
+    val createdAtEpochMillis: Long = 0L,
+    val updatedAtEpochMillis: Long = 0L,
+    /** 预留给分区内容（C06/C07）往返；公开投影不带出。 */
+    val sections: List<String> = emptyList(),
+    val titleCustomized: Boolean = false,
+    val coverCustomized: Boolean = false,
 ) {
+    val isRevisionDraft: Boolean get() = workId != null
+    val isDerivedCopy: Boolean get() = workId == null && sourceWorkId != null
+    val isPrivateList: Boolean get() = workId == null
+
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }
         val saved = merchants.map { (id, merchant) ->
@@ -73,29 +84,150 @@ fun CampusListDraft.displayTitle(): String {
 }
 
 class CampusListDraftStore(private val directory: File) {
-    suspend fun list(): List<CampusListDraft> = withContext(Dispatchers.IO) {
-        directory.listFiles().orEmpty().filter { it.extension == "json" }
-            .sortedByDescending { it.lastModified() }
-            .map { backupJson.decodeFromString<CampusListDraft>(it.readText()) }
-    }
+    private val lock = Any()
+    private val orderFile get() = File(directory, ORDER_FILE)
 
-    suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
-        val id = UUID.fromString(draft.id)
+    private fun readOrder(): List<String> = runCatching {
+        backupJson.decodeFromString<List<String>>(orderFile.readText())
+    }.getOrDefault(emptyList())
+
+    private fun atomicWrite(target: File, text: String) {
         directory.mkdirs()
         val temp = File.createTempFile("draft", ".tmp", directory)
         try {
-            temp.writeText(backupJson.encodeToString(draft))
-            Files.move(temp.toPath(), File(directory, "$id.json").toPath(),
+            temp.writeText(text)
+            Files.move(temp.toPath(), target.toPath(),
                 StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             temp.delete()
         }
+    }
+
+    private fun writeOrder(ids: List<String>) = atomicWrite(orderFile, backupJson.encodeToString(ids.distinct()))
+
+    private fun fileOf(draftId: String): File? =
+        runCatching { File(directory, "${UUID.fromString(draftId)}.json") }.getOrNull()
+
+    private fun read(draftId: String): CampusListDraft? {
+        val f = fileOf(draftId)?.takeIf { it.exists() } ?: return null
+        return runCatching { backupJson.decodeFromString<CampusListDraft>(f.readText()) }.getOrNull()
+    }
+
+    private fun write(draft: CampusListDraft) {
+        val id = UUID.fromString(draft.id)
+        atomicWrite(File(directory, "$id.json"), backupJson.encodeToString(draft))
+    }
+
+    private fun listLocked(): List<CampusListDraft> {
+        val order = readOrder().withIndex().associate { it.value to it.index }
+        return directory.listFiles().orEmpty()
+            .filter { it.extension == "json" && it.name != ORDER_FILE }
+            .mapNotNull { f -> runCatching { backupJson.decodeFromString<CampusListDraft>(f.readText()) to f.lastModified() }.getOrNull() }
+            .sortedWith(
+                compareBy<Pair<CampusListDraft, Long>> { order[it.first.id] ?: Int.MAX_VALUE }
+                    .thenBy { it.first.sortOrder }
+                    .thenByDescending { it.second },
+            )
+            .map { it.first }
+    }
+
+    suspend fun list(): List<CampusListDraft> = withContext(Dispatchers.IO) { synchronized(lock) { listLocked() } }
+
+    suspend fun save(draft: CampusListDraft) = withContext(Dispatchers.IO) {
+        synchronized(lock) { write(draft) }
         Unit
     }
 
     suspend fun delete(draftId: String) = withContext(Dispatchers.IO) {
-        val id = runCatching { UUID.fromString(draftId) }.getOrNull() ?: return@withContext
-        File(directory, "$id.json").delete()
+        synchronized(lock) {
+            fileOf(draftId)?.delete()
+            if (orderFile.exists()) writeOrder(readOrder() - draftId)
+        }
         Unit
+    }
+
+    /** 离线新建私人食单：只需名称；每次生成新 UUID，同名不会互相覆盖。新单排在最前。 */
+    suspend fun createPrivate(name: String, nowEpochMillis: Long): CampusListDraft = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val existing = listLocked()
+            val draft = CampusListDraft(
+                id = UUID.randomUUID().toString(), name = name.trim(), author = "", note = "",
+                merchants = emptyMap(), createdAtEpochMillis = nowEpochMillis,
+                updatedAtEpochMillis = nowEpochMillis, titleCustomized = name.isNotBlank(),
+            )
+            write(draft)
+            writeOrder(listOf(draft.id) + existing.map { it.id })
+            draft
+        }
+    }
+
+    private fun mutate(draftId: String, now: Long, change: (CampusListDraft) -> CampusListDraft?): CampusListDraft? =
+        synchronized(lock) {
+            val current = read(draftId) ?: return null
+            val next = change(current) ?: return null
+            val stamped = next.copy(updatedAtEpochMillis = now)
+            write(stamped)
+            stamped
+        }
+
+    suspend fun rename(draftId: String, newName: String, nowEpochMillis: Long): CampusListDraft? =
+        withContext(Dispatchers.IO) {
+            mutate(draftId, nowEpochMillis) { it.copy(name = newName.trim(), titleCustomized = true) }
+        }
+
+    /** 按给定顺序持久化；未列出的草稿保持相对顺序排在后面。 */
+    suspend fun reorder(orderedDraftIds: List<String>) = withContext(Dispatchers.IO) {
+        synchronized(lock) {
+            val all = listLocked().map { it.id }
+            val head = orderedDraftIds.filter { it in all }.distinct()
+            val full = head + all.filterNot { it in head }
+            full.forEachIndexed { index, id ->
+                read(id)?.takeIf { it.sortOrder != index }?.let { write(it.copy(sortOrder = index)) }
+            }
+            writeOrder(full)
+        }
+        Unit
+    }
+
+    /** 同一本机商家可加入多张食单；同一张里重复加入返回 false。 */
+    suspend fun addLocalMerchant(
+        draftId: String, localMerchantId: String, merchant: RulePackMerchant, nowEpochMillis: Long,
+    ): Boolean = withContext(Dispatchers.IO) {
+        var added = false
+        mutate(draftId, nowEpochMillis) { d ->
+            if (localMerchantId in d.merchants) null
+            else { added = true; d.copy(merchants = d.merchants + (localMerchantId to merchant)) }
+        }
+        added
+    }
+
+    suspend fun removeLocalMerchant(draftId: String, localMerchantId: String, nowEpochMillis: Long): CampusListDraft? =
+        withContext(Dispatchers.IO) {
+            mutate(draftId, nowEpochMillis) { d ->
+                if (localMerchantId !in d.merchants) d
+                else d.copy(
+                    merchants = d.merchants - localMerchantId,
+                    entryIds = d.entryIds - localMerchantId,
+                    sourceEntryIds = d.sourceEntryIds - localMerchantId,
+                )
+            }
+        }
+
+    /** 手填店铺/单品推荐：按稳定 id 去重，不创建任何占位商家。 */
+    suspend fun addManualRecommendation(draftId: String, rec: ListRecommendation, nowEpochMillis: Long): CampusListDraft? =
+        withContext(Dispatchers.IO) {
+            mutate(draftId, nowEpochMillis) { d ->
+                if (d.recommendations.any { it.id == rec.id }) d
+                else d.copy(recommendations = d.recommendations + rec)
+            }
+        }
+
+    suspend fun removeRecommendation(draftId: String, recId: String, nowEpochMillis: Long): CampusListDraft? =
+        withContext(Dispatchers.IO) {
+            mutate(draftId, nowEpochMillis) { d -> d.copy(recommendations = d.recommendations.filterNot { it.id == recId }) }
+        }
+
+    private companion object {
+        const val ORDER_FILE = "order.json"
     }
 }
