@@ -192,6 +192,7 @@ fun EatDecisionSection(
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     targetSelector: (@Composable () -> Unit)? = null,
     onAskAi: (() -> Unit)? = null,
+    aiConfigured: Boolean = true,
 ) {
     var index by state::cursor
     var history by state::history
@@ -702,6 +703,7 @@ fun EatDecisionSection(
                 onChooseDishAlternative = onChooseDishAlternative,
                 onSaveDishMerchant = onSaveDishMerchant,
                 onOpenDish = onOpenDish,
+                aiConfigured = aiConfigured,
                 merchantNames = merchants.associate { it.merchant.id to it.merchant.name } +
                     recommendations.mapNotNull { rec ->
                         rec.pantryItem?.let { pantry ->
