@@ -237,8 +237,7 @@ class GroupBuyUiTest {
         composeRule.onNodeWithText("待核实").assertIsDisplayed()
         composeRule.onNodeWithText("待核实 0 条").assertDoesNotExist()
         composeRule.onNodeWithText("捕获线索收件箱").assertDoesNotExist()
-        composeRule.onAllNodesWithText("暂无开团活动，点记跟团新建或从线索转化。")
-            .onFirst()
+        composeRule.onNodeWithTag("group_buy_empty_NO_MERCHANTS")
             .performScrollTo()
             .assertIsDisplayed()
 
@@ -1839,7 +1838,7 @@ class GroupBuyUiTest {
                 )
             }
         }
-        composeRule.onNodeWithText("暂无开团活动，点记跟团新建或从线索转化。")
+        composeRule.onNodeWithTag("group_buy_empty_NO_MERCHANTS")
             .performScrollTo()
             .assertIsDisplayed()
     }

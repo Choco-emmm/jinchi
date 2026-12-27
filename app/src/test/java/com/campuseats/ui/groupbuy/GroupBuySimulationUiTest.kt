@@ -154,10 +154,8 @@ class GroupBuySimulationUiTest {
 
         // Zero write callbacks fired; empty state remains intact
         assertThat(anyWriteCallbackCalled).isFalse()
-        assertThat(
-            composeRule.onAllNodesWithText("暂无开团活动，点记跟团新建或从线索转化。")
-                .fetchSemanticsNodes(),
-        ).isNotEmpty()
+        composeRule.onNodeWithTag("group_buy_empty_NO_MERCHANTS").assertIsDisplayed()
+        composeRule.onNodeWithTag("group_buy_try_simulation").assertIsDisplayed()
     }
 
     @Test
