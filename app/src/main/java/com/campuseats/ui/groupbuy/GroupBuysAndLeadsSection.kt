@@ -39,6 +39,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -304,7 +305,7 @@ fun GroupBuysAndLeadsSection(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         var adjustingSuggestion by remember(windowSuggestion?.dedupeKey) {
             mutableStateOf<BookingWindowSuggestion?>(null)
@@ -372,19 +373,45 @@ fun GroupBuysAndLeadsSection(
                 onOpenKeywordLexicon = onOpenKeywordLexicon,
             )
         }
-        // ---- 开团活动时间线：全局添加入口 + 更多菜单 ----
-        FlowRow(
+        val calendarMerchantNames = remember(merchants) {
+            merchants.associate { it.merchant.id to it.merchant.name }
+        }
+        val urgentChalkboard = remember(activities, nowEpochMillis, zoneId) {
+            findUrgentChalkboardActivities(activities, nowEpochMillis, zoneId)
+        }
+        // Q14 开团黑板：仅在列表视图且存在临近截单活动时展示，无紧急活动直接读列表。
+        if (view == GroupView.LIST && urgentChalkboard.isNotEmpty()) {
+            GroupBuyChalkboard(
+                urgentActivities = urgentChalkboard,
+                merchantNames = calendarMerchantNames,
+                pickupPointName = pickupPointName,
+                zoneId = zoneId,
+                nowEpochMillis = nowEpochMillis,
+                onOpenActivity = onOpenActivity,
+            )
+        }
+        // ---- 开团活动时间线：计数与当前所见筛选一致 + 更多菜单 + 记跟团 ----
+        val headerSubtitle = if (view == GroupView.LIST && filteredActivities.size != activities.size) {
+            "显示 ${filteredActivities.size} / 共 ${activities.size} 场"
+        } else {
+            "共 ${activities.size} 场"
+        }
+        Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            SectionHeader(title = "开团活动时间线", subtitle = "共 ${activities.size} 场")
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionHeader(
+                title = "开团活动时间线",
+                subtitle = headerSubtitle,
+                modifier = Modifier.weight(1f),
+            )
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 var moreMenuOpen by remember { mutableStateOf(false) }
                 Box {
                     IconButton(
                         onClick = { moreMenuOpen = true },
-                        modifier = Modifier.testTag("group_more_menu"),
+                        modifier = Modifier.size(36.dp).testTag("group_more_menu"),
                     ) {
                         Icon(Icons.Default.MoreVert, contentDescription = "更多操作", tint = MaterialTheme.colorScheme.onSurface)
                     }
@@ -404,107 +431,82 @@ fun GroupBuysAndLeadsSection(
                 }
                 Button(
                     onClick = { quickChooserOpen = true },
-                    modifier = Modifier.testTag("quick_record_order"),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.heightIn(min = 34.dp).testTag("quick_record_order"),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(15.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text("记跟团")
+                    Text("记跟团", style = MaterialTheme.typography.labelLarge, maxLines = 1, softWrap = false)
                 }
             }
-        }
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            FilterChip(
-                selected = view == GroupView.LIST,
-                onClick = { view = GroupView.LIST },
-                label = { Text("列表") },
-                modifier = Modifier.testTag("group_view_list"),
-            )
-            FilterChip(
-                selected = view == GroupView.CAMPUS,
-                onClick = { view = GroupView.CAMPUS },
-                label = { Text("团餐日历") },
-                modifier = Modifier.testTag("section_view_calendar"),
-            )
-            FilterChip(
-                selected = view == GroupView.ONLINE,
-                onClick = { view = GroupView.ONLINE },
-                label = { Text("团购日历") },
-                modifier = Modifier.testTag("group_view_calendar"),
-            )
         }
 
         if (view == GroupView.LIST) {
-        // 主分区下划线标签：可订中 / 待核实 / 全部 / 历史。
-        SegmentTabRow(
+            // 主分区下划线标签：可订中 / 我跟的 / 待核实 / 历史。
+            SegmentTabRow(
+                segment = segment,
+                pendingCount = bucket.pending.size,
+                onSegmentChange = { next ->
+                    segment = next
+                    cutoffExpanded = false
+                },
+            )
+        }
+
+        // 类型 / 日期 / 餐次 / 日历视图切换收拢为一行文字控件，减少胶囊堆积。
+        GroupBuyFilterStrip(
             segment = segment,
-            pendingCount = bucket.pending.size,
-            onSegmentChange = { next ->
-                segment = next
+            selectedMode = selectedMode,
+            showModeFilter = showModeFilter,
+            showMealFilter = showMealFilter,
+            mealFilterText = mealFilterLabel(mealDay, mealSlot),
+            activeViewTag = when (view) {
+                GroupView.LIST -> "group_view_list"
+                GroupView.CAMPUS -> "section_view_calendar"
+                GroupView.ONLINE -> "group_view_calendar"
+            },
+            onSelectAllSegment = {
+                view = GroupView.LIST
+                segment = ActivityListSegment.ALL
                 cutoffExpanded = false
+            },
+            onSelectMode = { mode ->
+                view = GroupView.LIST
+                selectedMode = mode
+                if (mode == GroupBuyActivityMode.ONLINE_GROUP_BUY) {
+                    mealDay = null
+                    mealSlot = null
+                }
+            },
+            onOpenMealFilter = { mealSheetOpen = true },
+            onSelectView = { tag ->
+                view = when (tag) {
+                    "section_view_calendar" -> GroupView.CAMPUS
+                    "group_view_calendar" -> GroupView.ONLINE
+                    else -> GroupView.LIST
+                }
             },
         )
 
-        // 范围 / 类型 / 餐段分层：轻量胶囊；仅一类活动时隐藏类型切换，线上团购隐藏餐段。
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            FilterChip(
-                selected = segment == ActivityListSegment.ALL,
-                onClick = { segment = ActivityListSegment.ALL },
-                label = { Text("全部活动") },
-                modifier = Modifier.testTag("segment_ALL"),
+        if (view == GroupView.LIST) {
+            // 次级标签筛选：仅在活动带标签时展示。
+            if (availableTags.isNotEmpty()) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    availableTags.forEachIndexed { index, tag ->
+                        FilterChip(
+                            selected = selectedTag == tag,
+                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                            label = { Text(tag) },
+                            modifier = Modifier.testTag("filter_tag_$index"),
+                        )
+                    }
+                }
+            }
+
+            GroupBuyCompactSearchBar(
+                value = keyword,
+                onValueChange = { keyword = it },
             )
-            if (showModeFilter) {
-                FilterChip(
-                    selected = selectedMode == null,
-                    onClick = { selectedMode = null },
-                    label = { Text("全部类型") },
-                    modifier = Modifier.testTag("filter_mode_ALL"),
-                )
-                GroupBuyActivityMode.entries.forEach { mode ->
-                    FilterChip(
-                        selected = selectedMode == mode,
-                        onClick = { selectedMode = mode },
-                        label = { Text(mode.displayName) },
-                        modifier = Modifier.testTag("filter_mode_${mode.name}"),
-                    )
-                }
-            }
-            if (showMealFilter) {
-                MealFilterButton(
-                    label = mealFilterLabel(mealDay, mealSlot),
-                    onClick = { mealSheetOpen = true },
-                    modifier = Modifier.testTag("group_meal_filter"),
-                )
-            }
-        }
-
-        // 次级标签筛选：轻量胶囊，与类型 / 餐段 / 关键词叠加互不清空。
-        if (availableTags.isNotEmpty()) {
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                availableTags.forEachIndexed { index, tag ->
-                    FilterChip(
-                        selected = selectedTag == tag,
-                        onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                        label = { Text(tag) },
-                        modifier = Modifier.testTag("filter_tag_$index"),
-                    )
-                }
-            }
-        }
-
-        OutlinedTextField(
-            value = keyword,
-            onValueChange = { keyword = it },
-            label = { Text("搜索商家 / 别名 / 群名 / 摘要") },
-            singleLine = true,
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("activity_search"),
-        )
         }
 
         val timeline: @Composable (List<GroupBuyActivity>) -> Unit = { list ->
@@ -541,9 +543,6 @@ fun GroupBuysAndLeadsSection(
 
         val filteredIds = filteredActivities.map { it.id }.toSet()
 
-        val calendarMerchantNames = remember(merchants) {
-            merchants.associate { it.merchant.id to it.merchant.name }
-        }
         val calendarOrders = remember(ordersByActivity) {
             ordersByActivity.values.flatten()
         }
@@ -721,6 +720,7 @@ fun GroupBuysAndLeadsSection(
             availableDays = campusDays,
             availableSlotsForDay = campusSlotsForDay,
             onSelect = { picked ->
+                selectedMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL
                 mealDay = picked.day
                 mealSlot = picked.slot.toCampusMealSlot()
                 mealSheetOpen = false
@@ -990,7 +990,7 @@ private fun SegmentTabRow(
                         onClick = { onSegmentChange(candidate) },
                     )
                     .testTag("segment_${candidate.name}")
-                    .padding(vertical = 12.dp),
+                    .padding(vertical = 8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -1009,7 +1009,7 @@ private fun SegmentTabRow(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Box(
                     Modifier
                         .fillMaxWidth()
@@ -1076,13 +1076,15 @@ private fun MealSlot.toCampusMealSlot(): CampusMealSlot? = when (this) {
 }
 
 @Composable
-private fun SectionHeader(title: String, subtitle: String) {
-    Column {
+private fun SectionHeader(title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Column(modifier = modifier) {
         Text(
             text = title,
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.titleMedium,
             fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
         Text(
             text = subtitle,
@@ -1663,15 +1665,17 @@ private fun ActivityTimeline(
 
     val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
 
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         var flatIndex = 0
         grouped.forEach { (date, dayActivities) ->
             Text(
                 text = date.format(DAY_HEADER_FORMATTER) + if (date == today) " · 今天" else "",
                 style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp),
             )
-            dayActivities.forEach { activity ->
+            dayActivities.forEachIndexed { idx, activity ->
                 ActivityCard(
                     index = flatIndex,
                     activity = activity,
@@ -1703,6 +1707,9 @@ private fun ActivityTimeline(
                     onUpgradeSourceToAiHosted = onUpgradeSourceToAiHosted,
                     onDismissUpgradeHint = onDismissUpgradeHint,
                 )
+                if (idx < dayActivities.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                }
                 flatIndex += 1
             }
         }
@@ -1750,354 +1757,273 @@ private fun ActivityCard(
     val cardState = activity.cardState(nowEpochMillis)
     val cutoff = activity.cutoffAtEpochMillis
     val minutesLeft = cutoff?.let { (it - nowEpochMillis) / 60_000L }
-    JinchiCard(
-        onClick = onClick,
+    val stage = ActivityStageRules.derive(activity, nowEpochMillis, zoneId)
+    val awaitingPickup = campus &&
+        ActivityStageRules.isAwaitingPickup(activity, nowEpochMillis, zoneId)
+    val backfill = activity.disposition != GroupBuyDisposition.JOINED &&
+        (stage == ActivityStage.CUTOFF || stage == ActivityStage.ENDED)
+    val providedNames = if (campus) activity.offeredPickupPointIds.mapNotNull { pickupPointName(it) } else emptyList()
+    val isUrgentCutoff = stage == ActivityStage.BOOKABLE && !activity.cutoffIsEstimated &&
+        minutesLeft != null && minutesLeft in 0..30 && activity.acceptsReminders && campus
+    val timeAndLocationLine = buildString {
+        if (cutoff != null) {
+            append("截单 ${compactTimeText(cutoff, zoneId)}")
+            if (activity.cutoffIsEstimated) append("(预)")
+        } else {
+            append(GroupBuyTimes.cutoffMissingLabel(activity.bookingState))
+        }
+        activity.pickupAtEpochMillis?.let {
+            append(if (campus) " · 取 " else " · 送 ")
+            append(compactTimeText(it, zoneId))
+        }
+        if (providedNames.isNotEmpty()) {
+            append(" · ")
+            append(providedNames.joinToString("、"))
+        }
+    }
+
+    // Q3 / Q6：普通列表用分组和分隔线，紧凑展示商家、餐次、地点、截单与一行真实摘要，右侧保留直接记录入口。
+    Column(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(vertical = 9.dp)
             .testTag("activity_card_$index"),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ActivityFoodArt(activity, orders)
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.Top) {
-                    ActivityFoodArt(activity, orders)
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = merchantName,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (campus) {
                         Text(
-                            text = merchantName,
-                            style = MaterialTheme.typography.titleSmall,
+                            text = activity.mealSlot?.displayName ?: "团餐",
+                            style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            modifier = Modifier.testTag("activity_meal_${activity.id}"),
+                        )
+                    } else {
+                        Text(
+                            text = activity.title(orders),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
-                        if (campus) {
+                    }
+                    if (activity.isClosed) {
+                        Text(
+                            text = "已停接",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                        )
+                    }
+                }
+
+                Text(
+                    text = timeAndLocationLine,
+                    style = MaterialTheme.typography.bodySmall.tabularNumerals(),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (providedNames.isNotEmpty()) {
+                        Modifier.testTag("activity_pickup_label_${activity.id}")
+                    } else {
+                        Modifier
+                    },
+                )
+
+                if (activity.summary.isNotBlank()) {
+                    Text(
+                        text = activity.summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+
+                if (isUrgentCutoff) {
+                    Text(
+                        text = "$minutesLeft 分钟后截单",
+                        style = MaterialTheme.typography.labelSmall.tabularNumerals(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
+                if (campus && providedNames.isEmpty()) {
+                    activity.pickupPointRaw?.takeIf { it.isNotBlank() }?.let { raw ->
+                        Text(
+                            text = "未匹配：$raw",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.testTag("activity_pickup_unmatched_${activity.id}"),
+                        )
+                    }
+                }
+
+                if (stage == ActivityStage.PENDING_VERIFICATION) {
+                    Text(
+                        text = if (ActivityStageRules.waitingForSupplement(activity)) "等待群里补充"
+                        else ActivityStage.PENDING_VERIFICATION.displayName,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.tertiary,
+                        modifier = Modifier.testTag("activity_pending_badge_${activity.id}"),
+                    )
+                }
+
+                if (activity.disposition == GroupBuyDisposition.JOINED) {
+                    Text(
+                        text = joinedCompactSummary(
+                            activity = activity,
+                            orders = orders,
+                            importedOrderIds = importedOrderIds,
+                            pickupPointName = pickupPointName,
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("joined_compact_summary_${activity.id}"),
+                    )
+                }
+            }
+
+            // 右侧主操作 + 极简更多菜单
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                val compactPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                if (stage == ActivityStage.PENDING_VERIFICATION && cardState != ActivityCardState.JOINED) {
+                    OutlinedButton(
+                        onClick = onClick,
+                        contentPadding = compactPadding,
+                        modifier = Modifier.heightIn(min = 32.dp),
+                    ) {
+                        Text("查看与核实", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                    }
+                } else when (if (backfill) ActivityCardState.BOOKABLE else cardState) {
+                    ActivityCardState.UPCOMING_PREVIEW -> {
+                        if (!activity.followed) {
+                            FilledTonalButton(
+                                onClick = { onFollow(true) },
+                                contentPadding = compactPadding,
+                                modifier = Modifier
+                                    .heightIn(min = 32.dp)
+                                    .testTag("card_main_preview_follow_${activity.id}"),
+                            ) {
+                                Text("关注", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = { reminderDialogOpen = true },
+                                contentPadding = compactPadding,
+                                modifier = Modifier
+                                    .heightIn(min = 32.dp)
+                                    .testTag("card_main_preview_reminder_${activity.id}"),
+                            ) {
+                                Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(13.dp))
+                                Spacer(Modifier.width(3.dp))
+                                Text("设提醒", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        }
+                    }
+                    ActivityCardState.BOOKABLE -> {
+                        Button(
+                            onClick = {
+                                if (campus) onJoinCampus(activity) else orderDialogOpen = true
+                            },
+                            contentPadding = compactPadding,
+                            modifier = Modifier
+                                .heightIn(min = 32.dp)
+                                .testTag("record_order_${activity.id}"),
+                        ) {
                             Text(
-                                text = activity.mealSessionLabel(zoneId),
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.testTag("activity_meal_${activity.id}"),
+                                text = if (backfill) "补记" else if (campus) "我已下单" else "记跟团",
+                                style = MaterialTheme.typography.labelSmall,
+                                maxLines = 1,
                             )
                         }
                     }
-                }
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    StatusPill(
-                        text = activity.title(orders),
-                        containerColor = MaterialTheme.colorScheme.primaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                    )
-                    if (activity.isClosed) {
-                        StatusPill(
-                            text = "已停接",
-                            containerColor = MaterialTheme.colorScheme.errorContainer,
-                            contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                        )
-                    }
-                    StatusPill(
-                        text = activity.disposition.displayName,
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                    )
-                }
-            }
-
-            Text(
-                text = buildString {
-                    activity.openAtEpochMillis?.let { append("开团 ${GroupBuyTimes.instantText(it, zoneId)}") }
-                    val cutoff = activity.cutoffAtEpochMillis
-                    if (cutoff != null) {
-                        if (isNotEmpty()) append(" · ")
-                        append("截单 ${GroupBuyTimes.instantText(cutoff, zoneId)}")
-                        if (activity.cutoffIsEstimated) append("（预计）")
-                    } else {
-                        if (isNotEmpty()) append(" · ")
-                        append(GroupBuyTimes.cutoffMissingLabel(activity.bookingState))
-                    }
-                    activity.pickupAtEpochMillis?.let {
-                        if (isNotEmpty()) append(" · ")
-                        val label = if (activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-                            "取餐 "
-                        } else {
-                            "派送 "
-                        }
-                        append(label + GroupBuyTimes.instantText(it, zoneId))
-                    }
-                },
-                style = MaterialTheme.typography.bodySmall.tabularNumerals(),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-
-            val stage = ActivityStageRules.derive(activity, nowEpochMillis, zoneId)
-            // 校园团餐已跟团待取餐：主操作为「取餐完成」，其余已跟团场次保留查看入口。
-            val awaitingPickup = campus &&
-                ActivityStageRules.isAwaitingPickup(activity, nowEpochMillis, zoneId)
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                StatusPill(
-                    text = activity.timeSource.displayName,
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    textModifier = Modifier.testTag("activity_time_source_${activity.id}"),
-                )
-                if (stage == ActivityStage.PENDING_VERIFICATION) {
-                    StatusPill(
-                        text = if (ActivityStageRules.waitingForSupplement(activity)) "等待群里补充"
-                        else ActivityStage.PENDING_VERIFICATION.displayName,
-                        containerColor = MaterialTheme.colorScheme.tertiaryContainer,
-                        contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
-                        textModifier = Modifier.testTag("activity_pending_badge_${activity.id}"),
-                    )
-                }
-            }
-
-            if (stage == ActivityStage.BOOKABLE && !activity.cutoffIsEstimated &&
-                minutesLeft != null && minutesLeft in 0..30 && activity.acceptsReminders &&
-                activity.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
-            ) {
-                Text(
-                    text = "$minutesLeft 分钟后截单",
-                    style = MaterialTheme.typography.labelMedium.tabularNumerals(),
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-
-            if (activity.summary.isNotBlank()) {
-                Text(
-                    text = activity.summary,
-                    style = MaterialTheme.typography.bodyMedium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-
-            if (stage == ActivityStage.PENDING_VERIFICATION && upgradeHint != null) {
-                Surface(
-                    color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("activity_upgrade_hint_${upgradeHint.source.id}"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = upgradeHint.message,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.End,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            TextButton(
-                                onClick = { onDismissUpgradeHint(upgradeHint.source.id) },
-                                modifier = Modifier.testTag("upgrade_hint_dismiss_${upgradeHint.source.id}"),
-                            ) {
-                                Text("忽略")
-                            }
+                    ActivityCardState.JOINED -> {
+                        if (awaitingPickup) {
                             FilledTonalButton(
-                                onClick = { onUpgradeSourceToAiHosted(upgradeHint.source) },
-                                modifier = Modifier.testTag("upgrade_hint_enable_${upgradeHint.source.id}"),
+                                onClick = onCompleteCampus,
+                                contentPadding = compactPadding,
+                                modifier = Modifier
+                                    .heightIn(min = 32.dp)
+                                    .testTag("card_pickup_done_${activity.id}"),
                             ) {
-                                Text("查看智能增强")
+                                Text("取餐完成", style = MaterialTheme.typography.labelSmall, maxLines = 1)
+                            }
+                        } else {
+                            FilledTonalButton(
+                                onClick = onClick,
+                                contentPadding = compactPadding,
+                                modifier = Modifier
+                                    .heightIn(min = 32.dp)
+                                    .testTag("card_main_joined_${activity.id}"),
+                            ) {
+                                Text("查看订单", style = MaterialTheme.typography.labelSmall, maxLines = 1)
                             }
                         }
                     }
-                }
-            }
-
-            channelEntry?.let { entry ->
-                val prefix = if (activity.channelChoice is com.campuseats.storage.ActivityChannelChoice.Custom) {
-                    "本场入口："
-                } else {
-                    "原渠道："
-                }
-                Row(
-                    modifier = Modifier
-                        .clickable { onLaunchChannel() }
-                        .testTag("activity_channel_${activity.id}"),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(
-                        Icons.Default.AutoAwesome,
-                        contentDescription = null,
-                        modifier = Modifier.size(14.dp),
-                    )
-                    Text(
-                        text = "$prefix${entry.displayTitle()}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-
-            if (activity.tags.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    activity.tags.forEach { tag ->
-                        StatusPill(
-                            text = tag,
-                            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-                            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                        )
-                    }
-                }
-            }
-            val providedNames = if (campus) activity.offeredPickupPointIds.mapNotNull { pickupPointName(it) } else emptyList()
-            if (providedNames.size > 1) {
-                Text(
-                    text = "取餐点：" + providedNames.joinToString("、"),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("activity_pickup_label_${activity.id}"),
-                )
-            } else if (providedNames.size == 1) {
-                Text(
-                    text = "取餐点：${providedNames.first()}",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.testTag("activity_pickup_label_${activity.id}"),
-                )
-            } else if (campus) {
-                activity.pickupPointRaw?.takeIf { it.isNotBlank() }?.let { raw ->
-                    Text(
-                        text = "未匹配：$raw",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.testTag("activity_pickup_unmatched_${activity.id}"),
-                    )
-                }
-            }
-
-            // 主操作随主状态唯一：待开团关注 / 设提醒，可订记跟团，已跟团查看订单与取餐。
-            val backfill = activity.disposition != GroupBuyDisposition.JOINED &&
-                (stage == ActivityStage.CUTOFF || stage == ActivityStage.ENDED)
-            if (stage == ActivityStage.PENDING_VERIFICATION && cardState != ActivityCardState.JOINED) {
-                OutlinedButton(onClick = onClick) { Text("查看与核实") }
-            } else when (if (backfill) ActivityCardState.BOOKABLE else cardState) {
-                ActivityCardState.UPCOMING_PREVIEW -> {
-                    if (!activity.followed) {
-                        FilledTonalButton(
-                            onClick = { onFollow(true) },
-                            modifier = Modifier.testTag("card_main_preview_follow_${activity.id}"),
-                        ) {
-                            Text("关注")
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = { reminderDialogOpen = true },
-                            modifier = Modifier.testTag("card_main_preview_reminder_${activity.id}"),
-                        ) {
-                            Icon(Icons.Default.NotificationsActive, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("设提醒")
-                        }
-                    }
-                }
-                ActivityCardState.BOOKABLE -> {
-                    Button(
-                        onClick = {
-                            if (campus) onJoinCampus(activity) else {
-                                orderDialogOpen = true
-                            }
-                        },
-                        modifier = Modifier.testTag("record_order_${activity.id}"),
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(4.dp))
-                        Text(if (backfill) "补记跟团" else if (campus) "已跟团" else "记跟团")
-                    }
-                }
-                ActivityCardState.JOINED -> {
-                    if (awaitingPickup) {
-                        FilledTonalButton(
-                            onClick = onCompleteCampus,
-                            modifier = Modifier.testTag("card_pickup_done_${activity.id}"),
-                        ) {
-                            Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text("取餐完成")
-                        }
-                    } else {
-                        FilledTonalButton(
-                            onClick = onClick,
-                            modifier = Modifier.testTag("card_main_joined_${activity.id}"),
-                        ) {
-                            Text("查看订单 / 取餐")
-                        }
-                    }
-                }
-            }
-
-            if (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) {
-                FilledTonalButton(
-                    onClick = onConfirmReceipt,
-                    modifier = Modifier.testTag("confirm_receipt_${activity.id}"),
-                ) {
-                    Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("已收到货")
-                }
-            }
-
-            if (activity.disposition == GroupBuyDisposition.JOINED) {
-                Text(
-                    text = joinedCompactSummary(
-                        activity = activity,
-                        orders = orders,
-                        importedOrderIds = importedOrderIds,
-                        pickupPointName = pickupPointName,
-                    ),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.testTag("joined_compact_summary_${activity.id}"),
-                )
-            }
-
-            // 次要操作：跳过留在卡片内；删除收进「更多」菜单，不与主操作争视线。
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (activity.disposition != GroupBuyDisposition.JOINED) {
-                    TextButton(
-                        onClick = { onSetDisposition(GroupBuyDisposition.SKIPPED) },
-                        modifier = Modifier.testTag("skip_activity_${activity.id}"),
-                    ) {
-                        Text("跳过")
-                    }
-                } else {
-                    Spacer(Modifier)
                 }
                 Box {
                     IconButton(
                         onClick = { overflowOpen = true },
-                        modifier = Modifier.testTag("activity_overflow_${activity.id}"),
+                        modifier = Modifier
+                            .size(28.dp)
+                            .testTag("activity_overflow_${activity.id}"),
                     ) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "更多操作")
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = "更多操作",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
                     }
                     DropdownMenu(
                         expanded = overflowOpen,
                         onDismissRequest = { overflowOpen = false },
                     ) {
+                        if (activity.disposition != GroupBuyDisposition.JOINED) {
+                            DropdownMenuItem(
+                                text = { Text("跳过") },
+                                onClick = {
+                                    overflowOpen = false
+                                    onSetDisposition(GroupBuyDisposition.SKIPPED)
+                                },
+                            )
+                        }
                         DropdownMenuItem(
                             text = { Text("删除活动") },
                             onClick = {
@@ -2106,6 +2032,99 @@ private fun ActivityCard(
                             },
                             modifier = Modifier.testTag("delete_activity_${activity.id}"),
                         )
+                    }
+                }
+            }
+        }
+
+        // 次级行：仅在存在渠道入口 / 预告跳过 / 确认收货 / 升级提示时紧凑呈现，普通可订行零冗余高度。
+        val showSubRow = (cardState == ActivityCardState.UPCOMING_PREVIEW && activity.disposition != GroupBuyDisposition.JOINED) ||
+            (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) ||
+            (channelEntry != null && cardState == ActivityCardState.UPCOMING_PREVIEW)
+        if (showSubRow) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 44.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                if (channelEntry != null && cardState == ActivityCardState.UPCOMING_PREVIEW) {
+                    val prefix = if (activity.channelChoice is com.campuseats.storage.ActivityChannelChoice.Custom) {
+                        "本场入口："
+                    } else {
+                        "原渠道："
+                    }
+                    Text(
+                        text = "$prefix${channelEntry.displayTitle()}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .clickable { onLaunchChannel() }
+                            .testTag("activity_channel_${activity.id}"),
+                    )
+                }
+                if (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) {
+                    Text(
+                        text = "已收到货",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier
+                            .clickable { onConfirmReceipt() }
+                            .testTag("confirm_receipt_${activity.id}"),
+                    )
+                }
+                if (cardState == ActivityCardState.UPCOMING_PREVIEW && activity.disposition != GroupBuyDisposition.JOINED) {
+                    Text(
+                        text = "跳过",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier
+                            .clickable { onSetDisposition(GroupBuyDisposition.SKIPPED) }
+                            .testTag("skip_activity_${activity.id}"),
+                    )
+                }
+            }
+        }
+
+        if (stage == ActivityStage.PENDING_VERIFICATION && upgradeHint != null) {
+            Surface(
+                color = MaterialTheme.colorScheme.secondaryContainer,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 44.dp)
+                    .testTag("activity_upgrade_hint_${upgradeHint.source.id}"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = upgradeHint.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        TextButton(
+                            onClick = { onDismissUpgradeHint(upgradeHint.source.id) },
+                            modifier = Modifier.testTag("upgrade_hint_dismiss_${upgradeHint.source.id}"),
+                        ) {
+                            Text("忽略")
+                        }
+                        FilledTonalButton(
+                            onClick = { onUpgradeSourceToAiHosted(upgradeHint.source) },
+                            modifier = Modifier.testTag("upgrade_hint_enable_${upgradeHint.source.id}"),
+                        ) {
+                            Text("查看智能增强")
+                        }
                     }
                 }
             }
