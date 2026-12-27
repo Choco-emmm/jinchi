@@ -670,6 +670,7 @@ internal fun rememberDefaultHomeSlots(
                     }
                 },
                 nowEpochMillis = container.clock.nowEpochMillis(),
+                aiConfigured = dailyHost.coordinator.aiAvailable,
                 onAskAiForAlternatives = { candidates, complete ->
                     if (candidates.isEmpty()) {
                         showMessage("本餐没有仍可选择的备选")
