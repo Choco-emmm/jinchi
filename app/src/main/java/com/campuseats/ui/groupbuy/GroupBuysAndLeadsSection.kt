@@ -51,6 +51,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,12 +88,14 @@ import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.storage.displayTitle
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
+import com.campuseats.storage.CampusJoinUndoSnapshot
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.GroupBuyTimes
+import com.campuseats.storage.toCampusJoinUndoSnapshot
 import com.campuseats.storage.OrderFulfillmentState
 import com.campuseats.storage.LeadSlot
 import com.campuseats.storage.LeadSlotSelection
@@ -198,6 +201,8 @@ fun GroupBuysAndLeadsSection(
         rememberedPickupPointIdForMerchant(it.merchantId)
     },
     onJoinCampus: (GroupBuyActivity?, String, String?, String?) -> Unit = { _, _, _, _ -> },
+    onUndoCampusJoin: ((CampusJoinUndoSnapshot) -> Unit)? = null,
+    quickFollowBarSlot: QuickFollowBarSlot? = null,
     pickupPointName: (String?) -> String? = { null },
     /** 按商家归属解析的发团来源群名，供关键词搜索；空表示该商家未绑定来源。 */
     sourceNamesByMerchant: Map<String, List<String>> = emptyMap(),
@@ -229,6 +234,54 @@ fun GroupBuysAndLeadsSection(
     var quickActivityPickerOpen by remember { mutableStateOf(false) }
     var quickMerchantPickerOpen by remember { mutableStateOf(false) }
     var quickEditor by remember { mutableStateOf<QuickOrderTarget?>(null) }
+    var quickFollowFeedback by remember { mutableStateOf<QuickFollowFeedback?>(null) }
+    var quickFollowSequence by remember { mutableStateOf(0L) }
+    var pendingQuickJoinIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+
+    LaunchedEffect(activities) {
+        if (pendingQuickJoinIds.isNotEmpty()) {
+            val joinedIds = activities
+                .filter { it.disposition == GroupBuyDisposition.JOINED }
+                .map { it.id }
+                .toSet()
+            pendingQuickJoinIds = pendingQuickJoinIds - joinedIds
+        }
+    }
+
+    val handleQuickFollowEdit: (QuickFollowFeedback) -> Unit = { fb ->
+        quickFollowFeedback = null
+        quickFollowBarSlot?.feedback = null
+        val targetActivity = activities.firstOrNull { it.id == fb.snapshot.activityId }
+        if (targetActivity != null) {
+            quickEditor = QuickOrderTarget.Existing(targetActivity)
+        }
+    }
+
+    val handleQuickFollowUndo: (QuickFollowFeedback) -> Unit = { fb ->
+        quickFollowFeedback = null
+        quickFollowBarSlot?.feedback = null
+        pendingQuickJoinIds = pendingQuickJoinIds - fb.snapshot.activityId
+        onUndoCampusJoin?.invoke(fb.snapshot)
+    }
+
+    val handleQuickFollowDismiss: (Long) -> Unit = { seq ->
+        if (quickFollowFeedback?.sequence == seq) {
+            quickFollowFeedback = null
+        }
+        if (quickFollowBarSlot?.feedback?.sequence == seq) {
+            quickFollowBarSlot.feedback = null
+        }
+    }
+
+    val publishQuickFollow: (QuickFollowFeedback) -> Unit = { fb ->
+        quickFollowFeedback = fb
+        if (quickFollowBarSlot != null) {
+            quickFollowBarSlot.feedback = fb
+            quickFollowBarSlot.onEdit = { handleQuickFollowEdit(fb) }
+            quickFollowBarSlot.onUndo = { handleQuickFollowUndo(fb) }
+            quickFollowBarSlot.onDismiss = { handleQuickFollowDismiss(fb.sequence) }
+        }
+    }
 
     var selectedMode by rememberSaveable(initialMode) { mutableStateOf(initialMode) }
     var selectedTag by rememberSaveable { mutableStateOf<String?>(null) }
@@ -542,7 +595,32 @@ fun GroupBuysAndLeadsSection(
                 onOpenAiSettings = onOpenAiSettings,
                 onSaveOrder = onSaveOrder,
                 onDeleteOrder = onDeleteOrder,
-                onJoinCampus = { quickEditor = QuickOrderTarget.Existing(it) },
+                onJoinCampus = { activity ->
+                    val singlePoint = if (activity.disposition != GroupBuyDisposition.JOINED) {
+                        singleConfirmedPickupPoint(activity, pickupPointsForMerchant(activity.merchantId))
+                    } else {
+                        null
+                    }
+                    if (singlePoint != null) {
+                        if (activity.id !in pendingQuickJoinIds) {
+                            pendingQuickJoinIds = pendingQuickJoinIds + activity.id
+                            val snapshot = activity.toCampusJoinUndoSnapshot()
+                            quickFollowSequence += 1L
+                            val merchantLabel = merchants.firstOrNull { it.merchant.id == activity.merchantId }?.merchant?.name
+                            publishQuickFollow(
+                                QuickFollowFeedback(
+                                    snapshot = snapshot,
+                                    pointName = singlePoint.name,
+                                    merchantName = merchantLabel,
+                                    sequence = quickFollowSequence,
+                                ),
+                            )
+                            onJoinCampus(activity, activity.merchantId, singlePoint.id, null)
+                        }
+                    } else {
+                        quickEditor = QuickOrderTarget.Existing(activity)
+                    }
+                },
                 pickupPointName = pickupPointName,
                 upgradeHintForActivity = upgradeHintForActivity,
                 onUpgradeSourceToAiHosted = onUpgradeSourceToAiHosted,
@@ -976,6 +1054,18 @@ fun GroupBuysAndLeadsSection(
             },
             onDelete = { onDeleteOrder(it) },
         )
+    }
+
+    if (quickFollowBarSlot == null) {
+        quickFollowFeedback?.let { feedback ->
+            QuickFollowSnackbarBar(
+                feedback = feedback,
+                onEdit = { handleQuickFollowEdit(feedback) },
+                onUndo = { handleQuickFollowUndo(feedback) },
+                onDismiss = { handleQuickFollowDismiss(feedback.sequence) },
+                modifier = Modifier.padding(top = 8.dp),
+            )
+        }
     }
 }
 

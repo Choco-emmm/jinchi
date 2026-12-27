@@ -3,7 +3,10 @@ package com.campuseats.ui.groupbuy
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -44,6 +47,7 @@ import kotlinx.coroutines.launch
 internal class GroupBuyHomeSlots(
     val groupQuickCapture: @Composable () -> Unit,
     val groupActivityContent: @Composable (List<MerchantProfile>, ActivityListSegment, GroupBuyActivityMode?) -> Unit,
+    val groupBottomOverlay: @Composable () -> Unit = {},
 )
 
 // Keep draft results and subscriptions alive across tab and destination changes.
@@ -84,6 +88,7 @@ internal fun rememberGroupBuyHomeSlots(
         container.preferencesRepository.observeUnboundGroupDiscardCounts()
     }.collectAsState(initial = emptyMap())
     val listenerConnected by container.notificationListenerConnectionController.connectionState.collectAsState()
+    val quickFollowBarSlot = remember { QuickFollowBarSlot() }
 
     val groupImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
         if (uri != null) {
@@ -407,10 +412,21 @@ internal fun rememberGroupBuyHomeSlots(
                                     activity.id, point, note, pickupMemory(activity)?.sourceId,
                                 )
                             }
-                        }.onSuccess { showMessage("已跟团") }
-                            .onFailure { showMessage(it.message ?: "跟团失败") }
+                        }.onSuccess {
+                            if (activity == null || note != null) {
+                                showMessage("已跟团")
+                            }
+                        }.onFailure { showMessage(it.message ?: "跟团失败") }
                     }
                 },
+                onUndoCampusJoin = { snapshot ->
+                    scope.launch {
+                        runCatching { container.groupBuyRepository.undoCampusJoin(snapshot) }
+                            .onSuccess { showMessage("已撤销本地跟团记录，微信订单不受影响") }
+                            .onFailure { showMessage(it.message ?: "撤销失败") }
+                    }
+                },
+                quickFollowBarSlot = quickFollowBarSlot,
                 pickupPointName = { id -> pickupPoints.find { it.id == id }?.name },
                 upgradeHintForActivity = { activity ->
                     IrregularSourceUpgradeEvaluator.hintForMerchant(upgrades.hints, activity.merchantId)
@@ -427,6 +443,17 @@ internal fun rememberGroupBuyHomeSlots(
                 onOpenMessageHealth = { navController.navigate(AppRoutes.SETTINGS_MESSAGE_HEALTH) },
                 onBrowseMerchants = { navController.navigate(AppRoutes.MERCHANTS) },
             )
+        },
+        groupBottomOverlay = {
+            quickFollowBarSlot.feedback?.let { feedback ->
+                QuickFollowSnackbarBar(
+                    feedback = feedback,
+                    onEdit = quickFollowBarSlot.onEdit,
+                    onUndo = quickFollowBarSlot.onUndo,
+                    onDismiss = quickFollowBarSlot.onDismiss,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                )
+            }
         },
     )
 }
