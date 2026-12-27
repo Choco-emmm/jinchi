@@ -480,7 +480,6 @@ internal fun rememberDefaultHomeSlots(
                 onClick = { navController.navigate(AppRoutes.TASTE_PROFILE) },
             )
         },
-        authorAccountEntry = { com.campuseats.ui.settings.AuthorAccountSection(container) },
         profile = preferences.localProfile,
         hideAmounts = preferences.hideAmounts,
         onOpenReview = { navController.navigate(AppRoutes.MEAL_REVIEW) },
