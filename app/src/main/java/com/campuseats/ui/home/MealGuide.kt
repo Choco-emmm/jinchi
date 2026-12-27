@@ -222,6 +222,7 @@ internal fun MealGuide(
     var taboos by rememberSaveable { mutableStateOf(draft?.hardTaboos ?: emptyList()) }
     var budgetCents by rememberSaveable { mutableStateOf(draft?.budgetCents) }
     var autoFollow by rememberSaveable { mutableStateOf(draft?.autoFollow ?: false) }
+    var showSimulation by remember { mutableStateOf(false) }
 
     val selectedOptions = optionNames.mapNotNull(::parseSceneOption).distinct()
     val scenes = selectedOptions.toScenes()
@@ -235,6 +236,12 @@ internal fun MealGuide(
     val step = plan.find { it.name == stepName } ?: plan.first()
     val index = plan.indexOf(step)
     val welcome = step == OnboardingStep.WELCOME
+
+    if (showSimulation) {
+        com.campuseats.ui.groupbuy.GroupBuySimulationDialog(
+            onDismiss = { showSimulation = false },
+        )
+    }
 
     fun persist(nextStep: OnboardingStep = step) {
         onDraftChange(
@@ -419,6 +426,12 @@ internal fun MealGuide(
                                     contactableMerchants = draft?.contactableMerchants ?: emptyList(),
                                     autoFollow = autoFollow,
                                 )
+                                TextButton(
+                                    onClick = { showSimulation = true },
+                                    modifier = Modifier.testTag("onboarding_try_simulation"),
+                                ) {
+                                    Text("看看示例开团")
+                                }
                                 LocalHelpEntry(onModel, onNotify, onSkip)
                             }
                             OnboardingStep.WELCOME -> Unit

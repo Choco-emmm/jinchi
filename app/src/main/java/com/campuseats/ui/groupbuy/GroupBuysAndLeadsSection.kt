@@ -290,6 +290,7 @@ fun GroupBuysAndLeadsSection(
     // 待核实线索多选：批量丢弃 / 批量核实使用。
     var selectedLeadIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
     var settingsDialogOpen by remember { mutableStateOf(false) }
+    var showSimulation by remember { mutableStateOf(false) }
 
     val availableTags = remember(activities) {
         activities.flatMap { it.tags }.distinct()
@@ -722,17 +723,26 @@ fun GroupBuysAndLeadsSection(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
                 modifier = Modifier.fillMaxWidth(),
             ) {
-                Text(
-                    text = when {
-                        activities.isEmpty() -> {
-                            "暂无开团活动，点记跟团新建或从线索转化。"
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = when {
+                            activities.isEmpty() -> {
+                                "暂无开团活动，点记跟团新建或从线索转化。"
+                            }
+                            else -> "当前筛选条件下没有开团活动。"
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    if (activities.isEmpty()) {
+                        TextButton(
+                            onClick = { showSimulation = true },
+                            modifier = Modifier.testTag("group_buy_try_simulation"),
+                        ) {
+                            Text("体验示例开团")
                         }
-                        else -> "当前筛选条件下没有开团活动。"
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp),
-                )
+                    }
+                }
             }
         } else when (segment) {
             ActivityListSegment.BOOKABLE,
@@ -898,6 +908,10 @@ fun GroupBuysAndLeadsSection(
                 TextButton(onClick = { settingsDialogOpen = false }) { Text("关闭") }
             },
         )
+    }
+
+    if (showSimulation) {
+        GroupBuySimulationDialog(onDismiss = { showSimulation = false })
     }
 
     if (quickChooserOpen) {
