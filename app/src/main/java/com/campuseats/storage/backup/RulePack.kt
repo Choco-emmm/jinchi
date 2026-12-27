@@ -307,6 +307,20 @@ data class GroupRuleTemplate(
     val block: List<String> = emptyList(),
 )
 
+// Keep legacy server snapshots and new Android exports in the same public namespace.
+private val publicPlacePattern = Regex("jp1_[0-9a-f]{64}")
+
+private fun publicPlaceId(id: String): String {
+    if (id.isBlank() || publicPlacePattern.matches(id)) return id
+    val digest = java.security.MessageDigest.getInstance("SHA-256").digest("jinchi-place:$id".encodeToByteArray())
+    return "jp1_" + digest.joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+}
+
+internal fun RulePackMerchant.withPublicPlaceIds() = copy(
+    placeId = placeId?.let(::publicPlaceId),
+    parentCanteenId = parentCanteenId?.let(::publicPlaceId),
+)
+
 /** 本地 id、候选地点与筛选元数据只用于勾选，不进入序列化路径。 */
 data class RulePackChoice(
     val id: String,
@@ -363,7 +377,7 @@ data class RulePackCatalog(
         extraContacts: Map<String, Set<RulePackContact>> = emptyMap(),
     ) = choices.filter { it.id in merchantIds }.associate { choice ->
         val selected = pickupPoints[choice.id].orEmpty()
-        val merchant = edits[choice.id] ?: choice.merchant
+        val merchant = (edits[choice.id] ?: choice.merchant).withPublicPlaceIds()
         val selectedContacts = choice.availableContacts.filter { it in contacts[choice.id].orEmpty() }
         val extras = extraContacts[choice.id].orEmpty().filterNot { it in selectedContacts }
         choice.id to merchant.copy(
@@ -428,9 +442,9 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
                 name = domain.name,
                 supplyMode = PLACE_ENTRY_SUPPLY_MODE,
                 entryKind = ENTRY_KIND_PLACE,
-                placeId = domain.id,
+                placeId = publicPlaceId(domain.id),
                 placeKind = domain.kind.code,
-                parentCanteenId = domain.parentCanteenId,
+                parentCanteenId = domain.parentCanteenId?.let(::publicPlaceId),
                 floor = domain.floor,
             ),
         )

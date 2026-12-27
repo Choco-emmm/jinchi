@@ -44,7 +44,8 @@ class DeliveryTest(ServiceFixture):
 
     def test_legacy_groups_never_leave_a_work(self):
         content = self.content()
-        content["merchants"][0]["groups"] = ["私人甲", "私人乙"]
+        content["merchants"][0].update(groups=["私人甲", "私人乙"], entryKind="PLACE",
+                                       placeKind="STALL", placeId="私人档口", parentCanteenId="私人食堂")
         work = self.publish(self.alice, content)
         self.assertEqual("北区合集", work["content"]["name"])
         self.assertNotIn("groups", work["content"]["merchants"][0])
@@ -120,8 +121,12 @@ class DeliveryTest(ServiceFixture):
                           reviewToken=review["reviewToken"], reviewedContacts=review.get("contactReview", []))
             return self.preview(work, version=base + 1)
 
-        updated = revise(1, dict(shop, ruleNote="上午十点截止"))
+        updated = revise(1, dict(shop, bookingWindowRules=[dict(id="r0", slot="LUNCH", cutoffMinuteOfDay=600)]))
         self.assertEqual(first, updated["contactStates"][entry])
+        self.assertNotIn("13800001111", str(updated))
+        confirmed = self.deliver(work, updated, version=2)["content"]["merchants"][0]
+        self.assertEqual(shop["contacts"], confirmed["contacts"])
+        self.assertEqual(600, confirmed["bookingWindowRules"][0]["cutoffMinuteOfDay"])
         changed = revise(2, dict(shop, contacts=[dict(phone="13800002222")]))
         self.assertNotIn("13800002222", str(changed))
         self.assertNotEqual(first, changed["contactStates"][entry])

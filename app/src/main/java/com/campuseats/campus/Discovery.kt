@@ -50,7 +50,13 @@ data class CatalogWork(
 
 /** Missing state on older servers means not delivered, including an empty contacts array. */
 @Serializable
-data class CatalogContactState(val status: String, val revision: String)
+data class CatalogContactState(val status: String, val revision: String) {
+    companion object {
+        const val AVAILABLE = "available"
+        const val DISABLED = "disabled"
+        const val REMOVED = "removed"
+    }
+}
 
 @Serializable
 data class CatalogDelivery(

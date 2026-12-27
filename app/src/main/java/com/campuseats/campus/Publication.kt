@@ -8,6 +8,7 @@ import com.campuseats.storage.backup.normalizeListRecommendations
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.normalizeThemes
+import com.campuseats.storage.backup.withPublicPlaceIds
 import com.campuseats.update.AppVersion
 import java.util.UUID
 import kotlinx.serialization.Serializable
@@ -46,7 +47,7 @@ fun CampusListDraft.forReview(
     school, campus, name, author.ifBlank { nickname }, note,
     merchants.values.mapIndexed { index, merchant ->
         val chosen = selectedContacts[index].orEmpty()
-        merchant.copy(
+        merchant.withPublicPlaceIds().copy(
             // ADR-0032：新旧版本都不得再发布联系人二维码，只保留文字联系方式。
             contacts = merchant.contacts.distinct()
                 .filter { it in chosen }
@@ -174,7 +175,7 @@ suspend fun AuthorAccount.version(owner: String, id: String, version: Int): Auth
 
 suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content: Submission): AuthorWork {
     val textOnlyContent = content.copy(merchants = content.merchants.map { merchant ->
-        merchant.copy(contacts = merchant.contacts.map { it.copy(qrBase64 = "") })
+        merchant.withPublicPlaceIds().copy(contacts = merchant.contacts.map { it.copy(qrBase64 = "") })
     })
     return wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
         draft.workId?.let { put("id", it) }

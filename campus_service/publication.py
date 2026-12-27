@@ -126,9 +126,19 @@ MERCHANT_FIELDS = (
 ).split()
 
 
+def shareable_merchant(merchant, keys=MERCHANT_FIELDS):
+    result = {k: merchant[k] for k in keys if k in merchant}
+    # Also project old rows. Matches RulePack.kt and preserves already published identities.
+    for key in ("placeId", "parentCanteenId"):
+        value = result.get(key)
+        if isinstance(value, str) and value.strip() and not re.fullmatch(r"jp1_[0-9a-f]{64}", value):
+            result[key] = "jp1_" + hashlib.sha256(("jinchi-place:" + value).encode()).hexdigest()
+    return result
+
+
 def shareable_content(content):
     keys = (*MERCHANT_FIELDS, "contacts")
-    return dict(content, merchants=[{k: m[k] for k in keys if k in m} for m in content["merchants"]])
+    return dict(content, merchants=[shareable_merchant(m, keys) for m in content["merchants"]])
 
 
 def work(row, admin=False, db=None):

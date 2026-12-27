@@ -378,12 +378,12 @@ internal fun buildCatalogUpdatePreview(
                 val state = latest.contactStates[id] ?: return@fieldChange null
                 if (state.revision.isBlank() || state == baseline.contactStates[id]) return@fieldChange null
                 val label = when (state.status) {
-                    "available" -> "确认后获取文字联系方式"
-                    "disabled" -> "部分或全部已停用，确认后仅保留允许交付的内容"
-                    "removed" -> "作者已移除，确认后移除本来源资料"
+                    CatalogContactState.AVAILABLE -> "确认后获取文字联系方式"
+                    CatalogContactState.DISABLED -> "部分或全部已停用，确认后仅保留允许交付的内容"
+                    CatalogContactState.REMOVED -> "作者已移除，确认后移除本来源资料"
                     else -> return@fieldChange null
                 }
-                if (state.status != "available" && old.contacts.isEmpty() && new.contacts.isEmpty()) return@fieldChange null
+                if (state.status != CatalogContactState.AVAILABLE && old.contacts.isEmpty() && new.contacts.isEmpty()) return@fieldChange null
                 return@fieldChange CatalogFieldChange(field, "上次交付", label)
             }
             val oldValue = oldSnap.canonicalFieldValue(field)
@@ -497,8 +497,12 @@ class CampusCatalogUpdateService(
                     "联系方式状态已变化，请重新核对"
                 }
                 val values = delivery.content.merchants[index].contacts
-                check(state.status != "available" || values.isNotEmpty())
-                check(state.status != "removed" || values.isEmpty())
+                check(when (state.status) {
+                    CatalogContactState.AVAILABLE -> values.isNotEmpty()
+                    CatalogContactState.REMOVED -> values.isEmpty()
+                    CatalogContactState.DISABLED -> true
+                    else -> false
+                })
                 id to values
             }.toMap()
             latest.copy(content = latest.content.copy(merchants = latest.content.merchants.mapIndexed { index, shop ->
@@ -606,7 +610,7 @@ class CampusCatalogUpdateService(
                         contentVersion = latest.contentVersion,
                         snapshot = Json.encodeToString(entry.new.copy(
                             contacts = if (ShareableField.CONTACTS in safe) entry.new.contacts
-                            else Json.decodeFromString<RulePackMerchant>(changedEntry.snapshot).contacts,
+                            else backupJson.decodeFromString<RulePackMerchant>(changedEntry.snapshot).contacts,
                         )),
                     )))
                 }
@@ -688,21 +692,30 @@ class CampusCatalogUpdateService(
         val sources = database.catalogImportDao().all().filter { it.merchantId == merchantId }
         val current = sources.singleOrNull { it.workId == workId && it.entryId == entry.entryId } ?: return false
         val snapshots = sources.associateWith {
-            runCatching { Json.decodeFromString<RulePackMerchant>(it.snapshot) }.getOrNull() ?: return false
+            runCatching { backupJson.decodeFromString<RulePackMerchant>(it.snapshot) }.getOrNull() ?: return false
         }
         if (ShareableMerchantSnapshot.fromWorkMerchant(snapshots.getValue(current)).contacts != old.contacts) return false
-        val shared = snapshots.filterKeys { it != current }.values.flatMap { it.contacts }.toSet()
+        val remaining = snapshots.filterKeys { it != current }
         val dao = database.merchantContactDao()
         val all = dao.listAll()
         val local = all.filter { it.merchantId == merchantId }
         val replacements = new.contacts.filterNot { it in old.contacts }.flatMap { it.keys() }.toSet()
         if (all.any { it.merchantId != merchantId && it.forSharing().keys().any(replacements::contains) }) return false
         // The import snapshot proves what was delivered. A matching private row alone is never proof of ownership.
-        val owned = old.contacts.map { value ->
-            local.singleOrNull { it.forSharing() == value && it.sourceLabel == current.name } ?: return false
+        val owned = old.contacts.associateWith { value ->
+            val sourcesForValue = snapshots.filterValues { value in it.contacts }.keys
+            local.singleOrNull { row ->
+                row.forSharing() == value && row.qrBase64.isEmpty() &&
+                    sourcesForValue.any { it.name == row.sourceLabel }
+            } ?: return false
         }
-        owned.filter { it.forSharing() !in shared && it.forSharing() !in new.contacts }
-            .forEach { dao.remove(merchantId, it.id) }
+        // A deduplicated row carries one label. Transfer it only when that source drops the value.
+        for ((value, row) in owned) {
+            if (value in new.contacts || row.sourceLabel != current.name) continue
+            val successor = remaining.entries.firstOrNull { value in it.value.contacts }?.key
+            if (successor == null) dao.remove(merchantId, row.id)
+            else dao.update(row.copy(sourceLabel = successor.name))
+        }
         new.contacts.filter { value -> local.none { it.forSharing() == value } }.forEach { value ->
             dao.insert(MerchantContactEntity(
                 merchantId = merchantId, wechatId = value.wechatId, phone = value.phone,

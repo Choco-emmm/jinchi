@@ -658,7 +658,27 @@ class CampusRuleSyncService(
             try {
                 val updated = authorAccount.submit(owner, draft, submission)
                 recordSubmittedWork(owner, draft, updated)
-                draftStore.delete(draft.id)
+                val pending = review.changedContactsByMerchantIndex.filter { (index, proposed) ->
+                    proposed != ShareableMerchantSnapshot.fromWorkMerchant(submission.merchants[index]).contacts
+                }
+                if (pending.isEmpty()) {
+                    draftStore.delete(draft.id)
+                } else {
+                    // Rebase only the unsubmitted contacts. Keep local keys for later sync and
+                    // adopt server-assigned entry ids even for newly added merchants.
+                    val keys = draft.merchants.keys.toList()
+                    val rebased = updated.correction(owner)
+                    val byEntry = updated.entryIds.zip(keys).toMap()
+                    draftStore.save(rebased.copy(
+                        id = draft.id,
+                        entryIds = keys.zip(updated.entryIds).toMap(),
+                        sourceEntryIds = rebased.sourceEntryIds.mapKeys { byEntry.getValue(it.key) },
+                        sourceBaseline = draft.sourceBaseline,
+                        merchants = updated.content.merchants.mapIndexed { index, merchant ->
+                            keys[index] to (pending[index]?.let { merchant.copy(contacts = it) } ?: merchant)
+                        }.toMap(),
+                    ))
+                }
                 val outcome = if (updated.status == "published") {
                     BatchSubmitItemResult.Outcome.PUBLISHED
                 } else {
@@ -674,7 +694,7 @@ class CampusRuleSyncService(
                     workName = work.content.name,
                     outcome = outcome,
                     updatedWork = updated,
-                    message = message,
+                    message = if (pending.isEmpty()) message else "$message，未确认的联系方式仍在草稿中",
                 )
             } catch (error: CampusServiceError) {
                 val msg = when (error.status) {
