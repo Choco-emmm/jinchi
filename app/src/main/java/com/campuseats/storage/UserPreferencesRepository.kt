@@ -1236,6 +1236,35 @@ class UserPreferencesRepository(
         }
     }
 
+    private fun dismissedMealActivities(raw: String?): List<MealDismissedActivity> =
+        raw?.let { runCatching { backupJson.decodeFromString<List<MealDismissedActivity>>(it) }.getOrNull() }.orEmpty()
+
+    fun observeDismissedMealActivities(): Flow<List<MealDismissedActivity>> =
+        dataStore.data.map { dismissedMealActivities(it[KEY_MEAL_DISMISSED_ACTIVITIES]) }.distinctUntilChanged()
+
+    /**
+     * 仅在本餐（day + slot）收起指定活动（activityId），幂等写入，不改变商家印象或活动状态。
+     */
+    suspend fun dismissMealActivity(day: Long, slot: MealSlot, activityId: String) {
+        dataStore.edit { prefs ->
+            val saved = dismissedMealActivities(prefs[KEY_MEAL_DISMISSED_ACTIVITIES])
+            val item = MealDismissedActivity(day, slot, activityId)
+            if (item !in saved) prefs[KEY_MEAL_DISMISSED_ACTIVITIES] = backupJson.encodeToString(saved + item)
+        }
+    }
+
+    suspend fun restoreMealActivity(day: Long, slot: MealSlot, activityId: String) {
+        dataStore.edit { prefs ->
+            val saved = dismissedMealActivities(prefs[KEY_MEAL_DISMISSED_ACTIVITIES])
+            val remaining = saved.filterNot {
+                it.day == day && it.slot == slot && it.activityId == activityId
+            }
+            if (remaining.size != saved.size) {
+                prefs[KEY_MEAL_DISMISSED_ACTIVITIES] = backupJson.encodeToString(remaining)
+            }
+        }
+    }
+
     private fun dishAlternatives(raw: String?): List<DishAlternative> =
         raw?.let { runCatching { backupJson.decodeFromString<List<DishAlternative>>(it) }.getOrNull() }.orEmpty()
             .dedupedDishAlternatives()
@@ -1800,6 +1829,7 @@ class UserPreferencesRepository(
         private val KEY_POOL_TOMORROW_LUNCH = booleanPreferencesKey("pool_tomorrow_lunch")
         private val KEY_POOL_TOMORROW_DINNER = booleanPreferencesKey("pool_tomorrow_dinner")
         private val KEY_ALTERNATIVES = stringPreferencesKey("meal_alternatives")
+        private val KEY_MEAL_DISMISSED_ACTIVITIES = stringPreferencesKey("meal_dismissed_activities")
         private val KEY_DISH_ALTERNATIVES = stringPreferencesKey("meal_dish_alternatives")
         private val KEY_MEAL_SCENES = stringSetPreferencesKey("meal_planning_scenes")
         private val KEY_MEAL_HOME_SECTIONS = stringSetPreferencesKey("meal_home_sections")
