@@ -204,12 +204,20 @@ fun HomeScreen(
     purchaseOrders: List<com.campuseats.storage.GroupBuyOrder> = emptyList(),
     purchaseStock: List<com.campuseats.storage.PantryItem> = emptyList(),
 ) {
+    val tabState = rememberSaveableStateHolder()
+    var tabName by rememberSaveable { mutableStateOf(HomeTab.TODAY.name) }
     if (mealPlanningOnboardingPending) {
         MealGuide(
             initial = mealPlanningPreferences,
             draft = onboardingDraft,
             onDraftChange = onSaveOnboardingDraft,
             onFinish = onFinishMealPlanningOnboarding,
+            onStartPantryAdd = {
+                tabState.removeState(HomeTab.PANTRY.name)
+                tabName = HomeTab.PANTRY.name
+                slots.quickAdd.onAddPantry?.invoke()
+            },
+            onStartMealRecord = onStartupMeal,
             onSaveOnboardingTaste = onSaveOnboardingTaste,
             onDiscover = onOpenCampusLists,
             onAddMerchant = onCreateMerchant,
@@ -222,8 +230,6 @@ fun HomeScreen(
         )
         return
     }
-    val tabState = rememberSaveableStateHolder()
-    var tabName by rememberSaveable { mutableStateOf(HomeTab.TODAY.name) }
     var campusMeal by rememberSaveable { mutableStateOf<HomeMeal?>(null) }
     // 进入开团 Tab 时分段的预选值：首页兜底直达「待核实」时写入，普通「查看全部」回到可订中。
     var groupInitialMode by rememberSaveable { mutableStateOf<GroupBuyActivityMode?>(null) }
