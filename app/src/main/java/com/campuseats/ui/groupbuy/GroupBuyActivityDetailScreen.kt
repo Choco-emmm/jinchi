@@ -741,7 +741,7 @@ fun GroupBuyActivityDetailScreen(
     }
 
     if (joinDialogOpen && activity != null) {
-        CampusJoinDialog(
+        CampusJoinPickupSheet(
             activity = activity,
             points = pickupPoints,
             rememberedPointId = rememberedPickupPointId,

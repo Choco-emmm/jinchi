@@ -1222,7 +1222,7 @@ class GroupBuyRepository(
             recordChange(activityId, ActivityChangeKind.NOTE_CHANGED,
                 ChangeEvidenceSource.MANUAL, detail = cleanNote)
         }
-        if (cleanPointId != null) {
+        if (cleanPointId != null && existing.disposition != GroupBuyDisposition.JOINED) {
             val resolvedSourceId = watchSourceId?.takeIf { it.isNotBlank() }
                 ?: watchSourceDao.listForMerchant(existing.merchantId).singleOrNull()?.id
             if (resolvedSourceId != null) {
