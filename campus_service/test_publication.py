@@ -487,6 +487,14 @@ class MixedListContentTest(test_auth.ServiceFixture):
         # 场所身份不回退到名称文本匹配；私有位置字段不进入公开快照。
         self.assertNotIn("canteen", public[0])
 
+    def test_venue_kind_accepts_only_android_merchant_enum(self):
+        for kind in ("GENERIC", "CANTEEN", "RESTAURANT", "DRINK_SHOP"):
+            merchant = dict(name="午餐", supplyMode="ON_SITE", venueKind=kind)
+            publication.validate(dict(sample(), merchants=[merchant]))
+        for invalid in ("STALL", "私人分组", "", None, ["GENERIC"]):
+            merchant = dict(name="午餐", supplyMode="ON_SITE", venueKind=invalid)
+            self.post("works/submit", self.author, 400, content=dict(sample(), merchants=[merchant]))
+
     def test_old_content_without_new_fields_still_validates(self):
         self.publish()
 

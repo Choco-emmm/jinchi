@@ -42,6 +42,37 @@ class DeliveryTest(ServiceFixture):
             entryIds=preview["entryIds"], confirmToken=preview["confirmToken"],
         )
 
+    def test_android_merchant_projection_round_trips_through_submission_and_revision(self):
+        # RulePackCatalog + forReview: venueKind is present even for group meals.
+        # Android omits empty/default fields (including channels and qrBase64).
+        shop = dict(name="饭团", supplyMode="CAMPUS_GROUP_MEAL", venueKind="GENERIC",
+                    aliases=["饭团铺"], canteen="三饭", floor="二楼", stall="一号档口",
+                    ruleNote="十点截单", publicIntro="现做饭团", pickupPoints=["北门"],
+                    bookingWindowRules=[dict(id="r0", slot="LUNCH", repeat="WEEKLY", weekDays=[1, 3],
+                                             openMinuteOfDay=540, cutoffMinuteOfDay=600, pickupMinuteOfDay=720)],
+                    groupTemplates=[dict(referenceName="参考规则 1", triggerAtAll=True,
+                                         triggerAttachments=["IMAGE", "LINK", "MINI_PROGRAM"],
+                                         triggerKeywords=["上新"], open=["开团"], stop=["截单"], block=["休息"])],
+                    messageAccess=dict(options=["MUTE_ALLOW_ME"], note="留意公告"),
+                    recommendedDish=dict(name="紫米饭团", price="8 元", location="二楼",
+                                         mealPeriods=["LUNCH"], reason="现做"),
+                    contacts=[dict(wechatId="shop001", phone="13800001111", joinInstructions="备注校区")])
+        content = dict(self.content(merchants=[shop]), themes=["午餐"],
+                       cover=dict(kind="ILLUSTRATION", illustration="rice"),
+                       recommendations=[dict(id="item1", name="豆花", merchantName="饭团",
+                                             placeName="三饭", priceText="3 元", reason="少糖",
+                                             coverIllustration="rice")])
+        work = self.publish(self.alice, content)
+        self.assertEqual(content, work["content"])
+        preview = self.preview(work)
+        self.assertNotIn("contacts", preview["content"]["merchants"][0])
+        self.assertEqual(shop, self.deliver(work, preview)["content"]["merchants"][0])
+        shop["bookingWindowRules"][0]["cutoffMinuteOfDay"] = 630
+        revised = self.post("works/submit", self.alice, id=work["id"], baseVersion=1,
+                            entryIds=work["entryIds"], content=content)
+        self.assertEqual(2, revised["contentVersion"])
+        self.assertEqual(content, revised["content"])
+
     def test_legacy_groups_never_leave_a_work(self):
         content = self.content()
         content["merchants"][0].update(groups=["私人甲", "私人乙"], entryKind="PLACE",
