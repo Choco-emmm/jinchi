@@ -1,0 +1,427 @@
+package com.campuseats.ui.lists
+
+import android.content.Context
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
+import androidx.datastore.core.DataStoreFactory
+import androidx.datastore.core.okio.OkioStorage
+import androidx.datastore.preferences.core.PreferencesSerializer
+import androidx.test.core.app.ApplicationProvider
+import com.campuseats.campus.AuthorWork
+import com.campuseats.campus.CampusListService
+import com.campuseats.campus.Submission
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.UserPreferencesRepository
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.displayTitle
+import com.campuseats.storage.db.CampusEatsDatabase
+import com.campuseats.testutil.FakeClock
+import com.campuseats.testutil.FakeExternalLaunchPort
+import com.campuseats.testutil.FakeSecretStore
+import com.campuseats.testutil.TestFixtures
+import com.campuseats.testutil.UiResourceLifecycleRule
+import com.campuseats.testutil.setThemedContent
+import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForTag
+import com.campuseats.testutil.waitForText
+import com.campuseats.ui.CampusEatsApp
+import com.campuseats.ui.settings.CampusListsHost
+import com.campuseats.update.AppVersion
+import com.google.common.truth.Truth.assertThat
+import java.io.File
+import java.util.UUID
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.put
+import okio.FileSystem
+import okio.Path.Companion.toOkioPath
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+/**
+ * C01 我的食单与创作入口回归测试：
+ * - 空态 + 「开始写第一份食单」离线新建
+ * - 同名不同作品均可见
+ * - 已发布作品与本机修订草稿合并为单行
+ * - 旧草稿 / 无标题 / 零商家 / 纯场所草稿重开不崩溃
+ * - 搜索词与滚动位置在进入编辑返回后保留
+ * - 跨重启从 CampusListDraftStore 恢复
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w360dp-h900dp")
+class MyFoodListsUiTest {
+
+    private val compose = createComposeRule()
+    private val resources = UiResourceLifecycleRule()
+    private val temp = TemporaryFolder()
+
+    @get:Rule
+    val rules = uiTestRuleChain(resources, compose, temp)
+
+    private lateinit var draftsDir: File
+    private lateinit var syncDir: File
+    private var prefsCounter = 0
+    private val dbs = mutableListOf<CampusEatsDatabase>()
+    private val scopes = mutableListOf<CoroutineScope>()
+    private val apiCalls = mutableListOf<String>()
+
+    @Before
+    fun setUp() {
+        draftsDir = temp.newFolder("c01_drafts")
+        syncDir = temp.newFolder("c01_sync")
+        prefsCounter = 0
+        apiCalls.clear()
+    }
+
+    @After
+    fun tearDown() {
+        scopes.forEach { it.cancel() }
+        dbs.forEach { it.close() }
+        scopes.clear()
+        dbs.clear()
+    }
+
+    private fun newContainer(
+        works: List<AuthorWork> = emptyList(),
+        token: String? = null,
+    ): AppContainer {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = TestFixtures.newInMemoryDb(context)
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        dbs += db
+        scopes += scope
+        val instancePrefsDir = temp.newFolder("c01_prefs_${prefsCounter++}")
+        val dataStore = DataStoreFactory.create(
+            storage = OkioStorage(
+                fileSystem = FileSystem.SYSTEM,
+                serializer = PreferencesSerializer,
+                producePath = { File(instancePrefsDir, "prefs.preferences_pb").toOkioPath() },
+            ),
+            scope = scope,
+        )
+        val tokenStore = FakeSecretStore(token)
+        val service = CampusListService { path, _, _ ->
+            apiCalls += path
+            when (path) {
+                "auth/me" -> buildJsonObject {
+                    put("id", "author-1")
+                    put("nickname", "测试作者")
+                }
+                "works/mine" -> buildJsonObject {
+                    put("works", Json.encodeToJsonElement(works))
+                }
+                "works/contact-restrictions" -> buildJsonObject {
+                    put("restrictions", JsonArray(emptyList()))
+                    put("emailNotifications", true)
+                }
+                "works/feedback" -> buildJsonObject {
+                    put("feedback", JsonArray(emptyList()))
+                }
+                "catalog" -> buildJsonObject {
+                    put("works", JsonArray(emptyList()))
+                }
+                "catalog/notices" -> buildJsonObject {
+                    put("notices", buildJsonArray {})
+                }
+                else -> buildJsonObject {}
+            }
+        }
+        val container = AppContainer(
+            clock = FakeClock(1_760_000_000_000L),
+            database = db,
+            preferencesRepository = UserPreferencesRepository(dataStore),
+            externalLaunchPort = FakeExternalLaunchPort(),
+            campusListService = service,
+            authorTokenStore = tokenStore,
+            campusDraftsDir = draftsDir,
+            campusSyncDir = syncDir,
+        )
+        runBlocking { container.preferencesRepository.completeMealPlanningOnboarding() }
+        return container
+    }
+
+    private fun sampleSubmission(name: String, merchantName: String = "测试商家") = Submission(
+        school = "广东工业大学",
+        campus = "大学城校区",
+        name = name,
+        author = "测试作者",
+        note = "说明",
+        merchants = listOf(RulePackMerchant(merchantName, "CAMPUS_GROUP_MEAL")),
+        schemaVersion = RULE_PACK_VERSION,
+        senderAppVersion = AppVersion.current,
+    )
+
+    @Test
+    fun emptyStateOffersStartWritingCtaAndCreatesPrivateDraftOffline() {
+        val container = newContainer()
+        compose.setContent { CampusEatsApp(container) }
+
+        compose.waitForTag("tab_PROFILE").performClick()
+        compose.waitForTag("profile_creator").performScrollTo().performClick()
+
+        compose.waitForTag("my_food_lists_empty").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_lists_empty_cta").assertIsDisplayed().performClick()
+
+        compose.waitForTag("my_food_lists_quick_create_dialog").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_lists_quick_create_name").performTextInput("深夜糖水清单")
+        compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
+
+        compose.waitForText("深夜糖水清单").assertIsDisplayed()
+        compose.onNodeWithText("私人").assertIsDisplayed()
+
+        val saved = runBlocking { container.campusListDraftStore.list() }
+        assertThat(saved).hasSize(1)
+        assertThat(saved.single().name).isEqualTo("深夜糖水清单")
+        assertThat(saved.single().workId).isNull()
+        assertThat(apiCalls.filter { it.startsWith("works/") }).isEmpty()
+    }
+
+    @Test
+    fun sameNameDistinctWorksAndDraftsBothStayVisible() {
+        val workA = AuthorWork(
+            id = "work-a",
+            status = "published",
+            reason = "",
+            contentVersion = 1,
+            content = sampleSubmission("周末早茶", "东区早茶"),
+            entryIds = listOf("e-a"),
+        )
+        val workB = AuthorWork(
+            id = "work-b",
+            status = "published",
+            reason = "",
+            contentVersion = 2,
+            content = sampleSubmission("周末早茶", "西区早茶"),
+            entryIds = listOf("e-b"),
+        )
+        val items = mergeMyFoodLists(
+            drafts = emptyList(),
+            works = listOf(workA, workB),
+            ownerId = "author-1",
+        )
+        assertThat(items).hasSize(2)
+        assertThat(items.map { it.key }).containsExactly("work:work-a", "work:work-b")
+
+        val container = newContainer(works = listOf(workA, workB), token = "tok-c01")
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+        compose.waitForTag("my_food_list_item_work:work-a").assertIsDisplayed()
+        compose.waitForTag("my_food_list_item_work:work-b").assertIsDisplayed()
+        compose.onAllNodesWithText("周末早茶").assertCountEquals(2)
+    }
+
+    @Test
+    fun publishedWorkAndLocalRevisionDraftMergeIntoSingleRow() {
+        val work = AuthorWork(
+            id = "work-unified",
+            status = "published",
+            reason = "",
+            contentVersion = 3,
+            content = sampleSubmission("食堂晚饭合集", "二食堂"),
+            entryIds = listOf("e-1"),
+        )
+        val localRevision = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "食堂晚饭合集",
+            author = "测试作者",
+            note = "新增宵夜档",
+            merchants = mapOf("m-1" to RulePackMerchant("二食堂", "CAMPUS_GROUP_MEAL")),
+            workId = "work-unified",
+            owner = "author-1",
+            baseVersion = 3,
+            entryIds = mapOf("m-1" to "e-1"),
+        )
+
+        val container = newContainer(works = listOf(work), token = "tok-c01")
+        runBlocking { container.campusListDraftStore.save(localRevision) }
+
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+
+        compose.waitForTag("my_food_list_item_work:work-unified").assertIsDisplayed()
+        compose.onAllNodesWithText("食堂晚饭合集").assertCountEquals(1)
+        compose.onNodeWithText("未提交修改").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_list_item_draft:${localRevision.id}").assertDoesNotExist()
+    }
+
+    @Test
+    fun legacyUntitledZeroMerchantAndPurePlaceDraftsReopenWithoutCrashing() {
+        val untitledEmpty = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "",
+            author = "",
+            note = "",
+            merchants = emptyMap(),
+        )
+        val purePlace = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "",
+            author = "",
+            note = "",
+            merchants = emptyMap(),
+            recommendations = listOf(ListRecommendation(name = "三食堂二楼", kind = "PLACE")),
+        )
+        val legacyMerchant = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "",
+            author = "",
+            note = "旧草稿",
+            merchants = mapOf("m-legacy" to RulePackMerchant("北门面包房", "CAMPUS_GROUP_MEAL")),
+        )
+        val container = newContainer()
+        runBlocking {
+            listOf(untitledEmpty, purePlace, legacyMerchant).forEach {
+                container.campusListDraftStore.save(it)
+            }
+        }
+
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+
+        compose.waitForText("未命名食单草稿").performScrollTo().assertIsDisplayed()
+        compose.waitForText("三食堂二楼").performScrollTo().assertIsDisplayed()
+        compose.waitForText("北门面包房").performScrollTo().assertIsDisplayed()
+
+        // 逐个重开并取消，确保不会崩溃且标题回退正确。
+        compose.onNodeWithText("未命名食单草稿").performScrollTo().performClick()
+        compose.waitForTag("pack_name").assertIsDisplayed()
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+
+        compose.waitForText("三食堂二楼").performScrollTo().performClick()
+        compose.waitForTag("pack_name").assertIsDisplayed()
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+
+        compose.waitForText("北门面包房").performScrollTo().performClick()
+        compose.waitForTag("pack_name").assertIsDisplayed()
+        assertThat(legacyMerchant.displayTitle()).isEqualTo("北门面包房")
+    }
+
+    @Test
+    fun searchQueryAndScrollPositionPersistAcrossOpenAndBack() {
+        val drafts = (1..14).map { index ->
+            CampusListDraft(
+                id = UUID.randomUUID().toString(),
+                name = if (index >= 10) "校园夜宵 $index" else "日常午餐 $index",
+                author = "",
+                note = "",
+                merchants = emptyMap(),
+            )
+        }
+        val container = newContainer()
+        runBlocking { drafts.forEach { container.campusListDraftStore.save(it) } }
+
+        compose.setThemedContent {
+            CampusListsHost(
+                container = container,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+
+        // 先验证搜索词保留。
+        compose.waitForTag("my_food_lists_search").performTextInput("夜宵")
+        compose.waitForText("校园夜宵 14").assertIsDisplayed()
+        compose.onNodeWithText("日常午餐 1").assertDoesNotExist()
+
+        compose.onNodeWithText("校园夜宵 14").performClick()
+        compose.waitForTag("pack_name").assertIsDisplayed()
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+
+        compose.waitForText("校园夜宵 14").assertIsDisplayed()
+        compose.onNodeWithText("日常午餐 1").assertDoesNotExist()
+
+        // 清空搜索并滚动到底部，打开一项后返回应仍可见该底部项。
+        compose.onNodeWithTag("my_food_lists_search_clear").performClick()
+        compose.onNodeWithTag("my_food_lists_list").performScrollToIndex(14)
+        compose.waitForText("日常午餐 1").assertIsDisplayed()
+        compose.onNodeWithText("日常午餐 1").performClick()
+        compose.waitForTag("pack_name").assertIsDisplayed()
+        compose.onNodeWithText("取消").performScrollTo().performClick()
+
+        compose.waitForText("日常午餐 1").assertIsDisplayed()
+    }
+
+    @Test
+    fun draftsResumeAcrossRestartFromDiskStore() {
+        val firstContainer = newContainer()
+        val draft = newPrivateDraft("跨重启食单")
+        runBlocking { firstContainer.campusListDraftStore.save(draft) }
+
+        // 模拟应用重启：全新的 AppContainer 与数据库，仅共享同一 draftsDir。
+        val restartedContainer = newContainer()
+        compose.setThemedContent {
+            CampusListsHost(
+                container = restartedContainer,
+                startInCreator = true,
+                onMerchant = {},
+                onUpdate = {},
+                onBack = {},
+                onMessage = {},
+            )
+        }
+
+        compose.waitForText("跨重启食单").assertIsDisplayed()
+        compose.onNodeWithText("私人").assertIsDisplayed()
+        compose.onNodeWithText("跨重启食单").performClick()
+        compose.waitForTag("pack_name").performTextReplacement("跨重启食单已更新")
+        compose.onNodeWithText("保存草稿").performScrollTo().performClick()
+
+        compose.waitForText("跨重启食单已更新").assertIsDisplayed()
+        val persisted = runBlocking { restartedContainer.campusListDraftStore.list() }
+        assertThat(persisted.single().name).isEqualTo("跨重启食单已更新")
+        assertThat(persisted.single().id).isEqualTo(draft.id)
+    }
+}

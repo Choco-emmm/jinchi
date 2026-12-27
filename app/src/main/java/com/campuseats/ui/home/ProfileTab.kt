@@ -175,14 +175,14 @@ fun ProfileTabBody(
 
         SectionLabel("我的食单")
         myListsEntry?.invoke() ?: ProfileEntryCard(
-            title = "发现食单",
-            description = "浏览、导入与关注食单，制作本机草稿",
+            title = "我的食单",
+            description = "查看私人草稿、已发布食单、已导入与关注",
             tag = "profile_my_lists",
             onClick = onOpenCampusLists,
         )
         ProfileEntryCard(
             title = "创作中心",
-            description = "制作食单 / 本机草稿",
+            description = "新建私人食单、续写草稿与管理已发布",
             tag = "profile_creator",
             onClick = onOpenCreator,
         )
