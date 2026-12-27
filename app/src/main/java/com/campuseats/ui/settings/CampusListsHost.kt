@@ -46,10 +46,15 @@ import com.campuseats.campus.buildDraftUpdatePreview
 import com.campuseats.campus.catalog
 import com.campuseats.campus.select
 import com.campuseats.core.AppContainer
+import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.ui.merchant.NotificationSourceWizardHost
+import com.campuseats.ui.merchant.rememberNotificationSourceWizardHost
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.Json
 
 private inline fun <T> runCatchingUnlessCancelled(block: () -> T): Result<T> =
     try {
@@ -72,6 +77,7 @@ internal fun CampusListsHost(
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
     startSection: String = "",
+    onStartFlipping: () -> Unit = onBack,
 ) {
     val store = container.campusListDraftStore
     val scope = rememberCoroutineScope()
@@ -101,6 +107,29 @@ internal fun CampusListsHost(
     // 从「我的食单」待处理分组转到发现页续接的保留条目。
     var resumeCode by remember { mutableStateOf(false) }
     var pendingResume by remember { mutableStateOf<com.campuseats.storage.backup.PendingListImports.Entry?>(null) }
+    // 导入成功引导状态持久化到 SavedStateHandle，查看商家详情返回时保留本次食单上下文。
+    var importSuccessJson by rememberSaveable { mutableStateOf<String?>(null) }
+    val importSuccess = remember(importSuccessJson) {
+        importSuccessJson?.let { raw ->
+            runCatching { Json.decodeFromString<CatalogImportSuccessState>(raw) }.getOrNull()
+        }
+    }
+    val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
+    val onboardingDraft by container.preferencesRepository.observeOnboardingDraft().collectAsState(initial = null)
+    val watchSources by container.watchSourceRepository.observeAll().collectAsState(initial = emptyList())
+    val auditLogs by container.captureAuditLogRepository.observeLogs().collectAsState(initial = emptyList())
+    val allMerchants by container.merchantRepository.observeAllMerchants().collectAsState(initial = emptyList())
+    val wizardHost = rememberNotificationSourceWizardHost(
+        container = container,
+        scope = scope,
+        activeMerchants = allMerchants,
+        auditLogs = auditLogs,
+        watchSources = watchSources,
+        preferences = prefs,
+        onQuickCreateMerchant = { _, _ -> null },
+        onOpenScreenshotImport = { onMessage("请打开商家详情从群列表截图选择") },
+        onShowMessage = onMessage,
+    )
 
     LaunchedEffect(authorAccount) {
         if (authorAccount.author.value == null) {
@@ -209,6 +238,41 @@ internal fun CampusListsHost(
         )
     }
 
+    importSuccess?.let { successState ->
+        val boundMerchantIds = remember(watchSources) {
+            watchSources.mapNotNull { it.merchantId }.toSet()
+        }
+        val goal = remember(prefs.mealPlanning.enabledScenes, onboardingDraft?.scenes, successState.hasGroupBuyMerchants) {
+            resolveImportGuideGoal(
+                enabledScenes = prefs.mealPlanning.enabledScenes,
+                draftScenes = onboardingDraft?.scenes.orEmpty(),
+                hasGroupBuyMerchants = successState.hasGroupBuyMerchants,
+            )
+        }
+        CatalogImportSuccessGuide(
+            state = successState,
+            goal = goal,
+            boundMerchantIds = boundMerchantIds,
+            onLinkMerchant = { merchantId -> wizardHost.openForMerchant(merchantId) },
+            onBatchLink = { wizardHost.open() },
+            onOpenMerchant = onMerchant,
+            onStartFlipping = {
+                importSuccessJson = null
+                onStartFlipping()
+            },
+            onBrowseList = {
+                importSuccessJson = null
+                section = Section.IMPORTED
+            },
+            onSkipLater = {
+                importSuccessJson = null
+                section = Section.IMPORTED
+            },
+        )
+        NotificationSourceWizardHost(wizardHost)
+        return
+    }
+
     Scaffold(
         topBar = {
             TopAppBar(
@@ -244,6 +308,10 @@ internal fun CampusListsHost(
                             edit(work.correction(owner))
                         },
                         onImported = { section = Section.IMPORTED },
+                        onImportSuccess = { state ->
+                            importSuccessJson = Json.encodeToString(state)
+                            section = Section.IMPORTED
+                        },
                         pendingResume = pendingResume,
                         onResumeConsumed = { pendingResume = null },
                     )
