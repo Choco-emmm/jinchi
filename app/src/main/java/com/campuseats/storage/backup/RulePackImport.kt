@@ -291,7 +291,7 @@ private val groupNumber = Regex("""(?:第)?[0-9一二三四五六七八九十]+(
 private fun matchKeys(name: String, aliases: List<String>): Set<String> =
     (aliases + name).map(::normalizeName).filter { it.isNotEmpty() && !groupNumber.matches(it) }.toSet()
 
-private fun RulePackContact.keys() = listOfNotNull(
+internal fun RulePackContact.keys() = listOfNotNull(
     normalizeName(wechatId).takeIf { it.isNotEmpty() }?.let { "wx:$it" },
     phone.filter(Char::isDigit).takeIf { it.isNotEmpty() }?.let { "tel:$it" },
 )
