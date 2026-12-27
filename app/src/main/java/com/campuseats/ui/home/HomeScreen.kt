@@ -748,10 +748,9 @@ private fun GroupBuysAndLeadsTabBody(
             .fillMaxSize()
             .padding(contentPadding),
 
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        slots.keepAliveHint?.let { hint -> item { hint() } }
         item { slots.groupQuickCapture() }
 
         if (slots.groupActivityContent != null) {
@@ -783,6 +782,8 @@ private fun GroupBuysAndLeadsTabBody(
                 )
             }
         }
+        // 今日页已有保活提示，开团页保留入口并优先展示可订场次。
+        slots.keepAliveHint?.let { hint -> item { hint() } }
     }
 }
 

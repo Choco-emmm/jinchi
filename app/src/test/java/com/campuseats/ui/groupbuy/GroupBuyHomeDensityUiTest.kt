@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -78,7 +77,7 @@ class GroupBuyHomeDensityUiTest {
     )
 
     @Test
-    fun firstScreen360dp_showsThreeFullActivities_withoutAndWithChalkboard() {
+    fun firstScreen360dp_showsThreeFullActivities_withoutChalkboard() {
         val merchants = listOf(
             merchant("m0", "星屿小厨"),
             merchant("m1", "晴日饭堂"),
@@ -91,15 +90,8 @@ class GroupBuyHomeDensityUiTest {
             activity("a2", "m2", "番茄牛腩饭 19 元", 180),
             activity("a3", "m3", "卤肉饭 15 元", 210),
         )
-        val withUrgent = listOf(
-            activity("a0", "m0", "照烧鸡排饭 16 元", 13),
-            activity("a1", "m1", "香煎豆腐饭 12 元", 90),
-            activity("a2", "m2", "黑椒牛柳意面 18 元", 120),
-            activity("a3", "m3", "番茄牛腩饭 19 元", 150),
-        )
-
-        val viewportHeight = 628.dp
-        val viewportBottom = viewportHeight
+        // 360 × 748 dp 备用机扣除系统栏、应用顶栏、底部导航及列表间距后的可用高度。
+        val viewportHeight = 550.dp
 
         composeRule.setContent {
             CampusEatsTheme(darkTheme = false) {
@@ -124,8 +116,8 @@ class GroupBuyHomeDensityUiTest {
             }
         }
         val b2NoBoard = composeRule.onNodeWithTag("activity_card_2").getUnclippedBoundsInRoot()
-        assertWithMessage("Without chalkboard, 3rd card bottom (${b2NoBoard.bottom}) should fit inside $viewportBottom")
-            .that(b2NoBoard.bottom.value).isAtMost(viewportBottom.value)
+        assertWithMessage("Without chalkboard, 3rd card bottom (${b2NoBoard.bottom}) should fit inside $viewportHeight")
+            .that(b2NoBoard.bottom.value).isAtMost(viewportHeight.value)
     }
 
     @Test
@@ -142,7 +134,8 @@ class GroupBuyHomeDensityUiTest {
             activity("a2", "m2", "黑椒牛柳意面 18 元", 120),
             activity("a3", "m3", "番茄牛腩饭 19 元", 150),
         )
-        val viewportHeight = 628.dp
+        // 360 × 748 dp 备用机扣除系统栏、应用顶栏、底部导航及列表间距后的可用高度。
+        val viewportHeight = 550.dp
 
         composeRule.setContent {
             CampusEatsTheme(darkTheme = false) {

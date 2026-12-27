@@ -28,7 +28,6 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.NotificationsActive
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -70,9 +69,7 @@ import com.campuseats.capture.StopClosureLeadClassifier
 import com.campuseats.core.Money
 import com.campuseats.parser.L2AssistOutcome
 import com.campuseats.parser.L2Draft
-import com.campuseats.ui.components.JinchiCard
 import com.campuseats.storage.CaptureLead
-import com.campuseats.storage.CaptureLeadSource
 import com.campuseats.storage.ChannelEntry
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.OnlineSchedulePlanner
@@ -88,7 +85,6 @@ import com.campuseats.storage.resolveChannelEntry
 import com.campuseats.storage.displayTitle
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
-import com.campuseats.storage.CampusJoinUndoSnapshot
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
@@ -107,12 +103,9 @@ import com.campuseats.ui.home.HomeMeal
 import com.campuseats.ui.home.MealTargetPickerSheet
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.normalizeLeadSlots
-import com.campuseats.storage.PantryItemDraft
-import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.TimeSource
 import com.campuseats.storage.WatchSource
 import com.campuseats.ui.components.StatusPill
-import com.campuseats.storage.SupplyMode
 import com.campuseats.ui.components.MerchantPickerSheet
 import com.campuseats.ui.merchant.BookingRuleDialog
 import com.campuseats.ui.theme.tabularNumerals
@@ -142,98 +135,11 @@ fun GroupBuysAndLeadsSection(
     /** 进入区段时默认选中的分段；首页兜底直达时可指定「待核实」。 */
     initialSegment: ActivityListSegment = ActivityListSegment.BOOKABLE,
     initialMode: GroupBuyActivityMode? = null,
-    onConvertLead: (CaptureLead, String?, List<LeadSlotSelection>, String?, Boolean, Boolean) -> Unit,
-    /** 已绑定线索的「改绑商家」：只更新归属商家，不生成开团活动。 */
-    onRebindLead: (CaptureLead, String, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
-    onConfirmStopClosure: (CaptureLead, GroupBuyActivity) -> Unit = { _, _ -> },
-    onDiscardLead: (CaptureLead) -> Unit,
-    onOpenActivity: (GroupBuyActivity) -> Unit,
-    onCreateActivity: () -> Unit,
-    onSetDisposition: (GroupBuyActivity, GroupBuyDisposition) -> Unit,
-    onConfirmReceipt: (GroupBuyActivity) -> Unit = { },
-    /** 校园团餐已跟团待取餐：标记已取餐并结束本场。 */
-    onCompleteCampus: (GroupBuyActivity) -> Unit = { },
-    /** 待核实线索批量丢弃：单事务内把所选线索移出收件箱。 */
-    onDiscardLeads: (List<String>) -> Unit = { },
-    onDeleteActivity: (GroupBuyActivity) -> Unit,
-    onFollow: (GroupBuyActivity, Boolean) -> Unit = { _, _ -> },
-    onSetReminder: (GroupBuyActivity, Int?, Long?) -> Unit = { _, _, _ -> },
-    onLaunchChannel: (GroupBuyActivity) -> Unit = {},
-    /** 线索绑定商家时的面板内快建；null 表示仅可选择已有商家。 */
-    onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
-    recentMerchantIds: List<String> = emptyList(),
-    defaultLeadMinutes: Int = 10,
-    calendarSyncEnabled: Boolean = false,
-    onChangeDefaultLeadMinutes: (Int) -> Unit = {},
-    onToggleCalendarSync: (Boolean) -> Unit = {},
-    onAssistLead: (CaptureLead) -> Unit = {},
-    leadL2Outcomes: Map<String, L2AssistOutcome> = emptyMap(),
-    leadL2Errors: Map<String, String> = emptyMap(),
-    leadL2NeedsConfig: Set<String> = emptySet(),
-    onOpenByokSettings: () -> Unit = {},
-    leadSourceNames: Map<String, String> = emptyMap(),
-    onIgnoreSource: (String) -> Unit = {},
-    /** 各未绑定群近 7 天被丢弃线索次数；达到阈值时在线索卡片展示一键屏蔽降噪提示。 */
-    discardCountsBySource: Map<String, Int> = emptyMap(),
-    /** 一键屏蔽某未绑定群：加入静默名单并清理该群待处理线索。 */
-    onMuteGroup: (String) -> Unit = {},
-    /** 跳转识别词表页按需删词。 */
-    onOpenKeywordLexicon: () -> Unit = {},
-    ordersByActivity: Map<String, List<GroupBuyOrder>> = emptyMap(),
-    defaultDestinationProvince: String? = null,
-    orderPhotoPort: com.campuseats.capture.MealPhotoPort? = null,
-    orderRecognition: com.campuseats.order.OrderRecognitionService? = null,
-    orderAiConfigured: Boolean = false,
-    visionDecision: com.campuseats.core.VisionDecision? = null,
-    onOpenAiSettings: () -> Unit = {},
-    onSaveOrder: (GroupBuyOrderDraft) -> Unit = {},
-    /** 顶栏直录：未绑定既有活动，按所选商家保存并由后台补建已跟团活动。 */
-    onSaveQuickOrder: (GroupBuyOrderDraft, String) -> Unit = { draft, _ -> onSaveOrder(draft) },
-    onDeleteOrder: (GroupBuyOrder) -> Unit = {},
-    onCheckInOrder: (GroupBuyActivity, GroupBuyOrder, String, Long) -> Unit = { _, _, _, _ -> },
-    todayEpochDay: Int = 0,
-    importedOrderIds: Set<String> = emptySet(),
-    onImportOrder: (GroupBuyActivity, GroupBuyOrder, List<PantryItemDraft>) -> Unit = { _, _, _ -> },
-    pickupPointsForMerchant: (String?) -> List<PickupPoint> = { emptyList() },
-    rememberedPickupPointIdForMerchant: (String?) -> String? = { null },
-    /** 按活动定位其归属来源的「上次选点」；未注入时退回按商家取。 */
-    rememberedPickupPointIdForActivity: (GroupBuyActivity) -> String? = {
-        rememberedPickupPointIdForMerchant(it.merchantId)
-    },
-    onJoinCampus: (GroupBuyActivity?, String, String?, String?) -> Unit = { _, _, _, _ -> },
-    onUndoCampusJoin: ((CampusJoinUndoSnapshot) -> Unit)? = null,
-    quickFollowBarSlot: QuickFollowBarSlot? = null,
-    pickupPointName: (String?) -> String? = { null },
-    /** 按商家归属解析的发团来源群名，供关键词搜索；空表示该商家未绑定来源。 */
-    sourceNamesByMerchant: Map<String, List<String>> = emptyMap(),
-    /** #241：活动落盘后的预订窗口轻量建议条；非空时展示在时间线顶部，可一键应用或忽略。 */
-    windowSuggestion: BookingWindowSuggestion? = null,
-    onApplyWindowSuggestion: (BookingWindowSuggestion) -> Unit = {},
-    onDismissWindowSuggestion: () -> Unit = {},
-    /** #262：不规律本地来源近 7 天多次待核实时的按需升级 AI 托管提示。 */
-    upgradeHintForActivity: (GroupBuyActivity) -> IrregularSourceUpgradeHint? = { null },
-    onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
-    onDismissUpgradeHint: (String) -> Unit = {},
-    /** B18：日历视图点「为这顿」后，把选中的日期与餐段交回宿主翻牌目标；浏览不触发。 */
-    onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
-    /** U13：当前餐次已加入备选的活动 ID 集合。 */
-    alternativeActivityIds: Set<String> = emptySet(),
-    /** U13：当前餐次暂不考虑（仅本餐收起）的活动 ID 集合。 */
-    dismissedActivityIds: Set<String> = emptySet(),
-    /** U13：把开团活动幂等加入本餐备选。 */
-    onAddAlternative: (GroupBuyActivity) -> Unit = {},
-    /** U13：仅在本餐收起该活动，不改商家印象、关注或活动状态。 */
-    onDismissForMeal: (GroupBuyActivity) -> Unit = {},
-    /** U13：找回本餐暂不考虑的活动。 */
-    onRestoreForMeal: (GroupBuyActivity) -> Unit = {},
-    hasEnabledWatchSource: Boolean = false,
-    hasNotificationPermission: Boolean = false,
-    hasReceivedNotification: Boolean = false,
-    onAddMerchant: () -> Unit = {},
-    onBindWatchSource: () -> Unit = {},
-    onRequestNotificationPermission: () -> Unit = {},
-    onOpenMessageHealth: () -> Unit = {},
-    onBrowseMerchants: () -> Unit = {},
+    leadConfig: GroupBuyLeadSectionConfig,
+    activityActions: GroupBuyActivityActions,
+    orderConfig: GroupBuyOrderAndPickupConfig,
+    mealCandidateConfig: GroupBuyMealCandidateConfig,
+    emptyStateConfig: GroupBuyEmptyStateConfig,
 ) {
     var convertingLead by remember { mutableStateOf<CaptureLead?>(null) }
     var bindingLead by remember { mutableStateOf<CaptureLead?>(null) }
@@ -260,7 +166,7 @@ fun GroupBuysAndLeadsSection(
 
     val handleQuickFollowEdit: (QuickFollowFeedback) -> Unit = { fb ->
         quickFollowFeedback = null
-        quickFollowBarSlot?.feedback = null
+        orderConfig.quickFollowBarSlot?.feedback = null
         val targetActivity = activities.firstOrNull { it.id == fb.snapshot.activityId }
         if (targetActivity != null) {
             quickEditor = QuickOrderTarget.Existing(targetActivity)
@@ -269,27 +175,27 @@ fun GroupBuysAndLeadsSection(
 
     val handleQuickFollowUndo: (QuickFollowFeedback) -> Unit = { fb ->
         quickFollowFeedback = null
-        quickFollowBarSlot?.feedback = null
+        orderConfig.quickFollowBarSlot?.feedback = null
         pendingQuickJoinIds = pendingQuickJoinIds - fb.snapshot.activityId
-        onUndoCampusJoin?.invoke(fb.snapshot)
+        orderConfig.onUndoCampusJoin?.invoke(fb.snapshot)
     }
 
     val handleQuickFollowDismiss: (Long) -> Unit = { seq ->
         if (quickFollowFeedback?.sequence == seq) {
             quickFollowFeedback = null
         }
-        if (quickFollowBarSlot?.feedback?.sequence == seq) {
-            quickFollowBarSlot.feedback = null
+        if (orderConfig.quickFollowBarSlot?.feedback?.sequence == seq) {
+            orderConfig.quickFollowBarSlot.feedback = null
         }
     }
 
     val publishQuickFollow: (QuickFollowFeedback) -> Unit = { fb ->
         quickFollowFeedback = fb
-        if (quickFollowBarSlot != null) {
-            quickFollowBarSlot.feedback = fb
-            quickFollowBarSlot.onEdit = { handleQuickFollowEdit(fb) }
-            quickFollowBarSlot.onUndo = { handleQuickFollowUndo(fb) }
-            quickFollowBarSlot.onDismiss = { handleQuickFollowDismiss(fb.sequence) }
+        if (orderConfig.quickFollowBarSlot != null) {
+            orderConfig.quickFollowBarSlot.feedback = fb
+            orderConfig.quickFollowBarSlot.onEdit = { handleQuickFollowEdit(fb) }
+            orderConfig.quickFollowBarSlot.onUndo = { handleQuickFollowUndo(fb) }
+            orderConfig.quickFollowBarSlot.onDismiss = { handleQuickFollowDismiss(fb.sequence) }
         }
     }
 
@@ -315,13 +221,13 @@ fun GroupBuysAndLeadsSection(
         activities.flatMap { it.tags }.distinct()
     }
 
-    val bucket = remember(activities, ordersByActivity, importedOrderIds, nowEpochMillis, zoneId) {
-        ActivityListAssembler.partition(activities, ordersByActivity, importedOrderIds, nowEpochMillis, zoneId)
+    val bucket = remember(activities, orderConfig.ordersByActivity, orderConfig.importedOrderIds, nowEpochMillis, zoneId) {
+        ActivityListAssembler.partition(activities, orderConfig.ordersByActivity, orderConfig.importedOrderIds, nowEpochMillis, zoneId)
     }
 
-    val joinedSessions = remember(bucket.joined, ordersByActivity, importedOrderIds, nowEpochMillis, zoneId) {
+    val joinedSessions = remember(bucket.joined, orderConfig.ordersByActivity, orderConfig.importedOrderIds, nowEpochMillis, zoneId) {
         ActivityListAssembler.groupJoined(
-            bucket.joined, ordersByActivity, importedOrderIds, nowEpochMillis, zoneId,
+            bucket.joined, orderConfig.ordersByActivity, orderConfig.importedOrderIds, nowEpochMillis, zoneId,
         )
     }
 
@@ -333,14 +239,14 @@ fun GroupBuysAndLeadsSection(
         ActivityListSegment.HISTORY -> bucket.history
     }
 
-    val searchables = remember(segmentActivities, merchants, sourceNamesByMerchant) {
+    val searchables = remember(segmentActivities, merchants, activityActions.sourceNamesByMerchant) {
         segmentActivities.map { activity ->
             val profile = merchants.firstOrNull { it.merchant.id == activity.merchantId }
             ActivitySearchable(
                 activity = activity,
                 merchantName = profile?.merchant?.name,
                 aliases = profile?.merchant?.aliases.orEmpty(),
-                sourceNames = sourceNamesByMerchant[activity.merchantId].orEmpty(),
+                sourceNames = activityActions.sourceNamesByMerchant[activity.merchantId].orEmpty(),
             )
         }
     }
@@ -378,17 +284,17 @@ fun GroupBuysAndLeadsSection(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+        verticalArrangement = Arrangement.spacedBy(3.dp),
     ) {
-        var adjustingSuggestion by remember(windowSuggestion?.dedupeKey) {
+        var adjustingSuggestion by remember(activityActions.windowSuggestion?.dedupeKey) {
             mutableStateOf<BookingWindowSuggestion?>(null)
         }
-        if (windowSuggestion != null) {
+        if (activityActions.windowSuggestion != null) {
             BookingWindowSuggestionBar(
-                suggestion = windowSuggestion,
-                onApply = onApplyWindowSuggestion,
+                suggestion = activityActions.windowSuggestion,
+                onApply = activityActions.onApplyWindowSuggestion,
                 onAdjust = { adjustingSuggestion = it },
-                onDismiss = onDismissWindowSuggestion,
+                onDismiss = activityActions.onDismissWindowSuggestion,
             )
         }
         adjustingSuggestion?.let { activeSuggestion ->
@@ -396,7 +302,7 @@ fun GroupBuysAndLeadsSection(
                 existing = activeSuggestion.proposedRule,
                 onDismiss = { adjustingSuggestion = null },
                 onSave = { editedRule ->
-                    onApplyWindowSuggestion(
+                    activityActions.onApplyWindowSuggestion(
                         activeSuggestion.copy(
                             slot = editedRule.slot,
                             proposedRule = editedRule,
@@ -413,11 +319,11 @@ fun GroupBuysAndLeadsSection(
                 activities = activities,
                 merchants = merchants,
                 zoneId = zoneId,
-                leadL2Outcomes = leadL2Outcomes,
-                leadL2Errors = leadL2Errors,
-                leadL2NeedsConfig = leadL2NeedsConfig,
-                leadSourceNames = leadSourceNames,
-                discardCountsBySource = discardCountsBySource,
+                leadL2Outcomes = leadConfig.leadL2Outcomes,
+                leadL2Errors = leadConfig.leadL2Errors,
+                leadL2NeedsConfig = leadConfig.leadL2NeedsConfig,
+                leadSourceNames = leadConfig.leadSourceNames,
+                discardCountsBySource = leadConfig.discardCountsBySource,
                 selectedLeadIds = selectedLeadIds,
                 onToggleSelect = { id ->
                     selectedLeadIds = if (id in selectedLeadIds) {
@@ -434,16 +340,16 @@ fun GroupBuysAndLeadsSection(
                     bindingLead = lead
                 },
                 onStopClosurePick = { stopClosureLead = it },
-                onDiscard = onDiscardLead,
+                onDiscard = leadConfig.onDiscardLead,
                 onDiscardLeads = { ids ->
-                    onDiscardLeads(ids)
+                    leadConfig.onDiscardLeads(ids)
                     selectedLeadIds = emptySet()
                 },
-                onAssistLead = onAssistLead,
-                onOpenByokSettings = onOpenByokSettings,
-                onIgnoreSource = onIgnoreSource,
-                onMuteGroup = onMuteGroup,
-                onOpenKeywordLexicon = onOpenKeywordLexicon,
+                onAssistLead = leadConfig.onAssistLead,
+                onOpenByokSettings = leadConfig.onOpenByokSettings,
+                onIgnoreSource = leadConfig.onIgnoreSource,
+                onMuteGroup = leadConfig.onMuteGroup,
+                onOpenKeywordLexicon = leadConfig.onOpenKeywordLexicon,
             )
         }
         val calendarMerchantNames = remember(merchants) {
@@ -457,10 +363,10 @@ fun GroupBuysAndLeadsSection(
             GroupBuyChalkboard(
                 urgentActivities = urgentChalkboard,
                 merchantNames = calendarMerchantNames,
-                pickupPointName = pickupPointName,
+                pickupPointName = orderConfig.pickupPointName,
                 zoneId = zoneId,
                 nowEpochMillis = nowEpochMillis,
-                onOpenActivity = onOpenActivity,
+                onOpenActivity = activityActions.onOpenActivity,
             )
         }
         // ---- 开团活动时间线：计数与当前所见筛选一致 + 更多菜单 + 记跟团 ----
@@ -603,27 +509,27 @@ fun GroupBuysAndLeadsSection(
                 merchants = merchants,
                 zoneId = zoneId,
                 nowEpochMillis = nowEpochMillis,
-                onOpenActivity = onOpenActivity,
-                onSetDisposition = onSetDisposition,
-                onConfirmReceipt = onConfirmReceipt,
-                onCompleteCampus = onCompleteCampus,
-                onDeleteActivity = onDeleteActivity,
-                onFollow = onFollow,
-                onSetReminder = onSetReminder,
-                onLaunchChannel = onLaunchChannel,
-                ordersByActivity = ordersByActivity,
-                importedOrderIds = importedOrderIds,
-                defaultDestinationProvince = defaultDestinationProvince,
-                orderPhotoPort = orderPhotoPort,
-                orderRecognition = orderRecognition,
-                orderAiConfigured = orderAiConfigured,
-                visionDecision = visionDecision,
-                onOpenAiSettings = onOpenAiSettings,
-                onSaveOrder = onSaveOrder,
-                onDeleteOrder = onDeleteOrder,
+                onOpenActivity = activityActions.onOpenActivity,
+                onSetDisposition = activityActions.onSetDisposition,
+                onConfirmReceipt = activityActions.onConfirmReceipt,
+                onCompleteCampus = activityActions.onCompleteCampus,
+                onDeleteActivity = activityActions.onDeleteActivity,
+                onFollow = activityActions.onFollow,
+                onSetReminder = activityActions.onSetReminder,
+                onLaunchChannel = activityActions.onLaunchChannel,
+                ordersByActivity = orderConfig.ordersByActivity,
+                importedOrderIds = orderConfig.importedOrderIds,
+                defaultDestinationProvince = orderConfig.defaultDestinationProvince,
+                orderPhotoPort = orderConfig.orderPhotoPort,
+                orderRecognition = orderConfig.orderRecognition,
+                orderAiConfigured = orderConfig.orderAiConfigured,
+                visionDecision = orderConfig.visionDecision,
+                onOpenAiSettings = orderConfig.onOpenAiSettings,
+                onSaveOrder = orderConfig.onSaveOrder,
+                onDeleteOrder = orderConfig.onDeleteOrder,
                 onJoinCampus = { activity ->
                     val singlePoint = if (activity.disposition != GroupBuyDisposition.JOINED) {
-                        singleConfirmedPickupPoint(activity, pickupPointsForMerchant(activity.merchantId))
+                        singleConfirmedPickupPoint(activity, orderConfig.pickupPointsForMerchant(activity.merchantId))
                     } else {
                         null
                     }
@@ -641,32 +547,32 @@ fun GroupBuysAndLeadsSection(
                                     sequence = quickFollowSequence,
                                 ),
                             )
-                            onJoinCampus(activity, activity.merchantId, singlePoint.id, null)
+                            orderConfig.onJoinCampus(activity, activity.merchantId, singlePoint.id, null)
                         }
                     } else {
                         quickEditor = QuickOrderTarget.Existing(activity)
                     }
                 },
-                pickupPointName = pickupPointName,
-                upgradeHintForActivity = upgradeHintForActivity,
-                onUpgradeSourceToAiHosted = onUpgradeSourceToAiHosted,
-                onDismissUpgradeHint = onDismissUpgradeHint,
-                alternativeActivityIds = alternativeActivityIds,
-                onAddAlternative = onAddAlternative,
-                onDismissForMeal = onDismissForMeal,
+                pickupPointName = orderConfig.pickupPointName,
+                upgradeHintForActivity = activityActions.upgradeHintForActivity,
+                onUpgradeSourceToAiHosted = activityActions.onUpgradeSourceToAiHosted,
+                onDismissUpgradeHint = activityActions.onDismissUpgradeHint,
+                alternativeActivityIds = mealCandidateConfig.alternativeActivityIds,
+                onAddAlternative = mealCandidateConfig.onAddAlternative,
+                onDismissForMeal = mealCandidateConfig.onDismissForMeal,
             )
         }
 
-        val dismissedInView = remember(filteredActivities, dismissedActivityIds, segment) {
+        val dismissedInView = remember(filteredActivities, mealCandidateConfig.dismissedActivityIds, segment) {
             if (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) {
-                filteredActivities.filter { it.id in dismissedActivityIds }
+                filteredActivities.filter { it.id in mealCandidateConfig.dismissedActivityIds }
             } else {
                 emptyList()
             }
         }
-        val activeFilteredActivities = remember(filteredActivities, dismissedActivityIds, segment) {
+        val activeFilteredActivities = remember(filteredActivities, mealCandidateConfig.dismissedActivityIds, segment) {
             if (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) {
-                filteredActivities.filterNot { it.id in dismissedActivityIds }
+                filteredActivities.filterNot { it.id in mealCandidateConfig.dismissedActivityIds }
             } else {
                 filteredActivities
             }
@@ -678,22 +584,22 @@ fun GroupBuysAndLeadsSection(
                     merchantNames = calendarMerchantNames,
                     expanded = dismissedExpanded,
                     onToggleExpanded = { dismissedExpanded = !dismissedExpanded },
-                    onRestore = onRestoreForMeal,
+                    onRestore = mealCandidateConfig.onRestoreForMeal,
                 )
             }
         }
 
         val filteredIds = filteredActivities.map { it.id }.toSet()
 
-        val calendarOrders = remember(ordersByActivity) {
-            ordersByActivity.values.flatten()
+        val calendarOrders = remember(orderConfig.ordersByActivity) {
+            orderConfig.ordersByActivity.values.flatten()
         }
         // B21：仅对主动配置了长期规律的线上商家派生预计场次；确认 / 本期取消由规划器比对正式活动得出。
-        val calendarPredicted = remember(merchants, activities, todayEpochDay, zoneId) {
+        val calendarPredicted = remember(merchants, activities, orderConfig.todayEpochDay, zoneId) {
             OnlineSchedulePlanner.predict(
                 merchants = merchants.map { it.merchant },
                 activities = activities,
-                todayEpochDay = todayEpochDay.toLong(),
+                todayEpochDay = orderConfig.todayEpochDay.toLong(),
                 zoneId = zoneId,
             )
         }
@@ -704,20 +610,20 @@ fun GroupBuysAndLeadsSection(
                     CampusMealCalendarView(
                         activities = activities,
                         merchantNames = calendarMerchantNames,
-                        todayEpochDay = todayEpochDay.toLong(),
+                        todayEpochDay = orderConfig.todayEpochDay.toLong(),
                         zoneId = zoneId,
-                        onOpenActivity = onOpenActivity,
-                        onPickMeal = { meal -> onPickCampusMeal(meal.day, meal.slot) },
+                        onOpenActivity = activityActions.onOpenActivity,
+                        onPickMeal = { meal -> activityActions.onPickCampusMeal(meal.day, meal.slot) },
                     )
                 } else {
                     OnlineGroupBuyCalendarView(
                         activities = activities,
                         orders = calendarOrders,
                         merchantNames = calendarMerchantNames,
-                        todayEpochDay = todayEpochDay.toLong(),
+                        todayEpochDay = orderConfig.todayEpochDay.toLong(),
                         zoneId = zoneId,
                         predictedSessions = calendarPredicted,
-                        onOpenActivity = onOpenActivity,
+                        onOpenActivity = activityActions.onOpenActivity,
                     )
                 }
             }
@@ -812,9 +718,9 @@ fun GroupBuysAndLeadsSection(
             } else {
                 val emptyReason = resolveGroupBuyEmptyState(
                     hasMerchants = merchants.isNotEmpty(),
-                    hasEnabledWatchSource = hasEnabledWatchSource,
-                    hasNotificationPermission = hasNotificationPermission,
-                    hasReceivedNotification = hasReceivedNotification,
+                    hasEnabledWatchSource = emptyStateConfig.hasEnabledWatchSource,
+                    hasNotificationPermission = emptyStateConfig.hasNotificationPermission,
+                    hasReceivedNotification = emptyStateConfig.hasReceivedNotification,
                     hasAnyActivities = activities.isNotEmpty(),
                     hasFilteredOutActivities = hasFilteredOutActivities,
                     hasCutoffActivities = hasCutoffActivities,
@@ -841,12 +747,12 @@ fun GroupBuysAndLeadsSection(
                                     segment = ActivityListSegment.HISTORY
                                 }
                             }
-                            GroupBuyEmptyReason.NO_MERCHANTS -> onAddMerchant()
-                            GroupBuyEmptyReason.NO_WATCH_SOURCES -> onBindWatchSource()
+                            GroupBuyEmptyReason.NO_MERCHANTS -> emptyStateConfig.onAddMerchant()
+                            GroupBuyEmptyReason.NO_WATCH_SOURCES -> emptyStateConfig.onBindWatchSource()
                             GroupBuyEmptyReason.MISSING_NOTIFICATION_PERMISSION ->
-                                onRequestNotificationPermission()
-                            GroupBuyEmptyReason.WAITING_FIRST_NOTIFICATION -> onOpenMessageHealth()
-                            GroupBuyEmptyReason.RECEIVED_NO_GROUP_BUY -> onBrowseMerchants()
+                                emptyStateConfig.onRequestNotificationPermission()
+                            GroupBuyEmptyReason.WAITING_FIRST_NOTIFICATION -> emptyStateConfig.onOpenMessageHealth()
+                            GroupBuyEmptyReason.RECEIVED_NO_GROUP_BUY -> emptyStateConfig.onBrowseMerchants()
                         }
                     },
                     onTrySimulation = { showSimulation = true },
@@ -906,13 +812,13 @@ fun GroupBuysAndLeadsSection(
             null
         } else {
             HomeMeal(
-                day = mealDay ?: campusDays.firstOrNull() ?: todayEpochDay.toLong(),
+                day = mealDay ?: campusDays.firstOrNull() ?: orderConfig.todayEpochDay.toLong(),
                 slot = mealSlot?.toMealSlot() ?: MealSlot.LUNCH,
             )
         }
         MealTargetPickerSheet(
             title = "筛选校园团餐",
-            todayEpochDay = todayEpochDay.toLong(),
+            todayEpochDay = orderConfig.todayEpochDay.toLong(),
             selected = selectedMeal,
             availableSlots = MealSlot.entries,
             tagPrefix = "group_meal",
@@ -941,11 +847,11 @@ fun GroupBuysAndLeadsSection(
             merchants = merchants,
             zoneId = zoneId,
             nowEpochMillis = nowEpochMillis,
-            l2Draft = leadL2Outcomes[batchTarget.id]?.draft,
+            l2Draft = leadConfig.leadL2Outcomes[batchTarget.id]?.draft,
             onDismiss = { convertingLead = null },
             onConfirm = { merchantId, selections, summary, bindAsSource, rememberAlias ->
                 convertingLead = null
-                onConvertLead(batchTarget, merchantId, selections, summary, bindAsSource, rememberAlias)
+                leadConfig.onConvertLead(batchTarget, merchantId, selections, summary, bindAsSource, rememberAlias)
             },
         )
     }
@@ -959,9 +865,9 @@ fun GroupBuysAndLeadsSection(
                 bindingLead = null
                 if (bindTarget.merchantId != null) {
                     // 改绑只换归属商家，线索留在收件箱等用户再确认是否转为开团活动。
-                    onRebindLead(bindTarget, merchantId, rebindBindAsSource, rebindRememberAlias)
+                    leadConfig.onRebindLead(bindTarget, merchantId, rebindBindAsSource, rebindRememberAlias)
                 } else {
-                    val l2Draft = leadL2Outcomes[bindTarget.id]?.draft
+                    val l2Draft = leadConfig.leadL2Outcomes[bindTarget.id]?.draft
                     val baseSlots = normalizeLeadSlots(
                         bindTarget.slots + l2Draft?.slots.orEmpty().map { it.toLeadSlot() },
                     )
@@ -972,11 +878,11 @@ fun GroupBuysAndLeadsSection(
                     } else {
                         emptyList<LeadSlotSelection>()
                     }
-                    onConvertLead(bindTarget, merchantId, selections, null, rebindBindAsSource, rebindRememberAlias)
+                    leadConfig.onConvertLead(bindTarget, merchantId, selections, null, rebindBindAsSource, rebindRememberAlias)
                 }
             },
             onDismiss = { bindingLead = null },
-            quickCreate = onQuickCreateMerchant,
+            quickCreate = leadConfig.onQuickCreateMerchant,
             tagPrefix = "lead_merchant_picker",
             title = if (bindTarget.merchantId == null) "绑定到哪个商家？" else "改绑到哪个商家？",
             quickCreateDefaultName = bindTarget.candidateMerchantName.orEmpty(),
@@ -999,7 +905,7 @@ fun GroupBuysAndLeadsSection(
             onDismiss = { stopClosureLead = null },
             onSelect = { activity ->
                 stopClosureLead = null
-                onConfirmStopClosure(stopTarget, activity)
+                leadConfig.onConfirmStopClosure(stopTarget, activity)
             },
         )
     }
@@ -1010,10 +916,10 @@ fun GroupBuysAndLeadsSection(
             title = { Text("提醒与日历设置") },
             text = {
                 ReminderSettingsCard(
-                    defaultLeadMinutes = defaultLeadMinutes,
-                    calendarSyncEnabled = calendarSyncEnabled,
-                    onChangeDefaultLeadMinutes = onChangeDefaultLeadMinutes,
-                    onToggleCalendarSync = onToggleCalendarSync,
+                    defaultLeadMinutes = activityActions.defaultLeadMinutes,
+                    calendarSyncEnabled = activityActions.calendarSyncEnabled,
+                    onChangeDefaultLeadMinutes = activityActions.onChangeDefaultLeadMinutes,
+                    onToggleCalendarSync = activityActions.onToggleCalendarSync,
                 )
             },
             confirmButton = {
@@ -1061,7 +967,7 @@ fun GroupBuysAndLeadsSection(
                 quickEditor = QuickOrderTarget.Merchant(merchantId)
             },
             onDismiss = { quickMerchantPickerOpen = false },
-            quickCreate = onQuickCreateMerchant,
+            quickCreate = leadConfig.onQuickCreateMerchant,
             tagPrefix = "quick_order_merchant",
             title = "选择商家",
         )
@@ -1078,13 +984,13 @@ fun GroupBuysAndLeadsSection(
         if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
             CampusJoinPickupSheet(
                 activity = activity,
-                points = pickupPointsForMerchant(merchantId),
-                rememberedPointId = activity?.let(rememberedPickupPointIdForActivity)
-                    ?: rememberedPickupPointIdForMerchant(merchantId),
+                points = orderConfig.pickupPointsForMerchant(merchantId),
+                rememberedPointId = activity?.let(orderConfig.rememberedPickupPointIdForActivity)
+                    ?: orderConfig.rememberedPickupPointIdForMerchant(merchantId),
                 onDismiss = { quickEditor = null },
                 onConfirm = { point, note ->
                     quickEditor = null
-                    onJoinCampus(activity, merchantId, point, note)
+                    orderConfig.onJoinCampus(activity, merchantId, point, note)
                 },
             )
             return@let
@@ -1097,25 +1003,25 @@ fun GroupBuysAndLeadsSection(
             existing = null,
             zoneId = zoneId,
             nowEpochMillis = nowEpochMillis,
-            defaultDestinationProvince = defaultDestinationProvince,
-            photoPort = orderPhotoPort,
-            recognition = orderRecognition,
-            aiConfigured = orderAiConfigured,
-            visionDecision = visionDecision,
-            onOpenAiSettings = onOpenAiSettings,
+            defaultDestinationProvince = orderConfig.defaultDestinationProvince,
+            photoPort = orderConfig.orderPhotoPort,
+            recognition = orderConfig.orderRecognition,
+            aiConfigured = orderConfig.orderAiConfigured,
+            visionDecision = orderConfig.visionDecision,
+            onOpenAiSettings = orderConfig.onOpenAiSettings,
             onDismiss = { quickEditor = null },
             onSave = { draft ->
                 quickEditor = null
                 when (target) {
-                    is QuickOrderTarget.Existing -> onSaveOrder(draft)
-                    is QuickOrderTarget.Merchant -> onSaveQuickOrder(draft, target.merchantId)
+                    is QuickOrderTarget.Existing -> orderConfig.onSaveOrder(draft)
+                    is QuickOrderTarget.Merchant -> orderConfig.onSaveQuickOrder(draft, target.merchantId)
                 }
             },
-            onDelete = { onDeleteOrder(it) },
+            onDelete = { orderConfig.onDeleteOrder(it) },
         )
     }
 
-    if (quickFollowBarSlot == null) {
+    if (orderConfig.quickFollowBarSlot == null) {
         quickFollowFeedback?.let { feedback ->
             QuickFollowSnackbarBar(
                 feedback = feedback,
@@ -2012,7 +1918,7 @@ private fun ActivityCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(vertical = 5.dp)
+            .padding(vertical = 3.dp)
             .testTag("activity_card_$index"),
         verticalArrangement = Arrangement.spacedBy(2.dp),
     ) {
@@ -2088,15 +1994,6 @@ private fun ActivityCard(
                         color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                    )
-                }
-
-                if (isUrgentCutoff) {
-                    Text(
-                        text = "$minutesLeft 分钟后截单",
-                        style = MaterialTheme.typography.labelSmall.tabularNumerals(),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.error,
                     )
                 }
 
@@ -2266,7 +2163,7 @@ private fun ActivityCard(
         val showMealActions = activity.disposition != GroupBuyDisposition.JOINED &&
             stage != ActivityStage.PENDING_VERIFICATION &&
             !backfill
-        val showSubRow = showMealActions ||
+        val showSubRow = isUrgentCutoff || showMealActions ||
             (cardState == ActivityCardState.UPCOMING_PREVIEW && activity.disposition != GroupBuyDisposition.JOINED) ||
             (!backfill && orders.isEmpty() && ActivityStageRules.shouldShowReceiptConfirm(activity, nowEpochMillis, zoneId)) ||
             (channelEntry != null && cardState == ActivityCardState.UPCOMING_PREVIEW)
@@ -2278,6 +2175,15 @@ private fun ActivityCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
+                if (isUrgentCutoff) {
+                    Text(
+                        text = "$minutesLeft 分钟后截单",
+                        style = MaterialTheme.typography.labelSmall.tabularNumerals(),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+
                 if (showMealActions) {
                     Text(
                         text = if (isAlternative) "已备选" else "加入备选",
