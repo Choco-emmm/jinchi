@@ -33,6 +33,7 @@ data class CatalogEntry(
     val ruleNote: String? = null,
     val publicIntro: String? = null,
     val recommendedDish: RecommendedDish? = null,
+    val section: String? = null,
 )
 
 @Serializable
@@ -54,6 +55,8 @@ data class CatalogWork(
     /** 区域范围只用于发现，不承诺跨校区送达。 */
     val crossCampusDelivery: Boolean = true,
     val scopeNote: String? = null,
+    val sections: List<String> = emptyList(),
+    val entryOrder: List<String> = emptyList(),
 )
 
 /** Missing state on older servers means not delivered, including an empty contacts array. */
@@ -80,7 +83,7 @@ data class CatalogDelivery(
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
             senderAppVersion, contentVersion, themes = themes, cover = cover,
-            recommendations = recommendations)
+            recommendations = recommendations, sections = sections, entryOrder = entryOrder)
     }
 }
 

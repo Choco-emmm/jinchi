@@ -125,7 +125,7 @@ def import_count(db, work_id):
 # Older clients included private group names. Only accept them on input.
 MERCHANT_FIELDS = (
     "name supplyMode venueKind aliases canteen floor stall location ruleNote bookingWindowRules groupTemplates pickupPoints "
-    "messageAccess publicIntro entryKind placeId placeKind parentCanteenId recommendedDish campusDeliveryRules"
+    "messageAccess publicIntro entryKind placeId placeKind parentCanteenId recommendedDish campusDeliveryRules section"
 ).split()
 
 
@@ -248,7 +248,7 @@ def validate_dish(dish, prefix):
 
 
 def validate_recommendation(item, prefix):
-    fields(item, "id kind name merchantName placeName priceText reason coverIllustration", "", prefix)
+    fields(item, "id kind name merchantName placeName priceText reason coverIllustration section", "", prefix)
     for key in ("id", "name"):
         value = item.get(key)
         check(isinstance(value, str) and 0 < len(value.strip()) <= 128, f"{prefix}.{key}", "invalid_text")
@@ -260,9 +260,33 @@ def validate_recommendation(item, prefix):
     text(item.get("reason", ""), f"{prefix}.reason")
 
 
+def validate_sections(content, merchants, recommendations):
+    sections = items(content, "sections")
+    for i, title in enumerate(sections):
+        text(title, f"sections[{i}]")
+        check(title.strip() and title == title.strip(), f"sections[{i}]", "invalid_text")
+    check(len(set(sections)) == len(sections), "sections", "invalid_text")
+    for collection, values in (("merchants", merchants), ("recommendations", recommendations)):
+        for i, entry in enumerate(values):
+            if "section" in entry:
+                check(entry["section"] in sections, f"{collection}[{i}].section", "invalid_text")
+    order = items(content, "entryOrder")
+    valid = {f"m:{i}" for i in range(len(merchants))} | {"r:" + rec["id"] for rec in recommendations}
+    check(all(isinstance(key, str) and key in valid for key in order)
+          and len(order) == len(set(order)), "entryOrder", "invalid_text")
+
+
+def remap_order(order, old_ids, new_ids, recommendations):
+    """Public merchant tokens are positions, never local or stable merchant IDs."""
+    positions = {key: i for i, key in enumerate(new_ids)}
+    remap = {f"m:{i}": f"m:{positions[key]}" for i, key in enumerate(old_ids) if key in positions}
+    remap.update({"r:" + rec["id"]: "r:" + rec["id"] for rec in recommendations})
+    return [remap[token] for token in order if token in remap]
+
+
 def validate(content):
     fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources themes cover recommendations "
-           "scopeKind scopeTargets region minScopeVersion",
+           "scopeKind scopeTargets region minScopeVersion sections entryOrder",
            "name author")
     locations.validate_scope(content, check)
     for key in ("school", "campus"):
@@ -285,6 +309,8 @@ def validate(content):
         validate_cover(content["cover"], "cover")
     merchants = items(content, "merchants")
     check(merchants or recommendations, "merchants", "invalid_text")
+    check(all(isinstance(m, dict) for m in merchants))
+    validate_sections(content, merchants, recommendations)
     if "derivedFrom" in content:
         origin = content["derivedFrom"]
         check(isinstance(origin, dict))
@@ -418,6 +444,21 @@ def revise(db, owner, row, data, now):
     for field in ("themes", "cover", "recommendations", "derivedFrom"):
         if field in saved_content and field not in cleared:
             content.setdefault(field, saved_content[field])
+    # Legacy clients editing unrelated fields do not know about sections.
+    if "sections" not in content and saved_content.get("sections"):
+        content["sections"] = saved_content["sections"]
+        previous = dict(zip(current, saved_content["merchants"]))
+        for key, merchant in zip(entries, content["merchants"]):
+            if isinstance(key, str) and "section" in previous.get(key, {}):
+                merchant["section"] = previous[key]["section"]
+        previous_recs = {r["id"]: r for r in saved_content.get("recommendations", [])}
+        for rec in content.get("recommendations", []):
+            if "section" in previous_recs.get(rec["id"], {}):
+                rec["section"] = previous_recs[rec["id"]]["section"]
+    if "entryOrder" not in content and saved_content.get("entryOrder"):
+        check(all(key is None or isinstance(key, str) for key in entries))
+        content["entryOrder"] = remap_order(saved_content["entryOrder"], current, entries,
+                                             content.get("recommendations", []))
     if "entrySources" in saved_content and "entrySources" not in content:
         sources = dict(zip(current, saved_content["entrySources"]))
         content["entrySources"] = [sources.get(key, "") for key in entries]

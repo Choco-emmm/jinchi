@@ -413,7 +413,7 @@ class CampusRuleSyncService(
         val existingRecords = syncStore.load(owner).toMutableList()
         val previous = existingRecords.firstOrNull { it.work.id == submitted.id }
 
-        val draftKeys = draft.merchants.keys.toList()
+        val draftKeys = draft.orderedMerchantKeys()
         val nextLinks = linkedMapOf<String, String>()
         submitted.entryIds.forEachIndexed { index, entryId ->
             val draftKey = draftKeys.getOrNull(index)
@@ -666,7 +666,7 @@ class CampusRuleSyncService(
                 } else {
                     // Rebase only the unsubmitted contacts. Keep local keys for later sync and
                     // adopt server-assigned entry ids even for newly added merchants.
-                    val keys = draft.merchants.keys.toList()
+                    val keys = draft.orderedMerchantKeys()
                     val rebased = updated.correction(owner)
                     val byEntry = updated.entryIds.zip(keys).toMap()
                     draftStore.save(rebased.copy(
@@ -675,9 +675,9 @@ class CampusRuleSyncService(
                         sourceEntryIds = rebased.sourceEntryIds.mapKeys { byEntry.getValue(it.key) },
                         sourceBaseline = draft.sourceBaseline,
                         merchants = updated.content.merchants.mapIndexed { index, merchant ->
-                            keys[index] to (pending[index]?.let { merchant.copy(contacts = it) } ?: merchant)
+                            keys[index] to merchant.copy(section = null, contacts = pending[index] ?: merchant.contacts)
                         }.toMap(),
-                    ))
+                    ).withOrganization(updated.content, keys))
                 }
                 val outcome = if (updated.status == "published") {
                     BatchSubmitItemResult.Outcome.PUBLISHED
@@ -797,7 +797,8 @@ class CampusRuleSyncService(
         confirmedForDraft: Map<Int, Set<RulePackContact>>,
     ): Submission {
         val workByEntry = work.entryIds.zip(work.content.merchants).toMap()
-        val merchants = draft.merchants.entries.mapIndexed { index, (key, merchant) ->
+        val merchants = draft.orderedMerchantKeys().mapIndexed { index, key ->
+            val merchant = draft.merchants.getValue(key)
             val original = draft.entryIds[key]?.let(workByEntry::get)
             val proposed = ShareableMerchantSnapshot.fromWorkMerchant(merchant).contacts
             val baseline = original?.let(ShareableMerchantSnapshot::fromWorkMerchant)?.contacts.orEmpty()
@@ -824,7 +825,7 @@ class CampusRuleSyncService(
             merchants = draft.merchants.mapKeys { keys.getValue(it.key) },
             entryIds = draft.entryIds.mapKeys { keys.getValue(it.key) },
             sourceEntryIds = draft.sourceEntryIds.mapKeys { keys.getValue(it.key) },
-        )
+        ).withOrganization(record.work.content, keys.values.toList())
     }
 
     private fun findDraftForWork(drafts: List<CampusListDraft>, work: AuthorWork): CampusListDraft? =
@@ -894,7 +895,8 @@ internal fun CampusListDraft.revisionReview(
     val before = work.entryIds.zip(original.merchants).toMap()
     val labels = linkedSetOf<String>()
     val contacts = linkedMapOf<Int, List<RulePackContact>>()
-    val ids = merchants.keys.map { entryIds[it] }
+    val ids = orderedMerchantKeys().map { entryIds[it] }
+    if (original.sections != proposed.sections || original.entryOrder != proposed.entryOrder) labels += "章节与推荐排序"
     var added = 0
     var modified = 0
     proposed.merchants.forEachIndexed { index, merchant ->
