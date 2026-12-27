@@ -1576,51 +1576,45 @@ private data class SlotTimeWarning(
 )
 
 /**
- * 开团页的新建和截图入口。
+ * 开团页的新建和截图入口：紧凑单行条，不挤压首屏活动。
  */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun GroupQuickCaptureBar(
     onCreateActivity: () -> Unit,
     leadCount: Int,
     onPickScreenshot: () -> Unit = {},
 ) {
-    Card(
-        shape = MaterialTheme.shapes.large,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .testTag("group_quick_capture"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+        if (leadCount > 0) {
+            Text(
+                text = "$leadCount 条待核实",
+                style = MaterialTheme.typography.labelSmall.tabularNumerals(),
+                color = MaterialTheme.colorScheme.primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        OutlinedButton(
+            onClick = onPickScreenshot,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.testTag("group_capture_pick"),
         ) {
-            if (leadCount > 0) {
-                Text(
-                    text = "$leadCount 条线索待核实",
-                    style = MaterialTheme.typography.labelMedium.tabularNumerals(),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    onClick = onPickScreenshot,
-                    modifier = Modifier.testTag("group_capture_pick"),
-                ) {
-                    Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(4.dp))
-                    Text("截屏识别")
-                }
-                OutlinedButton(
-                    onClick = onCreateActivity,
-                    modifier = Modifier.testTag("create_group_activity_button"),
-                ) {
-                    Text("新建活动")
-                }
-            }
+            Icon(Icons.Default.AddPhotoAlternate, contentDescription = null, modifier = Modifier.size(15.dp))
+            Spacer(Modifier.width(4.dp))
+            Text("截屏识别", style = MaterialTheme.typography.labelMedium)
+        }
+        OutlinedButton(
+            onClick = onCreateActivity,
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            modifier = Modifier.testTag("create_group_activity_button"),
+        ) {
+            Text("新建活动", style = MaterialTheme.typography.labelMedium)
         }
     }
 }
