@@ -1578,8 +1578,7 @@ class GroupBuyUiTest {
         composeRule.onNodeWithText("无标签团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("饭团团").performScrollTo().assertIsDisplayed()
 
-        // 按形态筛选：先将外层列表滚回筛选栏（嵌套 horizontalScroll 内 performScrollTo 不会滚动外层 verticalScroll）。
-        composeRule.onNodeWithTag("group_filter_row").performScrollTo()
+        // 展开筛选后再切换类型。
         composeRule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("filter_mode_CAMPUS_GROUP_MEAL").performScrollTo().performClick()
         composeRule.waitForIdle()

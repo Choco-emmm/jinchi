@@ -1,16 +1,28 @@
 package com.campuseats.storage
 
 import java.time.ZoneId
+import java.time.LocalDate
 
 /**
  * B18 校园团餐日历的纯派生模型：
  * 不写系统日历、不改动当前翻牌目标，只把本地活动按「用餐日 + 餐段」归场分组，供列表 / 周 / 月视图复用。
  */
 
-/** 日历投影模式：周视图 / 月视图。今天 / 明天 / 后天是快捷定位，不在此枚举。 */
+/** 日历只选一个时间范围，周从周一开始。 */
 enum class CampusCalendarViewMode(val label: String) {
-    WEEK("周视图"),
-    MONTH("月视图"),
+    ALL("全部"), TODAY("今天"), TOMORROW("明天"), AFTER_TOMORROW("后天"), WEEK("本周"), MONTH("本月");
+
+    fun range(todayEpochDay: Long): LongRange? {
+        val today = LocalDate.ofEpochDay(todayEpochDay)
+        return when (this) {
+            ALL -> null
+            TODAY -> todayEpochDay..todayEpochDay
+            TOMORROW -> (todayEpochDay + 1)..(todayEpochDay + 1)
+            AFTER_TOMORROW -> (todayEpochDay + 2)..(todayEpochDay + 2)
+            WEEK -> (todayEpochDay - today.dayOfWeek.value + 1).let { it..(it + 6) }
+            MONTH -> today.withDayOfMonth(1).toEpochDay()..today.withDayOfMonth(today.lengthOfMonth()).toEpochDay()
+        }
+    }
 }
 
 /** 活动在日历上的展示状态：文字标签 + 图形（颜色）双重区分。 */
@@ -129,8 +141,11 @@ object CampusMealCalendar {
         model: CampusCalendarModel,
         dayEpochDay: Long?,
     ): CampusCalendarModel {
-        if (dayEpochDay == null) return model
-        val known = model.known.filter { it.dayEpochDay == dayEpochDay }
-        return model.copy(known = known)
+        return filterByRange(model, dayEpochDay?.let { it..it })
+    }
+
+    fun filterByRange(model: CampusCalendarModel, range: LongRange?): CampusCalendarModel {
+        if (range == null) return model
+        return model.copy(known = model.known.filter { it.dayEpochDay?.let(range::contains) == true })
     }
 }

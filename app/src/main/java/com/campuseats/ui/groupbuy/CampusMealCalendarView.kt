@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -63,13 +63,9 @@ internal fun CampusMealCalendarView(
         CampusMealCalendar.build(activities, nowEpochMillis, zoneId, isHistory)
     }
 
-    // 快捷定位偏移：0 今天、1 明天、2 后天；null 表示展示全部。
-    var quickOffset by rememberSaveable { mutableStateOf<Int?>(null) }
-    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.WEEK) }
-
-    val selectedDay = quickOffset?.let { todayEpochDay + it }
-    val visible = remember(model, selectedDay) {
-        CampusMealCalendar.filterByDay(model, selectedDay)
+    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.ALL) }
+    val visible = remember(model, mode, todayEpochDay) {
+        CampusMealCalendar.filterByRange(model, mode.range(todayEpochDay))
     }
 
     Column(
@@ -77,15 +73,13 @@ internal fun CampusMealCalendarView(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CalendarQuickRow(
-            quickOffset = quickOffset,
-            onQuickChange = { quickOffset = it },
             mode = mode,
             onModeChange = { mode = it },
         )
 
         if (visible.totalCount == 0) {
             Text(
-                text = "当前范围暂无可订团餐",
+                text = "当前范围暂无团餐",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("calendar_empty"),
@@ -127,36 +121,31 @@ internal fun CampusMealCalendarView(
 
 @Composable
 private fun CalendarQuickRow(
-    quickOffset: Int?,
-    onQuickChange: (Int?) -> Unit,
     mode: CampusCalendarViewMode,
     onModeChange: (CampusCalendarViewMode) -> Unit,
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val quickLabels = listOf(0 to "今天", 1 to "明天", 2 to "后天")
-        quickLabels.forEach { (offset, label) ->
-            FilterChip(
-                selected = quickOffset == offset,
-                onClick = { onQuickChange(if (quickOffset == offset) null else offset) },
-                label = { Text(label) },
-                modifier = Modifier.testTag("calendar_quick_$label"),
-            )
-        }
-        FilterChip(
-            selected = quickOffset == null,
-            onClick = { onQuickChange(null) },
-            label = { Text("全部") },
-            modifier = Modifier.testTag("calendar_quick_all"),
-        )
         CampusCalendarViewMode.entries.forEach { entry ->
-            FilterChip(
-                selected = mode == entry,
-                onClick = { onModeChange(entry) },
-                label = { Text(entry.label) },
-                modifier = Modifier.testTag("calendar_mode_${entry.name}"),
+            val tag = when (entry) {
+                CampusCalendarViewMode.ALL -> "calendar_quick_all"
+                CampusCalendarViewMode.WEEK, CampusCalendarViewMode.MONTH -> "calendar_mode_${entry.name}"
+                else -> "calendar_quick_${entry.label}"
+            }
+            val active = mode == entry
+            Text(
+                entry.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag(tag)
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                        RoundedCornerShape(8.dp),
+                    )
+                    .selectable(active, role = androidx.compose.ui.semantics.Role.Tab) { onModeChange(entry) }
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
             )
         }
     }
