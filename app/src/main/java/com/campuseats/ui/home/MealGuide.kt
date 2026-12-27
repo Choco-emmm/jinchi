@@ -96,22 +96,34 @@ private fun GuideButton(text: String, tag: String, onClick: () -> Unit) {
     }
 }
 
-/** 引导页场景选项：校园团餐与线上团购在首页模块口径上同属团餐，细分来源写入偏好。 */
+/** 引导页场景选项：按生活目标多选，覆盖盯团餐、选餐、囤货、线上团购与记餐；不宣传未验收的自动外卖跟踪（ADR-0030）。 */
 private enum class SceneOption(val title: String, val detail: String, val art: Int) {
-    DELIVERY("点外卖", "翻牌选餐、外卖复盘", R.drawable.food_n01_noodle_soup),
-    CAMPUS("跟校园团餐", "微信群团餐、到餐提醒", R.drawable.food_r03_thai_basil_rice),
-    ONLINE("参加线上团购", "接龙拼团、订单跟踪", R.drawable.food_r04_curry_rice),
+    CAMPUS("盯校园团餐", "微信群开团、取餐提醒", R.drawable.food_r03_thai_basil_rice),
+    PICK_MEAL("今天吃什么", "翻牌挑餐、记住口味偏好", R.drawable.food_n01_noodle_soup),
     PANTRY("自己囤点吃的", "囤货、临期和采购清单", R.drawable.food_d04_yogurt),
+    ONLINE("参加线上团购", "接龙拼团、订单跟踪", R.drawable.food_r04_curry_rice),
+    LOG_MEAL("记一餐和复盘", "随手记花费、回看常吃", R.drawable.food_r02_egg_fried_rice),
+}
+
+private fun parseSceneOption(raw: String): SceneOption? = when (raw) {
+    "DELIVERY" -> SceneOption.PICK_MEAL
+    else -> runCatching { SceneOption.valueOf(raw) }.getOrNull()
 }
 
 private fun List<SceneOption>.toScenes(): Set<MealPlanningScene> = buildSet {
-    if (SceneOption.DELIVERY in this@toScenes) add(MealPlanningScene.DELIVERY)
-    if (SceneOption.CAMPUS in this@toScenes || SceneOption.ONLINE in this@toScenes) add(MealPlanningScene.GROUP_BUYS)
+    if (SceneOption.PICK_MEAL in this@toScenes || SceneOption.LOG_MEAL in this@toScenes) {
+        add(MealPlanningScene.DELIVERY)
+    }
+    if (SceneOption.CAMPUS in this@toScenes || SceneOption.ONLINE in this@toScenes) {
+        add(MealPlanningScene.GROUP_BUYS)
+    }
     if (SceneOption.PANTRY in this@toScenes) add(MealPlanningScene.PANTRY)
 }
 
 private fun List<SceneOption>.toSources(): Set<MealPlanningSource> = buildSet {
-    if (SceneOption.DELIVERY in this@toSources) add(MealPlanningSource.DELIVERY)
+    if (SceneOption.PICK_MEAL in this@toSources || SceneOption.LOG_MEAL in this@toSources) {
+        add(MealPlanningSource.DELIVERY)
+    }
     if (SceneOption.CAMPUS in this@toSources) add(MealPlanningSource.CAMPUS_GROUP_MEAL)
     if (SceneOption.ONLINE in this@toSources) add(MealPlanningSource.ONLINE_GROUP_BUY)
     if (SceneOption.PANTRY in this@toSources) add(MealPlanningSource.PANTRY)
@@ -178,6 +190,8 @@ internal fun MealGuide(
     draft: OnboardingDraft? = null,
     onDraftChange: (OnboardingDraft?) -> Unit = {},
     onFinish: (MealPlanningPreferences) -> Unit,
+    onStartPantryAdd: () -> Unit = {},
+    onStartMealRecord: () -> Unit = {},
     onSaveOnboardingTaste: (List<String>, List<String>, Long?) -> Unit = { _, _, _ -> },
     onRestore: () -> Unit,
     onSkip: () -> Unit,
@@ -192,12 +206,13 @@ internal fun MealGuide(
     val allOptions = SceneOption.entries
     val initialOptionNames = remember(draft, initial) {
         val fromDraft = draft?.sceneOptions.orEmpty()
-        if (fromDraft.isNotEmpty()) fromDraft
+        if (fromDraft.isNotEmpty()) fromDraft.mapNotNull { parseSceneOption(it)?.name }.distinct()
         else allOptions.filter { option ->
             when (option) {
-                SceneOption.DELIVERY -> MealPlanningScene.DELIVERY in initial.enabledScenes
+                SceneOption.PICK_MEAL -> MealPlanningScene.DELIVERY in initial.enabledScenes
                 SceneOption.CAMPUS, SceneOption.ONLINE -> MealPlanningScene.GROUP_BUYS in initial.enabledScenes
                 SceneOption.PANTRY -> MealPlanningScene.PANTRY in initial.enabledScenes
+                SceneOption.LOG_MEAL -> false
             }
         }.map { it.name }
     }
@@ -208,9 +223,12 @@ internal fun MealGuide(
     var budgetCents by rememberSaveable { mutableStateOf(draft?.budgetCents) }
     var autoFollow by rememberSaveable { mutableStateOf(draft?.autoFollow ?: false) }
 
-    val selectedOptions = optionNames.mapNotNull { runCatching { SceneOption.valueOf(it) }.getOrNull() }
+    val selectedOptions = optionNames.mapNotNull(::parseSceneOption).distinct()
     val scenes = selectedOptions.toScenes()
-    val plan = OnboardingPlanner.plan(scenes, autoFollow)
+    val wantsMealPrefs = SceneOption.PICK_MEAL in selectedOptions
+    val singlePantryOnly = !replay && selectedOptions == listOf(SceneOption.PANTRY)
+    val singleLogMealOnly = !replay && selectedOptions == listOf(SceneOption.LOG_MEAL)
+    val plan = OnboardingPlanner.plan(scenes, autoFollow, wantsMealPrefs = wantsMealPrefs)
 
     val initialStepName = draft?.activeStep ?: OnboardingStep.WELCOME.name
     var stepName by rememberSaveable { mutableStateOf(initialStepName) }
@@ -359,7 +377,7 @@ internal fun MealGuide(
                                     Text("在线选校，导入食单")
                                 }
                                 OutlinedButton(
-                                    onClick = { onAddMerchant(if (SceneOption.DELIVERY in selectedOptions) SupplyMode.DELIVERY else SupplyMode.CAMPUS_GROUP_MEAL) },
+                                    onClick = { onAddMerchant(if (SceneOption.PICK_MEAL in selectedOptions) SupplyMode.DELIVERY else SupplyMode.CAMPUS_GROUP_MEAL) },
                                     modifier = Modifier.fillMaxWidth().testTag("onboarding_add_merchant"),
                                 ) { Text("手动添加商家") }
                             }
@@ -426,6 +444,29 @@ internal fun MealGuide(
                         ),
                     )
                 }
+                OnboardingStep.SCENES -> when {
+                    singlePantryOnly -> GuideButton("去添加第一件囤货", "onboarding_finish") {
+                        onFinish(
+                            initial.copy(
+                                enabledScenes = scenes,
+                                preferredSources = selectedOptions.toSources(),
+                                onboardingCompleted = true,
+                            ),
+                        )
+                        onStartPantryAdd()
+                    }
+                    singleLogMealOnly -> GuideButton("去记第一餐", "onboarding_finish") {
+                        onFinish(
+                            initial.copy(
+                                enabledScenes = scenes,
+                                preferredSources = selectedOptions.toSources(),
+                                onboardingCompleted = true,
+                            ),
+                        )
+                        onStartMealRecord()
+                    }
+                    else -> GuideButton("下一步", "onboarding_next") { goTo(plan[index + 1]) }
+                }
                 else -> GuideButton("下一步", "onboarding_next") { goTo(plan[index + 1]) }
             }
         }
@@ -453,7 +494,7 @@ private fun stepHint(step: OnboardingStep): String = when (step) {
     OnboardingStep.BUDGET -> "不设也行，只作推荐参考。"
     OnboardingStep.LISTS -> "也可以先跳过，以后在商家页添加。"
     OnboardingStep.NOTIFY -> "说明用途和隐私边界后再授权，不开也能手动追团。"
-    OnboardingStep.READY -> "不用登录，离线也能用。以后可以在「我的」里调整首页。"
+    OnboardingStep.READY -> "不用登录，离线也能用。以后可以在我的里调整首页。"
 }
 
 @Composable
@@ -482,7 +523,7 @@ private fun ReadyOutcomes(
     val colors = MaterialTheme.colorScheme
     outcomes.forEach { Text("✓  $it", color = colors.secondary) }
     if (outcomes.isEmpty()) {
-        Text("先逛逛也可以，需要时再从「我的」补充偏好。", color = colors.onSurfaceVariant)
+        Text("先逛逛也可以，需要时再从我的里补充偏好。", color = colors.onSurfaceVariant)
     }
 }
 
