@@ -416,11 +416,13 @@ data class RulePackCatalog(
     ): RulePack {
         val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts, extraContacts).values.toList()
         val normalizedRecommendations = normalizeListRecommendations(recommendations)
-        val normalizedSections = sections.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        val used = (merchants.mapNotNull { it.section } + normalizedRecommendations.mapNotNull { it.section }).toSet()
+        val normalizedSections = sections.map { it.trim() }.filter { it.isNotEmpty() && it in used }.distinct()
         require(merchants.isNotEmpty() || normalizedRecommendations.isNotEmpty()) { "请先选择商家或推荐单品/场所" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
-            updatedAtEpochMillis = updatedAtEpochMillis, merchants = merchants,
+            updatedAtEpochMillis = updatedAtEpochMillis,
+            merchants = merchants.map { m -> m.copy(section = m.section?.takeIf { it in normalizedSections }) },
             name = name.trim().ifBlank { null },
             author = author.trim().ifBlank { null },
             note = note.trim().ifBlank { null },
@@ -428,7 +430,9 @@ data class RulePackCatalog(
             contentVersion = 1,
             themes = normalizeThemes(themes),
             cover = cover,
-            recommendations = normalizedRecommendations.map { it.publicCopy() },
+            recommendations = normalizedRecommendations.map { rec ->
+                rec.publicCopy().copy(section = rec.section?.takeIf { it in normalizedSections })
+            },
             sections = normalizedSections,
         )
     }

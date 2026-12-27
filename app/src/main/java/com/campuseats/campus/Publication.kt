@@ -75,16 +75,28 @@ private fun CampusListDraft.orderedRecommendations(): List<ListRecommendation> {
     return ordered + recommendations.filterNot { it.id in seen }
 }
 
+/** 仅公开本次投稿条目实际使用的章节，未分配、已删除和未选中的条目不能带出私人章节名。 */
+internal fun CampusListDraft.publicSectionNames(
+    merchantKeys: Collection<String>,
+    publicRecommendations: List<ListRecommendation>,
+): List<String> {
+    val used = buildSet {
+        merchantKeys.forEach { key -> merchantSections[key]?.trim()?.let { add(it) } }
+        publicRecommendations.forEach { rec -> recommendationSections[rec.id]?.trim()?.let { add(it) } }
+    }
+    return sections.map { it.trim() }.filter { it.isNotEmpty() && it in used }.distinct()
+}
+
 fun CampusListDraft.forReview(
     nickname: String,
     selectedContacts: Map<Int, Set<RulePackContact>> = emptyMap(),
 ): Submission {
-    val normalizedSections = sections.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
-    val validSectionSet = normalizedSections.toSet()
     val originalIndexByKey = merchants.keys.withIndex().associate { it.value to it.index }
     val orderedKeys = orderedMerchantKeys()
     val publicMerchantIndexByKey = orderedKeys.withIndex().associate { it.value to it.index }
     val orderedRecs = normalizeListRecommendations(orderedRecommendations())
+    val normalizedSections = publicSectionNames(orderedKeys, orderedRecs)
+    val validSectionSet = normalizedSections.toSet()
     val validRecIds = orderedRecs.mapTo(mutableSetOf()) { it.id }
     val publicEntryOrder = if (entryOrder.isEmpty()) {
         emptyList()
