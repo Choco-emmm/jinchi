@@ -248,22 +248,28 @@ class DraftRecoveryUiTest {
         waitAndScrollToText("柳园早茶").assertIsDisplayed()
         waitAndScrollToText("正常食单草稿").assertIsDisplayed()
 
-        // 1. 重开纯单品草稿 -> 重命名 -> 保存。
+        // 1. 重开纯单品草稿 -> 重命名 -> 自动保存返回。
         waitAndScrollToText("泰式打抛饭").performClick()
-        compose.waitForTag("pack_name").performTextReplacement("单品午餐合集")
-        compose.onNodeWithText("保存草稿").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_title").performClick()
+        compose.waitForTag("food_list_editor_title_input").performTextReplacement("单品午餐合集")
+        compose.waitForTag("food_list_editor_meta_confirm").performClick()
+        compose.waitForTag("food_list_editor_back").performClick()
         waitAndScrollToText("单品午餐合集").assertIsDisplayed()
 
-        // 2. 重开完全空草稿 -> 重命名 -> 保存（无需商家或推荐也能保存）。
+        // 2. 重开完全空草稿 -> 重命名 -> 自动保存返回（无需商家或推荐也能保存）。
         waitAndScrollToText("未命名食单草稿").performClick()
-        compose.waitForTag("pack_name").performTextReplacement("待补充食单")
-        compose.onNodeWithText("保存草稿").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_title").performClick()
+        compose.waitForTag("food_list_editor_title_input").performTextReplacement("待补充食单")
+        compose.waitForTag("food_list_editor_meta_confirm").performClick()
+        compose.waitForTag("food_list_editor_back").performClick()
         waitAndScrollToText("待补充食单").assertIsDisplayed()
 
-        // 3. 重开纯场所草稿 -> 修改标题 -> 取消编辑 -> 原显示标题保持不变。
+        // 3. 重开纯场所草稿 -> 修改标题 -> 取消修改 -> 返回，原显示标题保持不变。
         waitAndScrollToText("二食堂").performClick()
-        compose.waitForTag("pack_name").performTextReplacement("不要保存的标题")
-        compose.onNodeWithText("取消").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_title").performClick()
+        compose.waitForTag("food_list_editor_title_input").performTextReplacement("不要保存的标题")
+        compose.waitForTag("food_list_editor_meta_cancel").performClick()
+        compose.waitForTag("food_list_editor_back").performClick()
         waitAndScrollToText("二食堂").assertIsDisplayed()
         compose.onNodeWithText("不要保存的标题").assertDoesNotExist()
 

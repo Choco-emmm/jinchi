@@ -332,17 +332,17 @@ class MyFoodListsUiTest {
         compose.waitForText("三食堂二楼").performScrollTo().assertIsDisplayed()
         compose.waitForText("北门面包房").performScrollTo().assertIsDisplayed()
 
-        // 逐个重开并取消，确保不会崩溃且标题回退正确。
+        // 逐个重开并返回，确保不会崩溃且标题回退正确。
         compose.onNodeWithText("未命名食单草稿").performScrollTo().performClick()
-        compose.waitForTag("pack_name").assertIsDisplayed()
-        compose.onNodeWithText("取消").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_back").performClick()
 
         compose.waitForText("三食堂二楼").performScrollTo().performClick()
-        compose.waitForTag("pack_name").assertIsDisplayed()
-        compose.onNodeWithText("取消").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_back").performClick()
 
         compose.waitForText("北门面包房").performScrollTo().performClick()
-        compose.waitForTag("pack_name").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
         assertThat(legacyMerchant.displayTitle()).isEqualTo("北门面包房")
     }
 
@@ -377,8 +377,8 @@ class MyFoodListsUiTest {
         compose.onNodeWithText("日常午餐 1").assertDoesNotExist()
 
         compose.onNodeWithText("校园夜宵 14").performClick()
-        compose.waitForTag("pack_name").assertIsDisplayed()
-        compose.onNodeWithText("取消").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_back").performClick()
 
         compose.waitForText("校园夜宵 14").assertIsDisplayed()
         compose.onNodeWithText("日常午餐 1").assertDoesNotExist()
@@ -388,8 +388,8 @@ class MyFoodListsUiTest {
         compose.onNodeWithTag("my_food_lists_list").performScrollToIndex(14)
         compose.waitForText("日常午餐 1").assertIsDisplayed()
         compose.onNodeWithText("日常午餐 1").performClick()
-        compose.waitForTag("pack_name").assertIsDisplayed()
-        compose.onNodeWithText("取消").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_back").performClick()
 
         compose.waitForText("日常午餐 1").assertIsDisplayed()
     }
@@ -416,8 +416,10 @@ class MyFoodListsUiTest {
         compose.waitForText("跨重启食单").assertIsDisplayed()
         compose.onNodeWithText("私人").assertIsDisplayed()
         compose.onNodeWithText("跨重启食单").performClick()
-        compose.waitForTag("pack_name").performTextReplacement("跨重启食单已更新")
-        compose.onNodeWithText("保存草稿").performScrollTo().performClick()
+        compose.waitForTag("food_list_editor_title").performClick()
+        compose.waitForTag("food_list_editor_title_input").performTextReplacement("跨重启食单已更新")
+        compose.waitForTag("food_list_editor_meta_confirm").performClick()
+        compose.waitForTag("food_list_editor_back").performClick()
 
         compose.waitForText("跨重启食单已更新").assertIsDisplayed()
         val persisted = runBlocking { restartedContainer.campusListDraftStore.list() }

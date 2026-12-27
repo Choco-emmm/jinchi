@@ -177,9 +177,10 @@ class ListsAuthorCenterUiTest {
         compose.onNodeWithText("食单反馈").assertDoesNotExist()
         compose.onNodeWithText("投稿 · 早餐合集").assertDoesNotExist()
 
-        // 本机草稿免登录可见并可继续编辑。
+        // 本机草稿免登录可见并可继续编辑（默认进入所见即所得编辑器）。
         compose.waitForText("早餐合集").performScrollTo().performClick()
-        compose.waitForTag("pack_name").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_title").assertIsDisplayed()
 
         // 草稿只改本机副本；底层商家本机规则不被发布流程覆盖。
         val persisted = runBlocking { container.campusListDraftStore.list().single() }

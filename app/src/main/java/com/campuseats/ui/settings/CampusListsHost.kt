@@ -44,6 +44,8 @@ import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.displayTitle
+import com.campuseats.ui.lists.FoodListAutosaveController
+import com.campuseats.ui.lists.FoodListEditorScreen
 import com.campuseats.ui.lists.MyFoodListsScreen
 import com.campuseats.ui.lists.mergeMyFoodLists
 import com.campuseats.ui.lists.newPrivateDraft
@@ -90,6 +92,9 @@ internal fun CampusListsHost(
     var publicationRefresh by remember { mutableIntStateOf(0) }
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
+    var exportDraft by remember { mutableStateOf<CampusListDraft?>(null) }
+    var exportCatalog by remember { mutableStateOf<RulePackCatalog?>(null) }
+    var editorSessionVersion by remember { mutableIntStateOf(0) }
     // 商家多选带入创作中心：一次性读取待带入的商家 id，随后清空内存状态（不落库）。
     val initialSelectedIds = remember { container.merchantListSeed.consume() }
     var busy by remember { mutableStateOf(false) }
@@ -114,13 +119,33 @@ internal fun CampusListsHost(
         busy = true
         scope.launch {
             runCatchingUnlessCancelled { container.backupService.rulePackCatalog() }
-                .onSuccess {
-                    editing = draft
-                    catalog = draft?.resume(it) ?: it
+                .onSuccess { loaded ->
+                    val now = container.clock.nowEpochMillis()
+                    val target = draft ?: newPrivateDraft("", author?.id).let { fresh ->
+                        val seededMerchants = if (initialSelectedIds.isNotEmpty()) {
+                            loaded.choices
+                                .filter { it.id in initialSelectedIds }
+                                .associate { it.id to it.merchant }
+                        } else {
+                            emptyMap()
+                        }
+                        fresh.copy(
+                            merchants = seededMerchants,
+                            createdAtEpochMillis = now,
+                            updatedAtEpochMillis = now,
+                        )
+                    }
+                    editing = target
+                    catalog = target.resume(loaded)
                 }
                 .onFailure { onMessage("无法读取商家，请重试") }
             busy = false
         }
+    }
+
+    fun editPublishedWork(owner: String, work: AuthorWork) {
+        val existingRevision = drafts.firstOrNull { it.workId == work.id && it.owner == owner }
+        edit(existingRevision ?: work.correction(owner))
     }
 
     fun openMerge(draft: CampusListDraft, work: CatalogWork) {
@@ -180,17 +205,28 @@ internal fun CampusListsHost(
         }
     }
 
-    catalog?.let {
+    exportCatalog?.let { activeExportCatalog ->
         RulePackExportHost(
-            it, container, onCancel = { catalog = null }, onMessage = onMessage,
-            draft = editing, savingDraft = busy,
+            activeExportCatalog,
+            container,
+            onCancel = {
+                exportCatalog = null
+                exportDraft = null
+            },
+            onMessage = onMessage,
+            draft = exportDraft,
+            savingDraft = busy,
             initialSelectedIds = initialSelectedIds,
             onSaveDraft = { draft ->
                 busy = true
                 scope.launch {
                     runCatchingUnlessCancelled { store.save(draft) }
                         .onSuccess {
-                            catalog = null
+                            exportCatalog = null
+                            exportDraft = null
+                            editing = draft
+                            editorSessionVersion++
+                            catalog = activeExportCatalog
                             draftRefresh++
                             syncRefresh++
                         }
@@ -198,6 +234,35 @@ internal fun CampusListsHost(
                     busy = false
                 }
             },
+        )
+        return
+    }
+
+    val activeEditingDraft = editing
+    val activeEditorCatalog = catalog
+    if (activeEditingDraft != null && activeEditorCatalog != null) {
+        val autosaveController = remember(activeEditingDraft.id, editorSessionVersion) {
+            FoodListAutosaveController(
+                initialDraft = activeEditingDraft,
+                scope = scope,
+                saveFn = { draftToSave -> store.save(draftToSave) },
+                clock = { container.clock.nowEpochMillis() },
+            )
+        }
+        FoodListEditorScreen(
+            controller = autosaveController,
+            catalog = activeEditorCatalog,
+            onBack = {
+                editing = null
+                catalog = null
+                draftRefresh++
+                syncRefresh++
+            },
+            onShareAndPublish = { latestDraft ->
+                exportDraft = latestDraft
+                exportCatalog = latestDraft.resume(activeEditorCatalog)
+            },
+            onOpenBackup = onOpenBackup,
         )
         return
     }
@@ -243,7 +308,7 @@ internal fun CampusListsHost(
                         },
                         onEditWork = { owner, work ->
                             section = Section.CREATOR
-                            edit(work.correction(owner))
+                            editPublishedWork(owner, work)
                         },
                         onImported = { section = Section.IMPORTED },
                         pendingResume = pendingResume,
@@ -331,7 +396,7 @@ internal fun CampusListsHost(
                             val work = item.work
                             when {
                                 draft != null -> edit(draft)
-                                work != null -> author?.id?.let { owner -> edit(work.correction(owner)) }
+                                work != null -> author?.id?.let { owner -> editPublishedWork(owner, work) }
                             }
                         },
                         onOpenMerge = { draft, work -> openMerge(draft, work) },
