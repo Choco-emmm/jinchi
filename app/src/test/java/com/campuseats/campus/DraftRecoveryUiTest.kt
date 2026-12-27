@@ -2,11 +2,13 @@ package com.campuseats.campus
 
 import android.content.Context
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
@@ -28,6 +30,7 @@ import com.campuseats.testutil.FakeSecretStore
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
 import com.campuseats.ui.CampusEatsApp
@@ -220,6 +223,16 @@ class DraftRecoveryUiTest {
     private fun openCreatorCenter() {
         compose.waitForTag("tab_PROFILE").performClick()
         compose.waitForTag("profile_creator").performScrollTo().performClick()
+        compose.waitForTag("my_food_lists_list")
+    }
+
+    private fun waitAndScrollToText(text: String): androidx.compose.ui.test.SemanticsNodeInteraction {
+        compose.waitForCondition("list item '$text'") {
+            runCatching {
+                compose.onNodeWithTag("my_food_lists_list").performScrollToNode(hasText(text, substring = true))
+            }.isSuccess
+        }
+        return compose.onNodeWithText(text, substring = true).performScrollTo()
     }
 
     @Test
@@ -229,29 +242,29 @@ class DraftRecoveryUiTest {
         openCreatorCenter()
 
         // 四类空标题草稿与正常草稿均可见且不崩溃。
-        compose.waitForText("泰式打抛饭").performScrollTo().assertIsDisplayed()
-        compose.waitForText("二食堂").performScrollTo().assertIsDisplayed()
-        compose.waitForText("未命名食单草稿").performScrollTo().assertIsDisplayed()
-        compose.waitForText("柳园早茶").performScrollTo().assertIsDisplayed()
-        compose.waitForText("正常食单草稿").performScrollTo().assertIsDisplayed()
+        waitAndScrollToText("泰式打抛饭").assertIsDisplayed()
+        waitAndScrollToText("二食堂").assertIsDisplayed()
+        waitAndScrollToText("未命名食单草稿").assertIsDisplayed()
+        waitAndScrollToText("柳园早茶").assertIsDisplayed()
+        waitAndScrollToText("正常食单草稿").assertIsDisplayed()
 
         // 1. 重开纯单品草稿 -> 重命名 -> 保存。
-        compose.onNodeWithText("泰式打抛饭").performScrollTo().performClick()
+        waitAndScrollToText("泰式打抛饭").performClick()
         compose.waitForTag("pack_name").performTextReplacement("单品午餐合集")
         compose.onNodeWithText("保存草稿").performScrollTo().performClick()
-        compose.waitForText("单品午餐合集").performScrollTo().assertIsDisplayed()
+        waitAndScrollToText("单品午餐合集").assertIsDisplayed()
 
         // 2. 重开完全空草稿 -> 重命名 -> 保存（无需商家或推荐也能保存）。
-        compose.onNodeWithText("未命名食单草稿").performScrollTo().performClick()
+        waitAndScrollToText("未命名食单草稿").performClick()
         compose.waitForTag("pack_name").performTextReplacement("待补充食单")
         compose.onNodeWithText("保存草稿").performScrollTo().performClick()
-        compose.waitForText("待补充食单").performScrollTo().assertIsDisplayed()
+        waitAndScrollToText("待补充食单").assertIsDisplayed()
 
         // 3. 重开纯场所草稿 -> 修改标题 -> 取消编辑 -> 原显示标题保持不变。
-        compose.onNodeWithText("二食堂").performScrollTo().performClick()
+        waitAndScrollToText("二食堂").performClick()
         compose.waitForTag("pack_name").performTextReplacement("不要保存的标题")
         compose.onNodeWithText("取消").performScrollTo().performClick()
-        compose.waitForText("二食堂").performScrollTo().assertIsDisplayed()
+        waitAndScrollToText("二食堂").assertIsDisplayed()
         compose.onNodeWithText("不要保存的标题").assertDoesNotExist()
 
         // 4. 校验持久化结果：ID 不重复、不产生占位商家、无发布请求。
@@ -279,11 +292,12 @@ class DraftRecoveryUiTest {
         // 5. 返回再重新进入创作中心（模拟重载），所有草稿仍可访问。
         compose.waitForTag("campus_lists_back").performClick()
         compose.waitForTag("profile_creator").performScrollTo().performClick()
-        compose.waitForText("单品午餐合集").performScrollTo().assertIsDisplayed()
-        compose.waitForText("待补充食单").performScrollTo().assertIsDisplayed()
-        compose.waitForText("二食堂").performScrollTo().assertIsDisplayed()
-        compose.waitForText("柳园早茶").performScrollTo().assertIsDisplayed()
-        compose.waitForText("正常食单草稿").performScrollTo().assertIsDisplayed()
+        compose.waitForTag("my_food_lists_list")
+        waitAndScrollToText("单品午餐合集").assertIsDisplayed()
+        waitAndScrollToText("待补充食单").assertIsDisplayed()
+        waitAndScrollToText("二食堂").assertIsDisplayed()
+        waitAndScrollToText("柳园早茶").assertIsDisplayed()
+        waitAndScrollToText("正常食单草稿").assertIsDisplayed()
     }
 
     @Test
@@ -293,12 +307,12 @@ class DraftRecoveryUiTest {
         compose.setContent { CampusEatsApp(container) }
         openCreatorCenter()
 
-        compose.waitForText("投稿与审核").performScrollTo().assertIsDisplayed()
-        compose.waitForText("投稿 · 泰式打抛饭").performScrollTo().assertIsDisplayed()
-        compose.waitForText("投稿 · 二食堂").performScrollTo().assertIsDisplayed()
-        compose.waitForText("投稿 · 未命名食单草稿").performScrollTo().assertIsDisplayed()
-        compose.waitForText("投稿 · 柳园早茶").performScrollTo().assertIsDisplayed()
-        compose.waitForText("投稿 · 正常食单草稿").performScrollTo().assertIsDisplayed()
+        waitAndScrollToText("投稿与审核").assertIsDisplayed()
+        waitAndScrollToText("投稿 · 泰式打抛饭").assertIsDisplayed()
+        waitAndScrollToText("投稿 · 二食堂").assertIsDisplayed()
+        waitAndScrollToText("投稿 · 未命名食单草稿").assertIsDisplayed()
+        waitAndScrollToText("投稿 · 柳园早茶").assertIsDisplayed()
+        waitAndScrollToText("投稿 · 正常食单草稿").assertIsDisplayed()
 
         assertThat(serviceCalls.filter { it == "works/submit" }).isEmpty()
     }

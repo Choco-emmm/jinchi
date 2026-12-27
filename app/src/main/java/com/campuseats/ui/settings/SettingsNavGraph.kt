@@ -144,6 +144,7 @@ internal fun NavGraphBuilder.settingsDestinations(
             onUpdate = { navController.navigate(AppRoutes.UPDATE) },
             onBack = { navController.popBackStack() },
             onMessage = showMessage,
+            onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
         )
     }
 

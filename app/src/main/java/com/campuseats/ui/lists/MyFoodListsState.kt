@@ -1,0 +1,218 @@
+package com.campuseats.ui.lists
+
+import com.campuseats.campus.AuthorWork
+import com.campuseats.campus.CatalogWork
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.displayTitle
+import java.util.UUID
+
+/** 我的食单条目状态标签（仅在需要区分时显示）。 */
+enum class MyFoodListStatus(val label: String) {
+    PRIVATE("私人"),
+    UNSUBMITTED_CHANGES("未提交修改"),
+    PENDING_REVIEW("审核中"),
+    NEEDS_CHANGES("需要修改"),
+    PUBLISHED("已发布"),
+}
+
+/** 统一后的单行食单视图模型：同一作品与本机修订草稿合并为一条。 */
+data class MyFoodListItem(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val status: MyFoodListStatus,
+    val statusNote: String? = null,
+    val actionLabel: String,
+    val draft: CampusListDraft? = null,
+    val work: AuthorWork? = null,
+    val sourceWork: CatalogWork? = null,
+    val searchText: String = "",
+) {
+    val hasSourceUpdate: Boolean
+        get() = draft?.sourceWorkId != null &&
+            sourceWork != null &&
+            sourceWork.contentVersion > draft.sourceVersion
+}
+
+/** 生成离线私人食单草稿（无需登录，保存不会投稿或发布）。 */
+fun newPrivateDraft(name: String, owner: String? = null): CampusListDraft = CampusListDraft(
+    id = UUID.randomUUID().toString(),
+    name = name.trim(),
+    author = "",
+    note = "",
+    merchants = emptyMap(),
+    owner = owner,
+)
+
+/**
+ * 将作者云端作品与本机草稿按 `workId` 合并为单行列表。
+ *
+ * - 同一份已发布作品若存在本机修订草稿，只输出一条合并项，不重复展示。
+ * - 同名但不同 `id` 的作品或草稿各自保留，不会误合并。
+ * - 仅保留 `owner == null || owner == ownerId` 的本机草稿与未下架作品。
+ */
+fun mergeMyFoodLists(
+    drafts: List<CampusListDraft>,
+    works: List<AuthorWork>,
+    ownerId: String?,
+    catalogWorks: List<CatalogWork> = emptyList(),
+): List<MyFoodListItem> {
+    val visibleDrafts = drafts.filter { it.owner == null || it.owner == ownerId }
+    val visibleWorks = works.filter { it.status != "removed" }
+    val catalogById = catalogWorks.associateBy { it.id }
+
+    val draftsByWorkId = visibleDrafts
+        .filter { !it.workId.isNullOrBlank() }
+        .groupBy { it.workId!! }
+
+    val matchedWorkIds = mutableSetOf<String>()
+    val mergedItems = mutableListOf<MyFoodListItem>()
+
+    for (work in visibleWorks) {
+        matchedWorkIds += work.id
+        val localDraft = draftsByWorkId[work.id]?.firstOrNull()
+        val status = when {
+            work.status == "pending" -> MyFoodListStatus.PENDING_REVIEW
+            work.status == "returned" -> MyFoodListStatus.NEEDS_CHANGES
+            localDraft != null -> MyFoodListStatus.UNSUBMITTED_CHANGES
+            else -> MyFoodListStatus.PUBLISHED
+        }
+        val statusNote = when (status) {
+            MyFoodListStatus.PENDING_REVIEW ->
+                if (localDraft != null) "审核中，另有本机修订草稿" else "等待审核结果"
+            MyFoodListStatus.NEEDS_CHANGES ->
+                work.reason.trim().ifEmpty { "请按审核意见修改后重新提交" }
+            MyFoodListStatus.UNSUBMITTED_CHANGES ->
+                "已发布第 ${work.contentVersion} 版 · 本机有未提交修改"
+            MyFoodListStatus.PUBLISHED ->
+                "第 ${work.contentVersion} 版"
+            MyFoodListStatus.PRIVATE -> null
+        }
+        val actionLabel = when (status) {
+            MyFoodListStatus.NEEDS_CHANGES -> "修改退回稿"
+            MyFoodListStatus.UNSUBMITTED_CHANGES -> "继续编辑"
+            MyFoodListStatus.PENDING_REVIEW -> if (localDraft != null) "继续编辑" else "查看修订"
+            MyFoodListStatus.PUBLISHED -> "编辑食单"
+            MyFoodListStatus.PRIVATE -> "继续编辑"
+        }
+        val title = localDraft?.displayTitle()
+            ?: work.content.name.trim().ifEmpty {
+                work.content.merchants.firstNotNullOfOrNull { it.name.trim().ifEmpty { null } }
+                    ?: work.content.recommendations.firstNotNullOfOrNull { it.name.trim().ifEmpty { null } }
+                    ?: "未命名食单"
+            }
+        val merchantCount = localDraft?.merchants?.size ?: work.content.merchants.size
+        val recCount = localDraft?.recommendations?.size ?: work.content.recommendations.size
+        val subtitle = buildSubtitle(
+            merchantCount = merchantCount,
+            recommendationCount = recCount,
+            school = localDraft?.school?.ifBlank { null } ?: work.content.school.ifBlank { null },
+            campus = localDraft?.campus?.ifBlank { null } ?: work.content.campus.ifBlank { null },
+        )
+        val sourceWork = localDraft?.sourceWorkId?.let { catalogById[it] }
+        mergedItems += MyFoodListItem(
+            key = "work:${work.id}",
+            title = title,
+            subtitle = subtitle,
+            status = status,
+            statusNote = statusNote,
+            actionLabel = actionLabel,
+            draft = localDraft,
+            work = work,
+            sourceWork = sourceWork,
+            searchText = buildSearchText(title, subtitle, localDraft, work),
+        )
+    }
+
+    for (draft in visibleDrafts) {
+        val workId = draft.workId
+        if (!workId.isNullOrBlank() && workId in matchedWorkIds) continue
+        val isUnsubmittedRevision = !workId.isNullOrBlank() && draft.baseVersion > 0
+        val status = if (isUnsubmittedRevision) {
+            MyFoodListStatus.UNSUBMITTED_CHANGES
+        } else {
+            MyFoodListStatus.PRIVATE
+        }
+        val title = draft.displayTitle()
+        val subtitle = buildSubtitle(
+            merchantCount = draft.merchants.size,
+            recommendationCount = draft.recommendations.size,
+            school = draft.school.ifBlank { null },
+            campus = draft.campus.ifBlank { null },
+        )
+        val sourceWork = draft.sourceWorkId?.let { catalogById[it] }
+        val statusNote = when {
+            isUnsubmittedRevision -> "基于第 ${draft.baseVersion} 版的本机修订"
+            draft.sourceWorkId != null && draft.sourceVersion > 0 && sourceWork != null &&
+                sourceWork.contentVersion > draft.sourceVersion ->
+                "原食单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版"
+            draft.sourceWorkId != null && draft.sourceVersion > 0 && sourceWork != null &&
+                draft.sourceBaseline != null ->
+                "派生自《${draft.sourceName.orEmpty()}》· 第${draft.sourceVersion}版"
+            else -> null
+        }
+        mergedItems += MyFoodListItem(
+            key = "draft:${draft.id}",
+            title = title,
+            subtitle = subtitle,
+            status = status,
+            statusNote = statusNote,
+            actionLabel = "继续编辑",
+            draft = draft,
+            work = null,
+            sourceWork = sourceWork,
+            searchText = buildSearchText(title, subtitle, draft, null),
+        )
+    }
+
+    return mergedItems
+}
+
+/** 根据搜索关键词过滤食单条目。 */
+fun filterMyFoodLists(items: List<MyFoodListItem>, query: String): List<MyFoodListItem> {
+    val trimmed = query.trim().lowercase()
+    if (trimmed.isEmpty()) return items
+    return items.filter { it.searchText.contains(trimmed) }
+}
+
+private fun buildSubtitle(
+    merchantCount: Int,
+    recommendationCount: Int,
+    school: String?,
+    campus: String?,
+): String {
+    val counts = buildList {
+        if (merchantCount > 0) add("${merchantCount} 家商家")
+        if (recommendationCount > 0) add("${recommendationCount} 个推荐")
+        if (isEmpty()) add("暂无条目")
+    }.joinToString(" · ")
+    val location = listOfNotNull(school?.trim()?.ifEmpty { null }, campus?.trim()?.ifEmpty { null })
+        .joinToString(" ")
+    return if (location.isNotEmpty()) "$counts · $location" else counts
+}
+
+private fun buildSearchText(
+    title: String,
+    subtitle: String,
+    draft: CampusListDraft?,
+    work: AuthorWork?,
+): String = buildList {
+    add(title)
+    add(subtitle)
+    draft?.let {
+        add(it.author)
+        add(it.note)
+        add(it.school)
+        add(it.campus)
+        it.merchants.values.forEach { m -> add(m.name) }
+        it.recommendations.forEach { r -> add(r.name) }
+    }
+    work?.let {
+        add(it.content.author)
+        add(it.content.note)
+        add(it.content.school)
+        add(it.content.campus)
+        it.content.merchants.forEach { m -> add(m.name) }
+        it.content.recommendations.forEach { r -> add(r.name) }
+    }
+}.joinToString(" ").lowercase()

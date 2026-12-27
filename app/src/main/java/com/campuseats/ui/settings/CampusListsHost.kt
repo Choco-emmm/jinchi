@@ -2,20 +2,17 @@ package com.campuseats.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
@@ -25,14 +22,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -49,6 +44,9 @@ import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.displayTitle
+import com.campuseats.ui.lists.MyFoodListsScreen
+import com.campuseats.ui.lists.mergeMyFoodLists
+import com.campuseats.ui.lists.newPrivateDraft
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -73,16 +71,19 @@ internal fun CampusListsHost(
     onBack: () -> Unit,
     onMessage: (String) -> Unit,
     startSection: String = "",
+    onOpenBackup: () -> Unit = {},
 ) {
     val store = container.campusListDraftStore
     val scope = rememberCoroutineScope()
     val initialSection = when (startSection) {
         "imported" -> Section.IMPORTED
-        "create" -> Section.CREATOR
+        "create", "my_lists", "mine" -> Section.CREATOR
         "discover" -> Section.DISCOVER
         else -> if (startInCreator) Section.CREATOR else Section.DISCOVER
     }
     var section by rememberSaveable { mutableStateOf(initialSection) }
+    var myListsSearchQuery by rememberSaveable { mutableStateOf("") }
+    val myListsScrollState = rememberLazyListState()
     var drafts by remember { mutableStateOf(emptyList<CampusListDraft>()) }
     var draftRefresh by remember { mutableIntStateOf(0) }
     var syncRefresh by remember { mutableIntStateOf(0) }
@@ -228,12 +229,12 @@ internal fun CampusListsHost(
                     Tab(selected = section == item, onClick = { section = item }, text = { Text(item.label) })
                 }
             }
-            Column(
-                Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                when (section) {
-                    Section.DISCOVER -> DiscoverLists(
+            when (section) {
+                Section.DISCOVER -> Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    DiscoverLists(
                         container, onUpdate, onMessage,
                         receiveFromInbox = startSection == "receive" || resumeCode,
                         onOpenDraft = { draft ->
@@ -248,7 +249,12 @@ internal fun CampusListsHost(
                         pendingResume = pendingResume,
                         onResumeConsumed = { pendingResume = null },
                     )
-                    Section.IMPORTED -> ImportedLists(
+                }
+                Section.IMPORTED -> Column(
+                    Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    ImportedLists(
                         container, onMerchant, onMessage,
                         onResumeCode = { code ->
                             container.shareInbox.open(code)
@@ -260,204 +266,138 @@ internal fun CampusListsHost(
                             section = Section.DISCOVER
                         },
                     )
-                    Section.CREATOR -> {
-                        var login by remember { mutableStateOf(false) }
-                        LaunchedEffect(store, draftRefresh) {
-                            runCatchingUnlessCancelled { store.list() }
-                                .onSuccess { drafts = it }
-                                .onFailure { onMessage("无法读取本机草稿，请重试") }
-                        }
-                        val mine = drafts.filter { it.owner == null || it.owner == author?.id }
-                        val hasLocalDraft = mine.isNotEmpty()
-                        val needsCatalog = author != null || hasLocalDraft
-                        LaunchedEffect(store, draftRefresh, needsCatalog) {
-                            if (!needsCatalog) return@LaunchedEffect
-                            catalogCheckFailed = false
-                            runCatchingUnlessCancelled { container.campusListService.catalog() }
-                                .onSuccess { catalogWorks = it; catalogCheckFailed = false }
-                                .onFailure { catalogCheckFailed = true }
-                        }
-
-                        AuthorAccountSection(container, login) { login = false }
-
-                        Button(onClick = { edit(null) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-                            Text(if (author == null && !hasLocalDraft) "制作食单" else "制作新食单")
-                        }
-
-                        if (author != null && myWorksOwner == author?.id && myPublishedWorks.any { it.status != "removed" }) {
-                            MyPublishedWorksSection(
-                                works = myPublishedWorks,
-                                busy = busy,
-                                onEdit = { work ->
-                                    author?.id?.let { owner -> edit(work.correction(owner)) }
-                                },
-                            )
-                        }
-
-                        if (author != null) {
-                            PendingRuleSyncSection(
-                                account = container.authorAccount,
-                                syncService = container.campusRuleSyncService,
-                                refreshSignal = syncRefresh,
-                                onDraftsChanged = { draftRefresh++ },
-                                onWorksChanged = { publicationRefresh++ },
-                                onMessage = onMessage,
-                            )
-                            Text("本机草稿", style = MaterialTheme.typography.titleMedium)
-                            Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
-                            CreatorDraftRows(
-                                drafts = mine,
-                                catalogWorks = catalogWorks,
-                                catalogCheckFailed = catalogCheckFailed,
-                                busy = busy,
-                                onEdit = { edit(it) },
-                                onOpenMerge = { draft, work -> openMerge(draft, work) },
-                            )
-                            PublicationSection(
-                                account = container.authorAccount,
-                                drafts = mine,
-                                onEdit = { edit(it) },
-                                onLogin = { login = true },
-                                refreshSignal = publicationRefresh,
-                                onWorksLoaded = { owner, loaded ->
-                                    myPublishedWorks = loaded
-                                    myWorksOwner = owner
-                                    runCatchingUnlessCancelled {
-                                        container.campusRuleSyncService.syncWorks(owner, loaded)
-                                    }
-                                    syncRefresh++
-                                },
-                                onWorkSubmitted = { owner, draft, submitted ->
-                                    runCatchingUnlessCancelled {
-                                        container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted)
-                                    }
-                                    syncRefresh++
-                                },
-                                onAdoptFeedback = { ownerId, work, item ->
-                                    val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
-                                        ?: work.correction(ownerId)
-                                    val updated = base.adoptFeedback(item)
-                                    if (updated != base) store.save(updated)
-                                    draftRefresh++
-                                    syncRefresh++
-                                },
-                            )
-                        } else if (hasLocalDraft) {
-                            Text("本机草稿", style = MaterialTheme.typography.titleMedium)
-                            Text("草稿只保存在这台设备上。无需登录，保存不会投稿。")
-                            CreatorDraftRows(
-                                drafts = mine,
-                                catalogWorks = catalogWorks,
-                                catalogCheckFailed = catalogCheckFailed,
-                                busy = busy,
-                                onEdit = { edit(it) },
-                                onOpenMerge = { draft, work -> openMerge(draft, work) },
-                            )
-                            // 访客仅保留本机草稿续编、来源标注与差异合并；投稿、已发布作品与读者反馈区块需登录后再挂载。
-                            Text(
-                                "登录后可投稿、修订食单并接收读者反馈；本机草稿不会自动发布。",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        } else {
-                            Text(
-                                "还没有本机食单草稿。可以先制作一份，本机草稿无需登录即可继续编辑；保存草稿不会投稿或发布。",
-                                style = MaterialTheme.typography.bodySmall,
-                            )
-                        }
-                    }
                 }
-            }
-        }
-    }
-}
-
-@Composable
-private fun MyPublishedWorksSection(
-    works: List<AuthorWork>,
-    busy: Boolean,
-    onEdit: (AuthorWork) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().testTag("creator_my_published_works"),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text("我的已发布食单", style = MaterialTheme.typography.titleMedium)
-        Text(
-            "直接点编辑进入修订；保存后按审核规则提交，不必翻到投稿与审核区。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        works.filter { it.status != "removed" }.forEach { work ->
-            key(work.id, work.contentVersion, work.status) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(work.content.name, style = MaterialTheme.typography.bodyLarge)
-                        Text(
-                            when (work.status) {
-                                "published" -> "已发布 · 第 ${work.contentVersion} 版"
-                                "pending" -> "待审核"
-                                "returned" -> "已退回 · 可修改"
-                                else -> work.status
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                Section.CREATOR -> {
+                    var login by remember { mutableStateOf(false) }
+                    LaunchedEffect(store, draftRefresh) {
+                        runCatchingUnlessCancelled { store.list() }
+                            .onSuccess { drafts = it }
+                            .onFailure { onMessage("无法读取本机草稿，请重试") }
+                    }
+                    val mine = drafts.filter { it.owner == null || it.owner == author?.id }
+                    val hasLocalDraft = mine.isNotEmpty()
+                    val needsCatalog = author != null || hasLocalDraft
+                    LaunchedEffect(store, draftRefresh, needsCatalog) {
+                        if (!needsCatalog) return@LaunchedEffect
+                        catalogCheckFailed = false
+                        runCatchingUnlessCancelled { container.campusListService.catalog() }
+                            .onSuccess { catalogWorks = it; catalogCheckFailed = false }
+                            .onFailure { catalogCheckFailed = true }
+                    }
+                    val activeWorks = if (author != null && myWorksOwner == author?.id) {
+                        myPublishedWorks
+                    } else {
+                        emptyList()
+                    }
+                    val mergedItems = remember(mine, activeWorks, author?.id, catalogWorks) {
+                        mergeMyFoodLists(
+                            drafts = mine,
+                            works = activeWorks,
+                            ownerId = author?.id,
+                            catalogWorks = catalogWorks,
                         )
                     }
-                    when (work.status) {
-                        "published" -> OutlinedButton(
-                            onClick = { onEdit(work) },
-                            enabled = !busy,
-                            modifier = Modifier.testTag("creator_edit_work_${work.id}"),
-                        ) { Text("编辑食单") }
-                        "returned" -> OutlinedButton(
-                            onClick = { onEdit(work) },
-                            enabled = !busy,
-                            modifier = Modifier.testTag("creator_edit_work_${work.id}"),
-                        ) { Text("修改退回稿") }
-                    }
-                }
-            }
-        }
-    }
-}
 
-@Composable
-private fun CreatorDraftRows(
-    drafts: List<CampusListDraft>,
-    catalogWorks: List<CatalogWork>,
-    catalogCheckFailed: Boolean,
-    busy: Boolean,
-    onEdit: (CampusListDraft) -> Unit,
-    onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
-) {
-    if (catalogCheckFailed) {
-        Text("无法检查原食单更新，请检查网络后重试。", style = MaterialTheme.typography.bodySmall)
-    }
-    drafts.forEach { draft ->
-        OutlinedButton(onClick = { onEdit(draft) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(draft.displayTitle())
-        }
-        if (draft.sourceWorkId != null) {
-            val sourceWork = catalogWorks.firstOrNull { it.id == draft.sourceWorkId }
-            if (sourceWork != null && sourceWork.contentVersion > draft.sourceVersion) {
-                if (draft.sourceBaseline != null) {
-                    Text("原食单《${sourceWork.name}》有更新：第${draft.sourceVersion}版 → 第${sourceWork.contentVersion}版")
-                    OutlinedButton(
-                        onClick = { onOpenMerge(draft, sourceWork) }, enabled = !busy,
-                        modifier = Modifier.testTag("draft_view_update_${draft.id}"),
-                    ) { Text("查看变化") }
-                } else {
-                    Text("原食单《${sourceWork.name}》有更新，但草稿缺少原版基线；请重新复制原食单后再合并。")
+                    MyFoodListsScreen(
+                        items = mergedItems,
+                        searchQuery = myListsSearchQuery,
+                        onSearchQueryChange = { myListsSearchQuery = it },
+                        listState = myListsScrollState,
+                        busy = busy,
+                        catalogCheckFailed = catalogCheckFailed,
+                        onCreateQuickDraft = { name ->
+                            if (!busy) {
+                                busy = true
+                                scope.launch {
+                                    val draft = newPrivateDraft(name, author?.id)
+                                    runCatchingUnlessCancelled {
+                                        store.save(draft)
+                                        store.list()
+                                    }.onSuccess { updated ->
+                                        drafts = updated
+                                        draftRefresh++
+                                        syncRefresh++
+                                        onMessage("已创建私人食单「${draft.displayTitle()}」")
+                                    }.onFailure {
+                                        onMessage("无法保存草稿，请检查存储空间后重试")
+                                    }
+                                    busy = false
+                                }
+                            }
+                        },
+                        onOpenFullEditor = { edit(null) },
+                        onOpenItem = { item ->
+                            val draft = item.draft
+                            val work = item.work
+                            when {
+                                draft != null -> edit(draft)
+                                work != null -> author?.id?.let { owner -> edit(work.correction(owner)) }
+                            }
+                        },
+                        onOpenMerge = { draft, work -> openMerge(draft, work) },
+                        onOpenImported = { section = Section.IMPORTED },
+                        onOpenPending = { section = Section.IMPORTED },
+                        onOpenUpdates = onUpdate,
+                        onOpenBackup = onOpenBackup,
+                        modifier = Modifier.weight(1f),
+                        headerContent = {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AuthorAccountSection(container, login) { login = false }
+                                if (author != null) {
+                                    PendingRuleSyncSection(
+                                        account = container.authorAccount,
+                                        syncService = container.campusRuleSyncService,
+                                        refreshSignal = syncRefresh,
+                                        onDraftsChanged = { draftRefresh++ },
+                                        onWorksChanged = { publicationRefresh++ },
+                                        onMessage = onMessage,
+                                    )
+                                }
+                            }
+                        },
+                        footerContent = {
+                            if (author != null) {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    PublicationSection(
+                                        account = container.authorAccount,
+                                        drafts = mine,
+                                        onEdit = { edit(it) },
+                                        onLogin = { login = true },
+                                        refreshSignal = publicationRefresh,
+                                        onWorksLoaded = { owner, loaded ->
+                                            myPublishedWorks = loaded
+                                            myWorksOwner = owner
+                                            runCatchingUnlessCancelled {
+                                                container.campusRuleSyncService.syncWorks(owner, loaded)
+                                            }
+                                            syncRefresh++
+                                        },
+                                        onWorkSubmitted = { owner, draft, submitted ->
+                                            runCatchingUnlessCancelled {
+                                                container.campusRuleSyncService.recordSubmittedWork(owner, draft, submitted)
+                                            }
+                                            syncRefresh++
+                                        },
+                                        onAdoptFeedback = { ownerId, work, item ->
+                                            val base = store.list().firstOrNull { it.workId == work.id && it.owner == ownerId }
+                                                ?: work.correction(ownerId)
+                                            val updated = base.adoptFeedback(item)
+                                            if (updated != base) store.save(updated)
+                                            draftRefresh++
+                                            syncRefresh++
+                                        },
+                                    )
+                                }
+                            } else if (hasLocalDraft) {
+                                Text(
+                                    "登录后可投稿、修订食单并接收读者反馈；本机草稿不会自动发布。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        },
+                    )
                 }
-            } else if (draft.sourceVersion > 0) {
-                Text(
-                    "派生自《${draft.sourceName}》· ${draft.sourceAuthor} · 第${draft.sourceVersion}版，已核对原食单。",
-                    style = MaterialTheme.typography.bodySmall,
-                )
             }
         }
     }
