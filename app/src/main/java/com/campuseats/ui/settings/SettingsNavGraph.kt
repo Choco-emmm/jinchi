@@ -331,6 +331,22 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                 }
             },
             takeoutActiveCounts = takeoutCounts.mapKeys { it.key.name },
+            showExperimentalTakeout = com.campuseats.BuildConfig.DEBUG,
+            diagnosticAvailable = container.takeoutDiagnosticRecorder.isAvailable,
+            diagnosticEnabledPackages = container.takeoutDiagnosticRecorder
+                .observeEnabledPackages()
+                .collectAsState(initial = emptySet()).value,
+            diagnosticEntryCount = container.takeoutDiagnosticRecorder
+                .observeEntries()
+                .collectAsState(initial = emptyList()).value.size,
+            onToggleDiagnosticPackage = { pkg, enabled ->
+                container.takeoutDiagnosticRecorder.setPackageEnabled(pkg, enabled)
+            },
+            onExportDiagnostic = { container.takeoutDiagnosticRecorder.exportJsonl() },
+            onClearDiagnostic = {
+                container.takeoutDiagnosticRecorder.clearAll()
+                showMessage("已清空脱敏采样日志")
+            },
             notifyGuideSeen = preferences.notifyGuideSeen,
             onGuideDismissed = {
                 scope.launch { container.preferencesRepository.markNotifyGuideSeen() }

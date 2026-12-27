@@ -41,16 +41,31 @@ class TakeoutOrderStateMachineTest {
         assertThat(second.droppedAtEpochMillis).isEqualTo(2_000)
         assertThat(second.id).isEqualTo(first.id)
 
-        val picked = TakeoutOrderStateMachine.apply(
+        val pickedNotification = TakeoutOrderStateMachine.apply(
             second,
             signal(TakeoutSignalKind.PICKED_UP, "12345678"),
             3_000,
             ::nextId,
         )
-        val third = (picked as TakeoutApplyResult.Updated).order
-        assertThat(third.status).isEqualTo(TakeoutOrderStatus.PICKED_UP)
-        assertThat(third.pickedUpAtEpochMillis).isEqualTo(3_000)
-        assertThat(third.isTerminal).isTrue()
+        // ADR-0030：任何平台通知不自动置为本人已拿到终态，需由用户在首页手动点击我拿到了确认。
+        assertThat(pickedNotification).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(second.status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+    }
+
+    @Test
+    fun `delivered notice on active order advances to awaiting pickup`() {
+        val first = (TakeoutOrderStateMachine.apply(null, accept(), 1_000, ::nextId)
+            as TakeoutApplyResult.Created).order
+        val delivered = TakeoutOrderStateMachine.apply(
+            first,
+            signal(TakeoutSignalKind.DELIVERED_NOTICE, "12345678", pickup = "南门取餐点"),
+            2_000,
+            ::nextId,
+        )
+        val updated = (delivered as TakeoutApplyResult.Updated).order
+        assertThat(updated.status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+        assertThat(updated.pickupPointRaw).isEqualTo("南门取餐点")
+        assertThat(updated.droppedAtEpochMillis).isEqualTo(2_000)
     }
 
     @Test
@@ -102,10 +117,10 @@ class TakeoutOrderStateMachineTest {
     fun `picked up terminal blocks late accepted and delivered messages`() {
         val active = (TakeoutOrderStateMachine.apply(null, accept(), 1_000, ::nextId)
             as TakeoutApplyResult.Created).order
-        val picked = (TakeoutOrderStateMachine.apply(
-            active, signal(TakeoutSignalKind.PICKED_UP), 1_100, ::nextId,
-        ) as TakeoutApplyResult.Updated).order
-        assertThat(picked.status).isEqualTo(TakeoutOrderStatus.PICKED_UP)
+        val picked = active.copy(
+            status = TakeoutOrderStatus.PICKED_UP,
+            pickedUpAtEpochMillis = 1_100,
+        )
 
         val late = TakeoutOrderStateMachine.apply(
             picked, signal(TakeoutSignalKind.DELIVERED_NOTICE), 1_200, ::nextId,

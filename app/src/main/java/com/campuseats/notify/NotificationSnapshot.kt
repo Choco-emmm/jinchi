@@ -30,6 +30,18 @@ data class NotificationSnapshot(
     val postTimeMillis: Long,
     /** 扩展长文本：`EXTRA_BIG_TEXT` 与 MessagingStyle 消息合并后的正文；基础摘要被折叠截断时兜底。 */
     val expandedText: String? = null,
+    /** 是否为系统通知组汇总条目（`FLAG_GROUP_SUMMARY`）；外卖链路直接忽略，避免误解析汇总摘要。 */
+    val isGroupSummary: Boolean = false,
+    /** 是否为常驻进行中通知（`FLAG_ONGOING_EVENT`），如配送进度条。 */
+    val isOngoing: Boolean = false,
+    /** 是否携带自定义 RemoteViews（正文可能为空或固定模板）。 */
+    val hasCustomContentView: Boolean = false,
+    /** `EXTRA_SUB_TEXT` 副文本（如平台栏或摘要标签）。 */
+    val subText: String? = null,
+    /** `EXTRA_TITLE_BIG` 展开态大标题。 */
+    val bigTitle: String? = null,
+    /** 仅键名列表（不含值），供 Debug 脱敏诊断核对平台下发了哪些 extras 字段。 */
+    val extrasKeys: List<String> = emptyList(),
 ) {
     /**
      * 标题 + 正文拼接的展示文本，供关键词 / 源渠道匹配使用；扩展长文本比基础摘要

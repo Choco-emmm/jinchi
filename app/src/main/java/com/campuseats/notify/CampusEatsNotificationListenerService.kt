@@ -48,17 +48,30 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
         val notification = sbn?.notification ?: return
         val extras = notification.extras
         val expandedText = readExpandedText(extras)
+        val flags = notification.flags
+        val isGroupSummary = (flags and Notification.FLAG_GROUP_SUMMARY) != 0
+        val isOngoing = (flags and Notification.FLAG_ONGOING_EVENT) != 0
+        @Suppress("DEPRECATION")
+        val hasCustomContentView = notification.contentView != null || notification.bigContentView != null
+        val extrasKeys = extras?.keySet()?.sorted().orEmpty()
+        val effectiveTime = if (notification.`when` > 0L) notification.`when` else sbn.postTime
         val snapshot = NotificationSnapshot(
             packageName = sbn.packageName,
             channelId = notification.channelId,
             category = notification.category,
-            title = extras?.getString(Notification.EXTRA_TITLE),
-            text = extras?.getString(Notification.EXTRA_TEXT),
+            title = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString(),
+            text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString(),
             expandedText = expandedText,
             key = sbn.key,
             tag = sbn.tag,
             id = sbn.id,
-            postTimeMillis = notification.`when`,
+            postTimeMillis = effectiveTime,
+            isGroupSummary = isGroupSummary,
+            isOngoing = isOngoing,
+            hasCustomContentView = hasCustomContentView,
+            subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
+            bigTitle = extras?.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString(),
+            extrasKeys = extrasKeys,
         )
         scope.launch {
             val container = (application as? CampusEatsApplication)?.container ?: return@launch

@@ -106,4 +106,67 @@ class TakeoutNotificationParserTest {
         val signal = TakeoutNotificationParser.classify("东门轻食", "商家已接单")
         assertThat(signal.platform).isEqualTo(ChannelPlatform.MEITUAN)
     }
+
+    @Test
+    fun `rider pickup stays in transit and never triggers user picked up`() {
+        val signal = TakeoutNotificationParser.classify(
+            title = "东门轻食",
+            text = "订单号12345678 骑手已取餐，正在配送",
+        )
+        assertThat(signal.kind).isEqualTo(TakeoutSignalKind.DELIVERY_IN_TRANSIT)
+        assertThat(signal.platformOrderId).isEqualTo("12345678")
+    }
+
+    @Test
+    fun `prospective locker mention and locker guide do not create awaiting pickup`() {
+        val prospective = TakeoutNotificationParser.classify(
+            title = "东门轻食",
+            text = "订单号12345678 骑手正在配送，预计放入东区外卖柜",
+        )
+        assertThat(prospective.kind).isEqualTo(TakeoutSignalKind.DELIVERY_IN_TRANSIT)
+        assertThat(prospective.pickupPointRaw).isNull()
+
+        val guide = TakeoutNotificationParser.classify(
+            title = "美团外卖",
+            text = "外卖柜使用指南，一键开柜更方便",
+        )
+        assertThat(guide.kind).isEqualTo(TakeoutSignalKind.UNKNOWN)
+        assertThat(guide.merchantName).isNull()
+    }
+
+    @Test
+    fun `locker drop keeps cabinet label and strips pickup code credential`() {
+        val signal = TakeoutNotificationParser.classify(
+            title = "东门轻食",
+            text = "订单号12345678 已放入东区外卖柜 A12，取餐码 8899",
+        )
+        assertThat(signal.kind).isEqualTo(TakeoutSignalKind.DROPPED_AT_PICKUP)
+        assertThat(signal.pickupPointRaw).isEqualTo("东区外卖柜 A12")
+    }
+
+    @Test
+    fun `direct dropoff arrival extracts pickup point and classifies delivered notice`() {
+        val signal = TakeoutNotificationParser.classify(
+            title = "东门轻食",
+            text = "外卖已到达，请前往南门取餐点取餐",
+        )
+        assertThat(signal.kind).isEqualTo(TakeoutSignalKind.DELIVERED_NOTICE)
+        assertThat(signal.pickupPointRaw).isEqualTo("南门取餐点")
+    }
+
+    @Test
+    fun `partial refund and compensation do not classify as full cancellation`() {
+        val partial = TakeoutNotificationParser.classify("东门轻食", "订单号12345678 部分退款已到账")
+        assertThat(partial.kind).isNotEqualTo(TakeoutSignalKind.CANCELLED)
+
+        val comp = TakeoutNotificationParser.classify("东门轻食", "慢必赔红包已退款至账户")
+        assertThat(comp.kind).isNotEqualTo(TakeoutSignalKind.CANCELLED)
+    }
+
+    @Test
+    fun `status only title does not become merchant name`() {
+        val signal = TakeoutNotificationParser.classify("订单配送中", "骑手已取餐，正在为您配送")
+        assertThat(signal.kind).isEqualTo(TakeoutSignalKind.DELIVERY_IN_TRANSIT)
+        assertThat(signal.merchantName).isNull()
+    }
 }

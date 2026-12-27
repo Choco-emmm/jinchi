@@ -87,11 +87,36 @@ class TakeoutOrderRepositoryTest {
     }
 
     @Test
-    fun `missing order id falls back to merchant name match to avoid duplicate`() = runTest {
+    fun `missing order id creates separate orders on second accept and refuses ambiguous updates`() = runTest {
+        // ADR-0030：缺订单号时新的「商家已接单」独立建单防同店双单串单；多单存在时不自动改写或误取消。
         repository.applySignal(accepted(orderId = null))
         val second = repository.applySignal(accepted(orderId = null))
-        assertThat(second).isInstanceOf(com.campuseats.takeout.TakeoutApplyResult.Updated::class.java)
-        assertThat(repository.getAll()).hasSize(1)
+        assertThat(second).isInstanceOf(TakeoutApplyResult.Created::class.java)
+        assertThat(repository.getAll()).hasSize(2)
+
+        val ambiguousDeliver = repository.applySignal(
+            TakeoutParsedSignal(TakeoutSignalKind.DELIVERED_NOTICE, null, "东门轻食"),
+        )
+        assertThat(ambiguousDeliver).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(repository.getAll().all { it.status == TakeoutOrderStatus.PENDING_DELIVERY }).isTrue()
+
+        val ambiguousCancel = repository.applySignal(
+            TakeoutParsedSignal(TakeoutSignalKind.CANCELLED, null, "东门轻食"),
+        )
+        assertThat(ambiguousCancel).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(repository.getAll().all { it.isActive }).isTrue()
+    }
+
+    @Test
+    fun `missing order id updates unique active order on delivered notice`() = runTest {
+        repository.applySignal(accepted(orderId = null, merchant = "东门轻食"))
+        val delivered = repository.applySignal(
+            TakeoutParsedSignal(TakeoutSignalKind.DELIVERED_NOTICE, null, "东门轻食", "南门取餐点"),
+        )
+        assertThat(delivered).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+        val order = repository.getAll().single()
+        assertThat(order.status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+        assertThat(order.pickupPointRaw).isEqualTo("南门取餐点")
     }
 
     @Test

@@ -18,7 +18,7 @@ enum class InboxStatus {
     FAILED,
 }
 
-/** 入队请求：采集段从通知快照提取的原始载荷，消费段原样回喂既有捕获链路。 */
+/** 入队请求：采集段从通知快照提取的原始载荷，消费段原样回喂既有捕获链路；可选携带当次会话精确收起元数据（不落库）。 */
 data class InboxEnqueueRequest(
     val sourceKey: String,
     val messageId: String,
@@ -26,6 +26,11 @@ data class InboxEnqueueRequest(
     val epochMillis: Long,
     val channelTarget: String? = null,
     val isOwnMessage: Boolean = false,
+    val notificationPackage: String? = null,
+    val notificationKey: String? = null,
+    val notificationTag: String? = null,
+    val notificationId: Int? = null,
+    val isFolded: Boolean = false,
 )
 
 /** 持久化收件箱条目的领域视图。 */

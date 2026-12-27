@@ -55,6 +55,8 @@ class TakeoutOrderRepository(
         return when (val match = resolveMatch(signal, platform, now)) {
             is MatchOutcome.Ambiguous ->
                 TakeoutApplyResult.AmbiguousMatch(match.manual.id, match.manual)
+            MatchOutcome.MultipleActive ->
+                TakeoutApplyResult.NoChange("同店存在多笔无单号进行中订单，保守不自动改写")
             is MatchOutcome.Found -> {
                 val result = TakeoutOrderStateMachine.apply(
                     current = match.order,
@@ -262,7 +264,10 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
             val row = dao.getByPlatformOrderId(platform.name, orderId) ?: return MatchOutcome.None
             return MatchOutcome.Found(row.toDomain())
         }
-        // 缺订单号时才看商家名；只在同一平台内匹配，避免跨平台同店串单。
+        // 缺订单号时按 ADR-0030 防串单：
+        // - 命中 90 分钟内人工单 → 返回歧义，不覆盖人工记录；
+        // - 新的「商家已接单」不再静默并入既有非人工单，直接独立建新单防同店双单串单；
+        // - 其余进展/到达/取消信号仅在同店同平台非人工进行中单唯一时更新，多单保守不改写。
         signal.merchantName?.let { name ->
             val active = dao.getActiveByMerchant(name).map { it.toDomain() }
                 .filter { it.platform == platform }
@@ -270,9 +275,15 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
             if (manual != null && withinWindow(manual, now)) {
                 return MatchOutcome.Ambiguous(manual)
             }
-            // 非人工单按商家名兜底；超出窗口的人工单不被晚到回执串到另一笔。
-            active.firstOrNull { !it.manual }?.let { return MatchOutcome.Found(it) }
-            if (manual != null) return MatchOutcome.None
+            if (signal.kind == com.campuseats.takeout.TakeoutSignalKind.ORDER_ACCEPTED) {
+                return MatchOutcome.None
+            }
+            val nonManual = active.filterNot { it.manual }
+            return when (nonManual.size) {
+                1 -> MatchOutcome.Found(nonManual.single())
+                0 -> MatchOutcome.None
+                else -> MatchOutcome.MultipleActive
+            }
         }
         return MatchOutcome.None
     }
@@ -288,6 +299,7 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
     private sealed interface MatchOutcome {
         data class Found(val order: TakeoutOrder) : MatchOutcome
         data class Ambiguous(val manual: TakeoutOrder) : MatchOutcome
+        object MultipleActive : MatchOutcome
         object None : MatchOutcome
     }
 

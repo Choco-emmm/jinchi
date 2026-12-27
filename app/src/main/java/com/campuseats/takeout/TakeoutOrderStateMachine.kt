@@ -124,11 +124,26 @@ object TakeoutOrderStateMachine {
             }
 
             TakeoutSignalKind.DELIVERED_NOTICE -> {
+                // 校园最常见路径：直接放到对应取餐点并收到「外卖已送达/已到达」。
+                // 命中进行中待办时推进至待取餐，等待用户手动点「我拿到了」；首见孤立送达仍不盲建。
                 if (existingActive != null) {
-                    TakeoutApplyResult.NoChange("仅「已送达」字样不证明本人已取走")
+                    TakeoutApplyResult.Updated(
+                        existingActive.copy(
+                            status = TakeoutOrderStatus.AWAITING_PICKUP,
+                            pickupPointRaw = existingActive.pickupPointRaw ?: signal.pickupPointRaw,
+                            droppedAtEpochMillis = existingActive.droppedAtEpochMillis ?: nowEpochMillis,
+                            platformOrderId = existingActive.platformOrderId ?: signal.platformOrderId,
+                            merchantName = if (existingActive.manual) {
+                                existingActive.merchantName
+                            } else {
+                                existingActive.merchantName ?: signal.merchantName
+                            },
+                            updatedAtEpochMillis = nowEpochMillis,
+                        ),
+                    )
                 } else {
                     TakeoutApplyResult.MealRecordSuggested(
-                        "首见仅「已送达」，不补建待办；可手动记一餐",
+                        "首见孤立送达通知，不盲建待办；可手动记一餐",
                     )
                 }
             }
@@ -148,17 +163,8 @@ object TakeoutOrderStateMachine {
             }
 
             TakeoutSignalKind.PICKED_UP -> {
-                if (existingActive == null) {
-                    TakeoutApplyResult.NoChange("无既有订单可确认取走")
-                } else {
-                    TakeoutApplyResult.Updated(
-                        existingActive.copy(
-                            status = TakeoutOrderStatus.PICKED_UP,
-                            pickedUpAtEpochMillis = nowEpochMillis,
-                            updatedAtEpochMillis = nowEpochMillis,
-                        ),
-                    )
-                }
+                // ADR-0030：任何平台通知永不自动置为本人已拿到终态，避免误消未取走的待办。
+                TakeoutApplyResult.NoChange("取餐终态由用户在首页手动点击我拿到了确认")
             }
 
             TakeoutSignalKind.UNKNOWN -> TakeoutApplyResult.NoChange("不可识别信号")

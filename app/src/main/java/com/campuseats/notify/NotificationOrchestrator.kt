@@ -11,6 +11,8 @@ import com.campuseats.storage.InboxEnqueueRequest
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.WatchSourceRepository
+import com.campuseats.takeout.NoOpTakeoutDiagnosticRecorder
+import com.campuseats.takeout.TakeoutDiagnosticRecorder
 import com.campuseats.takeout.TakeoutOrderService
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
@@ -48,6 +50,8 @@ class NotificationCaptureOrchestrator(
     private val dismissPort: NotificationDismissPort = NoOpNotificationDismissPort,
     /** 外卖待办编排；注入后美团等平台通知走独立授权链路，不入群团餐收件箱。 */
     private val takeoutService: TakeoutOrderService? = null,
+    /** Debug 专属外卖脱敏诊断采样端口；正式版固定为空实现。 */
+    private val takeoutDiagnosticRecorder: TakeoutDiagnosticRecorder = NoOpTakeoutDiagnosticRecorder,
     /** 配送通知跟踪编排（B30）：纯履约到货 / 存柜通知归类到本场已跟团活动并落进展记录。 */
     private val deliveryTrackingService: DeliveryTrackingService? = null,
     /** 到餐提醒接缝；命中本人点位将到 / 已到证据时即时通知本人。 */
@@ -84,6 +88,7 @@ class NotificationCaptureOrchestrator(
 
         // 外卖平台通知：独立授权链路，不进群团餐收件箱，也不混入群词表识别。
         if (accepted.source == NotifySource.TAKEOUT_PLATFORM) {
+            runCatching { takeoutDiagnosticRecorder.record(snapshot) }
             takeoutService?.handle(snapshot)
             return NotificationHandleResult(decision, outcome = null)
         }
@@ -103,6 +108,11 @@ class NotificationCaptureOrchestrator(
                         text = bodyText,
                         epochMillis = snapshot.postTimeMillis,
                         channelTarget = accepted.channelTarget,
+                        notificationPackage = snapshot.packageName,
+                        notificationKey = snapshot.key,
+                        notificationTag = snapshot.tag,
+                        notificationId = snapshot.id,
+                        isFolded = policy.isFolded(snapshot),
                     )
                 )
             } catch (c: CancellationException) {

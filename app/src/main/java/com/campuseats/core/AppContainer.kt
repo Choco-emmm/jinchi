@@ -154,6 +154,8 @@ open class AppContainer(
     private val backupPhotoPort: BackupPhotoPort? = null,
     val campusListService: com.campuseats.campus.CampusListService =
         com.campuseats.campus.HttpCampusListService(com.campuseats.BuildConfig.CAMPUS_LIST_SERVICE_URL),
+    val takeoutDiagnosticRecorder: com.campuseats.takeout.TakeoutDiagnosticRecorder =
+        com.campuseats.takeout.NoOpTakeoutDiagnosticRecorder,
     authorTokenStore: SecretStore = MemoryOnlySecretStore(),
     pendingImportsDir: java.io.File = java.io.File(updatesDir.parentFile, "pending-" + java.util.UUID.randomUUID()),
     campusDraftsDir: java.io.File = java.io.File(updatesDir.parentFile, "campus-drafts-" + java.util.UUID.randomUUID()),
@@ -240,6 +242,7 @@ open class AppContainer(
             repository = takeoutOrderRepository,
             preferences = preferencesRepository,
             l2Client = l2Client,
+            experimentalEnabled = com.campuseats.BuildConfig.DEBUG,
         )
     }
 
@@ -595,6 +598,8 @@ open class AppContainer(
             resolveVision = { visionEnvironmentResolver.current() },
             deliveryTrackingService = deliveryTrackingService,
             groupBuyReminderPort = groupBuyReminderPort,
+            preferences = preferencesRepository,
+            dismissPort = AndroidNotificationDismissPort(),
         )
     }
 
@@ -608,6 +613,7 @@ open class AppContainer(
             watchSources = watchSourceRepository,
             dismissPort = AndroidNotificationDismissPort(),
             takeoutService = takeoutOrderService,
+            takeoutDiagnosticRecorder = takeoutDiagnosticRecorder,
             deliveryTrackingService = deliveryTrackingService,
             groupBuyReminderPort = groupBuyReminderPort,
         )
@@ -898,6 +904,14 @@ open class AppContainer(
                 keepAlivePort = AndroidKeepAlivePort(appContext),
                 activeNotificationSource = AndroidActiveNotificationSource(),
                 apkInstallerPort = com.campuseats.update.AndroidApkInstallerPort(appContext),
+                takeoutDiagnosticRecorder = if (com.campuseats.BuildConfig.DEBUG) {
+                    com.campuseats.takeout.FileTakeoutDiagnosticRecorder(
+                        dir = appContext.noBackupFilesDir.resolve("takeout-diagnostics"),
+                        clock = clock,
+                    )
+                } else {
+                    com.campuseats.takeout.NoOpTakeoutDiagnosticRecorder
+                },
                 pendingImportsDir = appContext.noBackupFilesDir.resolve("pending-list-imports"),
                 campusDraftsDir = appContext.noBackupFilesDir.resolve("campus-list-drafts"),
                 campusSyncDir = appContext.noBackupFilesDir.resolve("campus-list-sync"),

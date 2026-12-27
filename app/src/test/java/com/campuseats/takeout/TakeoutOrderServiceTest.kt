@@ -82,7 +82,8 @@ class TakeoutOrderServiceTest {
         database.close()
     }
 
-    private fun service() = TakeoutOrderService(repository, preferences, fakeL2)
+    private fun service(experimentalEnabled: Boolean = true) =
+        TakeoutOrderService(repository, preferences, fakeL2, experimentalEnabled = experimentalEnabled)
 
     private fun snapshot(
         title: String?,
@@ -136,33 +137,37 @@ class TakeoutOrderServiceTest {
     }
 
     @Test
-    fun `AI on enriches missing order id and flags assisted`() = runTest {
+    fun `phase 1 disables automatic AI egress even when text AI is enabled and order id is missing`() = runTest {
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
         preferences.setAiTextParseEnabled(true)
 
         service().handle(snapshot("东门轻食", "商家已接单"))
-
-        val orders = repository.getAll()
-        assertThat(orders).hasSize(1)
-        val order = orders.single()
-        assertThat(order.platformOrderId).isEqualTo("98765432")
-        assertThat(order.aiAssisted).isTrue()
-        assertThat(fakeL2.calls).hasSize(1)
-    }
-
-    @Test
-    fun `AI failure falls back to local result without assisted flag`() = runTest {
-        preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
-        preferences.setAiTextParseEnabled(true)
-        fakeL2.result = Result.failure(RuntimeException("boom"))
-
-        service().handle(snapshot("东门轻食", "商家已接单"))
+        service().handle(snapshot("美团", "领券满 30 减 15，限时优惠"))
 
         val orders = repository.getAll()
         assertThat(orders).hasSize(1)
         val order = orders.single()
         assertThat(order.platformOrderId).isNull()
         assertThat(order.aiAssisted).isFalse()
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
+    fun `group summary and identical ongoing refreshes are ignored without duplicating orders`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
+        val svc = service()
+
+        val summary = svc.handle(
+            snapshot("美团", "2 条外卖通知").copy(isGroupSummary = true),
+        )
+        assertThat(summary).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(repository.getAll()).isEmpty()
+
+        val first = svc.handle(snapshot("东门轻食", "商家已接单").copy(isOngoing = true))
+        val dup = svc.handle(snapshot("东门轻食", "商家已接单").copy(isOngoing = true))
+        assertThat(first).isInstanceOf(TakeoutApplyResult.Created::class.java)
+        assertThat(dup).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(repository.getAll()).hasSize(1)
     }
 
     @Test
@@ -222,19 +227,36 @@ class TakeoutOrderServiceTest {
     }
 
     @Test
-    fun `ai on taobao enriches order id and reports taobao source label`() = runTest {
+    fun `taobao phase 1 keeps zero automatic AI egress even when text AI is enabled`() = runTest {
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, true)
         preferences.setAiTextParseEnabled(true)
 
         service().handle(
             snapshot("【淘宝闪购】北门粥铺", "商家已接单", PlatformPackages.TAOBAO),
         )
+        service().handle(
+            snapshot("淘宝", "您的快递已签收，快来评价", PlatformPackages.TAOBAO),
+        )
 
         val order = repository.getAll().single()
-        assertThat(order.platformOrderId).isEqualTo("98765432")
-        assertThat(order.aiAssisted).isTrue()
-        assertThat(fakeL2.calls).hasSize(1)
-        assertThat(fakeL2.calls.single().sourceLabel)
-            .isEqualTo(ChannelPlatform.TAOBAO_SHANGOU.displayName)
+        assertThat(order.platformOrderId).isNull()
+        assertThat(order.aiAssisted).isFalse()
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
+    fun `release gate drops takeout notifications even when platform switch was previously enabled`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, true)
+
+        val meituan = service(experimentalEnabled = false)
+            .handle(snapshot("东门轻食", "商家已接单 订单号 12345678", PlatformPackages.MEITUAN))
+        val taobao = service(experimentalEnabled = false)
+            .handle(snapshot("【淘宝闪购】北门粥铺", "商家已接单 订单号 87654321", PlatformPackages.TAOBAO))
+
+        assertThat(meituan).isNull()
+        assertThat(taobao).isNull()
+        assertThat(repository.getAll()).isEmpty()
+        assertThat(fakeL2.calls).isEmpty()
     }
 }

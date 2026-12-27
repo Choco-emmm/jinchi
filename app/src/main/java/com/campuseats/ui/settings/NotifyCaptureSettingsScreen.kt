@@ -23,6 +23,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -130,6 +131,14 @@ fun NotifyCaptureSettingsScreen(
     onToggleTaobaoTakeout: (Boolean) -> Unit = {},
     /** 各外卖平台进行中待办计数（平台枚举名 → 笔数）；脱敏，不含订单正文。 */
     takeoutActiveCounts: Map<String, Int> = emptyMap(),
+    /** 实验门禁：实单验收通过前仅在 Debug 包显示外卖通知实验开关（ADR-0030）。 */
+    showExperimentalTakeout: Boolean = com.campuseats.BuildConfig.DEBUG,
+    diagnosticAvailable: Boolean = false,
+    diagnosticEnabledPackages: Set<String> = emptySet(),
+    diagnosticEntryCount: Int = 0,
+    onToggleDiagnosticPackage: (String, Boolean) -> Unit = { _, _ -> },
+    onExportDiagnostic: () -> String = { "" },
+    onClearDiagnostic: () -> Unit = {},
     onAddWatchSource: WatchSourceAddCallback = { _, _, _, _, _, _, _, _, _, _, _ -> },
     onUpdateWatchTriggerConfig: WatchSourceTriggerConfigCallback = { _, _, _, _, _, _, _ -> },
     onUpdateDeliveryConvention: (String, com.campuseats.delivery.DeliveryMessageMode, String?) -> Unit = { _, _, _ -> },
@@ -257,33 +266,125 @@ fun NotifyCaptureSettingsScreen(
                 }
             }
 
-            SettingsCard(title = "外卖待办") {
-                Text(
-                    "外卖平台的接单、入柜、取餐通知按平台独立跟踪，默认关闭；不与群团购识别混用，也不继承群 AI 权限。AI 文字解析在「AI 设置 → 文字解析」独立开关中授权。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                TakeoutPlatformRow(
-                    title = "美团外卖通知跟踪",
-                    subtitle = "识别到明确接单 / 配送 / 入柜证据才形成待办；缺可读证据不猜单，抓不到通知时仍走原有手动记餐",
-                    enabled = takeoutPlatformEnabled,
-                    activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.MEITUAN.name] ?: 0,
-                    switchTag = "takeout_platform_switch",
-                    onToggle = onToggleTakeoutPlatform,
-                )
-                TakeoutPlatformRow(
-                    title = "淘宝闪购通知跟踪",
-                    subtitle = "规则口径与美团一致：仅在明确接单 / 配送 / 入柜证据下形成待办；缺可读证据不猜单",
-                    enabled = taobaoTakeoutEnabled,
-                    activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.TAOBAO_SHANGOU.name] ?: 0,
-                    switchTag = "takeout_platform_switch_taobao",
-                    onToggle = onToggleTaobaoTakeout,
-                )
-                Text(
-                    "备份手机未安装淘宝闪购 App，暂无真机脱敏样本；当前关键词仅为合成通知行为回归，字段口径以真机样本为准。不回扫开启前历史通知，送达 / 取走均不自动记餐。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
+            if (showExperimentalTakeout) {
+                var diagnosticPreview by remember { mutableStateOf<String?>(null) }
+                val clipboard = androidx.compose.ui.platform.LocalClipboardManager.current
+                SettingsCard(title = "外卖待办（实验）") {
+                    Text(
+                        "实单验收完成前仅限实验使用，默认关闭；第一阶段纯本地规则运行、零 AI 外发，任何通知均不自动结单，始终由你手动点我拿到了确认。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    TakeoutPlatformRow(
+                        title = "美团外卖通知跟踪",
+                        subtitle = "第一阶段主验：覆盖接单、配送中、直放取餐点已送达/已到达与放柜通知；不自动记餐",
+                        enabled = takeoutPlatformEnabled,
+                        activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.MEITUAN.name] ?: 0,
+                        switchTag = "takeout_platform_switch",
+                        onToggle = onToggleTakeoutPlatform,
+                    )
+                    TakeoutPlatformRow(
+                        title = "淘宝闪购通知跟踪（二期）",
+                        subtitle = "待隔离淘宝普通电商快递通知后再实单开放",
+                        enabled = taobaoTakeoutEnabled,
+                        activeCount = takeoutActiveCounts[com.campuseats.storage.ChannelPlatform.TAOBAO_SHANGOU.name] ?: 0,
+                        switchTag = "takeout_platform_switch_taobao",
+                        onToggle = onToggleTaobaoTakeout,
+                    )
+                    if (diagnosticAvailable) {
+                        HorizontalDivider()
+                        Text(
+                            "Debug 脱敏通知采样（仅本机 · 7 天自动清理）",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            "仅记录勾选包名的通知元数据与脱敏文案（自动替换手机号、取餐码、4 位以上数字与宿舍地址），不进个人备份、不进正式包。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "美团脱敏采样（com.sankuai.meituan）",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = com.campuseats.core.PlatformPackages.MEITUAN in diagnosticEnabledPackages,
+                                onCheckedChange = {
+                                    onToggleDiagnosticPackage(com.campuseats.core.PlatformPackages.MEITUAN, it)
+                                },
+                                modifier = Modifier.testTag("takeout_diag_meituan_switch"),
+                            )
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "淘宝脱敏采样（com.taobao.taobao）",
+                                style = MaterialTheme.typography.bodyMedium,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Switch(
+                                checked = com.campuseats.core.PlatformPackages.TAOBAO in diagnosticEnabledPackages,
+                                onCheckedChange = {
+                                    onToggleDiagnosticPackage(com.campuseats.core.PlatformPackages.TAOBAO, it)
+                                },
+                                modifier = Modifier.testTag("takeout_diag_taobao_switch"),
+                            )
+                        }
+                        Text(
+                            "已采集 $diagnosticEntryCount 条脱敏样本",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.testTag("takeout_diag_count"),
+                        )
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedButton(
+                                onClick = { diagnosticPreview = onExportDiagnostic() },
+                                enabled = diagnosticEntryCount > 0,
+                                modifier = Modifier.testTag("takeout_diag_preview"),
+                            ) {
+                                Text("查看 / 复制脱敏样本")
+                            }
+                            TextButton(
+                                onClick = onClearDiagnostic,
+                                enabled = diagnosticEntryCount > 0,
+                                modifier = Modifier.testTag("takeout_diag_clear"),
+                            ) {
+                                Text("清空采样日志")
+                            }
+                        }
+                    }
+                }
+                diagnosticPreview?.let { content ->
+                    AlertDialog(
+                        onDismissRequest = { diagnosticPreview = null },
+                        title = { Text("脱敏外卖通知样本（JSONL）") },
+                        text = {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 360.dp)
+                                    .verticalScroll(rememberScrollState()),
+                            ) {
+                                Text(
+                                    text = content.ifBlank { "暂无脱敏样本" },
+                                    style = MaterialTheme.typography.bodySmall,
+                                )
+                            }
+                        },
+                        confirmButton = {
+                            TextButton(
+                                onClick = {
+                                    clipboard.setText(androidx.compose.ui.text.AnnotatedString(content))
+                                    diagnosticPreview = null
+                                },
+                            ) { Text("复制并关闭") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { diagnosticPreview = null }) { Text("关闭") }
+                        },
+                    )
+                }
             }
             WatchSourceCard(
                 sourcePreferences = sourcePreferences,
