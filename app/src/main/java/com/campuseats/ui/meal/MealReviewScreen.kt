@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -18,6 +19,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -27,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.Money
@@ -68,7 +71,7 @@ fun MealReviewScreen(
 ) {
     var period by remember { mutableStateOf(ReviewPeriod.WEEK) }
     val pantryById = remember(pantry) { pantry.associateBy { it.id } }
-    val summary = remember(records, period, nowEpochMillis, merchantNames, orders, pantry, direct) {
+    val summary = remember(records, period, nowEpochMillis, zoneId, merchantNames, orders, pantry, direct) {
         MealReviewAggregator.summarize(
             records = records,
             period = period,
@@ -140,10 +143,13 @@ fun MealReviewScreen(
             }
 
             item {
+                ReviewJournalHighlightCard(summary)
+            }
+
+            item {
                 ReviewRankCard(
                     title = "常吃商家",
                     entries = summary.merchants.map { it.name to it.count },
-                    emptyText = "暂无已绑定商家",
                     tagPrefix = "review_merchant",
                 )
             }
@@ -151,7 +157,6 @@ fun MealReviewScreen(
                 ReviewRankCard(
                     title = "常吃单品",
                     entries = summary.dishes.map { it.name to it.count },
-                    emptyText = "暂无单品记录",
                     tagPrefix = "review_dish",
                 )
             }
@@ -159,7 +164,6 @@ fun MealReviewScreen(
                 ReviewRankCard(
                     title = "餐段来源",
                     entries = summary.slots.map { it.label to it.count },
-                    emptyText = "暂无餐段记录",
                     tagPrefix = "review_slot",
                 )
             }
@@ -225,6 +229,14 @@ fun MealReviewScreen(
 private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
     JinchiCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (summary.periodLabel.isNotBlank()) {
+                Text(
+                    text = summary.periodLabel,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.testTag("review_period_label"),
+                )
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ReviewStatTile(
                     value = "${summary.eatenCount}",
@@ -245,16 +257,24 @@ private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
                     modifier = Modifier.weight(1f),
                 )
             }
-            if (!hideAmounts && summary.purchaseSpentCents != null) {
+            if (!hideAmounts && summary.spentCents != null) {
+                val parts = buildList {
+                    summary.mealSpentCents?.let { add("用餐 ${Money.formatYuan(it)}") }
+                    summary.purchaseSpentCents?.let { add("采购 ${Money.formatYuan(it)}") }
+                }
                 Text(
-                    text = "支出构成：用餐 ${Money.formatYuan(summary.mealSpentCents ?: 0L)} · 跟团/囤货 ${Money.formatYuan(summary.purchaseSpentCents)}",
+                    text = "支出构成：" + parts.joinToString(" · "),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("review_spent_breakdown"),
                 )
             }
-            if (!hideAmounts) {
-                Text("库存消耗参考价值 " + (summary.consumedValueCents?.let { Money.formatYuan(it) } ?: "—"))
+            if (!hideAmounts && summary.consumedValueCents != null) {
+                Text(
+                    text = "库存消耗参考价值 ${Money.formatYuan(summary.consumedValueCents)}（不计入总支出）",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
             Text(
                 text = "价格未知 ${summary.unknownCount} · 赠送 ${summary.giftedCount}",
@@ -266,37 +286,105 @@ private fun ReviewSummaryCard(summary: ReviewSummary, hideAmounts: Boolean) {
 }
 
 @Composable
+private fun ReviewJournalHighlightCard(summary: ReviewSummary) {
+    if (summary.newMerchants.isEmpty() && summary.depletedPantryCount == 0 && summary.factComment == null) return
+
+    JinchiCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("review_journal_highlight"),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = "${summary.period.label}饮食手账",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+            )
+            if (summary.newMerchants.isNotEmpty()) {
+                ReviewHighlightRow(
+                    label = "新发现的店",
+                    value = summary.newMerchants.take(3).joinToString("、") { it.name },
+                    tag = "review_new_merchants",
+                )
+            }
+            if (summary.depletedPantryCount > 0) {
+                ReviewHighlightRow(
+                    label = "清空囤货",
+                    value = "${summary.depletedPantryCount} 件",
+                    tag = "review_depleted_pantry",
+                )
+            }
+            summary.factComment?.let { comment ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("review_fact_comment"),
+                ) {
+                    Text(
+                        text = comment,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ReviewHighlightRow(label: String, value: String, tag: String) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .semantics(mergeDescendants = true) {}
+            .testTag(tag),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = value,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.weight(1f),
+        )
+    }
+}
+
+@Composable
 private fun ReviewRankCard(
     title: String,
     entries: List<Pair<String, Int>>,
-    emptyText: String,
     tagPrefix: String,
 ) {
+    if (entries.isEmpty()) return
     JinchiCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
-            if (entries.isEmpty()) {
-                Text(
-                    emptyText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                entries.take(6).forEachIndexed { index, (label, count) ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("${tagPrefix}_$index"),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(label, style = MaterialTheme.typography.bodyMedium)
-                        Text(
-                            "$count 次",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
+            entries.take(6).forEachIndexed { index, (label, count) ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("${tagPrefix}_$index"),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                    Text(
+                        "$count 次",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
         }
@@ -305,7 +393,13 @@ private fun ReviewRankCard(
 
 @Composable
 private fun ReviewStatTile(value: String, label: String, tag: String, modifier: Modifier = Modifier) {
-    JinchiCard(modifier.fillMaxWidth().testTag(tag)) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag(tag),
+    ) {
         Column(
             Modifier
                 .fillMaxWidth()

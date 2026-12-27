@@ -83,8 +83,13 @@ data class ReviewSummary(
     val mealSpentCents: Long? = null,
     val purchaseSpentCents: Long? = null,
     val purchaseEntries: List<ReviewPurchaseEntry> = emptyList(),
+    val periodLabel: String = "",
+    val newMerchants: List<ReviewMerchantStat> = emptyList(),
+    val depletedPantryCount: Int = 0,
+    val factComment: String? = null,
 ) {
-    val hasData: Boolean get() = records.isNotEmpty() || spentCents != null || consumedValueCents != null
+    val hasData: Boolean
+        get() = records.isNotEmpty() || spentCents != null || consumedValueCents != null || depletedPantryCount > 0
 }
 
 /** 纯函数复盘聚合器：不触碰 Room / DataStore，便于 JVM 单测覆盖口径。 */
@@ -184,15 +189,13 @@ object MealReviewAggregator {
         val averageCents = if (priced.isEmpty()) null else (mealSpentCents ?: 0L) / priced.size
 
         val merchants = eaten
-            .groupBy { record -> record.merchantId ?: "snapshot:" + record.merchantNameSnapshot.orEmpty() }
-            .map { (_, list) ->
-                val first = list.first()
-                val name = when {
-                    first.merchantId != null -> merchantNames[first.merchantId] ?: "未绑定商家"
-                    !first.merchantNameSnapshot.isNullOrBlank() -> first.merchantNameSnapshot
-                    else -> "未绑定商家"
-                }
-                ReviewMerchantStat(merchantId = first.merchantId, name = name, count = list.size)
+            .groupBy(::merchantIdentityKey)
+            .mapNotNull { (_, list) ->
+                val id = list.first().merchantId
+                val name = id?.let { merchantNames[it] }?.takeIf { it.isNotBlank() }
+                    ?: list.firstNotNullOfOrNull { it.merchantNameSnapshot?.trim()?.takeIf(String::isNotEmpty) }
+                    ?: return@mapNotNull null
+                ReviewMerchantStat(merchantId = id, name = name, count = list.size)
             }
             .sortedWith(compareByDescending<ReviewMerchantStat> { it.count }.thenBy { it.name })
 
@@ -221,6 +224,34 @@ object MealReviewAggregator {
             (mealSpentCents ?: 0L) + (purchaseSpentCents ?: 0L)
         }
 
+        val priorMerchantKeys = records
+            .asSequence()
+            .filter { costKind(it) != MealRecordCost.GIFTED }
+            .filter { Instant.ofEpochMilli(effectiveTime(it)).atZone(zoneId).toLocalDate() < periodStart }
+            .mapNotNull(::merchantIdentityKey)
+            .toSet()
+
+        val newMerchants = merchants.filter { merchant ->
+            val key = merchant.merchantId?.let { "id:$it" } ?: "snapshot:${merchant.name}"
+            key !in priorMerchantKeys
+        }
+
+        val depletedPantryCount = pantry
+            .distinctBy { it.id }
+            .count { item ->
+                item.isDepleted && includes(item.depletedAtEpochMillis ?: item.updatedAtEpochMillis)
+            }
+
+        val periodLabel = formatPeriodLabel(period, periodStart, today)
+        val factComment = buildFactComment(
+            period = period,
+            eatenCount = eaten.size,
+            merchants = merchants,
+            dishes = dishes,
+            newMerchants = newMerchants,
+            depletedPantryCount = depletedPantryCount,
+        )
+
         return ReviewSummary(
             period = period,
             records = inPeriod,
@@ -237,6 +268,10 @@ object MealReviewAggregator {
             mealSpentCents = mealSpentCents,
             purchaseSpentCents = purchaseSpentCents,
             purchaseEntries = purchaseEntries,
+            periodLabel = periodLabel,
+            newMerchants = newMerchants,
+            depletedPantryCount = depletedPantryCount,
+            factComment = factComment,
         )
     }
 
@@ -248,6 +283,45 @@ object MealReviewAggregator {
         ReviewPeriod.WEEK -> today.minusDays(6)
         ReviewPeriod.MONTH -> today.withDayOfMonth(1)
         ReviewPeriod.YEAR -> today.withDayOfYear(1)
+    }
+
+    private fun merchantIdentityKey(record: MealRecord): String? = when {
+        record.merchantId != null -> "id:${record.merchantId}"
+        !record.merchantNameSnapshot.isNullOrBlank() -> "snapshot:${record.merchantNameSnapshot.trim()}"
+        else -> null
+    }
+
+    private fun formatPeriodLabel(period: ReviewPeriod, periodStart: LocalDate, today: LocalDate): String =
+        when (period) {
+            ReviewPeriod.WEEK ->
+                "本周 · ${periodStart.monthValue}月${periodStart.dayOfMonth}日–${today.monthValue}月${today.dayOfMonth}日"
+            ReviewPeriod.MONTH ->
+                "本月 · ${today.year}年${today.monthValue}月"
+            ReviewPeriod.YEAR ->
+                "今年 · ${today.year}年"
+        }
+
+    private fun buildFactComment(
+        period: ReviewPeriod,
+        eatenCount: Int,
+        merchants: List<ReviewMerchantStat>,
+        dishes: List<ReviewDishStat>,
+        newMerchants: List<ReviewMerchantStat>,
+        depletedPantryCount: Int,
+    ): String? {
+        if (eatenCount < 2 && depletedPantryCount < 2) return null
+        val facts = buildList {
+            val topMerchant = merchants.firstOrNull { it.count >= 2 }
+            val topDish = dishes.firstOrNull { it.count >= 2 }
+            when {
+                topMerchant != null -> add("最常吃「${topMerchant.name}」（${topMerchant.count} 次）")
+                topDish != null -> add("「${topDish.name}」吃了 ${topDish.count} 次")
+                eatenCount > 0 -> add("已记 $eatenCount 餐")
+            }
+            if (newMerchants.isNotEmpty()) add("新尝了 ${newMerchants.size} 家店")
+            if (depletedPantryCount > 0) add("清空了 $depletedPantryCount 件囤货")
+        }
+        return period.label + facts.joinToString("，") + "。"
     }
 }
 
