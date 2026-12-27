@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -127,8 +128,10 @@ fun FoodListEditorScreen(
     var showBatchDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
+    var showCoverPicker by remember { mutableStateOf(false) }
     var editingMerchantKey by remember { mutableStateOf<String?>(null) }
     var editingRecommendation by remember { mutableStateOf<ListRecommendation?>(null) }
+    val editorListState = rememberLazyListState()
 
     val handleBack: () -> Unit = {
         scope.launch {
@@ -154,8 +157,9 @@ fun FoodListEditorScreen(
     val merchantEntries = remember(draft.merchants) { draft.merchants.entries.toList() }
     val totalCount = merchantEntries.size + draft.recommendations.size
 
+    Box(modifier = modifier.fillMaxSize()) {
     Scaffold(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
             .testTag("food_list_editor_screen"),
         topBar = {
@@ -268,6 +272,7 @@ fun FoodListEditorScreen(
         },
     ) { padding ->
         LazyColumn(
+            state = editorListState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding)
@@ -313,6 +318,13 @@ fun FoodListEditorScreen(
                     totalCount = totalCount,
                     coverContent = coverContent,
                     onEditMeta = { showMetaDialog = true },
+                    onCycleCover = {
+                        controller.update { current ->
+                            val nextTheme = FoodListCoverTheme.next(resolveCoverThemeCode(current))
+                            FoodListAutoMetadata.applyManualCoverTheme(current, nextTheme)
+                        }
+                    },
+                    onOpenCoverPicker = { showCoverPicker = true },
                 )
             }
 
@@ -552,15 +564,32 @@ fun FoodListEditorScreen(
         )
     }
 
+    if (showCoverPicker) {
+        val currentTheme = resolveCoverThemeCode(draft)
+        val drawables = rememberCoverDrawables(draft, currentTheme)
+        FoodListCoverPickerSheet(
+            selectedTheme = currentTheme,
+            drawables = drawables,
+            onSelect = { themeCode ->
+                controller.update { current ->
+                    FoodListAutoMetadata.applyManualCoverTheme(current, themeCode)
+                }
+            },
+            onDismiss = { showCoverPicker = false },
+        )
+    }
+
     if (showPreview) {
         if (previewContent != null) {
             previewContent(draft) { showPreview = false }
         } else {
-            ReaderPreviewDialog(
+            FoodListReaderPreviewScreen(
                 draft = draft,
-                onDismiss = { showPreview = false },
+                onExit = { showPreview = false },
+                modifier = Modifier.fillMaxSize(),
             )
         }
+    }
     }
 }
 
@@ -619,10 +648,17 @@ private fun EditorHeaderCard(
     totalCount: Int,
     coverContent: (@Composable (CampusListDraft) -> Unit)?,
     onEditMeta: () -> Unit,
+    onCycleCover: () -> Unit,
+    onOpenCoverPicker: () -> Unit,
 ) {
+    val autoMetadata = remember(draft.merchants, draft.recommendations, draft.scopeKind, draft.school, draft.campus, draft.region) {
+        FoodListAutoMetadata.generate(draft)
+    }
+    val themeCode = resolveCoverThemeCode(draft)
+    val coverDrawables = rememberCoverDrawables(draft, themeCode)
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.tertiaryContainer,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
@@ -631,87 +667,104 @@ private fun EditorHeaderCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            val statusBadge = when {
+                draft.isRevisionDraft -> "已发布作品修订草稿 · 仅本机保存"
+                draft.isDerivedCopy -> "派生食单草稿 · 私人"
+                else -> "私人食单 · 仅本机可见"
+            }
+            Text(
+                text = statusBadge,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
             if (coverContent != null) {
                 coverContent(draft)
-            } else {
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onEditMeta)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("food_list_editor_title"),
                     verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    val statusBadge = when {
-                        draft.isRevisionDraft -> "已发布作品修订草稿 · 仅本机保存"
-                        draft.isDerivedCopy -> "派生食单草稿 · 私人"
-                        else -> "私人食单 · 仅本机可见"
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(8.dp),
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
-                    ) {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = statusBadge,
-                            style = MaterialTheme.typography.labelSmall,
+                            text = draft.displayTitle(),
+                            style = MaterialTheme.typography.titleMedium,
                             color = MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                            fontWeight = FontWeight.Bold,
                         )
+                        if (draft.name.isBlank()) {
+                            Text(
+                                text = "点此设置食单名称",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
-                    Text(
-                        text = "$totalCount 条推荐",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "编辑标题与简介",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable(onClick = onEditMeta)
-                    .padding(vertical = 2.dp)
-                    .testTag("food_list_editor_title"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = draft.displayTitle(),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = MaterialTheme.colorScheme.onTertiaryContainer,
-                        fontWeight = FontWeight.Bold,
-                    )
-                    if (draft.name.isBlank()) {
-                        Text(
-                            text = "点此设置食单名称",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.75f),
-                        )
-                    }
-                }
-                Icon(
-                    Icons.Default.Edit,
-                    contentDescription = "编辑标题与简介",
-                    tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                    modifier = Modifier.size(18.dp),
+            } else {
+                FoodListCoverCard(
+                    title = draft.displayTitle(),
+                    authorLabel = draft.author.trim().ifEmpty { "我" },
+                    itemCountLabel = "$totalCount 条推荐",
+                    themeCode = themeCode,
+                    drawables = coverDrawables,
+                    categories = autoMetadata.categories,
+                    showActions = true,
+                    onCycleCover = onCycleCover,
+                    onOpenPicker = onOpenCoverPicker,
+                    onEditTitle = onEditMeta,
                 )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onEditMeta)
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                        .testTag("food_list_editor_title"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = if (draft.name.isBlank()) "点此设置食单名称" else "编辑标题与简介",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Icon(
+                        Icons.Default.Edit,
+                        contentDescription = "编辑标题与简介",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
             }
 
             Text(
                 text = draft.note.ifBlank { "点此补充食单简介或推荐说明（可选）" },
                 style = MaterialTheme.typography.bodyMedium,
                 color = if (draft.note.isBlank()) {
-                    MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.72f)
+                    MaterialTheme.colorScheme.onSurfaceVariant
                 } else {
-                    MaterialTheme.colorScheme.onTertiaryContainer
+                    MaterialTheme.colorScheme.onSurface
                 },
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(8.dp))
                     .clickable(onClick = onEditMeta)
-                    .padding(vertical = 2.dp)
+                    .padding(horizontal = 4.dp, vertical = 2.dp)
                     .testTag("food_list_editor_intro"),
             )
         }

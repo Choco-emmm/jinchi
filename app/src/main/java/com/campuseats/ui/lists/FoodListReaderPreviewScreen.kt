@@ -1,0 +1,439 @@
+package com.campuseats.ui.lists
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListRecommendation
+import com.campuseats.storage.backup.RulePackMerchant
+
+/**
+ * 读者预览专用脱敏商家条目。
+ * 严格剔除：私密备注（ruleNote）、联系方式（contacts）、群绑定（channels/groupTemplates）、
+ * 预订窗口（bookingWindowRules）、消息获取建议（messageAccess）与本机/场所内部 ID。
+ */
+data class ReaderPreviewMerchant(
+    val key: String,
+    val name: String,
+    val supplyModeLabel: String,
+    val locationSummary: String,
+    val publicIntro: String,
+    val recommendedDishName: String?,
+    val recommendedDishPrice: String?,
+)
+
+/**
+ * 读者预览专用脱敏独立推荐条目。
+ * 严格剔除：本机菜单/场所回链 ID（sourceMenuItemId / sourcePlaceId）。
+ */
+data class ReaderPreviewRecommendation(
+    val id: String,
+    val kindLabel: String,
+    val name: String,
+    val subtitle: String,
+    val priceText: String,
+    val reason: String,
+)
+
+data class ReaderPreviewModel(
+    val title: String,
+    val authorLabel: String,
+    val scopeSummary: String,
+    val intro: String,
+    val categories: List<String>,
+    val coverTheme: String,
+    val merchants: List<ReaderPreviewMerchant>,
+    val recommendations: List<ReaderPreviewRecommendation>,
+) {
+    val totalCount: Int get() = merchants.size + recommendations.size
+}
+
+/**
+ * 将作者草稿投影为严格脱敏的读者视角模型：
+ * 1. 若传入 [selectedMerchantKeys] / [selectedRecommendationIds]，未选中的条目会被剔除；
+ * 2. 永远不带出 `ruleNote`、`contacts`、`channels`、`groupTemplates`、`bookingWindowRules`、
+ *    `messageAccess`、`placeId`、`parentCanteenId`、`sourceMenuItemId`、`sourcePlaceId`。
+ */
+fun buildReaderPreviewModel(
+    draft: CampusListDraft,
+    selectedMerchantKeys: Set<String>? = null,
+    selectedRecommendationIds: Set<String>? = null,
+): ReaderPreviewModel {
+    val filteredMerchantEntries = draft.merchants.entries.filter { (key, _) ->
+        selectedMerchantKeys == null || key in selectedMerchantKeys
+    }
+    val filteredRecs = draft.recommendations.filter { rec ->
+        selectedRecommendationIds == null || rec.id in selectedRecommendationIds
+    }
+
+    val previewMerchants = filteredMerchantEntries.map { (key, merchant) ->
+        merchant.toReaderPreview(key)
+    }
+    val previewRecs = filteredRecs.map { rec ->
+        rec.toReaderPreview()
+    }
+    val filteredDraft = draft.copy(
+        merchants = filteredMerchantEntries.associate { it.key to it.value },
+        recommendations = filteredRecs,
+    )
+    val auto = FoodListAutoMetadata.generate(filteredDraft)
+    val themeCode = resolveCoverThemeCode(draft)
+
+    return ReaderPreviewModel(
+        title = FoodListAutoMetadata.effectiveTitle(draft),
+        authorLabel = draft.author.trim().ifEmpty { "我" },
+        scopeSummary = formatScopeSummary(draft),
+        intro = draft.note.trim(),
+        categories = auto.categories,
+        coverTheme = themeCode,
+        merchants = previewMerchants,
+        recommendations = previewRecs,
+    )
+}
+
+private fun RulePackMerchant.toReaderPreview(key: String): ReaderPreviewMerchant {
+    val locationParts = listOfNotNull(
+        canteen?.trim()?.ifEmpty { null },
+        floor?.trim()?.ifEmpty { null },
+        stall?.trim()?.ifEmpty { null },
+    )
+    val modeLabel = when (supplyMode) {
+        "DELIVERY" -> "常驻外卖"
+        "CAMPUS_GROUP_MEAL" -> "校园团餐"
+        "ONLINE_GROUP_BUY" -> "线上团购"
+        "RETAIL_BRAND" -> "零售品牌"
+        "ON_SITE" -> "实体店（到店）"
+        else -> "推荐商家"
+    }
+    return ReaderPreviewMerchant(
+        key = key,
+        name = name.trim(),
+        supplyModeLabel = modeLabel,
+        locationSummary = locationParts.joinToString(" · "),
+        // 仅使用公开介绍 publicIntro，绝不回落到私密/内部 ruleNote。
+        publicIntro = publicIntro?.trim().orEmpty(),
+        recommendedDishName = recommendedDish?.name?.trim()?.ifEmpty { null },
+        recommendedDishPrice = recommendedDish?.price?.trim()?.ifEmpty { null },
+    )
+}
+
+private fun ListRecommendation.toReaderPreview(): ReaderPreviewRecommendation {
+    val kindLabel = if (kind == ListRecommendation.KIND_PLACE) "场所" else "单品"
+    val subtitle = if (kind == ListRecommendation.KIND_PLACE) {
+        placeName.trim()
+    } else {
+        merchantName.trim()
+    }
+    return ReaderPreviewRecommendation(
+        id = id,
+        kindLabel = kindLabel,
+        name = name.trim(),
+        subtitle = subtitle,
+        priceText = priceText.trim(),
+        reason = reason.trim(),
+    )
+}
+
+/**
+ * 读者视角全屏预览（C04 · #646）。
+ * 作为编辑器上层覆盖渲染，退出后编辑器保持原滚动位置与全部未保存/已保存编辑。
+ */
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun FoodListReaderPreviewScreen(
+    draft: CampusListDraft,
+    onExit: () -> Unit,
+    modifier: Modifier = Modifier,
+    selectedMerchantKeys: Set<String>? = null,
+    selectedRecommendationIds: Set<String>? = null,
+) {
+    BackHandler(onBack = onExit)
+
+    val model = remember(draft, selectedMerchantKeys, selectedRecommendationIds) {
+        buildReaderPreviewModel(draft, selectedMerchantKeys, selectedRecommendationIds)
+    }
+    val drawables = rememberCoverDrawables(draft, model.coverTheme)
+
+    Scaffold(
+        modifier = modifier
+            .fillMaxSize()
+            .testTag("food_list_editor_preview_dialog"),
+        topBar = {
+            TopAppBar(
+                title = { Text("读者视角预览") },
+                navigationIcon = {
+                    IconButton(
+                        onClick = onExit,
+                        modifier = Modifier.testTag("food_list_reader_preview_back"),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回编辑")
+                    }
+                },
+            )
+        },
+        bottomBar = {
+            Surface(
+                tonalElevation = 2.dp,
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                color = MaterialTheme.colorScheme.surface,
+            ) {
+                Button(
+                    onClick = onExit,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .testTag("food_list_editor_preview_close"),
+                ) {
+                    Text("继续编辑")
+                }
+            }
+        },
+    ) { padding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .testTag("food_list_reader_preview_list"),
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "privacy_notice") {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("food_list_reader_preview_notice"),
+                ) {
+                    Text(
+                        text = "以下为读者看到的公开预览；私密备注、联系方式、群绑定与未选记录已隐藏。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                    )
+                }
+            }
+
+            item(key = "cover") {
+                FoodListCoverCard(
+                    title = model.title,
+                    authorLabel = model.authorLabel,
+                    itemCountLabel = "${model.totalCount} 条推荐",
+                    themeCode = model.coverTheme,
+                    drawables = drawables,
+                    categories = model.categories,
+                )
+            }
+
+            if (model.scopeSummary.isNotBlank() || model.intro.isNotBlank()) {
+                item(key = "meta_intro") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            text = model.scopeSummary,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (model.intro.isNotBlank()) {
+                            Text(
+                                text = model.intro,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (model.categories.isNotEmpty()) {
+                item(key = "categories") {
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        model.categories.forEach { cat ->
+                            Surface(
+                                shape = RoundedCornerShape(999.dp),
+                                color = MaterialTheme.colorScheme.secondaryContainer,
+                            ) {
+                                Text(
+                                    text = cat,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            item(key = "section_header") {
+                Text(
+                    text = "全部推荐 · ${model.totalCount}",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+
+            if (model.totalCount == 0) {
+                item(key = "empty_preview") {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerLow,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("food_list_reader_preview_empty"),
+                    ) {
+                        Text(
+                            text = "这份食单还没有可公开预览的推荐内容。",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(18.dp),
+                        )
+                    }
+                }
+            }
+
+            items(model.merchants, key = { "preview_m:${it.key}" }) { merchant ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("food_list_reader_preview_merchant_${merchant.key}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = merchant.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                text = merchant.supplyModeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (merchant.locationSummary.isNotBlank()) {
+                            Text(
+                                text = merchant.locationSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (merchant.recommendedDishName != null) {
+                            val dishLine = if (merchant.recommendedDishPrice != null) {
+                                "推荐：${merchant.recommendedDishName} · ${merchant.recommendedDishPrice}"
+                            } else {
+                                "推荐：${merchant.recommendedDishName}"
+                            }
+                            Text(
+                                text = dishLine,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                            )
+                        }
+                        if (merchant.publicIntro.isNotBlank()) {
+                            Text(
+                                text = merchant.publicIntro,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+
+            items(model.recommendations, key = { "preview_r:${it.id}" }) { rec ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surface,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("food_list_reader_preview_rec_${rec.id}"),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(14.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = rec.name,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (rec.priceText.isNotBlank()) {
+                                Text(
+                                    text = rec.priceText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                        val metaParts = listOf(rec.kindLabel, rec.subtitle).filter { it.isNotBlank() }
+                        Text(
+                            text = metaParts.joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        if (rec.reason.isNotBlank()) {
+                            Text(
+                                text = rec.reason,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
