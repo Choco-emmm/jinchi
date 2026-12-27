@@ -46,6 +46,14 @@ data class CatalogWork(
     val items: List<CatalogEntry> = emptyList(),
     /** 食单推荐的具体单品/场所；旧目录或旧版本缺省为空列表。 */
     val recommendations: List<com.campuseats.storage.backup.ListRecommendation> = emptyList(),
+    /** 适用范围；缺 scopeKind 的旧作品按 school 是否为空解释，见 [effectiveScopeKind]。 */
+    val scopeKind: String? = null,
+    val scopeTargets: List<CampusScopeTarget>? = null,
+    val region: String? = null,
+    val minScopeVersion: Int? = null,
+    /** 区域范围只用于发现，不承诺跨校区送达。 */
+    val crossCampusDelivery: Boolean = true,
+    val scopeNote: String? = null,
 )
 
 /** Missing state on older servers means not delivered, including an empty contacts array. */
@@ -95,7 +103,7 @@ suspend fun CampusListService.recordCatalogImport(workId: String, deviceToken: S
 }
 
 suspend fun CampusListService.catalog(): List<CatalogWork> =
-    catalogJson.decodeFromJsonElement<List<CatalogWork>>(post("catalog", buildJsonObject {}, null).getValue("works"))
+    catalogJson.decodeFromJsonElement<List<CatalogWork>>(post("catalog", buildJsonObject { put("scopeVersion", SCOPE_VERSION) }, null).getValue("works"))
         .map { work ->
             // Earlier servers sent the stable IDs only on the parallel merchants array.
             if (work.items.isEmpty()) return@map work

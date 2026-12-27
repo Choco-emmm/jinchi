@@ -9,6 +9,7 @@ import reports
 import share_reports
 import restrictions
 import feedback
+import locations
 import os
 from publication import ApiError, check
 import hashlib
@@ -110,6 +111,10 @@ class Request:
             if route == "admin/works":
                 rows = self.db.execute("SELECT * FROM works ORDER BY updated DESC")
                 return {"works": [publication.work(row, admin=True, db=self.db) for row in rows]}
+            if route == "admin/location-suggestions":
+                return locations.admin_list(self.db, data)
+            if route == "admin/location-suggestions/review":
+                return locations.admin_review(self.db, data, self.now)
             if route == "admin/review":
                 return publication.review(self.db, data, self.now)
             if route == "admin/contact-usages":
@@ -173,6 +178,10 @@ class Request:
             return reports.supplement(self.db, data, self.has_token, self.token, self.now)
         if route == "works/mine":
             return {"works": publication.mine(self.db, self.author()["id"])}
+        if route == "locations/suggest":
+            return locations.suggest(self.db, self.author()["id"], data, self.now)
+        if route == "locations/mine":
+            return locations.mine(self.db, self.author()["id"])
         if route == "works/version":
             return publication.version(self.db, self.author()["id"], data)
         if route == "works/submit":
@@ -293,6 +302,7 @@ def make_server(database, send_code, clock=time.time, port=8787, host="127.0.0.1
         db.executescript(
             SCHEMA + publication.SCHEMA + import_counts.SCHEMA + reports.SCHEMA
             + restrictions.SCHEMA + catalog.SCHEMA + feedback.SCHEMA + private_shares.SCHEMA + share_reports.SCHEMA
+            + locations.SCHEMA
         )
     server = _CampusHTTPServer((host, port), Handler)
     server.database = database

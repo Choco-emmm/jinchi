@@ -5,6 +5,7 @@ import re
 import secrets
 import unicodedata
 
+import locations
 import publication
 import import_counts
 from import_counts import counts_by_work
@@ -55,7 +56,11 @@ def snapshot(row):
     content = json.loads(row["content"])
     # Project before validation so later author-only fields never reach readers.
     public = {key: content[key] for key in
-              ("school", "campus", "name", "author", "note", "schemaVersion", "senderAppVersion")}
+              ("name", "author", "note", "schemaVersion", "senderAppVersion")}
+    public["school"], public["campus"] = content.get("school", ""), content.get("campus", "")
+    for key in ("scopeKind", "scopeTargets", "region", "minScopeVersion"):
+        if key in content:
+            public[key] = content[key]
     if "derivedFrom" in content:
         origin = content["derivedFrom"]
         public["derivedFrom"] = {key: origin[key] for key in ("workId", "version", "author", "name")}
@@ -67,6 +72,7 @@ def snapshot(row):
         public["recommendations"] = content["recommendations"]
     public["merchants"] = [publication.shareable_merchant(m) for m in content["merchants"]]
     publication.validate(public)
+    public.update(locations.scope_fields(public))
     return public
 
 
@@ -133,17 +139,34 @@ def _public_works(db):
     return works
 
 
+def _scoped_works(db, data):
+    """按范围过滤；旧客户端读不懂的新范围作品不静默漏掉，而是计入 upgradeRequired。"""
+    extra = locations.load_extra(db)
+    works, upgrade = [], False
+    for work in _public_works(db):
+        if not locations.matches(work, data, extra):
+            continue
+        if locations.requires_upgrade(work, data):
+            upgrade = True
+            continue
+        works.append(work)
+    return works, upgrade
+
+
 def catalog(db, data):
     ranked = []
-    for work in _public_works(db):
-        if any(key in data and data[key] != work[key] for key in ("school", "campus")):
-            continue
+    scoped, upgrade = _scoped_works(db, data)
+    for work in scoped:
         merchants = work["items"]
         coverage = (sum(bool(m.get("pickupPoints") or m.get("groupTemplates") or m.get("bookingWindowRules"))
                        for m in merchants) / len(merchants)) if merchants else 0.0
         rank = (work["updated"], bool(work["note"].strip()), coverage, work["id"])
         ranked.append((rank, work))
-    return {"works": [work for _, work in sorted(ranked, reverse=True)]}
+    result = {"works": [work for _, work in sorted(ranked, reverse=True)]}
+    if upgrade:
+        result["upgradeRequired"] = True
+        result["minScopeVersion"] = locations.SCOPE_VERSION
+    return result
 
 
 def _norm(value):
@@ -151,7 +174,7 @@ def _norm(value):
 
 
 def _object_key(work, item):
-    scope = f"{_norm(work['school'])}|{_norm(work['campus'])}"
+    scope = locations.scope_key(work) or f"{_norm(work['school'])}|{_norm(work['campus'])}"
     if item.get("entryKind") == "PLACE":
         place_id = (item.get("placeId") or "").strip()
         if not place_id:
@@ -239,8 +262,7 @@ def _build_place(key, records):
 
 
 def aggregate(db, data):
-    works = [w for w in _public_works(db)
-             if not any(key in data and data[key] != w[key] for key in ("school", "campus"))]
+    works, upgrade = _scoped_works(db, data)
     groups = {}
     order = []
     for work in works:
@@ -255,7 +277,11 @@ def aggregate(db, data):
     places.sort(key=lambda p: -p["latestUpdated"])
     dishes = [dish for place in places for dish in place["dishes"]]
     dishes.sort(key=lambda d: -d["latestUpdated"])
-    return {"merchants": places, "dishes": dishes}
+    result = {"merchants": places, "dishes": dishes}
+    if upgrade:
+        result["upgradeRequired"] = True
+        result["minScopeVersion"] = locations.SCOPE_VERSION
+    return result
 
 
 def _published_entry(db, work_id, entry_id):
