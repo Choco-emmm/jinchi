@@ -368,6 +368,7 @@ def version(db, owner, data):
 
 
 BULK_REVIEW_COUNT = 10
+PRESERVED_RELEASE_FIELDS = ("chapters", "campusRules")
 
 
 def requires_review(previous, content, entries):
@@ -386,6 +387,22 @@ def revise(db, owner, row, data, now):
     check(isinstance(entries, list) and len(entries) == len(content["merchants"]))
     current = json.loads(row["entries"])
     saved_content = shareable_content(json.loads(row["content"]))
+    # Older clients omitted presentation fields while syncing merchant rules.
+    # Only explicit deletion of editable fields should remove the last value.
+    cleared = items(data, "clearedFields")
+    check(all(field in ("themes", "cover", "recommendations") and field not in content
+              for field in cleared))
+    for field in ("themes", "cover", "recommendations", "derivedFrom"):
+        if field in saved_content and field not in cleared:
+            content.setdefault(field, saved_content[field])
+    if "entrySources" in saved_content and "entrySources" not in content:
+        sources = dict(zip(current, saved_content["entrySources"]))
+        content["entrySources"] = [sources.get(key, "") for key in entries]
+    validate(content)
+    # Preserve already stored extensions only. No arbitrary client fields are accepted.
+    for field in PRESERVED_RELEASE_FIELDS:
+        if field in saved_content:
+            content[field] = saved_content[field]
     saved_content["senderAppVersion"] = content["senderAppVersion"]
     if row["status"] in ("published", "pending") and content == saved_content and all(
         # A null ID on the current published version requests a new entry, even
@@ -451,12 +468,22 @@ def review(db, data, now):
     reason = ""
     if action == "approve":
         content = shareable_content(json.loads(row["content"]))
+        # Only unchanged, previously published extensions can bypass this service's
+        # older schema. Client-supplied extensions are rejected before revision.
+        if any(field in content for field in PRESERVED_RELEASE_FIELDS):
+            prior = db.execute("SELECT content FROM releases WHERE work_id=? AND version=?",
+                               (key, version)).fetchone()
+            check(prior is not None)
+            saved = json.loads(prior["content"])
+            for field in PRESERVED_RELEASE_FIELDS:
+                if field in content:
+                    check(field in saved and content.pop(field) == saved[field])
         validate(content)
         reviewed = contact_review(data["entryIds"], content)
         check(data.get("reviewedContacts", []) == reviewed)
         version += 1
         db.execute("INSERT INTO releases VALUES (?,?,?,?,?)",
-                   (key, version, now, json.dumps(content), row["entries"]))
+                   (key, version, now, json.dumps(shareable_content(json.loads(row["content"]))), row["entries"]))
         db.executemany(
             "INSERT INTO release_contacts VALUES (?,?,?,?,?,?)",
             [(key, version, item["entryId"], item["index"], field, ref)

@@ -10,18 +10,15 @@ import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.GroupRuleTemplate
 import com.campuseats.storage.backup.MessageAccessAdvice
 import com.campuseats.storage.backup.MessageAccessAdviceOptions
-import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.describeRule
-import com.campuseats.update.AppVersion
 import java.io.File
 import java.nio.file.Files
 import java.nio.file.StandardCopyOption
 import java.security.MessageDigest
-import java.util.UUID
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -325,6 +322,7 @@ data class StagedWorkReview(
     val draft: CampusListDraft,
     val work: AuthorWork,
     val changedMerchantCount: Int,
+    val changeSummary: String,
     val changedFieldLabels: List<String>,
     val changedContactsByMerchantIndex: Map<Int, List<RulePackContact>>,
     val requiresManualReview: Boolean,
@@ -627,7 +625,7 @@ class CampusRuleSyncService(
         drafts.mapNotNull { draft ->
             val workId = draft.workId ?: return@mapNotNull null
             val record = records[workId] ?: return@mapNotNull null
-            buildStagedWorkReview(draft, record.work)
+            draft.revisionReview(record.work)
         }
     }
 
@@ -772,76 +770,6 @@ class CampusRuleSyncService(
         }
     }
 
-    private fun buildStagedWorkReview(draft: CampusListDraft, work: AuthorWork): StagedWorkReview? {
-        val workByEntry = work.entryIds.zip(work.content.merchants).toMap()
-        val changedFieldLabels = linkedSetOf<String>()
-        var changedMerchants = 0
-        val changedContactsByIndex = linkedMapOf<Int, List<RulePackContact>>()
-
-        draft.merchants.entries.forEachIndexed { index, (key, draftMerchant) ->
-            val entryId = draft.entryIds[key]
-            val workMerchant = entryId?.let(workByEntry::get)
-            val draftSnap = ShareableMerchantSnapshot.fromWorkMerchant(draftMerchant)
-            val workSnap = workMerchant?.let(ShareableMerchantSnapshot::fromWorkMerchant)
-            if (workSnap == null) {
-                changedMerchants += 1
-                changedFieldLabels += "新增商家"
-                if (draftSnap.contacts.isNotEmpty()) {
-                    changedContactsByIndex[index] = draftSnap.contacts
-                    changedFieldLabels += ShareableField.CONTACTS.label
-                }
-            } else {
-                var merchantChanged = false
-                for (field in ShareableField.entries) {
-                    if (draftSnap.canonicalFieldValue(field) != workSnap.canonicalFieldValue(field)) {
-                        merchantChanged = true
-                        changedFieldLabels += field.label
-                        if (field == ShareableField.CONTACTS) {
-                            changedContactsByIndex[index] = draftSnap.contacts
-                        }
-                    }
-                }
-                if (merchantChanged) changedMerchants += 1
-            }
-        }
-        val removedEntries = workByEntry.keys - draft.entryIds.values.toSet()
-        if (removedEntries.isNotEmpty()) {
-            changedMerchants += removedEntries.size
-            changedFieldLabels += "移除商家"
-        }
-        val metadataChanged = draft.school.trim() != work.content.school ||
-            draft.campus.trim() != work.content.campus ||
-            draft.name.trim() != work.content.name ||
-            draft.author.trim() != work.content.author ||
-            draft.note != work.content.note
-        if (metadataChanged) changedFieldLabels += "食单基本信息"
-
-        if (changedMerchants == 0 && !metadataChanged) return null
-
-        val requiresManualReview = work.contentVersion == 0 ||
-            work.status == "returned" ||
-            changedContactsByIndex.isNotEmpty() ||
-            changedMerchants >= BULK_REVIEW_COUNT ||
-            metadataChanged
-
-        val canSubmitNow = work.status == "published" || work.status == "returned"
-        val blockedReason = when {
-            canSubmitNow -> null
-            work.status == "pending" -> "该作品正在审核中，审核完成后才能提交新修订"
-            else -> "当前作品状态不支持提交修订"
-        }
-        return StagedWorkReview(
-            draft = draft,
-            work = work,
-            changedMerchantCount = changedMerchants,
-            changedFieldLabels = changedFieldLabels.toList(),
-            changedContactsByMerchantIndex = changedContactsByIndex,
-            requiresManualReview = requiresManualReview,
-            canSubmitNow = canSubmitNow,
-            blockedReason = blockedReason,
-        )
-    }
-
     private fun buildSubmissionForBatch(
         draft: CampusListDraft,
         work: AuthorWork,
@@ -850,77 +778,32 @@ class CampusRuleSyncService(
     ): Submission {
         val workByEntry = work.entryIds.zip(work.content.merchants).toMap()
         val merchants = draft.merchants.entries.mapIndexed { index, (key, merchant) ->
-            val entryId = draft.entryIds[key]
-            val originalContacts = entryId?.let(workByEntry::get)?.contacts.orEmpty()
-            val draftContacts = ShareableMerchantSnapshot.fromWorkMerchant(merchant).contacts
-            val originalSnapContacts = ShareableMerchantSnapshot.fromWorkMerchant(
-                RulePackMerchant(merchant.name, merchant.supplyMode, contacts = originalContacts),
-            ).contacts
-            val contactsChanged = draftContacts != originalSnapContacts
-            val finalContacts = (if (!contactsChanged) {
-                originalContacts
-            } else if (index in confirmedForDraft) {
-                val chosen = confirmedForDraft.getValue(index)
-                draftContacts.filter { it in chosen }
+            val original = draft.entryIds[key]?.let(workByEntry::get)
+            val proposed = ShareableMerchantSnapshot.fromWorkMerchant(merchant).contacts
+            val baseline = original?.let(ShareableMerchantSnapshot::fromWorkMerchant)?.contacts.orEmpty()
+            val selected = confirmedForDraft[index]
+            val contacts = if (selected != null && proposed != baseline) {
+                proposed.filter { it in selected }
             } else {
-                originalContacts
-            }).map { it.copy(qrBase64 = "") }
-            merchant.copy(
-                contacts = finalContacts,
-                channels = emptyList(),
-                messageAccess = merchant.messageAccess?.normalized(),
-                bookingWindowRules = merchant.bookingWindowRules.mapIndexed { i, rule -> rule.copy(id = "r$i") },
-                groupTemplates = merchant.groupTemplates.mapIndexed { i, template ->
-                    template.copy(referenceName = "参考规则 ${i + 1}")
-                },
-            )
-        }
-        return Submission(
-            school = draft.school.trim(),
-            campus = draft.campus.trim(),
-            name = draft.name.trim(),
-            author = draft.author.ifBlank { nickname }.trim(),
-            note = draft.note,
-            merchants = merchants,
-            schemaVersion = RULE_PACK_VERSION,
-            senderAppVersion = AppVersion.current,
-            derivedFrom = draft.sourceWorkId?.let {
-                DerivedOrigin(it, draft.sourceVersion, draft.sourceAuthor.orEmpty(), draft.sourceName.orEmpty())
-            },
-            entrySources = if (draft.sourceEntryIds.isEmpty()) emptyList()
-            else draft.merchants.keys.map { draft.sourceEntryIds[it].orEmpty() },
+                original?.contacts.orEmpty()
+            }
+            key to merchant.copy(contacts = contacts)
+        }.toMap()
+        return draft.copy(merchants = merchants).forReview(
+            nickname, merchants.values.mapIndexed { index, merchant -> index to merchant.contacts.toSet() }.toMap(),
         )
     }
 
     private fun buildRevisionDraft(owner: String, record: AuthorWorkSyncRecord): CampusListDraft {
-        val work = record.work
-        val merchants = linkedMapOf<String, RulePackMerchant>()
-        val entryIds = linkedMapOf<String, String>()
-        val sourceEntryIds = linkedMapOf<String, String>()
-        work.entryIds.zip(work.content.merchants).forEachIndexed { index, (entryId, merchant) ->
-            val key = record.entryToMerchant[entryId] ?: entryId
-            val uniqueKey = if (key in merchants) entryId else key
-            merchants[uniqueKey] = merchant
-            entryIds[uniqueKey] = entryId
-            work.content.entrySources.getOrNull(index)?.takeIf { it.isNotBlank() }?.let { sourceEntryIds[uniqueKey] = it }
+        val draft = record.work.correction(owner)
+        val used = mutableSetOf<String>()
+        val keys = draft.merchants.keys.associateWith { entry ->
+            record.entryToMerchant[entry]?.takeIf { it !in draft.entryIds && used.add(it) } ?: entry
         }
-        return CampusListDraft(
-            id = UUID.randomUUID().toString(),
-            name = work.content.name,
-            author = work.content.author,
-            note = work.content.note,
-            merchants = merchants,
-            school = work.content.school,
-            campus = work.content.campus,
-            workId = work.id,
-            owner = owner,
-            baseVersion = work.contentVersion,
-            entryIds = entryIds,
-            sourceWorkId = work.content.derivedFrom?.workId,
-            sourceAuthor = work.content.derivedFrom?.author,
-            sourceName = work.content.derivedFrom?.name,
-            sourceVersion = work.content.derivedFrom?.version ?: 0,
-            sourceEntryIds = sourceEntryIds,
+        return draft.copy(
+            merchants = draft.merchants.mapKeys { keys.getValue(it.key) },
+            entryIds = draft.entryIds.mapKeys { keys.getValue(it.key) },
+            sourceEntryIds = draft.sourceEntryIds.mapKeys { keys.getValue(it.key) },
         )
     }
 
@@ -956,7 +839,6 @@ class CampusRuleSyncService(
     }
 
     companion object {
-        private const val BULK_REVIEW_COUNT = 10
         private fun skipKey(entryId: String, field: ShareableField) = "$entryId:${field.name}"
         private fun normalizeMerchantKey(raw: String) = raw.trim().lowercase().filter(Char::isLetterOrDigit)
     }
@@ -974,4 +856,83 @@ private fun BookingWindowRule.syncRepeatLabel(): String = when (repeat) {
     BookingRepeat.DAILY -> "每天"
     BookingRepeat.WEEKLY -> "每周 ${weekDays.joinToString("、")}"
     BookingRepeat.MONTHLY -> "每月 ${monthDays.joinToString("、")} 日"
+}
+
+private const val BULK_REVIEW_COUNT = 10
+
+/** 同一份公开投影用于普通修订与批量核对，按稳定条目标识计算新增、修改和移除。 */
+internal fun CampusListDraft.revisionReview(
+    work: AuthorWork,
+    proposed: Submission = forReview(
+        author, merchants.values.mapIndexed { i, merchant -> i to merchant.contacts.toSet() }.toMap(),
+    ),
+): StagedWorkReview? {
+    require(workId == work.id)
+    val original = work.content
+    val before = work.entryIds.zip(original.merchants).toMap()
+    val labels = linkedSetOf<String>()
+    val contacts = linkedMapOf<Int, List<RulePackContact>>()
+    val ids = merchants.keys.map { entryIds[it] }
+    var added = 0
+    var modified = 0
+    proposed.merchants.forEachIndexed { index, merchant ->
+        val prior = ids[index]?.let(before::get)
+        if (prior == merchant) return@forEachIndexed
+        val after = ShareableMerchantSnapshot.fromWorkMerchant(merchant)
+        if (prior == null) {
+            added++
+            labels += "新增商家"
+            if (after.contacts.isNotEmpty()) {
+                contacts[index] = after.contacts
+                labels += ShareableField.CONTACTS.label
+            }
+        } else {
+            modified++
+            val old = ShareableMerchantSnapshot.fromWorkMerchant(prior)
+            val fields = ShareableField.entries.filter { after.canonicalFieldValue(it) != old.canonicalFieldValue(it) }
+            if (fields.isEmpty()) labels += "商家或场所资料"
+            fields.forEach { labels += it.label }
+            if (ShareableField.CONTACTS in fields) contacts[index] = after.contacts
+        }
+    }
+    var removed = (before.keys - ids.filterNotNull().toSet()).size
+    if (removed > 0) labels += "移除商家"
+    val merchantCount = added + modified + removed
+    if (merchantCount == 0 && ids != work.entryIds) labels += "商家顺序"
+
+    val oldItems = original.recommendations.associateBy { it.id }
+    val newItems = proposed.recommendations.associateBy { it.id }
+    if (hasRevisionDetails || newItems.isNotEmpty()) {
+        added += (newItems.keys - oldItems.keys).size
+        removed += (oldItems.keys - newItems.keys).size
+        modified += (oldItems.keys intersect newItems.keys).count { oldItems[it] != newItems[it] }
+        if (original.recommendations != proposed.recommendations) labels += "单品或场所推荐"
+    }
+    if ((hasRevisionDetails || proposed.themes.isNotEmpty()) && proposed.themes != original.themes) labels += "主题"
+    if ((hasRevisionDetails || proposed.cover != null) && proposed.cover != original.cover) labels += "封面"
+    if ((proposed.derivedFrom != null && proposed.derivedFrom != original.derivedFrom) ||
+        (proposed.entrySources.isNotEmpty() && proposed.entrySources != original.entrySources)
+    ) labels += "出处"
+    val metadataChanged = proposed.school != original.school || proposed.campus != original.campus ||
+        proposed.name != original.name || proposed.author != original.author || proposed.note != original.note
+    if (metadataChanged) labels += "食单基本信息"
+    val blocked = when {
+        baseVersion != work.contentVersion -> "线上版本已变化，请刷新后核对草稿"
+        work.status == "pending" -> "该作品正在审核中，审核完成后才能提交新修订"
+        work.status !in setOf("published", "returned") -> "当前作品状态不支持提交修订"
+        else -> null
+    }
+    if (labels.isEmpty() && blocked == null) return null
+    return StagedWorkReview(
+        draft = this,
+        work = work,
+        changedMerchantCount = merchantCount,
+        changeSummary = "新增 $added 项 · 修改 $modified 项 · 移除 $removed 项",
+        changedFieldLabels = labels.toList(),
+        changedContactsByMerchantIndex = contacts,
+        requiresManualReview = work.contentVersion == 0 || work.status == "returned" ||
+            contacts.isNotEmpty() || merchantCount >= BULK_REVIEW_COUNT || metadataChanged,
+        canSubmitNow = blocked == null,
+        blockedReason = blocked,
+    )
 }

@@ -272,7 +272,8 @@ internal fun PublicationSection(
                 SubmissionDialog(
                     initial = draft.forReview(active.nickname),
                     availableContacts = draft.merchants.values.map { it.contacts.distinct() },
-                    baseVersion = draft.baseVersion,
+                    draft = draft,
+                    work = works.firstOrNull { it.id == draft.workId },
                     onDismiss = { chosen = null },
                 ) {
                     val submitted = account.submit(owner, draft, it)
@@ -376,7 +377,8 @@ private fun ContactAppealDialog(
 private fun SubmissionDialog(
     initial: Submission,
     availableContacts: List<List<RulePackContact>>,
-    baseVersion: Int,
+    draft: CampusListDraft,
+    work: AuthorWork?,
     onDismiss: () -> Unit,
     submit: suspend (Submission) -> Unit,
 ) {
@@ -389,6 +391,18 @@ private fun SubmissionDialog(
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
+    val baseVersion = draft.baseVersion
+    val snapshot = content.copy(
+        school = content.school.trim(),
+        campus = content.campus.trim(),
+        merchants = content.merchants.mapIndexed { index, merchant ->
+            val chosen = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
+            val available = availableContacts.getOrElse(index) { emptyList() } +
+                extraContacts[index].orEmpty()
+            merchant.copy(contacts = available.filter { it in chosen })
+        },
+    )
+    val review = work?.let { draft.revisionReview(it, snapshot) }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("核对公开内容") },
@@ -398,6 +412,11 @@ private fun SubmissionDialog(
                     Text("基于第 $baseVersion 版。确认后普通规则立即发布，新增或修改联系方式、涉及 10 家及以上或修改食单基本信息需审核。")
                 } else {
                     Text("审核通过后公开。")
+                }
+                if (review != null) {
+                    Text(review.changeSummary)
+                    Text(review.changedFieldLabels.joinToString("、"))
+                    review.blockedReason?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
                 Text("已去除渠道和实际群名。联系方式已默认勾选，可逐项取消；仅上传本次勾选的联系方式供复审；请检查文字中没有夹带联系方式或私人资料。")
                 Text("制作版本 ${content.senderAppVersion.name}")
@@ -462,18 +481,9 @@ private fun SubmissionDialog(
             Column {
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
                 Button(
-                    enabled = !busy && listOf(content.school, content.campus, content.name, content.author).all { it.isNotBlank() },
+                    enabled = !busy && review?.canSubmitNow != false &&
+                        listOf(content.school, content.campus, content.name, content.author).all { it.isNotBlank() },
                     onClick = {
-                        val snapshot = content.copy(
-                            school = content.school.trim(),
-                            campus = content.campus.trim(),
-                            merchants = content.merchants.mapIndexed { index, merchant ->
-                                val chosen = selectedContacts[index].orEmpty() + extraContacts[index].orEmpty()
-                                val available = availableContacts.getOrElse(index) { emptyList() } +
-                                    extraContacts[index].orEmpty()
-                                merchant.copy(contacts = available.filter { it in chosen })
-                            },
-                        )
                         busy = true
                         scope.launch {
                             try {

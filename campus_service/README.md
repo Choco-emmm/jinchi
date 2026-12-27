@@ -37,6 +37,7 @@ python -B campus_service/server.py --database campus_service/campus.sqlite3
 ## 修订与历史版本
 
 - 已发布作品沿用作者的 `/v1/works/submit`，传 id、content、baseVersion（最新已发布版次）、entryIds（与新 merchants 同序，沿用原条目标识，新增位置传 null，删除则省略对应项）。版本冲突或仍待审时拒绝覆盖。重复提交相同版本内容不会增加版次。
+- 修订时，省略 themes、cover、recommendations 或出处会保留原值。明确清空主题、封面或推荐时，在请求顶层传 `"clearedFields":["themes","cover","recommendations"]` 中需要清空的字段名，同时从 content 省略对应字段。只移除部分推荐时提交完整剩余数组。章节及分校区规则若已存在则仅保留原版，旧协议不能新增或修改。
 - 单次对比最新公开版，新增或修改联系方式、新增移除修改合计达到 10 家，或学校、校区、标题、署名、简介变化均须送审。其余普通规则明确提交后直接发布。
 - 管理员审核已发布作品的修订时需另传本次 `admin/works` 中的 reviewToken，避免同一批条目退回再投后误审。待审和退回期间 published 仍保留上次公开版。
 - 作者 POST `/v1/works/version` 传 id、version，返回该版作品，updated 为当时发布时间。可用稳定的 entryIds 比对两版内容。内容版次与 schemaVersion、senderAppVersion 独立。

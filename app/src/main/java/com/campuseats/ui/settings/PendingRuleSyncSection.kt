@@ -387,7 +387,7 @@ private fun BatchSyncReviewDialog(
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(review.work.content.name, style = MaterialTheme.typography.titleSmall)
                             Text(
-                                "改动 ${review.changedMerchantCount} 家商家 · ${review.changedFieldLabels.joinToString("、")}",
+                                "${review.changeSummary} · ${review.changedFieldLabels.joinToString("、")}",
                                 style = MaterialTheme.typography.bodySmall,
                             )
                             val ruleText = when {

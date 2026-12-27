@@ -1,3 +1,6 @@
+from contextlib import closing
+import json
+import sqlite3
 import test_auth
 import publication
 from publication import ApiError
@@ -393,6 +396,46 @@ class MixedListContentTest(test_auth.ServiceFixture):
         work = self.post("works/submit", self.author, content=content)
         return self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
                          action="approve")
+
+    def test_revision_integrity(self):
+        first = dict(id="item1", kind="ITEM", name="豆花", reason="少糖")
+        second = dict(id="place1", kind="PLACE", name="二食堂")
+        original = self.publish(
+            themes=["午餐"], cover=dict(kind="ILLUSTRATION", illustration="rice"),
+            recommendations=[first, second], entrySources=["s1", "s2"],
+            derivedFrom=dict(workId="other", version=1, author="小文", name="来源"),
+            merchants=[dict(name=name, supplyMode="CAMPUS_GROUP_MEAL",
+                            bookingWindowRules=[dict(id="r0", slot="LUNCH", cutoffMinuteOfDay=660)])
+                       for name in ("甲", "乙")])
+        key, ids = original["id"], original["entryIds"]
+        expected = original["content"]
+        # Fixture for data held by a newer publisher. Older clients may not edit extensions.
+        expected.update(chapters=[dict(title="工作日", entryIds=ids)],
+                        campusRules=[dict(campus="北区", entryId=ids[0], pickupPoints=["北门"])])
+        with closing(sqlite3.connect(self.server.database)) as db, db:
+            db.execute("UPDATE works SET content=? WHERE id=?", (json.dumps(expected), key))
+            db.execute("UPDATE releases SET content=? WHERE work_id=?", (json.dumps(expected), key))
+        self.post("works/submit", self.author, 400, id=key, entryIds=ids, baseVersion=1, content=expected)
+        expected["merchants"][0]["bookingWindowRules"][0]["cutoffMinuteOfDay"] = 630
+        batch = dict(sample(), merchants=expected["merchants"])
+        self.post("works/submit", self.author, id=key, entryIds=ids, baseVersion=1, content=batch)
+        self.assertEqual(expected, self.post("works/version", self.author, id=key, version=2)["content"])
+        ordinary = dict(expected, recommendations=[second])
+        client = {k: v for k, v in ordinary.items() if k not in ("chapters", "campusRules")}
+        self.post("works/submit", self.author, id=key, entryIds=ids, baseVersion=2, content=client)
+        self.post("works/submit", self.author, 409, id=key, entryIds=ids, baseVersion=2, content=dict(batch, recommendations=[first]))
+        self.assertEqual(ordinary, self.post("works/version", self.author, id=key, version=3)["content"])
+
+    def test_item_only_revision_and_explicit_clear(self):
+        item = dict(id="item", kind="ITEM", name="布丁")
+        place = dict(id="place", kind="PLACE", name="二楼")
+        work = self.publish(merchants=[], themes=["甜点"], recommendations=[item, place])
+        update = dict(sample(), merchants=[], recommendations=[place])
+        self.post("works/submit", self.author, id=work["id"], baseVersion=1, entryIds=[],
+                  content=update, clearedFields=["themes"])
+        read = self.post("works/version", self.author, id=work["id"], version=2)
+        self.assertEqual(update, read["content"])
+        self.assertEqual([], read["entryIds"])
 
     def test_themes_cover_and_dish_pass_validation_and_project_to_snapshot(self):
         dish = dict(name="泰式打抛饭", price="12 元", location="二楼 · 泰岛蛋",
