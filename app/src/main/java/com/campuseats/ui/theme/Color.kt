@@ -37,6 +37,12 @@ val AccentBlueContainer = Color(0xFFE3F2FD)
 val AccentPurple = Color(0xFF6A1B9A)
 val AccentPurpleContainer = Color(0xFFF3E5F5)
 
+// 开团黑板（Q14）：深绿粉笔板配暖白粉笔字与淡黄高光，深浅色均保持高对比。
+val ChalkboardBg = Color(0xFF214D38)
+val ChalkboardInk = Color(0xFFFFF9EB)
+val ChalkboardAccent = Color(0xFFFFE385)
+val ChalkboardBorder = Color(0xFF392416)
+
 // P1 深色预览的底色、文字与高层容器，普通卡片在底色和高层容器之间。
 val DarkBackground = Color(0xFF302721)
 val DarkSurface = Color(0xFF43362E)
@@ -65,3 +71,8 @@ val DarkAccentBlue = Color(0xFF9ECBFF)
 val DarkAccentBlueContainer = Color(0xFF14405F)
 val DarkAccentPurple = Color(0xFFD9B8F0)
 val DarkAccentPurpleContainer = Color(0xFF3E1F55)
+
+val DarkChalkboardBg = Color(0xFF1C3D2D)
+val DarkChalkboardInk = Color(0xFFFFF8E2)
+val DarkChalkboardAccent = Color(0xFFFFCA39)
+val DarkChalkboardBorder = Color(0xFF59493F)

@@ -31,7 +31,8 @@ class DiscoveryTest {
         val service = CampusListService { path, body, token ->
             check(token == null)
             if (path == "catalog") {
-                check(body.isEmpty())
+                assertThat(body.keys).containsExactly("scopeVersion")
+                assertThat(body["scopeVersion"]?.jsonPrimitive?.int).isEqualTo(2)
                 buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work))) }
             } else {
                 check(path == "catalog/select")

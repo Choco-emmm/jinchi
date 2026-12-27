@@ -37,6 +37,10 @@ data class CampusEatsSemanticColors(
     val blueContainer: Color = AccentBlueContainer,
     val purple: Color = AccentPurple,
     val purpleContainer: Color = AccentPurpleContainer,
+    val chalkboard: Color = ChalkboardBg,
+    val onChalkboard: Color = ChalkboardInk,
+    val chalkboardAccent: Color = ChalkboardAccent,
+    val chalkboardBorder: Color = ChalkboardBorder,
 )
 
 val LocalSemanticColors = staticCompositionLocalOf { CampusEatsSemanticColors() }
@@ -51,6 +55,10 @@ private val WarmFoodDarkSemanticColors = CampusEatsSemanticColors(
     blueContainer = DarkAccentBlueContainer,
     purple = DarkAccentPurple,
     purpleContainer = DarkAccentPurpleContainer,
+    chalkboard = DarkChalkboardBg,
+    onChalkboard = DarkChalkboardInk,
+    chalkboardAccent = DarkChalkboardAccent,
+    chalkboardBorder = DarkChalkboardBorder,
 )
 
 private val WarmFoodLightColorScheme = lightColorScheme(

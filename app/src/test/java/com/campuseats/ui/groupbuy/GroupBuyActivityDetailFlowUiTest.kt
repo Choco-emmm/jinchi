@@ -74,7 +74,11 @@ class GroupBuyActivityDetailFlowUiTest {
         return MerchantProfile(merchant = merchant, channels = listOf(channel), groups = emptyList())
     }
 
-    private fun campusActivity(disposition: GroupBuyDisposition, closed: Boolean = false) = GroupBuyActivity(
+    private fun campusActivity(
+        disposition: GroupBuyDisposition,
+        closed: Boolean = false,
+        providedPointIds: List<String> = listOf("pp-1"),
+    ) = GroupBuyActivity(
         id = "a-campus",
         merchantId = "m1",
         activityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
@@ -90,7 +94,7 @@ class GroupBuyActivityDetailFlowUiTest {
         bookingState = BookingState.ACCEPTING,
         mealSlot = CampusMealSlot.LUNCH,
         mealDateEpochDay = today.toEpochDay(),
-        providedPickupPointIds = listOf("pp-1"),
+        providedPickupPointIds = providedPointIds,
         actualPickupPointId = if (disposition == GroupBuyDisposition.JOINED) "pp-1" else null,
         pickupNote = if (disposition == GroupBuyDisposition.JOINED) "少辣" else null,
         tags = listOf("家常"),
@@ -132,6 +136,7 @@ class GroupBuyActivityDetailFlowUiTest {
     private fun mount(
         activity: GroupBuyActivity,
         orders: List<GroupBuyOrder> = emptyList(),
+        pickupPoints: List<PickupPoint> = listOf(PickupPoint("pp-1", "三饭", emptyList(), 0, now, now)),
         onJoinCampus: (String?, String?) -> Unit = { _, _ -> },
         onCompleteCampus: () -> Unit = {},
         onSaveOrder: (GroupBuyOrderDraft) -> Unit = {},
@@ -144,7 +149,7 @@ class GroupBuyActivityDetailFlowUiTest {
                     merchantName = "一饭小厨",
                     channels = profile().channels,
                     orders = orders,
-                    pickupPoints = listOf(PickupPoint("pp-1", "三饭", emptyList(), 0, now, now)),
+                    pickupPoints = pickupPoints,
                     rememberedPickupPointId = null,
                     importedOrderIds = emptySet(),
                     zoneId = zone,
@@ -164,9 +169,9 @@ class GroupBuyActivityDetailFlowUiTest {
     fun campusNotJoined_showsJoinRecordAndHint_withoutPickupCompleteAction() {
         mount(campusActivity(GroupBuyDisposition.PENDING))
 
-        composeRule.onNodeWithText("请先在群里下单，今吃只记录跟团，不会替你下单。").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("请先在群里或商家处下单；点击我已下单仅在今吃本地记录，不会替你下单。").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("记跟团").assertIsDisplayed()
+        composeRule.onNodeWithText("我已下单，记到今日").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_log_meal").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_add_pantry").performScrollTo().assertIsDisplayed()
         // 未跟团不出现取餐完成动作；记录跟团不替用户下单。
@@ -204,7 +209,15 @@ class GroupBuyActivityDetailFlowUiTest {
     @Test
     fun campusJoinDialog_cancelDoesNotRecordJoin() {
         var joined: Pair<String?, String?>? = null
-        mount(campusActivity(GroupBuyDisposition.PENDING), onJoinCampus = { pointId, note -> joined = pointId to note })
+        val multiPoints = listOf(
+            PickupPoint("pp-1", "三饭", emptyList(), 0, now, now),
+            PickupPoint("pp-2", "南门", emptyList(), 1, now, now),
+        )
+        mount(
+            campusActivity(GroupBuyDisposition.PENDING, providedPointIds = listOf("pp-1", "pp-2")),
+            pickupPoints = multiPoints,
+            onJoinCampus = { pointId, note -> joined = pointId to note },
+        )
 
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
         // 对话框取消：不写入跟团信息。
@@ -216,7 +229,15 @@ class GroupBuyActivityDetailFlowUiTest {
     @Test
     fun campusJoinDialog_saveRecordsJoin_withoutPlacingOrder() {
         var joined: Pair<String?, String?>? = null
-        mount(campusActivity(GroupBuyDisposition.PENDING), onJoinCampus = { pointId, note -> joined = pointId to note })
+        val multiPoints = listOf(
+            PickupPoint("pp-1", "三饭", emptyList(), 0, now, now),
+            PickupPoint("pp-2", "南门", emptyList(), 1, now, now),
+        )
+        mount(
+            campusActivity(GroupBuyDisposition.PENDING, providedPointIds = listOf("pp-1", "pp-2")),
+            pickupPoints = multiPoints,
+            onJoinCampus = { pointId, note -> joined = pointId to note },
+        )
 
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
         composeRule.onNodeWithTag("campus_join_point_pp-1").performClick()

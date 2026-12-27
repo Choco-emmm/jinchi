@@ -450,4 +450,27 @@ class GroupBuyTimeParserTest {
         assertThat(noonSlot.openMinuteOfDay).isEqualTo(12 * 60)
         assertThat(GroupBuyTimeParser.parse("尾号23号到3号楼取餐", dec20)).isEmpty()
     }
+
+    @Test
+    fun shelfLifeWithEnumerationAndMeallessDeadline_doesNotSplitExtraDays() {
+        val zone = ZoneId.of("Asia/Shanghai")
+        val satNight = FakeClock(
+            LocalDate.of(2026, 12, 26).atTime(23, 41).atZone(zone).toInstant().toEpochMilli(),
+            zone,
+        )
+        val text = "明天下单链接来啦！10个口味的面包，可以放到周一、周二当早餐（草莓面包只能到周一）"
+        val slots = GroupBuyTimeParser.parse(text, satNight)
+        assertThat(slots.map { LocalDate.ofEpochDay(it.dateEpochDay) }.distinct())
+            .containsExactly(LocalDate.of(2026, 12, 27))
+
+        // 合法多日开团通知仍保留多个场次日期。
+        val multiDay = GroupBuyTimeParser.parse("周一、周二晚餐开团", satNight)
+        assertThat(multiDay.map { LocalDate.ofEpochDay(it.dateEpochDay) }.distinct())
+            .containsExactly(LocalDate.of(2026, 12, 28), LocalDate.of(2026, 12, 29))
+
+        // 截单到 / 截止到 / 送到 / 下单到 不得被当成保质期抹掉。
+        val cutoff = GroupBuyTimeParser.parse("明天截单到周一14点", satNight)
+        assertThat(cutoff.map { LocalDate.ofEpochDay(it.dateEpochDay) })
+            .contains(LocalDate.of(2026, 12, 28))
+    }
 }

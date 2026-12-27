@@ -44,6 +44,30 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
         return NotificationMessageReader.mergeExpandedText(bigText, messages, textLines)
     }
 
+    private fun readLiveFocusPayload(extras: Bundle?): String? {
+        extras ?: return null
+        val candidateKeys = listOf(
+            "miui.focus.param",
+            "miui.focus.param.custom",
+            "hw_capsule_param",
+            "huawei.live_view",
+            "live_view_data",
+            "oplus.live.param",
+            "com.oplus.exsystemservice.live_data",
+            "fluid_cloud_data",
+            "vivo.island.param",
+            "origin_island_data",
+        )
+        for (key in candidateKeys) {
+            val value = runCatching { extras.getCharSequence(key)?.toString() }
+                .getOrNull()
+                ?.trim()
+                ?.takeIf { it.isNotEmpty() }
+            if (value != null) return value.take(8192)
+        }
+        return null
+    }
+
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         val notification = sbn?.notification ?: return
         val extras = notification.extras
@@ -72,6 +96,7 @@ class CampusEatsNotificationListenerService : NotificationListenerService() {
             subText = extras?.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString(),
             bigTitle = extras?.getCharSequence(Notification.EXTRA_TITLE_BIG)?.toString(),
             extrasKeys = extrasKeys,
+            liveFocusPayload = readLiveFocusPayload(extras),
         )
         scope.launch {
             val container = (application as? CampusEatsApplication)?.container ?: return@launch

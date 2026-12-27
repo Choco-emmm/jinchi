@@ -435,8 +435,8 @@ class GroupBuyActivityDetailUiTest {
         checkArt("activity_detail_header")
         composeRule.onNodeWithText("截单 10/9 17:53", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
-        composeRule.onNodeWithTag("campus_join_point_$point").performClick()
-        composeRule.onNodeWithTag("campus_join_save").performClick()
+        // 单取餐点沿用 U10 一步直记并展示撤销条，不弹出多点选择面板。
+        composeRule.waitForTag("quick_follow_snackbar")
         composeRule.waitForText("跟团状态：已跟团")
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_TODAY").performClick()
@@ -482,9 +482,12 @@ class GroupBuyActivityDetailUiTest {
             CampusEatsApp(container = container, openGroupActivityId = joined.id)
         }
 
-        composeRule.waitForText("来源：午餐群 · 命中开团词“下单”")
-        // 启动直达开团活动 ID 进入详情页而非编辑页
-        composeRule.onNodeWithText("开团活动详情").assertIsDisplayed()
+        // 启动直达开团活动 ID 进入详情页而非编辑页；来源信息收进右上角更多菜单。
+        composeRule.waitForText("开团活动详情").assertIsDisplayed()
+        composeRule.onNodeWithText("来源：午餐群 · 命中开团词“下单”").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_detail_more").performClick()
+        composeRule.waitForText("来源：午餐群 · 命中开团词“下单”").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_more_source_info").performClick()
         composeRule.onNodeWithText("编辑开团活动").assertDoesNotExist()
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
 

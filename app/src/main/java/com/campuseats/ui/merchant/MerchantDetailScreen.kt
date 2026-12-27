@@ -146,6 +146,12 @@ fun MerchantDetailScreen(
     publicTemplates: List<PublicGroupTemplateEntity> = emptyList(),
     sourcePreferences: com.campuseats.storage.UserPreferences = com.campuseats.storage.UserPreferences(),
     smartConfig: @Composable (MerchantProfile, List<WatchSource>) -> Unit = { _, _ -> },
+    groupLinkSlot: @Composable (
+        profile: MerchantProfile,
+        sources: List<WatchSource>,
+        onOpenManualBind: () -> Unit,
+        onManageSources: () -> Unit,
+    ) -> Unit = { _, _, _, _ -> },
     pickupPoints: List<PickupPoint> = emptyList(),
     globalKeywords: StoredKeywordList = StoredKeywordList(),
     /** B16：识别试跑可比对的本机商家清单；为空时回退到当前商家。 */
@@ -518,6 +524,18 @@ fun MerchantDetailScreen(
                     }
                 }
             }
+
+            groupLinkSlot(
+                profile,
+                watchSources,
+                {
+                    sourceExpanded = true
+                    showAddSource = true
+                },
+                {
+                    sourceExpanded = true
+                },
+            )
 
             if (sections.stallsVisible) {
                 DetailSectionHeader("档口", "detail_stalls_section")

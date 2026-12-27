@@ -78,7 +78,25 @@ object TakeoutOrderStateMachine {
             TakeoutSignalKind.DELIVERY_IN_TRANSIT -> {
                 // 遗漏接单但有明确配送证据：补建待送达，不补造订单号 / 商家名。
                 if (existingActive != null) {
-                    TakeoutApplyResult.NoChange("配送回执不改变既有待办状态")
+                    val backfilledOrderId = existingActive.platformOrderId ?: signal.platformOrderId
+                    val backfilledMerchant = if (existingActive.manual) {
+                        existingActive.merchantName
+                    } else {
+                        existingActive.merchantName ?: signal.merchantName
+                    }
+                    if (backfilledOrderId != existingActive.platformOrderId ||
+                        backfilledMerchant != existingActive.merchantName
+                    ) {
+                        TakeoutApplyResult.Updated(
+                            existingActive.copy(
+                                platformOrderId = backfilledOrderId,
+                                merchantName = backfilledMerchant,
+                                updatedAtEpochMillis = nowEpochMillis,
+                            ),
+                        )
+                    } else {
+                        TakeoutApplyResult.NoChange("配送回执不改变既有待办状态")
+                    }
                 } else {
                     TakeoutApplyResult.Created(
                         TakeoutOrder(

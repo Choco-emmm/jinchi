@@ -145,6 +145,7 @@ internal fun NavGraphBuilder.settingsDestinations(
             onBack = { navController.popBackStack() },
             onMessage = showMessage,
             onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
+            onStartFlipping = { navController.popBackStack(AppRoutes.HOME, inclusive = false) },
         )
     }
 
@@ -332,7 +333,7 @@ onOpenTriggerEditor = onOpenTriggerEditor,
                 }
             },
             takeoutActiveCounts = takeoutCounts.mapKeys { it.key.name },
-            showExperimentalTakeout = com.campuseats.BuildConfig.DEBUG,
+            showExperimentalTaobao = com.campuseats.BuildConfig.DEBUG,
             diagnosticAvailable = container.takeoutDiagnosticRecorder.isAvailable,
             diagnosticEnabledPackages = container.takeoutDiagnosticRecorder
                 .observeEnabledPackages()

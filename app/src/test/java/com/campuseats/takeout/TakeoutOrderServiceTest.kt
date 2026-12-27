@@ -82,8 +82,12 @@ class TakeoutOrderServiceTest {
         database.close()
     }
 
-    private fun service(experimentalEnabled: Boolean = true) =
-        TakeoutOrderService(repository, preferences, fakeL2, experimentalEnabled = experimentalEnabled)
+    private fun service(
+        allowedPlatforms: Set<ChannelPlatform> = setOf(
+            ChannelPlatform.MEITUAN,
+            ChannelPlatform.TAOBAO_SHANGOU,
+        ),
+    ) = TakeoutOrderService(repository, preferences, fakeL2, allowedPlatforms = allowedPlatforms)
 
     private fun snapshot(
         title: String?,
@@ -245,18 +249,130 @@ class TakeoutOrderServiceTest {
     }
 
     @Test
-    fun `release gate drops takeout notifications even when platform switch was previously enabled`() = runTest {
+    fun `release gate allows meituan when enabled and still drops taobao`() = runTest {
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
         preferences.setTakeoutPlatformEnabled(ChannelPlatform.TAOBAO_SHANGOU, true)
 
-        val meituan = service(experimentalEnabled = false)
-            .handle(snapshot("东门轻食", "商家已接单 订单号 12345678", PlatformPackages.MEITUAN))
-        val taobao = service(experimentalEnabled = false)
-            .handle(snapshot("【淘宝闪购】北门粥铺", "商家已接单 订单号 87654321", PlatformPackages.TAOBAO))
+        val svc = service(allowedPlatforms = setOf(ChannelPlatform.MEITUAN))
+        val meituan = svc.handle(snapshot("东门轻食", "商家已接单 订单号 12345678", PlatformPackages.MEITUAN))
+        val taobao = svc.handle(snapshot("【淘宝闪购】北门粥铺", "商家已接单 订单号 87654321", PlatformPackages.TAOBAO))
 
-        assertThat(meituan).isNull()
+        assertThat(meituan).isInstanceOf(TakeoutApplyResult.Created::class.java)
         assertThat(taobao).isNull()
+        assertThat(repository.getAll()).hasSize(1)
+        assertThat(repository.getAll().single().platform).isEqualTo(ChannelPlatform.MEITUAN)
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
+    fun `replays real Xiaomi HyperOS Meituan sequence from rider pickup through delivery`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
+        val svc = service()
+        val merchant = "Fresh Box波奇饭·沙拉•减脂•健身餐（大学城店）"
+
+        // 1-3: 余额赔付、余额支出、空通知全部安全忽略
+        svc.handle(snapshot("余额收入提醒", "4.00元赔付已到账，点击查看>"))
+        svc.handle(snapshot("余额支出提醒", "您的余额支出10.00元，点击查看>"))
+        svc.handle(snapshot("", ""))
         assertThat(repository.getAll()).isEmpty()
+
+        // 4: 普通通知「骑手已取到商品」（无 orderId）
+        val pickup = svc.handle(
+            snapshot("骑手已取到商品", "您的商品已从${merchant}取到，将尽快为您送达。"),
+        )
+        assertThat(pickup).isInstanceOf(TakeoutApplyResult.Created::class.java)
+        assertThat(repository.getAll().single().merchantName).isEqualTo(merchant)
+
+        // 5: 超级岛连推 4 次相同「商品配送中」（带 19 位 orderId）-> 合并回填同一单，其余 3 次去重
+        val inTransitPayload = """
+            {"param_v2":{"orderId":"1234567890123456789","title":"预计17:10-17:30送达","content":"$merchant","desc1":"商品配送中"}}
+        """.trimIndent()
+        fun focusSnap(payload: String) = NotificationSnapshot(
+            packageName = PlatformPackages.MEITUAN,
+            channelId = "mipush|com.sankuai.meituan|102328",
+            category = null,
+            title = "您的外卖订单正在进行中",
+            text = "您可前往订单详情页查看具体进展",
+            key = "0|com.sankuai.meituan|102328|real-focus|1",
+            tag = null,
+            id = 1,
+            postTimeMillis = clock.nowEpochMillis(),
+            liveFocusPayload = payload,
+        )
+        val firstTransit = svc.handle(focusSnap(inTransitPayload))
+        assertThat(firstTransit).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+        repeat(3) {
+            val dup = svc.handle(focusSnap(inTransitPayload))
+            assertThat(dup).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        }
+        assertThat(repository.getAll()).hasSize(1)
+        assertThat(repository.getAll().single().platformOrderId).isEqualTo("1234567890123456789")
+
+        // 6: GroupSummary 忽略
+        val summary = svc.handle(snapshot("新消息", "你有一条新消息").copy(isGroupSummary = true))
+        assertThat(summary).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+
+        // 7: 超级岛送达通知推进至 AWAITING_PICKUP（不自动结单）
+        val deliveredPayload = """
+            {"param_v2":{"orderId":"1234567890123456789","title":"商品已送达","content":"$merchant","desc1":"祝您用餐愉快"}}
+        """.trimIndent()
+        val delivered = svc.handle(focusSnap(deliveredPayload))
+        assertThat(delivered).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+
+        val order = repository.getAll().single()
+        assertThat(order.status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+        assertThat(order.merchantName).isEqualTo(merchant)
+        assertThat(order.platformOrderId).isEqualTo("1234567890123456789")
+        assertThat(order.aiAssisted).isFalse()
+        assertThat(fakeL2.calls).isEmpty()
+    }
+
+    @Test
+    fun `hyperos focus payload updates same placeholder notification key from accepted to awaiting pickup`() = runTest {
+        preferences.setTakeoutPlatformEnabled(ChannelPlatform.MEITUAN, true)
+        val svc = service()
+
+        fun focusSnap(payload: String) = NotificationSnapshot(
+            packageName = PlatformPackages.MEITUAN,
+            channelId = "mipush|com.sankuai.meituan|102328",
+            category = null,
+            title = "您的外卖订单正在进行中",
+            text = "您可前往订单详情页查看具体进展",
+            key = "0|com.sankuai.meituan|102328|same|1",
+            tag = null,
+            id = 1,
+            postTimeMillis = clock.nowEpochMillis(),
+            liveFocusPayload = payload,
+        )
+
+        val accepted = svc.handle(
+            focusSnap(
+                """{"param_v2":{"business":"delivery","orderId":"202612270001","baseInfo":{"title":"商家已接单","content":"正在备餐"}}}""",
+            ),
+        )
+        assertThat(accepted).isInstanceOf(TakeoutApplyResult.Created::class.java)
+
+        val inTransit = svc.handle(
+            focusSnap(
+                """{"param_v2":{"business":"delivery","orderId":"202612270001","baseInfo":{"title":"骑手正在送餐","content":"距您300米"}}}""",
+            ),
+        )
+        assertThat(inTransit).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat((inTransit as TakeoutApplyResult.NoChange).reason).isNotEqualTo("重复通知已去重")
+
+        val delivered = svc.handle(
+            focusSnap(
+                """{"param_v2":{"business":"delivery","orderId":"202612270001","baseInfo":{"title":"外卖已送达","content":"请前往南门取餐点"}}}""",
+            ),
+        )
+        assertThat(delivered).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+
+        val order = repository.getAll().single()
+        assertThat(order.status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+        assertThat(order.pickupPointRaw).isEqualTo("南门取餐点")
+        assertThat(order.platformOrderId).isEqualTo("202612270001")
+        assertThat(order.merchantName).isNotEqualTo("您的外卖订单正在进行中")
+        assertThat(order.aiAssisted).isFalse()
         assertThat(fakeL2.calls).isEmpty()
     }
 }

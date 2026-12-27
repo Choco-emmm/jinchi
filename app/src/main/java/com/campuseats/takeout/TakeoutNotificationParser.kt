@@ -44,6 +44,7 @@ object TakeoutNotificationParser {
     /** 骑手从商家取走餐品：属于配送中进展，绝不能误判为用户已拿到。 */
     private val riderPickupKeywords = listOf(
         "骑手已取餐", "骑手取餐", "配送员已取餐", "小哥已取餐", "已到店取餐", "骑手已取货", "骑手正在取餐",
+        "取到商品", "已取到", "骑手已取到",
     )
 
     /** 用户侧取餐完成表达（仅在排除骑手主语后识别；状态机仍要求用户手动确认终态）。 */
@@ -66,16 +67,21 @@ object TakeoutNotificationParser {
     /** 校园最常见的直接放到对应取餐点并提示外卖已送达 / 已到达。 */
     private val deliveredKeywords = listOf(
         "外卖已送达", "外卖已到达", "外卖已到", "餐品已送达", "骑手已送达",
-        "订单已送达", "已送达", "送达了", "已送到", "已到达", "已送至",
+        "订单已送达", "商品已送达", "已送达", "送达了", "已送到", "已到达", "已送至",
     )
 
-    private val acceptedKeywords = listOf("商家已接单", "已接单", "接单成功", "商家接单")
+    private val acceptedKeywords = listOf(
+        "商家已接单", "已接单", "接单成功", "商家接单", "商家备餐中", "备餐中", "商家已出餐",
+    )
 
     private val inTransitKeywords = listOf(
         "配送中", "骑手已出发", "正在配送", "骑手接单", "骑手已接单", "骑手取餐中", "配送进行中",
+        "骑手正在送餐", "骑手送餐中", "正在送餐", "骑手已到店", "骑手正在赶往商家", "骑手赶往商家",
+        "为您继续配送", "继续配送", "商品配送中",
     )
 
     private val orderIdRegex = Regex("(?:订单号|订单编号|订单#|订单)\\s*[:：]?\\s*([0-9]{6,})")
+    private val bodyMerchantFromPickupRegex = Regex("您的商品已从\\s*(.+?)\\s*取到")
 
     /** 剔除高敏取餐凭证，防止被误当作外卖放置点提取。 */
     private val credentialStripRegex = Regex(
@@ -106,6 +112,9 @@ object TakeoutNotificationParser {
         "商家已接单", "已接单", "骑手已接单", "骑手已取餐", "骑手正在配送", "正在配送", "订单配送中",
         "配送中", "已送达", "已到达", "已放入", "订单已取消", "取消订单", "配送通知", "订单状态",
         "取餐提醒", "送达提醒", "外卖柜", "取餐架", "使用指南", "优惠", "红包", "领券",
+        "您的外卖订单正在进行中", "外卖订单正在进行中", "订单正在进行中", "订单进行中",
+        "商品已送达", "商品配送中", "骑手已取到", "取到商品", "预计",
+        "骑手正在送餐", "骑手送餐中", "正在送餐", "骑手已到店", "骑手赶往商家", "继续配送",
     )
 
     fun classify(
@@ -159,6 +168,8 @@ object TakeoutNotificationParser {
             null
         }
         val merchant = cleanMerchant(title, platform)
+            ?: text?.let { bodyMerchantFromPickupRegex.find(it)?.groupValues?.get(1) }
+                ?.let { cleanMerchant(it, platform) }
         return TakeoutParsedSignal(kind, orderId, merchant, pickup, platform)
     }
 

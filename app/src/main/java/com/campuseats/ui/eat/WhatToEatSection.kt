@@ -66,6 +66,7 @@ fun WhatToEatSection(
     zone: java.time.ZoneId = java.time.ZoneId.systemDefault(),
     targetSelector: (@Composable () -> Unit)? = null,
     onAskAi: (() -> Unit)? = null,
+    aiConfigured: Boolean = true,
 ) {
     var showAiSheet by remember { mutableStateOf(false) }
     val askAi: () -> Unit = onAskAi ?: { showAiSheet = true }
@@ -112,6 +113,7 @@ fun WhatToEatSection(
             onOpenPoolRules = onOpenPoolRules,
             targetSelector = targetSelector,
             onAskAi = askAi,
+            aiConfigured = aiConfigured,
         )
     }
     if (showAiSheet) {

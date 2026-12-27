@@ -1,0 +1,202 @@
+package com.campuseats.ui.groupbuy
+
+import androidx.compose.runtime.Composable
+import com.campuseats.capture.BookingWindowSuggestion
+import com.campuseats.capture.IrregularSourceUpgradeHint
+import com.campuseats.parser.L2AssistOutcome
+import com.campuseats.storage.ActivityListSegment
+import com.campuseats.storage.CampusJoinUndoSnapshot
+import com.campuseats.storage.CaptureLead
+import com.campuseats.storage.GroupBuyActivity
+import com.campuseats.storage.GroupBuyActivityMode
+import com.campuseats.storage.GroupBuyDisposition
+import com.campuseats.storage.GroupBuyOrder
+import com.campuseats.storage.GroupBuyOrderDraft
+import com.campuseats.storage.LeadSlotSelection
+import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.PantryItemDraft
+import com.campuseats.storage.PickupPoint
+import com.campuseats.storage.SupplyMode
+import com.campuseats.storage.WatchSource
+import java.time.ZoneId
+
+/**
+ * 仅供 JVM 测试使用的兼容重载，避免打包进 APK DEX，同时保持既有 68 处测试调用不变。
+ */
+@Composable
+fun GroupBuysAndLeadsSection(
+    activities: List<GroupBuyActivity>,
+    leads: List<CaptureLead>,
+    merchants: List<MerchantProfile>,
+    zoneId: ZoneId,
+    nowEpochMillis: Long,
+    initialSegment: ActivityListSegment = ActivityListSegment.BOOKABLE,
+    initialMode: GroupBuyActivityMode? = null,
+    onConvertLead: (CaptureLead, String?, List<LeadSlotSelection>, String?, Boolean, Boolean) -> Unit,
+    onRebindLead: (CaptureLead, String, Boolean, Boolean) -> Unit = { _, _, _, _ -> },
+    onConfirmStopClosure: (CaptureLead, GroupBuyActivity) -> Unit = { _, _ -> },
+    onDiscardLead: (CaptureLead) -> Unit,
+    onOpenActivity: (GroupBuyActivity) -> Unit,
+    onCreateActivity: () -> Unit,
+    onSetDisposition: (GroupBuyActivity, GroupBuyDisposition) -> Unit,
+    onConfirmReceipt: (GroupBuyActivity) -> Unit = { },
+    onCompleteCampus: (GroupBuyActivity) -> Unit = { },
+    onDiscardLeads: (List<String>) -> Unit = { },
+    onDeleteActivity: (GroupBuyActivity) -> Unit,
+    onFollow: (GroupBuyActivity, Boolean) -> Unit = { _, _ -> },
+    onSetReminder: (GroupBuyActivity, Int?, Long?) -> Unit = { _, _, _ -> },
+    onLaunchChannel: (GroupBuyActivity) -> Unit = {},
+    onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
+    recentMerchantIds: List<String> = emptyList(),
+    defaultLeadMinutes: Int = 10,
+    calendarSyncEnabled: Boolean = false,
+    onChangeDefaultLeadMinutes: (Int) -> Unit = {},
+    onToggleCalendarSync: (Boolean) -> Unit = {},
+    onAssistLead: (CaptureLead) -> Unit = {},
+    leadL2Outcomes: Map<String, L2AssistOutcome> = emptyMap(),
+    leadL2Errors: Map<String, String> = emptyMap(),
+    leadL2NeedsConfig: Set<String> = emptySet(),
+    onOpenByokSettings: () -> Unit = {},
+    leadSourceNames: Map<String, String> = emptyMap(),
+    onIgnoreSource: (String) -> Unit = {},
+    discardCountsBySource: Map<String, Int> = emptyMap(),
+    onMuteGroup: (String) -> Unit = {},
+    onOpenKeywordLexicon: () -> Unit = {},
+    ordersByActivity: Map<String, List<GroupBuyOrder>> = emptyMap(),
+    defaultDestinationProvince: String? = null,
+    orderPhotoPort: com.campuseats.capture.MealPhotoPort? = null,
+    orderRecognition: com.campuseats.order.OrderRecognitionService? = null,
+    orderAiConfigured: Boolean = false,
+    visionDecision: com.campuseats.core.VisionDecision? = null,
+    onOpenAiSettings: () -> Unit = {},
+    onSaveOrder: (GroupBuyOrderDraft) -> Unit = {},
+    onSaveQuickOrder: (GroupBuyOrderDraft, String) -> Unit = { draft, _ -> onSaveOrder(draft) },
+    onDeleteOrder: (GroupBuyOrder) -> Unit = {},
+    onCheckInOrder: (GroupBuyActivity, GroupBuyOrder, String, Long) -> Unit = { _, _, _, _ -> },
+    todayEpochDay: Int = 0,
+    importedOrderIds: Set<String> = emptySet(),
+    onImportOrder: (GroupBuyActivity, GroupBuyOrder, List<PantryItemDraft>) -> Unit = { _, _, _ -> },
+    pickupPointsForMerchant: (String?) -> List<PickupPoint> = { emptyList() },
+    rememberedPickupPointIdForMerchant: (String?) -> String? = { null },
+    rememberedPickupPointIdForActivity: (GroupBuyActivity) -> String? = {
+        rememberedPickupPointIdForMerchant(it.merchantId)
+    },
+    onJoinCampus: (GroupBuyActivity?, String, String?, String?) -> Unit = { _, _, _, _ -> },
+    onUndoCampusJoin: ((CampusJoinUndoSnapshot) -> Unit)? = null,
+    quickFollowBarSlot: QuickFollowBarSlot? = null,
+    pickupPointName: (String?) -> String? = { null },
+    sourceNamesByMerchant: Map<String, List<String>> = emptyMap(),
+    windowSuggestion: BookingWindowSuggestion? = null,
+    onApplyWindowSuggestion: (BookingWindowSuggestion) -> Unit = {},
+    onDismissWindowSuggestion: () -> Unit = {},
+    upgradeHintForActivity: (GroupBuyActivity) -> IrregularSourceUpgradeHint? = { null },
+    onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
+    onDismissUpgradeHint: (String) -> Unit = {},
+    onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
+    alternativeActivityIds: Set<String> = emptySet(),
+    dismissedActivityIds: Set<String> = emptySet(),
+    onAddAlternative: (GroupBuyActivity) -> Unit = {},
+    onDismissForMeal: (GroupBuyActivity) -> Unit = {},
+    onRestoreForMeal: (GroupBuyActivity) -> Unit = {},
+    hasEnabledWatchSource: Boolean = false,
+    hasNotificationPermission: Boolean = false,
+    hasReceivedNotification: Boolean = false,
+    onAddMerchant: () -> Unit = {},
+    onBindWatchSource: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
+    onOpenMessageHealth: () -> Unit = {},
+    onBrowseMerchants: () -> Unit = {},
+) {
+    GroupBuysAndLeadsSection(
+        activities = activities,
+        leads = leads,
+        merchants = merchants,
+        zoneId = zoneId,
+        nowEpochMillis = nowEpochMillis,
+        initialSegment = initialSegment,
+        initialMode = initialMode,
+        leadConfig = GroupBuyLeadSectionConfig(
+            onConvertLead = onConvertLead,
+            onRebindLead = onRebindLead,
+            onConfirmStopClosure = onConfirmStopClosure,
+            onDiscardLead = onDiscardLead,
+            onDiscardLeads = onDiscardLeads,
+            onQuickCreateMerchant = onQuickCreateMerchant,
+            recentMerchantIds = recentMerchantIds,
+            onAssistLead = onAssistLead,
+            leadL2Outcomes = leadL2Outcomes,
+            leadL2Errors = leadL2Errors,
+            leadL2NeedsConfig = leadL2NeedsConfig,
+            onOpenByokSettings = onOpenByokSettings,
+            leadSourceNames = leadSourceNames,
+            onIgnoreSource = onIgnoreSource,
+            discardCountsBySource = discardCountsBySource,
+            onMuteGroup = onMuteGroup,
+            onOpenKeywordLexicon = onOpenKeywordLexicon,
+        ),
+        activityActions = GroupBuyActivityActions(
+            onOpenActivity = onOpenActivity,
+            onCreateActivity = onCreateActivity,
+            onSetDisposition = onSetDisposition,
+            onConfirmReceipt = onConfirmReceipt,
+            onCompleteCampus = onCompleteCampus,
+            onDeleteActivity = onDeleteActivity,
+            onFollow = onFollow,
+            onSetReminder = onSetReminder,
+            onLaunchChannel = onLaunchChannel,
+            defaultLeadMinutes = defaultLeadMinutes,
+            calendarSyncEnabled = calendarSyncEnabled,
+            onChangeDefaultLeadMinutes = onChangeDefaultLeadMinutes,
+            onToggleCalendarSync = onToggleCalendarSync,
+            sourceNamesByMerchant = sourceNamesByMerchant,
+            windowSuggestion = windowSuggestion,
+            onApplyWindowSuggestion = onApplyWindowSuggestion,
+            onDismissWindowSuggestion = onDismissWindowSuggestion,
+            upgradeHintForActivity = upgradeHintForActivity,
+            onUpgradeSourceToAiHosted = onUpgradeSourceToAiHosted,
+            onDismissUpgradeHint = onDismissUpgradeHint,
+            onPickCampusMeal = onPickCampusMeal,
+        ),
+        orderConfig = GroupBuyOrderAndPickupConfig(
+            ordersByActivity = ordersByActivity,
+            defaultDestinationProvince = defaultDestinationProvince,
+            orderPhotoPort = orderPhotoPort,
+            orderRecognition = orderRecognition,
+            orderAiConfigured = orderAiConfigured,
+            visionDecision = visionDecision,
+            onOpenAiSettings = onOpenAiSettings,
+            onSaveOrder = onSaveOrder,
+            onSaveQuickOrder = onSaveQuickOrder,
+            onDeleteOrder = onDeleteOrder,
+            onCheckInOrder = onCheckInOrder,
+            todayEpochDay = todayEpochDay,
+            importedOrderIds = importedOrderIds,
+            onImportOrder = onImportOrder,
+            pickupPointsForMerchant = pickupPointsForMerchant,
+            rememberedPickupPointIdForMerchant = rememberedPickupPointIdForMerchant,
+            rememberedPickupPointIdForActivity = rememberedPickupPointIdForActivity,
+            onJoinCampus = onJoinCampus,
+            onUndoCampusJoin = onUndoCampusJoin,
+            quickFollowBarSlot = quickFollowBarSlot,
+            pickupPointName = pickupPointName,
+        ),
+        mealCandidateConfig = GroupBuyMealCandidateConfig(
+            alternativeActivityIds = alternativeActivityIds,
+            dismissedActivityIds = dismissedActivityIds,
+            onAddAlternative = onAddAlternative,
+            onDismissForMeal = onDismissForMeal,
+            onRestoreForMeal = onRestoreForMeal,
+        ),
+        emptyStateConfig = GroupBuyEmptyStateConfig(
+            hasEnabledWatchSource = hasEnabledWatchSource,
+            hasNotificationPermission = hasNotificationPermission,
+            hasReceivedNotification = hasReceivedNotification,
+            onAddMerchant = onAddMerchant,
+            onBindWatchSource = onBindWatchSource,
+            onRequestNotificationPermission = onRequestNotificationPermission,
+            onOpenMessageHealth = onOpenMessageHealth,
+            onBrowseMerchants = onBrowseMerchants,
+        ),
+    )
+}

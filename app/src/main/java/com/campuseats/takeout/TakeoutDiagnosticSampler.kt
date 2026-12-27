@@ -36,6 +36,10 @@ data class RedactedTakeoutDiagnosticEntry(
     val redactedExpandedText: String? = null,
     val redactedSubText: String? = null,
     val redactedBigTitle: String? = null,
+    val hasLiveFocusPayload: Boolean = false,
+    val redactedFocusBusiness: String? = null,
+    val redactedFocusSummary: String? = null,
+    val redactedFocusFields: Map<String, String> = emptyMap(),
     val localParserKind: String,
     val localParserHasMerchant: Boolean,
     val localParserPickup: String? = null,
@@ -82,7 +86,7 @@ object TakeoutDiagnosticRedactor {
         "(?:[一-龥]{1,4}|[A-Za-z]{1,2}\\d{0,3}|(?<!\\d)\\d{1,3})(?:栋|幢|号楼|座|单元|宿舍楼|公寓|舍)\\s*[A-Za-z0-9\\-]{1,8}(?:室|房|寝|宿舍)?",
     )
     private val riderNameRegex = Regex(
-        "(骑手|配送员|小哥)\\s*[（(]?[一-龥]{1,3}(?:师傅|先生|女士)?[）)]?",
+        "(骑手|配送员|小哥)\\s*[（(]?(?!已|正|将|为|在|到|取|接|赶|配|送|帮)[一-龥]{1,3}(?:师傅|先生|女士)?[）)]?",
     )
     private val longDigitsRegex = Regex("\\d{4,}")
 
@@ -107,11 +111,21 @@ object TakeoutDiagnosticRedactor {
         nowEpochMillis: Long,
     ): RedactedTakeoutDiagnosticEntry {
         val platform = ChannelPlatform.byPackage(snapshot.packageName) ?: ChannelPlatform.MEITUAN
+        val focus = TakeoutFocusNotificationExtractor.extract(snapshot.liveFocusPayload)
+        val (effectiveTitle, effectiveBody) = TakeoutFocusNotificationExtractor.resolveEffectiveTitleAndBody(snapshot)
         val parsed = TakeoutNotificationParser.classify(
-            snapshot.title,
-            snapshot.resolvableBody,
+            effectiveTitle,
+            effectiveBody,
             platform,
         )
+        val redactedFocusFields = focus?.diagnosticFields?.entries?.associate { (k, v) ->
+            val sanitized = if (k.contains("order", ignoreCase = true) || k.contains("bizId", ignoreCase = true)) {
+                "<ID_${v.length}>"
+            } else {
+                redact(v).orEmpty()
+            }
+            k to sanitized
+        }.orEmpty()
         return RedactedTakeoutDiagnosticEntry(
             capturedAtEpochMillis = nowEpochMillis,
             postTimeEpochMillis = snapshot.postTimeMillis,
@@ -128,6 +142,10 @@ object TakeoutDiagnosticRedactor {
             redactedExpandedText = redact(snapshot.expandedText),
             redactedSubText = redact(snapshot.subText),
             redactedBigTitle = redact(snapshot.bigTitle),
+            hasLiveFocusPayload = !snapshot.liveFocusPayload.isNullOrBlank(),
+            redactedFocusBusiness = redact(focus?.business),
+            redactedFocusSummary = redact(focus?.combinedText),
+            redactedFocusFields = redactedFocusFields,
             localParserKind = parsed.kind.name,
             localParserHasMerchant = !parsed.merchantName.isNullOrBlank(),
             localParserPickup = redact(parsed.pickupPointRaw),

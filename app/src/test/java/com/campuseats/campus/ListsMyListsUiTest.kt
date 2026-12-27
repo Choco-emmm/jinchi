@@ -251,10 +251,14 @@ class ListsMyListsUiTest {
         }
         compose.waitForText("已导入").performClick()
         compose.waitForText("待处理")
+        // 待处理条目先于导入及关注列表加载，自动核对期间清理按钮也暂不可用。
+        compose.waitForText("已落地合集 · 甲")
+        compose.waitForText("仅关注合集 · 乙")
+        compose.waitForNode(hasText("清理失效项") and isEnabled())
         compose.onNodeWithText("待处理").performScrollTo().assertIsDisplayed()
         compose.onAllNodesWithText("清理失效项").assertCountEquals(1)
         compose.onNodeWithText("继续导入 rules.json").performScrollTo().assertIsDisplayed()
-        compose.onNodeWithText("清理失效项").performScrollTo().performClick()
+        compose.onNodeWithText("清理失效项").performScrollTo().assertIsDisplayed().assertIsEnabled().performClick()
         compose.waitForCondition("invalid pending removed") {
             runCatching { compose.onNodeWithText("失效的食单").assertDoesNotExist() }.isSuccess
         }

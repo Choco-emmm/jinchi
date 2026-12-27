@@ -145,7 +145,9 @@ object GroupBuyTimeParser {
             .map { it.trim() }
             .filter { it.isNotEmpty() }
             .flatMap { line ->
-                line.split(CLAUSE_DELIMITERS).map { MealIdentity.stripConsumptionAdvice(it.trim()).trim() }
+                MealIdentity.stripConsumptionAdvice(line)
+                    .split(CLAUSE_DELIMITERS)
+                    .map { it.trim() }
                     .filter { it.isNotEmpty() }
             }
             .toList()

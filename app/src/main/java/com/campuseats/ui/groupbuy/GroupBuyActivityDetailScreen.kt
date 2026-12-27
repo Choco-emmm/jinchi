@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -19,7 +20,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -34,6 +38,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -45,6 +50,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.GroupBuyCaptureOutcome
 import com.campuseats.capture.MealPhotoPort
@@ -54,6 +60,7 @@ import com.campuseats.core.VisionDecision
 import com.campuseats.order.OrderRecognitionService
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
+import com.campuseats.storage.CampusJoinUndoSnapshot
 import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.CaptureAuditLog
 import com.campuseats.storage.ChannelEntry
@@ -72,6 +79,7 @@ import com.campuseats.storage.DeliveryEvent
 import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.storage.MealRecordDraft
 import com.campuseats.storage.MealSlot
+import com.campuseats.storage.MerchantContact
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
@@ -79,6 +87,7 @@ import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
 import com.campuseats.storage.WatchSource
+import com.campuseats.storage.toCampusJoinUndoSnapshot
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.components.JinchiCard
 import com.campuseats.ui.components.JinchiTitle
@@ -137,6 +146,7 @@ fun GroupBuyActivityDetailHost(
     onSaveOrder: (GroupBuyOrderDraft, String) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val externalReturn = LocalExternalReturnConfirm.current
     val state by produceState<DetailActivityState>(DetailActivityState.Loading, activityId) {
         container.groupBuyRepository.observeActivity(activityId).collect { loaded ->
             value = if (loaded == null) DetailActivityState.NotFound else DetailActivityState.Ready(loaded)
@@ -173,6 +183,11 @@ fun GroupBuyActivityDetailHost(
         val target = activity ?: return@produceState
         container.groupBuyRepository.observeDeliveryEvents(target.id).collect { value = it }
     }
+    val merchantContacts by produceState<List<MerchantContact>>(emptyList(), activity?.merchantId) {
+        value = emptyList()
+        val merchantId = activity?.merchantId ?: return@produceState
+        container.merchantContactRepository.observeForMerchant(merchantId).collect { value = it }
+    }
     GroupBuyActivityDetailScreen(
         shareAction = {
             if (activity != null && profile != null) {
@@ -185,6 +200,11 @@ fun GroupBuyActivityDetailHost(
         changes = changes,
         deliveryEvents = deliveryEvents,
         watchSources = entryContext?.sources,
+        merchantContacts = merchantContacts,
+        onCopyText = { label, text ->
+            container.externalLaunchPort.copyToClipboard(label, text)
+            onShowMessage("已复制$label")
+        },
         onOpenMerchantDetail = { activity?.let { onOpenMerchantDetail(it.merchantId) } },
         onCopyMerchantName = profile?.let { merchant ->
             { guide.presentOutcome(container.channelLauncher.copyMerchantName(merchant.merchant.name)) }
@@ -241,7 +261,22 @@ fun GroupBuyActivityDetailHost(
             }
         },
         onLaunchChannel = { entry ->
-            guide.launchChannel(entry, profile?.merchant?.name, skipGuide = preferences.copyGuideDirectJump)
+            val target = activity
+            guide.launchChannel(
+                entry,
+                profile?.merchant?.name,
+                skipGuide = preferences.copyGuideDirectJump,
+                onLaunched = target?.let { launched ->
+                    {
+                        externalReturn?.arm(
+                            activityId = launched.id,
+                            merchantName = merchantName,
+                            mealSlotLabel = launched.mealSlotLabel(),
+                            alreadyJoined = launched.disposition == GroupBuyDisposition.JOINED,
+                        )
+                    }
+                },
+            )
         },
         onJoinCampus = { pointId, note ->
             val target = activity ?: return@GroupBuyActivityDetailScreen
@@ -254,12 +289,21 @@ fun GroupBuyActivityDetailHost(
                         pickupMemory(target)?.sourceId,
                     )
                 }.onSuccess {
-                    onShowMessage(
-                        if (target.disposition == GroupBuyDisposition.JOINED) "已更新取餐信息" else "已跟团",
-                    )
+                    if (target.disposition == GroupBuyDisposition.JOINED) {
+                        onShowMessage("已更新取餐信息")
+                    } else if (singleConfirmedPickupPoint(target, pickupPoints) == null) {
+                        onShowMessage("已跟团")
+                    }
                 }.onFailure {
                     onShowMessage(it.message ?: "保存跟团信息失败")
                 }
+            }
+        },
+        onUndoCampusJoin = { snapshot ->
+            scope.launch {
+                runCatching { container.groupBuyRepository.undoCampusJoin(snapshot) }
+                    .onSuccess { onShowMessage("已撤销本地跟团记录，微信订单不受影响") }
+                    .onFailure { onShowMessage(it.message ?: "撤销失败") }
             }
         },
         onCompleteCampus = {
@@ -364,9 +408,12 @@ fun GroupBuyActivityDetailScreen(
     onConfirmWithoutEditing: () -> Unit = {},
     onLaunchChannel: (ChannelEntry) -> Unit = {},
     watchSources: List<WatchSource>? = emptyList(),
+    merchantContacts: List<MerchantContact> = emptyList(),
+    onCopyText: ((label: String, text: String) -> Unit)? = null,
     onOpenMerchantDetail: () -> Unit = {},
     onCopyMerchantName: (() -> Unit)? = null,
     onJoinCampus: (String?, String?) -> Unit = { _, _ -> },
+    onUndoCampusJoin: (CampusJoinUndoSnapshot) -> Unit = {},
     onCompleteCampus: () -> Unit = {},
     onLogMeal: (MealRecordDraft) -> Unit = {},
     onSavePantryDraft: (PantryItemDraft) -> Unit = {},
@@ -385,6 +432,14 @@ fun GroupBuyActivityDetailScreen(
     shareAction: @Composable () -> Unit = {},
 ) {
     var joinDialogOpen by remember(activity?.id) { mutableStateOf(false) }
+    var quickFollowFeedback by remember(activity?.id) { mutableStateOf<QuickFollowFeedback?>(null) }
+    var quickFollowSequence by remember(activity?.id) { mutableStateOf(0L) }
+    var quickJoining by remember(activity?.id) { mutableStateOf(false) }
+    LaunchedEffect(activity?.disposition) {
+        if (activity?.disposition == GroupBuyDisposition.JOINED) {
+            quickJoining = false
+        }
+    }
     var pantryDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var orderDialogOpen by remember(activity?.id) { mutableStateOf(false) }
     var editingOrder by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
@@ -393,6 +448,7 @@ fun GroupBuyActivityDetailScreen(
     var receiptTarget by remember(activity?.id) { mutableStateOf<GroupBuyOrder?>(null) }
     var previewImages by remember { mutableStateOf<List<String>>(emptyList()) }
     var previewIndex by remember { mutableIntStateOf(0) }
+    var moreMenuExpanded by remember(activity?.id) { mutableStateOf(false) }
 
     val pointNameById = remember(pickupPoints) {
         pickupPoints.associate { it.id to it.name }
@@ -401,6 +457,30 @@ fun GroupBuyActivityDetailScreen(
     Box(modifier = Modifier.fillMaxSize()) {
         Scaffold(
             containerColor = MaterialTheme.colorScheme.background,
+            snackbarHost = {
+                quickFollowFeedback?.let { feedback ->
+                    QuickFollowSnackbarBar(
+                        feedback = feedback,
+                        onEdit = {
+                            quickFollowFeedback = null
+                            joinDialogOpen = true
+                        },
+                        onUndo = {
+                            quickFollowFeedback = null
+                            quickJoining = false
+                            onUndoCampusJoin(feedback.snapshot)
+                        },
+                        onDismiss = {
+                            if (quickFollowFeedback?.sequence == feedback.sequence) {
+                                quickFollowFeedback = null
+                            }
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .navigationBarsPadding(),
+                    )
+                }
+            },
             topBar = {
                 TopAppBar(
                     colors = TopAppBarDefaults.topAppBarColors(
@@ -428,6 +508,61 @@ fun GroupBuyActivityDetailScreen(
                                 modifier = Modifier.testTag("activity_detail_edit"),
                             ) {
                                 Text("编辑")
+                            }
+                            Box {
+                                IconButton(
+                                    onClick = { moreMenuExpanded = true },
+                                    modifier = Modifier.testTag("activity_detail_more"),
+                                ) {
+                                    Icon(Icons.Default.MoreVert, contentDescription = "更多")
+                                }
+                                DropdownMenu(
+                                    expanded = moreMenuExpanded,
+                                    onDismissRequest = { moreMenuExpanded = false },
+                                ) {
+                                    captureAudit?.title?.let { sourceName ->
+                                        val sourceText = "来源：$sourceName" +
+                                            (captureAudit.hitKeyword?.let { " · 命中开团词“$it”" } ?: "")
+                                        DropdownMenuItem(
+                                            text = {
+                                                Text(
+                                                    text = sourceText,
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                )
+                                            },
+                                            onClick = { moreMenuExpanded = false },
+                                            enabled = false,
+                                            modifier = Modifier.testTag("activity_detail_more_source_info"),
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("商家与来源配置") },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onOpenMerchantDetail()
+                                        },
+                                        modifier = Modifier.testTag("activity_detail_more_merchant"),
+                                    )
+                                    onCopyMerchantName?.let { copy ->
+                                        DropdownMenuItem(
+                                            text = { Text("复制店名") },
+                                            onClick = {
+                                                moreMenuExpanded = false
+                                                copy()
+                                            },
+                                            modifier = Modifier.testTag("activity_detail_more_copy_merchant"),
+                                        )
+                                    }
+                                    DropdownMenuItem(
+                                        text = { Text("编辑活动") },
+                                        onClick = {
+                                            moreMenuExpanded = false
+                                            onEdit()
+                                        },
+                                        modifier = Modifier.testTag("activity_detail_more_edit"),
+                                    )
+                                }
                             }
                         }
                     },
@@ -493,17 +628,26 @@ fun GroupBuyActivityDetailScreen(
                         pickupPoints = pickupPoints,
                         zoneId = zoneId,
                     )
+                    captureAudit?.let { audit ->
+                        if (!audit.bodyPreview.isNullOrBlank()) {
+                            ActivityRawMessageSection(
+                                body = audit.bodyPreview,
+                                recordedAtEpochMillis = audit.createdAtEpochMillis,
+                                zoneId = zoneId,
+                            )
+                        }
+                    }
                     watchSources?.let {
                         ActivityDetailEntry(
-                            activity, channels, it, captureAudit?.title, onLaunchChannel,
-                            onOpenMerchantDetail, onCopyMerchantName,
-                        )
-                    }
-                    captureAudit?.title?.let { name ->
-                        Text(
-                            "来源：$name" + (captureAudit.hitKeyword?.let { " · 命中开团词“$it”" } ?: ""),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            activity = activity,
+                            channels = channels,
+                            watchSources = it,
+                            captureTitle = captureAudit?.title,
+                            onLaunch = onLaunchChannel,
+                            onOpenMerchantDetail = onOpenMerchantDetail,
+                            onCopyMerchantName = onCopyMerchantName,
+                            merchantContacts = merchantContacts,
+                            onCopyText = onCopyText,
                         )
                     }
 
@@ -512,7 +656,29 @@ fun GroupBuyActivityDetailScreen(
                             activity = activity,
                             orders = orders,
                             pointNameById = pointNameById,
-                            onOpenJoinDialog = { joinDialogOpen = true },
+                            onOpenJoinDialog = {
+                                val singlePoint = if (activity.disposition != GroupBuyDisposition.JOINED) {
+                                    singleConfirmedPickupPoint(activity, pickupPoints)
+                                } else {
+                                    null
+                                }
+                                if (singlePoint != null) {
+                                    if (!quickJoining) {
+                                        quickJoining = true
+                                        val snapshot = activity.toCampusJoinUndoSnapshot()
+                                        quickFollowSequence += 1L
+                                        quickFollowFeedback = QuickFollowFeedback(
+                                            snapshot = snapshot,
+                                            pointName = singlePoint.name,
+                                            merchantName = merchantName,
+                                            sequence = quickFollowSequence,
+                                        )
+                                        onJoinCampus(singlePoint.id, null)
+                                    }
+                                } else {
+                                    joinDialogOpen = true
+                                }
+                            },
                             onLogMeal = {
                                 onLogMeal(
                                     MealRecordDraft(
@@ -591,7 +757,7 @@ fun GroupBuyActivityDetailScreen(
     }
 
     if (joinDialogOpen && activity != null) {
-        CampusJoinDialog(
+        CampusJoinPickupSheet(
             activity = activity,
             points = pickupPoints,
             rememberedPointId = rememberedPickupPointId,
@@ -929,6 +1095,56 @@ private fun ReadOnlyActivityHeader(
     }
 }
 
+@Composable
+private fun ActivityRawMessageSection(
+    body: String,
+    recordedAtEpochMillis: Long,
+    zoneId: ZoneId,
+) {
+    val canExpand = body.length > 56 || body.contains('\n')
+    var expanded by remember(body) { mutableStateOf(false) }
+
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("activity_detail_raw_message"),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "群消息摘录 · ${GroupBuyTimes.instantText(recordedAtEpochMillis, zoneId)}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                if (canExpand) {
+                    TextButton(
+                        onClick = { expanded = !expanded },
+                        modifier = Modifier.testTag("activity_detail_raw_toggle"),
+                    ) {
+                        Text(if (expanded) "收起原文" else "展开原文")
+                    }
+                }
+            }
+            Text(
+                text = body,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = if (expanded || !canExpand) Int.MAX_VALUE else 2,
+                overflow = TextOverflow.Ellipsis,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ActivityChangeTimelineSection(
@@ -1167,7 +1383,7 @@ private fun CampusMealDetailBlock(
             )
             if (!isJoined) {
                 Text(
-                    text = "请先在群里下单，今吃只记录跟团，不会替你下单。",
+                    text = "请先在群里或商家处下单；点击我已下单仅在今吃本地记录，不会替你下单。",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.testTag("activity_detail_join_hint"),
@@ -1199,7 +1415,7 @@ private fun CampusMealDetailBlock(
                         onClick = onOpenJoinDialog,
                         modifier = Modifier.testTag("activity_detail_campus_join"),
                     ) {
-                        Text("记跟团")
+                        Text("我已下单，记到今日")
                     }
                     OutlinedButton(
                         onClick = onLogMeal,

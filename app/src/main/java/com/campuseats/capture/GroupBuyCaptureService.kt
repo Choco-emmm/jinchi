@@ -578,6 +578,14 @@ class GroupBuyCaptureService(
         }
         val openHit = keywords.hitOpen(text)
         val hasOpenKeyword = openHit != null
+        // 当来源的 open 词表为空时（常见于 ANY_NOTIFICATION 且未继承 OPEN 的配置），
+        // 仅在区分 OPEN 与 FUTURE_CUTOFF 时兜底参考全局/默认开团词，不放宽 CONDITIONAL 触发闸门。
+        val effectiveOpenHit = openHit ?: if (keywords.open.isEmpty()) {
+            resolveKeywords(globalKeywordsProvider(), null).hitOpen(text)
+        } else {
+            null
+        }
+        val hasExplicitOpenSlot = result.slots.any { it.openMinuteOfDay != null }
 
         val evidence = OpenIntentClassifier.examine(
             text = text,
@@ -600,22 +608,25 @@ class GroupBuyCaptureService(
         val unclearStop = notification && BookingStatusNotice.ambiguousStop(eligibilityText) && contextParse.futureCutoff == null
         val explicitStop = notification && !continuing && BookingStatusNotice.stops(eligibilityText)
         if (explicitStop) result = contextParse.copy(action = CaptureAction.STOP_CLOSED)
-        // 已绑定来源携带严格未来截单预告且无独立开团词时，不被降级为 NEUTRAL，改走截单更新 / 待核实建团链路。
+        // 已绑定来源携带严格未来截单预告且无独立开团词/开团时刻时，不被降级为 NEUTRAL，改走截单更新 / 待核实建团链路。
         if (!activeImport && watchMerchantId != null && result.action == CaptureAction.STOP_CLOSED &&
-            result.futureCutoff != null && openHit == null
+            result.futureCutoff != null && effectiveOpenHit == null && !hasExplicitOpenSlot
         ) {
             result = result.copy(action = CaptureAction.FUTURE_CUTOFF, matchedHit = null)
         }
         val stopClosureEligible = explicitStop || result.action == CaptureAction.STOP_CLOSED &&
             StopClosureEligibility.isPureStatusStop(eligibilityText, contextEvidence, contextParse.slots)
         if ((activeImport || !stopClosureEligible) && result.action == CaptureAction.STOP_CLOSED) {
+            val promotesToOpen = effectiveOpenHit != null || hasExplicitOpenSlot
             result = result.copy(
-                action = if (openHit != null) CaptureAction.OPEN else CaptureAction.NEUTRAL,
-                matchedHit = openHit,
+                action = if (promotesToOpen) CaptureAction.OPEN else CaptureAction.NEUTRAL,
+                matchedHit = effectiveOpenHit,
             )
         }
-        // 纯状态停接里携带严格未来截单预告的，不走关单 / 停接线索，改走截单更新链路。
-        if (result.action == CaptureAction.STOP_CLOSED && result.futureCutoff != null) {
+        // 纯状态停接里携带严格未来截单预告、且无明确开团词/开团时刻的，不走关单 / 停接线索，改走截单更新链路。
+        if (result.action == CaptureAction.STOP_CLOSED && result.futureCutoff != null &&
+            effectiveOpenHit == null && !hasExplicitOpenSlot
+        ) {
             result = result.copy(action = CaptureAction.FUTURE_CUTOFF, matchedHit = null)
         }
         // 本地按条件来源的截单与停接独立于开团触发词，未命中时禁止走普通建团路径。

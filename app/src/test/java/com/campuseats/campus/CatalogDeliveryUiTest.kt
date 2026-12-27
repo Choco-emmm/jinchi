@@ -211,11 +211,13 @@ class CatalogDeliveryUiTest {
             runCatching { compose.onNodeWithText("保留独立商家").assertIsNotEnabled() }.isSuccess
         }
         compose.onNodeWithText("确认导入").performClick()
+        compose.waitForTag("catalog_import_success_guide")
+        compose.waitForText("收好 2 家新店啦").assertIsDisplayed()
+        compose.onNodeWithTag("catalog_import_skip_later").performClick()
         compose.waitForText("午餐合集 · 甲")
         compose.waitForText("团餐老板 · 第2版")
         compose.waitForText("新店 · 第2版")
         assertThat(deliverCalls).isEqualTo(1)
-        assertThat(messages.last()).contains("新增商家 2")
         val imported = runBlocking { container.database.catalogImportDao().all() }
         assertThat(imported.map { it.entryId }).containsExactly("e1", "e2")
         assertThat(imported.none { it.merchantId == localId }).isTrue()

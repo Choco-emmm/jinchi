@@ -196,10 +196,7 @@ class HostedSummaryAndGate260Test {
             }
         }
 
-        composeRule.onNodeWithTag("activity_time_source_act-pending", useUnmergedTree = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-            .assertTextEquals("AI 识别")
+        // U08 紧凑列表卡片不再单独渲染「AI 识别」徽标，保留待核实徽标与干净摘要
         composeRule.onNodeWithTag("activity_pending_badge_act-pending", useUnmergedTree = true)
             .performScrollTo()
             .assertIsDisplayed()

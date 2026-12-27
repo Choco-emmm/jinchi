@@ -40,7 +40,11 @@ class DiscoveryUiTest {
     private val compose = createComposeRule()
     private val resources = UiResourceLifecycleRule()
     private val temp = TemporaryFolder()
-    @get:Rule val rules = uiTestRuleChain(resources, compose, temp)
+    @get:Rule val rules = org.junit.rules.RuleChain
+        .outerRule(object : org.junit.rules.ExternalResource() {
+            override fun after() = closeTrackedExtras()
+        })
+        .around(uiTestRuleChain(resources, compose, temp))
 
     private val context get() = ApplicationProvider.getApplicationContext<Context>()
     private val entries = (1..20).map { CatalogMerchant("e$it", "午餐$it") }
@@ -59,12 +63,16 @@ class DiscoveryUiTest {
     private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
     private val scopes = mutableListOf<CoroutineScope>()
 
-    @org.junit.After
-    fun closeExtras() {
+    private fun closeTrackedExtras() {
         scopes.forEach { it.cancel() }
         dbs.forEach { it.close() }
         scopes.clear()
         dbs.clear()
+    }
+
+    @org.junit.After
+    fun closeExtras() {
+        // 由 closeAfterCompose 在 Compose 释放订阅之后执行，避免 Room 连接池提前关闭。
     }
 
     private fun newContainer(
@@ -913,6 +921,9 @@ class DiscoveryUiTest {
 
         compose.waitForText("预览差异（3 家）").performScrollTo().performClick()
         compose.waitForText("确认导入").performScrollTo().performClick()
+        compose.waitForTag("catalog_import_success_guide")
+        compose.waitForText("收好 3 家新店啦").assertIsDisplayed()
+        compose.onNodeWithTag("catalog_import_skip_later").performClick()
         compose.waitForText("食堂 · 甲").assertIsDisplayed()
         compose.onNodeWithText("大学 东区").assertIsDisplayed()
         compose.onNodeWithText("午餐1 · 第2版").performScrollTo().assertIsDisplayed()
@@ -924,7 +935,6 @@ class DiscoveryUiTest {
         val targetLocalId = imported.single { it.entryId == "e9" }.merchantId
         compose.onNodeWithText("午餐9 · 第2版").performScrollTo().performClick()
         assertThat(openedMerchants).containsExactly(targetLocalId)
-        assertThat(messages.last()).contains("新增商家 3")
 
         // Reopen without touching prefs: saved school and campus load directly.
         hostKey.value = 1
@@ -1101,6 +1111,8 @@ class DiscoveryUiTest {
         compose.waitForText("确认导入").assertIsDisplayed()
         assertThat(runBlocking { upgraded.backupService.exportFull().merchants }).isEmpty()
         compose.onNodeWithText("确认导入").performScrollTo().performClick()
+        compose.waitForTag("catalog_import_success_guide")
+        compose.onNodeWithTag("catalog_import_skip_later").performClick()
         compose.waitForText("午餐17 · 第2版").performScrollTo().assertIsDisplayed()
         assertThat(runBlocking { upgraded.pendingListImports.entries() }).isEmpty()
     }
@@ -1286,13 +1298,13 @@ class DiscoveryUiTest {
 
         openGuideCard("work-1")
         compose.waitForTag("campus_detail_edit_own_work").assertIsDisplayed().performClick()
-        compose.waitForText("食单规则包").assertIsDisplayed()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
 
         compose.onNodeWithContentDescription("返回").performClick()
-        compose.waitForTag("creator_my_published_works").assertIsDisplayed()
-        compose.onNodeWithText("我的已发布食单").assertIsDisplayed()
-        compose.onNodeWithTag("creator_edit_work_work-1").performClick()
-        compose.waitForText("食单规则包").assertIsDisplayed()
+        compose.waitForTag("my_food_list_item_work:work-1").assertIsDisplayed()
+        compose.onNodeWithText("食堂").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_list_item_work:work-1").performClick()
+        compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
     }
 
     @Test
