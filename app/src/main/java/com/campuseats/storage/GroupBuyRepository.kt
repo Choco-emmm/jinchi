@@ -1224,7 +1224,7 @@ class GroupBuyRepository(
             recordChange(activityId, ActivityChangeKind.NOTE_CHANGED,
                 ChangeEvidenceSource.MANUAL, detail = cleanNote)
         }
-        if (cleanPointId != null) {
+        if (cleanPointId != null && existing.disposition != GroupBuyDisposition.JOINED) {
             val resolvedSourceId = watchSourceId?.takeIf { it.isNotBlank() }
                 ?: watchSourceDao.listForMerchant(existing.merchantId).singleOrNull()?.id
             if (resolvedSourceId != null) {
@@ -1235,6 +1235,38 @@ class GroupBuyRepository(
         }
         requireNotNull(activityDao.getById(activityId)).toDomainWithLinks()
     }
+
+    /** 撤销单场校园团餐跟团记录，只还原本地活动状态，不触碰其他活动、订单或用餐记录。 */
+    suspend fun undoCampusJoin(snapshot: CampusJoinUndoSnapshot): GroupBuyActivity =
+        database.withTransaction {
+            val existing = requireNotNull(activityDao.getById(snapshot.activityId)?.toDomainWithLinks()) {
+                "开团活动不存在"
+            }
+            require(existing.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
+                "仅校园团餐可撤销跟团记录"
+            }
+            val now = clock.nowEpochMillis()
+            val restored = existing.copy(
+                disposition = snapshot.previousDisposition,
+                isClosed = snapshot.previousIsClosed,
+                manuallyEdited = snapshot.previousManuallyEdited,
+                actualPickupPointId = snapshot.previousActualPickupPointId,
+                pickupNote = snapshot.previousPickupNote,
+                updatedAtEpochMillis = now,
+            )
+            upsertActivity(entityOf(restored))
+            if (existing.disposition == GroupBuyDisposition.JOINED &&
+                snapshot.previousDisposition != GroupBuyDisposition.JOINED
+            ) {
+                recordChange(
+                    activityId = snapshot.activityId,
+                    kind = ActivityChangeKind.CANCELED,
+                    source = ChangeEvidenceSource.MANUAL,
+                    recordedAt = now,
+                )
+            }
+            requireNotNull(activityDao.getById(snapshot.activityId)).toDomainWithLinks()
+        }
 
     /** 校园团餐「已取餐 / 结束」：置为已结束，立即退出首页待取餐。 */
     suspend fun completeCampusActivity(activityId: String): GroupBuyActivity {

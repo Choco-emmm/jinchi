@@ -199,6 +199,11 @@ class DurableInboxConsumerService(
                     val failure = recordDeliveryProgress(entry)
                     writeAudit(entry, outcome, rejectReason = failure?.let { "配送处理失败：$it" })
                 } else {
+                    if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
+                        outcome.activities.firstOrNull()?.id?.let { firstId ->
+                            runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
+                        }
+                    }
                     val (collapsed, collapseReason) = maybeCollapse(entry, outcome)
                     writeAudit(entry, outcome, rejectReason = collapseReason, cleaned = collapsed)
                 }
@@ -222,6 +227,11 @@ class DurableInboxConsumerService(
                     writeAudit(entry, outcome, rejectReason = failure?.let { "配送处理失败：$it" } ?: "纯履约到货 / 存柜通知")
                 }
                 else -> {
+                    if (outcome is GroupBuyCaptureOutcome.AutoPromoted && outcome.createdCount > 0) {
+                        outcome.activities.firstOrNull()?.id?.let { firstId ->
+                            runCatching { preferences?.recordFirstCapturedGroupBuyActivity(firstId) }
+                        }
+                    }
                     val (collapsed, collapseReason) = maybeCollapse(entry, outcome)
                     writeAudit(entry, outcome, rejectReason = collapseReason, cleaned = collapsed)
                 }

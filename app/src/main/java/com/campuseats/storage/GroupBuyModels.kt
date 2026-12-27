@@ -431,6 +431,26 @@ data class GroupBuyActivity(
         "${activityMode.displayName}·${fulfillmentLabel(orders)}"
 }
 
+/** 校园团餐一键跟团前的本地状态快照，用于底部提示条「撤销」精准还原单场活动。 */
+data class CampusJoinUndoSnapshot(
+    val activityId: String,
+    val previousDisposition: GroupBuyDisposition,
+    val previousIsClosed: Boolean,
+    val previousManuallyEdited: Boolean,
+    val previousActualPickupPointId: String?,
+    val previousPickupNote: String?,
+)
+
+fun GroupBuyActivity.toCampusJoinUndoSnapshot(): CampusJoinUndoSnapshot =
+    CampusJoinUndoSnapshot(
+        activityId = id,
+        previousDisposition = disposition,
+        previousIsClosed = isClosed,
+        previousManuallyEdited = manuallyEdited,
+        previousActualPickupPointId = actualPickupPointId,
+        previousPickupNote = pickupNote,
+    )
+
 data class GroupBuyActivityDraft(
     val id: String? = null,
     val merchantId: String,

@@ -75,8 +75,16 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class RuleSyncUiTest {
-    @get:Rule val compose = createComposeRule()
+    private val compose = createComposeRule()
     @get:Rule val tempFolder = TemporaryFolder()
+    @get:Rule val ruleChain: org.junit.rules.TestRule = org.junit.rules.RuleChain
+        .outerRule(object : org.junit.rules.ExternalResource() {
+            override fun after() {
+                if (::container.isInitialized) container.database.close()
+                if (::scope.isInitialized) scope.cancel()
+            }
+        })
+        .around(compose)
 
     private lateinit var scope: CoroutineScope
     private lateinit var container: AppContainer
@@ -112,8 +120,7 @@ class RuleSyncUiTest {
 
     @After
     fun tearDown() {
-        container.database.close()
-        scope.cancel()
+        // 数据库与协程作用域在 ruleChain 外层关闭，确保 Compose 先释放 Room 流订阅，避免 SQLiteConnectionPool closed 竞态。
     }
 
     @Test

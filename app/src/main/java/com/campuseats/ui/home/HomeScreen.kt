@@ -2,6 +2,7 @@ package com.campuseats.ui.home
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -102,6 +103,7 @@ data class HomeScreenSlots(
     val keepAliveHint: (@Composable () -> Unit)? = null,
     val urgentBanner: (@Composable () -> Unit)? = null,
     val updateBanner: (@Composable () -> Unit)? = null,
+    val firstCaptureFeedback: (@Composable () -> Unit)? = null,
     val profileUpdateEntry: (@Composable () -> Unit)? = null,
     val profileUpdatePrompt: (@Composable () -> Unit)? = null,
     val eatQuickCapture: @Composable () -> Unit = {},
@@ -109,6 +111,7 @@ data class HomeScreenSlots(
     val priceCheckSection: @Composable () -> Unit = {},
     val groupQuickCapture: @Composable () -> Unit = {},
     val groupActivityContent: (@Composable (List<MerchantProfile>, ActivityListSegment, GroupBuyActivityMode?) -> Unit)? = null,
+    val groupBottomOverlay: (@Composable () -> Unit)? = null,
     val onConsumeStock: ((PantryItem) -> Unit)? = null,
     val onEditStock: ((PantryItem) -> Unit)? = null,
     val pantryNotice: (@Composable () -> Unit)? = null,
@@ -204,12 +207,20 @@ fun HomeScreen(
     purchaseOrders: List<com.campuseats.storage.GroupBuyOrder> = emptyList(),
     purchaseStock: List<com.campuseats.storage.PantryItem> = emptyList(),
 ) {
+    val tabState = rememberSaveableStateHolder()
+    var tabName by rememberSaveable { mutableStateOf(HomeTab.TODAY.name) }
     if (mealPlanningOnboardingPending) {
         MealGuide(
             initial = mealPlanningPreferences,
             draft = onboardingDraft,
             onDraftChange = onSaveOnboardingDraft,
             onFinish = onFinishMealPlanningOnboarding,
+            onStartPantryAdd = {
+                tabState.removeState(HomeTab.PANTRY.name)
+                tabName = HomeTab.PANTRY.name
+                slots.quickAdd.onAddPantry?.invoke()
+            },
+            onStartMealRecord = onStartupMeal,
             onSaveOnboardingTaste = onSaveOnboardingTaste,
             onDiscover = onOpenCampusLists,
             onAddMerchant = onCreateMerchant,
@@ -222,8 +233,6 @@ fun HomeScreen(
         )
         return
     }
-    val tabState = rememberSaveableStateHolder()
-    var tabName by rememberSaveable { mutableStateOf(HomeTab.TODAY.name) }
     var campusMeal by rememberSaveable { mutableStateOf<HomeMeal?>(null) }
     // 进入开团 Tab 时分段的预选值：首页兜底直达「待核实」时写入，普通「查看全部」回到可订中。
     var groupInitialMode by rememberSaveable { mutableStateOf<GroupBuyActivityMode?>(null) }
@@ -433,19 +442,30 @@ fun HomeScreen(
                         openFromToday(HomeTab.GROUP_BUYS)
                     },
                 )
-                HomeTab.GROUP_BUYS -> GroupBuysAndLeadsTabBody(
-                    merchants = groupBuyMerchants,
-                    slots = slots,
-                    contentPadding = PaddingValues(0.dp),
-                    initialSegment = groupInitialSegment,
-                    initialMode = groupInitialMode,
-                    onCreateMerchant = { onCreateMerchant(SupplyMode.ONLINE_BAKERY) },
-                    onOpenMerchants = onOpenMerchants,
-                    onOpenMerchantDetail = onOpenMerchantDetail,
-                    onLaunchPreferred = onLaunchPreferred,
-                    onEditMerchant = onEditMerchant,
+                HomeTab.GROUP_BUYS -> Box(
                     modifier = Modifier.fillMaxSize().padding(innerPadding),
-                )
+                ) {
+                    GroupBuysAndLeadsTabBody(
+                        merchants = groupBuyMerchants,
+                        slots = slots,
+                        contentPadding = PaddingValues(0.dp),
+                        initialSegment = groupInitialSegment,
+                        initialMode = groupInitialMode,
+                        onCreateMerchant = { onCreateMerchant(SupplyMode.ONLINE_BAKERY) },
+                        onOpenMerchants = onOpenMerchants,
+                        onOpenMerchantDetail = onOpenMerchantDetail,
+                        onLaunchPreferred = onLaunchPreferred,
+                        onEditMerchant = onEditMerchant,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                    slots.groupBottomOverlay?.let { overlay ->
+                        Box(
+                            modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
+                        ) {
+                            overlay()
+                        }
+                    }
+                }
                 HomeTab.PANTRY -> slots.pantryBody(
                     Modifier.fillMaxSize().padding(innerPadding),
                     PaddingValues(0.dp),
@@ -569,6 +589,7 @@ private fun TodayActionHomeBody(
         // ① 单行异常 / 紧急状态条：空槽位不发射 item，避免首屏在「待核实」等提醒上方多出 spacedBy 空隙。
         slots.keepAliveHint?.let { hint -> item(key = "keep_alive_hint") { hint() } }
         slots.updateBanner?.let { banner -> item(key = "update_banner") { banner() } }
+        slots.firstCaptureFeedback?.let { feedback -> item(key = "first_capture_feedback") { feedback() } }
         slots.urgentBanner?.let { banner -> item(key = "urgent_banner") { banner() } }
         slots.pantryNotice?.let { notice -> item(key = "pantry_notice") { notice() } }
 
@@ -727,10 +748,9 @@ private fun GroupBuysAndLeadsTabBody(
             .fillMaxSize()
             .padding(contentPadding),
 
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        slots.keepAliveHint?.let { hint -> item { hint() } }
         item { slots.groupQuickCapture() }
 
         if (slots.groupActivityContent != null) {
@@ -762,6 +782,8 @@ private fun GroupBuysAndLeadsTabBody(
                 )
             }
         }
+        // 今日页已有保活提示，开团页保留入口并优先展示可订场次。
+        slots.keepAliveHint?.let { hint -> item { hint() } }
     }
 }
 

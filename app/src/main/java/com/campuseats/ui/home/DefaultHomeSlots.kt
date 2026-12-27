@@ -288,6 +288,49 @@ internal fun rememberDefaultHomeSlots(
         }
     }
 
+    // 首次真实捕获开团反馈（U06）：仅在真实通知首次新增开团后展示一次，展示即持久化防重复，活动已删则静默跳过。
+    val firstCapturedState by remember(container) {
+        container.preferencesRepository.observeFirstCapturedGroupBuy()
+    }.collectAsStateWithLifecycle(initialValue = com.campuseats.storage.FirstCapturedGroupBuyState())
+    var sessionFirstCaptureActivityId by rememberSaveable { mutableStateOf<String?>(null) }
+    LaunchedEffect(firstCapturedState.activityId, firstCapturedState.feedbackShown) {
+        val pendingId = firstCapturedState.activityId
+        if (pendingId != null && !firstCapturedState.feedbackShown && sessionFirstCaptureActivityId == null) {
+            val loaded = container.groupBuyRepository.getActivity(pendingId)
+            if (loaded != null) {
+                sessionFirstCaptureActivityId = pendingId
+            }
+            container.preferencesRepository.markFirstCapturedGroupBuyFeedbackShown()
+        }
+    }
+    val latchedFirstCaptureActivity by remember(container, sessionFirstCaptureActivityId) {
+        val id = sessionFirstCaptureActivityId
+        if (id == null) {
+            kotlinx.coroutines.flow.flowOf(null)
+        } else {
+            container.groupBuyRepository.observeActivity(id)
+        }
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val firstCaptureFeedbackSlot: (@Composable () -> Unit)? =
+        latchedFirstCaptureActivity?.let { activity ->
+            val activityTitle = merchantNames[activity.merchantId]
+                ?.takeIf { it.isNotBlank() }
+                ?: activity.title()
+            val slot: @Composable () -> Unit = {
+                FirstCaptureFeedbackBanner(
+                    activityTitle = activityTitle,
+                    onViewActivity = {
+                        sessionFirstCaptureActivityId = null
+                        navController.navigate(AppRoutes.groupActivityDetail(activity.id))
+                    },
+                    onDismiss = {
+                        sessionFirstCaptureActivityId = null
+                    },
+                )
+            }
+            slot
+        }
+
     // 紧急截单条只在真有临期开团活动时占位，避免首页首屏留出空白条目。
     val urgentBannerSlot: (@Composable () -> Unit)? = if (urgentActivities.isEmpty()) {
         null
@@ -378,6 +421,7 @@ internal fun rememberDefaultHomeSlots(
     }
 
     return HomeScreenSlots(
+        firstCaptureFeedback = firstCaptureFeedbackSlot,
         pantryNotice = consumedPantryNotice?.let { current ->
             {
                 PantryConsumeResultBar(
@@ -626,6 +670,7 @@ internal fun rememberDefaultHomeSlots(
                     }
                 },
                 nowEpochMillis = container.clock.nowEpochMillis(),
+                aiConfigured = dailyHost.coordinator.aiAvailable,
                 onAskAiForAlternatives = { candidates, complete ->
                     if (candidates.isEmpty()) {
                         showMessage("本餐没有仍可选择的备选")
@@ -732,6 +777,7 @@ internal fun rememberDefaultHomeSlots(
         },
         groupQuickCapture = groupSlots.groupQuickCapture,
         groupActivityContent = groupSlots.groupActivityContent,
+        groupBottomOverlay = groupSlots.groupBottomOverlay,
         onConsumeStock = { eatingStock = it },
         onEditStock = { editingStock = it },
         pantryBody = { bodyModifier, contentPadding ->

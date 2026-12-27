@@ -58,6 +58,17 @@ data class MealAlternative(
 )
 
 /**
+ * 本餐「这次不考虑」的开团活动：仅对指定用餐日、餐次与活动 ID 生效。
+ * 不修改商家印象、关注记录、活动状态或长期偏好；下一餐或同店下次开团不受影响。
+ */
+@kotlinx.serialization.Serializable
+data class MealDismissedActivity(
+    val day: Long,
+    val slot: MealSlot,
+    val activityId: String,
+)
+
+/**
  * 单品临时餐次备选（B06）：只保留选餐需要的快照资料（菜名、来源、位置、参考价），
  * 不要求永久建店；实际选定后再决定是否保存商家。
  * 单独存在偏好键 `meal_dish_alternatives`，旧数据缺键时按空列表处理。

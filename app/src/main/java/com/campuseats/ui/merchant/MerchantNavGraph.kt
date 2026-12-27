@@ -354,6 +354,9 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val suspectedForMerchant by remember(merchantId) {
             container.merchantSuspectedRuleRepository.observeActive(merchantId)
         }.collectAsState(initial = emptyList())
+        val recentInboxForMerchant by remember(merchantId) {
+            container.durableInboxRepository.observeRecentEntries(merchantId)
+        }.collectAsState(initial = emptyList())
         val trackedEditor = remember(merchantId) { TrackedItemsEditorController() }
 
         val defaultRecordsSlot: @Composable (String) -> Unit = { merchantId ->
@@ -486,6 +489,38 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             publicTemplates = merchantTemplates,
             onOpenNotificationWizard = { onOpenSourceWizardForMerchant(merchantId) },
             onOpenGroupListImport = { onOpenScopedGroupListImport(merchantId) },
+            groupLinkSlot = { detail, sources, onOpenManualBind, onManageSources ->
+                val merchantActivities = groupBuyActivities.filter { it.merchantId == detail.merchant.id }
+                val firstActive = merchantActivities.firstOrNull { activity ->
+                    com.campuseats.storage.MerchantActiveActivitySummary.isVisible(
+                        activity = activity,
+                        orders = ordersByActivity[activity.id].orEmpty(),
+                        importedOrderIds = pantryTracked.importedOrderIds,
+                        nowMillis = container.clock.nowEpochMillis(),
+                    )
+                }
+                MerchantGroupLinkSection(
+                    merchantId = detail.merchant.id,
+                    supplyMode = detail.merchant.supplyMode,
+                    contacts = contactsForMerchant,
+                    watchSources = sources,
+                    inboxEntries = recentInboxForMerchant,
+                    activities = merchantActivities,
+                    ordersByActivity = ordersByActivity,
+                    importedOrderIds = pantryTracked.importedOrderIds,
+                    nowEpochMillis = container.clock.nowEpochMillis(),
+                    zoneId = container.clock.zoneId(),
+                    launcher = container.externalLaunchPort,
+                    showMessage = showMessage,
+                    onLinkManual = onOpenManualBind,
+                    onOpenNotificationWizard = { onOpenSourceWizardForMerchant(merchantId) },
+                    onOpenGroupListImport = { onOpenScopedGroupListImport(merchantId) },
+                    onManageSources = onManageSources,
+                    onOpenFirstActivity = firstActive?.let { activity ->
+                        { navController.navigate(AppRoutes.groupActivityDetail(activity.id)) }
+                    },
+                )
+            },
             smartConfig = { detail, sources ->
                 SmartConfigSection(
                     container, detail.merchant, sources, aiCredentialsConfigured,

@@ -206,8 +206,11 @@ class MultiSourceImportUiTest {
         compose.waitForCondition("committed") {
             runBlocking { container.database.catalogImportDao().all() }.isNotEmpty()
         }
-        // 导入结果提示在本地关注记录落盘之后发出；等待消息入列再核对本机个人资料。
-        compose.waitForCondition("import message") { messages.isNotEmpty() }
+        // U02 导入成功后进入导入完成引导页（含已导入商家计数），并等待本地关注记录落盘。
+        compose.waitForTag("catalog_import_success_guide")
+        compose.waitForCondition("follow records saved") {
+            runBlocking { container.campusFollowStore.list() }.size == 2
+        }
 
         val imported = runBlocking { container.database.catalogImportDao().all() }
         assertThat(imported.map { it.entryId }).containsAtLeast("e1", "e3")
@@ -218,7 +221,6 @@ class MultiSourceImportUiTest {
         assertThat(kept?.merchant?.menuText).isEqualTo("本人价格")
         assertThat(runBlocking { container.database.merchantDao().getAllMerchants() }
             .none { it.id == localId }.not()).isTrue()
-        assertThat(messages.last()).contains("已导入")
 
         // 关注范围只覆盖勾选的条目：w1 仅 e1（不含未勾选的 e2），w2 仅 e3，不扩大成整份清单。
         val follows = runBlocking { container.campusFollowStore.list() }.associateBy { it.workId }

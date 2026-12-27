@@ -154,7 +154,7 @@ class OrderPickupPointSelectionUiTest {
         )
 
         composeRule.onNodeWithTag("activity_pickup_label_a-1", useUnmergedTree = true)
-            .assertTextEquals("取餐点：三饭、南门、东门")
+            .assertTextEquals("截单以群通知为准 · 三饭、南门、东门")
     }
 
     @Test
