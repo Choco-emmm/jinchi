@@ -17,7 +17,7 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.toCampusJoinUndoSnapshot
 import com.campuseats.testutil.FakeClock
-import com.campuseats.testutil.newInMemoryDb
+import com.campuseats.testutil.TestFixtures
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -42,7 +42,7 @@ class QuickFollowSinglePointTest {
     @Before
     fun setUp() {
         val context = ApplicationProvider.getApplicationContext<Context>()
-        db = newInMemoryDb(context)
+        db = TestFixtures.newInMemoryDb(context)
         clock = FakeClock(now, zone)
         merchantRepo = MerchantRepository(db, clock)
         groupBuyRepo = GroupBuyRepository(db, clock)
