@@ -60,9 +60,7 @@ def snapshot(row):
         public["cover"] = content["cover"]
     if "recommendations" in content:
         public["recommendations"] = content["recommendations"]
-    keys = ("name", "supplyMode", "aliases", "groups", "ruleNote", "canteen", "floor", "stall",
-            "publicIntro", "bookingWindowRules", "groupTemplates", "pickupPoints", "messageAccess",
-            "entryKind", "placeId", "placeKind", "parentCanteenId", "recommendedDish")
+    keys = publication.MERCHANT_FIELDS
     public["merchants"] = [{key: m[key] for key in keys if key in m} for m in content["merchants"]]
     publication.validate(public)
     return public

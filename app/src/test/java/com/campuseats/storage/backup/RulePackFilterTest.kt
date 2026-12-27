@@ -18,7 +18,7 @@ class RulePackFilterTest {
         archived: Boolean = false,
     ) = RulePackChoice(
         id = id,
-        merchant = RulePackMerchant(name = name, supplyMode = mode, aliases = aliases, groups = groups),
+        merchant = RulePackMerchant(name = name, supplyMode = mode, aliases = aliases), groups = groups,
         availablePoints = emptyList(),
         stance = stance,
         isArchived = archived,

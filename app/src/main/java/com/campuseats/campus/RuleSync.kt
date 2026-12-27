@@ -48,7 +48,6 @@ data class ShareableMerchantSnapshot(
     val name: String,
     val supplyMode: String,
     val aliases: List<String> = emptyList(),
-    val groups: List<String> = emptyList(),
     val ruleNote: String = "",
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val pickupPoints: List<String> = emptyList(),
@@ -62,7 +61,7 @@ data class ShareableMerchantSnapshot(
 ) {
     fun canonicalFieldValue(field: ShareableField): String = when (field) {
         ShareableField.BASIC_INFO -> syncJson.encodeToString(
-            BasicInfoPayload(name, supplyMode, aliases, groups),
+            BasicInfoPayload(name, supplyMode, aliases),
         )
         ShareableField.BOOKING_WINDOWS -> syncJson.encodeToString(bookingWindowRules)
         ShareableField.PICKUP_POINTS -> syncJson.encodeToString(pickupPoints)
@@ -82,7 +81,6 @@ data class ShareableMerchantSnapshot(
             add(name)
             runCatching { SupplyMode.fromCode(supplyMode).displayName }.getOrNull()?.let { add(it) }
             if (aliases.isNotEmpty()) add("别名 ${aliases.joinToString("、")}")
-            if (groups.isNotEmpty()) add("分组 ${groups.joinToString("、")}")
         }.joinToString(" · ")
         ShareableField.BOOKING_WINDOWS -> if (bookingWindowRules.isEmpty()) {
             "无"
@@ -127,7 +125,6 @@ data class ShareableMerchantSnapshot(
                     name = other.name,
                     supplyMode = other.supplyMode,
                     aliases = other.aliases,
-                    groups = other.groups,
                 )
                 ShareableField.BOOKING_WINDOWS -> result.copy(bookingWindowRules = other.bookingWindowRules)
                 ShareableField.PICKUP_POINTS -> result.copy(pickupPoints = other.pickupPoints)
@@ -184,7 +181,6 @@ data class ShareableMerchantSnapshot(
             name = if (ShareableField.BASIC_INFO in fields) merged.name else target.name,
             supplyMode = if (ShareableField.BASIC_INFO in fields) merged.supplyMode else target.supplyMode,
             aliases = if (ShareableField.BASIC_INFO in fields) merged.aliases else target.aliases,
-            groups = if (ShareableField.BASIC_INFO in fields) merged.groups else target.groups,
             channels = emptyList(),
             ruleNote = if (ShareableField.RULE_NOTE in fields) merged.ruleNote.ifBlank { null } else target.ruleNote,
             bookingWindowRules = if (ShareableField.BOOKING_WINDOWS in fields) {
@@ -264,7 +260,6 @@ data class ShareableMerchantSnapshot(
                 name = merchant.name.trim(),
                 supplyMode = merchant.supplyMode,
                 aliases = merchant.aliases.cleanSorted(),
-                groups = merchant.groups.cleanSorted(),
                 ruleNote = merchant.ruleNote?.trim().orEmpty(),
                 bookingWindowRules = canonicalWindows,
                 pickupPoints = pickupPoints.cleanSorted(),
@@ -285,7 +280,6 @@ private data class BasicInfoPayload(
     val name: String,
     val supplyMode: String,
     val aliases: List<String>,
-    val groups: List<String>,
 )
 
 @Serializable

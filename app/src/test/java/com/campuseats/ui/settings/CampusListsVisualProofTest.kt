@@ -166,7 +166,7 @@ class CampusListsVisualProofTest {
     private fun previewPack(): RulePack = RulePackCatalog(
         listOf(
             RulePackChoice("m1", RulePackMerchant(
-                "食堂档口", "CAMPUS_GROUP_MEAL", groups = listOf("早点"),
+                "食堂档口", "CAMPUS_GROUP_MEAL",
                 channels = listOf(RulePackChannel(ChannelPlatform.WEIDIAN, "正门店", "https://example.com/canteen")),
                 ruleNote = "只在上课日发团",
             ), emptyList()),

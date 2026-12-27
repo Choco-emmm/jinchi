@@ -150,6 +150,28 @@ class CampusFollowTest {
     }
 
     @Test
+    fun adoptingBasicInfoKeepsBothLocalGroupsAndTheirOrder() = runBlocking {
+        val container = newContainer(tempFolder.newFolder("private-groups"))
+        val v8 = delivery(8, listOf("e1" to oldMerchant("老张轻食")))
+        val localId = container.commitCatalog(v8, container.previewCatalog(v8)).rows.single().merchantId
+        container.campusFollowStore.follow(work(8, listOf("e1" to "老张轻食")), v8, 1L)
+        val repo = container.merchantRepository
+        val ids = listOf("私有乙", "私有甲").map { repo.createGroup(it).id }
+        ids.forEach { repo.batchAssignGroup(listOf(localId), it, com.campuseats.storage.GroupAssignMode.ATTACH) }
+        val before = container.backupService.exportFull()
+        val v9 = delivery(9, listOf("e1" to oldMerchant("老张新店")))
+        container.campusCatalogUpdateService.apply(
+            work(9, listOf("e1" to "老张新店")), v9,
+            CatalogUpdateSelection(updatedFields = mapOf("e1" to setOf(ShareableField.BASIC_INFO))),
+        )
+        val saved = container.backupService.exportFull()
+        assertThat(saved.merchants.single().name).isEqualTo("老张新店")
+        assertThat(saved.merchants.single().groupIds).containsExactlyElementsIn(ids)
+        assertThat(saved.groups).isEqualTo(before.groups)
+        container.database.close()
+    }
+
+    @Test
     fun updatedFieldAppliesOnlyWhenLocalStillMatchesBaselineAndConflictKeepsManualValue() = runBlocking {
         val container = newContainer(tempFolder.newFolder("follows-2"))
         val v8 = delivery(8, listOf("e1" to oldMerchant("老张轻食")))

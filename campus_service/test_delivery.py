@@ -1,3 +1,7 @@
+from contextlib import closing
+import json
+import sqlite3
+
 from test_auth import ServiceFixture
 from test_publication import sample
 
@@ -37,6 +41,29 @@ class DeliveryTest(ServiceFixture):
             "catalog/deliver", id=work["id"], contentVersion=version or work["contentVersion"],
             entryIds=preview["entryIds"], confirmToken=preview["confirmToken"],
         )
+
+    def test_legacy_groups_never_leave_a_work(self):
+        content = self.content()
+        content["merchants"][0]["groups"] = ["私人甲", "私人乙"]
+        work = self.publish(self.alice, content)
+        self.assertEqual("北区合集", work["content"]["name"])
+        self.assertNotIn("groups", work["content"]["merchants"][0])
+
+        # Simulate rows saved by an older server, including the author copy.
+        with closing(sqlite3.connect(self.server.database)) as db, db:
+            db.execute("UPDATE works SET content=? WHERE id=?", (json.dumps(content), work["id"]))
+            db.execute("UPDATE releases SET content=? WHERE work_id=?", (json.dumps(content), work["id"]))
+        preview = self.preview(work)
+        for response in (self.post("works/mine", self.alice), self.post("admin/works", "admin"),
+                         self.post("works/version", self.alice, id=work["id"], version=1),
+                         self.post("catalog"), preview, self.deliver(work, preview)):
+            self.assertNotIn("私人", str(response))
+            self.assertNotIn("groups", str(response))
+        content["merchants"][0]["ruleNote"] = "改为十点截单"
+        revised = self.post("works/submit", self.alice, id=work["id"], baseVersion=1,
+                            entryIds=work["entryIds"], content=content)
+        self.assertEqual(2, revised["contentVersion"])
+        self.assertNotIn("groups", revised["content"]["merchants"][0])
 
     def report_and_disable(self, work, entry_id, field, value):
         report = self.post(

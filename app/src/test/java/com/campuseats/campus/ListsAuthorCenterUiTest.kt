@@ -138,7 +138,6 @@ class ListsAuthorCenterUiTest {
                 local.merchant.id to RulePackMerchant(
                     name = "柳园早茶",
                     supplyMode = "CAMPUS_GROUP_MEAL",
-                    groups = listOf("早餐"),
                     ruleNote = "本机规则",
                 ),
             ),

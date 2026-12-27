@@ -254,16 +254,14 @@ class BackupService(
 
     suspend fun rulePackCatalog(): RulePackCatalog = database.readRulePackCatalog(clock.nowEpochMillis(), currentVersion)
 
-    /** 食单模板：商家 + 渠道入口 + 自定义分组，剥离立场 / 私人备注 / 用餐记录。 */
+    /** 食单模板：商家与渠道使用文件内编号，不携带本机标识或分组。 */
     suspend fun exportTemplate(): BackupFile {
         val merchants = merchantDao.getAllMerchants()
             .filter { it.deletedAtEpochMillis == null }
             .map { it.toDomain() }
-        val merchantIds = merchants.map { it.id }.toSet()
+        val merchantIds = merchants.mapIndexed { index, shop -> shop.id to "merchant-$index" }.toMap()
         val channels = channelDao.getAllChannels()
             .filter { it.merchantId in merchantIds && it.platform in TEMPLATE_CHANNEL_PLATFORMS }
-        val groups = groupDao.getAllGroups()
-        val refs = merchantDao.getAllCrossRefs()
 
         return BackupFile(
             schemaVersion = BACKUP_SCHEMA_VERSION,
@@ -271,26 +269,25 @@ class BackupService(
             exportedAtEpochMillis = clock.nowEpochMillis(),
             merchants = merchants.map { m ->
                 MerchantDto(
-                    id = m.id,
+                    id = merchantIds.getValue(m.id),
                     name = m.name,
                     aliases = m.aliases,
                     supplyMode = m.supplyMode.code,
                     venueKind = m.venueKind.code,
                     stance = null,
                     noteUrl = null,
-                    groupIds = refs.filter { it.merchantId == m.id }.map { it.groupId }.distinct(),
                     // 同校模板不携带个人归档标记：不写该字段，导入方按未归档处理。
                 )
             },
             // 食单模板剥离场所：places 固定为空，导入方不据此挂靠。
             places = emptyList(),
-            channels = channels.map {
-                it.toDto().copy(
-                    rawTarget = templateChannelTarget(it.platform, it.rawTarget),
+            channels = channels.mapIndexed { index, channel ->
+                channel.toDto().copy(
+                    id = "channel-$index", merchantId = merchantIds.getValue(channel.merchantId),
+                    rawTarget = templateChannelTarget(channel.platform, channel.rawTarget),
                     isPreferred = false,
                 )
             },
-            groups = groups.map { GroupDto(id = it.id, name = it.name, sortOrder = it.sortOrder) },
         )
     }
 

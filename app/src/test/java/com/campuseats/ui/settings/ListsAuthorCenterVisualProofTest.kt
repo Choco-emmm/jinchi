@@ -180,7 +180,7 @@ class ListsAuthorCenterVisualProofTest {
 
     private fun draftCatalog(): RulePackCatalog {
         val shop = RulePackMerchant(
-            name = "柳园早茶", supplyMode = "CAMPUS_GROUP_MEAL", groups = listOf("早点"),
+            name = "柳园早茶", supplyMode = "CAMPUS_GROUP_MEAL",
             channels = listOf(RulePackChannel(ChannelPlatform.WEIDIAN, "正门店", "https://example.com/tea")),
             ruleNote = "只在上课日发团",
         )

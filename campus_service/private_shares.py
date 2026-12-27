@@ -50,6 +50,10 @@ def cleanup(db, now):
     db.execute("DELETE FROM private_issues WHERE created<=?", (now - 60,))
 
 
+def _stored_shop(shop, disabled):
+    return publication.filter_disabled_contacts({k: v for k, v in shop.items() if k in SHOP_FIELDS}, disabled)
+
+
 def _private_shop(shop, data, disabled):
     check(isinstance(shop, dict) and shop.keys() <= SHOP_FIELDS)
     check(len(json.dumps(shop, ensure_ascii=False).encode()) <= 32768)
@@ -101,7 +105,7 @@ def _batch(db, result, disabled, indices):
             if not item.get("includeContacts"):
                 entry["merchant"].pop("contacts", None)
         else:
-            entry = dict(merchant=publication.filter_disabled_contacts(item["merchant"], disabled))
+            entry = dict(merchant=_stored_shop(item["merchant"], disabled))
         items.append(dict(entry, index=i))
     return dict(entries=items, senderAppVersion=sender)
 
@@ -301,7 +305,7 @@ def handle(db, route, data, now):
                 item["hasContacts"] = bool(item["merchant"].pop("contacts", []))
             versions = [item.get("origin", {}).get("version", 0) for item in result["entries"]]
         else:
-            result["merchant"] = publication.filter_disabled_contacts(result["merchant"], disabled)
+            result["merchant"] = _stored_shop(result["merchant"], disabled)
             result["hasContacts"] = bool(result["merchant"].pop("contacts", []))
         token = secrets.token_urlsafe(24)
         result["confirmToken"] = token
@@ -320,7 +324,7 @@ def handle(db, route, data, now):
             if data["versions"][item["index"]] != item.get("origin", {}).get("version", 0):
                 raise ApiError(409, "share_version_changed")
     else:
-        result["merchant"] = publication.filter_disabled_contacts(result["merchant"], disabled)
+        result["merchant"] = _stored_shop(result["merchant"], disabled)
     entries = result["entries"] if batch else [dict(index=0, merchant=result["merchant"])]
     result["importReceipt"] = import_counts.delivery(db, code, now)
     result["checks"] = {str(item["index"]): _receipts(db, item["merchant"]) for item in entries}

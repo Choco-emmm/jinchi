@@ -112,7 +112,6 @@ fun RulePackImportPreviewScreen(
                         diff.channels.forEach { channel ->
                             Text("${channel.platform.displayName} · ${channel.label} · ${channel.rawTarget}", style = MaterialTheme.typography.bodySmall)
                         }
-                        diff.groups.forEach { group -> Text("分组 $group", style = MaterialTheme.typography.bodySmall) }
                         diff.pickupPoints.forEach { point -> Text("常用取餐点 $point", style = MaterialTheme.typography.bodySmall) }
                         diff.missingGroupTemplates.forEach { template ->
                             val ruleCount = template.open.size + template.stop.size + template.block.size +

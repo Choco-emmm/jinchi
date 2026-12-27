@@ -119,9 +119,21 @@ def import_count(db, work_id):
     return row["total"] if row else 0
 
 
+# Older clients included private group names. Only accept them on input.
+MERCHANT_FIELDS = (
+    "name supplyMode aliases canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints "
+    "messageAccess publicIntro entryKind placeId placeKind parentCanteenId recommendedDish"
+).split()
+
+
+def shareable_content(content):
+    keys = (*MERCHANT_FIELDS, "contacts")
+    return dict(content, merchants=[{k: m[k] for k in keys if k in m} for m in content["merchants"]])
+
+
 def work(row, admin=False, db=None):
     result = dict(id=row["id"], reviewToken=review_token(row), status=row["status"], reason=row["reason"], updated=row["updated"],
-                contentVersion=row["version"], content=json.loads(row["content"]),
+                contentVersion=row["version"], content=shareable_content(json.loads(row["content"])),
                 entryIds=json.loads(row["entries"]))
     if db is not None:
         result["importCount"] = import_count(db, row["id"])
@@ -272,8 +284,7 @@ def validate(content):
         prefix = f"merchants[{merchant_index}]"
         fields(
             merchant,
-            "name supplyMode aliases groups canteen floor stall ruleNote bookingWindowRules groupTemplates pickupPoints contacts messageAccess publicIntro "
-            "entryKind placeId placeKind parentCanteenId recommendedDish",
+            " ".join(MERCHANT_FIELDS + ["contacts", "groups"]),
             "name",
             prefix,
         )
@@ -352,7 +363,7 @@ def version(db, owner, data):
     if not row:
         raise ApiError(404, "not_found")
     return dict(id=row["work_id"], status="published", reason="", updated=row["published"],
-                contentVersion=row["version"], content=json.loads(row["content"]),
+                contentVersion=row["version"], content=shareable_content(json.loads(row["content"])),
                 entryIds=json.loads(row["entries"]))
 
 
@@ -374,7 +385,7 @@ def revise(db, owner, row, data, now):
     content, entries = data["content"], data["entryIds"]
     check(isinstance(entries, list) and len(entries) == len(content["merchants"]))
     current = json.loads(row["entries"])
-    saved_content = json.loads(row["content"])
+    saved_content = shareable_content(json.loads(row["content"]))
     saved_content["senderAppVersion"] = content["senderAppVersion"]
     if row["status"] in ("published", "pending") and content == saved_content and all(
         # A null ID on the current published version requests a new entry, even
@@ -402,6 +413,7 @@ def revise(db, owner, row, data, now):
 def submit(db, owner, data, now):
     content = data["content"]
     validate(content)
+    content = shareable_content(content)
     entries = [secrets.token_hex(16) for _ in content["merchants"]]
     if "id" in data:
         key = data["id"]
@@ -409,7 +421,7 @@ def submit(db, owner, data, now):
         if not row:
             raise ApiError(404, "not_found")
         if row["version"]:
-            return revise(db, owner, row, data, now)
+            return revise(db, owner, row, dict(data, content=content), now)
         if row["status"] != "returned":
             raise ApiError(409, "stale")
         db.execute("UPDATE works SET status='pending',reason='',updated=?,content=?,entries=? WHERE id=?",
@@ -438,13 +450,13 @@ def review(db, data, now):
     version = row["version"]
     reason = ""
     if action == "approve":
-        content = json.loads(row["content"])
+        content = shareable_content(json.loads(row["content"]))
         validate(content)
         reviewed = contact_review(data["entryIds"], content)
         check(data.get("reviewedContacts", []) == reviewed)
         version += 1
         db.execute("INSERT INTO releases VALUES (?,?,?,?,?)",
-                   (key, version, now, row["content"], row["entries"]))
+                   (key, version, now, json.dumps(content), row["entries"]))
         db.executemany(
             "INSERT INTO release_contacts VALUES (?,?,?,?,?,?)",
             [(key, version, item["entryId"], item["index"], field, ref)
