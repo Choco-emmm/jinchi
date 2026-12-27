@@ -72,6 +72,15 @@ fun offeredPickupPointsFor(
     return supportedPoints.filter { it.id in activity.offeredPickupPointIds }
 }
 
+/**
+ * 返回本场活动唯一确定的有效取餐点；若存在 0 个或多个候选点则返回 null。
+ * 供列表与详情页「我已下单 / 补记已下单」决定是否走一键直记。
+ */
+fun singleConfirmedPickupPoint(
+    activity: GroupBuyActivity,
+    points: List<PickupPoint>,
+): PickupPoint? = offeredPickupPointsFor(activity, points).singleOrNull()
+
 /** 一场活动定位到的发团来源，以及该来源上次选择的取餐点。 */
 data class ActivityPickupMemory(
     val sourceId: String,
