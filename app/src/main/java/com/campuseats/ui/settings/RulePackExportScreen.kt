@@ -97,7 +97,7 @@ fun RulePackExportScreen(
     var coverKind by remember { mutableStateOf(draft?.cover?.kind ?: ListCover.KIND_COLLAGE) }
     var coverIllustration by remember { mutableStateOf(draft?.cover?.illustration.orEmpty()) }
     var selected by remember {
-        mutableStateOf(draft?.merchants?.keys.orEmpty().ifEmpty { initialSelectedIds })
+        mutableStateOf(if (draft != null) draft.merchants.keys else initialSelectedIds)
     }
     var edits by remember { mutableStateOf(draft?.merchants.orEmpty()) }
     var contacts by remember {
@@ -429,7 +429,7 @@ fun RulePackExportScreen(
                                     },
                                 )
                             },
-                            enabled = !busy && (selected.isNotEmpty() || recommendations.isNotEmpty()),
+                            enabled = !busy && (draft != null || selected.isNotEmpty() || recommendations.isNotEmpty() || name.isNotBlank()),
                             modifier = Modifier.fillMaxWidth(),
                         ) { Text("保存草稿") }
                     }

@@ -54,6 +54,20 @@ data class CampusListDraft(
     }
 }
 
+fun CampusListDraft.displayTitle(): String {
+    val trimmedName = name.trim()
+    if (trimmedName.isNotEmpty()) return trimmedName
+    val merchantName = merchants.values.firstNotNullOfOrNull { it.name.trim().ifEmpty { null } }
+    if (merchantName != null) {
+        return if (merchants.size > 1) "${merchantName}等 ${merchants.size} 家" else merchantName
+    }
+    val recommendationName = recommendations.firstNotNullOfOrNull { it.name.trim().ifEmpty { null } }
+    if (recommendationName != null) {
+        return if (recommendations.size > 1) "${recommendationName}等 ${recommendations.size} 项" else recommendationName
+    }
+    return "未命名食单草稿"
+}
+
 class CampusListDraftStore(private val directory: File) {
     suspend fun list(): List<CampusListDraft> = withContext(Dispatchers.IO) {
         directory.listFiles().orEmpty().filter { it.extension == "json" }

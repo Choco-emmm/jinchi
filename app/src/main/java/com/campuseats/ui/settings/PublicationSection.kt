@@ -14,6 +14,7 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.campus.*
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackContact
+import com.campuseats.storage.backup.displayTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -53,7 +54,7 @@ internal fun PublicationSection(
                 draft.workId == null -> "投稿"
                 else -> "重新投稿"
             }
-            Text("$action · ${draft.name.ifBlank { draft.merchants.values.first().name }}")
+            Text("$action · ${draft.displayTitle()}")
         }
     }
     if (active == null) return

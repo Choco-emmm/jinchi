@@ -5,6 +5,7 @@ import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.ENTRY_KIND_MERCHANT
 import com.campuseats.storage.backup.ENTRY_KIND_PLACE
 import com.campuseats.storage.backup.ListCover
+import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.MAX_LIST_THEMES
 import com.campuseats.storage.backup.PLACE_ENTRY_SUPPLY_MODE
 import com.campuseats.storage.backup.RecommendedDish
@@ -14,6 +15,7 @@ import com.campuseats.storage.backup.RulePack
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.storage.backup.displayTitle
 import com.campuseats.storage.backup.normalizeThemes
 import com.campuseats.storage.backup.normalized
 import com.campuseats.storage.backup.validated
@@ -217,5 +219,104 @@ class ListContentModelTest {
         // 身份来自稳定 ID，canteen/stall 位置文本不参与归属。
         assertThat(placeEntry.canteen).isNull()
         assertThat(placeEntry.stall).isNull()
+    }
+
+    @Test
+    fun displayTitleFollowsPriorityRules() {
+        val baseId = UUID.randomUUID().toString()
+        val merchantA = merchant("柳园早茶", "CAMPUS_GROUP_MEAL")
+        val merchantB = merchant("二楼奶茶", "DELIVERY")
+        val itemA = ListRecommendation(kind = ListRecommendation.KIND_ITEM, name = " 泰式打抛饭 ")
+        val itemB = ListRecommendation(kind = ListRecommendation.KIND_ITEM, name = "冰美式")
+        val placeA = ListRecommendation(kind = ListRecommendation.KIND_PLACE, name = "三食堂")
+
+        // Priority 1: trimmed draft name
+        val titled = CampusListDraft(
+            id = baseId, name = "  东区必吃  ", author = "", note = "",
+            merchants = mapOf("m1" to merchantA),
+            recommendations = listOf(itemA),
+        )
+        assertThat(titled.displayTitle()).isEqualTo("东区必吃")
+
+        // Priority 2: single and multiple merchants (skip blank names)
+        val blankMerchant = merchant("   ", "DELIVERY")
+        val singleMerchant = titled.copy(name = "  ", merchants = mapOf("m0" to blankMerchant, "m1" to merchantA))
+        assertThat(singleMerchant.displayTitle()).isEqualTo("柳园早茶等 2 家")
+        val soleMerchant = titled.copy(name = "", merchants = mapOf("m1" to merchantA))
+        assertThat(soleMerchant.displayTitle()).isEqualTo("柳园早茶")
+        val multiMerchants = titled.copy(name = "", merchants = mapOf("m1" to merchantA, "m2" to merchantB))
+        assertThat(multiMerchants.displayTitle()).isEqualTo("柳园早茶等 2 家")
+
+        // Priority 3: single and multiple recommendations when merchants empty or blank
+        val singleItem = titled.copy(name = "", merchants = emptyMap(), recommendations = listOf(itemA))
+        assertThat(singleItem.displayTitle()).isEqualTo("泰式打抛饭")
+        val multiItems = titled.copy(name = " ", merchants = emptyMap(), recommendations = listOf(itemA, itemB))
+        assertThat(multiItems.displayTitle()).isEqualTo("泰式打抛饭等 2 项")
+        val singlePlace = titled.copy(name = "", merchants = emptyMap(), recommendations = listOf(placeA))
+        assertThat(singlePlace.displayTitle()).isEqualTo("三食堂")
+
+        // Priority 4: fallback when everything is blank
+        val blankAll = titled.copy(
+            name = "   ",
+            merchants = mapOf("m0" to blankMerchant),
+            recommendations = listOf(ListRecommendation(name = "  ")),
+        )
+        assertThat(blankAll.displayTitle()).isEqualTo("未命名食单草稿")
+        val emptyDraft = CampusListDraft(id = baseId, name = "", author = "", note = "", merchants = emptyMap())
+        assertThat(emptyDraft.displayTitle()).isEqualTo("未命名食单草稿")
+    }
+
+    @Test
+    fun draftStoreRoundTripsAllFourDraftKinds() = runBlocking {
+        val pureItem = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "",
+            author = "",
+            note = "纯单品草稿",
+            merchants = emptyMap(),
+            recommendations = listOf(
+                ListRecommendation(kind = ListRecommendation.KIND_ITEM, name = "卤肉饭", merchantName = "阿婆饭"),
+            ),
+        )
+        val purePlace = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "  ",
+            author = "",
+            note = "纯场所草稿",
+            merchants = emptyMap(),
+            recommendations = listOf(
+                ListRecommendation(kind = ListRecommendation.KIND_PLACE, name = "二食堂"),
+            ),
+        )
+        val emptyDraft = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "",
+            author = "",
+            note = "",
+            merchants = emptyMap(),
+            recommendations = emptyList(),
+        )
+        val legacyMerchant = CampusListDraft(
+            id = UUID.randomUUID().toString(),
+            name = "",
+            author = "",
+            note = "旧商家草稿",
+            merchants = mapOf("m1" to merchant("柳园早茶", "CAMPUS_GROUP_MEAL")),
+        )
+
+        val store = CampusListDraftStore(tempFolder.newFolder("all_four_drafts"))
+        listOf(pureItem, purePlace, emptyDraft, legacyMerchant).forEach { store.save(it) }
+
+        val byId = store.list().associateBy { it.id }
+        assertThat(byId.keys).containsExactly(pureItem.id, purePlace.id, emptyDraft.id, legacyMerchant.id)
+        assertThat(byId.getValue(pureItem.id).displayTitle()).isEqualTo("卤肉饭")
+        assertThat(byId.getValue(pureItem.id).merchants).isEmpty()
+        assertThat(byId.getValue(purePlace.id).displayTitle()).isEqualTo("二食堂")
+        assertThat(byId.getValue(purePlace.id).merchants).isEmpty()
+        assertThat(byId.getValue(emptyDraft.id).displayTitle()).isEqualTo("未命名食单草稿")
+        assertThat(byId.getValue(emptyDraft.id).merchants).isEmpty()
+        assertThat(byId.getValue(emptyDraft.id).recommendations).isEmpty()
+        assertThat(byId.getValue(legacyMerchant.id).displayTitle()).isEqualTo("柳园早茶")
+        assertThat(byId.getValue(legacyMerchant.id).merchants).hasSize(1)
     }
 }

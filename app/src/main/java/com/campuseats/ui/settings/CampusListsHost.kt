@@ -48,6 +48,7 @@ import com.campuseats.campus.select
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackCatalog
+import com.campuseats.storage.backup.displayTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
@@ -438,7 +439,7 @@ private fun CreatorDraftRows(
     }
     drafts.forEach { draft ->
         OutlinedButton(onClick = { onEdit(draft) }, enabled = !busy, modifier = Modifier.fillMaxWidth()) {
-            Text(draft.name.ifBlank { draft.merchants.values.first().name + "等 ${draft.merchants.size} 家" })
+            Text(draft.displayTitle())
         }
         if (draft.sourceWorkId != null) {
             val sourceWork = catalogWorks.firstOrNull { it.id == draft.sourceWorkId }
