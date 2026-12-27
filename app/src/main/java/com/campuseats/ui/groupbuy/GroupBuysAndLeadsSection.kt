@@ -964,7 +964,7 @@ fun GroupBuysAndLeadsSection(
         val mode = activity?.activityMode ?: merchants.firstOrNull { it.merchant.id == merchantId }
             ?.merchant?.supplyMode?.defaultActivityMode ?: return@let
         if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-            CampusJoinDialog(
+            CampusJoinPickupSheet(
                 activity = activity,
                 points = pickupPointsForMerchant(merchantId),
                 rememberedPointId = activity?.let(rememberedPickupPointIdForActivity)
@@ -2710,61 +2710,6 @@ private fun ActivityPickerSheet(
             }
         }
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun CampusJoinDialog(
-    activity: GroupBuyActivity?,
-    points: List<PickupPoint>,
-    rememberedPointId: String?,
-    onDismiss: () -> Unit,
-    onConfirm: (String?, String?) -> Unit,
-) {
-    val isEditingJoin = activity?.disposition == GroupBuyDisposition.JOINED
-    val candidates = activity?.let { offeredPickupPointsFor(it, points) } ?: points
-    var selected by remember(activity?.id) {
-        mutableStateOf((activity?.actualPickupPointId ?: rememberedPointId)?.takeIf { id ->
-            candidates.any { it.id == id }
-        })
-    }
-    var note by remember(activity?.id) { mutableStateOf(activity?.pickupNote.orEmpty()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (isEditingJoin) "修改取餐点 / 速记" else "已跟团") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (candidates.isNotEmpty()) {
-                    Text("实选取餐点（可选）")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        candidates.forEach { point ->
-                            FilterChip(
-                                selected = selected == point.id,
-                                onClick = { selected = point.id.takeUnless { it == selected } },
-                                label = { Text(point.name) },
-                                modifier = Modifier.testTag("campus_join_point_${point.id}"),
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("取餐速记（可选）") },
-                    placeholder = { Text("如：贝果，取餐号 23") },
-                    singleLine = true,
-                    modifier = Modifier.testTag("campus_join_note"),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(selected, note.trim().ifEmpty { null }) },
-                modifier = Modifier.testTag("campus_join_save"),
-            ) { Text(if (isEditingJoin) "保存" else "确认已跟团") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
 }
 
 private sealed interface QuickOrderTarget {
