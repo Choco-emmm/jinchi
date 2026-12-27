@@ -164,9 +164,9 @@ class GroupBuyActivityDetailFlowUiTest {
     fun campusNotJoined_showsJoinRecordAndHint_withoutPickupCompleteAction() {
         mount(campusActivity(GroupBuyDisposition.PENDING))
 
-        composeRule.onNodeWithText("请先在群里下单，今吃只记录跟团，不会替你下单。").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("请先在群里或商家处下单；点击我已下单仅在今吃本地记录，不会替你下单。").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("记跟团").assertIsDisplayed()
+        composeRule.onNodeWithText("我已下单，记到今日").assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_log_meal").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_add_pantry").performScrollTo().assertIsDisplayed()
         // 未跟团不出现取餐完成动作；记录跟团不替用户下单。

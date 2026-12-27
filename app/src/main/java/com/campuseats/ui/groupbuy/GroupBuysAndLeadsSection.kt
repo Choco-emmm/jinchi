@@ -2020,7 +2020,7 @@ private fun ActivityCard(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
-                        Text(if (backfill) "补记跟团" else if (campus) "已跟团" else "记跟团")
+                        Text(if (backfill) "补记已下单" else "我已下单")
                     }
                 }
                 ActivityCardState.JOINED -> {

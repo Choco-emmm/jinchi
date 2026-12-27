@@ -482,9 +482,12 @@ class GroupBuyActivityDetailUiTest {
             CampusEatsApp(container = container, openGroupActivityId = joined.id)
         }
 
-        composeRule.waitForText("来源：午餐群 · 命中开团词“下单”")
-        // 启动直达开团活动 ID 进入详情页而非编辑页
-        composeRule.onNodeWithText("开团活动详情").assertIsDisplayed()
+        // 启动直达开团活动 ID 进入详情页而非编辑页；来源信息收进右上角更多菜单。
+        composeRule.waitForText("开团活动详情").assertIsDisplayed()
+        composeRule.onNodeWithText("来源：午餐群 · 命中开团词“下单”").assertDoesNotExist()
+        composeRule.onNodeWithTag("activity_detail_more").performClick()
+        composeRule.waitForText("来源：午餐群 · 命中开团词“下单”").assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_detail_more_source_info").performClick()
         composeRule.onNodeWithText("编辑开团活动").assertDoesNotExist()
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
 
