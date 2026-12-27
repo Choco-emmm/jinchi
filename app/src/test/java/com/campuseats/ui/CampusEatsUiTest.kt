@@ -183,6 +183,7 @@ class CampusEatsUiTest {
         fun openRulePack() {
             composeRule.waitForTag("food_list_editor_share_publish").performClick()
             composeRule.waitForTag("food_list_editor_open_export").performClick()
+            composeRule.waitForTag("publish_private_share_btn").performScrollTo().performClick()
         }
         click("制作食单")
         composeRule.waitForTag("food_list_editor_title").performClick()
