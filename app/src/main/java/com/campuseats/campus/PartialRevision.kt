@@ -327,7 +327,7 @@ fun computePartialRevisionDiff(
 
     val localByEntry = draft.entryIds.entries.associate { it.value to it.key }
     val base = draft.withOrganization(baseContent, baseWork.entryIds.map { localByEntry[it] ?: it })
-    if (draft.sections != base.sections || draft.entryOrder != base.entryOrder ||
+    if (draft.publicSectionNames(draft.merchants.keys, draftRecs) != base.sections || draft.entryOrder != base.entryOrder ||
         draft.merchantSections != base.merchantSections || draft.recommendationSections != base.recommendationSections
     ) {
         metadataChanges += PartialMetadataChange(PartialMetadataField.ORGANIZATION, "章节或推荐排序已修改")
@@ -450,6 +450,7 @@ fun buildPartialSubmission(
     val organization = if (PartialMetadataField.ORGANIZATION in validMetadata) draft else
         draft.copy(recommendations = baseContent.recommendations).withOrganization(baseContent, baseKeys)
     val keys = nextEntryIds.filterNotNull().map { localByEntry[it] ?: it } + addedLocalKeys
+    val publicSections = organization.publicSectionNames(keys, nextRecs)
     val keyPositions = keys.withIndex().associate { it.value to it.index }
     val recTokens = nextRecs.mapTo(mutableSetOf()) { "r:${it.id}" }
     val order = organization.entryOrder.mapNotNull { token ->
@@ -466,9 +467,9 @@ fun buildPartialSubmission(
         author = baseContent.author.ifBlank { nickname },
         note = nextNote,
         merchants = nextMerchants.mapIndexed { index, merchant ->
-            merchant.copy(section = organization.merchantSections[keys[index]])
+            merchant.copy(section = organization.merchantSections[keys[index]]?.trim()?.takeIf { it in publicSections })
         },
-        sections = organization.sections,
+        sections = publicSections,
         entryOrder = order,
         schemaVersion = RULE_PACK_VERSION,
         senderAppVersion = AppVersion.current,
@@ -476,7 +477,9 @@ fun buildPartialSubmission(
         entrySources = if (hasEntrySources) nextEntrySources else emptyList(),
         themes = nextThemes,
         cover = nextCover,
-        recommendations = nextRecs.map { it.copy(section = organization.recommendationSections[it.id]) },
+        recommendations = nextRecs.map { rec ->
+            rec.copy(section = organization.recommendationSections[rec.id]?.trim()?.takeIf { it in publicSections })
+        },
         scopeKind = nextScope.kind.takeIf { it != SCOPE_SINGLE_CAMPUS },
         scopeTargets = nextScope.targets.takeIf { nextScope.kind == SCOPE_MULTI_CAMPUS },
         region = nextScope.region.takeIf { nextScope.kind == SCOPE_REGION && it.isNotBlank() },

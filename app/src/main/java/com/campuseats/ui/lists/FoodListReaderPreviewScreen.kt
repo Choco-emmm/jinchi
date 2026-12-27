@@ -32,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.campuseats.campus.publicSectionNames
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackMerchant
@@ -141,7 +142,7 @@ fun buildReaderPreviewModel(
         }
     }
 
-    val normalizedSections = FoodListSections.normalizedSections(filteredDraft.sections)
+    val normalizedSections = filteredDraft.publicSectionNames(filteredMerchants.keys, filteredRecs)
     val groupedPreviewSections = if (normalizedSections.isEmpty()) {
         emptyList()
     } else {
