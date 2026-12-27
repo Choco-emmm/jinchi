@@ -43,6 +43,7 @@ import com.campuseats.campus.buildDraftUpdatePreview
 import com.campuseats.campus.catalog
 import com.campuseats.campus.select
 import com.campuseats.core.AppContainer
+import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.backup.CREATOR_DRAFT_BACKUP_DEFAULT_FILENAME
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.CreatorDraftBackup
@@ -114,6 +115,8 @@ internal fun CampusListsHost(
     var resumeCode by remember { mutableStateOf(false) }
     var pendingResume by remember { mutableStateOf<com.campuseats.storage.backup.PendingListImports.Entry?>(null) }
     var showDraftBackupDialog by remember { mutableStateOf(false) }
+    val editorMenuItems by container.menuItemRepository.observeAllMenuItems().collectAsState(initial = emptyList())
+    val editorPlaces by container.placeRepository.observePlaces().collectAsState(initial = emptyList())
 
     val exportDraftBackupLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("application/json"),
@@ -290,6 +293,28 @@ internal fun CampusListsHost(
         return
     }
 
+    if (showDraftBackupDialog) {
+        DraftBackupDialog(
+            draftCount = drafts.size,
+            busy = busy,
+            onExport = {
+                runCatching {
+                    exportDraftBackupLauncher.launch(CREATOR_DRAFT_BACKUP_DEFAULT_FILENAME)
+                }.onFailure {
+                    onMessage("无法打开文件选择器，请重试")
+                }
+            },
+            onRestore = {
+                runCatching {
+                    restoreDraftBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
+                }.onFailure {
+                    onMessage("无法打开文件选择器，请重试")
+                }
+            },
+            onDismiss = { showDraftBackupDialog = false },
+        )
+    }
+
     val activeEditingDraft = editing
     val activeEditorCatalog = catalog
     if (activeEditingDraft != null && activeEditorCatalog != null) {
@@ -314,7 +339,26 @@ internal fun CampusListsHost(
                 exportDraft = latestDraft
                 exportCatalog = latestDraft.resume(activeEditorCatalog)
             },
-            onOpenBackup = onOpenBackup,
+            onOpenBackup = { showDraftBackupDialog = true },
+            places = editorPlaces,
+            menuItems = editorMenuItems,
+            onSaveManualToMerchantLibrary = { entry ->
+                scope.launch {
+                    runCatchingUnlessCancelled {
+                        val merchantName = entry.merchantName.ifBlank { entry.name }
+                        container.merchantRepository.createQuickMerchant(
+                            name = merchantName,
+                            supplyMode = SupplyMode.ON_SITE,
+                        )
+                        container.backupService.rulePackCatalog()
+                    }.onSuccess { refreshed ->
+                        catalog = autosaveController.currentDraft.value.resume(refreshed)
+                        onMessage("已同步保存到本机商家库")
+                    }.onFailure {
+                        onMessage("未能保存到本机商家库，请重试")
+                    }
+                }
+            },
         )
         return
     }
@@ -325,28 +369,6 @@ internal fun CampusListsHost(
             onCancel = { if (!busy) mergePreview = null },
             onSkip = { saveMerged(DraftMergeSelection(), skipped = true) },
             onConfirm = { selection -> saveMerged(selection) },
-        )
-    }
-
-    if (showDraftBackupDialog) {
-        DraftBackupDialog(
-            draftCount = drafts.size,
-            busy = busy,
-            onExport = {
-                runCatching {
-                    exportDraftBackupLauncher.launch(CREATOR_DRAFT_BACKUP_DEFAULT_FILENAME)
-                }.onFailure {
-                    onMessage("无法打开文件选择器，请重试")
-                }
-            },
-            onRestore = {
-                runCatching {
-                    restoreDraftBackupLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
-                }.onFailure {
-                    onMessage("无法打开文件选择器，请重试")
-                }
-            },
-            onDismiss = { showDraftBackupDialog = false },
         )
     }
 
@@ -448,11 +470,14 @@ internal fun CampusListsHost(
                             if (!busy) {
                                 busy = true
                                 scope.launch {
-                                    val draft = newPrivateDraft(name, author?.id)
                                     runCatchingUnlessCancelled {
-                                        store.save(draft)
-                                        store.list()
-                                    }.onSuccess { updated ->
+                                        val now = container.clock.nowEpochMillis()
+                                        val created = store.createPrivate(name, now)
+                                        val owned = author?.id?.let { ownerId ->
+                                            created.copy(owner = ownerId).also { store.save(it) }
+                                        } ?: created
+                                        owned to store.list()
+                                    }.onSuccess { (draft, updated) ->
                                         drafts = updated
                                         draftRefresh++
                                         syncRefresh++
