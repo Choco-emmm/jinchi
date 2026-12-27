@@ -81,6 +81,70 @@ fun singleConfirmedPickupPoint(
     points: List<PickupPoint>,
 ): PickupPoint? = offeredPickupPointsFor(activity, points).singleOrNull()
 
+/** 多取餐点选择面板的预选原因，用于解释为何预选或为何留空。 */
+enum class PreselectionReason {
+    /** 已记录在本场活动上的取餐点（编辑场景）。 */
+    ACTIVITY_SELECTED,
+    /** 上次曾用点仍在本场支持范围内且无同名歧义。 */
+    REMEMBERED,
+    /** 上次曾用点已不在本场支持范围或已失效。 */
+    REMEMBERED_UNAVAILABLE,
+    /** 上次曾用点在本场候选中存在同名（如多校区同名），不自动预选。 */
+    AMBIGUOUS_NAME,
+    /** 本场无可用支持点。 */
+    NO_CANDIDATES,
+    /** 无可用预选。 */
+    NONE,
+}
+
+data class PickupPointPreselection(
+    val selectedPointId: String?,
+    val reason: PreselectionReason,
+)
+
+/** 规范化取餐点名称，仅用于检测多校区同名歧义。 */
+internal fun normalizePickupPointName(raw: String): String =
+    raw.trim().lowercase().replace(WHITESPACE_REGEX, "")
+
+/** 返回在候选列表中出现不止一次的规范化名称集合（如多校区同名北门）。 */
+fun ambiguousPickupPointNames(candidates: List<PickupPoint>): Set<String> =
+    candidates
+        .distinctBy { it.id }
+        .groupBy { normalizePickupPointName(it.name) }
+        .filter { (key, list) -> key.isNotEmpty() && list.size > 1 }
+        .keys
+
+/**
+ * 解析多取餐点选择面板的初始预选结果：
+ * 1. 若活动已显式记录有效取餐点（编辑场景），保留该选择；
+ * 2. 否则，若上次记忆仍在本场候选中，且名称无同名歧义，则预选；
+ * 3. 若候选为空、上次点位已失效、或存在同名歧义，均返回 null，不错误预选。
+ */
+fun resolveInitialPickupPointSelection(
+    candidates: List<PickupPoint>,
+    existingSelectedPointId: String?,
+    rememberedPointId: String?,
+): PickupPointPreselection {
+    val distinct = candidates.distinctBy { it.id }
+    if (distinct.isEmpty()) {
+        return PickupPointPreselection(null, PreselectionReason.NO_CANDIDATES)
+    }
+    val byId = distinct.associateBy { it.id }
+    if (!existingSelectedPointId.isNullOrBlank() && existingSelectedPointId in byId) {
+        return PickupPointPreselection(existingSelectedPointId, PreselectionReason.ACTIVITY_SELECTED)
+    }
+    if (rememberedPointId.isNullOrBlank()) {
+        return PickupPointPreselection(null, PreselectionReason.NONE)
+    }
+    val remembered = byId[rememberedPointId]
+        ?: return PickupPointPreselection(null, PreselectionReason.REMEMBERED_UNAVAILABLE)
+    val ambiguous = ambiguousPickupPointNames(distinct)
+    if (normalizePickupPointName(remembered.name) in ambiguous) {
+        return PickupPointPreselection(null, PreselectionReason.AMBIGUOUS_NAME)
+    }
+    return PickupPointPreselection(remembered.id, PreselectionReason.REMEMBERED)
+}
+
 /** 一场活动定位到的发团来源，以及该来源上次选择的取餐点。 */
 data class ActivityPickupMemory(
     val sourceId: String,

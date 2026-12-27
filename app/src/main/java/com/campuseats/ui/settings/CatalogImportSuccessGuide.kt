@@ -207,6 +207,9 @@ internal fun CatalogImportSuccessGuide(
     onStartFlipping: () -> Unit,
     onBrowseList: () -> Unit,
     onSkipLater: () -> Unit,
+    groupRecommendations: List<MerchantGroupLinkRecommendation> = emptyList(),
+    hasNotificationAccess: Boolean = true,
+    onOpenRecommendations: () -> Unit = onBatchLink,
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
     val bannerBg = if (isDark) MaterialTheme.colorScheme.secondaryContainer else ToastGold
@@ -429,10 +432,65 @@ internal fun CatalogImportSuccessGuide(
                         }
                     }
                     HorizontalDivider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.6f))
+                    val unlinkedRecs = groupRecommendations.filter { it.merchant.localId !in boundMerchantIds }
+                    val recByMerchantId = unlinkedRecs.associateBy { it.merchant.localId }
+                    val highRecCount = unlinkedRecs.count { it.confidence == GroupMatchConfidence.HIGH }
+                    val hasUnlinkedGroupBuy = groupBuyItems.any { it.localId !in boundMerchantIds }
+                    if (!hasNotificationAccess && hasUnlinkedGroupBuy) {
+                        Text(
+                            "开启通知权限后可自动推荐已收到的微信群，目前仍可手动填写。",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier
+                                .padding(vertical = 6.dp)
+                                .testTag("catalog_import_no_permission_hint"),
+                        )
+                    } else if (unlinkedRecs.isNotEmpty()) {
+                        Surface(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 6.dp)
+                                .testTag("catalog_import_recommendation_banner"),
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.5f),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    if (highRecCount > 0) {
+                                        "找到 ${unlinkedRecs.size} 个可能匹配的群（$highRecCount 个高匹配）"
+                                    } else {
+                                        "找到 ${unlinkedRecs.size} 个需要核对的群"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                TextButton(
+                                    onClick = onOpenRecommendations,
+                                    modifier = Modifier.testTag("catalog_import_open_recommendations"),
+                                ) {
+                                    Text(if (highRecCount > 0) "去确认" else "去选择", fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
                     displayedGroupItems.forEach { item ->
                         val isBound = item.localId in boundMerchantIds
+                        val recommendedLabel = if (!isBound) {
+                            recByMerchantId[item.localId]
+                                ?.takeIf { it.confidence == GroupMatchConfidence.HIGH }
+                                ?.candidates?.firstOrNull()?.groupName
+                                ?.let { "推荐：$it" }
+                        } else null
                         ImportedMerchantRow(
                             item = item,
+                            subtitleOverride = recommendedLabel,
                             trailing = {
                                 if (isBound) {
                                     Row(
@@ -527,6 +585,7 @@ internal fun CatalogImportSuccessGuide(
 @Composable
 private fun ImportedMerchantRow(
     item: ImportedMerchantItem,
+    subtitleOverride: String? = null,
     trailing: @Composable () -> Unit,
     onClick: () -> Unit,
 ) {
@@ -565,11 +624,13 @@ private fun ImportedMerchantRow(
                     )
                 }
             }
-            if (item.locationSummary.isNotBlank()) {
+            val rowSubtitle = subtitleOverride ?: item.locationSummary
+            if (rowSubtitle.isNotBlank()) {
                 Text(
-                    item.locationSummary,
+                    rowSubtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (subtitleOverride != null) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    fontWeight = if (subtitleOverride != null) FontWeight.SemiBold else FontWeight.Normal,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )

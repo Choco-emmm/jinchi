@@ -116,6 +116,7 @@ internal fun rememberGroupBuyHomeSlots(
             .map { it.activityId }
             .toSet()
     }
+    val listenerConnected by container.notificationListenerConnectionController.connectionState.collectAsState()
     val quickFollowBarSlot = remember { QuickFollowBarSlot() }
 
     val groupImagePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
@@ -495,6 +496,14 @@ internal fun rememberGroupBuyHomeSlots(
                         showMessage("已找回本餐活动")
                     }
                 },
+                hasEnabledWatchSource = watchSources.any { it.enabled },
+                hasNotificationPermission = listenerConnected,
+                hasReceivedNotification = auditLogs.isNotEmpty(),
+                onAddMerchant = { navController.navigate(AppRoutes.campusListsSection("discover")) },
+                onBindWatchSource = { navController.navigate(AppRoutes.MERCHANTS) },
+                onRequestNotificationPermission = { navController.navigate(AppRoutes.SETTINGS_NOTIFY) },
+                onOpenMessageHealth = { navController.navigate(AppRoutes.SETTINGS_MESSAGE_HEALTH) },
+                onBrowseMerchants = { navController.navigate(AppRoutes.MERCHANTS) },
             )
         },
         groupBottomOverlay = {

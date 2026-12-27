@@ -226,6 +226,14 @@ fun GroupBuysAndLeadsSection(
     onDismissForMeal: (GroupBuyActivity) -> Unit = {},
     /** U13：找回本餐暂不考虑的活动。 */
     onRestoreForMeal: (GroupBuyActivity) -> Unit = {},
+    hasEnabledWatchSource: Boolean = false,
+    hasNotificationPermission: Boolean = false,
+    hasReceivedNotification: Boolean = false,
+    onAddMerchant: () -> Unit = {},
+    onBindWatchSource: () -> Unit = {},
+    onRequestNotificationPermission: () -> Unit = {},
+    onOpenMessageHealth: () -> Unit = {},
+    onBrowseMerchants: () -> Unit = {},
 ) {
     var convertingLead by remember { mutableStateOf<CaptureLead?>(null) }
     var bindingLead by remember { mutableStateOf<CaptureLead?>(null) }
@@ -758,31 +766,76 @@ fun GroupBuysAndLeadsSection(
                 }
             }
         } else if (filteredActivities.isEmpty()) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth(),
+            val hasActiveFilter = selectedMode != null ||
+                selectedTag != null ||
+                keyword.isNotBlank() ||
+                mealDay != null ||
+                mealSlot != null
+            val hasFilteredOutActivities = hasActiveFilter && segmentActivities.isNotEmpty()
+            val hasCutoffActivities = activities.any {
+                ActivityStageRules.derive(it, nowEpochMillis, zoneId) == ActivityStage.CUTOFF
+            }
+            val hasCampusActivities = activities.any {
+                it.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL
+            }
+            if (segment == ActivityListSegment.HISTORY &&
+                activities.isNotEmpty() &&
+                !hasFilteredOutActivities
             ) {
-                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Card(
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
                     Text(
-                        text = when {
-                            activities.isEmpty() -> {
-                                "暂无开团活动，点记跟团新建或从线索转化。"
-                            }
-                            else -> "当前筛选条件下没有开团活动。"
-                        },
+                        text = "暂无历史活动。",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(14.dp),
                     )
-                    if (activities.isEmpty()) {
-                        TextButton(
-                            onClick = { showSimulation = true },
-                            modifier = Modifier.testTag("group_buy_try_simulation"),
-                        ) {
-                            Text("体验示例开团")
-                        }
-                    }
                 }
+            } else {
+                val emptyReason = resolveGroupBuyEmptyState(
+                    hasMerchants = merchants.isNotEmpty(),
+                    hasEnabledWatchSource = hasEnabledWatchSource,
+                    hasNotificationPermission = hasNotificationPermission,
+                    hasReceivedNotification = hasReceivedNotification,
+                    hasAnyActivities = activities.isNotEmpty(),
+                    hasFilteredOutActivities = hasFilteredOutActivities,
+                    hasCutoffActivities = hasCutoffActivities,
+                    hasCampusActivities = hasCampusActivities,
+                    isBookableOrEmptyList = activities.isEmpty() ||
+                        segment == ActivityListSegment.BOOKABLE,
+                )
+                GroupBuyEmptyStateCard(
+                    reason = emptyReason,
+                    hasCampusActivities = hasCampusActivities,
+                    onPrimaryAction = {
+                        when (emptyReason) {
+                            GroupBuyEmptyReason.FILTER_NO_RESULTS -> {
+                                selectedMode = null
+                                selectedTag = null
+                                keyword = ""
+                                mealDay = null
+                                mealSlot = null
+                            }
+                            GroupBuyEmptyReason.ALL_CUTOFF -> {
+                                if (hasCampusActivities) {
+                                    view = GroupView.CAMPUS
+                                } else {
+                                    segment = ActivityListSegment.HISTORY
+                                }
+                            }
+                            GroupBuyEmptyReason.NO_MERCHANTS -> onAddMerchant()
+                            GroupBuyEmptyReason.NO_WATCH_SOURCES -> onBindWatchSource()
+                            GroupBuyEmptyReason.MISSING_NOTIFICATION_PERMISSION ->
+                                onRequestNotificationPermission()
+                            GroupBuyEmptyReason.WAITING_FIRST_NOTIFICATION -> onOpenMessageHealth()
+                            GroupBuyEmptyReason.RECEIVED_NO_GROUP_BUY -> onBrowseMerchants()
+                        }
+                    },
+                    onTrySimulation = { showSimulation = true },
+                )
             }
         } else when (segment) {
             ActivityListSegment.BOOKABLE -> {
@@ -1008,7 +1061,7 @@ fun GroupBuysAndLeadsSection(
         val mode = activity?.activityMode ?: merchants.firstOrNull { it.merchant.id == merchantId }
             ?.merchant?.supplyMode?.defaultActivityMode ?: return@let
         if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-            CampusJoinDialog(
+            CampusJoinPickupSheet(
                 activity = activity,
                 points = pickupPointsForMerchant(merchantId),
                 rememberedPointId = activity?.let(rememberedPickupPointIdForActivity)
@@ -2871,61 +2924,6 @@ private fun ActivityPickerSheet(
             }
         }
     }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-internal fun CampusJoinDialog(
-    activity: GroupBuyActivity?,
-    points: List<PickupPoint>,
-    rememberedPointId: String?,
-    onDismiss: () -> Unit,
-    onConfirm: (String?, String?) -> Unit,
-) {
-    val isEditingJoin = activity?.disposition == GroupBuyDisposition.JOINED
-    val candidates = activity?.let { offeredPickupPointsFor(it, points) } ?: points
-    var selected by remember(activity?.id) {
-        mutableStateOf((activity?.actualPickupPointId ?: rememberedPointId)?.takeIf { id ->
-            candidates.any { it.id == id }
-        })
-    }
-    var note by remember(activity?.id) { mutableStateOf(activity?.pickupNote.orEmpty()) }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (isEditingJoin) "修改取餐点 / 速记" else "已跟团") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (candidates.isNotEmpty()) {
-                    Text("实选取餐点（可选）")
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        candidates.forEach { point ->
-                            FilterChip(
-                                selected = selected == point.id,
-                                onClick = { selected = point.id.takeUnless { it == selected } },
-                                label = { Text(point.name) },
-                                modifier = Modifier.testTag("campus_join_point_${point.id}"),
-                            )
-                        }
-                    }
-                }
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    label = { Text("取餐速记（可选）") },
-                    placeholder = { Text("如：贝果，取餐号 23") },
-                    singleLine = true,
-                    modifier = Modifier.testTag("campus_join_note"),
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(selected, note.trim().ifEmpty { null }) },
-                modifier = Modifier.testTag("campus_join_save"),
-            ) { Text(if (isEditingJoin) "保存" else "确认已跟团") }
-        },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("取消") } },
-    )
 }
 
 private sealed interface QuickOrderTarget {

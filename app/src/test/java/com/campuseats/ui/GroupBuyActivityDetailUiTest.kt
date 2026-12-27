@@ -435,8 +435,8 @@ class GroupBuyActivityDetailUiTest {
         checkArt("activity_detail_header")
         composeRule.onNodeWithText("截单 10/9 17:53", substring = true).performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("activity_detail_campus_join").performScrollTo().performClick()
-        composeRule.onNodeWithTag("campus_join_point_$point").performClick()
-        composeRule.onNodeWithTag("campus_join_save").performClick()
+        // 单取餐点沿用 U10 一步直记并展示撤销条，不弹出多点选择面板。
+        composeRule.waitForTag("quick_follow_snackbar")
         composeRule.waitForText("跟团状态：已跟团")
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_TODAY").performClick()
