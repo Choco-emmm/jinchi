@@ -6,6 +6,8 @@ import sqlite3
 import unicodedata
 import secrets
 
+import locations
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS works (
     id TEXT PRIMARY KEY, author_id TEXT NOT NULL REFERENCES authors,
@@ -258,8 +260,12 @@ def validate_recommendation(item, prefix):
 
 
 def validate(content):
-    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources themes cover recommendations",
-           "school campus name author")
+    fields(content, "school campus name author note schemaVersion senderAppVersion merchants derivedFrom entrySources themes cover recommendations "
+           "scopeKind scopeTargets region minScopeVersion",
+           "name author")
+    locations.validate_scope(content, check)
+    for key in ("school", "campus"):
+        text(content.setdefault(key, ""), key)
     text(content["note"], "note")
     check(content["schemaVersion"] == 2 and type(content["schemaVersion"]) is int)
     recommendations = items(content, "recommendations")
@@ -391,7 +397,8 @@ def requires_review(previous, content, entries):
         return True
     changed = sum(before.get(key) != after.get(key) for key in before.keys() | after.keys())
     return changed >= BULK_REVIEW_COUNT or any(
-        previous["content"][key] != content[key] for key in ("school", "campus", "name", "author", "note")
+        previous["content"].get(key) != content.get(key) for key in (
+            "school", "campus", "name", "author", "note", "scopeKind", "scopeTargets", "region")
     )
 
 
@@ -412,6 +419,7 @@ def revise(db, owner, row, data, now):
         sources = dict(zip(current, saved_content["entrySources"]))
         content["entrySources"] = [sources.get(key, "") for key in entries]
     validate(content)
+    locations.check_region_known(db, content, check)
     # Preserve already stored extensions only. No arbitrary client fields are accepted.
     for field in PRESERVED_RELEASE_FIELDS:
         if field in saved_content:
@@ -443,6 +451,7 @@ def revise(db, owner, row, data, now):
 def submit(db, owner, data, now):
     content = data["content"]
     validate(content)
+    locations.check_region_known(db, content, check)
     content = shareable_content(content)
     entries = [secrets.token_hex(16) for _ in content["merchants"]]
     if "id" in data:

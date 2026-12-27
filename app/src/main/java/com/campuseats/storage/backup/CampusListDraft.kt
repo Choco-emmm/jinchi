@@ -39,6 +39,10 @@ data class CampusListDraft(
     val recommendations: List<ListRecommendation> = emptyList(),
     /** 旧批量修订没有带回这些字段，不能把默认空值解释为删除。 */
     val hasRevisionDetails: Boolean = false,
+    /** 适用范围（SCOPE_* 稳定代码）；旧草稿缺字段回落单校区。 */
+    val scopeKind: String = "SINGLE_CAMPUS",
+    val scopeTargets: List<com.campuseats.campus.CampusScopeTarget> = emptyList(),
+    val region: String = "",
 ) {
     fun resume(catalog: RulePackCatalog): RulePackCatalog {
         val local = catalog.choices.associateBy { it.id }

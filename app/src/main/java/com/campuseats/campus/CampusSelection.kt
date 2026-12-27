@@ -21,7 +21,5 @@ data class SelectedCampus(
  */
 fun CatalogWork.matchesCampus(school: String?, campus: String?): Boolean {
     if (school.isNullOrBlank()) return true
-    if (this.school.trim() != school.trim()) return false
-    if (campus.isNullOrBlank()) return true
-    return this.campus == campus.trim()
+    return matchesScope(school, campus)
 }

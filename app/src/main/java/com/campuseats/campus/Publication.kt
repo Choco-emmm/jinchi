@@ -38,7 +38,14 @@ data class Submission(
     val cover: ListCover? = null,
     /** 食单推荐的具体单品/场所；旧内容缺省为空列表。 */
     val recommendations: List<ListRecommendation> = emptyList(),
+    /** 适用范围；null 表示旧的单校区。新范围同时带 [minScopeVersion]，旧客户端据此提示升级。 */
+    val scopeKind: String? = null,
+    val scopeTargets: List<CampusScopeTarget>? = null,
+    val region: String? = null,
+    val minScopeVersion: Int? = null,
 )
+
+fun CampusListDraft.scope() = ListScope(scopeKind, school, campus, scopeTargets, region)
 
 fun CampusListDraft.forReview(
     nickname: String,
@@ -67,6 +74,10 @@ fun CampusListDraft.forReview(
     themes = normalizeThemes(themes),
     cover = cover,
     recommendations = normalizeListRecommendations(recommendations).map { it.publicCopy() },
+    scopeKind = scopeKind.takeIf { it != SCOPE_SINGLE_CAMPUS },
+    scopeTargets = scopeTargets.takeIf { scopeKind == SCOPE_MULTI_CAMPUS },
+    region = region.takeIf { scopeKind == SCOPE_REGION && it.isNotBlank() },
+    minScopeVersion = scope().minScopeVersion,
 )
 
 @Serializable
@@ -95,6 +106,9 @@ data class AuthorWork(
             cover = content.cover,
             recommendations = content.recommendations,
             hasRevisionDetails = true,
+            scopeKind = content.scopeKind ?: SCOPE_SINGLE_CAMPUS,
+            scopeTargets = content.scopeTargets.orEmpty(),
+            region = content.region.orEmpty(),
         )
     }
 }
