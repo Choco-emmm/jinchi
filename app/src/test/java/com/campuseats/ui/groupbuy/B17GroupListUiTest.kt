@@ -204,6 +204,7 @@ class B17GroupListUiTest {
         )
         mount(listOf(campus))
         // 仅校园团餐：类型切换隐藏。
+        rule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         rule.onNodeWithTag("filter_mode_ALL").assertDoesNotExist()
     }
 
@@ -219,6 +220,7 @@ class B17GroupListUiTest {
         )
         mount(listOf(campus, online))
         // 两类都出现：类型切换可见。
+        rule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         rule.onNodeWithTag("filter_mode_ALL").performScrollTo().assertIsDisplayed()
     }
 

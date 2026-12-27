@@ -55,7 +55,7 @@ import java.time.ZoneId
  * U08 (#575) 开团首页视觉重构行为与布局测试：
  * - 黑板仅在临近截单活动时出现，无紧急活动时直接读列表；
  * - 正常字号、活动充足时首屏至少可见三场完整活动；
- * - 类型、餐次/日期与日历切换收拢为一行；
+ * - 筛选按需展开，日历与列表独立；
  * - 数量与所见筛选一致，校园餐次筛选不混入线上团购，切换日历不修改今日选餐。
  */
 @RunWith(RobolectricTestRunner::class)
@@ -301,7 +301,7 @@ class GroupBuyHomeVisualRefactorUiTest {
     }
 
     @Test
-    fun filterAndCalendarControls_shareSingleHorizontalRow() {
+    fun filtersCollapseWithSummaryAndCalendarKeepsListState() {
         val merchants = listOf(
             profile("m1", "老王黄焖鸡", SupplyMode.CAMPUS_GROUP_MEAL),
             profile("m2", "线上面包房", SupplyMode.ONLINE_BAKERY),
@@ -314,24 +314,23 @@ class GroupBuyHomeVisualRefactorUiTest {
             merchants = merchants,
         )
 
-        rule.onNodeWithText("全类型").assertIsDisplayed()
-        rule.onNodeWithText("不限状态").assertIsDisplayed()
-        val rowBounds = rule.onNodeWithTag("group_filter_row").assertIsDisplayed().getBoundsInRoot()
-        val modeAll = rule.onNodeWithTag("filter_mode_ALL").getBoundsInRoot()
-        val mealFilter = rule.onNodeWithTag("group_meal_filter").getBoundsInRoot()
-        val viewList = rule.onNodeWithTag("group_view_list").performScrollTo().getBoundsInRoot()
-        val viewCampus = rule.onNodeWithTag("section_view_calendar").performScrollTo().getBoundsInRoot()
-
-        val rowCenter = (rowBounds.top.value + rowBounds.bottom.value) / 2f
-        val modeCenter = (modeAll.top.value + modeAll.bottom.value) / 2f
-        val mealCenter = (mealFilter.top.value + mealFilter.bottom.value) / 2f
-        val listCenter = (viewList.top.value + viewList.bottom.value) / 2f
-        val campusCenter = (viewCampus.top.value + viewCampus.bottom.value) / 2f
-
-        assertThat(kotlin.math.abs(modeCenter - rowCenter)).isAtMost(10f)
-        assertThat(kotlin.math.abs(mealCenter - rowCenter)).isAtMost(10f)
-        assertThat(kotlin.math.abs(listCenter - rowCenter)).isAtMost(10f)
-        assertThat(kotlin.math.abs(campusCenter - rowCenter)).isAtMost(10f)
+        fun tap(tag: String) = rule.onNodeWithTag(tag).performScrollTo().performClick()
+        rule.onNodeWithTag("segment_ALL").assertIsDisplayed()
+        rule.onNodeWithTag("group_filter_row").assertDoesNotExist()
+        tap("group_filter_toggle")
+        tap("filter_mode_CAMPUS_GROUP_MEAL")
+        tap("group_filter_toggle")
+        rule.onNodeWithTag("group_filter_row").assertDoesNotExist()
+        rule.onNodeWithTag("group_filter_summary").assertIsDisplayed()
+        rule.onNodeWithText("全麦吐司").assertDoesNotExist()
+        tap("group_calendar_open")
+        rule.onNodeWithTag("segment_ALL").assertDoesNotExist()
+        rule.onNodeWithTag("group_filter_summary").assertDoesNotExist()
+        tap("group_view_list")
+        rule.onNodeWithTag("group_filter_summary").assertIsDisplayed()
+        tap("group_clear_filters")
+        rule.onNodeWithTag("group_filter_summary").assertDoesNotExist()
+        rule.onNodeWithText("全麦吐司").performScrollTo().assertIsDisplayed()
     }
 
     @Test
@@ -355,6 +354,7 @@ class GroupBuyHomeVisualRefactorUiTest {
         rule.onNodeWithText("共 3 场").assertIsDisplayed()
 
         // 切到校园餐次筛选，不混入线上团购，计数与所见一致
+        rule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         rule.onNodeWithTag("group_meal_filter").performScrollTo().performClick()
         rule.onNodeWithTag("group_meal_slot_lunch").performClick()
 
@@ -364,7 +364,7 @@ class GroupBuyHomeVisualRefactorUiTest {
         rule.onNodeWithText("显示 1 / 共 3 场").assertIsDisplayed()
 
         // 切换列表 / 日历不修改今日选餐
-        rule.onNodeWithTag("section_view_calendar").performScrollTo().performClick()
+        rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
         rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()
         rule.onNodeWithTag("group_view_list").performScrollTo().performClick()
         assertThat(picks).isEqualTo(0)

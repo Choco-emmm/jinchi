@@ -105,7 +105,7 @@ class CampusMealCalendarSectionUiTest {
         }
 
         // 列表 / 日历切换：进入日历视图。
-        rule.onNodeWithTag("section_view_calendar").performScrollTo().performClick()
+        rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
         rule.onNodeWithTag("calendar_quick_今天").performScrollTo().assertIsDisplayed()
 
         // 浏览快捷日（明天 / 全部）只改内部过滤，不回写翻牌目标。
@@ -123,13 +123,14 @@ class CampusMealCalendarSectionUiTest {
         rule.onNodeWithTag("group_view_list").performScrollTo().performClick()
         rule.onNodeWithTag("online_cal_next").assertDoesNotExist()
         rule.onNodeWithTag("activity_search").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
         rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()
         rule.onNodeWithText(monthLabel).performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("section_view_calendar").performScrollTo().performClick()
         rule.onNodeWithTag("online_cal_next").assertDoesNotExist()
         assertThat(picks).isEqualTo(0)
 
-        // 只有点「为这顿」才把日期与餐段交回宿主。
+        // 只有点「去翻这顿」才把日期与餐段交回宿主。
         rule.onNodeWithTag("calendar_pick_a1", useUnmergedTree = true)
             .performScrollTo()
             .performClick()

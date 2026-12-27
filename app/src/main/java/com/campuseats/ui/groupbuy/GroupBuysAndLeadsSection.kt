@@ -210,6 +210,7 @@ fun GroupBuysAndLeadsSection(
     // 团餐日期 + 餐段筛选；null 表示全部。清除团餐筛选不影响翻牌目标。
     var mealDay by rememberSaveable { mutableStateOf<Long?>(null) }
     var mealSlot by rememberSaveable { mutableStateOf<CampusMealSlot?>(null) }
+    var filtersOpen by rememberSaveable { mutableStateOf(false) }
     var mealSheetOpen by remember { mutableStateOf(false) }
     // 待核实线索多选：批量丢弃 / 批量核实使用。
     var selectedLeadIds by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
@@ -239,8 +240,8 @@ fun GroupBuysAndLeadsSection(
         ActivityListSegment.HISTORY -> bucket.history
     }
 
-    val searchables = remember(segmentActivities, merchants, activityActions.sourceNamesByMerchant) {
-        segmentActivities.map { activity ->
+    val searchables = remember(activities, merchants, activityActions.sourceNamesByMerchant) {
+        activities.map { activity ->
             val profile = merchants.firstOrNull { it.merchant.id == activity.merchantId }
             ActivitySearchable(
                 activity = activity,
@@ -272,14 +273,29 @@ fun GroupBuysAndLeadsSection(
     val showMealFilter = selectedMode != GroupBuyActivityMode.ONLINE_GROUP_BUY &&
         campusActivities.isNotEmpty()
 
-    val filteredActivities = remember(searchables, selectedMode, selectedTag, keyword, mealDay, mealSlot) {
+    val matchingIds = remember(searchables, selectedMode, selectedTag, keyword, mealDay, mealSlot) {
         ActivityListFilter(
             mode = selectedMode,
             tag = selectedTag,
             keyword = keyword,
             mealDayEpochDay = mealDay,
             mealSlot = mealSlot,
-        ).apply(searchables).map { it.activity }
+        ).apply(searchables).mapTo(hashSetOf()) { it.activity.id }
+    }
+
+    val filteredActivities = segmentActivities.filter { it.id in matchingIds }
+    val filterSummary = listOfNotNull(
+        selectedMode?.displayName,
+        if (mealDay != null || mealSlot != null) mealFilterLabel(mealDay, mealSlot) else null,
+        selectedTag,
+    ).joinToString(" · ")
+    val resetFilters = {
+        selectedMode = null
+        mealDay = null
+        mealSlot = null
+        selectedTag = null
+        keyword = ""
+        filtersOpen = false
     }
 
     Column(
@@ -355,11 +371,11 @@ fun GroupBuysAndLeadsSection(
         val calendarMerchantNames = remember(merchants) {
             merchants.associate { it.merchant.id to it.merchant.name }
         }
-        val urgentChalkboard = remember(activities, nowEpochMillis, zoneId) {
-            findUrgentChalkboardActivities(activities, nowEpochMillis, zoneId)
+        val urgentChalkboard = remember(filteredActivities, nowEpochMillis, zoneId) {
+            findUrgentChalkboardActivities(filteredActivities, nowEpochMillis, zoneId)
         }
         // Q14 开团黑板：仅在列表视图且存在临近截单活动时展示，无紧急活动直接读列表。
-        if (view == GroupView.LIST && urgentChalkboard.isNotEmpty()) {
+        if (view == GroupView.LIST && (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) && urgentChalkboard.isNotEmpty()) {
             GroupBuyChalkboard(
                 urgentActivities = urgentChalkboard,
                 merchantNames = calendarMerchantNames,
@@ -386,7 +402,7 @@ fun GroupBuysAndLeadsSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = "开团活动时间线",
+                    text = if (view == GroupView.LIST) "开团活动时间线" else "开团日历",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -394,7 +410,7 @@ fun GroupBuysAndLeadsSection(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 Text(
-                    text = headerSubtitle,
+                    text = if (view == GroupView.LIST) headerSubtitle else "",
                     style = MaterialTheme.typography.labelSmall.tabularNumerals(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
@@ -436,71 +452,110 @@ fun GroupBuysAndLeadsSection(
         }
 
         if (view == GroupView.LIST) {
-            // 主分区下划线标签：可订中 / 我跟的 / 待核实 / 历史。
             SegmentTabRow(
                 segment = segment,
-                pendingCount = bucket.pending.size,
+                pendingCount = bucket.pending.count { it.id in matchingIds },
                 onSegmentChange = { next ->
                     segment = next
                     cutoffExpanded = false
                 },
             )
-        }
-
-        // 类型 / 日期 / 餐次 / 日历视图切换收拢为一行文字控件，减少胶囊堆积。
-        GroupBuyFilterStrip(
-            segment = segment,
-            selectedMode = selectedMode,
-            showModeFilter = showModeFilter,
-            showMealFilter = showMealFilter,
-            mealFilterText = mealFilterLabel(mealDay, mealSlot),
-            activeViewTag = when (view) {
-                GroupView.LIST -> "group_view_list"
-                GroupView.CAMPUS -> "section_view_calendar"
-                GroupView.ONLINE -> "group_view_calendar"
-            },
-            onSelectAllSegment = {
-                view = GroupView.LIST
-                segment = ActivityListSegment.ALL
-                cutoffExpanded = false
-            },
-            onSelectMode = { mode ->
-                view = GroupView.LIST
-                selectedMode = mode
-                if (mode == GroupBuyActivityMode.ONLINE_GROUP_BUY) {
-                    mealDay = null
-                    mealSlot = null
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                GroupBuyCompactSearchBar(keyword, { keyword = it }, Modifier.weight(1f))
+                if (showModeFilter || showMealFilter || availableTags.isNotEmpty() || filterSummary.isNotEmpty()) {
+                    TextButton(
+                        onClick = { filtersOpen = !filtersOpen },
+                        contentPadding = PaddingValues(horizontal = 4.dp),
+                        modifier = Modifier.testTag("group_filter_toggle"),
+                    ) { Text(if (filtersOpen) "收起" else "筛选") }
                 }
-            },
-            onOpenMealFilter = { mealSheetOpen = true },
-            onSelectView = { tag ->
-                view = when (tag) {
-                    "section_view_calendar" -> GroupView.CAMPUS
-                    "group_view_calendar" -> GroupView.ONLINE
-                    else -> GroupView.LIST
-                }
-            },
-        )
-
-        if (view == GroupView.LIST) {
-            // 次级标签筛选：仅在活动带标签时展示。
-            if (availableTags.isNotEmpty()) {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    availableTags.forEachIndexed { index, tag ->
-                        FilterChip(
-                            selected = selectedTag == tag,
-                            onClick = { selectedTag = if (selectedTag == tag) null else tag },
-                            label = { Text(tag) },
-                            modifier = Modifier.testTag("filter_tag_$index"),
-                        )
+                TextButton(
+                    onClick = {
+                        view = if (selectedMode == GroupBuyActivityMode.ONLINE_GROUP_BUY ||
+                            availableModes.singleOrNull() == GroupBuyActivityMode.ONLINE_GROUP_BUY
+                        ) GroupView.ONLINE else GroupView.CAMPUS
+                    },
+                    contentPadding = PaddingValues(horizontal = 4.dp),
+                    modifier = Modifier.testTag("group_calendar_open"),
+                ) { Text("日历") }
+            }
+            if (filterSummary.isNotEmpty()) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        filterSummary, Modifier.weight(1f).testTag("group_filter_summary"),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                    TextButton(onClick = resetFilters, modifier = Modifier.testTag("group_clear_filters")) {
+                        Text("清除筛选")
                     }
                 }
             }
-
-            GroupBuyCompactSearchBar(
-                value = keyword,
-                onValueChange = { keyword = it },
-            )
+            if (filtersOpen) {
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth().testTag("group_filter_row"),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    if (showModeFilter) {
+                        (listOf(null) + GroupBuyActivityMode.entries).forEach { mode ->
+                            FilterChip(
+                                selected = selectedMode == mode,
+                                onClick = {
+                                    selectedMode = mode
+                                    if (mode != GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
+                                        mealDay = null
+                                        mealSlot = null
+                                    }
+                                },
+                                label = { Text(mode?.displayName ?: "不限类型") },
+                                modifier = Modifier.testTag("filter_mode_${mode?.name ?: "ALL"}"),
+                            )
+                        }
+                    }
+                    if (showMealFilter) {
+                        MealFilterButton(
+                            label = if (mealDay == null && mealSlot == null) "日期与餐次" else mealFilterLabel(mealDay, mealSlot),
+                            onClick = { mealSheetOpen = true },
+                            modifier = Modifier.testTag("group_meal_filter"),
+                        )
+                    }
+                }
+                if (availableTags.isNotEmpty()) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        availableTags.forEachIndexed { index, tag ->
+                            FilterChip(
+                                selected = selectedTag == tag,
+                                onClick = { selectedTag = if (selectedTag == tag) null else tag },
+                                label = { Text(tag) },
+                                modifier = Modifier.testTag("filter_tag_$index"),
+                            )
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = { view = GroupView.LIST }, modifier = Modifier.testTag("group_view_list")) {
+                    Text("返回列表")
+                }
+                listOf(GroupView.CAMPUS, GroupView.ONLINE).forEach { target ->
+                    val campus = target == GroupView.CAMPUS
+                    val active = view == target
+                    Text(
+                        if (campus) "团餐日历" else "团购日历",
+                        modifier = Modifier.weight(1f)
+                            .selectable(active, role = Role.Tab) { view = target }
+                            .testTag(if (campus) "section_view_calendar" else "group_view_calendar")
+                            .padding(vertical = 10.dp),
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
 
         val timeline: @Composable (List<GroupBuyActivity>) -> Unit = { list ->
@@ -628,6 +683,11 @@ fun GroupBuysAndLeadsSection(
                     )
                 }
             }
+        } else if (filteredActivities.isEmpty() && segmentActivities.isNotEmpty() &&
+            (segment == ActivityListSegment.PENDING_VERIFICATION || segment == ActivityListSegment.JOINED)) {
+            TextButton(onClick = resetFilters, modifier = Modifier.testTag("group_reset_empty")) {
+                Text("没有符合条件的活动，清除筛选")
+            }
         } else if (segment == ActivityListSegment.PENDING_VERIFICATION) {
             // 待核实：待补资料 / 待核实活动两级分组（新消息收件箱在列表上方全局区块）。
             val supplement = bucket.pendingSupplement.filter { it.id in filteredIds }
@@ -735,11 +795,7 @@ fun GroupBuysAndLeadsSection(
                     onPrimaryAction = {
                         when (emptyReason) {
                             GroupBuyEmptyReason.FILTER_NO_RESULTS -> {
-                                selectedMode = null
-                                selectedTag = null
-                                keyword = ""
-                                mealDay = null
-                                mealSlot = null
+                                resetFilters()
                             }
                             GroupBuyEmptyReason.ALL_CUTOFF -> {
                                 if (hasCampusActivities) {
@@ -1088,7 +1144,7 @@ private fun ReminderSettingsCard(
     }
 }
 
-/** 主分区下划线标签：可订中 / 我跟的 / 待核实 / 历史；「全部活动」保留在筛选菜单。 */
+/** 列表状态切换，全部包含未归档场次，历史单独查看。 */
 @Composable
 private fun SegmentTabRow(
     segment: ActivityListSegment,
@@ -1096,6 +1152,7 @@ private fun SegmentTabRow(
     onSegmentChange: (ActivityListSegment) -> Unit,
 ) {
     val tabs = listOf(
+        ActivityListSegment.ALL,
         ActivityListSegment.BOOKABLE,
         ActivityListSegment.JOINED,
         ActivityListSegment.PENDING_VERIFICATION,
@@ -1117,7 +1174,9 @@ private fun SegmentTabRow(
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = if (candidate == ActivityListSegment.PENDING_VERIFICATION && pendingCount > 0) {
+                    text = if (candidate == ActivityListSegment.ALL) {
+                        "全部"
+                    } else if (candidate == ActivityListSegment.PENDING_VERIFICATION && pendingCount > 0) {
                         "${candidate.displayName} $pendingCount"
                     } else {
                         candidate.displayName
