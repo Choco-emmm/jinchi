@@ -56,7 +56,7 @@ internal fun CampusMealCalendarView(
     onOpenActivity: (GroupBuyActivity) -> Unit,
     onPickMeal: (HomeMeal) -> Unit,
     modifier: Modifier = Modifier,
-    nowEpochMillis: Long = System.currentTimeMillis(),
+    nowEpochMillis: Long,
     isHistory: (GroupBuyActivity) -> Boolean = { it.isClosed },
 ) {
     val model = remember(activities, nowEpochMillis, zoneId, isHistory) {

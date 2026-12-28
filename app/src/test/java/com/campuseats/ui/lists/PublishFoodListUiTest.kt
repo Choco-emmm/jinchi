@@ -37,7 +37,6 @@ import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePackChannel
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.RulePackMerchant
-import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeSecretStore
@@ -60,7 +59,6 @@ import java.util.concurrent.CopyOnWriteArrayList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -91,18 +89,12 @@ class PublishFoodListUiTest {
     @get:Rule
     val rules = uiTestRuleChain(resources, compose, temp)
 
-    private val dbs = mutableListOf<CampusEatsDatabase>()
-    private val scopes = mutableListOf<CoroutineScope>()
     private val servers = mutableListOf<ServerSocket>()
 
     @After
     fun tearDown() {
         servers.forEach { it.close() }
         servers.clear()
-        scopes.forEach { it.cancel() }
-        scopes.clear()
-        dbs.forEach { it.close() }
-        dbs.clear()
     }
 
     private fun scrollToTag(tag: String) {
@@ -581,8 +573,7 @@ class PublishFoodListUiTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        dbs += db
-        scopes += scope
+        resources.register(db, scope)
         val prefsDir = temp.newFolder("c05_host_prefs")
         val dataStore = TestFixtures.newTestDataStore(prefsDir, scope)
         val returnedWork = AuthorWork(

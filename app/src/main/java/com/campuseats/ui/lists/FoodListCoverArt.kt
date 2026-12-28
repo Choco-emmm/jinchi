@@ -39,7 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.FoodListCoverPalette
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
@@ -107,65 +107,15 @@ object FoodListCoverTheme {
     }
 }
 
-data class FoodListCoverPalette(
-    val background: Color,
-    val content: Color,
-    val badgeBackground: Color,
-    val badgeContent: Color,
-    val stripeAccent: Color,
-    val sparkle: Color,
-    val border: Color,
-)
-
 /**
  * 在浅色与烘焙咖啡深色主题下均保留封面辨识色与高对比度文字。
  */
 fun coverPaletteFor(themeCode: String, darkTheme: Boolean): FoodListCoverPalette = when (themeCode) {
-    FoodListCoverTheme.MENU_CHALKBOARD -> FoodListCoverPalette(
-        background = if (darkTheme) Color(0xFF1A4E3E) else Color(0xFF174638),
-        content = Color(0xFFFFF4C8),
-        badgeBackground = Color(0xFFFFF4C8),
-        badgeContent = Color(0xFF174638),
-        stripeAccent = Color(0x33FFF3C1),
-        sparkle = Color(0xFFFFE063),
-        border = if (darkTheme) Color(0x55FFF4C8) else Color(0x28102F25),
-    )
-    FoodListCoverTheme.RETRO_POSTER -> FoodListCoverPalette(
-        background = if (darkTheme) Color(0xFFF07046) else Color(0xFFFF784C),
-        content = Color(0xFF28130A),
-        badgeBackground = Color(0xFFFFF6EE),
-        badgeContent = Color(0xFF3A1C10),
-        stripeAccent = Color(0x2E7A260D),
-        sparkle = Color(0xFFFFF4D6),
-        border = if (darkTheme) Color(0x44FFFFFF) else Color(0x24612710),
-    )
-    FoodListCoverTheme.WRAPPING_PAPER -> FoodListCoverPalette(
-        background = if (darkTheme) Color(0xFFB9A6E8) else Color(0xFFC4B3EE),
-        content = Color(0xFF241638),
-        badgeBackground = Color(0xFFF9F6FF),
-        badgeContent = Color(0xFF2C1D42),
-        stripeAccent = Color(0x2B5B4099),
-        sparkle = Color(0xFFFFF8E8),
-        border = if (darkTheme) Color(0x44FFFFFF) else Color(0x24473270),
-    )
-    FoodListCoverTheme.JUBAO_THEME -> FoodListCoverPalette(
-        background = if (darkTheme) Color(0xFFB0CA68) else Color(0xFFBCD477),
-        content = Color(0xFF202C12),
-        badgeBackground = Color(0xFFF9FDEE),
-        badgeContent = Color(0xFF2A3818),
-        stripeAccent = Color(0x2E4B6320),
-        sparkle = Color(0xFFFFFBE0),
-        border = if (darkTheme) Color(0x44FFFFFF) else Color(0x243B4F1C),
-    )
-    else -> FoodListCoverPalette(
-        background = if (darkTheme) Color(0xFFF2BF35) else Color(0xFFFFCE3D),
-        content = Color(0xFF2E1E12),
-        badgeBackground = Color(0xFFFFF9E7),
-        badgeContent = Color(0xFF38261B),
-        stripeAccent = Color(0x2B9C3A26),
-        sparkle = Color(0xFFFFF8D8),
-        border = if (darkTheme) Color(0x44FFFFFF) else Color(0x2461350D),
-    )
+    FoodListCoverTheme.MENU_CHALKBOARD -> FoodListCoverPalette.menuChalkboard(darkTheme)
+    FoodListCoverTheme.RETRO_POSTER -> FoodListCoverPalette.retroPoster(darkTheme)
+    FoodListCoverTheme.WRAPPING_PAPER -> FoodListCoverPalette.wrappingPaper(darkTheme)
+    FoodListCoverTheme.JUBAO_THEME -> FoodListCoverPalette.jubao(darkTheme)
+    else -> FoodListCoverPalette.stickerCollage(darkTheme)
 }
 
 /**

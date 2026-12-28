@@ -34,7 +34,7 @@ class FoodListAutosaveController(
     initialDraft: CampusListDraft,
     private val scope: CoroutineScope,
     private val saveFn: suspend (CampusListDraft) -> Unit,
-    private val clock: () -> Long = { System.currentTimeMillis() },
+    private val clock: () -> Long = com.campuseats.core.SystemClock()::nowEpochMillis,
     private val debounceMillis: Long = DEFAULT_DEBOUNCE_MILLIS,
 ) {
     private val stateLock = Any()

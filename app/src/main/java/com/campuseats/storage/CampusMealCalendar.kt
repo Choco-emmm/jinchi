@@ -98,7 +98,7 @@ object CampusMealCalendar {
      */
     fun build(
         activities: List<GroupBuyActivity>,
-        nowEpochMillis: Long = System.currentTimeMillis(),
+        nowEpochMillis: Long,
         zoneId: ZoneId = ZoneId.systemDefault(),
         isHistory: (GroupBuyActivity) -> Boolean = { false },
     ): CampusCalendarModel {

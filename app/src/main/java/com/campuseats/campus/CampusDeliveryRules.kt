@@ -11,7 +11,7 @@ import java.text.Normalizer
 import java.util.Locale
 
 /**
- * 显式分校区配送规则（F18 / Issue #621）。
+ * 显式分校区配送规则。
  *
  * - [school] 允许为空，用于非校园园区食堂或通用场所。
  * - [campus] 必填，表示具体的校区或园区名称。

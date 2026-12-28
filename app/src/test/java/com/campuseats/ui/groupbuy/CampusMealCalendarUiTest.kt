@@ -72,6 +72,7 @@ class CampusMealCalendarUiTest {
                 merchantNames = emptyMap(),
                 todayEpochDay = today,
                 zoneId = zone,
+                nowEpochMillis = LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli(),
                 onOpenActivity = {},
                 onPickMeal = { picked.add(it) },
             )

@@ -30,16 +30,24 @@ class UiResourceLifecycleRule : TestRule {
     /** 当前用例的偏好 / DataStore 作用域；在 `@Before` 构建完成后赋值。 */
     var prefsScope: CoroutineScope? = null
 
+    // 重启测试会创建多个容器，所有数据库都要等 Compose 停止收集后再关闭。
+    private val containers = mutableListOf<Pair<CampusEatsDatabase, CoroutineScope>>()
+
+    fun register(database: CampusEatsDatabase, prefsScope: CoroutineScope) {
+        containers += database to prefsScope
+    }
+
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
                 try {
                     base.evaluate()
                 } finally {
-                    prefsScope?.let { scope ->
-                        scope.cancel()
-                        runBlocking { scope.coroutineContext[Job]?.join() }
-                    }
+                    val scopes = containers.map { it.second } + listOfNotNull(prefsScope)
+                    scopes.forEach { it.cancel() }
+                    runBlocking { scopes.forEach { it.coroutineContext[Job]?.join() } }
+                    containers.forEach { it.first.close() }
+                    containers.clear()
                     database?.close()
                 }
             }
