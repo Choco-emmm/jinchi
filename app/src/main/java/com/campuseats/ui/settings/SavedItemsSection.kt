@@ -16,11 +16,11 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
 @Composable
-internal fun SavedItemsSection(container: AppContainer, owner: String?, onMessage: (String) -> Unit) {
+internal fun SavedItemsSection(container: AppContainer, owner: String?, onMessage: (String) -> Unit, embedded: Boolean = false) {
     val store = container.menuItemFavoriteStore
     val drafts = container.campusListDraftStore
     var items by remember(store) { mutableStateOf(emptyList<FavoriteMenuItem>()) }
-    var expanded by remember { mutableStateOf(false) }
+    var expanded by remember { mutableStateOf(embedded) }
     var picking by remember(owner) { mutableStateOf<FavoriteMenuItem?>(null) }
     var targets by remember(owner) { mutableStateOf(emptyList<CampusListDraft>()) }
     var busy by remember { mutableStateOf(false) }
@@ -42,8 +42,10 @@ internal fun SavedItemsSection(container: AppContainer, owner: String?, onMessag
         }
     }
     if (items.isEmpty()) return
-    TextButton({ expanded = !expanded }, Modifier.testTag("saved_items")) {
-        Text("收藏的推荐（${items.size}）" + if (expanded) " 收起" else " 展开")
+    if (!embedded) {
+        TextButton({ expanded = !expanded }, Modifier.testTag("saved_items")) {
+            Text("收藏的推荐（${items.size}）" + if (expanded) " 收起" else " 展开")
+        }
     }
     if (expanded) items.forEach { item ->
         Row(verticalAlignment = Alignment.CenterVertically) {

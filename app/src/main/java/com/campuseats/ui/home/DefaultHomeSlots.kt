@@ -140,6 +140,7 @@ internal fun rememberDefaultHomeSlots(
     }
     val initializedCanteenDecks = remember(todayEpochDay) { mutableSetOf<Pair<Long, MealSlot>>() }
     var showMealTargetPicker by remember { mutableStateOf(false) }
+    var writeListRequest by remember { mutableStateOf(0) }
     var consumedItems by remember { mutableStateOf(emptyList<PantryItem>()) }
     val consumedPantryNotice = consumedItems.lastOrNull()
 
@@ -968,6 +969,7 @@ internal fun rememberDefaultHomeSlots(
                         container = container,
                         startInCreator = false,
                         embedded = true,
+                        createRequest = writeListRequest,
                         onMerchant = { navController.navigate(AppRoutes.merchantDetail(it)) },
                         onUpdate = { navController.navigate(AppRoutes.UPDATE) },
                         onBack = onBack,
@@ -975,6 +977,7 @@ internal fun rememberDefaultHomeSlots(
                         onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
                     )
                 },
+                onWriteList = { writeListRequest++ },
                 onCreateGroup = { groupName ->
                     scope.launch {
                         runCatching { container.merchantRepository.createGroup(groupName) }

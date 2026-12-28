@@ -1,6 +1,7 @@
 package com.campuseats.ui.place
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
@@ -14,6 +15,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -22,6 +24,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -56,10 +60,19 @@ internal fun DirectoryHeader(
     actions: List<Pair<String, () -> Unit>>,
     onOpenLists: (() -> Unit)? = null,
     onOpenCanteens: (() -> Unit)? = null,
+    onWriteList: (() -> Unit)? = null,
 ) {
     val inSquare = onOpenCanteens != null
     var expanded by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
+    val selectedInk = if (inSquare && !dark) Color(0xFF9A6A00) else MaterialTheme.colorScheme.primary
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .background(if (inSquare) (if (dark) MaterialTheme.colorScheme.surface else Color(0xFFFFF6E6)) else Color.Transparent)
+            .padding(horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
         if (onBack != null) {
             IconButton(onBack, Modifier.testTag(if (places) "place_list_back" else "merchant_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
@@ -67,18 +80,31 @@ internal fun DirectoryHeader(
         }
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup()) {
             if (!places || onSwitch != null) {
-                DirectoryTab(if (onOpenLists == null) "商家" else "我的商家", !places && !inSquare, "merchant_primary") { if (places || inSquare) onSwitch?.invoke() }
+                DirectoryTab("商家", !places && !inSquare, "merchant_primary") { if (places || inSquare) onSwitch?.invoke() }
             }
-            DirectoryTab(if (onOpenLists == null) "场所" else "食堂", places, if (places) "place_list_title" else "merchant_open_places") {
+            DirectoryTab("场所", places, if (places) "place_list_title" else "merchant_open_places") {
                 if (inSquare) onOpenCanteens?.invoke() else if (!places) onSwitch?.invoke()
             }
             if (onOpenLists != null) {
-                DirectoryTab("食单广场", inSquare, "merchant_campus_expand") {
+                DirectoryTab("食单", inSquare, "directory_food_lists") {
                     if (!inSquare) onOpenLists()
                 }
             }
         }
-        if (inSquare) Spacer(Modifier.size(48.dp)) else Box {
+        if (inSquare) {
+            if (onWriteList != null) {
+                TextButton(
+                    onClick = onWriteList,
+                    modifier = Modifier.testTag("merchant_write_list"),
+                ) {
+                    Icon(Icons.Default.Edit, contentDescription = null, modifier = Modifier.size(16.dp), tint = selectedInk)
+                    Spacer(Modifier.width(4.dp))
+                    Text("写食单", fontWeight = FontWeight.ExtraBold, color = selectedInk)
+                }
+            } else {
+                Spacer(Modifier.size(48.dp))
+            }
+        } else Box {
             IconButton({ expanded = true }, Modifier.testTag(if (places) "place_list_add" else "merchant_add")) {
                 Icon(Icons.Default.Add, if (places) "添加场所" else "添加商家")
             }

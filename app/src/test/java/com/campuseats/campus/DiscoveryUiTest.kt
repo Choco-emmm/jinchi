@@ -121,6 +121,7 @@ class DiscoveryUiTest {
     )
 
     private fun openSchoolCampus() {
+        compose.waitForTag("food_home_location").performClick()
         compose.waitForTag("campus_school_大学").performClick()
         compose.waitForTag("campus_campus_东区").performClick()
     }
@@ -145,6 +146,7 @@ class DiscoveryUiTest {
         }
         compose.waitForTag("catalog_retry")
         fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        click("home_my_lists")
         click("saved_items")
         click("add_favorite_work-1|r")
         click("target_${first.id}")
@@ -155,7 +157,7 @@ class DiscoveryUiTest {
         }
         click("remove_favorite_work-1|r")
         compose.waitForCondition("移出收藏") {
-            compose.onAllNodesWithTag("saved_items").fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithTag("add_favorite_work-1|r").fetchSemanticsNodes().isEmpty()
         }
         runBlocking {
             val lists = drafts.list()
@@ -174,11 +176,12 @@ class DiscoveryUiTest {
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         compose.waitForTag("catalog_retry")
+        compose.waitForTag("home_my_lists").performScrollTo().performClick()
         compose.waitForTag("saved_works").performScrollTo().performClick()
-        compose.waitForTag("saved_open_${work.id}").assertTextContains("食堂 · 甲 · 第2版")
+        compose.waitForTag("saved_open_${work.id}").assertTextContains("大学 · 甲 · 第2版")
         compose.waitForTag("saved_remove_${work.id}").performScrollTo().performClick()
         compose.waitForCondition("移出收藏") {
-            compose.onAllNodesWithTag("saved_works").fetchSemanticsNodes().isEmpty()
+            compose.onAllNodesWithTag("saved_open_${work.id}").fetchSemanticsNodes().isEmpty()
         }
         assertThat(runBlocking { container.workFavoriteStore.list() }).isEmpty()
     }
@@ -203,6 +206,7 @@ class DiscoveryUiTest {
         compose.waitForTag("unsave_work")
         latest = work.copy(contentVersion = work.contentVersion + 1, name = "新版合集")
         click("campus_detail_back")
+        click("home_my_lists")
         click("saved_works")
         click("saved_open_${work.id}")
         compose.waitForText("新版合集")
@@ -982,9 +986,11 @@ class DiscoveryUiTest {
             }
         }
 
-        compose.waitForText("大学").assertIsDisplayed()
-        compose.onNodeWithText("学院").assertIsDisplayed()
-        compose.onNodeWithTag("campus_discovery_search").performTextInput("午餐17")
+        compose.waitForTag("food_home_location").performClick()
+        compose.waitForTag("campus_school_大学").assertIsDisplayed()
+        compose.waitForTag("campus_school_学院").assertIsDisplayed()
+        compose.waitForTag("location_anywhere").performClick()
+        compose.waitForTag("campus_discovery_search").performTextInput("午餐17")
         compose.onNodeWithText("夜宵").assertDoesNotExist()
         openSchoolCampus()
 
@@ -1025,8 +1031,8 @@ class DiscoveryUiTest {
 
         // Reopen without touching prefs: saved school and campus load directly.
         hostKey.value = 1
-        compose.waitForText("大学").assertIsDisplayed()
-        compose.waitForText("食堂").assertIsDisplayed()
+        compose.waitForText("大学 · 东区").assertIsDisplayed()
+        assertThat(compose.onAllNodesWithText("食堂").fetchSemanticsNodes()).isNotEmpty()
         assertThat(requests.filter { it.first == "catalog/select" }).hasSize(2)
         requests.filter { it.first == "catalog/select" }.forEach { (_, body) ->
             assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
@@ -1047,7 +1053,7 @@ class DiscoveryUiTest {
         }
 
         compose.onNodeWithTag("campus_discovery_search").performTextInput("不存在的清单")
-        compose.waitForText("没有匹配到食单，可调整学校、校区或关键词后再试。").assertIsDisplayed()
+        compose.waitForText("没有找到匹配的食单，换个词试试，或看看其他地区。").assertIsDisplayed()
         // 搜索无结果只给搜索类提示，不引导换词，也不出现网络/未连接误报。
         assertThat(compose.onAllNodesWithText("没找到相关内容，换个词试试。").fetchSemanticsNodes()).isEmpty()
         compose.onNodeWithText("食堂").assertDoesNotExist()
@@ -1077,7 +1083,7 @@ class DiscoveryUiTest {
 
         // 200 且 works=[]：目录为空，走空态，不出现未连接/检查网络/换个词等误报文案。
         compose.waitForText("还没有已发布的食单。").assertIsDisplayed()
-        compose.onNodeWithTag("campus_discovery_search").assertDoesNotExist()
+        compose.onNodeWithTag("campus_discovery_search").assertExists()
         assertThat(compose.onAllNodesWithText("检查网络").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("没连接").fetchSemanticsNodes()).isEmpty()
         assertThat(compose.onAllNodesWithText("换个词").fetchSemanticsNodes()).isEmpty()
@@ -1288,6 +1294,7 @@ class DiscoveryUiTest {
             CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
 
+        compose.waitForTag("food_home_location").performClick()
         compose.waitForTag("campus_school_大学").performClick()
         compose.waitForTag("campus_campus_东区").performClick()
 
@@ -1334,10 +1341,8 @@ class DiscoveryUiTest {
         offline = false
         compose.onNodeWithTag("tab_MERCHANTS").performClick()
         compose.waitForTag("merchant_open_places").performClick()
-        compose.waitForTag("place_list_title").assertTextEquals("食堂")
-        compose.waitForTag("merchant_campus_expand").performClick()
-        compose.waitForText("大学").assertIsDisplayed()
-        compose.waitForTag("merchant_campus_expand").assertIsSelected()
+        compose.waitForTag("place_list_title").assertTextEquals("场所")
+        compose.waitForTag("place_list_title").assertIsSelected()
         compose.waitForTag("tab_MERCHANTS").assertIsDisplayed()
         compose.waitForTag("merchant_primary").performClick()
         compose.waitForTag("merchant_search_input").assertIsDisplayed()
@@ -1381,7 +1386,7 @@ class DiscoveryUiTest {
             )
         }
 
-        compose.waitForText("大学").assertIsDisplayed()
+        compose.waitForTag("food_home_location").assertIsDisplayed()
         openGuideCard("work-2")
         compose.waitForText("夜宵").assertIsDisplayed()
         compose.onNodeWithText("编辑我的食单").assertDoesNotExist()

@@ -1,6 +1,6 @@
 package com.campuseats.ui.lists
 
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -297,7 +297,7 @@ class PublishedRevisionSubmitUiTest {
                 items = emptyList(),
                 searchQuery = "",
                 onSearchQueryChange = {},
-                listState = rememberLazyListState(),
+                listState = rememberScrollState(),
                 busy = false,
                 onCreateQuickDraft = {},
                 onOpenFullEditor = { openedEditor = true },

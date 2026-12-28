@@ -125,6 +125,7 @@ class MultiSourceImportUiTest {
     }
 
     private fun openBulkPreview(container: AppContainer) {
+        compose.waitForTag("food_home_location").performClick()
         compose.waitForTag("campus_school_大学").performClick()
         compose.waitForTag("campus_campus_东区").performClick()
         compose.waitForTag("multi_source_bulk_toggle").performClick()
@@ -163,18 +164,18 @@ class MultiSourceImportUiTest {
         openBulkPreview(container)
 
         // 默认只勾选安全新增：2 项安全，0 项需核对；覆盖候选“本机老店”不被默认选中。
-        compose.onNodeWithText("本机老店").performScrollTo().assertIsDisplayed().assertIsOff()
+        compose.onNode(hasText("本机老店") and isToggleable()).performScrollTo().assertIsDisplayed().assertIsOff()
         compose.onNodeWithText("本机已保留：备注、评价、价格。").performScrollTo().assertIsDisplayed()
 
         // 仅看未导入：已导入过的“本机老店”被过滤，两份新店仍在。
         compose.onNodeWithTag("multi_source_only_not_imported").performClick()
-        compose.onNodeWithText("本机老店").assertDoesNotExist()
-        compose.onNodeWithText("新鲜店A").performScrollTo().assertIsDisplayed().assertIsOn()
-        compose.onNodeWithText("新鲜店B").performScrollTo().assertIsDisplayed().assertIsOn()
+        compose.onNode(hasText("本机老店") and isToggleable()).assertDoesNotExist()
+        compose.onNode(hasText("新鲜店A") and isToggleable()).performScrollTo().assertIsDisplayed().assertIsOn()
+        compose.onNode(hasText("新鲜店B") and isToggleable()).performScrollTo().assertIsDisplayed().assertIsOn()
         compose.onNodeWithTag("multi_source_only_not_imported").performClick()
 
         // 主动勾选覆盖候选后，需核对计数上升。
-        compose.onNodeWithText("本机老店").performScrollTo().performClick()
+        compose.onNode(hasText("本机老店") and isToggleable()).performScrollTo().performClick()
         compose.waitForText("确认导入（2 项安全，1 项需核对）").assertIsDisplayed()
 
         // 取消：不获取联系方式、不写入本机。

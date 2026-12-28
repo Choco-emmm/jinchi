@@ -371,7 +371,7 @@ class MyFoodListsUiTest {
 
         // 清空搜索并滚动到底部，打开一项后返回应仍可见该底部项。
         compose.onNodeWithTag("my_food_lists_search_clear").performClick()
-        compose.onNodeWithTag("my_food_lists_list").performScrollToIndex(14)
+        compose.onNodeWithText("日常午餐 1").performScrollTo()
         compose.waitForText("日常午餐 1").assertIsDisplayed()
         compose.onNodeWithText("日常午餐 1").performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()

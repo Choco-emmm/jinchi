@@ -163,9 +163,9 @@ class MerchantPlaceTabsUiTest {
 
         fun bounds(id: String) = tag(id).fetchSemanticsNode().boundsInRoot
         val merchantTab = bounds("merchant_primary")
-        tag("merchant_primary").assertTextEquals("我的商家")
-        tag("merchant_open_places").assertTextEquals("食堂")
-        val square = bounds("merchant_campus_expand")
+        tag("merchant_primary").assertTextEquals("商家")
+        tag("merchant_open_places").assertTextEquals("场所")
+        val square = bounds("directory_food_lists")
         val placeTab = bounds("merchant_open_places")
         val search = bounds("merchant_search_input")
         val add = bounds("merchant_add")
@@ -180,8 +180,8 @@ class MerchantPlaceTabsUiTest {
 
         tag("place_list_back").assertDoesNotExist()
         tag("place_filter_RESTAURANT").assertDoesNotExist()
-        tag("place_list_title").assertTextEquals("食堂")
-        assertEquals(square, bounds("merchant_campus_expand"))
+        tag("place_list_title").assertTextEquals("场所")
+        assertEquals(square, bounds("directory_food_lists"))
         assertEquals(merchantTab, bounds("merchant_primary"))
         assertEquals(placeTab, bounds("place_list_title"))
         assertEquals(search, bounds("place_search_input"))
@@ -254,10 +254,10 @@ class MerchantPlaceTabsUiTest {
             }
         }
 
-        tag("merchant_campus_expand")
+        tag("directory_food_lists")
             .performScrollTo()
             .assertIsDisplayed()
-            .assertTextEquals("食单广场")
+            .assertTextEquals("食单")
             .performClick()
         assertEquals(1, openListsCalls)
 

@@ -121,6 +121,7 @@ fun MerchantManagementTab(
     onMessage: (String) -> Unit = {},
     placesContent: (@Composable (onMerchants: () -> Unit, onLists: () -> Unit) -> Unit)? = null,
     squareContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+    onWriteList: (() -> Unit)? = null,
 ) {
     // 筛选控件与列表内容都从同一份 filter 派生。
     // 列表不再靠「换 Flow 实例」驱动，而是在同一帧内由 allMerchants + filter 同步推导，
@@ -356,6 +357,7 @@ fun MerchantManagementTab(
         enabledScenes = prefs?.mealPlanning?.enabledScenes ?: MealPlanningScene.entries.toSet(),
         placesContent = placesContent,
         squareContent = squareContent,
+        onWriteList = onWriteList,
     )
 
     activeBatchTargets?.let { targets ->
@@ -416,6 +418,7 @@ internal fun MerchantDirectory(
     enabledScenes: Set<MealPlanningScene> = MealPlanningScene.entries.toSet(),
     placesContent: (@Composable (onMerchants: () -> Unit, onLists: () -> Unit) -> Unit)? = null,
     squareContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+    onWriteList: (() -> Unit)? = null,
 ) {
     var activeSubTab by rememberSaveable { mutableStateOf(0) }
     val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -474,7 +477,7 @@ internal fun MerchantDirectory(
         pages.SaveableStateProvider("square") {
             Column(Modifier.fillMaxSize()) {
                 Box(Modifier.padding(horizontal = 12.dp)) {
-                    DirectoryHeader(false, showMerchants, null, emptyList(), openSquare, switchToPlaces)
+                    DirectoryHeader(false, showMerchants, null, emptyList(), openSquare, switchToPlaces, onWriteList)
                 }
                 squareContent(showMerchants)
             }

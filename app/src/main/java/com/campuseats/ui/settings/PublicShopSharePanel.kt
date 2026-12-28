@@ -2,14 +2,25 @@ package com.campuseats.ui.settings
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ConfirmationNumber
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import com.campuseats.campus.*
 import com.campuseats.core.AppContainer
 import kotlinx.coroutines.CancellationException
@@ -130,36 +141,65 @@ internal fun OpenShopCode(
         open = true
         resolve(code)
     }
-    TextButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) { Text("输入分享码") }
+    IconButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) {
+        Icon(Icons.Default.ConfirmationNumber, contentDescription = "输入分享码")
+    }
     if (!open) return
     fun cancel() {
         open = false
         text = ""
         error = null
     }
-    androidx.activity.compose.BackHandler { if (!busy) cancel() }
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        OutlinedTextField(
-            value = text, onValueChange = { text = it.take(65536); error = null }, maxLines = 4,
-            enabled = !busy, label = { Text("粘贴今吃食单口令") },
-            modifier = Modifier.fillMaxWidth().testTag("shop_code_input"),
-        )
-        ShareScanner(!busy, clock, { error = it }) { code ->
-            text = code
-            resolve(code)
-        }
-        if (text.isNotBlank() && codes.isEmpty()) Text("请粘贴完整的食单口令。")
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        if (codes.size > 1) {
-            codes.forEachIndexed { i, code ->
-                TextButton(enabled = !busy, onClick = { resolve(code) }) { Text("查看分享 ${i + 1} · …${code.takeLast(4)}") }
+    Popup(
+        popupPositionProvider = remember {
+            object : PopupPositionProvider {
+                override fun calculatePosition(
+                    anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize,
+                ): IntOffset {
+                    val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(8)
+                    val y = (anchorBounds.bottom + 8)
+                        .coerceAtMost((windowSize.height - popupContentSize.height - 8).coerceAtLeast(8))
+                    return IntOffset(x, y)
+                }
             }
-        }
-        androidx.compose.foundation.layout.Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (codes.size <= 1) Button(enabled = codes.size == 1 && !busy,
-                modifier = Modifier.testTag("resolve_shop_code"), onClick = { resolve(codes.single()) },
-            ) { Text(if (busy) "正在打开…" else "查看分享") }
-            TextButton(enabled = !busy, onClick = ::cancel) { Text("取消") }
+        },
+        onDismissRequest = { if (!busy) cancel() },
+        properties = PopupProperties(focusable = true, dismissOnClickOutside = true, dismissOnBackPress = true),
+    ) {
+        Surface(
+            shape = MaterialTheme.shapes.large,
+            color = MaterialTheme.colorScheme.surface,
+            shadowElevation = 6.dp,
+            modifier = Modifier.width(288.dp),
+        ) {
+            Column(
+                modifier = Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text("打开分享", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(
+                    value = text, onValueChange = { text = it.take(65536); error = null }, maxLines = 4,
+                    enabled = !busy, label = { Text("粘贴今吃食单口令") },
+                    modifier = Modifier.fillMaxWidth().testTag("shop_code_input"),
+                )
+                ShareScanner(!busy, clock, { error = it }) { code ->
+                    text = code
+                    resolve(code)
+                }
+                if (text.isNotBlank() && codes.isEmpty()) Text("请粘贴完整的食单口令。")
+                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                if (codes.size > 1) {
+                    codes.forEachIndexed { i, code ->
+                        TextButton(enabled = !busy, onClick = { resolve(code) }) { Text("查看分享 ${i + 1} · …${code.takeLast(4)}") }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (codes.size <= 1) Button(enabled = codes.size == 1 && !busy,
+                        modifier = Modifier.testTag("resolve_shop_code"), onClick = { resolve(codes.single()) },
+                    ) { Text(if (busy) "正在打开…" else "查看分享") }
+                    TextButton(enabled = !busy, onClick = ::cancel) { Text("取消") }
+                }
+            }
         }
     }
 }

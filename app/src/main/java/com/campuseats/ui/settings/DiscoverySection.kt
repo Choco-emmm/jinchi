@@ -69,7 +69,7 @@ private const val STALE = "原版次已失效或下架，请刷新目录后重�
  * 目录加载三态：[Loading] 请求进行中；[Loaded] 请求成功（works 可能为空，空目录走空态，
  * 不能把空列表推断成网络失败）；[Failed] 请求失败或超时，才显示连接失败与重试。
  */
-private enum class CatalogStatus { Loading, Loaded, Failed }
+internal enum class CatalogStatus { Loading, Loaded, Failed }
 
 /** 食单更新核对状态：本地先展示，再异步联网核对；失败保留本机结果。 */
 private enum class FollowCheckStatus { Idle, Loading, Checked, Reused, Failed, Skipped }
@@ -104,6 +104,9 @@ internal fun DiscoverLists(
     pendingResume: PendingListImports.Entry? = null,
     onResumeConsumed: () -> Unit = {},
     receiveFromInbox: Boolean = false,
+    onOpenMyLists: () -> Unit = {},
+    openWorkId: String? = null,
+    onOpenWorkConsumed: () -> Unit = {},
 ) {
     val preferredCampus by container.preferencesRepository.observePreferredCampus().collectAsState(initial = null)
     val prefs by container.preferencesRepository.observePreferences().collectAsState(initial = UserPreferences())
@@ -145,6 +148,13 @@ internal fun DiscoverLists(
     var batch by remember { mutableStateOf<PendingReview.Private?>(null) }
     var shared by remember { mutableStateOf<PublicShop?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
+    LaunchedEffect(openWorkId, works) {
+        val id = openWorkId ?: return@LaunchedEffect
+        val target = works.firstOrNull { it.id == id } ?: return@LaunchedEffect
+        selected = emptySet()
+        current = target
+        onOpenWorkConsumed()
+    }
     var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var pending by remember { mutableStateOf(emptyList<PendingListImports.Entry>()) }
     var active by remember { mutableStateOf<PendingListImports.Entry?>(null) }
@@ -515,15 +525,7 @@ internal fun DiscoverLists(
         )
     }
 
-    if (busy) LinearProgressIndicator(Modifier.fillMaxWidth())
-    if (catalogStatus == CatalogStatus.Failed) {
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-        OutlinedButton(
-            enabled = !busy,
-            onClick = { refreshCatalog() },
-            modifier = Modifier.testTag("catalog_retry"),
-        ) { Text("重试") }
-    } else {
+    if (catalogStatus != CatalogStatus.Failed) {
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
     if (pending.isNotEmpty()) {
@@ -806,53 +808,8 @@ internal fun DiscoverLists(
         return
     }
 
-    OpenShopCode(container.campusListService, container.pendingShareCodes, container.clock,
-        incoming = if (receiveFromInbox && !busy && catalogStatus != CatalogStatus.Loading) container.shareInbox.opening else null,
-        consume = { code -> container.shareInbox.dismiss(code); container.shareInbox.opening = null },
-        onActivity = { code, item -> activityShare = code to item },
-        onOpinions = { code, item -> opinionEntryCode = code; opinions = item },
-        onFood = { code, item -> food = code to item },
-        onPrivate = { code, item ->
-            val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
-            if (item.entries.isNotEmpty()) {
-                batch = PendingReview.Private(code, item, initial)
-            } else {
-                val ids = setOf(initial.merchants.single().sourceId)
-                review = PendingReview.Private(code, item, container.backupService.reviewTemplate(initial, ids))
-            }
-    }) { shop ->
-        error = null
-        shared = shop
-    }
-    SavedItemsSection(container, author?.id, onMessage)
-    SavedWorksSection(
-        savedWorks, busy,
-        onOpen = { id ->
-            runAction {
-                val published = refreshSavedPublicWork(id, favorites, container.campusListService)
-                savedWorks = favorites.list()
-                if (published == null) {
-                    if (savedWorks.any { it.workId == id && it.statusCode == SavedPublicWork.TAKEN_DOWN }) {
-                        works = works.filterNot { it.id == id }
-                        onMessage("这份食单已下架")
-                    } else {
-                        onMessage("暂时无法查看最新版本，已保留收藏")
-                    }
-                } else {
-                    works = works.map { if (it.id == id) published else it }
-                    selected = emptySet()
-                    current = published
-                }
-            }
-        },
-        onRemove = { id ->
-            runAction {
-                check(favorites.remove(id))
-                savedWorks = favorites.list()
-            }
-        },
-    )
     var mode by remember { mutableStateOf(DiscoveryMode.LISTS) }
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
     val campusWorks = works.filter { it.matchesCampus(school, campus) }
     val matches = campusWorks.filter { w ->
         (listOf(w.school, w.campus, w.name, w.author, w.note).any {
@@ -860,190 +817,89 @@ internal fun DiscoverLists(
         } || w.merchants.any { it.name.contains(query.trim(), true) })
     }
     val aggregation = remember(campusWorks, query) { aggregateCatalog(campusWorks, query.trim()) }
-
-    if (catalogStatus == CatalogStatus.Loaded) {
-        if (works.isEmpty()) {
-            Text(
-                "还没有已发布的食单。",
-                style = MaterialTheme.typography.titleMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-            Text(
-                "发布后的食单会显示在这里；你也可以先在创作中心制作一份草稿。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (school == null) {
-                    works.map { it.school }.distinct().forEach { name ->
-                        FilterChip(
-                            selected = false,
-                            onClick = {
-                                school = name
-                                campus = null
-                                scope.launch {
-                                    container.preferencesRepository.setPreferredCampus(name, null)
-                                }
-                            },
-                            label = { Text(name) },
-                            modifier = Modifier.testTag("campus_school_$name"),
-                        )
-                    }
-                } else {
-                    FilterChip(
-                        selected = false,
-                        onClick = {
-                            school = null
-                            campus = null
-                            scope.launch {
-                                container.preferencesRepository.setPreferredCampus(null, null)
-                            }
-                        },
-                        label = {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(Icons.Default.Close, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Text(school ?: "")
-                            }
-                        },
-                    )
-                    works.filter { it.school == school }.map { it.campus }.distinct()
-                        .filter { it.isNotBlank() }.forEach { name ->
-                            FilterChip(
-                                selected = campus == name,
-                                onClick = {
-                                    campus = name
-                                    scope.launch {
-                                        container.preferencesRepository.setPreferredCampus(school, name)
-                                    }
-                                },
-                                label = { Text(name) },
-                                modifier = Modifier.testTag("campus_campus_$name"),
-                            )
-                        }
-                }
-            }
-
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                DiscoveryMode.entries.forEach { option ->
-                    FilterChip(
-                        selected = mode == option,
-                        onClick = { mode = option },
-                        label = { Text(option.label) },
-                        modifier = Modifier.testTag("discovery_mode_${option.name}"),
-                    )
-                }
-            }
-
-            OutlinedTextField(
-                value = query,
-                onValueChange = { query = it },
-                modifier = Modifier.fillMaxWidth().testTag("campus_discovery_search"),
-                placeholder = { Text("搜食单、作者、商家或美食") },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
-                singleLine = true,
-            )
-
-            if (mode == DiscoveryMode.LISTS) {
-                Row(
-                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    FilterChip(
-                        selected = bulkMode,
-                        onClick = { bulkMode = !bulkMode; bulkWorks = emptySet() },
-                        label = { Text("批量导入") },
-                        modifier = Modifier.testTag("multi_source_bulk_toggle"),
-                    )
-                    if (bulkMode) {
-                        OutlinedButton(
-                            enabled = matches.isNotEmpty(),
-                            onClick = { bulkWorks = matches.map { it.id }.toSet() },
-                            modifier = Modifier.testTag("multi_source_bulk_select_all"),
-                        ) { Text("全选食单") }
-                        OutlinedButton(
-                            enabled = bulkWorks.isNotEmpty(),
-                            onClick = { bulkWorks = emptySet() },
-                            modifier = Modifier.testTag("multi_source_bulk_clear"),
-                        ) { Text("清空") }
-                        Button(
-                            enabled = bulkWorks.isNotEmpty(),
-                            onClick = { multiSource = matches.filter { it.id in bulkWorks } },
-                            modifier = Modifier.testTag("multi_source_open"),
-                        ) { Text("多来源预览（${bulkWorks.size} 份）") }
-                    }
-                }
-            }
-
-            when (mode) {
-                DiscoveryMode.LISTS -> if (matches.isEmpty()) {
-                    Text(
-                        "没有匹配到食单，可调整学校、校区或关键词后再试。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DiscoveryMode.MERCHANTS -> if (aggregation.merchants.isEmpty()) {
-                    Text(
-                        "该校区暂无同学推荐的商家，可切换校区或调整关键词后再试。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                DiscoveryMode.DISHES -> if (aggregation.dishes.isEmpty()) {
-                    Text(
-                        "该校区暂无同学推荐的美食，可切换校区或调整关键词后再试。",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            }
-        }
+    val schoolOptions = remember(works) { works.map { it.school }.filter { it.isNotBlank() }.distinct() }
+    val campusOptions = remember(works, school) {
+        if (school.isNullOrBlank()) emptyList()
+        else works.filter { it.school == school }.map { it.campus }.filter { it.isNotBlank() }.distinct()
     }
-    when (mode) {
-        DiscoveryMode.LISTS -> matches.forEach { work ->
-            val followed = follows.firstOrNull { it.workId == work.id }
-            val showUpdateMarker = prefs.catalogInAppMarkersEnabled &&
-                followed != null && work.contentVersion > followed.adoptedVersion
-            val badge = when {
-                followed == null -> null
-                showUpdateMarker -> "有更新"
-                else -> "已关注"
+    FoodListPrototypeHome(
+        container = container,
+        works = works,
+        campusWorks = campusWorks,
+        matches = matches,
+        school = school,
+        campus = campus,
+        query = query,
+        onQueryChange = { query = it },
+        mode = mode,
+        onModeChange = { mode = it },
+        schoolOptions = schoolOptions,
+        campusOptions = campusOptions,
+        onPickLocation = { nextSchool, nextCampus ->
+            school = nextSchool
+            campus = nextCampus
+            scope.launch {
+                container.preferencesRepository.setPreferredCampus(nextSchool, nextCampus)
             }
-            if (bulkMode) {
-                Row(
-                    Modifier.fillMaxWidth().toggleable(work.id in bulkWorks, !busy, Role.Checkbox) {
-                        bulkWorks = if (work.id in bulkWorks) bulkWorks - work.id else bulkWorks + work.id
-                    },
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Checkbox(work.id in bulkWorks, null)
-                    GuideCard(work = work, badge = badge, onClick = {})
-                }
-            } else {
-                GuideCard(work = work, badge = badge, onClick = {
-                    selected = emptySet()
-                    current = work
-                })
+        },
+        selectedCategory = selectedCategory,
+        onCategoryChange = { selectedCategory = it },
+        follows = follows,
+        prefs = prefs,
+        catalogStatus = catalogStatus,
+        busy = busy,
+        error = error,
+        bulkMode = bulkMode && mode == DiscoveryMode.LISTS,
+        bulkWorks = bulkWorks,
+        onBulkModeChange = { enabled ->
+            bulkMode = enabled
+            if (enabled) { mode = DiscoveryMode.LISTS; selectedCategory = null }
+            bulkWorks = emptySet()
+        },
+        onBulkWorksChange = { bulkWorks = it },
+        aggregation = aggregation,
+        onOpenWork = { work ->
+            selected = emptySet()
+            current = work
+        },
+        onOpenMyLists = onOpenMyLists,
+        onOpenDraft = onOpenMyLists,
+        onRetry = { refreshCatalog() },
+        onOpenBulkPreview = { multiSource = it },
+        onMessage = onMessage,
+        onFollowDish = { rec -> followDish(rec) },
+        shareCodeEntry = {
+            OpenShopCode(container.campusListService, container.pendingShareCodes, container.clock,
+                incoming = if (receiveFromInbox && !busy && catalogStatus != CatalogStatus.Loading) container.shareInbox.opening else null,
+                consume = { code -> container.shareInbox.dismiss(code); container.shareInbox.opening = null },
+                onActivity = { code, item -> activityShare = code to item },
+                onOpinions = { code, item -> opinionEntryCode = code; opinions = item },
+                onFood = { code, item -> food = code to item },
+                onPrivate = { code, item ->
+                    val initial = container.backupService.previewTemplate(item.pack().encode().encodeToByteArray())
+                    if (item.entries.isNotEmpty()) {
+                        batch = PendingReview.Private(code, item, initial)
+                    } else {
+                        val ids = setOf(initial.merchants.single().sourceId)
+                        review = PendingReview.Private(code, item, container.backupService.reviewTemplate(initial, ids))
+                    }
+                }) { shop ->
+                error = null
+                shared = shop
             }
-        }
-        DiscoveryMode.MERCHANTS -> aggregation.merchants.forEach { AggregatedPlaceCard(it, container, onMessage) }
-        DiscoveryMode.DISHES -> aggregation.dishes.forEach { dish ->
-            AggregatedDishCard(dish, container, onMessage, onFollowDish = { rec -> followDish(rec) })
-        }
-    }
+        },
+    )
 }
 
 /** 发现页三种浏览方式（spec 94）：食单、商家、美食。 */
-private enum class DiscoveryMode(val label: String) {
+internal enum class DiscoveryMode(val label: String) {
     LISTS("发现食单"),
     MERCHANTS("找商家"),
     DISHES("找美食"),
 }
 
 @Composable
-private fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer, onMessage: (String) -> Unit) {
+internal fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer, onMessage: (String) -> Unit) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -1081,7 +937,7 @@ private fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer,
 }
 
 @Composable
-private fun AggregatedDishCard(dish: AggregatedDish, container: AppContainer, onMessage: (String) -> Unit, onFollowDish: (CatalogRecommendation) -> Unit) {
+internal fun AggregatedDishCard(dish: AggregatedDish, container: AppContainer, onMessage: (String) -> Unit, onFollowDish: (CatalogRecommendation) -> Unit) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

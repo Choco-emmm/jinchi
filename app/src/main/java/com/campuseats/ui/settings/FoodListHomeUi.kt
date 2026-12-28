@@ -1,0 +1,1077 @@
+package com.campuseats.ui.settings
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.LocationOn
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.Image
+import androidx.compose.ui.layout.ContentScale
+import com.campuseats.R
+import com.campuseats.campus.AggregatedDish
+import com.campuseats.campus.AggregatedPlace
+import com.campuseats.campus.CatalogAggregation
+import com.campuseats.campus.CatalogRecommendation
+import com.campuseats.campus.CatalogWork
+import com.campuseats.foodart.FoodArtInput
+import com.campuseats.foodart.foodPictures
+import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListCover
+import com.campuseats.storage.backup.ListRecommendation as BackupRecommendation
+import com.campuseats.storage.backup.RecommendedDish
+import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.ui.components.LocalFoodArt
+import com.campuseats.ui.lists.FoodListAutoMetadata
+import com.campuseats.ui.lists.FoodListCoverCard
+import com.campuseats.ui.lists.FoodListCoverTheme
+import com.campuseats.ui.lists.rememberCoverDrawables
+import com.campuseats.ui.lists.resolveCoverThemeCode
+
+internal val HomeCream: Color get() = Color(0xFFFFF6E6)
+internal val HomePaper: Color get() = Color(0xFFFFFCF5)
+internal val HomeYellow: Color get() = Color(0xFFFFD13B)
+internal val HomeInk: Color get() = Color(0xFF2B1B12)
+internal val HomeMuted: Color get() = Color(0xFF806B5A)
+internal val HomeLine: Color get() = Color(0xFFE7D5BC)
+internal val HomeTan: Color get() = Color(0xFFE8CF9F)
+internal val HomeGreenBg: Color get() = Color(0xFF2F5D3A)
+
+private data class HomeCategory(val label: String, val art: Int?, val tint: Color)
+
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+internal fun FoodListPrototypeHome(
+    container: com.campuseats.core.AppContainer,
+    works: List<CatalogWork>,
+    campusWorks: List<CatalogWork>,
+    matches: List<CatalogWork>,
+    school: String?,
+    campus: String?,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    mode: DiscoveryMode,
+    onModeChange: (DiscoveryMode) -> Unit,
+    schoolOptions: List<String>,
+    campusOptions: List<String>,
+    onPickLocation: (String?, String?) -> Unit,
+    selectedCategory: String?,
+    onCategoryChange: (String?) -> Unit,
+    follows: List<com.campuseats.campus.FollowedList>,
+    prefs: com.campuseats.storage.UserPreferences,
+    catalogStatus: CatalogStatus,
+    busy: Boolean,
+    error: String?,
+    bulkMode: Boolean,
+    bulkWorks: Set<String>,
+    onBulkModeChange: (Boolean) -> Unit,
+    onBulkWorksChange: (Set<String>) -> Unit,
+    aggregation: CatalogAggregation,
+    onOpenWork: (CatalogWork) -> Unit,
+    onOpenMyLists: () -> Unit,
+    onOpenDraft: () -> Unit,
+    onRetry: () -> Unit,
+    onOpenBulkPreview: (List<CatalogWork>) -> Unit,
+    onMessage: (String) -> Unit,
+    onFollowDish: (CatalogRecommendation) -> Unit,
+    shareCodeEntry: @Composable () -> Unit,
+) {
+    val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
+    val cream = if (dark) Color(0xFF2E2520) else HomeCream
+    val paper = if (dark) Color(0xFF3A2F29) else HomePaper
+    val ink = if (dark) Color(0xFFFFF6E6) else HomeInk
+    val muted = if (dark) Color(0xFFD8C4B2) else HomeMuted
+    val line = if (dark) Color(0xFF5A4A3F) else HomeLine
+    var showLocation by remember { mutableStateOf(false) }
+    val isCampus = !school.isNullOrBlank()
+    val locationLabel = when {
+        school.isNullOrBlank() -> "不限地点"
+        campus.isNullOrBlank() -> school
+        else -> "$school · $campus"
+    }
+
+    if (showLocation) {
+        ModalBottomSheet(
+            onDismissRequest = { showLocation = false },
+            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = cream,
+        ) {
+            FoodListLocationPicker(
+                school = school,
+                campus = campus,
+                schoolOptions = schoolOptions,
+                campusOptions = campusOptions,
+                ink = ink,
+                muted = muted,
+                line = line,
+                onPick = { nextSchool, nextCampus ->
+                    onPickLocation(nextSchool, nextCampus)
+                    if (nextSchool == null || nextCampus != null || campusOptionsFor(nextSchool, works).isEmpty()) {
+                        showLocation = false
+                    }
+                },
+            )
+        }
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(cream)
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        // 顶行：左侧地点下拉，右侧我的食单与批量入口。
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = paper,
+                border = BorderStroke(1.dp, line),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .clickable { showLocation = true }
+                    .testTag("food_home_location"),
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = muted, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = locationLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Icon(Icons.Default.ChevronRight, contentDescription = "切换地点", tint = muted, modifier = Modifier.size(16.dp))
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            IconButton(
+                onClick = { onBulkModeChange(!bulkMode); onBulkWorksChange(emptySet()) },
+                modifier = Modifier.size(32.dp).testTag("multi_source_bulk_toggle"),
+            ) {
+                Icon(Icons.Default.MoreVert, contentDescription = "批量导入", tint = muted, modifier = Modifier.size(18.dp))
+            }
+            TextButton(
+                onClick = onOpenMyLists,
+                modifier = Modifier.testTag("home_my_lists"),
+            ) {
+                Text("我的食单", fontWeight = FontWeight.ExtraBold, color = ink)
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+            }
+        }
+
+        // 搜索框：右侧带分享码入口。
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = paper,
+            border = BorderStroke(1.dp, line),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.Search, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) {
+                        Text(
+                            "搜食单、商家或美食",
+                            color = muted,
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = {
+                            onQueryChange(it)
+                            if (mode != DiscoveryMode.LISTS) onModeChange(DiscoveryMode.LISTS)
+                        },
+                        singleLine = true,
+                        textStyle = TextStyle(color = ink, fontSize = 14.sp),
+                        cursorBrush = SolidColor(ink),
+                        modifier = Modifier.fillMaxWidth().testTag("campus_discovery_search"),
+                    )
+                }
+                shareCodeEntry()
+            }
+        }
+
+        if (query.isNotBlank() || mode != DiscoveryMode.LISTS) {
+            FoodListResultHeader(
+                mode = mode,
+                onModeChange = onModeChange,
+                query = query,
+                onBackHome = {
+                    if (query.isNotBlank()) onQueryChange("")
+                    onModeChange(DiscoveryMode.LISTS)
+                },
+                ink = ink,
+                muted = muted,
+                paper = paper,
+                line = line,
+            )
+        } else {
+            FoodListCategories(
+                isCampus = isCampus,
+                selectedCategory = selectedCategory,
+                onCategoryChange = onCategoryChange,
+                ink = ink,
+                muted = muted,
+                paper = paper,
+                line = line,
+            )
+            if (selectedCategory != null) {
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = paper,
+                    border = BorderStroke(1.dp, line),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onCategoryChange(null) }
+                        .testTag("home_category_clear"),
+                ) {
+                    Text(
+                        "已选：$selectedCategory · 点此清除",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = muted,
+                    )
+                }
+            }
+        }
+
+        when (catalogStatus) {
+            CatalogStatus.Loading -> {
+                Row(
+                    modifier = Modifier.fillMaxWidth().testTag("catalog_loading"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text("正在打开食单…", color = muted, style = MaterialTheme.typography.bodyMedium)
+                }
+            }
+            CatalogStatus.Failed -> {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    error?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodyMedium) }
+                    OutlinedButton(onClick = onRetry, modifier = Modifier.testTag("catalog_retry")) { Text("重新加载") }
+                }
+            }
+            CatalogStatus.Loaded -> {
+                if (works.isEmpty()) {
+                    EmptyHomeState(ink = ink, muted = muted, onOpenDraft = onOpenDraft, onOpenMyLists = onOpenMyLists)
+                } else if (mode == DiscoveryMode.MERCHANTS) {
+                    if (aggregation.merchants.isEmpty()) {
+                        Text("该校区暂无同学推荐的商家，可切换地点或调整关键词后再试。", color = muted)
+                    } else {
+                        aggregation.merchants.forEach { AggregatedPlaceCard(it, container, onMessage) }
+                    }
+                } else if (mode == DiscoveryMode.DISHES) {
+                    if (aggregation.dishes.isEmpty()) {
+                        Text("该校区暂无同学推荐的美食，可切换地点或调整关键词后再试。", color = muted)
+                    } else {
+                        aggregation.dishes.forEach { dish ->
+                            AggregatedDishCard(dish, container, onMessage, onFollowDish = { rec -> onFollowDish(rec) })
+                        }
+                    }
+                } else {
+                    FoodListFeed(
+                        works = works,
+                        campusWorks = campusWorks,
+                        matches = matches,
+                        school = school,
+                        campus = campus,
+                        query = query,
+                        selectedCategory = selectedCategory,
+                        follows = follows,
+                        prefs = prefs,
+                        bulkMode = bulkMode,
+                        bulkWorks = bulkWorks,
+                        onBulkWorksChange = onBulkWorksChange,
+                        onOpenBulkPreview = onOpenBulkPreview,
+                        onOpenWork = onOpenWork,
+                        onOpenMyLists = onOpenMyLists,
+                        onModeChange = onModeChange,
+                        onMessage = onMessage,
+                        ink = ink,
+                        muted = muted,
+                        line = line,
+                        paper = paper,
+                        dark = dark,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoodListResultHeader(
+    mode: DiscoveryMode,
+    onModeChange: (DiscoveryMode) -> Unit,
+    query: String,
+    onBackHome: () -> Unit,
+    ink: Color,
+    muted: Color,
+    paper: Color,
+    line: Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = paper,
+            border = BorderStroke(1.dp, line),
+            modifier = Modifier.clip(RoundedCornerShape(12.dp)).clickable(onClick = onBackHome).testTag("home_back_to_feed"),
+        ) {
+            Text(
+                "‹ 推荐",
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = muted,
+            )
+        }
+        if (query.isNotBlank()) {
+            Text(
+                "搜索「$query」",
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Spacer(Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            listOf(DiscoveryMode.MERCHANTS, DiscoveryMode.DISHES).forEach { option ->
+                val selected = mode == option
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = if (selected) HomeYellow else paper,
+                    border = BorderStroke(1.dp, if (selected) HomeYellow else line),
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .clickable { onModeChange(option) }
+                        .testTag("discovery_mode_${option.name}"),
+                ) {
+                    Text(
+                        text = if (option == DiscoveryMode.MERCHANTS) "找商家" else "找美食",
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = if (selected) HomeInk else muted,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyHomeState(ink: Color, muted: Color, onOpenDraft: () -> Unit, onOpenMyLists: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text("还没有已发布的食单。", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, color = ink)
+        Text(
+            "发布后的食单会显示在这里；你也可以先写一份自己的食单。",
+            style = MaterialTheme.typography.bodySmall,
+            color = muted,
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = onOpenDraft,
+                colors = ButtonDefaults.buttonColors(containerColor = HomeYellow, contentColor = HomeInk),
+                modifier = Modifier.testTag("home_start_first_list"),
+            ) { Text("开始写第一份食单", fontWeight = FontWeight.Bold) }
+            TextButton(onClick = onOpenMyLists) { Text("我的食单") }
+        }
+    }
+}
+
+@Composable
+private fun FoodListLocationPicker(
+    school: String?,
+    campus: String?,
+    schoolOptions: List<String>,
+    campusOptions: List<String>,
+    ink: Color,
+    muted: Color,
+    line: Color,
+    onPick: (String?, String?) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(start = 18.dp, end = 18.dp, bottom = 28.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text("切换地点", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.ExtraBold, color = ink)
+        Text("只是看看哪里的食单，不会改你的常用地点。", style = MaterialTheme.typography.bodySmall, color = muted)
+        Surface(
+            shape = RoundedCornerShape(14.dp),
+            color = if (school == null) HomeYellow else Color.Transparent,
+            border = BorderStroke(1.dp, line),
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(14.dp))
+                .clickable { onPick(null, null) }
+                .testTag("location_anywhere"),
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("不限地点", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = HomeInk)
+                Text("看全部公开食单", style = MaterialTheme.typography.labelMedium, color = HomeMuted)
+            }
+        }
+        if (schoolOptions.isNotEmpty()) {
+            Text("学校", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = muted)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                schoolOptions.forEach { name ->
+                    val selected = school == name
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) HomeYellow else Color.Transparent,
+                        border = BorderStroke(1.dp, if (selected) HomeYellow else line),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { onPick(name, null) }
+                            .testTag("campus_school_$name"),
+                    ) {
+                        Text(
+                            name,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                            color = HomeInk,
+                        )
+                    }
+                }
+            }
+        }
+        if (!school.isNullOrBlank() && campusOptions.isNotEmpty()) {
+            Text("$school 的校区", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold, color = muted)
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                campusOptions.forEach { name ->
+                    val selected = campus == name
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (selected) HomeYellow else Color.Transparent,
+                        border = BorderStroke(1.dp, if (selected) HomeYellow else line),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .clickable { onPick(school, name) }
+                            .testTag("campus_campus_$name"),
+                    ) {
+                        Text(
+                            name,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            fontWeight = FontWeight.Bold,
+                            color = HomeInk,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun campusOptionsFor(school: String, works: List<CatalogWork>): List<String> =
+    works.filter { it.school == school }.map { it.campus }.filter { it.isNotBlank() }.distinct()
+
+@Composable
+private fun FoodListCategories(
+    isCampus: Boolean,
+    selectedCategory: String?,
+    onCategoryChange: (String?) -> Unit,
+    ink: Color,
+    muted: Color,
+    paper: Color,
+    line: Color,
+) {
+    val categories = if (isCampus) listOf(
+        HomeCategory("校园团餐", R.drawable.food_r03_thai_basil_rice, Color(0xFFFFE7B5)),
+        HomeCategory("食堂", R.drawable.food_g02_bowl, Color(0xFFDDEBD5)),
+        HomeCategory("常驻外卖", R.drawable.food_w02_sandwich, Color(0xFFF4DFC7)),
+        HomeCategory("到店", R.drawable.food_d01_boba, Color(0xFFE5DCF3)),
+        HomeCategory("更多", null, Color(0xFFF1E5D4)),
+    ) else listOf(
+        HomeCategory("到店", R.drawable.food_r03_thai_basil_rice, Color(0xFFDDEBD5)),
+        HomeCategory("常驻外卖", R.drawable.food_w02_sandwich, Color(0xFFF4DFC7)),
+        HomeCategory("线上团购", R.drawable.food_b10_croissant, Color(0xFFFFE7B5)),
+        HomeCategory("零售品牌", R.drawable.food_d01_boba, Color(0xFFE5DCF3)),
+        HomeCategory("更多", null, Color(0xFFF1E5D4)),
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top,
+    ) {
+        categories.forEach { category ->
+            val selected = selectedCategory == category.label
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable {
+                        onCategoryChange(if (selected || category.label == "更多") null else category.label)
+                    }
+                    .testTag("home_category_${category.label}"),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(46.dp)
+                        .clip(CircleShape)
+                        .background(category.tint)
+                        .border(if (selected) 2.dp else 1.dp, if (selected) HomeYellow else line, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (category.art != null) {
+                        Image(
+                            painter = painterResource(category.art),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(38.dp),
+                        )
+                    } else {
+                        Icon(Icons.Default.MoreVert, contentDescription = null, tint = muted, modifier = Modifier.size(22.dp))
+                    }
+                }
+                Text(
+                    text = if (category.label == "校园团餐") "团餐" else if (category.label == "常驻外卖") "外卖" else if (category.label == "线上团购") "烘焙" else if (category.label == "零售品牌") "零食" else category.label,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = if (selected) ink else muted,
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FoodListFeed(
+    works: List<CatalogWork>,
+    campusWorks: List<CatalogWork>,
+    matches: List<CatalogWork>,
+    school: String?,
+    campus: String?,
+    query: String,
+    selectedCategory: String?,
+    follows: List<com.campuseats.campus.FollowedList>,
+    prefs: com.campuseats.storage.UserPreferences,
+    bulkMode: Boolean,
+    bulkWorks: Set<String>,
+    onBulkWorksChange: (Set<String>) -> Unit,
+    onOpenBulkPreview: (List<CatalogWork>) -> Unit,
+    onOpenWork: (CatalogWork) -> Unit,
+    onOpenMyLists: () -> Unit,
+    onModeChange: (DiscoveryMode) -> Unit,
+    onMessage: (String) -> Unit,
+    ink: Color,
+    muted: Color,
+    line: Color,
+    paper: Color,
+    dark: Boolean,
+) {
+    val visible = if (selectedCategory == null) matches else matches.filter { work ->
+        workHomeCategories(work).any { category ->
+            when (selectedCategory) {
+                "校园团餐" -> category == "校园团餐"
+                "常驻外卖" -> category == "常驻外卖"
+                "线上团购" -> category == "线上团购"
+                "零售品牌" -> category == "零售品牌"
+                else -> category == selectedCategory
+            }
+        }
+    }
+
+    if (bulkMode) {
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            OutlinedButton(
+                enabled = visible.isNotEmpty(),
+                onClick = { onBulkWorksChange(visible.map { it.id }.toSet()) },
+                modifier = Modifier.testTag("multi_source_bulk_select_all"),
+            ) { Text("全选食单") }
+            OutlinedButton(
+                enabled = bulkWorks.isNotEmpty(),
+                onClick = { onBulkWorksChange(emptySet()) },
+                modifier = Modifier.testTag("multi_source_bulk_clear"),
+            ) { Text("清空") }
+            Button(
+                enabled = bulkWorks.isNotEmpty(),
+                onClick = { onOpenBulkPreview(visible.filter { it.id in bulkWorks }) },
+                modifier = Modifier.testTag("multi_source_open"),
+            ) { Text("多来源预览（${bulkWorks.size} 份）") }
+        }
+    }
+
+    if (query.isNotBlank()) {
+        if (visible.isEmpty()) {
+            Text(
+                "没有找到匹配的食单，换个词试试，或看看其他地区。",
+                style = MaterialTheme.typography.bodyMedium,
+                color = muted,
+            )
+            return
+        }
+        SectionTitle("搜索结果", ink = ink, muted = muted, action = "我的食单 >", onAction = onOpenMyLists)
+        WorkGrid(
+            works = visible,
+            follows = follows,
+            prefs = prefs,
+            bulkMode = bulkMode,
+            bulkWorks = bulkWorks,
+            onBulkWorksChange = onBulkWorksChange,
+            onOpenWork = onOpenWork,
+            ink = ink,
+            muted = muted,
+            paper = paper,
+            line = line,
+            dark = dark,
+        )
+        return
+    }
+
+    val hero = visible.firstOrNull()
+    val rest = if (hero != null) visible.drop(1) else emptyList()
+
+    if (hero != null) {
+        val followed = follows.firstOrNull { it.workId == hero.id }
+        val showUpdateMarker = prefs.catalogInAppMarkersEnabled &&
+            followed != null && hero.contentVersion > followed.adoptedVersion
+        val heroLabel = when {
+            followed == null -> "本周主推"
+            showUpdateMarker -> "有更新"
+            else -> "已关注"
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Box(Modifier.size(6.dp).clip(CircleShape).background(HomeYellow))
+                Text(heroLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = muted)
+            }
+            FoodListWorkCoverCard(
+                work = hero,
+                modifier = Modifier.testTag("campus_guide_card_${hero.id}"),
+                onClick = { onOpenWork(hero) },
+                showTicket = true,
+                dark = dark,
+            )
+        }
+    }
+
+    val merchantPreviews = rememberHomeMerchantPreviews(visible, limit = 3)
+    if (merchantPreviews.isNotEmpty()) {
+        SectionTitle(
+            title = if (!school.isNullOrBlank()) "同学们推荐的店" else "大家推荐的店",
+            ink = ink,
+            muted = muted,
+            action = "查看全部 >",
+            onAction = { onModeChange(DiscoveryMode.MERCHANTS) },
+            actionTag = "discovery_mode_MERCHANTS",
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            merchantPreviews.forEach { preview ->
+                HomeMerchantRow(preview, ink = ink, muted = muted, line = line, paper = paper, dark = dark)
+            }
+        }
+    }
+
+    if (rest.isNotEmpty()) {
+        SectionTitle("更多食单", ink = ink, muted = muted)
+        WorkGrid(
+            works = rest,
+            follows = follows,
+            prefs = prefs,
+            bulkMode = bulkMode,
+            bulkWorks = bulkWorks,
+            onBulkWorksChange = onBulkWorksChange,
+            onOpenWork = onOpenWork,
+            ink = ink,
+            muted = muted,
+            paper = paper,
+            line = line,
+            dark = dark,
+        )
+    }
+
+    if (visible.isEmpty()) {
+        Text("这里暂时没有匹配结果，换个地点或关键词试试。", style = MaterialTheme.typography.bodyMedium, color = muted)
+    } else if (school == null && works.isNotEmpty()) {
+        // 通用版底部留一个逛逛入口，不影响上方主推荐。
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = paper,
+            border = BorderStroke(1.dp, line),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Row(
+                modifier = Modifier.padding(14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("逛逛附近地区", fontWeight = FontWeight.Bold, color = ink)
+                    Text("看看大家最近在吃什么", style = MaterialTheme.typography.bodySmall, color = muted)
+                }
+                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = muted)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(
+    title: String,
+    ink: Color,
+    muted: Color,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+    actionTag: String? = null,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.ExtraBold, color = ink, modifier = Modifier.weight(1f))
+        if (action != null && onAction != null) {
+            Text(
+                action,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = muted,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .clickable(onClick = onAction)
+                    .then(if (actionTag != null) Modifier.testTag(actionTag) else Modifier)
+                    .padding(4.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun HomeMerchantRow(
+    preview: DerivedMerchantPreview,
+    ink: Color,
+    muted: Color,
+    line: Color,
+    paper: Color,
+    dark: Boolean,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .padding(vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(46.dp)
+                .clip(CircleShape)
+                .background(if (dark) Color(0xFF4A3B31) else Color(0xFFF4E3C8)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val art = preview.art ?: R.drawable.jubao_pick
+            Image(painter = painterResource(art), contentDescription = null, modifier = Modifier.size(38.dp), contentScale = ContentScale.Fit)
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(preview.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.ExtraBold, color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                preview.subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (preview.price.isNotBlank()) {
+            Text(preview.price, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = ink)
+        }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
+    }
+}
+
+@Composable
+private fun WorkGrid(
+    works: List<CatalogWork>,
+    follows: List<com.campuseats.campus.FollowedList>,
+    prefs: com.campuseats.storage.UserPreferences,
+    bulkMode: Boolean,
+    bulkWorks: Set<String>,
+    onBulkWorksChange: (Set<String>) -> Unit,
+    onOpenWork: (CatalogWork) -> Unit,
+    ink: Color,
+    muted: Color,
+    paper: Color,
+    line: Color,
+    dark: Boolean,
+) {
+    var index = 0
+    while (index < works.size) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            for (column in 0..1) {
+                val i = index + column
+                if (i < works.size) {
+                    val work = works[i]
+                    val followed = follows.firstOrNull { it.workId == work.id }
+                    val showUpdate = prefs.catalogInAppMarkersEnabled && followed != null && work.contentVersion > followed.adoptedVersion
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Box {
+                            FoodListWorkCoverCard(
+                                work = work,
+                                compact = true,
+                                modifier = Modifier.testTag("campus_guide_card_${work.id}"),
+                                onClick = {
+                                    if (bulkMode) {
+                                        onBulkWorksChange(if (work.id in bulkWorks) bulkWorks - work.id else bulkWorks + work.id)
+                                    } else {
+                                        onOpenWork(work)
+                                    }
+                                },
+                                dark = dark,
+                            )
+                            if (bulkMode) {
+                                Checkbox(
+                                    checked = work.id in bulkWorks,
+                                    onCheckedChange = null,
+                                    modifier = Modifier.align(Alignment.TopEnd).padding(2.dp),
+                                )
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                "${work.items.size.coerceAtLeast(work.merchants.size)} 个推荐",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = muted,
+                                modifier = Modifier.weight(1f),
+                            )
+                            if (showUpdate || followed != null) {
+                                Text(if (showUpdate) "有更新" else "已关注", style = MaterialTheme.typography.labelSmall, color = muted, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                } else {
+                    Spacer(Modifier.weight(1f))
+                }
+            }
+        }
+        index += 2
+    }
+}
+
+@Composable
+internal fun FoodListWorkCoverCard(
+    work: CatalogWork,
+    modifier: Modifier = Modifier,
+    compact: Boolean = false,
+    showTicket: Boolean = false,
+    onClick: (() -> Unit)? = null,
+    dark: Boolean = false,
+) {
+    val draft = remember(work) { work.toCoverDraft() }
+    val categories = remember(draft) { FoodListAutoMetadata.buildCategories(draft) }
+    val themeCode = remember(draft, compact, showTicket) {
+        if (showTicket && !compact) {
+            FoodListCoverTheme.STICKER_COLLAGE
+        } else {
+            val resolved = resolveCoverThemeCode(draft)
+            if (compact && resolved == FoodListCoverTheme.JUBAO_THEME) FoodListCoverTheme.WRAPPING_PAPER else resolved
+        }
+    }
+    val drawables = rememberCoverDrawables(draft, themeCode)
+    val countLabel = "${work.items.size.coerceAtLeast(work.merchants.size)} 家店"
+    FoodListCoverCard(
+        title = work.name.ifBlank { "未命名食单" },
+        authorLabel = work.author.ifBlank { "同学" },
+        itemCountLabel = countLabel,
+        themeCode = themeCode,
+        drawables = drawables,
+        categories = if (compact) emptyList() else categories,
+        modifier = modifier,
+        onClick = onClick,
+        compact = compact,
+        showTicket = showTicket,
+        showTagline = !compact,
+    )
+}
+
+internal data class DerivedMerchantPreview(
+    val name: String,
+    val subtitle: String,
+    val price: String,
+    val art: Int?,
+)
+
+@Composable
+private fun rememberHomeMerchantPreviews(
+    works: List<CatalogWork>,
+    limit: Int,
+): List<DerivedMerchantPreview> {
+    val choices = LocalFoodArt.current
+    return remember(works, choices, limit) {
+        val out = mutableListOf<DerivedMerchantPreview>()
+        val seen = mutableSetOf<String>()
+        works.forEach { work ->
+            work.items.forEach { entry ->
+                if (out.size >= limit) return@forEach
+                val name = entry.name.trim()
+                if (name.isEmpty() || !seen.add(name)) return@forEach
+                val dish = entry.recommendedDish
+                val dishText = dish?.name?.trim().orEmpty()
+                val place = listOfNotNull(entry.canteen, entry.stall, entry.floor)
+                    .map { it.trim() }.filter { it.isNotEmpty() }.joinToString(" · ")
+                val meta = listOf(
+                    dishText,
+                    place.ifBlank { listOf(work.school, work.campus).filter { it.isNotBlank() }.joinToString(" ") },
+                ).filter { it.isNotBlank() }.joinToString(" · ")
+                val input = FoodArtInput(
+                    dish = dishText,
+                    item = dishText,
+                    merchant = name,
+                    aliases = entry.aliases,
+                    merchantView = true,
+                )
+                val resolvedId = choices.resolve(input).id
+                out += DerivedMerchantPreview(
+                    name = name,
+                    subtitle = meta.ifBlank { "${work.author.ifBlank { "同学" }}推荐" },
+                    price = dish?.price?.trim().orEmpty(),
+                    art = foodPictures[resolvedId]?.drawable,
+                )
+            }
+        }
+        out
+    }
+}
+
+private fun workHomeCategories(work: CatalogWork): List<String> {
+    return FoodListAutoMetadata.buildCategories(work.toCoverDraft())
+}
+
+internal fun CatalogWork.toCoverDraft(): CampusListDraft {
+    val merchantEntries = items.filter { it.entryKind != com.campuseats.storage.backup.ENTRY_KIND_PLACE }
+    val merchants = merchantEntries.associate { entry ->
+        entry.id to RulePackMerchant(
+            name = entry.name,
+            supplyMode = entry.supplyMode.orEmpty(),
+            aliases = entry.aliases,
+            canteen = entry.canteen,
+            floor = entry.floor,
+            stall = entry.stall,
+            location = entry.ruleNote,
+            ruleNote = entry.ruleNote,
+            publicIntro = entry.publicIntro,
+            entryKind = entry.entryKind,
+            placeId = entry.placeId,
+            placeKind = entry.placeKind,
+            recommendedDish = entry.recommendedDish?.let { dish ->
+                RecommendedDish(
+                    name = dish.name,
+                    price = dish.price,
+                    location = dish.location,
+                    reason = dish.reason,
+                    image = dish.image,
+                )
+            },
+        )
+    }
+    return CampusListDraft(
+        id = id,
+        name = name,
+        author = author,
+        note = note,
+        merchants = merchants,
+        recommendations = recommendations.map { rec ->
+            BackupRecommendation(
+                id = rec.id,
+                kind = rec.kind,
+                name = rec.name,
+                merchantName = rec.merchantName,
+                placeName = rec.placeName,
+                priceText = rec.priceText,
+                reason = rec.reason,
+                coverIllustration = rec.coverIllustration,
+            )
+        },
+        cover = ListCover(
+            kind = ListCover.KIND_ILLUSTRATION,
+            illustration = null,
+        ),
+    )
+}

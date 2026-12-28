@@ -119,6 +119,7 @@ class CatalogDeliveryUiTest {
         runBlocking { merchantDao().getAllMerchants().size }
 
     private fun navigateAndSelect(target: List<String>, composeAction: () -> Unit) {
+        compose.waitForTag("food_home_location").performClick()
         compose.waitForTag("campus_school_大学").performClick()
         compose.waitForTag("campus_campus_东区").performClick()
         compose.waitForTag("campus_guide_card_work-1").performScrollTo().performClick()

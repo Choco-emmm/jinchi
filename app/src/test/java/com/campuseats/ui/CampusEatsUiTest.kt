@@ -173,10 +173,9 @@ class CampusEatsUiTest {
         }
         composeRule.setContent { CampusEatsApp(container) }
         composeRule.waitForTag("tab_MERCHANTS").performClick()
-        composeRule.waitForTag("merchant_campus_expand").performClick()
-        composeRule.waitForText("发现").assertIsDisplayed()
-        composeRule.onNodeWithText("已导入").performClick()
-        composeRule.onNodeWithText("创作中心").performClick()
+        composeRule.waitForTag("directory_food_lists").performClick()
+        composeRule.waitForTag("home_my_lists").performClick()
+        composeRule.waitForText("我的记录").assertIsDisplayed()
         fun click(text: String) = composeRule.waitForText(text).performScrollTo().performClick()
         fun openRulePack() {
             composeRule.waitForTag("food_list_editor_share_publish").performClick()

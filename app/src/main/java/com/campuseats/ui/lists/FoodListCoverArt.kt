@@ -197,10 +197,20 @@ fun FoodListCoverCard(
     onCycleCover: (() -> Unit)? = null,
     onOpenPicker: (() -> Unit)? = null,
     onEditTitle: (() -> Unit)? = null,
+    onClick: (() -> Unit)? = null,
+    compact: Boolean = false,
+    showTicket: Boolean = false,
+    showTagline: Boolean = true,
+    taglineOverride: String? = null,
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
     val palette = remember(themeCode, isDark) { coverPaletteFor(themeCode, isDark) }
-    val shape = RoundedCornerShape(14.dp)
+    val shape = RoundedCornerShape(if (compact) 10.dp else 14.dp)
+    val cardClickable = if (onClick != null) {
+        Modifier.clip(shape).clickable(onClick = onClick)
+    } else {
+        Modifier
+    }
 
     Surface(
         shape = shape,
@@ -208,6 +218,7 @@ fun FoodListCoverCard(
         border = BorderStroke(1.dp, palette.border),
         modifier = modifier
             .fillMaxWidth()
+            .then(cardClickable)
             .testTag("food_list_cover_card"),
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
@@ -215,7 +226,7 @@ fun FoodListCoverCard(
             Canvas(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(14.dp)
+                    .height(if (compact) 8.dp else 14.dp)
                     .align(Alignment.BottomCenter),
             ) {
                 val cell = 9.dp.toPx()
@@ -237,8 +248,13 @@ fun FoodListCoverCard(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 22.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                    .padding(
+                        start = if (compact) 10.dp else 16.dp,
+                        end = if (compact) 10.dp else 16.dp,
+                        top = if (compact) 10.dp else 16.dp,
+                        bottom = if (compact) 14.dp else 22.dp,
+                    ),
+                verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -255,70 +271,81 @@ fun FoodListCoverCard(
                                     Modifier
                                 },
                             ),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (compact) 2.dp else 6.dp),
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .width(18.dp)
-                                    .height(2.dp)
-                                    .background(palette.content),
-                            )
-                            Text(
-                                text = FoodListCoverTheme.tagline(themeCode),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.Bold,
-                                fontStyle = FontStyle.Italic,
-                                color = palette.content,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        if (!compact && showTagline) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .width(18.dp)
+                                        .height(2.dp)
+                                        .background(palette.content),
+                                )
+                                Text(
+                                    text = taglineOverride ?: FoodListCoverTheme.tagline(themeCode),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    fontStyle = FontStyle.Italic,
+                                    color = palette.content,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
                         }
 
                         Text(
                             text = title,
-                            style = MaterialTheme.typography.headlineSmall,
+                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.content,
+                            maxLines = if (compact) 2 else Int.MAX_VALUE,
+                            overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("food_list_cover_title"),
                         )
 
-                        Text(
-                            text = "$authorLabel · $itemCountLabel",
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.Bold,
-                            color = palette.content.copy(alpha = 0.88f),
-                            modifier = Modifier.testTag("food_list_cover_meta"),
-                        )
+                        if (!compact) {
+                            Text(
+                                text = "$authorLabel · $itemCountLabel",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.Bold,
+                                color = palette.content.copy(alpha = 0.88f),
+                                modifier = Modifier.testTag("food_list_cover_meta"),
+                            )
+                        }
                     }
 
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(if (compact) 4.dp else 10.dp))
 
                     // 右侧扁平食品插画区（无倾斜、无投影堆叠）
                     Box(
-                        modifier = Modifier.size(width = 88.dp, height = 84.dp),
+                        modifier = Modifier.size(
+                            width = if (compact) 58.dp else 88.dp,
+                            height = if (compact) 54.dp else 84.dp,
+                        ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text(
-                            text = "✦",
-                            color = palette.sparkle,
-                            style = MaterialTheme.typography.titleMedium,
-                            modifier = Modifier.align(Alignment.TopStart),
-                        )
+                        if (!compact) {
+                            Text(
+                                text = "✦",
+                                color = palette.sparkle,
+                                style = MaterialTheme.typography.titleMedium,
+                                modifier = Modifier.align(Alignment.TopStart),
+                            )
+                        }
                         val primary = drawables.firstOrNull() ?: R.drawable.jubao_pick
                         Image(
                             painter = painterResource(primary),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
                             modifier = Modifier
-                                .size(68.dp)
+                                .size(if (compact) 48.dp else 68.dp)
                                 .align(Alignment.CenterEnd),
                         )
                         val secondary = drawables.getOrNull(1)
-                        if (secondary != null) {
+                        if (secondary != null && !compact) {
                             Image(
                                 painter = painterResource(secondary),
                                 contentDescription = null,
@@ -331,7 +358,7 @@ fun FoodListCoverCard(
                     }
                 }
 
-                if (categories.isNotEmpty()) {
+                if (!compact && categories.isNotEmpty()) {
                     FlowRow(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -416,6 +443,21 @@ fun FoodListCoverCard(
                                 }
                             }
                         }
+                    }
+                }
+
+                if (showTicket && !compact) {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = palette.badgeBackground,
+                    ) {
+                        Text(
+                            text = "查看食单 →",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = palette.badgeContent,
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
+                        )
                     }
                 }
             }
