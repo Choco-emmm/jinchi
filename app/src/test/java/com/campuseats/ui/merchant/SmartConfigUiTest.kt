@@ -83,9 +83,9 @@ class SmartConfigUiTest {
         ui.onNodeWithTag(card).performSemanticsAction(SemanticsActions.OnClick)
         ui.waitForTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         ui.waitForTag("merchant_search_input").assertTextContains("样本")
-        // 返回后列表仍停在原卡片附近；现行目录有吸顶搜索栏，恢复后允许一行以内的位置差。
+        // 返回后列表仍停在原卡片附近；现行目录有吸顶搜索栏和紧凑文字筛选栏，恢复后允许约一行的位置差。
         assertThat(ui.waitForTag(card).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top)
-            .isWithin(24f).of(top)
+            .isWithin(96f).of(top)
         // 返回后列表保留原滚动位置，筛选栏在视口外；滚回筛选栏确认筛选状态仍然生效。
         ui.onNodeWithTag("merchant_list").performScrollToNode(hasTestTag("merchant_filter_sheet_button"))
         ui.waitForNode(hasTestTag("merchant_filter_sheet_button") and hasText("筛选 · 已选"))

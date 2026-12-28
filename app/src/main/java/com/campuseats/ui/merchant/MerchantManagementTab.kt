@@ -1,10 +1,14 @@
 package com.campuseats.ui.merchant
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,6 +39,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -47,6 +52,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -66,12 +72,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.campuseats.R
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.GroupAssignMode
@@ -358,6 +371,8 @@ fun MerchantManagementTab(
         placesContent = placesContent,
         squareContent = squareContent,
         onWriteList = onWriteList,
+        preferredSchool = prefs?.preferredSchool,
+        preferredCampus = prefs?.preferredCampus,
     )
 
     activeBatchTargets?.let { targets ->
@@ -419,6 +434,8 @@ internal fun MerchantDirectory(
     placesContent: (@Composable (onMerchants: () -> Unit, onLists: () -> Unit) -> Unit)? = null,
     squareContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
     onWriteList: (() -> Unit)? = null,
+    preferredSchool: String? = null,
+    preferredCampus: String? = null,
 ) {
     var activeSubTab by rememberSaveable { mutableStateOf(0) }
     val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -637,7 +654,55 @@ internal fun MerchantDirectory(
             contentPadding = PaddingValues(horizontal = 12.dp),
         ) {
             if (!selectionMode) {
-                item("primary") { DirectoryHeader(false, switchToPlaces, onBack, actions, openSquare) }
+                item("primary") {
+                    DirectoryHeader(false, switchToPlaces, onBack, actions, openSquare)
+                    if (!selectionMode) {
+                        val school = preferredSchool.orEmpty().trim()
+                        val campus = preferredCampus.orEmpty().trim()
+                        val campusShort = campus.removeSuffix("校区").ifBlank { "校园" }
+                        val place = listOf(school, campus).filter { it.isNotBlank() }.joinToString(" · ")
+                        if (place.isNotBlank()) {
+                        Card(
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFD447)),
+                            border = BorderStroke(1.dp, Color(0xFF2B1B12)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 2.dp, bottom = 6.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable(onClick = openSquare)
+                                .testTag("merchant_campus_lists_banner"),
+                        ) {
+                            Box(Modifier.fillMaxWidth()) {
+                                Column(
+                                    modifier = Modifier.padding(start = 14.dp, top = 7.dp, bottom = 7.dp, end = 76.dp),
+                                    verticalArrangement = Arrangement.spacedBy(1.dp),
+                                ) {
+                                    Text(
+                                        "${campusShort}食单",
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = Color(0xFF2B1B12),
+                                    )
+                                    Text(
+                                        "$place · 去逛逛 →",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFF5B4634),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                Image(
+                                    painter = painterResource(R.drawable.jubao_loaf),
+                                    contentDescription = null,
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).size(56.dp),
+                                )
+                            }
+                        }
+                        }
+                    }
+                }
                 stickyHeader {
                     DirectorySearch("merchant", "搜索商家、商品或群名", filter.query) {
                         onFilterChange(filter.copy(query = it))
@@ -691,31 +756,34 @@ internal fun MerchantDirectory(
             } else {
                 items(merchants, key = { it.merchant.id }) { profile ->
                     val id = profile.merchant.id
-                    DirectoryMerchantRow(
-                        profile = profile,
-                        artHistory = artHistory[id].orEmpty(),
-                        reasons = reasons[id].orEmpty(),
-                        selectionMode = selectionMode,
-                        selected = id in selectedIds,
-                        onClick = {
-                            if (selectionMode) {
-                                toggleSelect(id)
-                            } else {
-                                onOpenDetail(id)
-                            }
-                        },
-                        onLongClick = {
-                            if (!selectionMode) {
-                                selectionMode = true
-                                selectedIds = setOf(id)
-                            } else {
-                                toggleSelect(id)
-                            }
-                        },
-                        onLaunchPreferred = { onLaunchPreferred(profile) },
-                        onEdit = { onEditMerchant(id) },
-                        onRestore = { onRestoreMerchant(id) },
-                    )
+                    Column(Modifier.fillMaxWidth()) {
+                        DirectoryMerchantRow(
+                            profile = profile,
+                            artHistory = artHistory[id].orEmpty(),
+                            reasons = reasons[id].orEmpty(),
+                            selectionMode = selectionMode,
+                            selected = id in selectedIds,
+                            onClick = {
+                                if (selectionMode) {
+                                    toggleSelect(id)
+                                } else {
+                                    onOpenDetail(id)
+                                }
+                            },
+                            onLongClick = {
+                                if (!selectionMode) {
+                                    selectionMode = true
+                                    selectedIds = setOf(id)
+                                } else {
+                                    toggleSelect(id)
+                                }
+                            },
+                            onLaunchPreferred = { onLaunchPreferred(profile) },
+                            onEdit = { onEditMerchant(id) },
+                            onRestore = { onRestoreMerchant(id) },
+                        )
+                        HorizontalDivider(color = Color(0xFFEADBC8))
+                    }
                 }
                 item(key = "merchant_bottom_spacer") { Spacer(Modifier.height(72.dp)) }
             }
@@ -929,37 +997,58 @@ private fun MerchantControls(
     var filtering by remember { mutableStateOf(false) }
     val favorite = filter.stance == MerchantStance.FAVORITE
     Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()) {
-        DirectoryTab("全部形态", filter.supplyMode == null, "merchant_mode_all") {
+        DirectoryTab("全部", filter.supplyMode == null, "merchant_mode_all") {
             change(filter.copy(supplyMode = null, venueKind = null))
         }
         SupplyMode.all.forEach { mode ->
-            DirectoryTab(mode.displayName, filter.supplyMode == mode, "merchant_mode_${mode.code}") {
+            val shortLabel = when (mode) {
+                SupplyMode.DELIVERY -> "外卖"
+                SupplyMode.CAMPUS_GROUP_MEAL -> "校园团餐"
+                SupplyMode.ONLINE_BAKERY -> "团购"
+                SupplyMode.RETAIL_BRAND -> "品牌"
+                SupplyMode.ON_SITE -> "到店"
+            }
+            DirectoryTab(shortLabel, filter.supplyMode == mode, "merchant_mode_${mode.code}") {
                 change(filter.copy(supplyMode = mode, venueKind = null))
             }
         }
     }
+    val ink = Color(0xFF2B1B12)
+    val muted = Color(0xFF806B5A)
+    val orange = Color(0xFFD9562B)
+    val active = filter.groupId != null || filter.includeArchived || filter.venueKind != null ||
+        (filter.stance != null && !favorite)
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
+            .padding(top = 2.dp, bottom = 6.dp)
             .testTag("merchant_filter_header"),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box {
-            FilterChip(
-                selected = sorting,
-                onClick = { sorting = true },
-                label = { Text("排序 · ${sort.label}", maxLines = 1) },
-                trailingIcon = {
-                    Icon(
-                        Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                modifier = Modifier.testTag("merchant_sort_button"),
-            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { sorting = true }
+                    .testTag("merchant_sort_button")
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    sort.label,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = ink,
+                    maxLines = 1,
+                )
+                Icon(
+                    Icons.Default.KeyboardArrowDown,
+                    contentDescription = null,
+                    tint = muted,
+                    modifier = Modifier.size(17.dp),
+                )
+            }
             DropdownMenu(sorting, { sorting = false }) {
                 MerchantSort.entries.forEach { option ->
                     DropdownMenuItem({ Text(option.label) }, {
@@ -969,28 +1058,45 @@ private fun MerchantControls(
                 }
             }
         }
-        FilterChip(
-            selected = favorite,
-            onClick = { change(filter.copy(stance = if (favorite) null else MerchantStance.FAVORITE)) },
-            label = { Text(if (favorite) "✓ 只看收藏" else "只看收藏", maxLines = 1) },
-            modifier = Modifier.testTag("merchant_favorite_only"),
-        )
-        Box {
-            val active = filter.groupId != null || filter.includeArchived || filter.venueKind != null ||
-                (filter.stance != null && !favorite)
-            FilterChip(
-                selected = active || filtering,
-                onClick = { filtering = true },
-                label = { Text(if (active) "筛选 · 已选" else "筛选", maxLines = 1) },
-                trailingIcon = {
-                    Icon(
-                        Icons.Default.KeyboardArrowDown,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp),
-                    )
-                },
-                modifier = Modifier.testTag("merchant_filter_sheet_button"),
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .selectable(
+                    selected = favorite,
+                    role = Role.Checkbox,
+                    onClick = { change(filter.copy(stance = if (favorite) null else MerchantStance.FAVORITE)) },
+                )
+                .testTag("merchant_favorite_only")
+                .padding(vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
+                contentDescription = null,
+                tint = if (favorite) Color(0xFFD9562B) else muted,
+                modifier = Modifier.size(16.dp),
             )
+            Text("只看收藏", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (favorite) orange else muted)
+        }
+        Spacer(Modifier.weight(1f))
+        Box {
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable { filtering = true }
+                    .testTag("merchant_filter_sheet_button")
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, tint = muted, modifier = Modifier.size(16.dp))
+                Text(
+                    if (active) "筛选 · 已选" else "筛选",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (active) orange else muted,
+                )
+            }
             DropdownMenu(filtering, { filtering = false }) {
                 @Composable
                 fun option(label: String, checked: Boolean, next: MerchantFilter) {
@@ -1046,50 +1152,57 @@ private fun DirectoryMerchantRow(
         merchant.stance == MerchantStance.FAVORITE -> "收藏"
         else -> null
     }
+    val ink = Color(0xFF2B1B12)
+    val muted = Color(0xFF806B5A)
     Surface(
-        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
             .testTag("merchant_card_${merchant.id}"),
     ) {
         Row(
-            modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+            modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 8.dp, end = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            MerchantArt(profile, 44.dp, artHistory, monogramFallback = true)
-            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+            Box(
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF4E3C8)),
+                contentAlignment = Alignment.Center,
+            ) {
+                MerchantArt(profile, 50.dp, artHistory, monogramFallback = true)
+            }
+            Column(Modifier.weight(1f).padding(start = 12.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(
                         merchant.name,
                         modifier = Modifier.weight(1f, fill = false),
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = ink,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
                     if (status != null) {
                         Text(
                             status,
-                            modifier = Modifier.padding(start = 4.dp),
+                            modifier = Modifier.padding(start = 5.dp),
                             style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
                             color = if (merchant.stance == MerchantStance.AVOID) {
                                 MaterialTheme.colorScheme.error
                             } else {
-                                MaterialTheme.colorScheme.primary
+                                Color(0xFFD9562B)
                             },
                         )
                     }
                 }
-                if (summary != null) {
-                    Text(
-                        summary,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
+                Text(
+                    summary?.takeIf { it.isNotBlank() } ?: "点开查看代表品与地点",
+                    fontSize = 13.sp,
+                    color = muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             when {
                 selectionMode -> Checkbox(
@@ -1099,21 +1212,26 @@ private fun DirectoryMerchantRow(
                 )
                 merchant.isArchived -> IconButton(
                     onClick = onRestore,
-                    modifier = Modifier.testTag("merchant_restore_${merchant.id}"),
+                    modifier = Modifier.size(36.dp).testTag("merchant_restore_${merchant.id}"),
                 ) {
-                    Icon(Icons.Default.Unarchive, contentDescription = "恢复${merchant.name}")
+                    Icon(Icons.Default.Unarchive, contentDescription = "恢复${merchant.name}", tint = muted, modifier = Modifier.size(20.dp))
                 }
                 profile.channels.isEmpty() -> IconButton(
                     onClick = onEdit,
-                    modifier = Modifier.testTag("merchant_add_channel_${merchant.id}"),
+                    modifier = Modifier.size(36.dp).testTag("merchant_add_channel_${merchant.id}"),
                 ) {
-                    Icon(Icons.Default.Add, contentDescription = "为${merchant.name}添加入口")
+                    Icon(Icons.Default.Add, contentDescription = "为${merchant.name}添加入口", tint = muted, modifier = Modifier.size(20.dp))
                 }
                 else -> IconButton(
                     onClick = onLaunchPreferred,
-                    modifier = Modifier.testTag("launch_preferred_button"),
+                    modifier = Modifier.size(36.dp).testTag("launch_preferred_button"),
                 ) {
-                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "直达${merchant.name}")
+                    Icon(
+                        Icons.AutoMirrored.Filled.OpenInNew,
+                        contentDescription = "直达${merchant.name}",
+                        tint = Color(0xFFD9562B),
+                        modifier = Modifier.size(19.dp),
+                    )
                 }
             }
         }
