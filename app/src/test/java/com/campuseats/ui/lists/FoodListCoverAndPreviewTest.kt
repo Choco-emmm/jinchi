@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.unit.Density
+import com.campuseats.R
 import com.campuseats.campus.SCOPE_REGION
 import com.campuseats.campus.REGION_GZ_UNIVERSITY_TOWN
 import com.campuseats.storage.ChannelPlatform
@@ -431,5 +432,52 @@ class FoodListCoverAndPreviewTest {
         // 退出预览后，编辑器仍然停留在第 40 家商家位置。
         compose.onNodeWithTag("food_list_editor_preview_close").performClick()
         compose.onNodeWithTag("food_list_editor_merchant_m40").assertIsDisplayed()
+    }
+
+    @Test
+    fun jubaoThemeSelectionDoesNotOverwriteNonJubaoPickerThumbnails() {
+        val draft = CampusListDraft(
+            id = "77777777-7777-7777-7777-777777777777",
+            name = "牛肉面食单",
+            author = "自由基",
+            note = "回归测试",
+            merchants = mapOf(
+                "m1" to RulePackMerchant(
+                    name = "老王牛肉面",
+                    recommendedDish = RecommendedDish(name = "红烧牛肉面"),
+                    supplyMode = "DELIVERY",
+                ),
+            ),
+            titleCustomized = true,
+            cover = ListCover(
+                kind = ListCover.KIND_ILLUSTRATION,
+                illustration = FoodListCoverTheme.JUBAO_THEME,
+            ),
+            coverCustomized = true,
+        )
+
+        var entryDrawables: List<Int> = emptyList()
+        var jubaoDrawables: List<Int> = emptyList()
+
+        compose.setContent {
+            CampusEatsTheme(darkTheme = false) {
+                entryDrawables = rememberFoodEntryCoverDrawables(draft)
+                jubaoDrawables = rememberCoverDrawables(draft, FoodListCoverTheme.JUBAO_THEME)
+            }
+        }
+
+        compose.waitForCondition("cover drawables resolved") {
+            entryDrawables.isNotEmpty() && jubaoDrawables.isNotEmpty()
+        }
+        assertThat(jubaoDrawables.first()).isEqualTo(R.drawable.jubao_pick)
+        assertThat(entryDrawables.first()).isNotEqualTo(R.drawable.jubao_pick)
+        assertThat(
+            resolveCoverPickerThumbnail(FoodListCoverTheme.JUBAO_THEME, entryDrawables),
+        ).isEqualTo(R.drawable.jubao_pick)
+        (FoodListCoverTheme.all - FoodListCoverTheme.JUBAO_THEME).forEach { code ->
+            val thumb = resolveCoverPickerThumbnail(code, entryDrawables)
+            assertThat(thumb).isEqualTo(entryDrawables.first())
+            assertThat(thumb).isNotEqualTo(R.drawable.jubao_pick)
+        }
     }
 }

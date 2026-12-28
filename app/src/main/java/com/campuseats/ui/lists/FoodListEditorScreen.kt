@@ -671,7 +671,7 @@ fun FoodListEditorScreen(
 
     if (showCoverPicker) {
         val currentTheme = resolveCoverThemeCode(draft)
-        val drawables = rememberCoverDrawables(draft, currentTheme)
+        val drawables = rememberFoodEntryCoverDrawables(draft)
         FoodListCoverPickerSheet(
             selectedTheme = currentTheme,
             drawables = drawables,

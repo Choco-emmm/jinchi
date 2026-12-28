@@ -165,6 +165,19 @@ fun rememberCoverDrawables(draft: CampusListDraft, themeCode: String): List<Int>
     }
 }
 
+@Composable
+fun rememberFoodEntryCoverDrawables(draft: CampusListDraft): List<Int> =
+    rememberCoverDrawables(draft, FoodListCoverTheme.STICKER_COLLAGE)
+
+internal fun resolveCoverPickerThumbnail(
+    themeCode: String,
+    entryDrawables: List<Int>,
+): Int = if (themeCode == FoodListCoverTheme.JUBAO_THEME) {
+    R.drawable.jubao_pick
+} else {
+    entryDrawables.firstOrNull() ?: R.drawable.jubao_pick
+}
+
 /**
  * A 版暖调扁平插画封面卡：
  * 突出标题与作者，无仿真书脊、无叠页、无持续倾斜；
@@ -441,11 +454,7 @@ fun FoodListCoverPickerSheet(
                 FoodListCoverTheme.all.forEach { code ->
                     val palette = coverPaletteFor(code, isDark)
                     val isSelected = code == selectedTheme
-                    val thumb = if (code == FoodListCoverTheme.JUBAO_THEME) {
-                        R.drawable.jubao_pick
-                    } else {
-                        drawables.firstOrNull() ?: R.drawable.jubao_pick
-                    }
+                    val thumb = resolveCoverPickerThumbnail(code, drawables)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = palette.background,
