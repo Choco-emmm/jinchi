@@ -333,4 +333,48 @@ class TakeoutOrderRepositoryTest {
         assertThat(relinked.mealSlot).isEqualTo(MealSlot.DINNER)
         assertThat(relinked.mealConfirmed).isFalse()
     }
+
+    @Test
+    fun `anonymous in-transit rider-change and named drop merge into one active order`() = runTest {
+        val first = repository.applySignal(
+            TakeoutParsedSignal(
+                kind = TakeoutSignalKind.DELIVERY_IN_TRANSIT,
+                platformOrderId = null,
+                merchantName = null,
+                platform = ChannelPlatform.MEITUAN,
+            ),
+        )
+        assertThat(first).isInstanceOf(TakeoutApplyResult.Created::class.java)
+
+        val riderChange = repository.applySignal(
+            TakeoutNotificationParser.classify("骑手变更", "骑手正在为您继续配送", ChannelPlatform.MEITUAN),
+        )
+        assertThat(riderChange).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+
+        val dropped = repository.applySignal(
+            TakeoutNotificationParser.classify("天天见面蒸鲜坊", "已放入南门外卖柜", ChannelPlatform.MEITUAN),
+        )
+        assertThat(dropped).isInstanceOf(TakeoutApplyResult.Updated::class.java)
+
+        val all = repository.getAll()
+        assertThat(all).hasSize(1)
+        assertThat(all.single().merchantName).isEqualTo("天天见面蒸鲜坊")
+        assertThat(all.single().status).isEqualTo(TakeoutOrderStatus.AWAITING_PICKUP)
+    }
+
+    @Test
+    fun `anonymous rider-change does not create third card when multiple orders active`() = runTest {
+        repository.applySignal(
+            TakeoutParsedSignal(TakeoutSignalKind.ORDER_ACCEPTED, "100001", "甲店", platform = ChannelPlatform.MEITUAN),
+        )
+        repository.applySignal(
+            TakeoutParsedSignal(TakeoutSignalKind.ORDER_ACCEPTED, "100002", "乙店", platform = ChannelPlatform.MEITUAN),
+        )
+
+        val res = repository.applySignal(
+            TakeoutNotificationParser.classify("骑手变更", "为您继续配送", ChannelPlatform.MEITUAN),
+        )
+        assertThat(res).isInstanceOf(TakeoutApplyResult.NoChange::class.java)
+        assertThat(repository.getAll()).hasSize(2)
+    }
 }

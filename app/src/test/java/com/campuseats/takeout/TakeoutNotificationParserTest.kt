@@ -169,4 +169,13 @@ class TakeoutNotificationParserTest {
         assertThat(signal.kind).isEqualTo(TakeoutSignalKind.DELIVERY_IN_TRANSIT)
         assertThat(signal.merchantName).isNull()
     }
+
+    @Test
+    fun `rider change titles do not become merchant name`() {
+        listOf("骑手变更", "更换骑手", "骑手改派", "配送员变更", "骑手转单").forEach { title ->
+            val signal = TakeoutNotificationParser.classify(title, "为您继续配送")
+            assertThat(signal.kind).isEqualTo(TakeoutSignalKind.DELIVERY_IN_TRANSIT)
+            assertThat(signal.merchantName).isNull()
+        }
+    }
 }
