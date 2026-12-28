@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -60,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -69,8 +71,10 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.campuseats.R
 import com.campuseats.ui.meal.RecentMealsQuickActions
 import com.campuseats.core.Money
@@ -403,38 +407,33 @@ fun EatDecisionSection(
             add(filters.stance?.let { "印象 ${it.displayName}" } ?: "全部印象")
         }
         Card(
-            shape = RoundedCornerShape(18.dp),
+            shape = RoundedCornerShape(12.dp),
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 6.dp, top = 3.dp, bottom = 3.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        "本餐条件",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        conditions.joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.testTag("meal_effective_filters"),
-                    )
-                }
+                Text(
+                    conditions.joinToString(" · "),
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f).testTag("meal_effective_filters"),
+                )
                 OutlinedButton(
                     onClick = { showConditions = !showConditions },
-                    shape = RoundedCornerShape(20.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.heightIn(min = 36.dp).testTag("meal_conditions_toggle"),
-                ) { Text(if (showConditions) "收起" else "调整条件") }
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                    modifier = Modifier.heightIn(min = 30.dp).testTag("meal_conditions_toggle"),
+                ) { Text(if (showConditions) "收起" else "调整条件", fontSize = 12.sp) }
             }
         }
         LaunchedEffect(showConditions, revealConditions) {
@@ -1051,43 +1050,28 @@ private fun flipTransition(): ContentTransform {
 
 @Composable
 private fun MerchantDeck(content: @Composable () -> Unit) {
-    val shape = RoundedCornerShape(24.dp)
+    val shape = RoundedCornerShape(20.dp)
+    val ink = Color(0xFF2B1B12)
+    val paper = Color(0xFFFFF3DC)
     Box(
         Modifier.fillMaxWidth().padding(start = 2.dp, end = 5.dp, top = 1.dp, bottom = 5.dp),
     ) {
         Box(
             Modifier.matchParentSize()
                 .offset(x = 3.dp, y = 4.dp)
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.18f), shape),
+                .background(ink, shape),
         )
         Card(
             shape = shape,
             colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-                contentColor = MaterialTheme.colorScheme.onSurface,
+                containerColor = paper,
+                contentColor = ink,
             ),
             elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-            border = BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurface),
+            border = BorderStroke(2.dp, ink),
             modifier = Modifier.fillMaxWidth().testTag("eat_recommendation_card"),
         ) {
-            val paperColor = MaterialTheme.colorScheme.surfaceContainerLow
-            val dotColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-            Box(
-                modifier = Modifier.fillMaxWidth().drawBehind {
-                    drawRect(paperColor)
-                    val spacing = 7.dp.toPx()
-                    val dotRadius = 1.15.dp.toPx()
-                    var y = spacing / 2f
-                    while (y < size.height) {
-                        var x = spacing / 2f
-                        while (x < size.width) {
-                            drawCircle(dotColor, radius = dotRadius, center = Offset(x, y))
-                            x += spacing
-                        }
-                        y += spacing
-                    }
-                },
-            ) {
+            Box(Modifier.fillMaxWidth().background(paper)) {
                 content()
             }
         }
@@ -1117,7 +1101,7 @@ private fun MealDeckActionButtons(
         } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
             ) {
                 DeckNextButton(onClick = onNext, modifier = Modifier.weight(1f).testTag("eat_next_button"))
                 DeckAskAiButton(onClick = { onAskAi?.invoke() }, modifier = Modifier.weight(1f).testTag("eat_ask_ai_button"))
@@ -1131,21 +1115,22 @@ private fun MealDeckActionButtons(
 
 @Composable
 private fun DeckNextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val ink = Color(0xFF2B1B12)
     OutlinedButton(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-            contentColor = MaterialTheme.colorScheme.onSurface,
+            containerColor = Color(0xFFFFF3DC),
+            contentColor = ink,
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-        modifier = modifier.heightIn(min = 44.dp),
+        border = BorderStroke(1.3.dp, ink),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp),
+        modifier = modifier.heightIn(min = 42.dp),
     ) {
         Text(
             text = "换一个",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
@@ -1156,18 +1141,18 @@ private fun DeckNextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
 private fun DeckAskAiButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.secondary,
-            contentColor = MaterialTheme.colorScheme.onSecondary,
+            containerColor = Color(0xFF1F4635),
+            contentColor = Color.White,
         ),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-        modifier = modifier.heightIn(min = 44.dp),
+        contentPadding = PaddingValues(horizontal = 3.dp, vertical = 9.dp),
+        modifier = modifier.heightIn(min = 42.dp),
     ) {
         Text(
             text = "AI 帮我选",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
@@ -1178,18 +1163,18 @@ private fun DeckAskAiButton(onClick: () -> Unit, modifier: Modifier = Modifier) 
 private fun DeckChooseButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     Button(
         onClick = onClick,
-        shape = RoundedCornerShape(14.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = MaterialTheme.colorScheme.primary,
-            contentColor = MaterialTheme.colorScheme.onPrimary,
+            containerColor = Color(0xFFF1683A),
+            contentColor = Color.White,
         ),
-        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 10.dp),
-        modifier = modifier.heightIn(min = 44.dp),
+        contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp),
+        modifier = modifier.heightIn(min = 42.dp),
     ) {
         Text(
             text = "就吃这个",
-            style = MaterialTheme.typography.labelLarge,
-            fontWeight = FontWeight.SemiBold,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
@@ -1222,29 +1207,39 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
     }
     val merchant = recommendation.profile.merchant
     val compact = LocalDensity.current.fontScale > 1.25f
+    val ink = Color(0xFF2B1B12)
+    val paper = Color(0xFFFFF3DC)
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp),
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(if (compact) 108.dp else 136.dp)
-                .background(
-                    MaterialTheme.colorScheme.surface.copy(alpha = 0.35f),
-                    RoundedCornerShape(18.dp),
-                ),
+                .padding(horizontal = 10.dp)
+                .height(if (compact) 150.dp else 186.dp)
+                .background(Color(0xFFFFD447), RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
-            RecommendationArt(recommendation, Modifier.size(if (compact) 82.dp else 112.dp))
+            RecommendationArt(recommendation, Modifier.size(if (compact) 104.dp else 152.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth().height(8.dp).align(Alignment.BottomCenter),
+            ) {
+                repeat(18) { index ->
+                    Box(
+                        Modifier.weight(1f).fillMaxHeight()
+                            .background(if (index % 2 == 0) ink else paper),
+                    )
+                }
+            }
         }
         Text(
             text = merchant.name,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold,
+            fontSize = 23.sp,
+            fontWeight = FontWeight.ExtraBold,
             textAlign = TextAlign.Center,
-            color = MaterialTheme.colorScheme.onSurface,
+            color = ink,
             modifier = Modifier.fillMaxWidth().testTag("eat_recommendation_name"),
         )
 

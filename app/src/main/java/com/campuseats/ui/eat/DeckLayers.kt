@@ -2,16 +2,27 @@ package com.campuseats.ui.eat
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -20,13 +31,17 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.storage.ExplorationLevel
@@ -85,7 +100,6 @@ internal fun FoodPoster(
     onChoose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val accent = mealPosterAccent(slot, colors.primary)
     // Compose's animation clock applies the system duration scale, including zero.
     // Only the artwork tilts. The live body and actions never leave the hit tree.
     val tilt = remember { Animatable(0f) }
@@ -97,50 +111,173 @@ internal fun FoodPoster(
         tilt.snapTo(-32f)
         tilt.animateTo(0f, tween(180))
     }
+    val ink = Color(0xFF2B1B12)
+    val paper = Color(0xFFFFF3DC)
+    val yellow = Color(0xFFFFD447)
+    val green = Color(0xFF1F4635)
+    val orange = Color(0xFFF1683A)
+    val priceCents = card.pantryItem?.referencePriceCents ?: card.referencePriceCents
+    val subtitle = listOfNotNull(
+        slot?.displayName,
+        card.session?.summary?.takeIf { it.isNotBlank() }
+            ?: card.currentMenu
+            ?: card.profile.merchant.supplyMode.displayName,
+    ).joinToString(" · ")
     Surface(
-        modifier = Modifier.fillMaxWidth().testTag("eat_recommendation_card"),
-        shape = RoundedCornerShape(24.dp),
-        color = colors.surfaceContainerLow,
-        contentColor = colors.onSurface,
+        modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)
+            .testTag("eat_recommendation_card"),
+        shape = RoundedCornerShape(20.dp),
+        color = paper,
+        contentColor = ink,
+        border = BorderStroke(2.dp, ink),
+        shadowElevation = 0.dp,
     ) {
         Column {
-            Surface(color = accent.copy(alpha = 0.14f), contentColor = colors.onSurface) {
-                Column(
-                    Modifier.fillMaxWidth().clickable(onClickLabel = "查看详情", onClick = onDetail)
-                        .testTag("food_poster_body").padding(12.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(192.dp)
+                    .background(yellow)
+                    .clickable(onClickLabel = "查看详情", onClick = onDetail)
+                    .testTag("food_poster_body"),
+            ) {
+                Box(
+                    Modifier
+                        .align(Alignment.Center)
+                        .size(168.dp)
+                        .graphicsLayer { rotationY = tilt.value },
                 ) {
-                    RecommendationArt(card, Modifier.size(144.dp).graphicsLayer { rotationY = tilt.value })
+                    RecommendationArt(card, Modifier.fillMaxSize())
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().align(Alignment.TopCenter).padding(10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
                     Text(
-                        card.merchantName, style = MaterialTheme.typography.headlineSmall,
-                        textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        "今吃推荐",
+                        color = paper,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(ink)
+                            .padding(horizontal = 7.dp, vertical = 3.dp),
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(card.posterSource(), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodyMedium)
-                        if (card.session != null && card.currentMenu == null && card.referencePriceCents == null) {
-                            Text("暂无本场菜单", maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodyMedium)
-                        }
+                    Icon(
+                        imageVector = Icons.Default.FavoriteBorder,
+                        contentDescription = null,
+                        tint = ink,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth().height(8.dp).align(Alignment.BottomCenter),
+                ) {
+                    repeat(18) { index ->
+                        Box(
+                            Modifier.weight(1f).fillMaxHeight()
+                                .background(if (index % 2 == 0) ink else paper),
+                        )
                     }
-                    if (fact != null) Text(
-                        fact, modifier = Modifier.testTag("flip_fact_reason"), maxLines = 1,
-                        overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.labelLarge,
-                    )
                 }
             }
-            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                val padding = PaddingValues(horizontal = 4.dp, vertical = 10.dp)
-                val shape = RoundedCornerShape(12.dp)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onNext, Modifier.weight(1f).testTag("eat_next_button"),
-                        shape = shape, contentPadding = padding) { Text("换一个") }
-                    OutlinedButton(onAskAi, Modifier.weight(1f).testTag("eat_ask_ai_button"),
-                        shape = shape, contentPadding = padding) { Text("AI 帮我选") }
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(start = 14.dp, end = 14.dp, top = 10.dp, bottom = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable(onClickLabel = "查看详情", onClick = onDetail),
+                    verticalAlignment = Alignment.Bottom,
+                ) {
+                    Text(
+                        card.merchantName,
+                        modifier = Modifier.weight(1f).testTag("eat_recommendation_name"),
+                        fontSize = 23.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    if (priceCents != null && priceCents > 0) {
+                        Text(
+                            if (priceCents % 100 == 0L) "¥${priceCents / 100}" else Money.formatYuan(priceCents),
+                            fontSize = 21.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = ink,
+                            modifier = Modifier.padding(start = 8.dp),
+                        )
+                    }
                 }
-                Button(onChoose, Modifier.fillMaxWidth().testTag("eat_choose_button"),
-                    shape = shape) { Text("就吃这个") }
+                Text(
+                    subtitle,
+                    fontSize = 12.5.sp,
+                    color = Color(0xFF6B5A4A),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (card.session != null && card.currentMenu == null && card.referencePriceCents == null) {
+                    Text(
+                        "暂无本场菜单",
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF6B5A4A),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                if (fact != null) Text(
+                    fact,
+                    modifier = Modifier.testTag("flip_fact_reason"),
+                    fontSize = 12.sp,
+                    color = Color(0xFF6B5A4A),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(7.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    val padding = PaddingValues(horizontal = 4.dp, vertical = 9.dp)
+                    val shape = RoundedCornerShape(10.dp)
+                    OutlinedButton(
+                        onNext,
+                        Modifier.weight(1f).testTag("eat_next_button"),
+                        shape = shape,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            containerColor = paper,
+                            contentColor = ink,
+                        ),
+                        border = BorderStroke(1.3.dp, ink),
+                        contentPadding = padding,
+                    ) {
+                        Text("换一个", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Button(
+                        onAskAi,
+                        Modifier.weight(1f).testTag("eat_ask_ai_button"),
+                        shape = shape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = green,
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = padding,
+                    ) {
+                        Text("AI 帮我选", fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                    Button(
+                        onChoose,
+                        Modifier.weight(1f).testTag("eat_choose_button"),
+                        shape = shape,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = orange,
+                            contentColor = Color.White,
+                        ),
+                        contentPadding = padding,
+                    ) {
+                        Text("就吃这个", fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
             }
         }
     }
