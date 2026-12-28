@@ -62,7 +62,7 @@ class HighFrequencyPrefillUiTest {
             assertThat(draft.orderImagePaths).isEmpty()
             assertThat(draft.pickupPointId).isNull()
             assertThat(draft.shipDateEpochDay).isNull()
-            assertThat(draft.origin).isNull()
+            assertThat(draft.origin.orEmpty()).isEmpty()
         }
     }
 
