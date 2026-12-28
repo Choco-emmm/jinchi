@@ -35,13 +35,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
+import com.campuseats.campus.PartialSubmitOutcome
 import com.campuseats.campus.adoptFeedback
 import com.campuseats.campus.DraftMergeSelection
 import com.campuseats.campus.DraftUpdatePreview
 import com.campuseats.campus.applyDraftMerge
 import com.campuseats.campus.buildDraftUpdatePreview
 import com.campuseats.campus.catalog
+import com.campuseats.campus.findRevisionDraft
 import com.campuseats.campus.select
+import com.campuseats.campus.submitPartialRevision
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
@@ -55,6 +58,7 @@ import com.campuseats.ui.lists.FoodListAutosaveController
 import com.campuseats.ui.lists.FoodListEditorScreen
 import com.campuseats.ui.lists.MyFoodListsScreen
 import com.campuseats.ui.lists.PublishFoodListScreen
+import com.campuseats.ui.lists.PublishedRevisionSubmitScreen
 import com.campuseats.ui.lists.mergeMyFoodLists
 import com.campuseats.ui.lists.newPrivateDraft
 import com.campuseats.ui.merchant.NotificationSourceWizardHost
@@ -106,6 +110,7 @@ internal fun CampusListsHost(
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
     var publishingDraft by remember { mutableStateOf<CampusListDraft?>(null) }
+    var publishingShowStatus by remember { mutableStateOf(false) }
     var editorTarget by remember { mutableStateOf<String?>(null) }
     var publishingWork by remember { mutableStateOf<AuthorWork?>(null) }
     var exportDraft by remember { mutableStateOf<CampusListDraft?>(null) }
@@ -251,7 +256,8 @@ internal fun CampusListsHost(
     }
 
     fun editPublishedWork(owner: String, work: AuthorWork) {
-        val existingRevision = drafts.firstOrNull { it.workId == work.id && it.owner == owner }
+        val existingRevision = findRevisionDraft(drafts, owner, work.id, work.contentVersion)
+            ?: drafts.firstOrNull { it.workId == work.id && it.owner == owner }
         edit(existingRevision ?: work.correction(owner))
     }
 
@@ -369,6 +375,73 @@ internal fun CampusListsHost(
 
     val activePublishingDraft = publishingDraft
     if (activePublishingDraft != null) {
+        val revisionBaseWork = publishingWork
+            ?: myPublishedWorks.firstOrNull { it.id == activePublishingDraft.workId }
+        val revisionOwner = author?.id ?: activePublishingDraft.owner
+        if (activePublishingDraft.isRevisionDraft && revisionBaseWork != null && revisionOwner != null && !publishingShowStatus) {
+            PublishedRevisionSubmitScreen(
+                baseWork = revisionBaseWork,
+                draft = activePublishingDraft,
+                nickname = author?.nickname?.ifBlank { activePublishingDraft.author }
+                    ?: activePublishingDraft.author,
+                onSubmit = { selection, _ ->
+                    val outcome = submitPartialRevision(
+                        authorAccount = container.authorAccount,
+                        draftStore = store,
+                        owner = revisionOwner,
+                        nickname = author?.nickname?.ifBlank { activePublishingDraft.author }
+                            ?: activePublishingDraft.author,
+                        baseWork = revisionBaseWork,
+                        draft = activePublishingDraft,
+                        selection = selection,
+                        ruleSyncService = container.campusRuleSyncService,
+                    )
+                    when (outcome) {
+                        is PartialSubmitOutcome.Published -> {
+                            myPublishedWorks = (myPublishedWorks.filterNot { it.id == outcome.updatedWork.id } + outcome.updatedWork)
+                            myWorksOwner = revisionOwner
+                            publishingWork = outcome.updatedWork
+                            val remaining = outcome.rebase.remainingDraft
+                            publishingDraft = remaining ?: outcome.updatedWork.correction(revisionOwner)
+                            if (remaining != null && editing?.id == remaining.id) {
+                                editing = remaining
+                                editorSessionVersion++
+                            }
+                            drafts = store.list()
+                            draftRefresh++
+                            syncRefresh++
+                            publicationRefresh++
+                        }
+                        is PartialSubmitOutcome.PendingReview -> {
+                            myPublishedWorks = (myPublishedWorks.filterNot { it.id == outcome.pendingWork.id } + outcome.pendingWork)
+                            myWorksOwner = revisionOwner
+                            publishingWork = outcome.pendingWork
+                            draftRefresh++
+                            syncRefresh++
+                            publicationRefresh++
+                        }
+                        is PartialSubmitOutcome.Conflict, is PartialSubmitOutcome.Failed -> Unit
+                    }
+                    outcome
+                },
+                onBack = {
+                    publishingDraft = null
+                    publishingWork = null
+                    publishingShowStatus = false
+                    draftRefresh++
+                    publicationRefresh++
+                },
+                onResumeEdit = {
+                    val resumeDraft = activePublishingDraft
+                    publishingDraft = null
+                    publishingWork = null
+                    publishingShowStatus = false
+                    edit(resumeDraft)
+                },
+                onViewStatus = { publishingShowStatus = true },
+            )
+            return
+        }
         var pendingSyncCount by remember(activePublishingDraft.id) { mutableIntStateOf(0) }
         LaunchedEffect(activePublishingDraft.workId, author?.id) {
             val owner = author?.id ?: return@LaunchedEffect
@@ -484,6 +557,7 @@ internal fun CampusListsHost(
                 syncRefresh++
             },
             onShareAndPublish = { latestDraft ->
+                publishingShowStatus = false
                 publishingDraft = latestDraft
                 publishingWork = myPublishedWorks.firstOrNull { it.id == latestDraft.workId }
             },
@@ -795,6 +869,7 @@ internal fun CampusListsHost(
                             val targetDraft = item.draft
                                 ?: owner?.let { drafts.firstOrNull { d -> d.workId == work.id && d.owner == it } }
                                 ?: work.correction(owner.orEmpty())
+                            publishingShowStatus = true
                             publishingDraft = targetDraft
                             publishingWork = work
                         },
@@ -827,6 +902,7 @@ internal fun CampusListsHost(
                                         account = container.authorAccount,
                                         drafts = mine,
                                         onFirstSubmission = { draft ->
+                                            publishingShowStatus = false
                                             publishingDraft = draft
                                             publishingWork = activeWorks.firstOrNull { it.id == draft.workId }
                                         },
