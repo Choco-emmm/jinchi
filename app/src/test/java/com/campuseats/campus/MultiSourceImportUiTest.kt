@@ -129,8 +129,12 @@ class MultiSourceImportUiTest {
         compose.waitForTag("campus_campus_东区").performClick()
         compose.waitForTag("multi_source_bulk_toggle").performClick()
         compose.waitForTag("multi_source_bulk_select_all").performClick()
-        compose.waitForTag("multi_source_open").performClick()
+        compose.waitForTag("multi_source_open").performScrollTo()
+            .assertTextContains("多来源预览（2 份）").assertIsEnabled().performClick()
         compose.waitForText("多来源增量导入")
+        // 弹窗标题先出现，待两份食单都完成本地比对后再检查具体选择。
+        compose.waitForTag("multi_source_confirm").assertIsDisplayed()
+            .assertTextContains("确认导入（2 项安全，0 项需核对）")
     }
 
     @Test
@@ -159,15 +163,14 @@ class MultiSourceImportUiTest {
         openBulkPreview(container)
 
         // 默认只勾选安全新增：2 项安全，0 项需核对；覆盖候选“本机老店”不被默认选中。
-        compose.waitForText("确认导入（2 项安全，0 项需核对）").assertIsDisplayed()
-        compose.onNodeWithText("本机老店").assertIsDisplayed()
-        compose.onNodeWithText("本机已保留：备注、评价、价格。").assertIsDisplayed()
+        compose.onNodeWithText("本机老店").performScrollTo().assertIsDisplayed().assertIsOff()
+        compose.onNodeWithText("本机已保留：备注、评价、价格。").performScrollTo().assertIsDisplayed()
 
         // 仅看未导入：已导入过的“本机老店”被过滤，两份新店仍在。
         compose.onNodeWithTag("multi_source_only_not_imported").performClick()
         compose.onNodeWithText("本机老店").assertDoesNotExist()
-        compose.onNodeWithText("新鲜店A").assertIsDisplayed()
-        compose.onNodeWithText("新鲜店B").assertIsDisplayed()
+        compose.onNodeWithText("新鲜店A").performScrollTo().assertIsDisplayed().assertIsOn()
+        compose.onNodeWithText("新鲜店B").performScrollTo().assertIsDisplayed().assertIsOn()
         compose.onNodeWithTag("multi_source_only_not_imported").performClick()
 
         // 主动勾选覆盖候选后，需核对计数上升。
