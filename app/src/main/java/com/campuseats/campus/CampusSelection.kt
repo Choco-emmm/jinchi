@@ -23,3 +23,22 @@ fun CatalogWork.matchesCampus(school: String?, campus: String?): Boolean {
     if (school.isNullOrBlank()) return true
     return matchesScope(school, campus)
 }
+
+/** 发现与搜索共用。未设置地点时只展示明确声明不限地点的作品。 */
+fun CatalogWork.matchesBrowseLocation(location: SavedHomeLocation): Boolean {
+    if (effectiveScopeKind() == SCOPE_ANYWHERE) return true
+    return when (location) {
+        SavedHomeLocation.Unset, SavedHomeLocation.Anywhere -> false
+        is SavedHomeLocation.Region -> matchesScope(null, null, location.region)
+        is SavedHomeLocation.Campus -> {
+            val (school, campus) = location.selection
+            if (campus.isNullOrBlank()) {
+                // 缺校区不能当作同校所有校区的通配符。
+                effectiveScopeKind() == SCOPE_SINGLE_CAMPUS &&
+                    this.school.trim() == school.trim() && this.campus.isBlank()
+            } else {
+                matchesScope(school, campus)
+            }
+        }
+    }
+}
