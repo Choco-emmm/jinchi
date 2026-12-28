@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.campuseats.R
+import com.campuseats.ui.meal.RecentMealsQuickActions
 import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
@@ -332,8 +333,11 @@ fun EatDecisionSection(
         }
     }
     if (merchants.isEmpty() && recommendations.isEmpty() && history.isEmpty() && saved.isEmpty() && dishAlternatives.isEmpty()) {
-        EatEmptyCard("还没有常吃或团餐商家", "录入常点的外卖店或校园团餐，配置首选渠道入口。",
-            "添加第一家商家", onAddMerchant, Modifier.testTag("eat_empty_guide"))
+        Column {
+            RecentMealsQuickActions(merchants, state.sessionKey, dishAlternatives, onOpenMerchant)
+            EatEmptyCard("还没有常吃或团餐商家", "录入常点的外卖店或校园团餐，配置首选渠道入口。",
+                "添加第一家商家", onAddMerchant, Modifier.testTag("eat_empty_guide"))
+        }
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -727,6 +731,8 @@ fun EatDecisionSection(
                 }
             }
         }
+
+        RecentMealsQuickActions(merchants, state.sessionKey, dishAlternatives, onOpenMerchant)
 
         if (comparing) {
             val valid = validMealAlternatives(saved, recommendations, nowEpochMillis)
