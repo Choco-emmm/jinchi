@@ -7,19 +7,11 @@ import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
 import com.campuseats.campus.*
 import com.campuseats.core.AppContainer
@@ -50,59 +42,12 @@ internal fun posterIntent(context: Context, image: Bitmap, clock: com.campuseats
 
 @Composable
 internal fun SharePosterDialog(container: AppContainer, message: String, dismiss: () -> Unit) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val code = remember(message) { shareCodes(message).single() }
-    var qr by remember(code) { mutableStateOf<Bitmap?>(null) }
-    var poster by remember(code) { mutableStateOf<Bitmap?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(code) { qr = withContext(Dispatchers.Default) { shareQr(code) } }
-    fun runAction(action: suspend () -> Unit) {
-        busy = true
-        error = null
-        scope.launch {
-            try { action() }
-            catch (e: CancellationException) { throw e }
-            catch (e: Exception) { error = "操作失败，请检查分享是否有效或稍后重试。" }
-            finally { busy = false }
-        }
-    }
-    Dialog(onDismissRequest = dismiss) {
-        Surface(shape = MaterialTheme.shapes.extraLarge) {
-            Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp),
-                horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text(if (poster == null) "扫码查看" else "分享海报", style = MaterialTheme.typography.titleLarge)
-                (poster ?: qr)?.let {
-                    Image(it.asImageBitmap(), "今吃分享二维码", Modifier.fillMaxWidth()
-                        .aspectRatio(it.width.toFloat() / it.height))
-                }
-                Text("撤销后无法再打开分享，已发出的图片和文字无法收回。", style = MaterialTheme.typography.bodySmall)
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-                if (busy) LinearProgressIndicator()
-                Button(enabled = !busy && qr != null, onClick = {
-                    runAction {
-                        val page = poster
-                        if (page == null) {
-                            val data = container.campusListService.posterContent(code)
-                            poster = withContext(Dispatchers.Default) { renderPoster(context, data, requireNotNull(qr)) }
-                        } else {
-                            val send = withContext(Dispatchers.IO) { posterIntent(context, page, container.clock) }
-                            context.startActivity(Intent.createChooser(send, "分享今吃海报"))
-                        }
-                    }
-                }) { Text(if (poster == null) "生成海报" else "转发这张海报") }
-                Row {
-                    TextButton(enabled = !busy, onClick = {
-                        runAction {
-                            val send = Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, message)
-                            context.startActivity(Intent.createChooser(send, "分享今吃口令"))
-                        }
-                    }) { Text("转发口令") }
-                    TextButton(onClick = dismiss) { Text("关闭") }
-                }
-            }
-        }
+    val code = remember(message) { shareCodes(message).singleOrNull() }
+    if (code == null) {
+        AlertDialog(onDismissRequest = dismiss, text = { Text("分享口令无效，请重新选择。") },
+            confirmButton = { TextButton(onClick = dismiss) { Text("关闭") } })
+    } else {
+        ShareSuccessDialog(container, code, dismiss = dismiss)
     }
 }
 
