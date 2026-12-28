@@ -56,7 +56,7 @@ internal fun ShareDuration(days: Int, enabled: Boolean, select: (Int) -> Unit) {
 @Composable
 internal fun ShareCheck(label: String, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Checkbox, change).heightIn(min = 48.dp),
+        Modifier.fillMaxWidth().toggleable(checked, enabled, Role.Checkbox, onValueChange = change).heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Checkbox(checked, null, enabled = enabled)
