@@ -155,6 +155,31 @@ def _scoped_works(db, data):
     return works, upgrade
 
 
+_MAX_WORK_ID_LENGTH = 128
+
+_REMOVED_WORK_SQL = """
+    SELECT 1
+    FROM works AS w
+    JOIN releases AS r
+      ON r.work_id = w.id
+     AND r.version = w.version
+    WHERE w.id = ?
+      AND w.status = 'removed'
+      AND w.version > 0
+    LIMIT 1
+"""
+
+
+def removed_work_id(db, work_id):
+    """Return only a confirmed previously published and removed ID, otherwise None."""
+    if not isinstance(work_id, str):
+        return None
+    if not work_id.strip() or len(work_id) > _MAX_WORK_ID_LENGTH:
+        return None
+
+    row = db.execute(_REMOVED_WORK_SQL, (work_id,)).fetchone()
+    return work_id if row is not None else None
+
 def catalog(db, data):
     ranked = []
     scoped, upgrade = _scoped_works(db, data)
@@ -166,6 +191,9 @@ def catalog(db, data):
         rank = (work["updated"], bool(work["note"].strip()), coverage, work["id"])
         ranked.append((rank, work))
     result = {"works": [work for _, work in sorted(ranked, reverse=True)]}
+    removed = removed_work_id(db, data.get("checkWorkId"))
+    if removed is not None:
+        result["removedWorkId"] = removed
     if upgrade:
         result["upgradeRequired"] = True
         result["minScopeVersion"] = locations.SCOPE_VERSION
@@ -281,6 +309,9 @@ def aggregate(db, data):
     dishes = [dish for place in places for dish in place["dishes"]]
     dishes.sort(key=lambda d: -d["latestUpdated"])
     result = {"merchants": places, "dishes": dishes}
+    removed = removed_work_id(db, data.get("checkWorkId"))
+    if removed is not None:
+        result["removedWorkId"] = removed
     if upgrade:
         result["upgradeRequired"] = True
         result["minScopeVersion"] = locations.SCOPE_VERSION

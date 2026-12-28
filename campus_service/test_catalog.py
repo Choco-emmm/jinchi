@@ -59,6 +59,18 @@ class CatalogTest(ServiceFixture):
                         dict(merchants=[dict(name="一饭", supplyMode="DELIVERY", section="不存在")])]:
             self.post("works/submit", self.author, status=400, content=dict(sample(), **changes))
 
+    def test_catalog_only_confirms_exact_removed_public_id_on_request(self):
+        work = self.publish(merchants=[dict(name="餐厅", supplyMode="DELIVERY")])
+        query = dict(checkWorkId=work["id"], scopeVersion=1)
+        self.assertNotIn("removedWorkId", self.post("catalog", **query))
+        self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
+                  action="remove", reason="已过期")
+        self.assertNotIn("removedWorkId", self.post("catalog"))
+        self.assertNotIn("removedWorkId", self.post("catalog", checkWorkId="other"))
+        result = self.post("catalog", **query)
+        self.assertEqual(result["removedWorkId"], work["id"])
+        self.assertEqual(result["works"], [])
+
     def test_selection_is_exact_and_revocable(self):
         merchants = [dict(name=f"食堂{i}", supplyMode="DELIVERY") for i in range(20)]
         work = self.publish(merchants=merchants)
