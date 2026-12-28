@@ -44,7 +44,7 @@ class GroupBuySimulationUiTest {
         }
 
         // Step 1: sample group message and extracted details
-        composeRule.onNodeWithTag("sim_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("模拟开团 · 1/3").assertIsDisplayed()
         composeRule.onNodeWithTag("sim_step_message").assertExists()
         composeRule.onNodeWithText("老王黄焖鸡").assertExists()
         composeRule.onNodeWithText("11:30 截单").assertExists()
@@ -52,17 +52,18 @@ class GroupBuySimulationUiTest {
         composeRule.onNodeWithTag("sim_next_follow").performScrollTo().performClick()
 
         // Step 2: choose pickup point and simulate following
-        composeRule.onNodeWithTag("sim_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("模拟开团 · 2/3").assertIsDisplayed()
         composeRule.onNodeWithTag("sim_step_follow").assertExists()
         composeRule.onNodeWithTag("sim_pickup_option_1").performScrollTo().performClick()
         composeRule.onNodeWithTag("sim_confirm_follow").performScrollTo().performClick()
 
         // Step 3: pickup receipt reflects selected point and completes in memory
-        composeRule.onNodeWithTag("sim_banner").assertIsDisplayed()
+        composeRule.onNodeWithText("模拟开团 · 3/3").assertIsDisplayed()
         composeRule.onNodeWithTag("sim_step_pickup").assertExists()
         composeRule.onNodeWithText("广工三饭北门").assertExists()
         composeRule.onNodeWithTag("sim_confirm_pickup").performScrollTo().performClick()
         composeRule.onNodeWithTag("sim_completed_state").assertExists()
+        composeRule.onNodeWithText("已取餐").assertExists()
 
         // Exit immediately
         composeRule.onNodeWithTag("sim_exit").performClick()
