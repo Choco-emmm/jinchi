@@ -4,7 +4,9 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -15,6 +17,7 @@ import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DishAlternative
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.Place
@@ -67,8 +70,26 @@ fun WhatToEatSection(
     targetSelector: (@Composable () -> Unit)? = null,
     onAskAi: (() -> Unit)? = null,
     aiConfigured: Boolean = true,
+    targetEpochDay: Long? = null,
+    mealSlot: MealSlot? = null,
+    sessionStore: FlipSessionStore = FlipSessionStore.process,
 ) {
-    var showAiSheet by remember { mutableStateOf(false) }
+    val target = if (targetEpochDay != null && mealSlot != null) {
+        targetEpochDay to mealSlot
+    } else {
+        homeFlipTarget(targetMealLabel, targetSlotLabel, nowEpochMillis, zone)
+    }
+    val deck = remember(sessionStore, target, state) {
+        if (target == null) state else {
+            if (state.sessionKey == null) state.filters = filters
+            sessionStore.deck(target.first, target.second, state)
+        }
+    }
+    val activeFilters = if (target == null) filters else deck.chosenFilters ?: deck.filters
+    LaunchedEffect(deck, filters, activeFilters) {
+        if (activeFilters != filters) onFiltersChange(activeFilters)
+    }
+    var showAiSheet by remember(deck) { mutableStateOf(false) }
     val askAi: () -> Unit = onAskAi ?: { showAiSheet = true }
     Column(
         modifier = Modifier
@@ -76,45 +97,51 @@ fun WhatToEatSection(
             .testTag("what_to_eat_section"),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        EatDecisionSection(
-            recommendations = recommendations,
-            state = state,
-            alternatives = alternatives,
-            dishAlternatives = dishAlternatives,
-            onFlip = onFlip,
-            onKeep = onKeep,
-            onRemoveAlternative = onRemoveAlternative,
-            onRemoveDishAlternative = onRemoveDishAlternative,
-            onChooseDishAlternative = onChooseDishAlternative,
-            onSaveDishMerchant = onSaveDishMerchant,
-            onOpenDish = onOpenDish,
-            onOpenCanteen = onOpenCanteen,
-            canteenPlaces = canteenPlaces,
-            onOpenCanteenPlace = onOpenCanteenPlace,
-            defaultCanteenIds = defaultCanteenIds,
-            targetSlotLabel = targetSlotLabel,
-            onSaveDefaultCanteens = onSaveDefaultCanteens,
-            nowEpochMillis = nowEpochMillis,
-            onAskAiForAlternatives = onAskAiForAlternatives,
-            onSession = onSession,
-            onReviewSession = onReviewSession,
-            pickupLocations = pickupLocations,
-            weighted = true,
-            zone = zone,
-            groups = groups,
-            filters = filters,
-            merchants = merchants,
-            onFiltersChange = onFiltersChange,
-            onLaunch = onLaunch,
-            onOpenMerchant = onOpenMerchant,
-            onAddMerchant = onAddMerchant,
-            onOpenMerchantList = onOpenMerchantList,
-            onEatPantry = onEatPantry,
-            onOpenPoolRules = onOpenPoolRules,
-            targetSelector = targetSelector,
-            onAskAi = askAi,
-            aiConfigured = aiConfigured,
-        )
+        key(deck) {
+            EatDecisionSection(
+                recommendations = if (filters == activeFilters) recommendations else emptyList(),
+                state = deck,
+                alternatives = alternatives,
+                dishAlternatives = dishAlternatives,
+                onFlip = onFlip,
+                onKeep = onKeep,
+                onRemoveAlternative = onRemoveAlternative,
+                onRemoveDishAlternative = onRemoveDishAlternative,
+                onChooseDishAlternative = onChooseDishAlternative,
+                onSaveDishMerchant = onSaveDishMerchant,
+                onOpenDish = onOpenDish,
+                onOpenCanteen = onOpenCanteen,
+                canteenPlaces = canteenPlaces,
+                onOpenCanteenPlace = onOpenCanteenPlace,
+                defaultCanteenIds = defaultCanteenIds,
+                targetSlotLabel = targetSlotLabel,
+                onSaveDefaultCanteens = onSaveDefaultCanteens,
+                nowEpochMillis = nowEpochMillis,
+                onAskAiForAlternatives = onAskAiForAlternatives,
+                onSession = onSession,
+                onReviewSession = onReviewSession,
+                pickupLocations = pickupLocations,
+                weighted = true,
+                zone = zone,
+                groups = groups,
+                filters = activeFilters,
+                merchants = merchants,
+                onFiltersChange = {
+                    if (target != null) deck.chosenFilters = it
+                    deck.filters = it
+                    onFiltersChange(it)
+                },
+                onLaunch = onLaunch,
+                onOpenMerchant = onOpenMerchant,
+                onAddMerchant = onAddMerchant,
+                onOpenMerchantList = onOpenMerchantList,
+                onEatPantry = onEatPantry,
+                onOpenPoolRules = onOpenPoolRules,
+                targetSelector = targetSelector,
+                onAskAi = askAi,
+                aiConfigured = aiConfigured,
+            )
+        }
     }
     if (showAiSheet) {
         AiChooseSheet(targetMealLabel = targetMealLabel, onDismiss = { showAiSheet = false }) {
