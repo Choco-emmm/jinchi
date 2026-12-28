@@ -3,6 +3,7 @@ package com.campuseats.ui.settings
 import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.verticalScroll
@@ -22,7 +24,10 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
@@ -47,11 +52,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.campuseats.campus.*
@@ -59,6 +67,10 @@ import com.campuseats.core.AppContainer
 import com.campuseats.foodart.FoodArtInput
 import com.campuseats.storage.UserPreferences
 import com.campuseats.ui.components.FoodArtImage
+import com.campuseats.ui.lists.FoodListCoverCard
+import com.campuseats.ui.lists.FoodListCoverTheme
+import com.campuseats.ui.lists.rememberCoverDrawables
+import com.campuseats.ui.lists.resolveCoverThemeCode
 import com.campuseats.storage.backup.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
@@ -1118,25 +1130,50 @@ private fun GuideDetailPane(
         }.shuffled()
     }
     val followed = follows.firstOrNull { it.workId == work.id }
+    val coverDraft = remember(work) { work.toCoverDraft() }
+    val coverTheme = remember(coverDraft) { resolveCoverThemeCode(coverDraft) }
+    val coverDrawables = rememberCoverDrawables(coverDraft, coverTheme)
+    val ink = Color(0xFF2B1B12)
+    val orange = Color(0xFFE2552B)
     Column(
-        Modifier.padding(top = 8.dp),
+        Modifier.padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             IconButton(onClick = onBack, modifier = Modifier.testTag("campus_detail_back")) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回目录")
             }
-            Text(work.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
+            Text(
+                if (onEditOwnWork != null) "我的食单" else "食单详情",
+                modifier = Modifier.weight(1f),
+                fontSize = 20.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            IconButton(
+                enabled = !busy,
+                onClick = { onSaveWork(saved != null) },
+                modifier = Modifier.testTag(if (saved == null) "save_work" else "unsave_work"),
+            ) {
+                Icon(
+                    imageVector = if (saved == null) Icons.Default.StarBorder else Icons.Default.Star,
+                    contentDescription = if (saved == null) "收藏整份食单" else "移出整份收藏",
+                    tint = if (saved == null) MaterialTheme.colorScheme.onSurface else Color(0xFFF2B01E),
+                )
+            }
             if (work.merchants.isNotEmpty()) ShareSelectionButton(container, work, selected, onMessage)
         }
-        TextButton(
-            enabled = !busy,
-            onClick = { onSaveWork(saved != null) },
-            modifier = Modifier.testTag(if (saved == null) "save_work" else "unsave_work"),
-        ) { Text(if (saved == null) "收藏整份食单" else "移出整份收藏") }
+        FoodListCoverCard(
+            title = work.name,
+            authorLabel = work.author,
+            itemCountLabel = "${work.merchants.size} 家",
+            themeCode = coverTheme,
+            drawables = coverDrawables,
+            showTicket = false,
+        )
         Text(
             buildString {
-                append(work.author)
+                append(work.author.ifBlank { "同学" })
                 append(" · 第 ${work.contentVersion} 版")
                 append(" · ${work.merchants.size} 家")
                 if (work.school.isNotBlank()) {
@@ -1145,10 +1182,13 @@ private fun GuideDetailPane(
                     if (work.campus.isNotBlank()) append(" ${work.campus}")
                 }
             },
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            color = Color(0xFF806B5A),
         )
-        if (work.note.isNotBlank()) Text(work.note, style = MaterialTheme.typography.bodyMedium)
+        if (work.note.isNotBlank()) {
+            Text(work.note, fontSize = 15.sp, lineHeight = 22.sp, color = ink)
+        }
         work.derivedFrom?.let {
             Text(
                 "派生自《${it.name}》· ${it.author} · 第${it.version}版",
@@ -1161,8 +1201,10 @@ private fun GuideDetailPane(
             Button(
                 enabled = !busy,
                 onClick = onEditOwnWork,
+                colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = Color.White),
+                shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("campus_detail_edit_own_work"),
-            ) { Text("编辑我的食单") }
+            ) { Text("编辑我的食单", fontWeight = FontWeight.ExtraBold) }
             Text(
                 "仅作者本人可见；修改后保存草稿，并按审核规则提交修订。",
                 style = MaterialTheme.typography.bodySmall,
@@ -1171,24 +1213,31 @@ private fun GuideDetailPane(
         }
 
         if (followed == null) {
-            OutlinedButton(
-                enabled = !busy,
-                onClick = { onFollow(FollowScope()) },
-                modifier = Modifier.testTag("campus_follow_whole"),
-            ) { Text("关注整份食单") }
-            if (selected.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 OutlinedButton(
                     enabled = !busy,
-                    onClick = {
-                        onFollow(
-                            FollowScope(
-                                kind = FollowScopeKind.SELECTED_ENTRIES,
-                                entryIds = selected.toList(),
-                            ),
-                        )
-                    },
-                    modifier = Modifier.testTag("campus_follow_selected"),
-                ) { Text("只关注所选 ${selected.size} 家") }
+                    onClick = { onFollow(FollowScope()) },
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.weight(1f).testTag("campus_follow_whole"),
+                ) { Text("关注整份食单") }
+                if (selected.isNotEmpty()) {
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
+                            onFollow(
+                                FollowScope(
+                                    kind = FollowScopeKind.SELECTED_ENTRIES,
+                                    entryIds = selected.toList(),
+                                ),
+                            )
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f).testTag("campus_follow_selected"),
+                    ) { Text("只关注所选 ${selected.size} 家") }
+                }
             }
             Text(
                 "关注后可在已导入列表查看后续版本变化；不会自动改动本机商家。",
@@ -1204,9 +1253,13 @@ private fun GuideDetailPane(
             OutlinedButton(enabled = !busy, onClick = onUnfollow) { Text("取消关注") }
         }
 
-        OutlinedButton(enabled = !busy, onClick = onCopyDraft, modifier = Modifier.fillMaxWidth()) {
-            Text("复制为我的食单")
-        }
+        Button(
+            enabled = !busy,
+            onClick = onCopyDraft,
+            colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = Color(0xFFFFF6E6)),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) { Text("复制为我的食单", fontWeight = FontWeight.ExtraBold) }
         Text(
             "复制后由你独立署名、编辑和发布；不会自动关注、导入或发布，也不会改变原食单。",
             style = MaterialTheme.typography.bodySmall,
@@ -1301,25 +1354,64 @@ private fun GuideDetailPane(
             Text(it, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
         }
 
-        work.merchants.forEach { merchant ->
+        work.merchants.forEachIndexed { index, merchant ->
             val checked = merchant.id in selected
-            Row(
-                Modifier.fillMaxWidth().toggleable(checked, !busy, Role.Checkbox) {
-                    onToggleMerchant(merchant.id)
-                },
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FoodArtImage(
-                    input = FoodArtInput(item = merchant.name, merchantId = merchant.id),
-                    modifier = Modifier.size(44.dp),
-                )
-                Text(
-                    merchant.name,
-                    style = MaterialTheme.typography.bodyLarge,
-                    modifier = Modifier.weight(1f).padding(start = 10.dp),
-                )
-                ShareShopButton(container, work, merchant, onMessage)
-                Checkbox(checked, null)
+            val item = work.items.firstOrNull { it.id == merchant.id }
+            val subtitle = listOfNotNull(
+                item?.recommendedDish?.name?.takeIf { it.isNotBlank() },
+                item?.canteen?.takeIf { it.isNotBlank() },
+                item?.stall?.takeIf { it.isNotBlank() },
+            ).joinToString(" · ").ifBlank { "这家店已收进食单" }
+            Column(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .toggleable(checked, !busy, Role.Checkbox) { onToggleMerchant(merchant.id) }
+                        .padding(vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        "%02d".format(index + 1),
+                        color = orange,
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 13.sp,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(46.dp)
+                            .clip(CircleShape)
+                            .background(Color(0xFFF4E3C8)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        FoodArtImage(
+                            input = FoodArtInput(
+                                dish = item?.recommendedDish?.name.orEmpty(),
+                                item = item?.recommendedDish?.name.orEmpty(),
+                                merchant = merchant.name,
+                                merchantId = merchant.id,
+                                merchantView = item?.recommendedDish?.name.isNullOrBlank(),
+                            ),
+                            modifier = Modifier.size(40.dp),
+                        )
+                    }
+                    Column(
+                        Modifier.weight(1f).padding(start = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(merchant.name, fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = ink)
+                        Text(
+                            subtitle,
+                            fontSize = 12.sp,
+                            color = Color(0xFF806B5A),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    ShareShopButton(container, work, merchant, onMessage)
+                    Checkbox(checked, null)
+                }
+                androidx.compose.material3.HorizontalDivider(color = Color(0xFFEBDCC9))
             }
         }
         Button(

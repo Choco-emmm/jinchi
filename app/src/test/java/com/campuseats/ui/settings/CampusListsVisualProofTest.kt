@@ -13,6 +13,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performClick
 import com.campuseats.ui.place.DirectoryHeader
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
@@ -128,6 +131,38 @@ class CampusListsVisualProofTest {
             target.outputStream().use { check(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it)) }
             bitmap.recycle()
         }
+    }
+
+    @Test
+    fun workDetailLight360() {
+        lateinit var view: View
+        val container = newContainer()
+        runBlocking { container.preferencesRepository.setPreferredCampus("广工", "大学城校区") }
+        composeRule.setContent {
+            view = LocalView.current
+            CampusEatsTheme(darkTheme = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize()) {
+                        DirectoryHeader(
+                            places = false, onSwitch = {}, onBack = null, actions = emptyList(),
+                            onOpenLists = {}, onOpenCanteens = {}, onWriteList = {},
+                        )
+                        CampusListsHost(
+                            container = container, startInCreator = false, embedded = true,
+                            onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
+                        )
+                    }
+                }
+            }
+        }
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("campus_guide_card_work-1").fetchSemanticsNodes().isNotEmpty()
+        }
+        composeRule.onNodeWithTag("campus_guide_card_work-1").performClick()
+        composeRule.waitUntil(5_000) {
+            composeRule.onAllNodesWithTag("campus_detail_back").fetchSemanticsNodes().isNotEmpty()
+        }
+        capture(view, "work-detail-light-360")
     }
 
     @Test

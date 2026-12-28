@@ -27,8 +27,13 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.capture.FavoritesImportAnalysis
 import com.campuseats.capture.SharedChannelCandidate
+import com.campuseats.campus.SavedEntryFavorite
+import com.campuseats.campus.SavedEntryFavoriteStore
+import com.campuseats.campus.SavedEntryKey
+import com.campuseats.campus.SavedEntryKind
 import com.campuseats.campus.messageAdviceSources
 import com.campuseats.core.AppContainer
+import com.campuseats.ui.lists.MerchantJoinFoodListSheet
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
 import com.campuseats.storage.CanteenSelectionComposer
@@ -339,6 +344,14 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
         }.collectAsState(initial = null)
+        var merchantFavorite by remember(merchantId) { mutableStateOf(false) }
+        LaunchedEffect(merchantId) {
+            merchantFavorite = runCatching {
+                container.savedEntryFavoriteStore.isFavorite(
+                    SavedEntryKey(SavedEntryKind.MERCHANT, "local", merchantId),
+                )
+            }.getOrDefault(false)
+        }
         val pantryForMerchant by remember(merchantId) {
             container.pantryRepository.observeForMerchant(merchantId)
         }.collectAsState(initial = emptyList())
@@ -392,6 +405,34 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             hasContacts = contactsForMerchant.isNotEmpty(),
             onBack = { navController.popBackStack() },
             onEdit = { navController.navigate(AppRoutes.merchantEdit(merchantId)) },
+            isFavorite = merchantFavorite,
+            onToggleFavorite = {
+                scope.launch {
+                    val key = SavedEntryKey(SavedEntryKind.MERCHANT, "local", merchantId)
+                    val name = profile?.merchant?.name ?: "商家"
+                    if (merchantFavorite) {
+                        container.savedEntryFavoriteStore.remove(key)
+                        merchantFavorite = false
+                        showMessage("已取消收藏「$name」")
+                    } else {
+                        container.savedEntryFavoriteStore.add(
+                            SavedEntryFavorite(key = key, name = name, sourceName = "本机商家"),
+                        )
+                        merchantFavorite = true
+                        showMessage("已收藏「$name」")
+                    }
+                }
+            },
+            joinFoodListSheet = { dismiss ->
+                MerchantJoinFoodListSheet(
+                    container = container,
+                    merchantId = merchantId,
+                    merchantName = profile?.merchant?.name.orEmpty(),
+                    supplyMode = profile?.merchant?.supplyMode?.code.orEmpty(),
+                    onDismiss = dismiss,
+                    onMessage = showMessage,
+                )
+            },
             onUpdateStance = { newStance ->
                 scope.launch {
                     container.merchantRepository.updateStance(merchantId, newStance)

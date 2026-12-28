@@ -1078,7 +1078,7 @@ internal fun CatalogWork.toCoverDraft(): CampusListDraft {
         },
         cover = ListCover(
             kind = ListCover.KIND_ILLUSTRATION,
-            illustration = null,
+            illustration = FoodListCoverTheme.STICKER_COLLAGE,
         ),
     )
 }

@@ -179,6 +179,7 @@ open class AppContainer(
     val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
     val workFavoriteStore = com.campuseats.campus.WorkFavoriteStore(menuItemFavoritesDir.resolve("works"))
     val menuItemFavoriteStore = com.campuseats.campus.MenuItemFavoriteStore(menuItemFavoritesDir)
+    val savedEntryFavoriteStore = com.campuseats.campus.SavedEntryFavoriteStore(menuItemFavoritesDir.resolve("saved-entries"))
     val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
         com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)
     }

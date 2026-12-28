@@ -1,5 +1,8 @@
 package com.campuseats.ui.merchant
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -28,6 +32,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -67,9 +73,12 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.campuseats.campus.MerchantMessageAdviceSource
 import com.campuseats.core.PlatformSchemes
 import com.campuseats.ui.components.InfoHintIcon
@@ -212,7 +221,12 @@ fun MerchantDetailScreen(
     /** B08：联系人分区是否有本机维护或确认导入资料；为空隐藏。 */
     hasContacts: Boolean = false,
     shareAction: @Composable () -> Unit = {},
+    isFavorite: Boolean = false,
+    onToggleFavorite: (() -> Unit)? = null,
+    onJoinFoodList: (() -> Unit)? = null,
+    joinFoodListSheet: @Composable (onDismiss: () -> Unit) -> Unit = {},
 ) {
+    var showJoinSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showArchiveConfirm by remember { mutableStateOf(false) }
     var showMoreMenu by remember { mutableStateOf(false) }
@@ -261,18 +275,31 @@ fun MerchantDetailScreen(
                 },
                 title = {
                     Text(
-                        text = profile?.merchant?.name ?: "商家详情",
+                        text = profile?.merchant?.let { merchant ->
+                            if (merchant.supplyMode == SupplyMode.ON_SITE) {
+                                merchant.venueKind.displayName
+                            } else {
+                                merchant.supplyMode.displayName
+                            }
+                        } ?: "商家详情",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                     )
                 },
                 actions = {
                     if (profile != null) {
-                        shareAction()
-                        IconButton(onClick = onEdit, modifier = Modifier.testTag("detail_edit_button")) {
-                            Icon(Icons.Default.Edit, contentDescription = "编辑商家")
+                        IconButton(
+                            onClick = { onToggleFavorite?.invoke() },
+                            modifier = Modifier.testTag("detail_favorite_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
+                                contentDescription = if (isFavorite) "取消收藏商家" else "收藏商家",
+                                tint = if (isFavorite) Color(0xFFF2B01E) else MaterialTheme.colorScheme.onSurface,
+                            )
                         }
-                        // 低频管理（归档 / 恢复、删除）收进更多菜单，不随记录区块被推走。
+                        shareAction()
+                        // 低频管理（归档 / 恢复、删除）收进顶栏更多菜单，不随记录区块被推走。
                         Box {
                             IconButton(
                                 onClick = { showMoreMenu = true },
@@ -295,19 +322,13 @@ fun MerchantDetailScreen(
                                     },
                                     onClick = {
                                         showMoreMenu = false
-                                        if (archived) {
-                                            onToggleArchive(false)
-                                        } else {
-                                            showArchiveConfirm = true
-                                        }
+                                        if (archived) onToggleArchive(false) else showArchiveConfirm = true
                                     },
                                     modifier = Modifier.testTag("detail_archive_button"),
                                 )
                                 DropdownMenuItem(
                                     text = { Text("删除商家") },
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Delete, contentDescription = null)
-                                    },
+                                    leadingIcon = { Icon(Icons.Default.Delete, contentDescription = null) },
                                     onClick = {
                                         showMoreMenu = false
                                         showDeleteConfirm = true
@@ -343,6 +364,89 @@ fun MerchantDetailScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            // 第二轮原型商家头图：奶油底 + 大字店名 + 大幅食物插画；编辑与更多收在头图右上，不占顶栏。
+            Card(
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF3E7D3)),
+                border = BorderStroke(1.dp, Color(0xFFE6D5BC)),
+                modifier = Modifier.fillMaxWidth().testTag("merchant_hero_card"),
+            ) {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = if (profile.merchant.supplyMode == SupplyMode.ON_SITE) {
+                                profile.merchant.venueKind.displayName
+                            } else {
+                                profile.merchant.supplyMode.displayName
+                            },
+                            fontSize = 12.sp,
+                            color = Color(0xFF6B5745),
+                            modifier = Modifier.weight(1f),
+                        )
+                        IconButton(
+                            onClick = onEdit,
+                            modifier = Modifier.size(30.dp).testTag("detail_edit_button"),
+                        ) {
+                            Icon(
+                                Icons.Default.Edit,
+                                contentDescription = "编辑商家",
+                                tint = Color(0xFF6B5745),
+                                modifier = Modifier.size(18.dp),
+                            )
+                        }
+                        }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            Text(
+                                text = profile.merchant.name,
+                                fontSize = 28.sp,
+                                lineHeight = 31.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                color = Color(0xFF2B1B12),
+                            )
+                            if (profile.merchant.aliases.isNotEmpty()) {
+                                Text(
+                                    text = profile.merchant.aliases.joinToString(" / "),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFF6B5745),
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                        MerchantArt(profile, 104.dp, artHistory, editable = false)
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable {
+                        if (onJoinFoodList != null) onJoinFoodList() else showJoinSheet = true
+                    }
+                    .testTag("merchant_join_food_list")
+                    .padding(horizontal = 4.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    "整理到食单",
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color(0xFFD9562B),
+                    fontSize = 15.sp,
+                )
+                Spacer(Modifier.weight(1f))
+                Text("＋", color = Color(0xFFD9562B), fontWeight = FontWeight.Bold)
+            }
             DetailSectionHeader("概览", "detail_overview_section")
             // Profile overview card
             Card(
@@ -947,6 +1051,10 @@ fun MerchantDetailScreen(
 
             Spacer(Modifier.height(24.dp))
         }
+    }
+
+    if (showJoinSheet) {
+        joinFoodListSheet { showJoinSheet = false }
     }
 
     if (showArchiveConfirm) {
