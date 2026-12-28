@@ -3,11 +3,17 @@ package com.campuseats.ui.settings
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.view.View
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.campuseats.ui.place.DirectoryHeader
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.RULE_PACK_VERSION
@@ -111,7 +117,23 @@ class CampusListsVisualProofTest {
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
-                CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize()) {
+                        DirectoryHeader(
+                            places = false,
+                            onSwitch = {},
+                            onBack = null,
+                            actions = emptyList(),
+                            onOpenLists = {},
+                            onOpenCanteens = {},
+                            onWriteList = {},
+                        )
+                        CampusListsHost(
+                            container = container, startInCreator = false, embedded = true,
+                            onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
+                        )
+                    }
+                }
             }
         }
         capture(view, "discovery-light-360")
@@ -128,7 +150,23 @@ class CampusListsVisualProofTest {
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
-                CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize()) {
+                        DirectoryHeader(
+                            places = false,
+                            onSwitch = {},
+                            onBack = null,
+                            actions = emptyList(),
+                            onOpenLists = {},
+                            onOpenCanteens = {},
+                            onWriteList = {},
+                        )
+                        CampusListsHost(
+                            container = container, startInCreator = false, embedded = true,
+                            onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
+                        )
+                    }
+                }
             }
         }
         capture(view, "discovery-light-320")

@@ -7,12 +7,15 @@ import android.view.View
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.test.junit4.createComposeRule
+import com.campuseats.ui.place.DirectoryHeader
 import com.campuseats.campus.AuthorAccount
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CampusListService
@@ -108,10 +111,18 @@ class ListsAuthorCenterVisualProofTest {
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
-                CampusListsHost(
-                    container = container, startInCreator = true, startSection = "create",
-                    onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
-                )
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize()) {
+                        DirectoryHeader(
+                            places = false, onSwitch = {}, onBack = null, actions = emptyList(),
+                            onOpenLists = {}, onOpenCanteens = {}, onWriteList = {},
+                        )
+                        CampusListsHost(
+                            container = container, startInCreator = true, startSection = "create", embedded = true,
+                            onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
+                        )
+                    }
+                }
             }
         }
         capture(view, "creator-light-360")
@@ -128,10 +139,18 @@ class ListsAuthorCenterVisualProofTest {
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
-                CampusListsHost(
-                    container = container, startInCreator = true, startSection = "create",
-                    onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
-                )
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    Column(Modifier.fillMaxSize()) {
+                        DirectoryHeader(
+                            places = false, onSwitch = {}, onBack = null, actions = emptyList(),
+                            onOpenLists = {}, onOpenCanteens = {}, onWriteList = {},
+                        )
+                        CampusListsHost(
+                            container = container, startInCreator = true, startSection = "create", embedded = true,
+                            onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {},
+                        )
+                    }
+                }
             }
         }
         capture(view, "creator-light-320")
