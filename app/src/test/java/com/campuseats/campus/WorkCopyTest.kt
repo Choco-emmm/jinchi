@@ -52,7 +52,7 @@ class WorkCopyTest {
         assertThat(review.derivedFrom).isEqualTo(DerivedOrigin("original", 3, "小王", "午餐"))
     }
 
-    @Test fun addingOriginalFavoriteToEditedCopySkipsOnlyThatCopy() = runBlocking {
+    @Test fun addingOriginalFavoriteToEditedCopySkipsOnlyThatCopy() = runBlocking<Unit> {
         val store = reopen()
         val draft = copyPublicWorkToPrivateDraft(source, store)
         val edited = draft.copy(recommendations = draft.recommendations.map { it.copy(name = "我的茶") })
