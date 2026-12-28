@@ -62,6 +62,9 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
@@ -80,7 +83,8 @@ import com.campuseats.storage.PendingPickupEntry
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.displayTitle
 import com.campuseats.storage.isEligibleForDailyPool
-import com.campuseats.storage.orderHomeSections
+import com.campuseats.storage.TentativeMeal
+import com.campuseats.takeout.TakeoutOrder
 import com.campuseats.ui.components.AddChannelEntryButton
 import com.campuseats.ui.components.JinchiTitle
 import com.campuseats.ui.components.StancePill
@@ -127,6 +131,19 @@ data class HomeScreenSlots(
     val onSaveProfile: (LocalProfile) -> Unit = {},
     val onToggleHideAmounts: (Boolean) -> Unit = {},
     val quickAdd: QuickAddActions = QuickAddActions(),
+    val pickupEvidence: PickupEvidence = PickupEvidence(),
+    val onReadPickup: (String) -> Unit = {},
+    val takeoutPlatforms: Set<String>? = null,
+    val previousNight: Boolean = false,
+    val selectionVersion: Int = 0,
+    val onCampusSelection: () -> Unit = {},
+    val interacting: (Long, MealSlot) -> Boolean = { _, _ -> false },
+    val manualMealTarget: Boolean = false,
+    val tentativeChoice: TentativeMeal? = null,
+    val completedMeals: List<GroupBuyActivity> = emptyList(),
+    val pickedUpOrders: List<TakeoutOrder> = emptyList(),
+    val onConfirmTarget: ((String, Long, MealSlot) -> Unit)? = null,
+    val clock: com.campuseats.core.Clock? = null,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -263,9 +280,63 @@ fun HomeScreen(
     val usageAtEntry = androidx.compose.runtime.remember(
         selectedTab, mealPlanningPreferences.smartHomeOrder,
     ) { mealPlanningPreferences.homeSectionUsage }
+    val sections = TodayDynamicLayoutPolicy.sections(mealPlanningPreferences, usageAtEntry)
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    val clock = slots.clock
+    val now = if (clock == null || selectedTab != HomeTab.TODAY) nowEpochMillis else {
+        androidx.compose.runtime.produceState(clock.nowEpochMillis(), clock, lifecycle) {
+            lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                while (true) {
+                    value = clock.nowEpochMillis()
+                    kotlinx.coroutines.delay(30_000)
+                }
+            }
+        }.value
+    }
+    val today = slots.clock?.let { java.time.Instant.ofEpochMilli(now).atZone(zoneId).toLocalDate().toEpochDay() }
+        ?: todayEpochDay.toLong()
+    val orders = if (!daily) emptyList() else (takeoutOrders + slots.pickedUpOrders).filter {
+        it.manual || slots.takeoutPlatforms == null || it.platform.name in slots.takeoutPlatforms
+    }
+    val activeOrders = orders.filter { it.isActive && it.cancelledAtEpochMillis == null }
+    // 历史订单仍有独立的履约入口，不开启已关闭的团餐推荐模块。
+    val entries = pendingPickupEntries.filter { groups || it is PendingPickupEntry.LegacyOrderEntry }
+    val arranged = TodayDynamicLayoutPolicy.arranged(
+        if (groups) entries.mapNotNull { it.activity } + slots.completedMeals else emptyList(),
+        orders, zoneId,
+    )
+    val requested = if (slots.previousNight) HomeMeal(today - 1, MealSlot.LATE_NIGHT)
+        else HomeMeal(mealTargetEpochDay, mealTargetSlot)
+    // 不在已揭牌、比较或选择餐次时因时钟刷新切走目标。
+    var previousFocus by remember(selectedTab, requested, today, arranged, mealPlanningPreferences.usualMealSlots) {
+        mutableStateOf<HomeMeal?>(null)
+    }
+    val manual = slots.previousNight || slots.manualMealTarget || requested == campusMeal ||
+        requested.day > today
+    // 回看已有安排时仍可追加。先选定空餐次、随后才确认购买时从该餐次继续。
+    val lookingBack = rememberSaveable(requested, manual, slots.selectionVersion) { requested in arranged }
+    val target = previousFocus?.takeIf { !manual && slots.interacting(it.day, it.slot) }
+        ?: TodayDynamicLayoutPolicy.target(
+            requested, today, mealPlanningPreferences, arranged,
+            manual = manual && lookingBack,
+            nowEpochMillis = now,
+            zone = zoneId,
+            startAtCurrent = manual,
+        )
+    androidx.compose.runtime.SideEffect { previousFocus = target }
+    val (recent, earlier) = entries.partition { entry ->
+        val date = entry.activity?.let { HomeGroupSummary.displayMealDate(it, zoneId) }
+        date == null || date.toEpochDay() >= today || date.toEpochDay() == target.day
+    }
+    val bookable = if (MealHomeSection.GROUP_OVERVIEW !in sections) emptyList() else
+        bookableActivities.filter { now == 0L || HomeGroupSummary.isHomeBookable(it, now, zoneId) }
+            .sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
+    val online = if (MealHomeSection.ONLINE_GROUP_BUYS !in sections) emptyList() else
+        onlineGroupBuyActivities.filter { now == 0L || HomeGroupSummary.isHomeOnlineOverview(it, now, zoneId) }
+            .sortedBy { it.cutoffAtEpochMillis ?: Long.MAX_VALUE }
     val dailyMerchants = merchants.filter {
         it.merchant.supplyMode.feedsDailyRecommendation &&
-            it.merchant.isEligibleForDailyPool(mealTargetEpochDay.toInt())
+            it.merchant.isEligibleForDailyPool(target.day.toInt())
     }
     val groupBuyMerchants = merchants.filter { profile ->
         profile.merchant.supplyMode == SupplyMode.ONLINE_BAKERY ||
@@ -359,7 +430,12 @@ fun HomeScreen(
             when (selectedTab) {
                 HomeTab.TODAY -> TodayActionHomeBody(
                     merchants = dailyMerchants,
-                    slots = if (groups) slots else slots.copy(keepAliveHint = null),
+                    slots = slots.copy(
+                        keepAliveHint = slots.keepAliveHint.takeIf { groups },
+                        firstCaptureFeedback = slots.firstCaptureFeedback.takeIf { groups },
+                        urgentBanner = slots.urgentBanner.takeIf { MealHomeSection.GROUP_OVERVIEW in sections },
+                        pantryNotice = slots.pantryNotice.takeIf { pantry },
+                    ),
                     contentPadding = innerPadding,
                     onCreateMerchant = { onCreateMerchant(SupplyMode.DELIVERY) },
                     onOpenMerchants = onOpenMerchants,
@@ -369,25 +445,16 @@ fun HomeScreen(
                     pantryUrgent = if (pantry) pantryUrgent else emptyList(),
                     pantryStock = if (pantry) pantryStock else emptyList(),
                     pantryMerchantNames = pantryMerchantNames,
-                    todayEpochDay = todayEpochDay,
+                    todayEpochDay = today.toInt(),
+                    nowEpochMillis = now,
+                    overview = TodayDynamicLayoutPolicy.overview(bookable + online, now, recent.size + activeOrders.size),
                     zoneId = zoneId,
-                    bookableActivities = bookableActivities,
-                    onlineGroupBuyActivities = onlineGroupBuyActivities,
-                    orderedHomeSections = orderHomeSections(
-                        enabled = buildSet {
-                            if (daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections) add(MealHomeSection.FLIP_CARDS)
-                            if (groups && MealHomeSection.GROUP_OVERVIEW in mealPlanningPreferences.homeSections) add(MealHomeSection.GROUP_OVERVIEW)
-                            if (groups && MealHomeSection.ONLINE_GROUP_BUYS in mealPlanningPreferences.homeSections) add(MealHomeSection.ONLINE_GROUP_BUYS)
-                        },
-                        savedOrder = mealPlanningPreferences.homeSectionOrder,
-                        usage = usageAtEntry,
-                        smart = mealPlanningPreferences.smartHomeOrder,
-                        flipPinned = mealPlanningPreferences.flipCardsPinned,
-                    ),
+                    bookableActivities = bookable,
+                    onlineGroupBuyActivities = online,
+                    orderedHomeSections = sections,
                     onHomeSectionUse = onHomeSectionUse,
-                    showGroupOverview = MealHomeSection.GROUP_OVERVIEW in mealPlanningPreferences.homeSections &&
-                        groups,
-                    showFlipCards = daily && MealHomeSection.FLIP_CARDS in mealPlanningPreferences.homeSections,
+                    showGroupOverview = MealHomeSection.GROUP_OVERVIEW in sections,
+                    showFlipCards = MealHomeSection.FLIP_CARDS in sections,
                     startupCard = if (!startupPending) null else ({ openPantry ->
                         StartupCard(
                             groups = groups,
@@ -405,22 +472,29 @@ fun HomeScreen(
                             dismiss = onStartupDismiss,
                         )
                     }),
-                    mealTargetEpochDay = mealTargetEpochDay,
-                    mealTargetSlot = mealTargetSlot,
+                    mealTargetEpochDay = target.day,
+                    mealTargetSlot = target.slot,
                     campusMeal = campusMeal?.takeIf { it.day >= todayEpochDay },
                     onCampusMealChange = { meal ->
                         campusMeal = meal
                         if (meal != null) {
+                            slots.onCampusSelection()
                             onMealTargetDateChange(meal.day)
                             onMealTargetSlotChange(meal.slot)
                         }
                     },
-                    pendingVerificationActivities = if (groups) pendingVerificationActivities else emptyList(),
-                    pendingReceipts = pendingReceipts,
-                    pendingPickupEntries = pendingPickupEntries,
-                    takeoutOrders = takeoutOrders,
+                    pendingVerificationActivities = if (!groups) emptyList() else pendingVerificationActivities.filter {
+                        now == 0L || HomeGroupSummary.isHomePendingVerification(it, now, zoneId)
+                    },
+                    pendingReceipts = pendingReceipts.takeIf { groups },
+                    pendingPickupEntries = recent,
+                    earlierPickups = earlier,
+                    daily = daily,
+                    takeoutOrders = activeOrders,
                     onMarkTakeoutPickedUp = onMarkTakeoutPickedUp,
-                    onConfirmTakeoutOwnMeal = onConfirmTakeoutOwnMeal,
+                    onConfirmTakeoutOwnMeal = { id ->
+                        slots.onConfirmTarget?.invoke(id, target.day, target.slot) ?: onConfirmTakeoutOwnMeal(id)
+                    },
                     onMarkTakeoutOtherPerson = onMarkTakeoutOtherPerson,
                     onMarkTakeoutDrink = onMarkTakeoutDrink,
                     homeMerchantNames = homeMerchantNames,
@@ -546,6 +620,8 @@ private fun TodayActionHomeBody(
     pantryStock: List<PantryItem>,
     pantryMerchantNames: Map<String, String>,
     todayEpochDay: Int,
+    nowEpochMillis: Long,
+    overview: String,
     zoneId: ZoneId,
     bookableActivities: List<GroupBuyActivity>,
     onlineGroupBuyActivities: List<GroupBuyActivity>,
@@ -561,6 +637,8 @@ private fun TodayActionHomeBody(
     pendingVerificationActivities: List<GroupBuyActivity>,
     pendingReceipts: (@Composable () -> Unit)?,
     pendingPickupEntries: List<PendingPickupEntry>,
+    earlierPickups: List<PendingPickupEntry>,
+    daily: Boolean,
     takeoutOrders: List<com.campuseats.takeout.TakeoutOrder>,
     onMarkTakeoutPickedUp: (String) -> Unit,
     onConfirmTakeoutOwnMeal: (String) -> Unit,
@@ -574,6 +652,41 @@ private fun TodayActionHomeBody(
     onOpenAllGroupBuys: () -> Unit,
     onOpenPendingVerification: () -> Unit = {},
 ) {
+    var completing by rememberSaveable { mutableStateOf<String?>(null) }
+    val pending = pendingPickupEntries + earlierPickups
+    val showLogMeal = daily && completing != null &&
+        pending.none { "campus-${it.activity?.id}" == completing } &&
+        takeoutOrders.none { "takeout-${it.id}" == completing }
+
+    @Composable
+    fun Receipts(entries: List<PendingPickupEntry>, orders: List<TakeoutOrder>) {
+        HomePickupReceiptsSection(
+            entries = entries,
+            orders = orders,
+            takeoutEnabled = daily,
+            todayEpochDay = todayEpochDay.toLong(),
+            zoneId = zoneId,
+            nowEpochMillis = nowEpochMillis,
+            evidence = slots.pickupEvidence,
+            pickupPointName = pickupPointName,
+            onOpenActivity = {
+                slots.onReadPickup(it.id)
+                onOpenGroupActivity(it)
+            },
+            onCompleteCampusActivity = {
+                completing = "campus-$it"
+                onCompleteCampusActivity(it)
+            },
+            onMarkedPickedUp = { id ->
+                if (orders.any { it.id == id && it.advancesToNextMeal }) completing = "takeout-$id"
+                onMarkTakeoutPickedUp(id)
+            },
+            onConfirmOwnMeal = onConfirmTakeoutOwnMeal,
+            onMarkOtherPerson = onMarkTakeoutOtherPerson,
+            onMarkDrink = onMarkTakeoutDrink,
+        )
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -582,14 +695,62 @@ private fun TodayActionHomeBody(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (startupCard != null) {
-            item(key = "startup") { startupCard(onOpenPantry) }
+        if (pendingPickupEntries.isNotEmpty() || takeoutOrders.isNotEmpty()) item(key = "pickups") {
+            Column(Modifier.testTag("home_today_todos")) {
+                Box(if (pendingPickupEntries.isEmpty()) Modifier else Modifier.testTag("home_pending_pickup")) {
+                    Box(if (takeoutOrders.isEmpty()) Modifier else Modifier.testTag("home_takeout")) {
+                        Receipts(pendingPickupEntries, takeoutOrders)
+                    }
+                }
+            }
         }
-        // ① 单行异常 / 紧急状态条：空槽位不发射 item，避免首屏在「待核实」等提醒上方多出 spacedBy 空隙。
-        slots.keepAliveHint?.let { hint -> item(key = "keep_alive_hint") { hint() } }
-        slots.updateBanner?.let { banner -> item(key = "update_banner") { banner() } }
+        if (overview.isNotEmpty() || slots.urgentBanner != null) item(key = "urgent_banner") {
+            Column {
+                if (overview.isNotEmpty()) Text(
+                    overview, Modifier.testTag("home_offline_overview"),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                slots.urgentBanner?.invoke()
+            }
+        }
+        if (showLogMeal) slots.quickAdd.onRecordMeal?.let { log ->
+            item(key = "log_pickup") {
+                TextButton(
+                    onClick = {
+                        completing = null
+                        log()
+                    },
+                    modifier = Modifier.testTag("home_log_pickup"),
+                ) {
+                    Text("记一餐")
+                }
+            }
+        }
+        if (showFlipCards) {
+            val choice = slots.tentativeChoice?.takeIf { it.day == mealTargetEpochDay && it.slot == mealTargetSlot }
+            val activity = bookableActivities.firstOrNull { it.id == choice?.activityId }
+            val merchant = merchants.firstOrNull {
+                it.merchant.id == choice?.merchantId && it.merchant.stance != MerchantStance.AVOID
+            }
+            if (activity != null || (choice?.activityId == null && merchant != null)) {
+                item(key = "order_choice") {
+                    FilledTonalButton(
+                        onClick = {
+                            if (activity != null) onOpenGroupActivity(activity)
+                            else if (merchant != null) onLaunchPreferred(merchant)
+                        },
+                        modifier = Modifier.fillMaxWidth().testTag("home_order_choice"),
+                    ) {
+                        val name = activity?.let { homeMerchantNames[it.merchantId] ?: it.summary }
+                            ?: merchant?.merchant?.name
+                        Text(if (name.isNullOrBlank()) "去下单" else "去下单 · $name")
+                    }
+                }
+            }
+        }
+        if (startupCard != null) item(key = "startup") { startupCard(onOpenPantry) }
         slots.firstCaptureFeedback?.let { feedback -> item(key = "first_capture_feedback") { feedback() } }
-        slots.urgentBanner?.let { banner -> item(key = "urgent_banner") { banner() } }
         slots.pantryNotice?.let { notice -> item(key = "pantry_notice") { notice() } }
 
         // ② 只筛选可订团餐。翻牌目标、线上团购和履约提醒各自独立。
@@ -638,41 +799,6 @@ private fun TodayActionHomeBody(
             }
         }
 
-        // ②.5 待核实开团兜底：近 24 小时新落库、缺时间 / 低置信度、尚未归档的活动。
-        if (pendingVerificationActivities.isNotEmpty()) item {
-            HomePendingVerificationSection(
-                activities = pendingVerificationActivities,
-                onClick = onOpenPendingVerification,
-            )
-        }
-
-        if (pendingPickupEntries.isNotEmpty()) item(key = "pickups") {
-            Column(Modifier.testTag("home_today_todos")) {
-                HomePendingPickupSection(
-                    entries = pendingPickupEntries,
-                    todayEpochDay = todayEpochDay.toLong(),
-                    zoneId = zoneId,
-                    pickupPointName = pickupPointName,
-                    onOpenActivity = onOpenGroupActivity,
-                    onCompleteCampusActivity = onCompleteCampusActivity,
-                )
-            }
-        }
-
-        if (takeoutOrders.isNotEmpty()) item(key = "takeout_orders") {
-            Column(Modifier.testTag("home_today_todos")) {
-                HomeTakeoutSection(
-                    orders = takeoutOrders,
-                    onMarkedPickedUp = onMarkTakeoutPickedUp,
-                    onConfirmOwnMeal = onConfirmTakeoutOwnMeal,
-                    onMarkOtherPerson = onMarkTakeoutOtherPerson,
-                    onMarkDrink = onMarkTakeoutDrink,
-                )
-            }
-        }
-
-        if (pendingReceipts != null) item(key = "pending_receipts") { pendingReceipts() }
-
         val flipCardsSection: LazyListScope.() -> Unit = {
             if (slots.eatDecisionContent != null) {
                 item(key = "home_flip_cards") {
@@ -714,6 +840,15 @@ private fun TodayActionHomeBody(
                 MealHomeSection.ONLINE_GROUP_BUYS -> onlineSection()
             }
         }
+        // ②.5 待核实开团兜底：近 24 小时新落库、缺时间 / 低置信度、尚未归档的活动。
+        if (pendingVerificationActivities.isNotEmpty()) item(key = "pending_verification") {
+            HomePendingVerificationSection(
+                activities = pendingVerificationActivities,
+                onClick = onOpenPendingVerification,
+            )
+        }
+
+        if (pendingReceipts != null) item(key = "pending_receipts") { pendingReceipts() }
         if (pantryStock.isNotEmpty()) item(key = "home_pantry") {
             PantryHomeCard(
                 urgent = pantryUrgent,
@@ -725,6 +860,11 @@ private fun TodayActionHomeBody(
                 onEdit = slots.onEditStock,
             )
         }
+        if (earlierPickups.isNotEmpty()) item(key = "earlier_pickups") {
+            Receipts(earlierPickups, emptyList())
+        }
+        slots.updateBanner?.let { banner -> item(key = "update_banner") { banner() } }
+        slots.keepAliveHint?.let { hint -> item(key = "keep_alive_hint") { hint() } }
     }
 }
 

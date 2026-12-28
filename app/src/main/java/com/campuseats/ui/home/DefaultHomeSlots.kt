@@ -40,6 +40,12 @@ import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.MealPlanningSource
 import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MealTargetWindow
+import com.campuseats.storage.BookingState
+import com.campuseats.storage.ChangeEvidenceSource
+import com.campuseats.storage.HomeGroupSummary
+import com.campuseats.storage.MealPlanningScene
+import com.campuseats.storage.TentativeMeal
+import com.campuseats.takeout.TakeoutOrderStatus
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.capture.ContextHint
@@ -132,28 +138,6 @@ internal fun rememberDefaultHomeSlots(
         allPlaces.filter { it.kind == com.campuseats.storage.PlaceKind.CANTEEN }
     }
     val initializedCanteenDecks = remember(todayEpochDay) { mutableSetOf<Pair<Long, MealSlot>>() }
-    val deckKey = mealTargetEpochDay to mealTargetSlot
-    val deck = decks.getOrPut(deckKey) { MealDeck() }
-    val savedSlotDefaultCanteens = preferences.mealPlanning.defaultCanteenIdsBySlot[mealTargetSlot].orEmpty()
-    LaunchedEffect(deckKey, savedSlotDefaultCanteens, canteenPlaces, activeMerchants) {
-        if (deckKey !in initializedCanteenDecks && savedSlotDefaultCanteens.isNotEmpty()) {
-            val validIds = buildSet {
-                canteenPlaces.forEach { add(it.id) }
-                activeMerchants.filter {
-                    it.merchant.supplyMode == SupplyMode.ON_SITE &&
-                        it.merchant.venueKind == OnSiteKind.CANTEEN &&
-                        it.merchant.placeId == null
-                }.forEach { add(it.merchant.id) }
-            }
-            val effective = savedSlotDefaultCanteens.intersect(validIds)
-            if (effective.isNotEmpty()) {
-                deck.filters = deck.filters.copy(canteenPlaceIds = effective)
-                initializedCanteenDecks += deckKey
-            } else if (validIds.isNotEmpty()) {
-                initializedCanteenDecks += deckKey
-            }
-        }
-    }
     var showMealTargetPicker by remember { mutableStateOf(false) }
     var consumedItems by remember { mutableStateOf(emptyList<PantryItem>()) }
     val consumedPantryNotice = consumedItems.lastOrNull()
@@ -167,27 +151,6 @@ internal fun rememberDefaultHomeSlots(
     }
 
     val compareAiDeck = remember(todayEpochDay) { MealAiDeck { container.clock.nowEpochMillis() } }
-    val target = MealAiTarget(mealTargetEpochDay, mealTargetSlot)
-    val latestTarget by rememberUpdatedState(target)
-    val eatFilters = deck.filters
-    val alternatives by remember(container) {
-        container.preferencesRepository.observeMealAlternatives()
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val scopedAlternativeKeys = mealAlternativeKeysForTarget(
-        alternatives, mealTargetEpochDay, mealTargetSlot,
-    ).toSet()
-    val dishAlternatives by remember(container) {
-        container.preferencesRepository.observeDishAlternatives()
-    }.collectAsStateWithLifecycle(initialValue = emptyList())
-    val scopedDishAlternatives = dishAlternatives.filter {
-        it.day == mealTargetEpochDay && it.slot == mealTargetSlot
-    }
-    val latestAlternativeKeys by rememberUpdatedState(scopedAlternativeKeys + deck.kept.map { it.profile.merchant.id to it.activityId })
-    val recommendations = androidx.compose.runtime.key(eatFilters, mealTargetEpochDay, mealTargetSlot) {
-        val flow = remember { container.recommendationService.observeRecommendations(eatFilters, mealTargetEpochDay, mealTargetSlot) }
-        flow.collectAsStateWithLifecycle(initialValue = emptyList(), minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED).value
-    }
-
     fun launchPlanChain(plan: PriceCheckPlan, merchants: List<MerchantProfile>) {
         val targets = merchants.filter { plan.includes(it) }
         if (targets.isEmpty()) {
@@ -420,7 +383,75 @@ internal fun rememberDefaultHomeSlots(
         )
     }
 
+    val activities by remember(container) { container.groupBuyRepository.observeActivities() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val orders by remember(container) { container.takeoutOrderRepository.observeAll() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val stored by remember(container) { container.preferencesRepository.observeMealTarget() }
+        .collectAsStateWithLifecycle(initialValue = null)
+    var previousNight by rememberSaveable(todayEpochDay) { mutableStateOf(false) }
+    var selectionVersion by rememberSaveable { mutableStateOf(0) }
+    var choice by remember { mutableStateOf<TentativeMeal?>(null) }
+    val changes = mutableListOf<com.campuseats.storage.ActivityChangeEvent>()
+    val deliveries = mutableListOf<PickupDelivery>()
+    if (MealPlanningScene.GROUP_BUYS in preferences.mealPlanning.enabledScenes) {
+        for (activity in activities.filter(HomeGroupSummary::isPendingCampusPickup)) {
+            androidx.compose.runtime.key(activity.id) {
+                val history by remember(container) { container.groupBuyRepository.observeActivityChanges(activity.id) }
+                    .collectAsStateWithLifecycle(initialValue = emptyList())
+                changes.addAll(history)
+                val merchant = activeMerchants.firstOrNull { it.merchant.id == activity.merchantId }?.merchant
+                val school = preferences.preferredSchool?.trim()
+                // 配送记录本身没有学校字段。场次商家的学校、校区必须与用户选择一致。
+                if (!school.isNullOrBlank() && merchant != null && merchant.school?.trim() == school &&
+                    merchant.campus.orEmpty().trim() == preferences.preferredCampus.orEmpty().trim()
+                ) {
+                    val events by remember(container) { container.groupBuyRepository.observeDeliveryEvents(activity.id) }
+                        .collectAsStateWithLifecycle(initialValue = emptyList())
+                    events.mapTo(deliveries) { PickupDelivery(it, confirmedOwnSchool = true) }
+                }
+            }
+        }
+    }
+    var seenChanges by rememberSaveable { mutableStateOf(arrayListOf<String>()) }
+    val unread = changes.filter { it.evidenceSource == ChangeEvidenceSource.CAPTURED && it.id !in seenChanges }
     return HomeScreenSlots(
+        clock = container.clock,
+        pickupEvidence = PickupEvidence(
+            changes = changes,
+            unreadChangeIds = unread.mapTo(mutableSetOf()) { it.id },
+            deliveries = deliveries,
+        ),
+        takeoutPlatforms = preferences.takeoutEnabledPlatforms,
+        interacting = { day, slot ->
+            showMealTargetPicker || decks[day to slot]?.history?.isNotEmpty() == true
+        },
+        onCampusSelection = { previousNight = false; selectionVersion++ },
+        previousNight = previousNight && MealSlot.LATE_NIGHT in preferences.mealPlanning.usualMealSlots,
+        selectionVersion = selectionVersion,
+        manualMealTarget = stored?.epochDay == mealTargetEpochDay && stored?.slot == mealTargetSlot,
+        tentativeChoice = choice?.takeUnless { candidate ->
+            activities.any { it.id == candidate.activityId && HomeGroupSummary.isPendingCampusPickup(it) }
+        },
+        completedMeals = activities.filter { it.isClosed && it.bookingState == BookingState.CLOSED },
+        pickedUpOrders = orders.filter { it.status == TakeoutOrderStatus.PICKED_UP },
+        onConfirmTarget = { id, day, slot ->
+            scope.launch {
+                try {
+                    val confirmed = container.takeoutOrderRepository.confirmOwnMeal(id, day, slot)
+                    if (confirmed?.advancesToNextMeal == true && confirmed.status != TakeoutOrderStatus.CANCELLED) {
+                        choice = null
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    showMessage(e.message ?: "操作失败")
+                }
+            }
+        },
+        onReadPickup = { id ->
+            seenChanges = ArrayList(seenChanges + unread.filter { it.activityId == id }.map { it.id })
+        },
         firstCaptureFeedback = firstCaptureFeedbackSlot,
         pantryNotice = consumedPantryNotice?.let { current ->
             {
@@ -522,8 +553,45 @@ internal fun rememberDefaultHomeSlots(
             )
         },
         eatDecisionContent = { merchants, targetEpochDay, targetSlot ->
-            val activities by remember(container) { container.groupBuyRepository.observeActivities() }
-                .collectAsStateWithLifecycle(initialValue = emptyList())
+            val deckKey = targetEpochDay to targetSlot
+            val deck = decks.getOrPut(deckKey) { MealDeck() }
+            val savedSlotDefaultCanteens = preferences.mealPlanning.defaultCanteenIdsBySlot[targetSlot].orEmpty()
+            LaunchedEffect(deckKey, savedSlotDefaultCanteens, canteenPlaces, activeMerchants) {
+                if (deckKey !in initializedCanteenDecks && savedSlotDefaultCanteens.isNotEmpty()) {
+                    val validIds = buildSet {
+                        canteenPlaces.forEach { add(it.id) }
+                        activeMerchants.filter {
+                            it.merchant.supplyMode == SupplyMode.ON_SITE &&
+                                it.merchant.venueKind == OnSiteKind.CANTEEN &&
+                                it.merchant.placeId == null
+                        }.forEach { add(it.merchant.id) }
+                    }
+                    val effective = savedSlotDefaultCanteens.intersect(validIds)
+                    if (effective.isNotEmpty()) {
+                        deck.filters = deck.filters.copy(canteenPlaceIds = effective)
+                        initializedCanteenDecks += deckKey
+                    } else if (validIds.isNotEmpty()) {
+                        initializedCanteenDecks += deckKey
+                    }
+                }
+            }
+            val target = MealAiTarget(targetEpochDay, targetSlot)
+            val latestTarget by rememberUpdatedState(target)
+            val eatFilters = deck.filters
+            val alternatives by remember(container) {
+                container.preferencesRepository.observeMealAlternatives()
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            val scopedAlternativeKeys = mealAlternativeKeysForTarget(
+                alternatives, targetEpochDay, targetSlot,
+            ).toSet()
+            val dishAlternatives by remember(container) {
+                container.preferencesRepository.observeDishAlternatives()
+            }.collectAsStateWithLifecycle(initialValue = emptyList())
+            val latestAlternativeKeys by rememberUpdatedState(scopedAlternativeKeys + deck.kept.map { it.profile.merchant.id to it.activityId })
+            val recommendations = androidx.compose.runtime.key(eatFilters, targetEpochDay, targetSlot) {
+                val flow = remember { container.recommendationService.observeRecommendations(eatFilters, targetEpochDay, targetSlot) }
+                flow.collectAsStateWithLifecycle(initialValue = emptyList(), minActiveState = androidx.lifecycle.Lifecycle.State.RESUMED).value
+            }
             val pickupPoints by remember(container) { container.pickupPointRepository.observeAll() }
                 .collectAsStateWithLifecycle(initialValue = emptyList())
             val pickupPointNames = pickupPoints.associate { it.id to it.name }
@@ -538,6 +606,8 @@ internal fun rememberDefaultHomeSlots(
                 )
             }
             WhatToEatSection(
+                targetEpochDay = targetEpochDay,
+                mealSlot = targetSlot,
                 targetSelector = {
                     Box(Modifier.testTag("meal_target_selector")) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -560,9 +630,19 @@ internal fun rememberDefaultHomeSlots(
                                 selected = HomeMeal(targetEpochDay, targetSlot),
                                 availableSlots = availableMealSlots,
                                 tagPrefix = "meal_target",
+                                availableDays = if (MealSlot.LATE_NIGHT in availableMealSlots) {
+                                    (todayEpochDay - 1L..todayEpochDay + 6L).toList()
+                                } else null,
+                                availableSlotsForDay = { day ->
+                                    if (day < todayEpochDay) listOf(MealSlot.LATE_NIGHT) else availableMealSlots
+                                },
                                 onSelect = { picked ->
-                                    onMealTargetDateChange(picked.day)
-                                    onMealTargetSlotChange(picked.slot)
+                                    selectionVersion++
+                                    previousNight = picked.day < todayEpochDay
+                                    if (!previousNight) {
+                                        onMealTargetDateChange(picked.day)
+                                        onMealTargetSlotChange(picked.slot)
+                                    }
                                     showMealTargetPicker = false
                                 },
                                 onDismiss = { showMealTargetPicker = false },
@@ -732,12 +812,14 @@ internal fun rememberDefaultHomeSlots(
                 },
                 onReviewSession = { id -> navController.navigate(AppRoutes.groupActivityDetail(id)) },
                 pickupLocations = pickupLocations,
+                onReviewSession = { id -> navController.navigate(AppRoutes.groupActivityDetail(id)) },
                 onSession = { id ->
                     scope.launch {
                         val activity = container.groupBuyRepository.getActivity(id)
                         if (activity != null && com.campuseats.storage.HomeGroupSummary.isHomeBookable(
                                 activity, container.clock.nowEpochMillis(), container.clock.zoneId(),
                             )) {
+                            choice = TentativeMeal(targetEpochDay, targetSlot, activity.merchantId, id)
                             navController.navigate(AppRoutes.groupActivityDetail(id))
                         } else showMessage("本场已不可订")
                     }
@@ -750,6 +832,7 @@ internal fun rememberDefaultHomeSlots(
                         ) {
                             showMessage("商家当前不可用，请重新选择")
                         } else {
+                            choice = TentativeMeal(targetEpochDay, targetSlot, current.merchant.id)
                             guide.launchPreferred(current, skipGuide = preferences.copyGuideDirectJump)
                         }
                     }
