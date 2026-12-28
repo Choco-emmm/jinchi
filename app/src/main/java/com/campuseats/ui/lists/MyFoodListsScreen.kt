@@ -87,6 +87,10 @@ fun MyFoodListsScreen(
                 quickCreateOpen = false
                 onCreateQuickDraft(name)
             },
+            onSkipName = {
+                quickCreateOpen = false
+                onOpenFullEditor()
+            },
         )
     }
 
@@ -113,7 +117,13 @@ fun MyFoodListsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("搜食单、作者或店名") },
+                    placeholder = {
+                        Text(
+                            "搜食单、作者或店名",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -413,6 +423,7 @@ private fun QuickCreateFoodListDialog(
     busy: Boolean,
     onDismiss: () -> Unit,
     onCreate: (String) -> Unit,
+    onSkipName: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
@@ -440,6 +451,14 @@ private fun QuickCreateFoodListDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(
+                    onClick = onSkipName,
+                    enabled = !busy,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("my_food_lists_quick_create_skip"),
+                ) {
+                    Text("跳过名称直接写")
+                }
             }
         },
         confirmButton = {

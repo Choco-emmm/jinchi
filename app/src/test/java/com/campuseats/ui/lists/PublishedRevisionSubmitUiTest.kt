@@ -1,0 +1,362 @@
+package com.campuseats.ui.lists
+
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertTextContains
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
+import com.campuseats.campus.AuthorAccount
+import com.campuseats.campus.AuthorWork
+import com.campuseats.campus.CampusListService
+import com.campuseats.campus.CampusServiceError
+import com.campuseats.campus.PartialSubmissionSelection
+import com.campuseats.campus.PartialSubmitOutcome
+import com.campuseats.campus.Submission
+import com.campuseats.campus.computePartialRevisionDiff
+import com.campuseats.campus.submitPartialRevision
+import com.campuseats.storage.backup.CampusListDraftStore
+import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackContact
+import com.campuseats.storage.backup.RulePackMerchant
+import com.campuseats.testutil.FakeSecretStore
+import com.campuseats.testutil.UiResourceLifecycleRule
+import com.campuseats.testutil.setThemedContent
+import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.waitForTag
+import com.campuseats.update.AppVersion
+import com.google.common.truth.Truth.assertThat
+import kotlinx.coroutines.runBlocking
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.int
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w360dp-h900dp")
+class PublishedRevisionSubmitUiTest {
+    private val compose = createComposeRule()
+    private val resources = UiResourceLifecycleRule()
+    private val temp = TemporaryFolder()
+
+    @get:Rule
+    val rules = uiTestRuleChain(resources, compose, temp)
+
+    private fun work(count: Int, status: String = "published", reason: String = ""): AuthorWork {
+        val merchants = (0 until count).map {
+            RulePackMerchant(name = "店$it", supplyMode = "ON_SITE", pickupPoints = listOf("北门"), ruleNote = "旧规则")
+        }
+        return AuthorWork(
+            id = "w1",
+            status = status,
+            reason = reason,
+            contentVersion = 3,
+            content = Submission(
+                school = "示例大学", campus = "北区", name = "午餐清单", author = "甲", note = "说明",
+                merchants = merchants, schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion(1, "1"),
+            ),
+            entryIds = (0 until count).map { "e$it" },
+        )
+    }
+
+    private fun editedDraft(base: AuthorWork, editCount: Int, contacts: Boolean = false, rename: Boolean = false) =
+        base.correction("o1").let { d ->
+            val keys = d.merchants.keys.toList()
+            d.copy(
+                name = if (rename) "新名称" else d.name,
+                merchants = d.merchants.mapValues { (k, m) ->
+                    if (keys.indexOf(k) < editCount) {
+                        m.copy(
+                            ruleNote = "新规则",
+                            contacts = if (contacts) listOf(RulePackContact(wechatId = "wx_new")) else m.contacts,
+                        )
+                    } else {
+                        m
+                    }
+                },
+            )
+        }
+
+    @Test
+    fun nineMerchantsPublishDirectlyAndTenRequireReview() {
+        val w = work(10)
+        val nine = computePartialRevisionDiff(w, editedDraft(w, 9))
+        val ten = computePartialRevisionDiff(w, editedDraft(w, 10))
+        val p9 = planRevisionAction(nine, nine.allSelection())
+        val p10 = planRevisionAction(ten, ten.allSelection())
+        assertThat(p9.actionLabel).isEqualTo(REVISION_ACTION_PUBLISH)
+        assertThat(p10.actionLabel).isEqualTo(REVISION_ACTION_REVIEW)
+        assertThat(p10.reasonText).contains("10")
+    }
+
+    @Test
+    fun contactAndMetadataChangesRequireReviewWithReason() {
+        val w = work(3)
+        val contact = computePartialRevisionDiff(w, editedDraft(w, 1, contacts = true))
+        assertThat(planRevisionAction(contact, contact.allSelection()).reasonText).contains("联系方式")
+        val meta = computePartialRevisionDiff(w, editedDraft(w, 0, rename = true))
+        val plan = planRevisionAction(meta, meta.allSelection())
+        assertThat(plan.needsReview).isTrue()
+        assertThat(plan.reasonText).contains("名称")
+        assertThat(planRevisionAction(meta, PartialSubmissionSelection()).needsReview).isFalse()
+    }
+
+    @Test
+    fun uncheckingChangeSwitchesLabelAndEmptySelectionDisablesSubmit() {
+        val w = work(3)
+        val draft = editedDraft(w, 1, contacts = true)
+        compose.setThemedContent {
+            PublishedRevisionSubmitScreen(
+                baseWork = w, draft = draft,
+                onSubmit = { _, _ -> PartialSubmitOutcome.Failed("x", draft) },
+                onBack = {}, onResumeEdit = {}, onViewStatus = {},
+            )
+        }
+        compose.waitForTag("revision_live_card").assertIsDisplayed()
+        compose.onNodeWithTag("revision_local_card").assertIsDisplayed()
+        compose.onNodeWithTag("revision_contact_merchant:mod:e0").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithTag("revision_plan_label").performScrollTo().assertTextContains(REVISION_ACTION_REVIEW, substring = true)
+        compose.onNodeWithTag("revision_submit").performScrollTo().assertIsEnabled()
+        compose.onNodeWithTag("revision_check_merchant:mod:e0").performScrollTo().performClick()
+        compose.onNodeWithTag("revision_submit").performScrollTo().assertIsNotEnabled()
+    }
+
+    @Test
+    fun editableNoteCanBeClearedAndRegenerated() {
+        val w = work(3)
+        val draft = editedDraft(w, 2)
+        compose.setThemedContent {
+            PublishedRevisionSubmitScreen(
+                baseWork = w, draft = draft,
+                onSubmit = { _, _ -> PartialSubmitOutcome.Failed("x", draft) },
+                onBack = {}, onResumeEdit = {}, onViewStatus = {},
+            )
+        }
+        compose.waitForTag("revision_note").performScrollTo().assertTextContains("修改 2 项", substring = true)
+        compose.onNodeWithTag("revision_note").performTextReplacement("自定义更新说明")
+        compose.onNodeWithTag("revision_note").assertTextContains("自定义更新说明", substring = true)
+        compose.onNodeWithTag("revision_note_clear").performScrollTo().performClick()
+        compose.onNodeWithTag("revision_note_regen").performScrollTo().performClick()
+        compose.onNodeWithTag("revision_note").assertTextContains("修改 2 项", substring = true)
+    }
+
+    @Test
+    fun twoSequentialPartialSubmissionsRebaseAndClearDraft() {
+        val store = CampusListDraftStore(temp.newFolder("seq_drafts"))
+        val initialWork = work(3)
+        val service = FakeRevisionService(initialWork)
+        val account = AuthorAccount(service, FakeSecretStore())
+        runBlocking { account.login("author@example.org", "123456") }
+
+        val initialDraft = editedDraft(initialWork, 2)
+        runBlocking { store.save(initialDraft) }
+
+        compose.setThemedContent {
+            var currentWork by remember { mutableStateOf(initialWork) }
+            var currentDraft by remember { mutableStateOf(initialDraft) }
+            PublishedRevisionSubmitScreen(
+                baseWork = currentWork,
+                draft = currentDraft,
+                onSubmit = { sel, _ ->
+                    val outcome = submitPartialRevision(
+                        authorAccount = account,
+                        draftStore = store,
+                        owner = "o1",
+                        nickname = "甲",
+                        baseWork = currentWork,
+                        draft = currentDraft,
+                        selection = sel,
+                    )
+                    if (outcome is PartialSubmitOutcome.Published) {
+                        currentWork = outcome.updatedWork
+                        currentDraft = outcome.rebase.remainingDraft ?: outcome.updatedWork.correction("o1")
+                    }
+                    outcome
+                },
+                onBack = {},
+                onResumeEdit = {},
+                onViewStatus = {},
+            )
+        }
+
+        // First partial submission: uncheck e1, submit only e0
+        compose.waitForTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_check_merchant:mod:e1"))
+        compose.onNodeWithTag("revision_check_merchant:mod:e1").performClick()
+        compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_submit"))
+        compose.onNodeWithTag("revision_submit").performClick()
+        compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_banner"))
+        compose.waitForTag("revision_banner").assertTextContains("其余 1 项改动保留在草稿中", substring = true)
+        assertThat(service.live.contentVersion).isEqualTo(4)
+        assertThat(service.live.content.merchants[0].ruleNote).isEqualTo("新规则")
+        assertThat(service.live.content.merchants[1].ruleNote).isEqualTo("旧规则")
+        assertThat(runBlocking { store.list() }.single().baseVersion).isEqualTo(4)
+
+        // Second partial submission: submit remaining e1
+        compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_submit"))
+        compose.onNodeWithTag("revision_submit").performClick()
+        compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_banner"))
+        compose.waitForTag("revision_banner").assertTextContains("草稿已清理", substring = true)
+        assertThat(service.live.contentVersion).isEqualTo(5)
+        assertThat(service.live.content.merchants[1].ruleNote).isEqualTo("新规则")
+        assertThat(runBlocking { store.list() }).isEmpty()
+    }
+
+    @Test
+    fun returnedDraftShowsReasonAndAllowsResubmission() {
+        val store = CampusListDraftStore(temp.newFolder("ret_drafts"))
+        val returnedWork = work(2, status = "returned", reason = "请补充微信号核验说明")
+        val service = FakeRevisionService(returnedWork)
+        val account = AuthorAccount(service, FakeSecretStore())
+        runBlocking { account.login("author@example.org", "123456") }
+
+        val draft = editedDraft(returnedWork, 1)
+        runBlocking { store.save(draft) }
+
+        compose.setThemedContent {
+            PublishedRevisionSubmitScreen(
+                baseWork = returnedWork,
+                draft = draft,
+                onSubmit = { sel, _ ->
+                    submitPartialRevision(
+                        authorAccount = account,
+                        draftStore = store,
+                        owner = "o1",
+                        nickname = "甲",
+                        baseWork = returnedWork,
+                        draft = draft,
+                        selection = sel,
+                    )
+                },
+                onBack = {},
+                onResumeEdit = {},
+                onViewStatus = {},
+            )
+        }
+
+        compose.waitForTag("revision_return_reason").assertTextContains("请补充微信号核验说明", substring = true)
+        compose.onNodeWithTag("revision_submit").performScrollTo().performClick()
+        compose.waitForTag("revision_banner").assertTextContains("已发布更新", substring = true)
+        assertThat(service.live.status).isEqualTo("published")
+        assertThat(service.live.contentVersion).isEqualTo(4)
+    }
+
+    @Test
+    fun conflictFailureKeepsDraftAndShowsBanner() {
+        val w = work(2)
+        val draft = editedDraft(w, 1)
+        var submitted: PartialSubmissionSelection? = null
+        compose.setThemedContent {
+            PublishedRevisionSubmitScreen(
+                baseWork = w, draft = draft,
+                onSubmit = { sel, _ -> submitted = sel; PartialSubmitOutcome.Conflict("线上版本已变化", draft) },
+                onBack = {}, onResumeEdit = {}, onViewStatus = {},
+            )
+        }
+        compose.waitForTag("revision_submit").performScrollTo().performClick()
+        compose.waitForTag("revision_banner").assertIsDisplayed()
+        assertThat(submitted?.modifiedKeys).containsExactly("merchant:mod:e0")
+        compose.onNodeWithTag("revision_resume_edit").performScrollTo().assertIsEnabled()
+    }
+
+    @Test
+    fun quickCreateDialogSupportsSkipNameToOpenEditorDirectly() {
+        var openedEditor = false
+        compose.setThemedContent {
+            MyFoodListsScreen(
+                items = emptyList(),
+                searchQuery = "",
+                onSearchQueryChange = {},
+                listState = rememberLazyListState(),
+                busy = false,
+                onCreateQuickDraft = {},
+                onOpenFullEditor = { openedEditor = true },
+                onOpenItem = {},
+                onOpenMerge = { _, _ -> },
+                onOpenImported = {},
+                onOpenPending = {},
+                onOpenUpdates = {},
+                onOpenBackup = {},
+            )
+        }
+        compose.waitForTag("my_food_lists_create").performClick()
+        compose.waitForTag("my_food_lists_quick_create_skip").performClick()
+        assertThat(openedEditor).isTrue()
+    }
+}
+
+private class FakeRevisionService(initial: AuthorWork) : CampusListService {
+    private val wire = Json { ignoreUnknownKeys = true }
+    var live: AuthorWork = initial
+
+    override suspend fun post(path: String, body: JsonObject, token: String?): JsonObject = when (path) {
+        "auth/login" -> buildJsonObject {
+            put("token", "t")
+            put("id", "o1")
+            put("nickname", "甲")
+        }
+        "works/submit" -> {
+            if (body["baseVersion"]?.jsonPrimitive?.int != live.contentVersion ||
+                live.status !in setOf("published", "returned")
+            ) {
+                throw CampusServiceError(409, "stale", "")
+            }
+            val content = wire.decodeFromJsonElement(Submission.serializer(), body.getValue("content").jsonObject)
+            val entries = body.getValue("entryIds").jsonArray.mapIndexed { idx, el ->
+                (el as? JsonPrimitive)?.takeIf { it.isString }?.content ?: "new_$idx"
+            }
+            val needsReview = requiresReview(live, content, entries)
+            live = if (needsReview) {
+                live.copy(status = "pending", reason = "", content = content, entryIds = entries)
+            } else {
+                live.copy(
+                    status = "published",
+                    reason = "",
+                    contentVersion = live.contentVersion + 1,
+                    content = content,
+                    entryIds = entries,
+                )
+            }
+            wire.encodeToJsonElement(live).jsonObject
+        }
+        else -> error("unexpected $path")
+    }
+
+    private fun requiresReview(previous: AuthorWork, content: Submission, entryIds: List<String>): Boolean {
+        val before = previous.entryIds.zip(previous.content.merchants).toMap()
+        val after = entryIds.zip(content.merchants).toMap()
+        if (after.any { (k, m) -> m.contacts != before[k]?.contacts.orEmpty() }) return true
+        val changed = (before.keys + after.keys).count { k -> before[k] != after[k] }
+        return changed >= 10 ||
+            previous.content.school != content.school ||
+            previous.content.campus != content.campus ||
+            previous.content.name != content.name ||
+            previous.content.author != content.author ||
+            previous.content.note != content.note ||
+            previous.content.scopeKind != content.scopeKind ||
+            previous.content.scopeTargets != content.scopeTargets ||
+            previous.content.region != content.region
+    }
+}
