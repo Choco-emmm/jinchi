@@ -79,7 +79,7 @@ class FoodPosterFlipUiTest {
         compose.onNodeWithText("临期囤货").assertExists()
         click("苹果")
         compose.onNodeWithText("冷藏 · 剩余 2个").assertExists()
-        click("关闭")
+        compose.onNodeWithText("关闭").assertIsDisplayed().performClick()
         click("就吃这个")
         compose.onNodeWithText("暂定 · 苹果　撤销").assertExists()
         compose.runOnIdle { assertEquals(listOf("shop", "ai"), events) }
