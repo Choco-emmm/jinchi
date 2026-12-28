@@ -1,0 +1,87 @@
+package com.campuseats.ui.eat
+
+import androidx.activity.ComponentActivity
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
+import com.campuseats.recommend.Recommendation
+import com.campuseats.recommend.RecommendationFilters
+import com.campuseats.storage.MealSlot
+import com.campuseats.testutil.TestFixtures.merchantProfile
+import com.campuseats.ui.theme.CampusEatsTheme
+import org.junit.Assert.assertEquals
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35], qualifiers = "w320dp-h800dp")
+class FoodPosterFlipUiTest {
+    @get:Rule val compose = createAndroidComposeRule<ComponentActivity>()
+
+    @Test fun lightLargeText() = exercise(false)
+    @Test fun darkLargeText() = exercise(true)
+
+    private fun exercise(dark: Boolean) {
+        val shop = Recommendation(
+            merchantProfile("shop", name = "南门小店", channels = emptyList()),
+            100.0, emptyList(), null, null, 0, null,
+        )
+        val stock = shop.copy(
+            profile = merchantProfile("pantry:batch"), score = 1.0, pantryItem = posterStock(),
+        )
+        val store = FlipSessionStore()
+        val events = mutableListOf<String>()
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
+                CampusEatsTheme(darkTheme = dark) {
+                    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                        WhatToEatSection(
+                            recommendations = listOf(shop, stock), merchants = listOf(shop.profile),
+                            groups = emptyList(), filters = RecommendationFilters(), onFiltersChange = {},
+                            onLaunch = { error("unexpected launch") },
+                            onEatPantry = { error("unexpected deduction") },
+                            onSession = { error("unexpected session") },
+                            onKeep = { error("unexpected keep") },
+                            onOpenMerchant = { events.add(it) },
+                            onAddMerchant = {}, onOpenMerchantList = {}, dailySection = {},
+                            onAskAi = { events.add("ai") }, aiConfigured = false,
+                            targetMealLabel = "午餐", targetEpochDay = 100L, mealSlot = MealSlot.LUNCH,
+                            nowEpochMillis = 8_640_000_000L, zone = java.time.ZoneOffset.UTC,
+                            sessionStore = store,
+                        )
+                    }
+                }
+            }
+        }
+        fun click(text: String) {
+            compose.onNodeWithText(text).performScrollTo().assertIsDisplayed().performClick()
+        }
+        compose.onNodeWithTag("flip_fact_reason").assertDoesNotExist()
+        click("南门小店")
+        click("就吃这个")
+        compose.onNodeWithTag("flip_tentative").performScrollTo().assertIsDisplayed()
+        click("AI 帮我选")
+        click("换一个")
+        compose.onNodeWithText("临期囤货").assertExists()
+        click("苹果")
+        compose.onNodeWithText("冷藏 · 剩余 2个").assertExists()
+        click("关闭")
+        click("就吃这个")
+        compose.onNodeWithText("暂定 · 苹果　撤销").assertExists()
+        compose.runOnIdle { assertEquals(listOf("shop", "ai"), events) }
+    }
+}
