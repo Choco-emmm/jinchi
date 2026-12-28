@@ -53,6 +53,7 @@ internal fun NavGraphBuilder.mealDestinations(
     captureHost: SmartCaptureHostState,
     onCreateRecord: () -> Unit,
     quickCreateMerchant: suspend (String, SupplyMode) -> String?,
+    onMealSaved: (MealRecordDraft) -> Unit = { showMessage("已记录这一餐") },
 ) {
     var mealPrefill by prefill
     var mealL2State by assist
@@ -301,7 +302,7 @@ internal fun NavGraphBuilder.mealDestinations(
                     withContext(Dispatchers.Main.immediate) {
                         navController.popBackStack()
                     }
-                    showMessage("已记录这一餐")
+                    onMealSaved(draft)
                 }
                 .onFailure { showMessage(it.message ?: "保存失败") }
         }

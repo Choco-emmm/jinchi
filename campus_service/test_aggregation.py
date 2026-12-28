@@ -3,7 +3,7 @@ from test_auth import ServiceFixture
 
 def _merchant(name, rule_note=None, dish=None, entry_kind="MERCHANT", place_id=None,
               stall=None, supply_mode="CAMPUS_GROUP_MEAL"):
-    merchant = dict(name=name, supplyMode=supply_mode)
+    merchant = dict(name=name, supplyMode=supply_mode, placeId=place_id or "shared-site")
     if rule_note:
         merchant["ruleNote"] = rule_note
     if dish:
@@ -156,3 +156,20 @@ class AggregationTest(ServiceFixture):
         self.assertNotIn("place-1", str(merchants))
         self.assertNotIn("place-2", str(merchants))
         self.assertEqual([1, 2], sorted(m["authorCount"] for m in merchants))
+
+    def test_uncertain_same_name_and_different_sites_are_not_merged(self):
+        bare = dict(name="茶铺", supplyMode="DELIVERY")
+        for author in (self.alice, self.bob):
+            self.publish(author, merchants=[bare])
+        self.publish(self.alice, merchants=[_merchant("茶铺", place_id="east")])
+        self.publish(self.bob, merchants=[_merchant("茶铺", place_id="west")])
+        self.assertEqual(4, len(self.aggregations()["merchants"]))
+
+    def test_copied_reasons_do_not_add_an_author_and_distinct_accounts_can_share_a_name(self):
+        merchant = _merchant("茶铺", rule_note="抹茶好喝")
+        original = self.publish(self.alice, author="小明", merchants=[merchant])
+        self.publish(self.bob, author="小明", merchants=[merchant], derivedFrom=dict(
+            workId=original["id"], version=1, author="小明", name="合集"))
+        self.assertEqual(1, self.aggregations()["merchants"][0]["authorCount"])
+        self.publish(self.bob, author="小明", merchants=[_merchant("茶铺", rule_note="豆浆好喝")])
+        self.assertEqual(2, self.aggregations()["merchants"][0]["authorCount"])

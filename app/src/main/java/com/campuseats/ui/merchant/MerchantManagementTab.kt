@@ -277,8 +277,23 @@ fun MerchantManagementTab(
         }
     }
 
+    val imports by remember(container) { container.database.catalogImportDao().observe() }.collectAsState(emptyList())
+    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    val listNames = imports.associate { it.workId to it.name }
+    val activeSource = source?.takeIf { it in listNames }
+    val importedIds = imports.filter { it.workId == activeSource }.mapTo(mutableSetOf()) { it.merchantId }
     MerchantDirectory(
-        merchants = filteredMerchants,
+        merchants = if (activeSource == null) filteredMerchants else filteredMerchants.filter { it.merchant.id in importedIds },
+        sourceFilter = {
+            if (listNames.isNotEmpty()) Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listNames.forEach { (id, name) ->
+                    FilterChip(
+                        selected = id == activeSource, onClick = { source = if (id == activeSource) null else id },
+                        label = { Text(name) }, modifier = Modifier.testTag("merchant_source_$id"),
+                    )
+                }
+            }
+        },
         artHistory = rememberMerchantArtHistory(container),
         smartIds = eligible,
         onOpenSmart = onOpenSmart,
@@ -416,6 +431,7 @@ internal fun MerchantDirectory(
     enabledScenes: Set<MealPlanningScene> = MealPlanningScene.entries.toSet(),
     placesContent: (@Composable (onMerchants: () -> Unit, onLists: () -> Unit) -> Unit)? = null,
     squareContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
+    sourceFilter: @Composable () -> Unit = {},
 ) {
     var activeSubTab by rememberSaveable { mutableStateOf(0) }
     val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -642,6 +658,7 @@ internal fun MerchantDirectory(
                 }
                 item("merchant_filter_header") {
                     MerchantControls(filter, onFilterChange, groups, sort, onSortChange)
+                    sourceFilter()
                     val ready = merchants.filter { it.merchant.id in smartIds }
                     if (ready.isNotEmpty()) {
                         val readyIds = ready.map { it.merchant.id }

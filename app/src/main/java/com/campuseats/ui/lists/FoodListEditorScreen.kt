@@ -89,6 +89,9 @@ import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RulePackCatalog
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.displayTitle
+import com.campuseats.campus.FavoriteMenuItem
+import com.campuseats.core.AppContainer
+import com.campuseats.storage.MealRecord
 import java.util.UUID
 import kotlinx.coroutines.launch
 
@@ -118,6 +121,7 @@ fun FoodListEditorScreen(
     modifier: Modifier = Modifier,
     initialFixTarget: String? = null,
     onFixTargetOpened: () -> Unit = {},
+    recommendationContainer: AppContainer? = null,
 ) {
     val draft by controller.currentDraft.collectAsState()
     val saveState by controller.saveState.collectAsState()
@@ -530,7 +534,26 @@ fun FoodListEditorScreen(
         )
     }
 
+    val records = if (recommendationContainer != null &&
+        (showAddDialog || editingMerchantKey != null || editingRecommendation != null)) {
+        val observed by remember(recommendationContainer) {
+            recommendationContainer.mealRecordRepository.observeAllRecords()
+        }.collectAsState(initial = emptyList())
+        observed
+    } else emptyList<MealRecord>()
+    val zone = recommendationContainer?.clock?.zoneId() ?: java.time.ZoneId.systemDefault()
+
     if (showAddDialog) {
+        var favorites by remember { mutableStateOf(emptyList<FavoriteMenuItem>()) }
+        androidx.compose.runtime.LaunchedEffect(recommendationContainer) {
+            if (recommendationContainer != null) {
+                favorites = try {
+                    recommendationContainer.menuItemFavoriteStore.list()
+                } catch (_: java.io.IOException) {
+                    emptyList()
+                }
+            }
+        }
         Dialog(
             onDismissRequest = { showAddDialog = false },
             properties = DialogProperties(usePlatformDefaultWidth = false),
@@ -540,6 +563,8 @@ fun FoodListEditorScreen(
                 catalog = catalog,
                 places = places,
                 menuItems = menuItems,
+                records = records,
+                favorites = favorites,
                 onCancel = { showAddDialog = false },
                 onConfirm = { result ->
                     if (result.addedCount > 0) {
@@ -569,6 +594,11 @@ fun FoodListEditorScreen(
         if (merchant != null) {
             MerchantEditDialog(
                 merchant = merchant,
+                reviewPicker = { onQuote ->
+                    val subject = if (merchant.isPlaceEntry) merchant.placeId?.let { ReviewSubject.Place(it) }
+                        else ReviewSubject.Merchant(key)
+                    ReviewPicker(records, subject, zone, onQuote)
+                },
                 sections = normalizedSections,
                 currentSection = FoodListSections.sectionOf(draft, FoodListSections.merchantEntryKey(key)),
                 onDismiss = { editingMerchantKey = null },
@@ -600,6 +630,14 @@ fun FoodListEditorScreen(
     editingRecommendation?.let { rec ->
         RecommendationEditDialog(
             recommendation = rec,
+            reviewPicker = { onQuote ->
+                val subject = if (rec.kind == ListRecommendation.KIND_ITEM) {
+                    rec.sourceMenuItemId?.let { ReviewSubject.Item(it) }
+                } else {
+                    rec.sourcePlaceId?.let { ReviewSubject.Place(it) }
+                }
+                ReviewPicker(records, subject, zone, onQuote)
+            },
             sections = normalizedSections,
             currentSection = FoodListSections.sectionOf(draft, FoodListSections.recEntryKey(rec.id)),
             onDismiss = { editingRecommendation = null },
@@ -1468,6 +1506,7 @@ private fun QuickAddRecommendationDialog(
 @Composable
 private fun MerchantEditDialog(
     merchant: RulePackMerchant,
+    reviewPicker: @Composable ((String) -> Unit) -> Unit,
     sections: List<String> = emptyList(),
     currentSection: String? = null,
     onDismiss: () -> Unit,
@@ -1507,6 +1546,7 @@ private fun MerchantEditDialog(
                         .fillMaxWidth()
                         .testTag("food_list_editor_item_reason"),
                 )
+                reviewPicker { intro = it }
                 SectionPickerChipsRow(
                     sections = sections,
                     selectedSection = selectedSection,
@@ -1563,6 +1603,7 @@ private fun MerchantEditDialog(
 @Composable
 private fun RecommendationEditDialog(
     recommendation: ListRecommendation,
+    reviewPicker: @Composable ((String) -> Unit) -> Unit,
     sections: List<String> = emptyList(),
     currentSection: String? = null,
     onDismiss: () -> Unit,
@@ -1625,6 +1666,7 @@ private fun RecommendationEditDialog(
                         .fillMaxWidth()
                         .testTag("food_list_editor_item_reason"),
                 )
+                reviewPicker { reason = it }
                 SectionPickerChipsRow(
                     sections = sections,
                     selectedSection = selectedSection,

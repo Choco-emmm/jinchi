@@ -29,6 +29,16 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.foundation.layout.size
+import com.campuseats.core.AppContainer
+import com.campuseats.campus.SavedPublicWork
+import com.campuseats.campus.FavoriteMenuItem
+import com.campuseats.ui.components.FoodArtImage
+import com.campuseats.foodart.FoodArtInput
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -73,7 +83,23 @@ fun MyFoodListsScreen(
     modifier: Modifier = Modifier,
     headerContent: (@Composable () -> Unit)? = null,
     footerContent: (@Composable () -> Unit)? = null,
+    container: AppContainer? = null,
+    onLibraryChanged: () -> Unit = {},
+    onMessage: (String) -> Unit = {},
+    onOpenSaved: (String) -> Unit = {},
 ) {
+    val scope = rememberCoroutineScope()
+    var showingSaved by remember { mutableStateOf(false) }
+    var saved by remember { mutableStateOf(emptyList<SavedPublicWork>()) }
+    var stars by remember { mutableStateOf(emptyList<FavoriteMenuItem>()) }
+    var starType by remember { mutableStateOf<String?>(null) }
+    if (container != null) {
+        val revision by container.menuItemFavoriteStore.updates.collectAsState()
+        LaunchedEffect(container, revision) {
+            stars = container.menuItemFavoriteStore.list()
+            saved = container.workFavoriteStore.list()
+        }
+    }
     var quickCreateOpen by remember { mutableStateOf(false) }
     val filteredItems = remember(items, searchQuery) {
         filterMyFoodLists(items, searchQuery)
@@ -199,7 +225,72 @@ fun MyFoodListsScreen(
             }
         }
 
-        if (items.isEmpty()) {
+        if (container != null) {
+            item("favorites") {
+                val author by container.authorAccount.author.collectAsState()
+                val dish = com.campuseats.storage.backup.ListRecommendation.KIND_ITEM
+                JinchiCard(modifier = Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text("我的收藏", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                            stars.take(3).forEach {
+                                FoodArtImage(input = FoodArtInput(item = it.name), modifier = Modifier.size(36.dp))
+                            }
+                        }
+                        Row {
+                            listOf("商家与场所", "单品").forEach { label ->
+                                val count = stars.count { (it.kind == dish) == (label == "单品") }
+                                TextButton(onClick = { starType = if (starType == label) null else label }) { Text("$label $count") }
+                            }
+                        }
+                        if (starType != null) {
+                            val shown = stars.filter {
+                                (it.kind == dish) == (starType == "单品") && it.name.contains(searchQuery.trim(), true)
+                            }
+                            if (shown.isEmpty()) Text("暂无匹配的收藏")
+                            com.campuseats.ui.settings.SavedItemsRows(container, author?.id, shown, onMessage, onLibraryChanged)
+                        }
+                    }
+                }
+            }
+            item("switch") {
+                Row(Modifier.horizontalScroll(rememberScrollState())) {
+                    TextButton(onClick = { showingSaved = false }, enabled = showingSaved) { Text("我创建的 ${items.size}") }
+                    TextButton(onClick = { showingSaved = true }, enabled = !showingSaved,
+                        modifier = Modifier.testTag("my_saved_works")) { Text("我收藏的 ${saved.size}") }
+                }
+            }
+        }
+        if (showingSaved && container != null) {
+            val visible = saved.filter { (it.name + " " + it.author).contains(searchQuery.trim(), true) }
+            if (visible.isEmpty()) item { Text("暂无匹配的收藏食单") }
+            items(visible.chunked(2)) { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { entry ->
+                        val gone = entry.statusCode == SavedPublicWork.TAKEN_DOWN
+                        Column(Modifier.weight(1f)) {
+                            JinchiCard(onClick = if (gone) null else ({ onOpenSaved(entry.workId) }),
+                                modifier = Modifier.fillMaxWidth().testTag("my_saved_${entry.workId}")) {
+                                Column(Modifier.padding(12.dp)) {
+                                    FoodArtImage(input = FoodArtInput(item = entry.name), modifier = Modifier.size(64.dp))
+                                    Text(entry.name, style = MaterialTheme.typography.titleMedium)
+                                    Text(entry.author)
+                                    if (gone) Text("已下架") else entry.entryCount?.let { Text("$it 条推荐") }
+                                }
+                            }
+                            TextButton(onClick = {
+                                scope.launch {
+                                    if (container.workFavoriteStore.remove(entry.workId)) {
+                                        saved = container.workFavoriteStore.list()
+                                    } else onMessage("未能移出收藏")
+                                }
+                            }) { Text("移出收藏") }
+                        }
+                    }
+                    if (pair.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                }
+            }
+        } else if (items.isEmpty()) {
             item(key = "empty_state") {
                 JinchiCard(
                     modifier = Modifier
@@ -268,10 +359,10 @@ fun MyFoodListsScreen(
                 }
             }
         } else {
-            items(
-                items = filteredItems,
-                key = { it.key },
-            ) { item ->
+            items(filteredItems.chunked(2), key = { it.first().key }) { pair ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    pair.forEach { item ->
+                        Column(Modifier.weight(1f)) {
                 MyFoodListCard(
                     item = item,
                     busy = busy,
@@ -279,6 +370,10 @@ fun MyFoodListsScreen(
                     onOpenStatus = onOpenStatus?.let { handler -> { handler(item) } },
                     onOpenMerge = onOpenMerge,
                 )
+                        }
+                    }
+                    if (pair.size == 1) androidx.compose.foundation.layout.Spacer(Modifier.weight(1f))
+                }
             }
         }
 
@@ -310,6 +405,7 @@ private fun MyFoodListCard(
                 .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
+            FoodArtImage(input = FoodArtInput(item = item.title), modifier = Modifier.size(56.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -323,7 +419,7 @@ private fun MyFoodListCard(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                StatusPill(status = item.status)
+                if (item.status != MyFoodListStatus.PRIVATE) StatusPill(status = item.status)
             }
 
             Text(
@@ -344,10 +440,9 @@ private fun MyFoodListCard(
                 )
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 OutlinedButton(
                     onClick = onClick,

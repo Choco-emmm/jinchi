@@ -475,6 +475,11 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 MerchantFeedbackSection(importedCatalogForMerchant, container.campusListService, showMessage)
             },
             messageAdviceSources = importedCatalogForMerchant.messageAdviceSources(),
+            favoriteEntry = { detail ->
+                com.campuseats.ui.settings.FavoriteActions(
+                    container, com.campuseats.ui.settings.localFavorite("merchant", merchantId, detail.merchant.name), showMessage,
+                )
+            },
             takeoutEntry = { detail ->
                 MerchantTakeoutEntry(
                     profile = detail,
@@ -954,6 +959,15 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val current = state
         if (current != null) {
             MenuItemDetailScreen(
+                favoriteEntry = {
+                    com.campuseats.ui.settings.FavoriteActions(
+                        container,
+                        com.campuseats.ui.settings.localFavorite(
+                            "item", itemId, current.entry.item.name, current.merchantName.orEmpty(), current.placeName.orEmpty(),
+                        ),
+                        showMessage,
+                    )
+                },
                 shareAction = {
                     val item = current.entry.item
                     val shop = currentActiveMerchants().firstOrNull { it.merchant.id == item.merchantId }?.merchant

@@ -1,5 +1,6 @@
 package com.campuseats.campus
 
+import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.CampusListDraftStore
 import com.campuseats.storage.backup.ListRecommendation
 import java.util.UUID
@@ -44,7 +45,34 @@ suspend fun CampusListDraftStore.addFavoriteToPrivateLists(
     added
 }
 
-private fun FavoriteMenuItem.privateListRecommendation(): ListRecommendation {
+internal fun CampusListDraft.containsFavorite(item: FavoriteMenuItem): Boolean {
+    if (item.workId == "local:merchant" && item.recommendationId in merchants) return true
+    val recommendation = item.privateListRecommendation()
+    return recommendations.any {
+        it.id == recommendation.id ||
+            (sourceWorkId == item.workId && it.id == item.recommendationId) ||
+            (recommendation.sourcePlaceId != null && it.sourcePlaceId == recommendation.sourcePlaceId) ||
+            (recommendation.sourceMenuItemId != null && it.sourceMenuItemId == recommendation.sourceMenuItemId)
+    }
+}
+
+internal suspend fun CampusListDraftStore.addFavoriteToDraft(
+    favorite: FavoriteMenuItem, draftId: String?, name: String, owner: String?, now: Long,
+): Boolean = favoriteAdditionLock.withLock {
+    val recommendation = favorite.privateListRecommendation()
+    if (draftId == null) {
+        require(name.isNotBlank())
+        createPrivate(name, now, owner, initialRecommendation = recommendation)
+    } else {
+        val draft = list().first { it.id == draftId }
+        require(draft.owner == null || draft.owner == owner)
+        if (draft.containsFavorite(favorite)) return@withLock false
+        checkNotNull(addManualRecommendation(draftId, recommendation, now))
+    }
+    true
+}
+
+internal fun FavoriteMenuItem.privateListRecommendation(): ListRecommendation {
     require(workId.isNotBlank() && recommendationId.isNotBlank() && name.isNotBlank())
     // 来源作品内的条目 ID 才唯一。长度前缀避免分隔符碰撞，身份不依赖标题或其他食单。
     val identity = "favorite:${workId.length}:$workId$recommendationId"
@@ -59,7 +87,9 @@ private fun FavoriteMenuItem.privateListRecommendation(): ListRecommendation {
         placeName = placeName,
         priceText = priceText,
         coverIllustration = coverIllustration,
-        reason = listOf("来自 $attribution", reason).filter { it.isNotBlank() }
+        sourceMenuItemId = recommendationId.takeIf { workId == "local:item" },
+        sourcePlaceId = recommendationId.takeIf { workId == "local:place" },
+        reason = if (workId in setOf("local:merchant", "local:place", "local:item")) "" else listOf("来自 $attribution", reason).filter { it.isNotBlank() }
             .joinToString("\n").take(ListRecommendation.MAX_REASON),
     )
 }

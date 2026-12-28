@@ -9,6 +9,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
@@ -641,7 +642,7 @@ class PublishFoodListUiTest {
             )
         }
 
-        compose.waitForTag("my_food_list_status_work:work-ret-1").performClick()
+        compose.waitForTag("my_food_list_status_work:work-ret-1").performScrollTo().assertIsDisplayed().performClick()
         compose.waitForTag("publish_food_list_screen").assertIsDisplayed()
         scrollToTag("publish_return_reason")
         compose.waitForTag("publish_return_reason").assertIsDisplayed()

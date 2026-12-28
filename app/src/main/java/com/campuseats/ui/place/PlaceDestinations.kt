@@ -135,6 +135,12 @@ internal fun NavGraphBuilder.placeDestinations(
                 item.merchantId in scopeMerchantIds || item.placeId in scopePlaceIds
             }
             PlaceDetailScreen(
+                favoriteEntry = {
+                    com.campuseats.ui.settings.FavoriteActions(
+                        container, com.campuseats.ui.settings.localFavorite("place", current.id, current.name, place = parentName.orEmpty()),
+                        showMessage,
+                    )
+                },
                 place = current,
                 stalls = stalls,
                 records = records,

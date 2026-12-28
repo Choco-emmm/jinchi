@@ -21,10 +21,8 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -52,22 +50,10 @@ class CatalogDeliveryUiTest {
         schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current, merchants = entries,
     )
 
-    private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
-    private val scopes = mutableListOf<CoroutineScope>()
-
-    @After
-    fun closeExtras() {
-        scopes.forEach { it.cancel() }
-        dbs.forEach { it.close() }
-        scopes.clear()
-        dbs.clear()
-    }
-
     private fun newContainer(service: CampusListService): AppContainer {
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        dbs += db
-        scopes += scope
+        resources.register(db, scope)
         return AppContainer(
             clock = FakeClock(1_760_000_000_000L),
             database = db,

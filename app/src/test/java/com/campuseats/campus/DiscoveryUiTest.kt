@@ -144,10 +144,18 @@ class DiscoveryUiTest {
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         compose.waitForTag("catalog_retry")
-        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        fun click(tag: String) {
+            compose.waitForTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        }
         click("saved_items")
         click("add_favorite_work-1|r")
         click("target_${first.id}")
+        compose.waitForCondition("加入已有食单后关闭面板") {
+            compose.onAllNodesWithTag("favorite_create_new").fetchSemanticsNodes().isEmpty()
+        }
+        click("add_favorite_work-1|r")
+        click("favorite_create_new")
         compose.waitForTag("favorite_new_list").performScrollTo().performTextInput("夜宵")
         click("favorite_add_confirm")
         compose.waitForCondition("完成加入") {
@@ -1041,11 +1049,53 @@ class DiscoveryUiTest {
         // Reopen without touching prefs: saved school and campus load directly.
         hostKey.value = 1
         compose.waitForText("大学").assertIsDisplayed()
-        compose.waitForText("食堂").assertIsDisplayed()
+        compose.waitForTag("campus_guide_card_work-1").assertIsDisplayed()
         assertThat(requests.filter { it.first == "catalog/select" }).hasSize(2)
         requests.filter { it.first == "catalog/select" }.forEach { (_, body) ->
             assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
         }
+    }
+
+    @Test
+    fun readingLinksChapterAuthorAndExplicitAlternativeWithoutImport() {
+        val guide = work.copy(
+            authorKey = "public-a", sections = listOf("早饭", "夜宵"),
+            items = entries.mapIndexed { index, entry ->
+                CatalogEntry(id = entry.id, name = entry.name, section = if (index < 10) "早饭" else "夜宵")
+            },
+        )
+        val sibling = guide.copy(id = "more", name = "第二份")
+        val container = newContainer(CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(guide))) }
+                "catalog/author" -> buildJsonObject {
+                    put("profile", buildJsonObject { put("nickname", "小橘") })
+                    put("works", Json.encodeToJsonElement(listOf(guide, sibling)))
+                }
+                else -> error(path)
+            }
+        })
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {},
+                onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        openSchoolCampus()
+        openGuideCard(guide.id)
+        compose.waitForText("章节目录").performScrollTo().performClick()
+        click("reader_chapter_夜宵")
+        compose.waitForTag("reader_chapter_return").performScrollTo().performClick()
+        click("reader_author")
+        click("public_author_work_more")
+        compose.waitForText("第二份").assertIsDisplayed()
+        click("campus_detail_back")
+        click("public_author_back")
+        click("campus_rec_flip_open")
+        click("reader_add_alternative")
+        compose.waitForCondition("显式加入备选") {
+            runBlocking { container.preferencesRepository.observeDishAlternatives().first().size == 1 }
+        }
+        assertThat(runBlocking { container.database.catalogImportDao().all() }).isEmpty()
     }
 
     @Test
@@ -1261,7 +1311,7 @@ class DiscoveryUiTest {
         val dish = RecommendedDish("打抛饭", reason = "甲推荐")
         val first = work.copy(
             merchants = listOf(CatalogMerchant("e1", "泰岛蛋")),
-            items = listOf(CatalogEntry("e1", "泰岛蛋", recommendedDish = dish)),
+            items = listOf(CatalogEntry("e1", "泰岛蛋", placeId = "shared-site", recommendedDish = dish)),
         )
         val second = first.copy(id = "w2", author = "乙", items = listOf(
             first.items.single().copy(recommendedDish = dish.copy(reason = "乙推荐")),
@@ -1316,7 +1366,7 @@ class DiscoveryUiTest {
     @Test
     fun aggregationModesShowAggregatedMerchantAndDishCardsWithoutContacts() {
         fun entry(id: String, name: String, ruleNote: String, dish: RecommendedDish) = CatalogEntry(
-            id = id, name = name, ruleNote = ruleNote, recommendedDish = dish,
+            id = id, name = name, placeId = "shared-site", ruleNote = ruleNote, recommendedDish = dish,
         )
         fun aggWork(id: String, author: String, entries: List<CatalogEntry>) = CatalogWork(
             id = id, school = "大学", campus = "东区", name = author + "合集", author = author,

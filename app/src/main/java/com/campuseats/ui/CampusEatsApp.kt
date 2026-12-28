@@ -273,6 +273,7 @@ private fun CampusEatsContent(
             }
         }
 
+        val mealSaved = com.campuseats.ui.meal.rememberMealListAction(container, snackbarHostState, ::showMessage)
         val calendar = rememberCalendarCoordinator(container, ::showMessage)
 
         // 智能捕获协调：分桶预填 / 纠偏条 / 类型选择条 / 面板与相机状态由宿主持有。
@@ -948,6 +949,7 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
                 container = container,
                 navController = navController,
                 scope = scope,
+                onMealSaved = { mealSaved(it, merchantNames) },
                 showMessage = ::showMessage,
                 currentActiveMerchants = { activeMerchants },
                 currentVisionDecision = { visionDecision },

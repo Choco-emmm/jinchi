@@ -158,6 +158,10 @@ class Request:
             return catalog.resolve_shop_code(self.db, data)
         if route == "catalog":
             return catalog.catalog(self.db, data)
+        if route == "catalog/author":
+            return catalog.public_author(self.db, data)
+        if route == "auth/profile":
+            return catalog.author_profile(self.db, self.author()["id"], data)
         if route == "catalog/aggregations":
             return catalog.aggregate(self.db, data)
         if route == "catalog/select":

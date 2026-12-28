@@ -1,5 +1,8 @@
 package com.campuseats.ui.lists
 
+import com.campuseats.campus.FavoriteMenuItem
+import com.campuseats.storage.MealLine
+import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MenuItem
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceKind
@@ -86,6 +89,63 @@ class AddRecommendationStateTest {
             updatedAtEpochMillis = 1L,
         ),
     )
+
+    private val dinner = MealRecord(
+        id = "r", merchantId = "m-1", channelEntryId = null, eatenAtEpochMillis = 1_760_000_000_000L,
+        mealSlot = null, itemNames = emptyList(), paidPriceCents = null, couponNote = "私人优惠",
+        sentiment = null, reviewNote = "整餐评价", photoPaths = listOf("private.jpg"),
+        items = listOf(
+            MealLine("同名单品", menuItemId = "item-1", reviewNote = "第一道菜"),
+            MealLine("同名单品", menuItemId = "item-2", reviewNote = "第二道菜"),
+        ),
+        createdAtEpochMillis = 0L, updatedAtEpochMillis = 0L,
+    )
+
+    @Test
+    fun earlierReviewsAreScopedByIdAndOnlySelectedTextIsCopied() {
+        val records = listOf(dinner, dinner.copy(id = "gift", gifted = true))
+        assertThat(records.reviewsFor(ReviewSubject.Merchant("m-1")).single().text).isEqualTo("整餐评价")
+        assertThat(records.reviewsFor(ReviewSubject.Merchant("m-2"))).isEmpty()
+        val itemReviews = records.reviewsFor(ReviewSubject.Item("item-2"))
+        assertThat(itemReviews.single().text).isEqualTo("第二道菜")
+        assertThat(itemReviews.single().time).isEqualTo(dinner.eatenAtEpochMillis)
+        assertThat(records.reviewsFor(ReviewSubject.Item("unknown"))).isEmpty()
+        val state = AddRecommendationState(
+            newPrivateDraft("我的"), catalog = syntheticCatalog(2), menuItems = syntheticMenuItems(),
+            records = records, activeSource = AddRecommendationSource.RECENT,
+        )
+        val dish = state.visiblePersonalRows().single { it.key == "item:item-2" }
+        val added = state.togglePersonal(dish).applyToDraft().updatedDraft
+        assertThat(added.merchants).isEmpty()
+        assertThat(added.recommendations.single().reason).isEmpty()
+        assertThat(added.toString()).doesNotContain("private.jpg")
+        assertThat(added.toString()).doesNotContain("私人优惠")
+        val rewritten = added.recommendations.single().copy(reason = itemReviews.single().text + "，推荐")
+        assertThat(rewritten.reason).isEqualTo("第二道菜，推荐")
+        assertThat(dinner.items.last().reviewNote).isEqualTo("第二道菜")
+    }
+
+    @Test
+    fun favoritesAndRecentSelectionsAreSharedWithLocalTabsAndDistinctAcrossWorks() {
+        val favorite = FavoriteMenuItem("work-1", "推荐", "x", ListRecommendation.KIND_ITEM, "同名单品")
+        val initial = AddRecommendationState(
+            newPrivateDraft("我的"), catalog = syntheticCatalog(2), menuItems = syntheticMenuItems(),
+            records = listOf(dinner), favorites = listOf(
+                favorite, favorite.copy(workId = "work-2"),
+                favorite.copy(workId = "local:item", recommendationId = "item-1"),
+            ), activeSource = AddRecommendationSource.FAVORITES,
+        )
+        val all = initial.selectAllVisible()
+        assertThat(all.pendingCount()).isEqualTo(3)
+        val recent = all.copy(activeSource = AddRecommendationSource.RECENT, searchQuery = "招牌打抛饭")
+        assertThat(recent.visiblePersonalRows().single().checked).isTrue()
+        assertThat(recent.selectAllVisible().pendingCount()).isEqualTo(3)
+        assertThat(recent.clearVisibleSelection().pendingCount()).isEqualTo(2)
+        val draft = recent.applyToDraft().updatedDraft
+        assertThat(draft.recommendations.map { it.id }.distinct()).hasSize(3)
+        assertThat(initial.copy(existingDraft = draft).selectAllVisible().pendingCount()).isEqualTo(0)
+        assertThat(initial.existingDraft.recommendations).isEmpty()
+    }
 
     @Test
     fun catalog25_searchByNameAndAlias_preservesCrossSourceSelections() {

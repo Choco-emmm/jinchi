@@ -12,6 +12,9 @@ from import_counts import counts_by_work
 from publication import ApiError, check
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS public_author_profiles (
+    owner TEXT PRIMARY KEY REFERENCES authors, bio TEXT NOT NULL, school TEXT NOT NULL, campus TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS public_forwards (
     code TEXT PRIMARY KEY, original TEXT NOT NULL, owner TEXT NOT NULL, management TEXT NOT NULL,
     created INTEGER NOT NULL
@@ -118,7 +121,8 @@ def _public_works(db):
     import_totals = counts_by_work(db)
     disabled = publication.disabled_refs(db)
     works = []
-    for row in db.execute("SELECT * FROM published"):
+    key = db.execute("SELECT secret FROM catalog_revision_key WHERE id=1").fetchone()[0]
+    for row in db.execute("SELECT p.*, w.author_id FROM published p JOIN works w ON w.id=p.work_id"):
         try:
             content = snapshot(row)
         except ApiError:
@@ -135,7 +139,9 @@ def _public_works(db):
                 entry["hasContacts"] = True
         if count := sum("hasContacts" in entry for entry in entries):
             content["contactMerchantCount"] = count
-        works.append(dict(content, id=row["work_id"], contentVersion=row["version"],
+        # Group public works without disclosing the login account ID.
+        author_key = hmac.digest(key, ("author:" + row["author_id"]).encode(), "sha256").hex()
+        works.append(dict(content, id=row["work_id"], contentVersion=row["version"], authorKey=author_key,
                           updated=row["published"], importCount=import_totals.get(row["work_id"], 0),
                           merchants=entries, items=merchants))
     return works
@@ -184,6 +190,8 @@ def catalog(db, data):
     ranked = []
     scoped, upgrade = _scoped_works(db, data)
     for work in scoped:
+        if not data.get("scopeVersion"):
+            work.pop("authorKey", None)
         merchants = work["items"]
         coverage = (sum(bool(m.get("pickupPoints") or m.get("groupTemplates")
                             or m.get("bookingWindowRules") or m.get("campusDeliveryRules"))
@@ -200,22 +208,56 @@ def catalog(db, data):
     return result
 
 
+def author_profile(db, owner, data):
+    if data:
+        limits = {"bio": 100, "school": 40, "campus": 40}
+        if data.keys() != limits.keys():
+            raise ApiError(400, "invalid_profile")
+        fields = []
+        for name, limit in limits.items():
+            raw = data[name]
+            if not isinstance(raw, str):
+                raise ApiError(400, "invalid_profile")
+            text = unicodedata.normalize("NFKC", raw).strip()
+            if (len(text) > limit or not re.fullmatch(r"[\w ·，。！？、,!?()《》‘’“”-]*", text)
+                    or re.search(r"\d{6}", text.replace(" ", ""))):
+                raise ApiError(400, "invalid_profile")
+            fields.append(text)
+        db.execute("INSERT OR REPLACE INTO public_author_profiles VALUES (?,?,?,?)", (owner, *fields))
+    row = db.execute("SELECT bio,school,campus FROM public_author_profiles WHERE owner=?", (owner,)).fetchone()
+    return {k: v for k, v in dict(row).items() if v} if row else {}
+
+
+def public_author(db, data):
+    check(set(data) <= {"workId", "scopeVersion"} and isinstance(data.get("workId"), str))
+    row = db.execute("""SELECT a.id, a.nickname FROM authors a JOIN works w ON w.author_id=a.id
+                        JOIN published p ON p.work_id=w.id WHERE p.work_id=?""", (data["workId"],)).fetchone()
+    if not row:
+        raise ApiError(404, "author_unavailable")
+    works, _ = _scoped_works(db, data)
+    source = next((w for w in works if w["id"] == data["workId"]), None)
+    if source is None:
+        raise ApiError(404, "author_unavailable")
+    items = [w for w in works if w["authorKey"] == source["authorKey"]]
+    items.sort(key=lambda w: (-w["updated"], w["id"]))
+    return dict(profile=dict(author_profile(db, row["id"], {}), nickname=row["nickname"]), works=items)
+
+
 def _norm(value):
     return unicodedata.normalize("NFKC", value or "").casefold().strip()
 
 
 def _object_key(work, item):
     scope = locations.scope_key(work) or f"{_norm(work['school'])}|{_norm(work['campus'])}"
+    place_id = (item.get("placeId") or "").strip()
+    if not place_id:
+        return f"unique:{work['id']}:{item['id']}"
     if item.get("entryKind") == "PLACE":
-        place_id = (item.get("placeId") or "").strip()
-        if not place_id:
-            return f"unique:{work['id']}:{item.get('name', '')}"
-        return f"p:{scope}|{_norm(place_id)}"
-    name = _norm(item.get("name", ""))
-    if not name:
-        return f"unique:{work['id']}:{item.get('name', '')}"
-    return (f"m:{scope}|{name}|{_norm(item.get('canteen', ''))}|"
-            f"{_norm(item.get('stall', ''))}|{_norm(item.get('supplyMode', ''))}")
+        return f"p:{scope}|{place_id}"
+    # A venue may host multiple merchants. A name alone never identifies a branch.
+    return "m:" + json.dumps([scope, place_id, _norm(item.get("name")), item.get("parentCanteenId"),
+                              _norm(item.get("canteen")), _norm(item.get("floor")), _norm(item.get("stall")),
+                              _norm(item.get("supplyMode"))])
 
 
 def _store_reason(item):
@@ -240,7 +282,7 @@ def _is_bare_copy(work, item):
 def _dedup(recos):
     best = {}
     for reco in recos:
-        author = reco["author"]
+        author = reco["authorKey"]
         if author not in best or reco["updated"] > best[author]["updated"]:
             best[author] = reco
     return sorted(best.values(), key=lambda r: -r["updated"])
@@ -248,7 +290,8 @@ def _dedup(recos):
 
 def _recommendation(work, entry_id, item, store_reason="", dish_reason=""):
     return dict(
-        author=work["author"], workId=work["id"], workName=work["name"], entryId=entry_id,
+        author=work["author"], authorKey=work["authorKey"], school=work["school"], campus=work["campus"],
+        workId=work["id"], workName=work["name"], entryId=entry_id,
         storeReason=store_reason, dish=item.get("recommendedDish"), dishReason=dish_reason,
         updated=work["updated"], contentVersion=work["contentVersion"],
         derived=bool(work.get("derivedFrom")),
@@ -257,17 +300,25 @@ def _recommendation(work, entry_id, item, store_reason="", dish_reason=""):
 
 def _build_place(key, records):
     first_work, _, first_item = records[0]
+    originals = {w["id"]: m for w, _, m in records}
+    def copied(work, item, dish):
+        original = originals.get(work.get("derivedFrom", {}).get("workId"))
+        if not original:
+            return False
+        if dish:
+            return original.get("recommendedDish") == item.get("recommendedDish")
+        return all(_norm(original.get(k)) == _norm(item.get(k)) for k in ("ruleNote", "publicIntro"))
     eligible = [row for row in records if not _is_bare_copy(row[0], row[2])]
     store_recos = [
         _recommendation(w, eid, item,
                         store_reason=(item.get("ruleNote") or item.get("publicIntro") or "").strip())
-        for w, eid, item in eligible if _recommends_store(item)
+        for w, eid, item in eligible if _recommends_store(item) and not copied(w, item, False)
     ]
     dedup_store = _dedup(store_recos)
     by_dish = {}
     for w, eid, item in eligible:
         dish = item.get("recommendedDish")
-        if not dish:
+        if not dish or copied(w, item, True):
             continue
         by_dish.setdefault(_norm(dish.get("name", "")), []).append((w, eid, item, dish))
     dish_groups = []
@@ -280,14 +331,14 @@ def _build_place(key, records):
             key=dish_key, name=entries[0][3].get("name", "").strip(),
             parentName=first_item.get("name", ""), parentKey=key,
             school=first_work["school"], campus=first_work["campus"],
-            recommenders=recos, authorCount=len({r["author"] for r in recos}),
+            recommenders=recos, authorCount=len(recos),
             latestUpdated=max(r["updated"] for r in recos),
         ))
     dish_groups.sort(key=lambda d: -d["latestUpdated"])
     return dict(
         key=key, entryKind=first_item.get("entryKind", "MERCHANT"), name=first_item.get("name", ""),
         school=first_work["school"], campus=first_work["campus"], placeId=first_item.get("placeId"),
-        recommenders=dedup_store, authorCount=len({r["author"] for r in dedup_store}),
+        recommenders=dedup_store, authorCount=len(dedup_store),
         dishes=dish_groups, latestUpdated=max(w["updated"] for w, _, _ in records),
     )
 

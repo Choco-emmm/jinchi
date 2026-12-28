@@ -25,6 +25,9 @@ data class CatalogRecommendation(
     val updated: Long,
     val contentVersion: Int,
     val derived: Boolean,
+    val school: String = "",
+    val campus: String = "",
+    val authorKey: String? = null,
 )
 
 /** 聚合后的单一菜品推荐组（挂在某个商家 / 场所之下）。 */
@@ -64,7 +67,7 @@ fun aggregateCatalog(works: List<CatalogWork>, query: String = ""): CatalogAggre
     val groups = LinkedHashMap<String, MutableList<EntryRecord>>()
     works.forEach { work ->
         work.items.zip(work.merchants).forEach { (entry, merchant) ->
-            val key = objectKey(work, entry) ?: return@forEach
+            val key = objectKey(work, entry, merchant.id)
             groups.getOrPut(key) { mutableListOf() }.add(EntryRecord(work, entry, merchant.id))
         }
     }
@@ -78,18 +81,19 @@ fun aggregateCatalog(works: List<CatalogWork>, query: String = ""): CatalogAggre
     return CatalogAggregation(merchants, dishes)
 }
 
-/**
- * 聚合键：场所按稳定 [CatalogEntry.placeId]；商家按规范化店名 + 挂靠位置（食堂 / 档口）
- * + 供给形态。跨校区由作品所属学校 / 校区限定，缺稳定标识或店名的条目保持独立，不做文本归并。
- */
-private fun objectKey(work: CatalogWork, entry: CatalogEntry): String? {
-    val scope = "${normalizeName(work.school)}|${normalizeName(work.campus)}"
-    if (entry.entryKind == ENTRY_KIND_PLACE) {
-        val placeId = entry.placeId?.takeIf { it.isNotBlank() } ?: return "unique:${work.id}:${entry.id}"
-        return "p:$scope|${normalizeName(placeId)}"
+/** 无可靠场所标识时只按作品内条目区分。商家即使同处一个场所，也需店名及具体档口一致。 */
+private fun objectKey(work: CatalogWork, entry: CatalogEntry, id: String): String {
+    val place = entry.placeId?.trim()?.takeIf { it.isNotEmpty() } ?: return "unique:${work.id}:$id"
+    val scope = when (work.effectiveScopeKind()) {
+        SCOPE_REGION -> work.region.orEmpty()
+        SCOPE_MULTI_CAMPUS -> work.scopeTargets.orEmpty().map { "${it.school}/${it.campus}" }.sorted().toString()
+        else -> "${normalizeName(work.school)}|${normalizeName(work.campus)}"
     }
-    val name = normalizeName(entry.name).takeIf { it.isNotEmpty() } ?: return "unique:${work.id}:${entry.id}"
-    return "m:$scope|$name|${normalizeName(entry.canteen.orEmpty())}|${normalizeName(entry.stall.orEmpty())}|${normalizeName(entry.supplyMode)}"
+    val identity = listOf(work.effectiveScopeKind(), scope, place, entry.parentCanteenId.orEmpty())
+    val components = if (entry.entryKind == ENTRY_KIND_PLACE) identity else identity + listOf(
+        entry.name, entry.canteen.orEmpty(), entry.floor.orEmpty(), entry.stall.orEmpty(), entry.supplyMode,
+    ).map { normalizeName(it) }
+    return components.joinToString("") { "${it.length}:$it" }
 }
 
 private fun hasStoreReason(entry: CatalogEntry) =
@@ -109,13 +113,22 @@ private fun isBareCopy(record: EntryRecord): Boolean {
 }
 
 private fun buildPlace(key: String, records: List<EntryRecord>): AggregatedPlace {
+    val originals = records.associate { it.work.id to it.entry }
+    fun original(record: EntryRecord) = record.work.derivedFrom?.workId?.let { originals[it] }
     val eligible = records.filterNot(::isBareCopy)
     val first = records.first().entry
-    val storeRecos = eligible.filter { recommendsStore(it.entry) }.map { record ->
+    val storeRecos = eligible.filter { record ->
+        val prior = original(record)
+        recommendsStore(record.entry) && (prior == null ||
+            prior.ruleNote.orEmpty().trim() != record.entry.ruleNote.orEmpty().trim() ||
+            prior.publicIntro.orEmpty().trim() != record.entry.publicIntro.orEmpty().trim())
+    }.map { record ->
         record.toRecommendation(storeReason = record.entry.ruleNote?.trim().orIfBlank(record.entry.publicIntro?.trim()))
     }
     val dedupStore = dedupByAuthor(storeRecos)
-    val dishGroups = eligible.filter { it.entry.recommendedDish != null }
+    val dishGroups = eligible.filter {
+        it.entry.recommendedDish != null && original(it)?.recommendedDish != it.entry.recommendedDish
+    }
         .groupBy { normalizeName(it.entry.recommendedDish!!.name) }
         .map { (dishKey, byDish) ->
             val recos = dedupByAuthor(byDish.map { record ->
@@ -127,7 +140,7 @@ private fun buildPlace(key: String, records: List<EntryRecord>): AggregatedPlace
                 parentName = first.name,
                 parentKey = key,
                 recommenders = recos,
-                authorCount = recos.distinctBy { it.author }.size,
+                authorCount = recos.size,
                 latestUpdated = recos.maxOf { it.updated },
             )
         }
@@ -141,7 +154,7 @@ private fun buildPlace(key: String, records: List<EntryRecord>): AggregatedPlace
         placeId = first.placeId,
         recommenders = dedupStore,
         dishGroups = dishGroups,
-        authorCount = dedupStore.distinctBy { it.author }.size,
+        authorCount = dedupStore.size,
         latestUpdated = records.maxOf { it.work.updated },
     )
 }
@@ -157,11 +170,14 @@ private fun EntryRecord.toRecommendation(storeReason: String = "", dishReason: S
     updated = work.updated,
     contentVersion = work.contentVersion,
     derived = work.derivedFrom != null,
+    school = work.school,
+    campus = work.campus,
+    authorKey = work.authorKey,
 )
 
 /** 同一作者只保留最新一条观点；按更新时间倒序。 */
 private fun dedupByAuthor(recos: List<CatalogRecommendation>): List<CatalogRecommendation> =
-    recos.groupBy { it.author }
+    recos.groupBy { it.authorKey ?: it.author }
         .map { (_, byAuthor) -> byAuthor.maxByOrNull { it.updated }!! }
         .sortedByDescending { it.updated }
 

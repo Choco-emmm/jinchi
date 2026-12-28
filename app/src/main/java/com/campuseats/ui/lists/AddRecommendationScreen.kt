@@ -55,6 +55,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campuseats.campus.FavoriteMenuItem
+import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MenuItem
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceKind
@@ -67,7 +69,7 @@ import com.campuseats.storage.backup.RulePackChoice
 /**
  * 独立的「添加推荐」批量选择页（C03 · #645）。
  *
- * 支持 4 个来源标签页：商家、场所与档口、现有单品、手写未建档。
+ * 支持商家、场所与档口、现有单品、手写未建档、我的收藏及最近吃过。
  * 切换标签或改变筛选词均保留跨来源勾选；「全选当前结果」与「取消当前选择」仅作用于当前可见筛选结果。
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -80,17 +82,15 @@ fun AddRecommendationScreen(
     onCancel: () -> Unit,
     onConfirm: (AddRecommendationResult) -> Unit,
     modifier: Modifier = Modifier,
+    favorites: List<FavoriteMenuItem> = emptyList(),
+    records: List<MealRecord> = emptyList(),
 ) {
-    var state by remember(draft.id, catalog, places, menuItems) {
-        mutableStateOf(
-            AddRecommendationState(
-                existingDraft = draft,
-                catalog = catalog,
-                places = places,
-                menuItems = menuItems,
-            ),
-        )
-    }
+    // 异步数据返回时只更新候选，保留用户的搜索词和已选项。
+    var selections by remember(draft.id) { mutableStateOf(AddRecommendationState(draft)) }
+    val state = selections.copy(
+        existingDraft = draft, catalog = catalog, places = places, menuItems = menuItems,
+        favorites = favorites, records = records,
+    )
 
     var manualKind by remember { mutableStateOf(ListRecommendation.KIND_ITEM) }
     var manualName by remember { mutableStateOf("") }
@@ -182,7 +182,7 @@ fun AddRecommendationScreen(
                 AddRecommendationSource.entries.forEach { source ->
                     Tab(
                         selected = state.activeSource == source,
-                        onClick = { state = state.copy(activeSource = source) },
+                        onClick = { selections = state.copy(activeSource = source) },
                         text = { Text(source.label, maxLines = 1) },
                         modifier = Modifier.testTag("add_recommendation_tab_${source.code}"),
                     )
@@ -192,13 +192,15 @@ fun AddRecommendationScreen(
             if (state.activeSource != AddRecommendationSource.MANUAL) {
                 OutlinedTextField(
                     value = state.searchQuery,
-                    onValueChange = { state = state.copy(searchQuery = it) },
+                    onValueChange = { selections = state.copy(searchQuery = it) },
                     placeholder = {
                         Text(
                             when (state.activeSource) {
                                 AddRecommendationSource.MERCHANTS -> "搜索商家名或别名"
                                 AddRecommendationSource.PLACES -> "搜索场所、档口名或别名"
                                 AddRecommendationSource.MENU_ITEMS -> "搜索单品名、别名或商家"
+                                AddRecommendationSource.FAVORITES -> "搜索收藏或来源食单"
+                                AddRecommendationSource.RECENT -> "搜索最近吃过的商家或单品"
                                 AddRecommendationSource.MANUAL -> ""
                             },
                         )
@@ -207,7 +209,7 @@ fun AddRecommendationScreen(
                     trailingIcon = {
                         if (state.searchQuery.isNotEmpty()) {
                             IconButton(
-                                onClick = { state = state.copy(searchQuery = "") },
+                                onClick = { selections = state.copy(searchQuery = "") },
                                 modifier = Modifier.testTag("add_recommendation_search_clear"),
                             ) {
                                 Icon(Icons.Default.Clear, contentDescription = "清空搜索")
@@ -223,7 +225,7 @@ fun AddRecommendationScreen(
 
                 SourceFilterRow(
                     state = state,
-                    onUpdate = { state = it },
+                    onUpdate = { selections = it },
                 )
 
                 BatchSelectionToolbar(
@@ -232,15 +234,42 @@ fun AddRecommendationScreen(
                         AddRecommendationSource.PLACES -> state.visiblePlaces().size
                         AddRecommendationSource.MENU_ITEMS -> state.visibleMenuItems().size
                         AddRecommendationSource.MANUAL -> state.visibleManualEntries().size
+                        AddRecommendationSource.FAVORITES, AddRecommendationSource.RECENT -> state.visiblePersonalRows().size
                     },
-                    onSelectAll = { state = state.selectAllVisible() },
-                    onClearVisible = { state = state.clearVisibleSelection() },
+                    onSelectAll = { selections = state.selectAllVisible() },
+                    onClearVisible = { selections = state.clearVisibleSelection() },
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             }
 
             when (state.activeSource) {
+                AddRecommendationSource.FAVORITES, AddRecommendationSource.RECENT -> {
+                    val visible = remember(state) { state.visiblePersonalRows() }
+                    if (visible.isEmpty()) {
+                        EmptySourceHint(
+                            title = if (state.searchQuery.isNotBlank()) "没有匹配的推荐"
+                                else if (state.activeSource == AddRecommendationSource.FAVORITES) "还没有收藏"
+                                else "暂无关联的用餐记录",
+                            subtitle = "也可以从商家、场所或单品中挑选。",
+                        )
+                    } else {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth().testTag("add_recommendation_list_${state.activeSource.code}"),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            items(visible, key = { it.key }) { row ->
+                                SelectableSourceRow(
+                                    title = row.title, subtitle = row.subtitle,
+                                    checked = row.checked, alreadyInDraft = row.inDraft,
+                                    onToggle = { selections = state.togglePersonal(row) },
+                                    testTag = "add_personal_${row.key}",
+                                )
+                            }
+                        }
+                    }
+                }
                 AddRecommendationSource.MERCHANTS -> {
                     val visible = state.visibleMerchants()
                     if (visible.isEmpty()) {
@@ -276,7 +305,7 @@ fun AddRecommendationScreen(
                                     subtitle = subtitleParts.joinToString(" · "),
                                     checked = checked,
                                     alreadyInDraft = inDraft,
-                                    onToggle = { state = state.toggleMerchant(choice.id) },
+                                    onToggle = { selections = state.toggleMerchant(choice.id) },
                                     testTag = "add_recommendation_merchant_${choice.id}",
                                 )
                             }
@@ -322,7 +351,7 @@ fun AddRecommendationScreen(
                                     subtitle = subtitleParts.joinToString(" · "),
                                     checked = checked,
                                     alreadyInDraft = inDraft,
-                                    onToggle = { state = state.togglePlace(place.id) },
+                                    onToggle = { selections = state.togglePlace(place.id) },
                                     testTag = "add_recommendation_place_${place.id}",
                                 )
                             }
@@ -367,7 +396,7 @@ fun AddRecommendationScreen(
                                     subtitle = subtitleParts.joinToString(" · ").ifBlank { "菜单单品" },
                                     checked = checked,
                                     alreadyInDraft = inDraft,
-                                    onToggle = { state = state.toggleMenuItem(item.id) },
+                                    onToggle = { selections = state.toggleMenuItem(item.id) },
                                     testTag = "add_recommendation_menu_item_${item.id}",
                                 )
                             }
@@ -399,7 +428,7 @@ fun AddRecommendationScreen(
                                 reason = manualReason,
                                 saveToLocalMerchantLibrary = manualSaveToLibrary,
                             )
-                            state = state.addManualEntry(entry)
+                            selections = state.addManualEntry(entry)
                             manualName = ""
                             manualLocation = ""
                             manualPrice = ""
@@ -409,10 +438,10 @@ fun AddRecommendationScreen(
                         queuedEntries = state.manualEntries,
                         selectedIds = state.selectedManualEntryIds,
                         isEntryInDraft = state::isManualEntryInDraft,
-                        onToggleEntry = { state = state.toggleManualEntry(it) },
-                        onRemoveEntry = { state = state.removeManualEntry(it) },
-                        onSelectAll = { state = state.selectAllVisible() },
-                        onClearAll = { state = state.clearVisibleSelection() },
+                        onToggleEntry = { selections = state.toggleManualEntry(it) },
+                        onRemoveEntry = { selections = state.removeManualEntry(it) },
+                        onSelectAll = { selections = state.selectAllVisible() },
+                        onClearAll = { selections = state.clearVisibleSelection() },
                     )
                 }
             }
@@ -483,7 +512,8 @@ private fun SourceFilterRow(
                 }
             }
         }
-        AddRecommendationSource.MENU_ITEMS, AddRecommendationSource.MANUAL -> Unit
+        AddRecommendationSource.MENU_ITEMS, AddRecommendationSource.MANUAL,
+        AddRecommendationSource.FAVORITES, AddRecommendationSource.RECENT -> Unit
     }
 }
 

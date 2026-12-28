@@ -138,6 +138,7 @@ fun MerchantDetailScreen(
     onUpdateDefaultPickupPoints: (List<String>) -> Unit = {},
     onLaunchChannel: (ChannelEntry) -> Unit,
     onLaunchNoteUrl: (String) -> Unit,
+    favoriteEntry: @Composable (MerchantProfile) -> Unit = {},
     takeoutEntry: @Composable (MerchantProfile) -> Unit = {},
     contacts: @Composable () -> Unit = {},
     feedback: @Composable () -> Unit = {},
@@ -389,6 +390,8 @@ fun MerchantDetailScreen(
                     if (profile.merchant.supplyMode == SupplyMode.DELIVERY) {
                         takeoutEntry(profile)
                     }
+
+                    favoriteEntry(profile)
 
                     // Quick 商家印象 switcher
                     Text(

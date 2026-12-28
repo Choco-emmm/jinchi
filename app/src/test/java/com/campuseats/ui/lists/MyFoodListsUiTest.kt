@@ -9,7 +9,8 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStoreFactory
@@ -179,7 +180,7 @@ class MyFoodListsUiTest {
         compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
 
         compose.waitForText("深夜糖水清单").assertIsDisplayed()
-        compose.onNodeWithText("私人").assertIsDisplayed()
+        compose.onNodeWithText("私人").assertDoesNotExist()
 
         val saved = runBlocking { container.campusListDraftStore.list() }
         assertThat(saved).hasSize(1)
@@ -371,7 +372,7 @@ class MyFoodListsUiTest {
 
         // 清空搜索并滚动到底部，打开一项后返回应仍可见该底部项。
         compose.onNodeWithTag("my_food_lists_search_clear").performClick()
-        compose.onNodeWithTag("my_food_lists_list").performScrollToIndex(14)
+        compose.onNodeWithTag("my_food_lists_list").performScrollToNode(hasText("日常午餐 1"))
         compose.waitForText("日常午餐 1").assertIsDisplayed()
         compose.onNodeWithText("日常午餐 1").performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()
@@ -400,7 +401,7 @@ class MyFoodListsUiTest {
         }
 
         compose.waitForText("跨重启食单").assertIsDisplayed()
-        compose.onNodeWithText("私人").assertIsDisplayed()
+        compose.onNodeWithText("私人").assertDoesNotExist()
         compose.onNodeWithText("跨重启食单").performClick()
         compose.waitForTag("food_list_editor_title").performClick()
         compose.waitForTag("food_list_editor_title_input").performTextReplacement("跨重启食单已更新")
@@ -411,5 +412,6 @@ class MyFoodListsUiTest {
         val persisted = runBlocking { restartedContainer.campusListDraftStore.list() }
         assertThat(persisted.single().name).isEqualTo("跨重启食单已更新")
         assertThat(persisted.single().id).isEqualTo(draft.id)
+        assertThat(persisted.single().isPrivateList).isTrue()
     }
 }

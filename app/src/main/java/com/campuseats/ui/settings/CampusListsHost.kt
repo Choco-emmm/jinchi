@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -102,6 +103,7 @@ internal fun CampusListsHost(
         else -> if (startInCreator) Section.CREATOR else Section.DISCOVER
     }
     var section by rememberSaveable { mutableStateOf(initialSection) }
+    var savedToOpen by remember { mutableStateOf<String?>(null) }
     var myListsSearchQuery by rememberSaveable { mutableStateOf("") }
     val myListsScrollState = rememberLazyListState()
     var drafts by remember { mutableStateOf(emptyList<CampusListDraft>()) }
@@ -548,6 +550,7 @@ internal fun CampusListsHost(
         }
         FoodListEditorScreen(
             controller = autosaveController,
+            recommendationContainer = container,
             initialFixTarget = editorTarget,
             onFixTargetOpened = { editorTarget = null },
             catalog = activeEditorCatalog,
@@ -638,6 +641,26 @@ internal fun CampusListsHost(
                 hasGroupBuyMerchants = successState.hasGroupBuyMerchants,
             )
         }
+        var flipping by remember(successState) { mutableStateOf(false) }
+        if (flipping && successState.items.isNotEmpty()) {
+            val deck = remember(successState) { successState.items.distinctBy { it.localId }.shuffled() }
+            var index by remember { mutableStateOf(0) }
+            val item = deck[index]
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { flipping = false },
+                title = { Text(item.name) },
+                text = { Text("来自《${successState.listName}》 · 本次导入 ${deck.size} 家") },
+                confirmButton = {
+                    androidx.compose.material3.Button(onClick = { flipping = false; onMerchant(item.localId) }) {
+                        Text("查看商家")
+                    }
+                },
+                dismissButton = {
+                    if (deck.size > 1) TextButton(onClick = { index = (index + 1) % deck.size }) { Text("再翻一张") }
+                    else TextButton(onClick = { flipping = false }) { Text("返回") }
+                },
+            )
+        }
         CatalogImportSuccessGuide(
             state = successState,
             goal = goal,
@@ -658,8 +681,7 @@ internal fun CampusListsHost(
             },
             onOpenMerchant = onMerchant,
             onStartFlipping = {
-                importSuccessJson = null
-                onStartFlipping()
+                if (successState.items.isNotEmpty()) flipping = true else onStartFlipping()
             },
             onBrowseList = {
                 importSuccessJson = null
@@ -755,29 +777,36 @@ internal fun CampusListsHost(
                 }
             }
             when (section) {
-                Section.DISCOVER -> Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    DiscoverLists(
-                        container, onUpdate, onMessage,
-                        receiveFromInbox = startSection == "receive" || resumeCode,
-                        onOpenDraft = { draft ->
-                            section = Section.CREATOR
-                            edit(draft)
-                        },
-                        onEditWork = { owner, work ->
-                            section = Section.CREATOR
-                            editPublishedWork(owner, work)
-                        },
-                        onImported = { section = Section.IMPORTED },
-                        onImportSuccess = { state ->
-                            importSuccessJson = Json.encodeToString(state)
-                            section = Section.IMPORTED
-                        },
-                        pendingResume = pendingResume,
-                        onResumeConsumed = { pendingResume = null },
-                    )
+                Section.DISCOVER -> {
+                    val readerScroll = rememberScrollState()
+                    Column(
+                        Modifier.verticalScroll(readerScroll).padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        DiscoverLists(
+                            container, onUpdate, onMessage,
+                            savedToOpen = savedToOpen,
+                            onSavedConsumed = { savedToOpen = null },
+                            readerScroll = readerScroll,
+                            onCreateList = { section = Section.CREATOR; edit(null) },
+                            receiveFromInbox = startSection == "receive" || resumeCode,
+                            onOpenDraft = { draft ->
+                                section = Section.CREATOR
+                                edit(draft)
+                            },
+                            onEditWork = { owner, work ->
+                                section = Section.CREATOR
+                                editPublishedWork(owner, work)
+                            },
+                            onImported = { section = Section.IMPORTED },
+                            onImportSuccess = { state ->
+                                importSuccessJson = Json.encodeToString(state)
+                                section = Section.IMPORTED
+                            },
+                            pendingResume = pendingResume,
+                            onResumeConsumed = { pendingResume = null },
+                        )
+                    }
                 }
                 Section.IMPORTED -> Column(
                     Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -829,6 +858,10 @@ internal fun CampusListsHost(
 
                     MyFoodListsScreen(
                         items = mergedItems,
+                        container = container,
+                        onMessage = onMessage,
+                        onLibraryChanged = { draftRefresh++ },
+                        onOpenSaved = { id -> savedToOpen = id; section = Section.DISCOVER },
                         searchQuery = myListsSearchQuery,
                         onSearchQueryChange = { myListsSearchQuery = it },
                         listState = myListsScrollState,
