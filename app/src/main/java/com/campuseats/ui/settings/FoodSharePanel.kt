@@ -28,6 +28,11 @@ import kotlinx.coroutines.launch
 
 @Composable
 internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>, onMessage: (String) -> Unit, renew: Boolean = false) {
+    var created by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<String?>(null) }
+    var copyFailed by remember { mutableStateOf(false) }
+    created?.let { code ->
+        ShareSuccessDialog(container, code, copyFailed = copyFailed) { created = null }
+    }
     if (choices.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     if (renew) TextButton(onClick = { open = true }) { Text("重新生成") }
@@ -131,8 +136,11 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
                     Button(enabled = !busy && !loading && selected.size in 1..30, onClick = {
                         act {
                             val text = store.shareFood(container.campusListService, drafts.filterIndexed { i, _ -> i in selected }, days)
-                            refresh()
-                            container.copyShare(text)
+                            created = requireNotNull(parseShopCode(text))
+                            copyFailed = try {
+                                container.copyShare(text)
+                                false
+                            } catch (_: RuntimeException) { true }
                             open = false
                         }
                     }) { Text("生成并复制") }
