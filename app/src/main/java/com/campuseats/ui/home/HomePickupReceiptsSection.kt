@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.campuseats.storage.ActivityChangeKind
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyTimes
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.PendingPickupEntry
 import com.campuseats.takeout.TakeoutOrder
 import java.time.ZoneId
@@ -46,6 +47,7 @@ fun HomePickupReceiptsSection(
     onMarkDrink: (String) -> Unit,
     pickupPointName: (String?) -> String? = { null },
     evidence: PickupEvidence = PickupEvidence(),
+    onConfirmOwnMealSlot: ((TakeoutOrder, Long, MealSlot) -> Unit)? = null,
 ) {
     val receipts = pickupReceipts(entries, orders, takeoutEnabled, nowEpochMillis, evidence, pickupPointName)
     if (receipts.isEmpty()) return
@@ -86,8 +88,15 @@ fun HomePickupReceiptsSection(
                                 entry, todayEpochDay, pickupPointName, showPoint = false,
                             ) { entry.activity?.let(onOpenActivity) }
                             null -> TakeoutOrderRow(
-                                requireNotNull(receipt.order), onMarkedPickedUp, onConfirmOwnMeal,
-                                onMarkOtherPerson, onMarkDrink,
+                                order = requireNotNull(receipt.order),
+                                onMarkedPickedUp = onMarkedPickedUp,
+                                onConfirmOwnMeal = onConfirmOwnMeal,
+                                onMarkOtherPerson = onMarkOtherPerson,
+                                onMarkDrink = onMarkDrink,
+                                onConfirmOwnMealSlot = onConfirmOwnMealSlot,
+                                todayEpochDay = todayEpochDay,
+                                nowEpochMillis = nowEpochMillis,
+                                zoneId = zoneId,
                             )
                         }
                     }
