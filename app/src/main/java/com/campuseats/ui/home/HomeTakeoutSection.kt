@@ -94,7 +94,7 @@ fun HomeTakeoutSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TakeoutOrderRow(
+internal fun TakeoutOrderRow(
     order: TakeoutOrder,
     onMarkedPickedUp: (String) -> Unit,
     onConfirmOwnMeal: (String) -> Unit,
@@ -102,7 +102,7 @@ private fun TakeoutOrderRow(
     onMarkDrink: (String) -> Unit,
 ) {
     val statusLabel = when (order.status) {
-        TakeoutOrderStatus.PENDING_DELIVERY -> "待送达"
+        TakeoutOrderStatus.PENDING_DELIVERY -> if (order.droppedAtEpochMillis != null) "待取餐" else "待送达"
         TakeoutOrderStatus.AWAITING_PICKUP -> "待取餐"
         TakeoutOrderStatus.PICKED_UP -> "已取餐"
         TakeoutOrderStatus.CANCELLED -> "已取消"
