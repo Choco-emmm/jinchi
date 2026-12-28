@@ -12,20 +12,22 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.campuseats.campus.*
+import com.campuseats.campus.formatCampusValidationError
 import com.campuseats.storage.backup.CampusListDraft
 import com.campuseats.storage.backup.RulePackContact
 import com.campuseats.storage.backup.displayTitle
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-private fun validationFailureMessage(error: CampusServiceError?): String {
-    val detail = listOfNotNull(error?.field, error?.detail).joinToString(" / ")
-    return if (detail.isBlank()) {
-        "请检查联系方式、文字长度和规则格式。"
-    } else {
-        "请检查联系方式、文字长度和规则格式（$detail）。"
-    }
-}
+private fun validationFailureMessage(
+    error: CampusServiceError?,
+    merchants: List<com.campuseats.storage.backup.RulePackMerchant> = emptyList(),
+    recommendations: List<com.campuseats.storage.backup.ListRecommendation> = emptyList(),
+): String = formatCampusValidationError(
+    error = error,
+    merchants = merchants,
+    recommendations = recommendations,
+)
 
 @Composable
 internal fun PublicationSection(
@@ -499,7 +501,11 @@ private fun SubmissionDialog(
                             } catch (e: Exception) {
                                 val serviceError = e as? CampusServiceError
                                 error = when (serviceError?.status) {
-                                    400 -> validationFailureMessage(serviceError)
+                                    400 -> validationFailureMessage(
+                                        serviceError,
+                                        merchants = content.merchants,
+                                        recommendations = content.recommendations,
+                                    )
                                     409 -> "状态已变化，请刷新审核进度。"
                                     else -> "未确认投稿结果，请先刷新审核进度。"
                                 }

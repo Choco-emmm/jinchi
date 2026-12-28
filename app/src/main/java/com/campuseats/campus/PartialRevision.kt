@@ -707,10 +707,14 @@ suspend fun submitPartialRevision(
         }
     } catch (error: CampusServiceError) {
         if (error.status == 409) {
-            PartialSubmitOutcome.Conflict("线上版本或状态已变化，请刷新后再试", draft)
+            PartialSubmitOutcome.Conflict("线上版本或状态已变化，请刷新后再核对草稿", draft)
         } else {
-            val detail = listOfNotNull(error.field, error.detail).joinToString(" / ")
-            val msg = if (detail.isBlank()) "提交失败，本地草稿已保留" else "内容校验未通过（$detail），本地草稿已保留"
+            val msg = formatCampusValidationError(
+                error = error,
+                merchants = payload.content.merchants,
+                recommendations = payload.content.recommendations,
+                suffix = "，本地草稿已保留",
+            )
             PartialSubmitOutcome.Failed(msg, draft)
         }
     } catch (_: Exception) {

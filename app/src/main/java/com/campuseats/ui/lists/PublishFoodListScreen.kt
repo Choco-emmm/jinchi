@@ -54,6 +54,7 @@ import com.campuseats.campus.AuthorAccount
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CampusScopeTarget
 import com.campuseats.campus.CampusServiceError
+import com.campuseats.campus.formatCampusValidationError
 import com.campuseats.campus.ContactRestriction
 import com.campuseats.campus.FeedbackItem
 import com.campuseats.campus.GuangzhouUniversityTown
@@ -272,11 +273,12 @@ fun PublishFoodListScreen(
             } catch (failure: Exception) {
                 val serviceError = failure as? CampusServiceError
                 errorMessage = when (serviceError?.status) {
-                    400 -> {
-                        val detail = listOfNotNull(serviceError.field, serviceError.detail).joinToString(" / ")
-                        if (detail.isBlank()) "提交内容未通过校验，请核对适用范围和联系方式。草稿已保留。"
-                        else "提交内容未通过校验（$detail）。草稿已保留。"
-                    }
+                    400 -> formatCampusValidationError(
+                        error = serviceError,
+                        merchants = preview.submission.merchants,
+                        recommendations = preview.submission.recommendations,
+                        suffix = "，草稿已保留",
+                    )
                     401 -> {
                         showLoginDialog = true
                         "登录已失效，请重新登录；草稿已保留。"
