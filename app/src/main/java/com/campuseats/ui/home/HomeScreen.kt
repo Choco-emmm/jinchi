@@ -128,6 +128,7 @@ data class HomeScreenSlots(
     val hideAmounts: Boolean = false,
     val onOpenReview: () -> Unit = {},
     val onOpenCalendar: () -> Unit = {},
+    val onOpenOnboarding: (() -> Unit)? = null,
     val onSaveProfile: (LocalProfile) -> Unit = {},
     val onToggleHideAmounts: (Boolean) -> Unit = {},
     val quickAdd: QuickAddActions = QuickAddActions(),
@@ -586,6 +587,7 @@ fun HomeScreen(
                         nowEpochMillis = nowEpochMillis,
                         onOpenReview = slots.onOpenReview,
                         onOpenCalendar = slots.onOpenCalendar,
+                        onOpenOnboarding = slots.onOpenOnboarding,
                         onSaveProfile = slots.onSaveProfile,
                         onToggleHideAmounts = slots.onToggleHideAmounts,
                         copyGuideDirectJump = copyGuideDirectJump,
@@ -682,6 +684,9 @@ private fun TodayActionHomeBody(
                 onMarkTakeoutPickedUp(id)
             },
             onConfirmOwnMeal = onConfirmTakeoutOwnMeal,
+            onConfirmOwnMealSlot = { order, day, slot ->
+                slots.onConfirmTarget?.invoke(order.id, day, slot) ?: onConfirmTakeoutOwnMeal(order.id)
+            },
             onMarkOtherPerson = onMarkTakeoutOtherPerson,
             onMarkDrink = onMarkTakeoutDrink,
         )

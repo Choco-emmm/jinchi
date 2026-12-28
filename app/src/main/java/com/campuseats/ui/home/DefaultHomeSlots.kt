@@ -72,6 +72,7 @@ import com.campuseats.ui.pantry.PantryEditorDialog
 import com.campuseats.ui.pantry.PantryScreenshotImportDialog
 import com.campuseats.ui.pantry.PantryTabContent
 import com.campuseats.ui.pantry.PantryTrackedHost
+import com.campuseats.ui.place.PlaceListScreen
 import com.campuseats.ui.pricecheck.PriceCheckSection
 import com.campuseats.ui.purchase.PurchaseAdviceHostState
 import com.campuseats.ui.purchase.PurchaseAdviceTopBarAction
@@ -439,7 +440,11 @@ internal fun rememberDefaultHomeSlots(
             scope.launch {
                 try {
                     val confirmed = container.takeoutOrderRepository.confirmOwnMeal(id, day, slot)
-                    if (confirmed?.advancesToNextMeal == true && confirmed.status != TakeoutOrderStatus.CANCELLED) {
+                    if (confirmed?.advancesToNextMeal == true &&
+                        confirmed.status != TakeoutOrderStatus.CANCELLED &&
+                        day == mealTargetEpochDay &&
+                        slot == mealTargetSlot
+                    ) {
                         choice = null
                     }
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -515,6 +520,7 @@ internal fun rememberDefaultHomeSlots(
         hideAmounts = preferences.hideAmounts,
         onOpenReview = { navController.navigate(AppRoutes.MEAL_REVIEW) },
         onOpenCalendar = { navController.navigate(AppRoutes.MEAL_CALENDAR) },
+        onOpenOnboarding = { navController.navigate(AppRoutes.MEAL_PLANNING_PREFERENCES) },
         onSaveProfile = { value ->
             scope.launch { container.preferencesRepository.setLocalProfile(value) }
         },
@@ -523,10 +529,10 @@ internal fun rememberDefaultHomeSlots(
         },
         myListsEntry = {
             ProfileEntryCard(
-                title = "已导入与关注",
-                description = "已导入的食单与关注作者，可回到发现页继续浏览",
+                title = "食单广场",
+                description = "发现公开食单、已导入与关注作者",
                 tag = "profile_my_lists",
-                onClick = { navController.navigate(AppRoutes.campusListsSection("imported")) },
+                onClick = { navController.navigate(AppRoutes.campusLists()) },
             )
         },
         eatQuickCapture = {
@@ -945,6 +951,16 @@ internal fun rememberDefaultHomeSlots(
                 onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                 onCreateMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
                 onOpenPlaces = { navController.navigate(AppRoutes.PLACE_LIST) },
+                placesContent = { onSwitchToMerchants ->
+                    val places by remember { container.placeRepository.observePlaces() }
+                        .collectAsState(initial = emptyList())
+                    PlaceListScreen(
+                        places = places,
+                        onOpenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
+                        onAddPlace = { navController.navigate(AppRoutes.placeNew()) },
+                        onBack = onSwitchToMerchants,
+                    )
+                },
                 onCreateGroup = { groupName ->
                     scope.launch {
                         runCatching { container.merchantRepository.createGroup(groupName) }
