@@ -74,6 +74,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
@@ -664,8 +665,8 @@ internal fun MerchantDirectory(
                         if (place.isNotBlank()) {
                         Card(
                             shape = RoundedCornerShape(14.dp),
-                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFD447)),
-                            border = BorderStroke(1.dp, Color(0xFF2B1B12)),
+                            colors = CardDefaults.cardColors(containerColor = PosterPalette.posterYellow),
+                            border = BorderStroke(1.dp, PosterPalette.ink),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 2.dp, bottom = 6.dp)
@@ -682,12 +683,12 @@ internal fun MerchantDirectory(
                                         "${campusShort}食单",
                                         fontSize = 18.sp,
                                         fontWeight = FontWeight.ExtraBold,
-                                        color = Color(0xFF2B1B12),
+                                        color = PosterPalette.ink,
                                     )
                                     Text(
                                         "$place · 去逛逛 →",
                                         fontSize = 11.5.sp,
-                                        color = Color(0xFF5B4634),
+                                        color = PosterPalette.merchantBannerText,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
@@ -782,7 +783,7 @@ internal fun MerchantDirectory(
                             onEdit = { onEditMerchant(id) },
                             onRestore = { onRestoreMerchant(id) },
                         )
-                        HorizontalDivider(color = Color(0xFFEADBC8))
+                        HorizontalDivider(color = PosterPalette.merchantDivider)
                     }
                 }
                 item(key = "merchant_bottom_spacer") { Spacer(Modifier.height(72.dp)) }
@@ -1013,9 +1014,9 @@ private fun MerchantControls(
             }
         }
     }
-    val ink = Color(0xFF2B1B12)
-    val muted = Color(0xFF806B5A)
-    val orange = Color(0xFFD9562B)
+    val ink = PosterPalette.ink
+    val muted = PosterPalette.muted
+    val orange = PosterPalette.merchantAction
     val active = filter.groupId != null || filter.includeArchived || filter.venueKind != null ||
         (filter.stance != null && !favorite)
     Row(
@@ -1074,7 +1075,7 @@ private fun MerchantControls(
             Icon(
                 imageVector = if (favorite) Icons.Default.Star else Icons.Default.StarBorder,
                 contentDescription = null,
-                tint = if (favorite) Color(0xFFD9562B) else muted,
+                tint = if (favorite) PosterPalette.merchantAction else muted,
                 modifier = Modifier.size(16.dp),
             )
             Text("只看收藏", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = if (favorite) orange else muted)
@@ -1152,8 +1153,8 @@ private fun DirectoryMerchantRow(
         merchant.stance == MerchantStance.FAVORITE -> "收藏"
         else -> null
     }
-    val ink = Color(0xFF2B1B12)
-    val muted = Color(0xFF806B5A)
+    val ink = PosterPalette.ink
+    val muted = PosterPalette.muted
     Surface(
         color = if (selected) MaterialTheme.colorScheme.secondaryContainer else Color.Transparent,
         modifier = Modifier
@@ -1166,7 +1167,7 @@ private fun DirectoryMerchantRow(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xFFF4E3C8)),
+                modifier = Modifier.size(54.dp).clip(RoundedCornerShape(14.dp)).background(PosterPalette.artBackground),
                 contentAlignment = Alignment.Center,
             ) {
                 MerchantArt(profile, 50.dp, artHistory, monogramFallback = true)
@@ -1191,7 +1192,7 @@ private fun DirectoryMerchantRow(
                             color = if (merchant.stance == MerchantStance.AVOID) {
                                 MaterialTheme.colorScheme.error
                             } else {
-                                Color(0xFFD9562B)
+                                PosterPalette.merchantAction
                             },
                         )
                     }
@@ -1229,7 +1230,7 @@ private fun DirectoryMerchantRow(
                     Icon(
                         Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = "直达${merchant.name}",
-                        tint = Color(0xFFD9562B),
+                        tint = PosterPalette.merchantAction,
                         modifier = Modifier.size(19.dp),
                     )
                 }

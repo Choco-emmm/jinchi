@@ -35,12 +35,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
-import com.campuseats.storage.GroupBuyTimes
 import com.campuseats.ui.theme.LocalSemanticColors
 import com.campuseats.ui.theme.tabularNumerals
 import java.time.ZoneId
@@ -100,11 +100,16 @@ internal fun GroupBuyChalkboard(
     } else {
         ""
     }
-    val metaLine = buildList {
-        add(if (minutesLeft <= 0L) "即将截单" else "${minutesLeft} 分钟后截单")
-        add("截单 ${compactTimeText(cutoff, zoneId)}")
-        first.pickupAtEpochMillis?.let { add("取 ${compactTimeText(it, zoneId)}") }
-    }.joinToString(" · ")
+    val today = java.time.Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate().toEpochDay()
+    val mealDay = first.mealDateEpochDay?.let { day ->
+        when (day - today) {
+            0L -> "今天"
+            1L -> "明天"
+            else -> java.time.LocalDate.ofEpochDay(day).let { "${it.monthValue}月${it.dayOfMonth}日" }
+        }
+    }.orEmpty()
+    val meal = mealDay + (first.mealSlot?.displayName ?: "团餐")
+    val countdown = if (minutesLeft == 0L) "即将截单" else "还有 $minutesLeft 分钟截单"
 
     Box(
         modifier = modifier
@@ -119,7 +124,7 @@ internal fun GroupBuyChalkboard(
                 .clip(shape)
                 .background(semantic.chalkboardBorder),
         )
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(shape)
@@ -128,58 +133,43 @@ internal fun GroupBuyChalkboard(
                 .clickable { onOpenActivity(first) }
                 .padding(horizontal = 10.dp, vertical = 6.dp)
                 .testTag("group_chalkboard"),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(2.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val modeText = if (first.activityMode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) {
-                        first.mealSlot?.displayName ?: "团餐"
-                    } else {
-                        "线上团购"
-                    }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
                     Text(
-                        text = "$modeText · 临近截单",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = semantic.chalkboardAccent,
-                    )
-                    Text(
-                        text = merchantName,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
+                        "$meal · $countdown",
+                        style = MaterialTheme.typography.labelMedium.tabularNumerals(),
                         color = semantic.onChalkboard,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
                     )
-                    if (urgentActivities.size > 1) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "共 ${urgentActivities.size} 场",
-                            style = MaterialTheme.typography.labelSmall.tabularNumerals(),
-                            color = semantic.onChalkboard.copy(alpha = 0.8f),
+                            compactTimeText(cutoff, zoneId),
+                            style = MaterialTheme.typography.headlineMedium.tabularNumerals(),
+                            fontSize = 30.sp,
+                            lineHeight = 34.sp,
+                            fontWeight = FontWeight.Black,
+                            color = semantic.chalkboardAccent,
                         )
+                        if (urgentActivities.size > 1) {
+                            Text(
+                                "共 ${urgentActivities.size} 场",
+                                modifier = Modifier.padding(start = 8.dp),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = semantic.onChalkboard,
+                            )
+                        }
                     }
                 }
-                Text(
-                    text = buildString {
-                        append(metaLine)
-                        if (pointsText.isNotBlank()) append(" · $pointsText")
-                    },
-                    style = MaterialTheme.typography.labelSmall.tabularNumerals(),
-                    fontWeight = FontWeight.SemiBold,
-                    color = semantic.chalkboardAccent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                ActivityFoodArt(activity = first, modifier = Modifier.size(54.dp))
             }
-            ActivityFoodArt(activity = first, orders = emptyList())
+            Text(
+                listOf(merchantName, pointsText).filter(String::isNotBlank).joinToString(" · "),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Bold,
+                color = semantic.onChalkboard,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

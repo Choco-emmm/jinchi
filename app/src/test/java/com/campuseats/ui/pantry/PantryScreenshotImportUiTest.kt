@@ -647,6 +647,7 @@ class PantryScreenshotImportUiTest {
             )
         },
         imageDataUrlProvider = { "data:image/jpeg;base64,TEST" },
+        imageDispatcher = Dispatchers.Unconfined,
     )
 
     @Test

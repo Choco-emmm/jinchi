@@ -19,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -371,20 +372,6 @@ fun GroupBuysAndLeadsSection(
         val calendarMerchantNames = remember(merchants) {
             merchants.associate { it.merchant.id to it.merchant.name }
         }
-        val urgentChalkboard = remember(filteredActivities, nowEpochMillis, zoneId) {
-            findUrgentChalkboardActivities(filteredActivities, nowEpochMillis, zoneId)
-        }
-        // Q14 开团黑板：仅在列表视图且存在临近截单活动时展示，无紧急活动直接读列表。
-        if (view == GroupView.LIST && (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) && urgentChalkboard.isNotEmpty()) {
-            GroupBuyChalkboard(
-                urgentActivities = urgentChalkboard,
-                merchantNames = calendarMerchantNames,
-                pickupPointName = orderConfig.pickupPointName,
-                zoneId = zoneId,
-                nowEpochMillis = nowEpochMillis,
-                onOpenActivity = activityActions.onOpenActivity,
-            )
-        }
         // ---- 开团活动时间线：计数与当前所见筛选一致 + 更多菜单 + 记跟团 ----
         val headerSubtitle = if (view == GroupView.LIST && filteredActivities.size != activities.size) {
             "显示 ${filteredActivities.size} / 共 ${activities.size} 场"
@@ -402,7 +389,12 @@ fun GroupBuysAndLeadsSection(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 Text(
-                    text = if (view == GroupView.LIST) "开团活动时间线" else "开团日历",
+                    text = when {
+                        view != GroupView.LIST -> "开团日历"
+                        androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f -> "开团"
+                        else -> "开团活动时间线"
+                    },
+                    color = MaterialTheme.colorScheme.onSurface,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
@@ -662,6 +654,20 @@ fun GroupBuysAndLeadsSection(
             } else {
                 filteredActivities
             }
+        }
+        val urgentChalkboard = remember(activeFilteredActivities, nowEpochMillis, zoneId) {
+            findUrgentChalkboardActivities(activeFilteredActivities, nowEpochMillis, zoneId)
+        }
+        // Q14 开团黑板：仅在列表视图且存在临近截单活动时展示，无紧急活动直接读列表。
+        if (view == GroupView.LIST && (segment == ActivityListSegment.BOOKABLE || segment == ActivityListSegment.ALL) && urgentChalkboard.isNotEmpty()) {
+            GroupBuyChalkboard(
+                urgentActivities = urgentChalkboard,
+                merchantNames = calendarMerchantNames,
+                pickupPointName = orderConfig.pickupPointName,
+                zoneId = zoneId,
+                nowEpochMillis = nowEpochMillis,
+                onOpenActivity = activityActions.onOpenActivity,
+            )
         }
         val dismissedSection: @Composable () -> Unit = {
             if (dismissedInView.isNotEmpty()) {
@@ -1188,12 +1194,13 @@ private fun SegmentTabRow(
         ActivityListSegment.PENDING_VERIFICATION,
         ActivityListSegment.HISTORY,
     )
-    Row(Modifier.fillMaxWidth()) {
+    val scrollTabs = androidx.compose.ui.platform.LocalDensity.current.fontScale > 1.15f || pendingCount > 9
+    Row(if (scrollTabs) Modifier.horizontalScroll(rememberScrollState()) else Modifier.fillMaxWidth()) {
         tabs.forEach { candidate ->
             val selected = segment == candidate
             Column(
                 modifier = Modifier
-                    .weight(1f)
+                    .then(if (scrollTabs) Modifier.padding(horizontal = 8.dp) else Modifier.weight(1f))
                     .selectable(
                         selected = selected,
                         role = Role.Tab,

@@ -48,6 +48,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
@@ -79,14 +80,14 @@ import com.campuseats.ui.lists.FoodListCoverTheme
 import com.campuseats.ui.lists.rememberCoverDrawables
 import com.campuseats.ui.lists.resolveCoverThemeCode
 
-internal val HomeCream: Color get() = Color(0xFFFFF6E6)
-internal val HomePaper: Color get() = Color(0xFFFFFCF5)
-internal val HomeYellow: Color get() = Color(0xFFFFD13B)
-internal val HomeInk: Color get() = Color(0xFF2B1B12)
-internal val HomeMuted: Color get() = Color(0xFF806B5A)
-internal val HomeLine: Color get() = Color(0xFFE7D5BC)
-internal val HomeTan: Color get() = Color(0xFFE8CF9F)
-internal val HomeGreenBg: Color get() = Color(0xFF2F5D3A)
+internal val HomeCream: Color get() = PosterPalette.cream
+internal val HomePaper: Color get() = PosterPalette.paper
+internal val HomeYellow: Color get() = PosterPalette.coverYellow
+internal val HomeInk: Color get() = PosterPalette.ink
+internal val HomeMuted: Color get() = PosterPalette.muted
+internal val HomeLine: Color get() = PosterPalette.line
+internal val HomeTan: Color get() = PosterPalette.coverTan
+internal val HomeGreenBg: Color get() = PosterPalette.coverForest
 
 private data class HomeCategory(val label: String, val art: Int?, val tint: Color)
 
@@ -128,11 +129,11 @@ internal fun FoodListPrototypeHome(
     shareCodeEntry: @Composable () -> Unit,
 ) {
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
-    val cream = if (dark) Color(0xFF2E2520) else HomeCream
-    val paper = if (dark) Color(0xFF3A2F29) else HomePaper
-    val ink = if (dark) Color(0xFFFFF6E6) else HomeInk
-    val muted = if (dark) Color(0xFFD8C4B2) else HomeMuted
-    val line = if (dark) Color(0xFF5A4A3F) else HomeLine
+    val cream = if (dark) PosterPalette.darkCream else HomeCream
+    val paper = if (dark) PosterPalette.darkPaper else HomePaper
+    val ink = if (dark) PosterPalette.cream else HomeInk
+    val muted = if (dark) PosterPalette.darkMuted else HomeMuted
+    val line = if (dark) PosterPalette.darkLine else HomeLine
     var showLocation by remember { mutableStateOf(false) }
     val isCampus = !school.isNullOrBlank()
     val locationLabel = when {
@@ -323,14 +324,14 @@ internal fun FoodListPrototypeHome(
                     if (aggregation.merchants.isEmpty()) {
                         Text("该校区暂无同学推荐的商家，可切换地点或调整关键词后再试。", color = muted)
                     } else {
-                        aggregation.merchants.forEach { AggregatedPlaceCard(it, container, onMessage) }
+                        aggregation.merchants.forEach { AggregatedPlaceCard(it, container) }
                     }
                 } else if (mode == DiscoveryMode.DISHES) {
                     if (aggregation.dishes.isEmpty()) {
                         Text("该校区暂无同学推荐的美食，可切换地点或调整关键词后再试。", color = muted)
                     } else {
                         aggregation.dishes.forEach { dish ->
-                            AggregatedDishCard(dish, container, onMessage, onFollowDish = { rec -> onFollowDish(rec) })
+                            AggregatedDishCard(dish, container, onFollowDish)
                         }
                     }
                 } else {
@@ -554,10 +555,10 @@ private fun FoodListCategories(
     line: Color,
 ) {
     val categories = listOf(
-        HomeCategory("团餐", R.drawable.food_r03_thai_basil_rice, Color(0xFFFFE7B5)),
-        HomeCategory("食堂", R.drawable.food_g02_bowl, Color(0xFFDDEBD5)),
-        HomeCategory("外卖", R.drawable.food_w02_sandwich, Color(0xFFF4DFC7)),
-        HomeCategory("周边", R.drawable.food_d01_boba, Color(0xFFE5DCF3)),
+        HomeCategory("团餐", R.drawable.food_r03_thai_basil_rice, PosterPalette.categoryGroup),
+        HomeCategory("食堂", R.drawable.food_g02_bowl, PosterPalette.categoryCanteen),
+        HomeCategory("外卖", R.drawable.food_w02_sandwich, PosterPalette.categoryTakeout),
+        HomeCategory("周边", R.drawable.food_d01_boba, PosterPalette.categoryNearby),
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -831,7 +832,7 @@ private fun HomeMerchantRow(
             modifier = Modifier
                 .size(46.dp)
                 .clip(CircleShape)
-                .background(if (dark) Color(0xFF4A3B31) else Color(0xFFF4E3C8)),
+                .background(if (dark) PosterPalette.darkArtBackground else PosterPalette.artBackground),
             contentAlignment = Alignment.Center,
         ) {
             val art = preview.art ?: R.drawable.jubao_pick
@@ -852,7 +853,7 @@ private fun HomeMerchantRow(
                 preview.price,
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.ExtraBold,
-                color = Color(0xFFE8663D),
+                color = PosterPalette.categoryOrange,
             )
         }
     }

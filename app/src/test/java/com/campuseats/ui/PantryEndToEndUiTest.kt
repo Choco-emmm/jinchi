@@ -157,8 +157,8 @@ class PantryEndToEndUiTest {
         composeRule.waitForNode(hasTestTag(FoodArtTags.chosen("food_b01_rice_bread_plain")), useUnmergedTree = true)
         close()
         art("food_b01_rice_bread_plain")
-        composeRule.onNodeWithText("网格").performScrollTo().performClick()
-        composeRule.waitForText("列表")
+        composeRule.waitForText("列表").performScrollTo().performClick()
+        composeRule.waitForText("网格")
         art("food_b01_rice_bread_plain")
         open()
         composeRule.waitForText("商品选图").performScrollTo().performClick()
@@ -174,6 +174,8 @@ class PantryEndToEndUiTest {
         val mounted = mutableStateOf(true)
         composeRule.setContent { if (mounted.value) CampusEatsApp(container = container) }
         composeRule.waitForTag("home_pantry_card").performClick()
+        composeRule.waitForText("列表").performScrollTo().performClick()
+        composeRule.waitForText("网格")
         composeRule.waitForTag("pantry_card_$ITEM_ID").assert(hasText(ITEM_NAME))
         composeRule.onNodeWithTag(FoodArtTags.merchant(ITEM_ID), useUnmergedTree = true)
             .assert(hasText("冷冻 · 面包房"))
@@ -215,7 +217,7 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("pantry_partition_history").performClick()
         val oldBatch = hasAnyAncestor(hasTestTag("pantry_card_old"))
         composeRule.waitForNode(oldBatch and hasText("111"), useUnmergedTree = true)
-        for ((toggle, next) in listOf("网格" to "列表", "列表" to "网格")) {
+        for ((toggle, next) in listOf("列表" to "网格", "网格" to "列表")) {
             composeRule.onNodeWithText(toggle).performClick()
             composeRule.waitForText(next)
             composeRule.onNodeWithTag("pantry_partition_history").assertIsSelected()
@@ -252,17 +254,17 @@ class PantryEndToEndUiTest {
             hasAnyAncestor(hasTestTag("pantry_group_first")) and hasText(longName),
             useUnmergedTree = true,
         )
+        composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
+        // 同规格批次聚合进单层分组卡：插画仅在组头渲染一次，不再套卡重复。
+        composeRule.onAllNodesWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
+            .assertCountEquals(1)
+        composeRule.onNodeWithTag("pantry_card_first").assertDoesNotExist()
+        composeRule.waitForTag("pantry_group_expand_first").performClick()
         val first = composeRule.waitForTag("pantry_card_first")
         val later = composeRule.waitForTag("pantry_card_later")
         fun firstBounds() = first.fetchSemanticsNode().boundsInRoot
         fun laterBounds() = later.fetchSemanticsNode().boundsInRoot
         assertThat(firstBounds().top).isLessThan(laterBounds().top)
-        composeRule.onNodeWithText("网格").performClick()
-        composeRule.waitForText("列表")
-        composeRule.onNodeWithTag("pantry_card_$ITEM_ID").assertDoesNotExist()
-        // 同规格批次聚合进单层分组卡：插画仅在组头渲染一次，不再套卡重复。
-        composeRule.onAllNodesWithTag(FoodArtTags.image("food_b01_rice_bread_pandan"), useUnmergedTree = true)
-            .assertCountEquals(1)
         composeRule.onNodeWithTag(FoodArtTags.quantity("first"), useUnmergedTree = true).assert(hasText("4 个"))
         first.performClick()
         val name = composeRule.waitForTag("pantry_name_input").assert(hasText(longName))
@@ -274,14 +276,12 @@ class PantryEndToEndUiTest {
         assertThat(layout.hasVisualOverflow).isFalse()
         composeRule.onNodeWithTag("pantry_quantity_input").performTextReplacement("3")
         composeRule.onNodeWithTag("pantry_save_button").performClick()
-        composeRule.waitForNode(
-            hasTestTag(FoodArtTags.quantity("first")) and hasText("3 个"),
-            useUnmergedTree = true,
-        )
+        composeRule.waitForCondition("已保存该批数量") { entity("first").quantity == 3 }
         composeRule.onNodeWithText("列表").performClick()
         composeRule.waitForText("网格")
         composeRule.onNodeWithTag("pantry_search_input").assert(hasText("斑斓"))
-        composeRule.onNodeWithTag(FoodArtTags.quantity("later"), useUnmergedTree = true).assert(hasText("6 个"))
+        composeRule.waitForTag("pantry_group_expand_first").performClick()
+        composeRule.waitForNode(hasTestTag(FoodArtTags.quantity("later")) and hasText("6 个"), useUnmergedTree = true)
         composeRule.onNodeWithTag(FoodArtTags.quantity("first"), useUnmergedTree = true).assert(hasText("3 个"))
         first.performClick()
         composeRule.waitForTag("pantry_quantity_input").assert(hasText("3"))
@@ -607,12 +607,14 @@ class PantryEndToEndUiTest {
         composeRule.waitForTag("tab_PANTRY").performClick()
 
         // 第一次扣减 2 → 1；短时反馈不阻断连续操作。
+        composeRule.waitForTag("pantry_group_expand_$ITEM_ID").performClick()
         composeRule.waitForTag("pantry_consume_$secondId").performClick()
         composeRule.waitForCondition("first decrement applied") { entity(secondId).quantity == 1 }
         composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
 
         // 第二次扣减 1 → 0：目标批次归零进入历史批次，相邻条目不被误触。
-        composeRule.onNodeWithTag("pantry_consume_$secondId").performClick()
+        composeRule.waitForTag("pantry_group_expand_$ITEM_ID").performClick()
+        composeRule.waitForTag("pantry_consume_$secondId").performClick()
         composeRule.waitForCondition("second decrement depletes target") { entity(secondId).quantity == 0 }
         assertThat(entity(secondId).depletedAtEpochMillis).isNotNull()
         assertThat(entity(ITEM_ID).quantity).isEqualTo(1)
@@ -691,11 +693,12 @@ class PantryEndToEndUiTest {
         // 新版翻牌海报把囤货也做成一张牌：「就吃这个」只记「暂定」，不扣库存、不弹扣减撤回条。
         composeRule.waitForTag("eat_recommendation_card")
         fun onPantryPoster() = composeRule.onAllNodes(
-            hasTestTag("food_poster_body") and hasText(ITEM_NAME, substring = true),
+            hasAnyAncestor(hasTestTag("eat_recommendation_card")) and hasText(ITEM_NAME, substring = true),
+            useUnmergedTree = true,
         ).fetchSemanticsNodes().isNotEmpty()
         var flips = 0
         while (!onPantryPoster() && flips < 4) {
-            composeRule.onNodeWithTag("eat_next_button").performClick()
+            composeRule.waitForTag("eat_next_button").performScrollTo().performClick()
             composeRule.waitForIdle()
             flips++
         }

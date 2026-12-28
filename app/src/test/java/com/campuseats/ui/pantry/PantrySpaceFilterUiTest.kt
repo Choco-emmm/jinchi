@@ -68,10 +68,12 @@ class PantrySpaceFilterUiTest {
         composeRule.onNodeWithTag("pantry_card_f-1").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_u-1").assertIsDisplayed()
 
+        composeRule.onNodeWithTag("pantry_zone_menu").performClick()
         composeRule.onNodeWithTag("pantry_zone_UNSET").performClick()
         composeRule.onNodeWithTag("pantry_card_u-1").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_f-1").assertDoesNotExist()
 
+        composeRule.onNodeWithTag("pantry_zone_menu").performClick()
         composeRule.onNodeWithTag("pantry_zone_FRIDGE").performClick()
         composeRule.onNodeWithTag("pantry_card_f-1").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_u-1").assertDoesNotExist()

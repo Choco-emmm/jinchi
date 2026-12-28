@@ -871,7 +871,7 @@ internal fun rememberDefaultHomeSlots(
         pantryBody = { bodyModifier, contentPadding ->
             val grid by remember(container) {
                 container.preferencesRepository.observePantryGrid()
-            }.collectAsStateWithLifecycle(initialValue = false)
+            }.collectAsStateWithLifecycle(initialValue = true)
             PantryTabContent(
                 purchaseSection = { history ->
                     com.campuseats.ui.pantry.PurchaseSection(container.pantryRepository, history, showMessage)

@@ -8,7 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.CompositionLocalProvider
@@ -28,7 +28,6 @@ import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
-import com.campuseats.storage.PantrySpaceSnapshot
 import com.campuseats.storage.PantryStorageType
 import com.campuseats.storage.ReplenishmentEntry
 import com.campuseats.storage.SupplyMode
@@ -120,9 +119,22 @@ class PantryVisualProofTest {
             )
             container.pantryRepository.upsert(
                 PantryItemDraft(
+                    id = "pantry-proof-later",
+                    merchantId = profile.merchant.id,
+                    itemName = "冷冻贝果",
+                    quantity = 2,
+                    unit = "袋",
+                    storageType = PantryStorageType.FREEZER,
+                    producedOnEpochDay = today - 3,
+                    expiresOnEpochDay = today + 7,
+                    referencePriceCents = 1200,
+                ),
+            )
+            container.pantryRepository.upsert(
+                PantryItemDraft(
                     id = "pantry-proof-2",
                     merchantId = profile.merchant.id,
-                    itemName = "冷藏鲜奶",
+                    itemName = "原味酸奶",
                     quantity = 2,
                     unit = "盒",
                     storageType = PantryStorageType.FRIDGE,
@@ -135,12 +147,25 @@ class PantryVisualProofTest {
                 PantryItemDraft(
                     id = "pantry-proof-3",
                     merchantId = profile.merchant.id,
-                    itemName = "常温燕麦片",
+                    itemName = "葡萄干吐司",
                     quantity = 5,
                     unit = "包",
                     storageType = PantryStorageType.ROOM_TEMP,
                     producedOnEpochDay = today - 6,
                     expiresOnEpochDay = today + 9,
+                    referencePriceCents = 1500,
+                ),
+            )
+            container.pantryRepository.upsert(
+                PantryItemDraft(
+                    id = "pantry-proof-croissant",
+                    merchantId = profile.merchant.id,
+                    itemName = "原味可颂",
+                    quantity = 5,
+                    unit = "个",
+                    storageType = PantryStorageType.ROOM_TEMP,
+                    producedOnEpochDay = today - 6,
+                    expiresOnEpochDay = today + 4,
                     referencePriceCents = 1500,
                 ),
             )
@@ -170,18 +195,20 @@ class PantryVisualProofTest {
         lateinit var view: View
         var dark by mutableStateOf(false)
         var widthDp by mutableStateOf(360)
+        var fontScale by mutableStateOf(1.0f)
         val stock = runBlocking { container.pantryRepository.observeStock().first() }
+        val snapshot = runBlocking { container.pantrySpaceInflightService.observeSnapshot().first() }
         val depleted = runBlocking { container.pantryRepository.observeDepleted().first() }
 
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
                 CompositionLocalProvider(
-                    LocalDensity provides Density(LocalDensity.current.density, 1.0f),
+                    LocalDensity provides Density(LocalDensity.current.density, fontScale),
                 ) {
                     Box(
                         Modifier
-                            .fillMaxSize()
+                            .fillMaxHeight()
                             .background(MaterialTheme.colorScheme.background)
                             .then(if (widthDp == 320) Modifier.width(320.dp) else Modifier.fillMaxWidth()),
                     ) {
@@ -202,7 +229,7 @@ class PantryVisualProofTest {
                             onLogMeal = {},
                             onLaunchReplenishment = {},
                             onStapleFromPantry = {},
-                            spaceSnapshot = PantrySpaceSnapshot(emptyList(), emptyList()),
+                            spaceSnapshot = snapshot,
                             onSetSpaceStatus = { _, _ -> },
                             onSetSpaceCap = { _, _ -> },
                             onSetSpaceNote = { _, _ -> },
@@ -233,5 +260,9 @@ class PantryVisualProofTest {
         capture("light-320")
         composeRule.runOnIdle { dark = true }
         capture("dark-320")
+        if (grid) {
+            composeRule.runOnIdle { dark = false; fontScale = 1.4f }
+            capture("large-320")
+        }
     }
 }

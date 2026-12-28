@@ -4,6 +4,8 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.isDisplayed
+import com.campuseats.testutil.waitForCondition
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
@@ -112,15 +114,23 @@ class PantryBatchingUiTest {
     }
 
     @Test
-    fun sameSpecBatchesAggregateIntoGroupWithTotalsAndExpandedBatches() {
+    fun sameSpecBatchesShowTotalsAndOpenBatchSheet() {
         mount()
 
         composeRule.onNodeWithTag("pantry_group_a").assertIsDisplayed()
         // 组头部汇总文案为单一节点，避免与批次卡片上的到期日文案重复命中。
         composeRule.onNodeWithText("共 5 袋 · 2 批 · 5 天后到期", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_card_a").assertDoesNotExist()
+        composeRule.onNodeWithTag("pantry_group_expand_a").performClick()
+        composeRule.waitForCondition("批次面板展开") {
+            composeRule.onNodeWithTag("pantry_batch_sheet").isDisplayed()
+        }
+        composeRule.onNodeWithTag("pantry_batch_sheet").assertIsDisplayed()
         // 展开后逐批数量 / 日期 / 价格可查。
         composeRule.onNodeWithTag("pantry_card_a").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_b").assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_batch_close").performClick()
+        composeRule.onNodeWithTag("pantry_batch_sheet").assertDoesNotExist()
         // 不同来源 / 品名不强并，单批直接渲染扁平卡片，不再包外层组头和重复扣减按钮。
         composeRule.onNodeWithTag("pantry_group_c").assertIsDisplayed()
         composeRule.onNodeWithTag("pantry_card_c").assertIsDisplayed()
@@ -135,6 +145,7 @@ class PantryBatchingUiTest {
     fun nameSortOrdersGroupsByDisplayName() {
         mount()
 
+        composeRule.onNodeWithTag("pantry_sort_menu").performClick()
         composeRule.onNodeWithTag("pantry_sort_NAME").performClick()
 
         val expectedFirst = listOf("核桃", "原味贝果").minBy { it.lowercase() }

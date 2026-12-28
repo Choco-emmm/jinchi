@@ -53,7 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -911,7 +911,7 @@ internal enum class DiscoveryMode(val label: String) {
 }
 
 @Composable
-internal fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer, onMessage: (String) -> Unit) {
+internal fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -929,13 +929,10 @@ internal fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-                place.recommenders.firstOrNull()?.let { ShareOpinionsButton(container, it, false, false, onMessage) }
+                ShareOpinionsButton(container, place.name, place.recommenders, dish = false)
             }
             place.recommenders.forEach { recommendation ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { RecommendationLine(recommendation) }
-                    ShareOpinionsButton(container, recommendation, false, true, onMessage)
-                }
+                RecommendationLine(recommendation)
             }
             place.dishGroups.forEach { dish ->
                 Text(
@@ -949,7 +946,7 @@ internal fun AggregatedPlaceCard(place: AggregatedPlace, container: AppContainer
 }
 
 @Composable
-internal fun AggregatedDishCard(dish: AggregatedDish, container: AppContainer, onMessage: (String) -> Unit, onFollowDish: (CatalogRecommendation) -> Unit) {
+internal fun AggregatedDishCard(dish: AggregatedDish, container: AppContainer, onFollowDish: (CatalogRecommendation) -> Unit) {
     Card(
         shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
@@ -960,7 +957,7 @@ internal fun AggregatedDishCard(dish: AggregatedDish, container: AppContainer, o
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(dish.name, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                dish.recommenders.firstOrNull()?.let { ShareOpinionsButton(container, it, true, false, onMessage) }
+                ShareOpinionsButton(container, dish.name, dish.recommenders, dish = true)
             }
             Text(
                 "${dish.parentName} · ${dish.authorCount} 位同学推荐",
@@ -968,10 +965,7 @@ internal fun AggregatedDishCard(dish: AggregatedDish, container: AppContainer, o
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             dish.recommenders.forEach { recommendation ->
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { RecommendationLine(recommendation, dishLine = true, onFollowDish = onFollowDish) }
-                    ShareOpinionsButton(container, recommendation, true, true, onMessage)
-                }
+                RecommendationLine(recommendation, dishLine = true, onFollowDish = onFollowDish)
             }
         }
     }
@@ -1133,8 +1127,8 @@ private fun GuideDetailPane(
     val coverDraft = remember(work) { work.toCoverDraft() }
     val coverTheme = remember(coverDraft) { resolveCoverThemeCode(coverDraft) }
     val coverDrawables = rememberCoverDrawables(coverDraft, coverTheme)
-    val ink = Color(0xFF2B1B12)
-    val orange = Color(0xFFE2552B)
+    val ink = PosterPalette.ink
+    val orange = PosterPalette.listAction
     Column(
         Modifier.padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -1158,7 +1152,7 @@ private fun GuideDetailPane(
                 Icon(
                     imageVector = if (saved == null) Icons.Default.StarBorder else Icons.Default.Star,
                     contentDescription = if (saved == null) "收藏整份食单" else "移出整份收藏",
-                    tint = if (saved == null) MaterialTheme.colorScheme.onSurface else Color(0xFFF2B01E),
+                    tint = if (saved == null) MaterialTheme.colorScheme.onSurface else PosterPalette.favorite,
                 )
             }
             if (work.merchants.isNotEmpty()) ShareSelectionButton(container, work, selected, onMessage)
@@ -1184,7 +1178,7 @@ private fun GuideDetailPane(
             },
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
-            color = Color(0xFF806B5A),
+            color = PosterPalette.muted,
         )
         if (work.note.isNotBlank()) {
             Text(work.note, fontSize = 15.sp, lineHeight = 22.sp, color = ink)
@@ -1201,7 +1195,7 @@ private fun GuideDetailPane(
             Button(
                 enabled = !busy,
                 onClick = onEditOwnWork,
-                colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = Color.White),
+                colors = ButtonDefaults.buttonColors(containerColor = orange, contentColor = PosterPalette.onAction),
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().testTag("campus_detail_edit_own_work"),
             ) { Text("编辑我的食单", fontWeight = FontWeight.ExtraBold) }
@@ -1256,7 +1250,7 @@ private fun GuideDetailPane(
         Button(
             enabled = !busy,
             onClick = onCopyDraft,
-            colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = Color(0xFFFFF6E6)),
+            colors = ButtonDefaults.buttonColors(containerColor = ink, contentColor = PosterPalette.cream),
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth(),
         ) { Text("复制为我的食单", fontWeight = FontWeight.ExtraBold) }
@@ -1381,7 +1375,7 @@ private fun GuideDetailPane(
                         modifier = Modifier
                             .size(46.dp)
                             .clip(CircleShape)
-                            .background(Color(0xFFF4E3C8)),
+                            .background(PosterPalette.artBackground),
                         contentAlignment = Alignment.Center,
                     ) {
                         FoodArtImage(
@@ -1403,7 +1397,7 @@ private fun GuideDetailPane(
                         Text(
                             subtitle,
                             fontSize = 12.sp,
-                            color = Color(0xFF806B5A),
+                            color = PosterPalette.muted,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -1411,7 +1405,7 @@ private fun GuideDetailPane(
                     ShareShopButton(container, work, merchant, onMessage)
                     Checkbox(checked, null)
                 }
-                androidx.compose.material3.HorizontalDivider(color = Color(0xFFEBDCC9))
+                androidx.compose.material3.HorizontalDivider(color = PosterPalette.listDivider)
             }
         }
         Button(

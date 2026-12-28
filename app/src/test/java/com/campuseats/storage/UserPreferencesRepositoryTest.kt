@@ -529,6 +529,20 @@ class UserPreferencesRepositoryTest {
     }
 
     @Test
+    fun pantryStartsOnShelfAndRemembersExplicitListChoice() = runTest {
+        val (repository, scope) = buildRepository()
+        try {
+            assertThat(repository.observePantryGrid().first()).isTrue()
+            repository.setPantryGrid(false)
+            assertThat(repository.observePantryGrid().first()).isFalse()
+            repository.setPantryGrid(true)
+            assertThat(repository.observePantryGrid().first()).isTrue()
+        } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
     fun backgroundUpdateCheckKeys_doNotMarkOnboardingCompleted() = runTest {
         val (repository, scope) = buildRepository()
         assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()

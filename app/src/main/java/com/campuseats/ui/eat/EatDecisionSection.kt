@@ -61,7 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -1051,8 +1051,8 @@ private fun flipTransition(): ContentTransform {
 @Composable
 private fun MerchantDeck(content: @Composable () -> Unit) {
     val shape = RoundedCornerShape(20.dp)
-    val ink = Color(0xFF2B1B12)
-    val paper = Color(0xFFFFF3DC)
+    val ink = PosterPalette.ink
+    val paper = PosterPalette.posterPaper
     Box(
         Modifier.fillMaxWidth().padding(start = 2.dp, end = 5.dp, top = 1.dp, bottom = 5.dp),
     ) {
@@ -1115,12 +1115,12 @@ private fun MealDeckActionButtons(
 
 @Composable
 private fun DeckNextButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
-    val ink = Color(0xFF2B1B12)
+    val ink = PosterPalette.ink
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = Color(0xFFFFF3DC),
+            containerColor = PosterPalette.posterPaper,
             contentColor = ink,
         ),
         border = BorderStroke(1.3.dp, ink),
@@ -1143,8 +1143,8 @@ private fun DeckAskAiButton(onClick: () -> Unit, modifier: Modifier = Modifier) 
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFF1F4635),
-            contentColor = Color.White,
+            containerColor = PosterPalette.posterGreen,
+            contentColor = PosterPalette.onAction,
         ),
         contentPadding = PaddingValues(horizontal = 3.dp, vertical = 9.dp),
         modifier = modifier.heightIn(min = 42.dp),
@@ -1165,8 +1165,8 @@ private fun DeckChooseButton(onClick: () -> Unit, modifier: Modifier = Modifier)
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
         colors = ButtonDefaults.buttonColors(
-            containerColor = Color(0xFFF1683A),
-            contentColor = Color.White,
+            containerColor = PosterPalette.posterOrange,
+            contentColor = PosterPalette.onAction,
         ),
         contentPadding = PaddingValues(horizontal = 4.dp, vertical = 9.dp),
         modifier = modifier.heightIn(min = 42.dp),
@@ -1207,8 +1207,8 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
     }
     val merchant = recommendation.profile.merchant
     val compact = LocalDensity.current.fontScale > 1.25f
-    val ink = Color(0xFF2B1B12)
-    val paper = Color(0xFFFFF3DC)
+    val ink = PosterPalette.ink
+    val paper = PosterPalette.posterPaper
     Column(
         modifier = Modifier.fillMaxWidth(),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -1219,7 +1219,7 @@ private fun RecommendationBody(recommendation: Recommendation, zone: java.time.Z
                 .fillMaxWidth()
                 .padding(horizontal = 10.dp)
                 .height(if (compact) 150.dp else 186.dp)
-                .background(Color(0xFFFFD447), RoundedCornerShape(14.dp)),
+                .background(PosterPalette.posterYellow, RoundedCornerShape(14.dp)),
             contentAlignment = Alignment.Center,
         ) {
             RecommendationArt(recommendation, Modifier.size(if (compact) 104.dp else 152.dp))

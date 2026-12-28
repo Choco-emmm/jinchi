@@ -1303,11 +1303,17 @@ class DiscoveryUiTest {
         compose.waitForText("2 位同学推荐").assertIsDisplayed()
         compose.onNodeWithText("锅气足", substring = true).assertIsDisplayed()
         compose.onNodeWithText("份量足", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("分享泰岛蛋").assertCountEquals(1)
+        compose.onNodeWithContentDescription("分享泰岛蛋").performClick()
+        compose.waitForText("优先展示乙 · 乙合集").performClick()
+        compose.waitForText("分享乙的推荐").assertIsDisplayed()
+        compose.onNodeWithText("取消").performClick()
 
         compose.onNodeWithTag("discovery_mode_DISHES").performClick()
         compose.waitForText("打抛饭").assertIsDisplayed()
         compose.onNodeWithText("香辣下饭", substring = true).assertIsDisplayed()
         compose.onNodeWithText("价格划算", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithContentDescription("分享打抛饭").assertCountEquals(1)
     }
 
     @Test

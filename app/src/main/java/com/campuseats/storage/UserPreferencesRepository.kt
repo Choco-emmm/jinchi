@@ -482,8 +482,8 @@ class UserPreferencesRepository(
         }
     }
 
-    /** 保存个人选餐习惯，不改变候选池规则、记餐、团餐活动或提醒设置。 */
-    fun observePantryGrid(): Flow<Boolean> = dataStore.data.map { it[KEY_PANTRY_GRID] == true }
+    /** 未选择过布局时展示食品架，保留用户明确选择的单列列表。 */
+    fun observePantryGrid(): Flow<Boolean> = dataStore.data.map { it[KEY_PANTRY_GRID] ?: true }
 
     suspend fun setPantryGrid(enabled: Boolean) {
         dataStore.edit { it[KEY_PANTRY_GRID] = enabled }

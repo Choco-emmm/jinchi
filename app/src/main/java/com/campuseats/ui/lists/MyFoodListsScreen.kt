@@ -50,6 +50,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
@@ -120,11 +121,11 @@ fun MyFoodListsScreen(
     var showFavorites by remember { mutableStateOf(false) }
     var tabSaved by remember { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
-    val cream = if (dark) Color(0xFF2E2520) else HomeCream
-    val paper = if (dark) Color(0xFF3A2F29) else HomePaper
-    val ink = if (dark) Color(0xFFFFF6E6) else HomeInk
-    val muted = if (dark) Color(0xFFD8C4B2) else HomeMuted
-    val line = if (dark) Color(0xFF5A4A3F) else HomeLine
+    val cream = if (dark) PosterPalette.darkCream else HomeCream
+    val paper = if (dark) PosterPalette.darkPaper else HomePaper
+    val ink = if (dark) PosterPalette.cream else HomeInk
+    val muted = if (dark) PosterPalette.darkMuted else HomeMuted
+    val line = if (dark) PosterPalette.darkLine else HomeLine
     val filteredItems = remember(items, searchQuery) {
         filterMyFoodLists(items, searchQuery)
     }
@@ -444,7 +445,7 @@ private fun FavoritesBanner(places: Int, items: Int, onClick: () -> Unit) {
                 val rows = (size.height / cell).toInt() + 1
                 for (r in 0 until rows) for (c in 0 until cols) {
                     if ((r + c) % 2 == 0) {
-                        drawRect(Color(0x332B1B12), topLeft = Offset(c * cell, r * cell), size = Size(cell, cell))
+                        drawRect(PosterPalette.inkShade, topLeft = Offset(c * cell, r * cell), size = Size(cell, cell))
                     }
                 }
             }

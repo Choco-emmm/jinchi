@@ -170,6 +170,7 @@ class GroupBuyHomeVisualRefactorUiTest {
         widthDp: Int = 360,
         viewportHeightDp: Int = 712,
         includeQuickCapture: Boolean = false,
+        dismissed: Set<String> = emptySet(),
         onOpenActivity: (GroupBuyActivity) -> Unit = {},
     ) {
         rule.setContent {
@@ -206,6 +207,7 @@ class GroupBuyHomeVisualRefactorUiTest {
                                 pickupPointName = { id -> pickupPoints.firstOrNull { it.id == id }?.name },
                                 onConvertLead = { _, _, _, _, _, _ -> },
                                 onDiscardLead = {},
+                                dismissedActivityIds = dismissed,
                                 onOpenActivity = onOpenActivity,
                                 onCreateActivity = {},
                                 onSetDisposition = { _, _ -> },
@@ -247,8 +249,20 @@ class GroupBuyHomeVisualRefactorUiTest {
             onOpenActivity = { opened += it.id },
         )
 
-        rule.onNodeWithTag("group_chalkboard").assertIsDisplayed().performClick()
+        rule.onNodeWithText("今天午餐 · 还有 15 分钟截单", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithText("11:30", useUnmergedTree = true).assertIsDisplayed()
+        val board = rule.onNodeWithTag("group_chalkboard")
+        assertThat(board.getBoundsInRoot().top.value)
+            .isAtLeast(rule.onNodeWithTag("group_filter_toggle").getBoundsInRoot().bottom.value)
+        board.assertIsDisplayed().performClick()
         assertThat(opened).containsExactly("a-urgent")
+    }
+
+    @Test
+    fun chalkboard_doesNotResurfaceDismissedMeals() {
+        mount(visualUrgentActivities(), visualMerchants(), dismissed = setOf("a1"))
+        rule.onNodeWithTag("group_chalkboard").assertDoesNotExist()
+        rule.onNodeWithText("一饭小厨").assertIsDisplayed()
     }
 
     @Test

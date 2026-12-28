@@ -6,7 +6,10 @@ import java.io.File
 import java.security.MessageDigest
 
 /** Stable local fingerprint for a compressed screenshot copy. */
-suspend fun screenshotFingerprint(path: String): String? = withContext(Dispatchers.IO) {
+suspend fun screenshotFingerprint(
+    path: String,
+    dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
+): String? = withContext(dispatcher) {
     runCatching {
         val digest = MessageDigest.getInstance("SHA-256")
         File(path).inputStream().buffered().use { input ->

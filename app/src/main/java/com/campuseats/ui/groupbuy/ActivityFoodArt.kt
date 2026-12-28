@@ -13,6 +13,7 @@ import com.campuseats.ui.components.FoodArtImage
 internal fun ActivityFoodArt(
     activity: GroupBuyActivity?,
     orders: List<GroupBuyOrder> = emptyList(),
+    modifier: Modifier = Modifier.size(36.dp),
 ) {
     // 只取本场首个完整品名。没有订单时沿用翻牌的本场摘要，不借用商家代表图。
     val item = orders.asSequence()
@@ -25,6 +26,6 @@ internal fun ActivityFoodArt(
             item = item?.name.orEmpty(),
             dish = if (item == null) activity?.summary.orEmpty() else "",
         ),
-        modifier = Modifier.size(36.dp),
+        modifier = modifier,
     )
 }

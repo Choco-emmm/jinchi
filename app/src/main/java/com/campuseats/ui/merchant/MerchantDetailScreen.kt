@@ -74,7 +74,7 @@ import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -295,7 +295,7 @@ fun MerchantDetailScreen(
                             Icon(
                                 imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
                                 contentDescription = if (isFavorite) "取消收藏商家" else "收藏商家",
-                                tint = if (isFavorite) Color(0xFFF2B01E) else MaterialTheme.colorScheme.onSurface,
+                                tint = if (isFavorite) PosterPalette.favorite else MaterialTheme.colorScheme.onSurface,
                             )
                         }
                         shareAction()
@@ -367,8 +367,8 @@ fun MerchantDetailScreen(
             // 第二轮原型商家头图：奶油底 + 大字店名 + 大幅食物插画；编辑与更多收在头图右上，不占顶栏。
             Card(
                 shape = RoundedCornerShape(20.dp),
-                colors = CardDefaults.cardColors(containerColor = Color(0xFFF3E7D3)),
-                border = BorderStroke(1.dp, Color(0xFFE6D5BC)),
+                colors = CardDefaults.cardColors(containerColor = PosterPalette.merchantPaper),
+                border = BorderStroke(1.dp, PosterPalette.merchantBorder),
                 modifier = Modifier.fillMaxWidth().testTag("merchant_hero_card"),
             ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
@@ -383,7 +383,7 @@ fun MerchantDetailScreen(
                                 profile.merchant.supplyMode.displayName
                             },
                             fontSize = 12.sp,
-                            color = Color(0xFF6B5745),
+                            color = PosterPalette.merchantCaption,
                             modifier = Modifier.weight(1f),
                         )
                         IconButton(
@@ -393,7 +393,7 @@ fun MerchantDetailScreen(
                             Icon(
                                 Icons.Default.Edit,
                                 contentDescription = "编辑商家",
-                                tint = Color(0xFF6B5745),
+                                tint = PosterPalette.merchantCaption,
                                 modifier = Modifier.size(18.dp),
                             )
                         }
@@ -411,13 +411,13 @@ fun MerchantDetailScreen(
                                 fontSize = 28.sp,
                                 lineHeight = 31.sp,
                                 fontWeight = FontWeight.ExtraBold,
-                                color = Color(0xFF2B1B12),
+                                color = PosterPalette.ink,
                             )
                             if (profile.merchant.aliases.isNotEmpty()) {
                                 Text(
                                     text = profile.merchant.aliases.joinToString(" / "),
                                     style = MaterialTheme.typography.bodySmall,
-                                    color = Color(0xFF6B5745),
+                                    color = PosterPalette.merchantCaption,
                                     maxLines = 2,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -441,11 +441,11 @@ fun MerchantDetailScreen(
                 Text(
                     "整理到食单",
                     fontWeight = FontWeight.ExtraBold,
-                    color = Color(0xFFD9562B),
+                    color = PosterPalette.merchantAction,
                     fontSize = 15.sp,
                 )
                 Spacer(Modifier.weight(1f))
-                Text("＋", color = Color(0xFFD9562B), fontWeight = FontWeight.Bold)
+                Text("＋", color = PosterPalette.merchantAction, fontWeight = FontWeight.Bold)
             }
             DetailSectionHeader("概览", "detail_overview_section")
             // Profile overview card

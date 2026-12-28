@@ -1,5 +1,7 @@
 package com.campuseats.ui.settings
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -206,12 +208,16 @@ internal fun OpenShopCode(
 
 @Composable
 internal fun ShareOpinionsButton(
-    container: AppContainer, rec: CatalogRecommendation, dish: Boolean, focus: Boolean, onMessage: (String) -> Unit,
+    container: AppContainer, name: String, recommendations: List<CatalogRecommendation>, dish: Boolean,
 ) {
-    var open by remember { mutableStateOf(false) }
-    val title = if (focus) "分享${rec.author}的推荐" else "分享大家的推荐"
-    IconButton(onClick = { open = true }) { Icon(Icons.Default.Share, contentDescription = title) }
+    val first = recommendations.firstOrNull() ?: return
+    var open by remember(recommendations) { mutableStateOf(false) }
+    IconButton(onClick = { open = true }) { Icon(Icons.Default.Share, contentDescription = "分享$name") }
     if (!open) return
+    var preferred by remember { mutableStateOf<CatalogRecommendation?>(null) }
+    val rec = preferred ?: first
+    val focus = preferred != null
+    val title = if (focus) "分享${rec.author}的推荐" else "分享$name"
     val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -219,7 +225,17 @@ internal fun ShareOpinionsButton(
         onDismissRequest = { if (!busy) open = false },
         title = { Text(title) },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (recommendations.size > 1) {
+                    TextButton(enabled = !busy, onClick = { preferred = null; error = null }) {
+                        Text(if (focus) "全部推荐" else "✓ 全部推荐")
+                    }
+                    recommendations.forEach { option ->
+                        TextButton(enabled = !busy, onClick = { preferred = option; error = null }) {
+                            Text((if (preferred == option) "✓ " else "") + "优先展示${option.author} · ${option.workName}")
+                        }
+                    }
+                }
                 Text(if (focus) "优先展示${rec.author}在《${rec.workName}》中的观点，同时保留其他同学的推荐。"
                     else "展示同校区当前公开的推荐，作者修订后会同步更新。")
                 Text("口令可转发，不含个人评价或联系方式。卸载今吃后可能无法撤销。")

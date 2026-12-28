@@ -25,6 +25,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -65,11 +66,11 @@ internal fun DirectoryHeader(
     val inSquare = onOpenCanteens != null
     var expanded by remember { mutableStateOf(false) }
     val dark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
-    val selectedInk = if (inSquare && !dark) Color(0xFF9A6A00) else MaterialTheme.colorScheme.primary
+    val selectedInk = if (inSquare && !dark) PosterPalette.selectedPlace else MaterialTheme.colorScheme.primary
     Row(
         Modifier
             .fillMaxWidth()
-            .background(if (inSquare) (if (dark) MaterialTheme.colorScheme.surface else Color(0xFFFFF6E6)) else Color.Transparent)
+            .background(if (inSquare) (if (dark) MaterialTheme.colorScheme.surface else PosterPalette.cream) else Color.Transparent)
             .padding(horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

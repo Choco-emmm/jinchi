@@ -37,7 +37,6 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.campuseats.capture.MealPhotoPort
-import com.campuseats.capture.screenshotFingerprint
 import com.campuseats.core.Money
 import com.campuseats.core.VisionDecision
 import com.campuseats.core.VisionEntryDisabledException
@@ -185,7 +184,7 @@ fun PantryScreenshotImportDialog(
             imageHint = "这张截图读取失败，换一张试试"
             return
         }
-        val fingerprint = screenshotFingerprint(saved)
+        val fingerprint = recognition.fingerprint(saved)
         if (fingerprint != null && rows.any { it.sourceScreenshotHash == fingerprint }) {
             scanBusy = false
             scanNotice = "这张截图已经识别过，下方清单就是上次识别结果，没有重复添加商品"

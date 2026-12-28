@@ -32,7 +32,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -111,11 +111,11 @@ internal fun FoodPoster(
         tilt.snapTo(-32f)
         tilt.animateTo(0f, tween(180))
     }
-    val ink = Color(0xFF2B1B12)
-    val paper = Color(0xFFFFF3DC)
-    val yellow = Color(0xFFFFD447)
-    val green = Color(0xFF1F4635)
-    val orange = Color(0xFFF1683A)
+    val ink = PosterPalette.ink
+    val paper = PosterPalette.posterPaper
+    val yellow = PosterPalette.posterYellow
+    val green = PosterPalette.posterGreen
+    val orange = PosterPalette.posterOrange
     val priceCents = card.pantryItem?.referencePriceCents ?: card.referencePriceCents
     val subtitle = listOfNotNull(
         slot?.displayName,
@@ -212,7 +212,7 @@ internal fun FoodPoster(
                 Text(
                     subtitle,
                     fontSize = 12.5.sp,
-                    color = Color(0xFF6B5A4A),
+                    color = PosterPalette.posterCaption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -220,7 +220,7 @@ internal fun FoodPoster(
                     Text(
                         "暂无本场菜单",
                         fontSize = 12.5.sp,
-                        color = Color(0xFF6B5A4A),
+                        color = PosterPalette.posterCaption,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -229,7 +229,7 @@ internal fun FoodPoster(
                     fact,
                     modifier = Modifier.testTag("flip_fact_reason"),
                     fontSize = 12.sp,
-                    color = Color(0xFF6B5A4A),
+                    color = PosterPalette.posterCaption,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -259,7 +259,7 @@ internal fun FoodPoster(
                         shape = shape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = green,
-                            contentColor = Color.White,
+                            contentColor = PosterPalette.onAction,
                         ),
                         contentPadding = padding,
                     ) {
@@ -271,7 +271,7 @@ internal fun FoodPoster(
                         shape = shape,
                         colors = ButtonDefaults.buttonColors(
                             containerColor = orange,
-                            contentColor = Color.White,
+                            contentColor = PosterPalette.onAction,
                         ),
                         contentPadding = padding,
                     ) {

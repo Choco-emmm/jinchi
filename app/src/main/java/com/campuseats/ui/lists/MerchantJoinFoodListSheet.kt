@@ -34,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import com.campuseats.ui.theme.PosterPalette
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
@@ -71,11 +72,11 @@ fun MerchantJoinFoodListSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFFFFF6E6),
+        containerColor = PosterPalette.cream,
     ) {
-        val ink = Color(0xFF2B1B12)
-        val muted = Color(0xFF806B5A)
-        val orange = Color(0xFFE2552B)
+        val ink = PosterPalette.ink
+        val muted = PosterPalette.muted
+        val orange = PosterPalette.listAction
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -110,7 +111,7 @@ fun MerchantJoinFoodListSheet(
                             if (busy) return@clickable
                             busy = true
                             scope.launch {
-                                val now = System.currentTimeMillis()
+                                val now = container.clock.nowEpochMillis()
                                 val draft = CampusListDraft(
                                     id = UUID.randomUUID().toString(),
                                     name = "我的${merchantName}食单",
@@ -193,11 +194,11 @@ private fun JoinDraftRow(
 ) {
     val theme = draft.cover?.illustration ?: FoodListCoverTheme.STICKER_COLLAGE
     val bg = when (theme) {
-        FoodListCoverTheme.WRAPPING_PAPER -> Color(0xFFDCCBFA)
-        FoodListCoverTheme.MENU_CHALKBOARD -> Color(0xFF1F523D)
-        FoodListCoverTheme.RETRO_POSTER -> Color(0xFFFF7A5E)
-        FoodListCoverTheme.JUBAO_THEME -> Color(0xFFA9CFA0)
-        else -> Color(0xFFFFD447)
+        FoodListCoverTheme.WRAPPING_PAPER -> PosterPalette.coverLavender
+        FoodListCoverTheme.MENU_CHALKBOARD -> PosterPalette.coverGreen
+        FoodListCoverTheme.RETRO_POSTER -> PosterPalette.coverCoral
+        FoodListCoverTheme.JUBAO_THEME -> PosterPalette.coverMint
+        else -> PosterPalette.posterYellow
     }
     val art = when (theme) {
         FoodListCoverTheme.WRAPPING_PAPER -> R.drawable.food_w02_sandwich

@@ -31,6 +31,10 @@ class OrderRecognitionService(
     private val imageDispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO,
 ) {
 
+    /** 同一张截图的去重和识别共用图片调度器。 */
+    internal suspend fun fingerprint(imagePath: String): String? =
+        com.campuseats.capture.screenshotFingerprint(imagePath, imageDispatcher)
+
     suspend fun recognize(imagePath: String): Result<OrderRecognition> {
         val env = resolveVision()
         return when (val decision = VisionRecognitionPolicy.decideImage(env)) {
