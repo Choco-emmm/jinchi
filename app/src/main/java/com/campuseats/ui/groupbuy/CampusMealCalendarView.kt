@@ -63,7 +63,8 @@ internal fun CampusMealCalendarView(
         CampusMealCalendar.build(activities, nowEpochMillis, zoneId, isHistory)
     }
 
-    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.ALL) }
+    // 默认落在「今天」，用户仍可切到明天 / 本周 / 本月 / 全部查看其他日期。
+    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.TODAY) }
     val visible = remember(model, mode, todayEpochDay) {
         CampusMealCalendar.filterByRange(model, mode.range(todayEpochDay))
     }

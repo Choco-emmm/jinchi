@@ -853,6 +853,10 @@ class GroupBuyCaptureService(
         val lead = persistLead(
             text, result.candidateMerchantName, source, imageUri, effectiveMatch, allMerchants, result.slots,
             result.matchedHit,
+            // 已绑定来源在 NEUTRAL 等非自动路径下 effectiveMatch 为空时，仍按渠道绑定保留 merchantId。
+            leadMatch = effectiveMatch ?: watchProfile?.let {
+                MerchantMatch(it, MerchantMatchTier.CHANNEL_BINDING, sourceKey ?: it.merchant.name)
+            },
         )
         val isNewLead = lead.id !in beforeLeadIds
         val reason = when {
@@ -2328,10 +2332,11 @@ class GroupBuyCaptureService(
         allMerchants: List<MerchantProfile>,
         slots: List<ParsedSlot>,
         hit: KeywordHit?,
+        leadMatch: MerchantMatch? = match,
     ): CaptureLead {
-        val boundMerchantId = match?.profile?.merchant?.id?.takeIf { match.autoPromotable }
+        val boundMerchantId = leadMatch?.profile?.merchant?.id?.takeIf { leadMatch.autoPromotable }
         val fuzzyIds = buildList {
-            match?.takeIf { it.tier == MerchantMatchTier.FUZZY }?.let { add(it.profile.merchant.id) }
+            leadMatch?.takeIf { it.tier == MerchantMatchTier.FUZZY }?.let { add(it.profile.merchant.id) }
             addAll(matcher.fuzzyCandidates(candidateName, allMerchants).map { it.merchant.id })
         }.distinct()
         return leadRepository.createLead(
@@ -2339,8 +2344,8 @@ class GroupBuyCaptureService(
             rawText = text,
             imageUri = imageUri,
             merchantId = boundMerchantId,
-            candidateMerchantName = match?.profile?.merchant?.name ?: candidateName,
-            matchTier = match?.tier,
+            candidateMerchantName = leadMatch?.profile?.merchant?.name ?: candidateName,
+            matchTier = leadMatch?.tier,
             candidateMerchantIds = fuzzyIds,
             slots = slots.map { it.toLeadSlot() },
             hitKeyword = hit?.keyword,

@@ -332,6 +332,7 @@ fun GroupBuysAndLeadsSection(
         if (leads.isNotEmpty()) {
             LeadInboxSection(
                 leads = leads,
+                autoExpand = segment == ActivityListSegment.PENDING_VERIFICATION,
                 activities = activities,
                 merchants = merchants,
                 zoneId = zoneId,
@@ -537,23 +538,54 @@ fun GroupBuysAndLeadsSection(
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
                 TextButton(onClick = { view = GroupView.LIST }, modifier = Modifier.testTag("group_view_list")) {
                     Text("返回列表")
                 }
-                listOf(GroupView.CAMPUS, GroupView.ONLINE).forEach { target ->
-                    val campus = target == GroupView.CAMPUS
-                    val active = view == target
-                    Text(
-                        if (campus) "团餐日历" else "团购日历",
-                        modifier = Modifier.weight(1f)
-                            .selectable(active, role = Role.Tab) { view = target }
-                            .testTag(if (campus) "section_view_calendar" else "group_view_calendar")
-                            .padding(vertical = 10.dp),
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                        fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
-                        color = if (active) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                // 统一日历视图内的「团餐 / 线上团购」分段切换：分段容器 + 选中态实心药丸。
+                Row(
+                    modifier = Modifier
+                        .background(
+                            MaterialTheme.colorScheme.surfaceContainerHighest,
+                            RoundedCornerShape(999.dp),
+                        )
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    listOf(GroupView.CAMPUS, GroupView.ONLINE).forEach { target ->
+                        val campus = target == GroupView.CAMPUS
+                        val active = view == target
+                        Box(
+                            modifier = Modifier
+                                .background(
+                                    if (active) {
+                                        MaterialTheme.colorScheme.primary
+                                    } else {
+                                        androidx.compose.ui.graphics.Color.Transparent
+                                    },
+                                    RoundedCornerShape(999.dp),
+                                )
+                                .selectable(active, role = Role.Tab) { view = target }
+                                .testTag(if (campus) "section_view_calendar" else "group_view_calendar")
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = if (campus) "团餐" else "线上团购",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Normal,
+                                color = if (active) {
+                                    MaterialTheme.colorScheme.onPrimary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -1284,6 +1316,7 @@ private fun SectionHeader(title: String, subtitle: String, modifier: Modifier = 
 @Composable
 private fun LeadInboxSection(
     leads: List<CaptureLead>,
+    autoExpand: Boolean = false,
     activities: List<GroupBuyActivity>,
     merchants: List<MerchantProfile>,
     zoneId: ZoneId,
@@ -1306,9 +1339,45 @@ private fun LeadInboxSection(
     onMuteGroup: (String) -> Unit,
     onOpenKeywordLexicon: () -> Unit,
 ) {
-    if (leads.isNotEmpty()) {
-        SectionHeader(title = "新消息", subtitle = "待核实 ${leads.size} 条")
+    if (leads.isEmpty()) return
+    // 默认折叠为一行摘要条；进入「待核实」分段时自动展开，用户仍可手动展开 / 收起。
+    var expanded by rememberSaveable { mutableStateOf(autoExpand) }
+    LaunchedEffect(autoExpand) {
+        if (autoExpand) expanded = true
     }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("lead_inbox_bar"),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (expanded) {
+            SectionHeader(
+                title = "新消息",
+                subtitle = "待核实 ${leads.size} 条",
+                modifier = Modifier.weight(1f),
+            )
+        } else {
+            Text(
+                text = "新消息 · 待核实 ${leads.size} 条",
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f),
+            )
+        }
+        TextButton(
+            onClick = { expanded = !expanded },
+            contentPadding = PaddingValues(horizontal = 8.dp),
+            modifier = Modifier.testTag("lead_inbox_toggle"),
+        ) {
+            Text(if (expanded) "收起" else "展开查看")
+        }
+    }
+    if (!expanded) return
 
     if (selectedLeadIds.isNotEmpty()) {
         Card(

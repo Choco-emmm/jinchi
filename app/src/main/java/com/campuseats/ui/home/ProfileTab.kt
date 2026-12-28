@@ -62,7 +62,7 @@ import java.time.ZoneId
 
 /**
  * 「我的」Tab：问候概览、快捷入口与饮食手账在上，我的食单与常用设置按分组收纳。
- * 商家库在一级「商家」Tab；作者账号收纳在创作中心内，不占用主「我的」页。
+ * 商家库在一级「商家」Tab，作者账号收纳在「我的食单」内。
  */
 @Composable
 fun ProfileTabBody(
@@ -104,6 +104,7 @@ fun ProfileTabBody(
     onOpenCalendar: () -> Unit = {},
     onSaveProfile: (LocalProfile) -> Unit = {},
     onToggleHideAmounts: (Boolean) -> Unit = {},
+    onOpenOnboarding: (() -> Unit)? = null,
 ) {
     var privacyDisclosureOpen by remember { mutableStateOf(false) }
     var profileEditorOpen by remember { mutableStateOf(false) }
@@ -219,51 +220,44 @@ fun ProfileTabBody(
             )
         }
 
-        SectionLabel("我的食单")
-        myListsEntry?.invoke() ?: ProfileEntryCard(
-            title = "我的食单",
-            description = "已导入的食单与关注作者",
-            tag = "profile_my_lists",
-            onClick = onOpenCampusLists,
-        )
+        SectionLabel("食单")
         ProfileEntryCard(
-            title = "创作中心",
-            description = "草稿、已发布食单与作者账号",
+            title = "我的食单",
+            description = "私人食单、草稿与已发布食单",
             tag = "profile_creator",
             onClick = onOpenCreator,
         )
+        myListsEntry?.invoke() ?: ProfileEntryCard(
+            title = "食单广场",
+            description = "发现公开食单、已导入与关注作者",
+            tag = "profile_my_lists",
+            onClick = onOpenCampusLists,
+        )
 
-        SectionLabel("常用工具")
-        ProfileGroupedCard {
-            var hasPrevious = false
-            if (dailyEnabled) {
+        if (dailyEnabled || onOpenOnboarding != null) {
+            SectionLabel("常用工具")
+        }
+        if (dailyEnabled) {
+            ProfileGroupedCard {
                 ProfileGroupRow(
                     title = "用餐复盘",
                     tag = "profile_meal_review",
                     onClick = onOpenReview,
                 )
-                hasPrevious = true
-            }
-            if (dailyEnabled) {
-                if (hasPrevious) GroupRowDivider()
+                GroupRowDivider()
                 ProfileGroupRow(
                     title = "饮食日历",
                     tag = "profile_meal_calendar",
                     onClick = onOpenCalendar,
                 )
-                hasPrevious = true
             }
-            if (hasPrevious) GroupRowDivider()
-            ProfileGroupRow(
-                title = "从图文补充联系人",
-                tag = "profile_contact_extraction",
-                onClick = onOpenContactExtraction,
-            )
-            GroupRowDivider()
-            ProfileGroupRow(
-                title = "商家停止分享请求",
-                tag = "profile_contact_report",
-                onClick = onOpenContactReport,
+        }
+        if (onOpenOnboarding != null) {
+            ProfileEntryCard(
+                title = "新手引导",
+                description = "重新了解用餐场景与常用功能",
+                tag = "profile_onboarding",
+                onClick = onOpenOnboarding,
             )
         }
 
@@ -355,6 +349,12 @@ fun ProfileTabBody(
             )
             GroupRowDivider()
             ProfileGroupRow(
+                title = "从图文补充联系人",
+                tag = "profile_contact_extraction",
+                onClick = onOpenContactExtraction,
+            )
+            GroupRowDivider()
+            ProfileGroupRow(
                 title = "个人备份与恢复",
                 tag = "profile_backup",
                 onClick = onOpenBackup,
@@ -367,6 +367,12 @@ fun ProfileTabBody(
                 title = "隐私与权限说明",
                 tag = "profile_privacy",
                 onClick = { privacyDisclosureOpen = true },
+            )
+            GroupRowDivider()
+            ProfileGroupRow(
+                title = "商家停止分享请求",
+                tag = "profile_contact_report",
+                onClick = onOpenContactReport,
             )
         }
         LocalHelpEntry(onOpenByokSettings, onOpenNotifySettings)
