@@ -123,9 +123,8 @@ private fun describeMerchantSubField(
         return ParsedValidationField(owner, "取餐点", merchant?.pickupPoints?.getOrNull(vIndex))
     }
 
-    GROUPS_PATTERN.matchEntire(subPath)?.let { match ->
-        val vIndex = match.groupValues[1].toIntOrNull() ?: 0
-        return ParsedValidationField(owner, "群组信息", merchant?.groups?.getOrNull(vIndex))
+    GROUPS_PATTERN.matchEntire(subPath)?.let {
+        return ParsedValidationField(owner, "群组信息")
     }
 
     return when {

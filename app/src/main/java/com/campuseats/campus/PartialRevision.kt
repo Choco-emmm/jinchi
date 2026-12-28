@@ -711,8 +711,8 @@ suspend fun submitPartialRevision(
         } else {
             val msg = formatCampusValidationError(
                 error = error,
-                merchants = payload.content.merchants,
-                recommendations = payload.content.recommendations,
+                merchants = payload.submission.merchants,
+                recommendations = payload.submission.recommendations,
                 suffix = "，本地草稿已保留",
             )
             PartialSubmitOutcome.Failed(msg, draft)
