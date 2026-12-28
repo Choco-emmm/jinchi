@@ -19,8 +19,8 @@ import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.waitForTag
+import com.campuseats.ui.merchant.MerchantDirectory
 import com.campuseats.ui.merchant.MerchantEditorScreen
-import com.campuseats.ui.merchant.MerchantListScreen
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -89,7 +89,7 @@ class MerchantRetailBrandUiTest {
             val visible: List<MerchantProfile> = all.filter {
                 filter.supplyMode == null || it.merchant.supplyMode == filter.supplyMode
             }
-            MerchantListScreen(
+            MerchantDirectory(
                 merchants = visible,
                 groups = emptyList(),
                 filter = filter,
@@ -105,7 +105,7 @@ class MerchantRetailBrandUiTest {
 
         composeRule.onNodeWithTag("merchant_card_retail-1").assertExists()
 
-        composeRule.onAllNodesWithText("零售品牌").onFirst().performClick()
+        composeRule.onAllNodesWithText("零售品牌").onFirst().performScrollTo().performClick()
 
         assertThat(filterState.value.supplyMode).isEqualTo(SupplyMode.RETAIL_BRAND)
         composeRule.onNodeWithTag("merchant_card_retail-1").assertExists()

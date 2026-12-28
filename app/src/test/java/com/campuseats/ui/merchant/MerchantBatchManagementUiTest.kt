@@ -40,7 +40,7 @@ class MerchantBatchManagementUiTest {
         val a = TestFixtures.merchantProfile(id = "m-1", name = "卷满满", supplyMode = SupplyMode.DELIVERY)
         val b = TestFixtures.merchantProfile(id = "m-2", name = "花溪王", supplyMode = SupplyMode.DELIVERY)
         composeRule.setThemedContent {
-            MerchantListScreen(
+            MerchantDirectory(
                 merchants = listOf(a, b),
                 groups = listOf(CustomGroup(id = "g-1", name = "聚餐", sortOrder = 0, createdAtEpochMillis = 0L)),
                 filter = MerchantFilter(),
@@ -56,7 +56,6 @@ class MerchantBatchManagementUiTest {
                 onBatchSetArchived = onBatchSetArchived,
                 onBatchAssignGroup = onBatchAssignGroup,
                 onBringToListEditor = onBringToListEditor,
-                showTopBar = false,
             )
         }
     }

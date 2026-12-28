@@ -20,6 +20,9 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 
+. (Join-Path $PSScriptRoot "script-env.ps1")
+Add-SystemPathEntries
+
 function Get-JavaMajorVersion([string]$javaHome) {
     $javaExe = Join-Path $javaHome "bin\java.exe"
     if (-not (Test-Path $javaExe)) { return $null }
@@ -100,7 +103,10 @@ if (-not $env:ANDROID_HOME -or -not (Test-Path $env:ANDROID_HOME)) {
 . "$PSScriptRoot/build-lock.ps1"
 . "$PSScriptRoot/test-evidence.ps1"
 
-if (!$GradleArgs) { $GradleArgs = @('verifyCampus') }
+# 没写任务名时默认跑 verifyCampus；只传选项（如 --console=plain）也算没写任务，避免空构建打印 BUILD SUCCESSFUL。
+$hasTask = @($GradleArgs | Where-Object { $_ -and -not $_.StartsWith('-') }).Count -gt 0
+$asksForHelp = @($GradleArgs | Where-Object { $_ -in @('-h', '--help', '-v', '--version', '-?') }).Count -gt 0
+if (-not $hasTask -and -not $asksForHelp) { $GradleArgs = @('verifyCampus') + @($GradleArgs) }
 if ($Constrained) {
     $GradleArgs += @('--max-workers=2','--build-cache','-Pkotlin.compiler.execution.strategy=in-process',
         '-Dorg.gradle.jvmargs=-Xmx5500m -XX:MaxMetaspaceSize=1024m -Dfile.encoding=UTF-8')
@@ -156,7 +162,7 @@ try {
         $apk = Join-Path $repoRoot 'app/build/outputs/apk/debug/app-debug.apk'
         if (!$exitCode -and $tasks[':app:assembleDebug'] -in 'executed','UP-TO-DATE','FROM-CACHE' -and
             (Test-Path -LiteralPath $apk -PathType Leaf)) {
-            $sha = (Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()
+            $sha = Get-Sha256Hex $apk
             $manifest = Join-Path $dir "apk-$sha.json"
             $fullPlan = $tasks[':verifyCampus'] -eq 'executed' -and
                 !($GradleArgs -match '^(--tests|--exclude-task|-x|--dry-run|-m)($|=)') -and

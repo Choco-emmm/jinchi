@@ -25,6 +25,9 @@ $ErrorActionPreference = "Stop"
 $RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
 $SiteSource = Join-Path $RepoRoot "design\site-433"
 
+. (Join-Path $PSScriptRoot "script-env.ps1")
+Add-SystemPathEntries
+
 if (-not $DeployHost) { throw "缺少服务器地址：请传入 -DeployHost 或设置环境变量 JINCHI_DEPLOY_HOST" }
 if (-not $RemotePath) { throw "缺少远端目录：请传入 -RemotePath 或设置环境变量 JINCHI_DEPLOY_PATH" }
 if (-not $KeyPath -or -not (Test-Path $KeyPath)) { throw "缺少 SSH 私钥：请传入 -KeyPath 或设置环境变量 JINCHI_DEPLOY_KEY" }
@@ -99,7 +102,7 @@ try {
         $apkRel = $manifest.latest.apkUrl
         $expectedSha = $manifest.latest.sha256.ToLower()
         $localVersionedApk = Join-Path $distDir ($apkRel -replace '/', '\')
-        $localSha = (Get-FileHash $localVersionedApk -Algorithm SHA256).Hash.ToLower()
+        $localSha = Get-Sha256Hex $localVersionedApk
         if ($localSha -ne $expectedSha) { throw "本地 APK SHA-256 不一致" }
 
         Write-Host "[3/4] 上传 $apkRel 并校验远端 SHA-256..." -ForegroundColor Cyan

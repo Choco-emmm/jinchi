@@ -53,7 +53,7 @@ import org.robolectric.annotation.Config
  * 整壳回归：在真实 Room + `CampusEatsApp(container)` 里走「详情归档 → 返回列表 →
  * 只切「含已归档」Chip（不输入搜索词）→ 归档商家带「已归档」徽标与「恢复」按钮出现」。
  *
- * 不直接挂 `MerchantListScreen`、不在测试里伪造过滤，以覆盖 `MerchantManagementTab`
+ * 不直接挂 `MerchantDirectory`、不在测试里伪造过滤，以覆盖 `MerchantManagementTab`
  * 的 filter 状态、仓库 Flow 重订阅与详情归档写库后的整条链路。
  */
 @RunWith(RobolectricTestRunner::class)

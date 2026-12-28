@@ -4,7 +4,6 @@ import android.content.Context
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -25,7 +24,7 @@ import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.uiTestRuleChain
 import com.campuseats.testutil.waitForTag
-import com.campuseats.ui.merchant.MerchantListScreen
+import com.campuseats.ui.merchant.MerchantDirectory
 import com.campuseats.ui.pantry.PantryEditorDialog
 import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
@@ -177,7 +176,7 @@ class PantryMerchantQuickCreateUiTest {
         val filterState = mutableStateOf(MerchantFilter())
 
         composeRule.setThemedContent {
-            MerchantListScreen(
+            MerchantDirectory(
                 merchants = merchants,
                 groups = emptyList(),
                 filter = filterState.value,
@@ -192,12 +191,8 @@ class PantryMerchantQuickCreateUiTest {
         }
 
         composeRule.onNodeWithTag("merchant_card_$existingMerchantId").assertIsDisplayed()
-        val createEntryTag = if (
-            composeRule.onAllNodesWithTag("merchant_create_inline_action").fetchSemanticsNodes().isNotEmpty()
-        ) "merchant_create_inline_action" else "fab_create_merchant"
-        composeRule.onNodeWithTag(createEntryTag).assertIsDisplayed()
-
-        composeRule.onNodeWithTag(createEntryTag).performClick()
+        composeRule.onNodeWithTag("merchant_add").assertIsDisplayed().performClick()
+        composeRule.waitForTag("directory_action_0").performClick()
         assertThat(onCreateMerchantCalled).isTrue()
     }
 

@@ -1,15 +1,11 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.material3.Text
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
-import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
-import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantStance
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.setThemedContent
@@ -213,84 +209,5 @@ class MerchantDetailArchiveUiTest {
         assertThat(
             composeRule.onAllNodesWithTag("detail_delete_button").fetchSemanticsNodes()
         ).hasSize(1)
-    }
-
-    @Test
-    fun archivingFromMoreMenu_thenBackToList_hidesItUntilIncludeArchivedRestoresIt() {
-        val target = TestFixtures.merchantProfile(id = "m-1", name = "家常小馆", stance = MerchantStance.TO_EXPLORE)
-        val other = TestFixtures.merchantProfile(id = "m-2", name = "在营面馆", stance = MerchantStance.FAVORITE)
-        val profiles = mutableStateOf(listOf(target, other))
-        val filterState = mutableStateOf(MerchantFilter())
-        val showingDetail = mutableStateOf(false)
-        val restoreCalls = mutableListOf<String>()
-
-        fun setArchived(merchantId: String, archived: Boolean) {
-            profiles.value = profiles.value.map { profile ->
-                if (profile.merchant.id == merchantId) {
-                    profile.copy(merchant = profile.merchant.copy(isArchived = archived))
-                } else {
-                    profile
-                }
-            }
-        }
-
-        composeRule.setThemedContent {
-            if (showingDetail.value) {
-                val profile = profiles.value.first { it.merchant.id == target.merchant.id }
-                MerchantDetailScreen(
-                    profile = profile,
-                    onBack = { showingDetail.value = false },
-                    onEdit = {},
-                    onUpdateStance = {},
-                    onToggleArchive = { archived -> setArchived(target.merchant.id, archived) },
-                    onSoftDelete = {},
-                    onLaunchChannel = {},
-                    onLaunchNoteUrl = {},
-                )
-            } else {
-                val filter = filterState.value
-                MerchantListScreen(
-                    merchants = profiles.value.filter { filter.includeArchived || !it.merchant.isArchived },
-                    groups = emptyList(),
-                    filter = filter,
-                    onFilterChange = { filterState.value = it },
-                    onCreateMerchant = {},
-                    onOpenDetail = { showingDetail.value = true },
-                    onLaunchPreferred = {},
-                    onEditMerchant = {},
-                    onCreateGroup = {},
-                    onDeleteGroup = {},
-                    onRestoreMerchant = { merchantId ->
-                        restoreCalls += merchantId
-                        setArchived(merchantId, false)
-                    },
-                )
-            }
-        }
-
-        composeRule.waitForTag("merchant_card_${target.merchant.id}").performClick()
-        composeRule.waitForIdle()
-
-        // 更多菜单归档（含二次确认）后返回列表。
-        openMoreMenu()
-        composeRule.onNodeWithTag("detail_archive_button").performClick()
-        composeRule.onNodeWithTag("merchant_archive_confirm_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithContentDescription("返回").performClick()
-        composeRule.waitForIdle()
-
-        assertThat(
-            composeRule.onAllNodesWithTag("merchant_card_${target.merchant.id}").fetchSemanticsNodes()
-        ).isEmpty()
-
-        // 「含已归档」里可见，并能从列表当场恢复。
-        composeRule.onNodeWithTag("merchant_filter_include_archived").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.waitForTag("merchant_card_${target.merchant.id}").assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_restore_${target.merchant.id}").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        assertThat(restoreCalls).containsExactly(target.merchant.id)
-        assertThat(profiles.value.first { it.merchant.id == target.merchant.id }.merchant.isArchived).isFalse()
     }
 }

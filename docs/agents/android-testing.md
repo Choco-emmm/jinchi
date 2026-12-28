@@ -21,7 +21,11 @@ Check `app/src/test/java/com/campuseats/testutil/` before writing boilerplate:
 
 ## Fast feedback loop
 
-When a test fails, narrow immediately with `--tests "com.campuseats.<pkg>.<TestClass>"`, iterate until green, and run the full `.\scripts\gradle.ps1` once at the end.
+When a test fails, narrow immediately with `--tests "com.campuseats.<pkg>.<TestClass>"`, iterate until green, and run the full `.\scripts\gradle.ps1` once at the end. Passing only option flags (e.g. `--console=plain`) still runs `verifyCampus`.
+
+After deleting or renaming UI `testTag`s, run `pwsh -File scripts/check-test-tags.ps1` first. It statically checks literal test tags against production source in a few seconds (exact `testTag("...")` literals, anchored templates like `"merchant_card_${id}"`, and `tagPrefix`/`prefix`-style helper parameters; negative assertions such as `assertDoesNotExist()` are skipped), listing `file:line: tag` and exiting 1 on misses, so stale UI tests surface before the slow full run. Tags assembled at runtime from constants (`"a" + b`) stay out of scope, and the screen that owns the tag must also still be reachable from production code.
+
+PowerShell scripts in `scripts/` that contain Chinese comments must stay UTF-8 **with BOM**: Windows PowerShell 5.1 (used by the git hooks) parses BOM-less files as ANSI and fails with parse errors.
 
 ## Robolectric, Compose & DataStore rules (Do / Avoid)
 

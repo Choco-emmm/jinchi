@@ -6,7 +6,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSentiment
 import com.campuseats.storage.Merchant
@@ -15,7 +14,7 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.waitForTag
-import com.campuseats.ui.merchant.MerchantListScreen
+import com.campuseats.ui.merchant.MerchantDirectory
 import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
@@ -127,9 +126,9 @@ class MealLedgerUiTest {
     @Test
     fun merchantLibraryShowsSearchAndImportWithoutLedgerToggle() {
         composeRule.setContent {
-            MerchantListScreen(
+            MerchantDirectory(
                 merchants = listOf(profile("m-a", "甜品商家A")),
-                groups = emptyList<CustomGroup>(),
+                groups = emptyList(),
                 filter = MerchantFilter(),
                 onFilterChange = {},
                 onCreateMerchant = {},
@@ -138,14 +137,12 @@ class MealLedgerUiTest {
                 onEditMerchant = {},
                 onCreateGroup = {},
                 onDeleteGroup = {},
-                onImportFavorites = {},
             )
         }
 
         composeRule.onNodeWithTag("merchant_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_more_menu_button").assertIsDisplayed().performClick()
-        composeRule.waitForTag("merchant_batch_add_entry").performClick()
-        composeRule.waitForTag("merchant_batch_add_favorites").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_add").assertIsDisplayed().performClick()
+        composeRule.waitForTag("directory_action_1").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_section_LEDGER").assertDoesNotExist()
         composeRule.onNodeWithTag("merchant_ledger").assertDoesNotExist()
         composeRule.onNodeWithText("用餐账本").assertDoesNotExist()
