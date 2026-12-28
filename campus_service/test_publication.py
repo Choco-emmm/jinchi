@@ -94,6 +94,24 @@ class PublicationTest(test_auth.ServiceFixture):
         self.post("works/submit", token, 400, content=content)
         self.assertEqual([], self.post("works/mine", token)["works"])
 
+    def test_benign_wechat_red_packet_block_keyword_allowed(self):
+        token = self.login("redpacket@example.org")["token"]
+        content = sample()
+        content["merchants"][0]["groupTemplates"] = [
+            dict(referenceName="参考规则 1", block=["微信红包", "[微信红包]"])
+        ]
+        submitted = self.post("works/submit", token, content=content)
+        self.assertEqual("pending", submitted["status"])
+        bad = sample()
+        bad["merchants"][0]["groupTemplates"] = [
+            dict(referenceName="参考规则 1", block=["加微信123"])
+        ]
+        self.post("works/submit", token, 400, content=bad)
+        bad["merchants"][0]["groupTemplates"] = [
+            dict(referenceName="参考规则 1", block=["群聊二维码"])
+        ]
+        self.post("works/submit", token, 400, content=bad)
+
     def test_rejection_response_carries_field_and_detail(self):
         token = self.login("field@example.org")["token"]
         content = sample()
