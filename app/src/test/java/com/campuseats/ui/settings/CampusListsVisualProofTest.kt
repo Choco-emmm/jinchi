@@ -73,16 +73,37 @@ class CampusListsVisualProofTest {
                     "catalog" -> buildJsonObject {
                         put("works", Json.encodeToJsonElement(listOf(
                             com.campuseats.campus.CatalogWork(
-                                id = "work-1", school = "大学", campus = "东区", name = "食堂", author = "甲",
-                                note = "新生常吃", contentVersion = 2, updated = 1_760_000_000L,
+                                id = "work-1", school = "广工", campus = "大学城校区", name = "广工团餐大全", author = "小满", note = "新生常吃",
+                                contentVersion = 2, updated = 1_760_000_000L,
                                 schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current,
                                 merchants = listOf(
-                                    com.campuseats.campus.CatalogMerchant("e1", "食堂档口"),
-                                    com.campuseats.campus.CatalogMerchant("e2", "糖水铺"),
+                                    com.campuseats.campus.CatalogMerchant("e1", "泰岛蛋"),
+                                    com.campuseats.campus.CatalogMerchant("e2", "妈妈的味道"),
+                                    com.campuseats.campus.CatalogMerchant("e3", "青禾好食"),
+                                ),
+                                items = listOf(
+                                    com.campuseats.campus.CatalogEntry(
+                                        id = "e1", name = "泰岛蛋", canteen = "三饭", floor = "二楼",
+                                        recommendedDish = com.campuseats.storage.backup.RecommendedDish(
+                                            name = "泰式打抛饭", price = "¥12", location = "三饭二楼", reason = "锅气足",
+                                        ),
+                                    ),
+                                    com.campuseats.campus.CatalogEntry(
+                                        id = "e2", name = "妈妈的味道", canteen = "三饭", stall = "南门",
+                                        recommendedDish = com.campuseats.storage.backup.RecommendedDish(
+                                            name = "番茄牛腩饭", price = "¥15", location = "南门档口", reason = "分量大",
+                                        ),
+                                    ),
+                                    com.campuseats.campus.CatalogEntry(
+                                        id = "e3", name = "青禾好食", canteen = "二饭", floor = "一楼",
+                                        recommendedDish = com.campuseats.storage.backup.RecommendedDish(
+                                            name = "鸡腿饭", price = "¥14", location = "二饭一楼", reason = "排队快",
+                                        ),
+                                    ),
                                 ),
                             ),
                             com.campuseats.campus.CatalogWork(
-                                id = "work-2", school = "学院", campus = "西区", name = "夜宵", author = "乙",
+                                id = "work-2", school = "广工", campus = "大学城校区", name = "夜宵", author = "乙",
                                 note = "", contentVersion = 1, updated = 1_760_000_000L,
                                 schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current,
                                 merchants = listOf(com.campuseats.campus.CatalogMerchant("o1", "烧烤摊")),
@@ -114,6 +135,7 @@ class CampusListsVisualProofTest {
         lateinit var view: View
         var dark by mutableStateOf(false)
         val container = newContainer()
+        runBlocking { container.preferencesRepository.setPreferredCampus("广工", "大学城校区") }
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
@@ -147,6 +169,7 @@ class CampusListsVisualProofTest {
         lateinit var view: View
         var dark by mutableStateOf(false)
         val container = newContainer()
+        runBlocking { container.preferencesRepository.setPreferredCampus("广工", "大学城校区") }
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {

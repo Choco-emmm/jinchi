@@ -172,62 +172,61 @@ internal fun FoodListPrototypeHome(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        // 顶行：左侧地点下拉，右侧我的食单与批量入口。
+        // 顶行：左侧轻量地点下拉，右侧我的食单与批量入口。
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Surface(
-                shape = RoundedCornerShape(999.dp),
-                color = paper,
-                border = BorderStroke(1.dp, line),
+            Row(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
+                    .weight(1f)
+                    .clip(RoundedCornerShape(8.dp))
                     .clickable { showLocation = true }
-                    .testTag("food_home_location"),
+                    .testTag("food_home_location")
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Icon(Icons.Default.LocationOn, contentDescription = null, tint = muted, modifier = Modifier.size(15.dp))
-                    Text(
-                        text = locationLabel,
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Icon(Icons.Default.ChevronRight, contentDescription = "切换地点", tint = muted, modifier = Modifier.size(16.dp))
-                }
+                Icon(Icons.Default.LocationOn, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
+                Text(
+                    text = locationLabel,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                Icon(Icons.Default.ChevronRight, contentDescription = "切换地点", tint = muted, modifier = Modifier.size(16.dp))
             }
-            Spacer(Modifier.weight(1f))
             IconButton(
                 onClick = { onBulkModeChange(!bulkMode); onBulkWorksChange(emptySet()) },
-                modifier = Modifier.size(32.dp).testTag("multi_source_bulk_toggle"),
+                modifier = Modifier.size(30.dp).testTag("multi_source_bulk_toggle"),
             ) {
                 Icon(Icons.Default.MoreVert, contentDescription = "批量导入", tint = muted, modifier = Modifier.size(18.dp))
             }
-            TextButton(
-                onClick = onOpenMyLists,
-                modifier = Modifier.testTag("home_my_lists"),
-            ) {
-                Text("我的食单", fontWeight = FontWeight.ExtraBold, color = ink)
-                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = ink, modifier = Modifier.size(16.dp))
-            }
+            Text(
+                text = "我的食单 ›",
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                color = ink.copy(alpha = 0.72f),
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onOpenMyLists)
+                    .testTag("home_my_lists")
+                    .padding(horizontal = 6.dp, vertical = 6.dp),
+            )
         }
 
         // 搜索框：右侧带分享码入口。
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = paper,
-            border = BorderStroke(1.dp, line),
+            shape = RoundedCornerShape(12.dp),
+            color = cream,
+            border = BorderStroke(1.dp, ink.copy(alpha = 0.72f)),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.padding(start = 12.dp, end = 4.dp, top = 2.dp, bottom = 2.dp),
+                modifier = Modifier.padding(start = 12.dp, end = 2.dp, top = 1.dp, bottom = 1.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(Icons.Default.Search, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
@@ -235,7 +234,7 @@ internal fun FoodListPrototypeHome(
                 Box(Modifier.weight(1f)) {
                     if (query.isEmpty()) {
                         Text(
-                            "搜食单、商家或美食",
+                            "搜食单、店名、菜品或地点",
                             color = muted,
                             style = MaterialTheme.typography.bodyMedium,
                         )
@@ -554,18 +553,11 @@ private fun FoodListCategories(
     paper: Color,
     line: Color,
 ) {
-    val categories = if (isCampus) listOf(
-        HomeCategory("校园团餐", R.drawable.food_r03_thai_basil_rice, Color(0xFFFFE7B5)),
+    val categories = listOf(
+        HomeCategory("团餐", R.drawable.food_r03_thai_basil_rice, Color(0xFFFFE7B5)),
         HomeCategory("食堂", R.drawable.food_g02_bowl, Color(0xFFDDEBD5)),
-        HomeCategory("常驻外卖", R.drawable.food_w02_sandwich, Color(0xFFF4DFC7)),
-        HomeCategory("到店", R.drawable.food_d01_boba, Color(0xFFE5DCF3)),
-        HomeCategory("更多", null, Color(0xFFF1E5D4)),
-    ) else listOf(
-        HomeCategory("到店", R.drawable.food_r03_thai_basil_rice, Color(0xFFDDEBD5)),
-        HomeCategory("常驻外卖", R.drawable.food_w02_sandwich, Color(0xFFF4DFC7)),
-        HomeCategory("线上团购", R.drawable.food_b10_croissant, Color(0xFFFFE7B5)),
-        HomeCategory("零售品牌", R.drawable.food_d01_boba, Color(0xFFE5DCF3)),
-        HomeCategory("更多", null, Color(0xFFF1E5D4)),
+        HomeCategory("外卖", R.drawable.food_w02_sandwich, Color(0xFFF4DFC7)),
+        HomeCategory("周边", R.drawable.food_d01_boba, Color(0xFFE5DCF3)),
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -580,17 +572,15 @@ private fun FoodListCategories(
                 modifier = Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(10.dp))
-                    .clickable {
-                        onCategoryChange(if (selected || category.label == "更多") null else category.label)
-                    }
+                    .clickable { onCategoryChange(if (selected) null else category.label) }
                     .testTag("home_category_${category.label}"),
             ) {
                 Box(
                     modifier = Modifier
-                        .size(46.dp)
+                        .size(54.dp)
                         .clip(CircleShape)
                         .background(category.tint)
-                        .border(if (selected) 2.dp else 1.dp, if (selected) HomeYellow else line, CircleShape),
+                        .border(if (selected) 2.dp else 0.dp, if (selected) ink else Color.Transparent, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (category.art != null) {
@@ -598,17 +588,17 @@ private fun FoodListCategories(
                             painter = painterResource(category.art),
                             contentDescription = null,
                             contentScale = ContentScale.Fit,
-                            modifier = Modifier.size(38.dp),
+                            modifier = Modifier.size(44.dp),
                         )
                     } else {
                         Icon(Icons.Default.MoreVert, contentDescription = null, tint = muted, modifier = Modifier.size(22.dp))
                     }
                 }
                 Text(
-                    text = if (category.label == "校园团餐") "团餐" else if (category.label == "常驻外卖") "外卖" else if (category.label == "线上团购") "烘焙" else if (category.label == "零售品牌") "零食" else category.label,
-                    style = MaterialTheme.typography.labelSmall,
+                    text = category.label,
+                    style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold,
-                    color = if (selected) ink else muted,
+                    color = ink,
                     maxLines = 1,
                 )
             }
@@ -644,10 +634,10 @@ private fun FoodListFeed(
     val visible = if (selectedCategory == null) matches else matches.filter { work ->
         workHomeCategories(work).any { category ->
             when (selectedCategory) {
-                "校园团餐" -> category == "校园团餐"
-                "常驻外卖" -> category == "常驻外卖"
-                "线上团购" -> category == "线上团购"
-                "零售品牌" -> category == "零售品牌"
+                "团餐" -> category == "校园团餐" || category == "线上团购" || category == "团餐"
+                "食堂" -> category == "食堂"
+                "外卖" -> category == "常驻外卖" || category == "外卖"
+                "周边" -> category == "到店" || category == "零售品牌" || category == "周边"
                 else -> category == selectedCategory
             }
         }
@@ -858,9 +848,13 @@ private fun HomeMerchantRow(
             )
         }
         if (preview.price.isNotBlank()) {
-            Text(preview.price, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.ExtraBold, color = ink)
+            Text(
+                preview.price,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.ExtraBold,
+                color = Color(0xFFE8663D),
+            )
         }
-        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
     }
 }
 
@@ -1005,14 +999,27 @@ private fun rememberHomeMerchantPreviews(
                     item = dishText,
                     merchant = name,
                     aliases = entry.aliases,
-                    merchantView = true,
+                    merchantView = dishText.isBlank(),
                 )
                 val resolvedId = choices.resolve(input).id
+                val fallbackArt = listOf(
+                    R.drawable.food_r03_thai_basil_rice,
+                    R.drawable.food_g02_bowl,
+                    R.drawable.food_w02_sandwich,
+                    R.drawable.food_b10_croissant,
+                    R.drawable.food_d01_boba,
+                )
+                val art = if (resolvedId == "food_g01_plate") {
+                    fallbackArt[(name.hashCode().and(0x7fffffff)) % fallbackArt.size]
+                } else {
+                    foodPictures[resolvedId]?.drawable
+                        ?: fallbackArt[(name.hashCode().and(0x7fffffff)) % fallbackArt.size]
+                }
                 out += DerivedMerchantPreview(
                     name = name,
                     subtitle = meta.ifBlank { "${work.author.ifBlank { "同学" }}推荐" },
                     price = dish?.price?.trim().orEmpty(),
-                    art = foodPictures[resolvedId]?.drawable,
+                    art = art,
                 )
             }
         }

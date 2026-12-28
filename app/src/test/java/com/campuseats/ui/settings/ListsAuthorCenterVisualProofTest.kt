@@ -23,6 +23,9 @@ import com.campuseats.campus.FeedbackItem
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.CampusListDraft
+import com.campuseats.storage.backup.ListCover
+import com.campuseats.storage.backup.RecommendedDish
+import com.campuseats.ui.lists.FoodListCoverTheme
 import com.campuseats.storage.backup.RulePackChannel
 import com.campuseats.storage.backup.RulePackChoice
 import com.campuseats.storage.backup.RulePackMerchant
@@ -91,6 +94,38 @@ class ListsAuthorCenterVisualProofTest {
         }
     }
 
+    private fun seedCreatorDrafts(container: AppContainer) {
+        val samples = listOf(
+            Triple("广工夜宵", FoodListCoverTheme.STICKER_COLLAGE, listOf("烧烤摊" to "烤鸡腿", "糖水铺" to "芋圆糖水")),
+            Triple("三饭午餐", FoodListCoverTheme.WRAPPING_PAPER, listOf("泰岛蛋" to "泰式打抛饭", "妈妈的味道" to "番茄牛腩饭")),
+            Triple("轻食外卖", FoodListCoverTheme.MENU_CHALKBOARD, listOf("青禾好食" to "鸡腿饭", "沙拉站" to "牛油果沙拉")),
+            Triple("周边小吃", FoodListCoverTheme.RETRO_POSTER, listOf("南门肠粉" to "蛋肠", "阿婆糖水" to "芝麻糊")),
+        )
+        runBlocking {
+            samples.forEachIndexed { index, (name, theme, shops) ->
+                val merchants = shops.mapIndexed { i, (shop, dish) ->
+                    "m$i" to RulePackMerchant(
+                        name = shop,
+                        supplyMode = "CAMPUS_GROUP_MEAL",
+                        recommendedDish = RecommendedDish(name = dish, price = "¥15"),
+                    )
+                }.toMap()
+                container.campusListDraftStore.save(
+                    CampusListDraft(
+                        id = "00000000-0000-0000-0000-00000000000$index",
+                        name = name,
+                        author = "小满",
+                        note = "",
+                        merchants = merchants,
+                        school = "广工",
+                        campus = "大学城校区",
+                        cover = ListCover(kind = ListCover.KIND_ILLUSTRATION, illustration = theme),
+                    ),
+                )
+            }
+        }
+    }
+
     private fun capture(view: View, name: String) {
         composeRule.waitForIdle()
         composeRule.runOnIdle {
@@ -108,6 +143,7 @@ class ListsAuthorCenterVisualProofTest {
         lateinit var view: View
         var dark by mutableStateOf(false)
         val container = newContainer(emptyService())
+        seedCreatorDrafts(container)
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
@@ -125,6 +161,7 @@ class ListsAuthorCenterVisualProofTest {
                 }
             }
         }
+        composeRule.waitForNode(androidx.compose.ui.test.hasText("广工夜宵"))
         capture(view, "creator-light-360")
         composeRule.runOnIdle { dark = true }
         capture(view, "creator-dark-360")
@@ -136,6 +173,7 @@ class ListsAuthorCenterVisualProofTest {
         lateinit var view: View
         var dark by mutableStateOf(false)
         val container = newContainer(emptyService())
+        seedCreatorDrafts(container)
         composeRule.setContent {
             view = LocalView.current
             CampusEatsTheme(darkTheme = dark) {
@@ -153,6 +191,7 @@ class ListsAuthorCenterVisualProofTest {
                 }
             }
         }
+        composeRule.waitForNode(androidx.compose.ui.test.hasText("广工夜宵"))
         capture(view, "creator-light-320")
         composeRule.runOnIdle { dark = true }
         capture(view, "creator-dark-320")

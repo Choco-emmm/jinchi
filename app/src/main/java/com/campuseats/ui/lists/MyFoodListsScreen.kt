@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Search
@@ -155,51 +156,55 @@ fun MyFoodListsScreen(
             .background(cream)
             .verticalScroll(listState)
             .testTag("my_food_lists_list")
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (onBack != null) {
-                IconButton(onClick = onBack, modifier = Modifier.testTag("my_food_lists_back")) {
-                    Icon(Icons.Default.Close, contentDescription = "返回", tint = ink)
+                IconButton(
+                    onClick = onBack,
+                    modifier = Modifier.size(36.dp).testTag("my_food_lists_back"),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = ink, modifier = Modifier.size(22.dp))
                 }
             } else {
                 Spacer(Modifier.size(12.dp))
             }
+            Spacer(Modifier.width(2.dp))
             Text(
                 "我的食单",
                 modifier = Modifier.weight(1f),
-                style = MaterialTheme.typography.titleLarge,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = ink,
             )
             IconButton(
                 onClick = { quickCreateOpen = true },
                 enabled = !busy,
-                modifier = Modifier.testTag("my_food_lists_create"),
+                modifier = Modifier.size(38.dp).testTag("my_food_lists_create"),
             ) {
                 Icon(Icons.Default.Add, contentDescription = "新建食单", tint = ink)
             }
         }
 
         Surface(
-            shape = RoundedCornerShape(14.dp),
-            color = paper,
+            shape = RoundedCornerShape(12.dp),
+            color = cream,
             border = androidx.compose.foundation.BorderStroke(1.dp, line),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp),
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 0.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Default.Search, contentDescription = null, tint = muted, modifier = Modifier.size(18.dp))
+                Icon(Icons.Default.Search, contentDescription = null, tint = muted, modifier = Modifier.size(17.dp))
                 Spacer(Modifier.size(8.dp))
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).padding(vertical = 9.dp)) {
                     if (searchQuery.isEmpty()) {
-                        Text("搜食单、作者或店名", color = muted, style = MaterialTheme.typography.bodyMedium)
+                        Text("搜食单、作者或店名", color = muted, style = MaterialTheme.typography.bodySmall)
                     }
                     BasicTextField(
                         value = searchQuery,
@@ -444,13 +449,13 @@ private fun FavoritesBanner(places: Int, items: Int, onClick: () -> Unit) {
                 }
             }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, top = 14.dp, bottom = 20.dp),
+                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Default.Star, contentDescription = null, tint = HomeInk, modifier = Modifier.size(18.dp))
-                        Text("我的收藏", fontWeight = FontWeight.ExtraBold, color = HomeInk, style = MaterialTheme.typography.titleMedium)
+                        Icon(Icons.Default.Star, contentDescription = null, tint = HomeInk, modifier = Modifier.size(19.dp))
+                        Text("我的收藏", fontWeight = FontWeight.ExtraBold, color = HomeInk, fontSize = 19.sp)
                     }
                     Text(
                         "$places 家商家 · $items 个单品",
@@ -459,18 +464,20 @@ private fun FavoritesBanner(places: Int, items: Int, onClick: () -> Unit) {
                         fontWeight = FontWeight.Bold,
                     )
                 }
-                Image(
-                    painter = painterResource(R.drawable.jubao_pick),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(58.dp),
-                )
-                Image(
-                    painter = painterResource(R.drawable.jubao_loaf),
-                    contentDescription = null,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.size(40.dp),
-                )
+                Box(modifier = Modifier.size(width = 130.dp, height = 92.dp)) {
+                    Image(
+                        painter = painterResource(R.drawable.food_b10_croissant),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(88.dp).align(Alignment.BottomStart),
+                    )
+                    Image(
+                        painter = painterResource(R.drawable.jubao_loaf),
+                        contentDescription = null,
+                        contentScale = ContentScale.Fit,
+                        modifier = Modifier.size(72.dp).align(Alignment.BottomEnd),
+                    )
+                }
             }
         }
     }
@@ -551,10 +558,12 @@ private fun MyFoodListGridCard(
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val cardCaption = item.subtitle.split(" · ").firstOrNull().orEmpty().ifBlank { "私人食单" }
             Text(
-                "${item.subtitle.ifBlank { "私人食单" }}",
+                cardCaption,
                 style = MaterialTheme.typography.labelSmall,
-                color = muted,
+                fontWeight = FontWeight.Bold,
+                color = ink,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),

@@ -7,7 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ConfirmationNumber
+import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -142,7 +142,7 @@ internal fun OpenShopCode(
         resolve(code)
     }
     IconButton(onClick = { open = true }, modifier = Modifier.testTag("open_shop_code")) {
-        Icon(Icons.Default.ConfirmationNumber, contentDescription = "输入分享码")
+        Icon(Icons.Default.QrCodeScanner, contentDescription = "扫码或输入分享码")
     }
     if (!open) return
     fun cancel() {

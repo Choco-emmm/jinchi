@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -48,6 +49,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.DialogProperties
 import com.campuseats.R
 import com.campuseats.foodart.FoodArtInput
@@ -138,14 +140,18 @@ fun rememberCoverDrawables(draft: CampusListDraft, themeCode: String): List<Int>
         } else {
             val fromEntries = buildList {
                 draft.merchants.values.forEach { merchant ->
+                    val dishName = merchant.recommendedDish?.name.orEmpty()
                     val input = FoodArtInput(
-                        dish = merchant.recommendedDish?.name.orEmpty(),
+                        dish = dishName,
+                        item = dishName,
                         merchant = merchant.name,
                         aliases = merchant.aliases,
-                        merchantView = true,
+                        merchantView = dishName.isBlank(),
                     )
                     val resolved = choices.resolve(input)
-                    foodPictures[resolved.id]?.drawable?.let { add(it) }
+                    if (resolved.id != "food_g01_plate") {
+                        foodPictures[resolved.id]?.drawable?.let { add(it) }
+                    }
                 }
                 draft.recommendations.forEach { rec ->
                     val input = FoodArtInput(
@@ -153,14 +159,29 @@ fun rememberCoverDrawables(draft: CampusListDraft, themeCode: String): List<Int>
                         merchant = rec.merchantName,
                     )
                     val resolved = choices.resolve(input)
-                    foodPictures[resolved.id]?.drawable?.let { add(it) }
+                    if (resolved.id != "food_g01_plate") {
+                        foodPictures[resolved.id]?.drawable?.let { add(it) }
+                    }
                 }
             }.distinct().take(3)
-            if (fromEntries.isNotEmpty()) {
-                fromEntries
-            } else {
-                listOf(R.drawable.jubao_pick, R.drawable.jubao_loaf)
+            val fallback = when (themeCode) {
+                FoodListCoverTheme.WRAPPING_PAPER -> listOf(
+                    R.drawable.food_w02_sandwich,
+                    R.drawable.food_g02_bowl,
+                    R.drawable.food_b10_croissant,
+                )
+                FoodListCoverTheme.RETRO_POSTER -> listOf(
+                    R.drawable.food_b10_croissant,
+                    R.drawable.food_r03_thai_basil_rice,
+                    R.drawable.food_d01_boba,
+                )
+                else -> listOf(
+                    R.drawable.food_r03_thai_basil_rice,
+                    R.drawable.food_g02_bowl,
+                    R.drawable.food_w02_sandwich,
+                )
             }
+            (fromEntries + fallback).distinct().take(3)
         }
     }
 }
@@ -205,7 +226,7 @@ fun FoodListCoverCard(
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.4f
     val palette = remember(themeCode, isDark) { coverPaletteFor(themeCode, isDark) }
-    val shape = RoundedCornerShape(if (compact) 10.dp else 14.dp)
+    val shape = RoundedCornerShape(if (compact) 14.dp else 18.dp)
     val cardClickable = if (onClick != null) {
         Modifier.clip(shape).clickable(onClick = onClick)
     } else {
@@ -221,7 +242,11 @@ fun FoodListCoverCard(
             .then(cardClickable)
             .testTag("food_list_cover_card"),
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (compact) Modifier.heightIn(min = 118.dp) else Modifier),
+        ) {
             // 底部装饰棋盘条（平面几何纹理，无书脊/叠页/倾斜）。
             Canvas(
                 modifier = Modifier
@@ -249,10 +274,10 @@ fun FoodListCoverCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(
-                        start = if (compact) 10.dp else 16.dp,
-                        end = if (compact) 10.dp else 16.dp,
-                        top = if (compact) 10.dp else 16.dp,
-                        bottom = if (compact) 14.dp else 22.dp,
+                        start = if (compact) 12.dp else 18.dp,
+                        end = if (compact) 8.dp else 14.dp,
+                        top = if (compact) 10.dp else 18.dp,
+                        bottom = if (compact) 16.dp else 24.dp,
                     ),
                 verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 10.dp),
             ) {
@@ -298,10 +323,11 @@ fun FoodListCoverCard(
 
                         Text(
                             text = title,
-                            style = if (compact) MaterialTheme.typography.titleMedium else MaterialTheme.typography.headlineSmall,
+                            fontSize = if (compact) 19.sp else 30.sp,
+                            lineHeight = if (compact) 21.sp else 33.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = palette.content,
-                            maxLines = if (compact) 2 else Int.MAX_VALUE,
+                            maxLines = if (compact) 2 else 3,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.testTag("food_list_cover_title"),
                         )
@@ -317,44 +343,55 @@ fun FoodListCoverCard(
                         }
                     }
 
-                    Spacer(Modifier.width(if (compact) 4.dp else 10.dp))
+                    Spacer(Modifier.width(if (compact) 2.dp else 8.dp))
 
-                    // 右侧扁平食品插画区（无倾斜、无投影堆叠）
+                    // 右侧大幅食品插画区（无倾斜、无投影堆叠）
                     Box(
                         modifier = Modifier.size(
-                            width = if (compact) 58.dp else 88.dp,
-                            height = if (compact) 54.dp else 84.dp,
+                            width = if (compact) 88.dp else 150.dp,
+                            height = if (compact) 86.dp else 122.dp,
                         ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (!compact) {
-                            Text(
-                                text = "✦",
-                                color = palette.sparkle,
-                                style = MaterialTheme.typography.titleMedium,
-                                modifier = Modifier.align(Alignment.TopStart),
-                            )
-                        }
-                        val primary = drawables.firstOrNull() ?: R.drawable.jubao_pick
-                        Image(
-                            painter = painterResource(primary),
-                            contentDescription = null,
-                            contentScale = ContentScale.Fit,
-                            modifier = Modifier
-                                .size(if (compact) 48.dp else 68.dp)
-                                .align(Alignment.CenterEnd),
+                        Text(
+                            text = "✦",
+                            color = palette.sparkle,
+                            fontSize = if (compact) 13.sp else 18.sp,
+                            modifier = Modifier.align(Alignment.TopStart),
                         )
+                        val primary = drawables.firstOrNull()
+                            ?: R.drawable.food_r03_thai_basil_rice
                         val secondary = drawables.getOrNull(1)
-                        if (secondary != null && !compact) {
+                        val tertiary = drawables.getOrNull(2)
+                        if (secondary != null) {
                             Image(
                                 painter = painterResource(secondary),
                                 contentDescription = null,
                                 contentScale = ContentScale.Fit,
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(if (compact) 44.dp else 66.dp)
                                     .align(Alignment.BottomStart),
                             )
                         }
+                        if (tertiary != null && !compact) {
+                            Image(
+                                painter = painterResource(tertiary),
+                                contentDescription = null,
+                                contentScale = ContentScale.Fit,
+                                modifier = Modifier
+                                    .size(52.dp)
+                                    .align(Alignment.TopStart)
+                                    .padding(start = 12.dp),
+                            )
+                        }
+                        Image(
+                            painter = painterResource(primary),
+                            contentDescription = null,
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .size(if (compact) 78.dp else 112.dp)
+                                .align(Alignment.CenterEnd),
+                        )
                     }
                 }
 
