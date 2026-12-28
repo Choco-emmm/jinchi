@@ -238,7 +238,7 @@ class DiscoveryUiTest {
         compose.waitForText("复制口令").performScrollTo().performClick()
         assertThat((container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text)
             .isEqualTo(shareMessage(code))
-        compose.waitForText("二维码").performScrollTo().performClick()
+        compose.waitForText("海报与二维码").performScrollTo().performClick()
         compose.waitForText("关闭").performClick()
         compose.waitForText("撤销").performScrollTo().performClick()
         compose.waitForText("取消").performClick()
