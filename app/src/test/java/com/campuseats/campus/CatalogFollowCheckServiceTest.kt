@@ -2,6 +2,7 @@ package com.campuseats.campus
 
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.backup.RULE_PACK_VERSION
+import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.RecommendedDish
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.TestFixtures
@@ -67,6 +68,35 @@ class CatalogFollowCheckServiceTest {
             senderAppVersion = AppVersion.current,
         ),
     )
+
+    @Test
+    fun selectedShopIgnoresOtherShopsAndEditorialChanges() = runBlocking {
+        initStore()
+        val old = work("w", 1, listOf("a", "b"))
+        val latest = old.copy(contentVersion = 2, note = "修正排版")
+        val shop = RulePackMerchant(name = "商家 a", supplyMode = "CAMPUS_GROUP_MEAL")
+        fun single(work: CatalogWork, rule: String) = delivery(work).copy(
+            entryIds = listOf("a"),
+            content = delivery(work).content.copy(merchants = listOf(shop.copy(ruleNote = rule))),
+        )
+        followStore.follow(old, single(old, "午餐"), clock.nowEpochMillis(), FollowMode.FOLLOW_ONLY,
+            FollowScope(FollowScopeKind.SELECTED_ENTRIES, listOf("a")))
+        var rule = "午餐"
+        val service = CampusListService { path, body, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(latest))) }
+                "catalog/select" -> {
+                    assertThat(body.getValue("entryIds").jsonArray.map { it.jsonPrimitive.content }).containsExactly("a")
+                    Json.encodeToJsonElement(single(latest, rule)).jsonObject
+                }
+                else -> error(path)
+            }
+        }
+        val checker = CatalogFollowCheckService(followStore, service, preferences, clock)
+        assertThat((checker.check(true) as CatalogCheckOutcome.Checked).notices).isEmpty()
+        rule = "晚餐"
+        assertThat((checker.check(true) as CatalogCheckOutcome.Checked).notices.single().entryId).isEqualTo("a")
+    }
 
     @After fun tearDown() { scope.cancel() }
 

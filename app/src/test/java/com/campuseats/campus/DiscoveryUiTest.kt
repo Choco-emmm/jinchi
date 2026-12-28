@@ -198,7 +198,15 @@ class DiscoveryUiTest {
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        openSchoolCampus()
         openGuideCard(work.id)
+        click("campus_rec_flip_open")
+        compose.waitForText("今日开团情况未知").assertIsDisplayed()
+        click("campus_rec_flip_choose")
+        click("campus_rec_flip_close")
+        click("campus_rec_flip_open")
+        compose.waitForTag("campus_rec_flip_choose").assertIsDisplayed()
+        click("campus_rec_flip_close")
         click("save_work")
         compose.waitForTag("unsave_work")
         latest = work.copy(contentVersion = work.contentVersion + 1, name = "新版合集")
@@ -248,6 +256,7 @@ class DiscoveryUiTest {
             CampusListsHost(container = container, startInCreator = false,
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
+        openSchoolCampus()
         openGuideCard(work.id)
         compose.waitForTag("share_entry_e1").performScrollTo().performClick()
         compose.waitForTag("copy_public_code").performClick()
@@ -988,6 +997,8 @@ class DiscoveryUiTest {
         compose.onNodeWithText("夜宵").assertDoesNotExist()
         openSchoolCampus()
 
+        assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() }).isNull()
+        compose.waitForTag("browse_save").performScrollTo().performClick()
         compose.waitForCondition("校区偏好已保存") {
             val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
             saved?.school == "大学" && saved.campus == "东区"
@@ -1023,6 +1034,10 @@ class DiscoveryUiTest {
         compose.onNodeWithText("午餐9 · 第2版").performScrollTo().performClick()
         assertThat(openedMerchants).containsExactly(targetLocalId)
 
+        val followed = runBlocking { container.campusFollowStore.get(work.id) }
+        assertThat(followed?.scope?.kind).isEqualTo(FollowScopeKind.SELECTED_ENTRIES)
+        assertThat(followed?.scope?.entryIds).containsExactly("e1", "e9", "e17")
+
         // Reopen without touching prefs: saved school and campus load directly.
         hostKey.value = 1
         compose.waitForText("大学").assertIsDisplayed()
@@ -1031,6 +1046,40 @@ class DiscoveryUiTest {
         requests.filter { it.first == "catalog/select" }.forEach { (_, body) ->
             assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
         }
+    }
+
+    @Test
+    fun browsingAnotherCampusIsTemporaryEvenAfterSearchAndDetail() {
+        val container = newContainer(CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work, otherWork))) }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                else -> error(path)
+            }
+        })
+        runBlocking { container.preferencesRepository.setPreferredCampus("大学", "东区") }
+        val instance = mutableStateOf(0)
+        compose.setThemedContent {
+            androidx.compose.runtime.key(instance.value) {
+                CampusListsHost(container = container, startInCreator = false,
+                    onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+            }
+        }
+        compose.waitForTag("campus_guide_card_work-1")
+        compose.waitForTag("browse_anywhere").performClick()
+        compose.onNodeWithTag("campus_guide_card_work-1").assertDoesNotExist()
+        compose.onNodeWithTag("campus_guide_card_work-2").assertDoesNotExist()
+        compose.waitForTag("campus_school_学院").performClick()
+        compose.waitForTag("campus_campus_西区").performClick()
+        compose.onNodeWithTag("campus_discovery_search").performTextInput("夜宵")
+        openGuideCard("work-2")
+        compose.waitForTag("campus_detail_back").performClick()
+        compose.waitForTag("campus_guide_card_work-2")
+        instance.value++
+        compose.waitForTag("campus_guide_card_work-1")
+        compose.onNodeWithTag("campus_guide_card_work-2").assertDoesNotExist()
+        assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() })
+            .isEqualTo(SelectedCampus("大学", "东区"))
     }
 
     @Test
@@ -1046,6 +1095,8 @@ class DiscoveryUiTest {
             CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
 
+        compose.waitForTag("campus_school_学院").performClick()
+        compose.waitForTag("campus_campus_西区").performClick()
         compose.onNodeWithTag("campus_discovery_search").performTextInput("不存在的清单")
         compose.waitForText("没有匹配到食单，可调整学校、校区或关键词后再试。").assertIsDisplayed()
         // 搜索无结果只给搜索类提示，不引导换词，也不出现网络/未连接误报。
@@ -1382,11 +1433,15 @@ class DiscoveryUiTest {
         }
 
         compose.waitForText("大学").assertIsDisplayed()
+        compose.waitForTag("campus_school_学院").performClick()
+        compose.waitForTag("campus_campus_西区").performClick()
         openGuideCard("work-2")
         compose.waitForText("夜宵").assertIsDisplayed()
         compose.onNodeWithText("编辑我的食单").assertDoesNotExist()
         compose.onNodeWithTag("campus_detail_back").performClick()
 
+        compose.waitForTag("browse_anywhere").performClick()
+        openSchoolCampus()
         openGuideCard("work-1")
         compose.waitForTag("campus_detail_edit_own_work").assertIsDisplayed().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()

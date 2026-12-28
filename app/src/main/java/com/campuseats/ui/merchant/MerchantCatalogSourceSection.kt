@@ -1,5 +1,6 @@
 package com.campuseats.ui.merchant
 
+import com.campuseats.campus.hasUpdate
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -117,8 +118,7 @@ internal fun MerchantCatalogSourceSection(
                 val followed = follows.firstOrNull { it.workId == workId }
                 val latest = works.firstOrNull { it.id == workId }
                 val hasUpdate = followed != null && latest != null &&
-                    latest.contentVersion > followed.adoptedVersion &&
-                    !followed.isSkipped(latest.contentVersion)
+                    followed.hasUpdate(latest.contentVersion)
                 Row(
                     Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,

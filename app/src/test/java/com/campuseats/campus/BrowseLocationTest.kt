@@ -38,6 +38,15 @@ class BrowseLocationTest {
 
     private fun TemporaryBrowseLocation.ids() = works.filter { matches(it) }.map { it.id }
 
+    @Test fun choicesIncludeAllTargetsWithoutDuplicates() {
+        assertThat(browseChoices(emptyList())).isEmpty()
+        assertThat(browseChoices(works + works)).containsExactly(
+            south, town, SavedHomeLocation.Campus(SelectedCampus("中山大学", null)),
+            SavedHomeLocation.Campus(SelectedCampus("其他大学", UNIVERSITY_TOWN_CAMPUS)),
+            region, SavedHomeLocation.Campus(SelectedCampus("广州大学", UNIVERSITY_TOWN_CAMPUS)),
+        ).inOrder()
+    }
+
     @Test fun unsetAndAnywhereExcludeLegacyAndAllLocalWorks() {
         assertThat(TemporaryBrowseLocation(SavedHomeLocation.Unset).ids()).containsExactly("any")
         assertThat(TemporaryBrowseLocation(SavedHomeLocation.Anywhere).ids()).containsExactly("any")

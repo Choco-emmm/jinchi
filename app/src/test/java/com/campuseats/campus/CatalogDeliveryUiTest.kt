@@ -305,7 +305,7 @@ class CatalogDeliveryUiTest {
 
     @Test
     fun importedListsShowsDisabledContactNoticeWithoutTouchingLocalContactsOrBindings() {
-        val noticeBodies = mutableListOf<JsonObject>()
+        val noticeBodies = java.util.concurrent.CopyOnWriteArrayList<JsonObject>()
         val service = CampusListService { path, body, token ->
             assertThat(token).isNull()
             when (path) {
@@ -359,7 +359,9 @@ class CatalogDeliveryUiTest {
             .containsExactly("local_keep")
         compose.onNodeWithText("查看本机商家").performScrollTo().performClick()
         assertThat(opened).containsExactly(localId)
+        val beforeRefresh = noticeBodies.size
         compose.onNodeWithText("刷新已导入与停用提醒").performScrollTo().performClick()
+        compose.waitForCondition("刷新已重新请求停用提醒") { noticeBodies.size > beforeRefresh }
         compose.waitForText("联系方式停用提醒")
         assertThat(noticeBodies.size).isAtLeast(2)
     }

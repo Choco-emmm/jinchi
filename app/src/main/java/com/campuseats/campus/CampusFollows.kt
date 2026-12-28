@@ -121,6 +121,7 @@ data class FollowedList(
     val endedEntries: List<String> = emptyList(),
     /** 作者已移除、追更结束的单品。 */
     val endedDishes: List<FollowedDish> = emptyList(),
+    val pendingChanges: Boolean = false,
 ) {
     /** 是否参与普通更新追更：仅导入与已取消关注的记录不提示。 */
     val followsUpdates: Boolean get() = mode != FollowMode.IMPORT_ONLY
@@ -411,27 +412,17 @@ class CampusCatalogUpdateService(
     private val lock = Mutex()
 
     suspend fun preview(followed: FollowedList, work: CatalogWork, latest: CatalogDelivery): CatalogUpdatePreview {
-        val delivery = if (latest.contentVersion == followed.adoptedVersion) {
-            // A stop-sharing decision can change without a publication. Restrict this review to
-            // previously followed rows; a whole-work preview must not expand a one-shop follow.
-            val ids = followed.baseline.entryIds
-            val shops = latest.entryIds.zip(latest.content.merchants).toMap()
-            latest.copy(
-                entryIds = ids,
-                content = latest.content.copy(merchants = ids.map { shops.getValue(it) }),
-                contactStates = latest.contactStates.filterKeys { it in ids },
-                confirmToken = "",
-            )
-        } else latest
-        val base = buildCatalogUpdatePreview(work, followed.baseline, delivery)
-        return enrichConflicts(base)
+        val delivery = followed.scoped(latest)
+        val base = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), delivery)
+        val contactOnly = latest.contentVersion == followed.adoptedVersion && !followed.pendingChanges
+        return enrichConflicts(if (contactOnly) base.copy(added = emptyList(), removed = emptyList()) else base, contactOnly)
     }
 
     /**
      * 把本机人工修改与各条目已采纳基线快照比对，标注冲突字段。基线优先取该条目已落库的
      * 采纳快照（部分采纳内容），缺失时退回清单整体基线，避免把部分采纳后的本机状态误判为冲突。
      */
-    private suspend fun enrichConflicts(preview: CatalogUpdatePreview): CatalogUpdatePreview {
+    private suspend fun enrichConflicts(preview: CatalogUpdatePreview, contactOnly: Boolean): CatalogUpdatePreview {
         val imports = database.catalogImportDao().forWork(preview.work.id)
         val localByEntry = imports.associate { it.entryId to it.merchantId }
         val choices = backupService.rulePackCatalog().choices.associateBy { it.id }
@@ -441,7 +432,7 @@ class CampusCatalogUpdateService(
         val updated = preview.updated.mapNotNull { candidate ->
             val changes = candidate.changes.filter {
                 if (it.field == ShareableField.CONTACTS) candidate.entryId in localByEntry
-                else preview.baselineVersion != preview.latest.contentVersion
+                else !contactOnly
             }
             if (changes.isEmpty()) return@mapNotNull null
             val entry = candidate.copy(changes = changes)
@@ -469,17 +460,23 @@ class CampusCatalogUpdateService(
         val sameVersion = followed.adoptedVersion == latest.contentVersion
         val contactsOnly = selection.addedEntryIds.isEmpty() && selection.removedEntryIds.isEmpty() &&
             selection.updatedFields.values.flatten().all { it == ShareableField.CONTACTS }
-        if (followed.adoptedVersion > latest.contentVersion || (sameVersion && !contactsOnly)) {
+        if (followed.adoptedVersion > latest.contentVersion || (sameVersion && !followed.pendingChanges && !contactsOnly)) {
             return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
         }
         require(work.contentVersion == latest.contentVersion && work.id == latest.id)
         require(latest.content.merchants.all { it.contacts.isEmpty() })
-        if (sameVersion) require(latest.entryIds == followed.baseline.entryIds)
-        val selectedIds = buildCatalogUpdatePreview(work, followed.baseline, latest).updated.filter { entry ->
+        require(followed.scoped(latest).entryIds == latest.entryIds)
+        val diff = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), latest)
+        val selectedIds = diff.updated.filter { entry ->
             ShareableField.CONTACTS in selection.updatedFields[entry.entryId].orEmpty() &&
                 entry.changes.any { it.field == ShareableField.CONTACTS }
         }.map { it.entryId }
-        if (sameVersion && selectedIds.isEmpty()) {
+        if (sameVersion && selectedIds.isEmpty() && (
+                !followed.pendingChanges ||
+                    diff.added.none { it.first in selection.addedEntryIds } &&
+                    diff.removed.none { it.entryId in selection.removedEntryIds } &&
+                    diff.updated.none { entry -> entry.changes.any { it.field in selection.updatedFields[entry.entryId].orEmpty() } }
+            )) {
             return@withLock CampusUpdateOutcome(followed, CatalogUpdateApplyResult(alreadyApplied = true))
         }
         val confirmed = if (selectedIds.isEmpty()) latest else {
@@ -532,7 +529,7 @@ class CampusCatalogUpdateService(
         work: CatalogWork, latest: CatalogDelivery, selection: CatalogUpdateSelection,
         followed: FollowedList,
     ): StagedApply {
-        val preview = buildCatalogUpdatePreview(work, followed.baseline, latest)
+        val preview = buildCatalogUpdatePreview(work, followed.scoped(followed.baseline), latest)
         val mapping = database.catalogImportDao().forWork(work.id).associate { it.entryId to it.merchantId }
         val resultAdded = mutableListOf<String>()
         val resultUpdated = mutableListOf<String>()
@@ -608,9 +605,8 @@ class CampusCatalogUpdateService(
                 if (changedEntry != null) {
                     database.catalogImportDao().save(listOf(changedEntry.copy(
                         contentVersion = latest.contentVersion,
-                        snapshot = Json.encodeToString(entry.new.copy(
-                            contacts = if (ShareableField.CONTACTS in safe) entry.new.contacts
-                            else backupJson.decodeFromString<RulePackMerchant>(changedEntry.snapshot).contacts,
+                        snapshot = Json.encodeToString(newSnap.applyFields(
+                            backupJson.decodeFromString<RulePackMerchant>(changedEntry.snapshot), safe,
                         )),
                     )))
                 }
@@ -647,20 +643,17 @@ class CampusCatalogUpdateService(
         // 后续同名重建带新标识，不在已结束集合内，不继承该关注。
         val inScopeEntries = followed.scope.coveredEntryIds().ifEmpty { followed.baseline.entryIds.toSet() }
         val newlyEndedEntries = preview.removed.map { it.entryId }.toSet().intersect(inScopeEntries)
-        val previous = followed.baseline.entryIds.zip(followed.baseline.content.merchants).toMap()
-        val retained = latest.content.merchants.mapIndexed { index, merchant ->
-            val id = latest.entryIds[index]
-            if (ShareableField.CONTACTS in appliedFields[id].orEmpty()) merchant
-            else merchant.copy(contacts = previous[id]?.contacts.orEmpty())
-        }
-        val revisions = latest.entryIds.mapNotNull { id ->
-            val source = if (ShareableField.CONTACTS in appliedFields[id].orEmpty()) latest else followed.baseline
-            source.contactStates[id]?.let { id to it }
-        }.toMap()
+        val imported = database.catalogImportDao().forWork(work.id).map { it.entryId }.toSet()
+        val baseline = adoptedBaseline(
+            followed.scoped(followed.baseline), latest, selection.addedEntryIds.intersect(imported),
+            selection.removedEntryIds, appliedFields,
+        )
+        val remaining = buildCatalogUpdatePreview(work, baseline, latest)
         val updatedFollow = followed.copy(
             name = work.name, school = work.school, campus = work.campus, author = work.author,
             adoptedVersion = latest.contentVersion,
-            baseline = latest.copy(content = latest.content.copy(merchants = retained), confirmToken = "", contactStates = revisions),
+            baseline = baseline,
+            pendingChanges = remaining.hasChanges,
             history = followed.history + history,
             endedEntries = (followed.endedEntries + newlyEndedEntries).distinct(),
         )

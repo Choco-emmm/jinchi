@@ -72,15 +72,41 @@ class CatalogFollowCheckService(
 
         val works = try {
             catalogService.catalog()
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             // 失败保留上次本地提醒；不回写成功时间戳，调用方不得据此显示「已是最新」。
             return CatalogCheckOutcome.Failed(cachedNotices.orEmpty(), e.message ?: "网络检查失败")
         }
 
-        val notices = buildNotices(followStore.list(), works)
+        val notices = try {
+            buildNotices(followStore.list(), works)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return CatalogCheckOutcome.Failed(cachedNotices.orEmpty(), e.message ?: "核对食单失败")
+        }
         cachedNotices = notices
         preferencesRepository.recordCatalogCheck(now)
         return CatalogCheckOutcome.Checked(notices, now)
+    }
+
+    // 旧记录缺少完整快照时仍保留版本提示。只读取公开差异，不交付联系方式。
+    private suspend fun changedShopIds(followed: FollowedList, work: CatalogWork): Set<String>? {
+        val baseline = followed.baseline
+        if (baseline.entryIds.size != baseline.content.merchants.size || work.needsNewerClient()) return null
+        val scope = followed.scope
+        val ids = work.merchants.map { it.id }.filter {
+            scope.kind == FollowScopeKind.WHOLE_WORK || it in scope.entryIds
+        }
+        if (ids.isEmpty()) return baseline.entryIds.toSet()
+        val latest = catalogService.select(work, ids)
+        val diff = buildCatalogUpdatePreview(work, followed.scoped(baseline), latest)
+        return buildSet {
+            addAll(diff.added.map { it.first })
+            addAll(diff.removed.map { it.entryId })
+            addAll(diff.updated.map { it.entryId })
+        }
     }
 
     private suspend fun buildNotices(
@@ -91,17 +117,17 @@ class CatalogFollowCheckService(
         val deduped = LinkedHashMap<String, CatalogFollowNotice>()
         follows.filter { it.followsUpdates }.forEach { followed ->
             val work = byWork[followed.workId] ?: return@forEach
-            if (work.contentVersion <= followed.adoptedVersion) return@forEach
-            // 「跳过此版本」只停该清单这一版的普通更新提示：不改已采用版本、不取消关注，
-            // 也不影响其他清单；后续版本与联系方式停用核对照常进行。
-            if (followed.isSkipped(work.contentVersion)) return@forEach
+            if (!followed.hasUpdate(work.contentVersion)) return@forEach
             val latestEntryIds = work.merchants.map { it.id }.toSet()
             val latestDishes = work.items.mapNotNull { entry ->
                 entry.recommendedDish?.let { entry.id to it.name }
             }
             val scope = followed.scope
+            val changed = changedShopIds(followed, work)
+
             when (scope.kind) {
                 FollowScopeKind.WHOLE_WORK -> {
+                    if (changed != null && changed.isEmpty()) return@forEach
                     val notice = CatalogFollowNotice(
                         work.id, work.name, work.author,
                         followed.adoptedVersion, work.contentVersion, scope.kind,
@@ -118,7 +144,7 @@ class CatalogFollowCheckService(
                             work.contentVersion, scope.kind, entryId = entryId, ended = true,
                         )
                         deduped.putIfAbsent(notice.dedupeKey, notice)
-                    } else {
+                    } else if (changed == null || entryId in changed) {
                         val notice = CatalogFollowNotice(
                             work.id, work.name, work.author,
                             followed.adoptedVersion, work.contentVersion, scope.kind, entryId = entryId,

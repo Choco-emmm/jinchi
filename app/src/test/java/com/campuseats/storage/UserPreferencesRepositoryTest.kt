@@ -579,6 +579,8 @@ class UserPreferencesRepositoryTest {
         assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
 
         repository.setPreferredCampus("广东工业大学", "龙洞")
+        assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
+        repository.browseLocations.updateHomeLocation(com.campuseats.campus.SavedHomeLocation.Region("广州大学城"))
 
         assertThat(repository.observePreferences().first().mealPlanning.onboardingCompleted).isFalse()
         scope.cancel()
