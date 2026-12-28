@@ -310,7 +310,8 @@ class DailyRecommendationHostIntegrationTest {
         click("换一个")
         composeRule.runOnIdle { dinner.value = session("dinner", "", 1.0) }
         composeRule.onNodeWithText("暂无本场菜单").assertExists()
-        checkArt("store")
+        // 本场菜单清空后不再用旧菜单插画：改按店名「贝果店」识别为贝果基础插画。
+        checkArt("food_b03_bagel_plain")
         composeRule.onNodeWithTag("meal_compare_alternatives").performScrollTo().performClick()
         composeRule.onNode(
             hasTestTag(FoodArtTags.image("food_b01_rice_bread_pandan")) and

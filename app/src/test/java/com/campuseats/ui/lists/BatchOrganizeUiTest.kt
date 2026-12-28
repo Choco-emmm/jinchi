@@ -52,6 +52,22 @@ class BatchOrganizeUiTest {
     private fun newScope(): CoroutineScope =
         CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate).also { scopes += it }
 
+    /**
+     * 防抖触发的自动保存挂在主调度器上，若写入正持有写锁，主线程直接 `runBlocking { flushNow() }`
+     * 会和它互等卡死。这里把 flushNow 放到后台线程，主线程在等待期间持续排空主循环让在途写入收尾。
+     */
+    private fun flushAndAwaitSaved(controller: FoodListAutosaveController) {
+        val future = java.util.concurrent.FutureTask { runBlocking { controller.flushNow() } }
+        Thread(future, "flush-list-autosave").start()
+        val deadline = System.currentTimeMillis() + 5_000
+        while (!future.isDone && System.currentTimeMillis() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertThat(future.isDone).isTrue()
+        assertThat(future.get()).isTrue()
+    }
+
     private val campusA = CampusScopeTarget("中山大学", "东校区")
     private val campusB = CampusScopeTarget("华南理工大学", "大学城校区")
 
@@ -163,7 +179,7 @@ class BatchOrganizeUiTest {
 
         // Flush, reopen from store, and verify preview consistency
         compose.onNodeWithTag("batch_organize_close").performClick()
-        runBlocking { controller.flushNow() }
+        flushAndAwaitSaved(controller)
         val reopened = runBlocking { store.list().first { it.id == draftId } }
         assertThat(reopened.merchants).hasSize(25)
         assertThat(reopened.merchantSections["m5"]).isEqualTo("夜宵备选")
@@ -233,7 +249,7 @@ class BatchOrganizeUiTest {
         assertThat(updated.merchants.getValue("m1")).isEqualTo(initial.merchants.getValue("m1"))
 
         // Persist and reload consistency
-        runBlocking { controller.flushNow() }
+        flushAndAwaitSaved(controller)
         val reloaded = runBlocking { store.list().first { it.id == draftId } }
         assertThat(reloaded.merchants.getValue("m48").ruleForCampus(campusA.school, campusA.campus)?.cutoffText)
             .isEqualTo("10:30截单")

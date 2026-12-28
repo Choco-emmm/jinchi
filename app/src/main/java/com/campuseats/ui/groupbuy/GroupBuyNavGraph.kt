@@ -35,7 +35,6 @@ import com.campuseats.ui.capture.SmartCaptureHostState
 import com.campuseats.ui.components.ChannelGuideCoordinator
 import com.campuseats.ui.pantry.PantryTrackedHost
 import com.campuseats.ui.share.ShareOrderPickScreen
-import com.campuseats.ui.visionDisabledMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -75,7 +74,7 @@ internal fun NavGraphBuilder.groupCaptureDestination(
                                 onFailure = { error ->
                                     when (error) {
                                         is VisionEntryDisabledException ->
-                                            GroupBuyCaptureUiState.Disabled(visionDisabledMessage(error.reason))
+                                            GroupBuyCaptureUiState.Disabled(error.reason.disabledMessage)
                                         else -> GroupBuyCaptureUiState.Failed(error.message ?: "识别失败")
                                     }
                                 },
@@ -84,7 +83,7 @@ internal fun NavGraphBuilder.groupCaptureDestination(
                         onFailure = { error ->
                             when (error) {
                                 is VisionEntryDisabledException ->
-                                    GroupBuyCaptureUiState.Disabled(visionDisabledMessage(error.reason))
+                                    GroupBuyCaptureUiState.Disabled(error.reason.disabledMessage)
                                 else -> GroupBuyCaptureUiState.Failed(error.message ?: "识别失败")
                             }
                         },

@@ -67,7 +67,6 @@ import com.campuseats.ui.pantry.TrackedItemsEditorController
 import com.campuseats.ui.pantry.TrackedItemsEditorDialogHost
 import com.campuseats.ui.pantry.TrackedItemsSectionHost
 import com.campuseats.ui.share.ShareImportScreen
-import com.campuseats.ui.visionDisabledMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -182,7 +181,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     onFailure = { error ->
                         when (error) {
                             is VisionEntryDisabledException ->
-                                FavoritesImportUiState.Disabled(visionDisabledMessage(error.reason))
+                                FavoritesImportUiState.Disabled(error.reason.disabledMessage)
                             else -> FavoritesImportUiState.Failed(error.message ?: "识别失败")
                         }
                     },
@@ -295,7 +294,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                     val friendly = result.exceptionOrNull()?.let { error ->
                         if (error is VisionEntryDisabledException) {
                             Result.failure<com.campuseats.capture.MenuRecognition>(
-                                IllegalStateException(visionDisabledMessage(error.reason)),
+                                IllegalStateException(error.reason.disabledMessage),
                             )
                         } else {
                             result
@@ -762,7 +761,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                         val friendly = result.exceptionOrNull()?.let { error ->
                             if (error is VisionEntryDisabledException) {
                                 Result.failure<com.campuseats.capture.MenuRecognition>(
-                                    IllegalStateException(visionDisabledMessage(error.reason)),
+                                    IllegalStateException(error.reason.disabledMessage),
                                 )
                             } else {
                                 result

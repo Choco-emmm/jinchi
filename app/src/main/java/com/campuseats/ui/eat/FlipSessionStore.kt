@@ -24,6 +24,8 @@ class FlipSessionStore {
         return active
     }
 
+    internal fun clear() = sessions.clear()
+
     internal companion object {
         val process = FlipSessionStore()
     }

@@ -42,7 +42,6 @@ import com.campuseats.capture.ContextHint
 import com.campuseats.capture.ShareTextParser
 import com.campuseats.core.AppContainer
 import com.campuseats.core.VisionDecision
-import com.campuseats.core.VisionEntryDisabledReason
 import com.campuseats.core.VisionRecognitionPolicy
 import com.campuseats.notify.NotificationHealthStatus
 import com.campuseats.storage.GroupBuyActivity
@@ -1196,6 +1195,3 @@ onShareableSaved = ruleSyncFeedback::onLocalSaved,
         }
     }
 }
-
-/** 入口禁用原因对应的用户可见文案；图片识别仅使用已授权的 AI 视觉模型，失败不回退本地 OCR。 */
-internal fun visionDisabledMessage(reason: VisionEntryDisabledReason): String = reason.disabledMessage

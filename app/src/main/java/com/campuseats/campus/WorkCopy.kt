@@ -7,7 +7,7 @@ import com.campuseats.storage.backup.CampusListDraftStore
 suspend fun copyPublicWorkToPrivateDraft(
     delivery: CatalogDelivery,
     store: CampusListDraftStore,
-    nowEpochMillis: Long = System.currentTimeMillis(),
+    nowEpochMillis: Long = com.campuseats.core.SystemClock().nowEpochMillis(),
     owner: String? = null,
 ): CampusListDraft {
     val content = delivery.content

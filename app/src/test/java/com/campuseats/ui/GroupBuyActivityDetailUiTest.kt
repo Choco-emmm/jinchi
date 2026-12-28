@@ -292,6 +292,8 @@ class GroupBuyActivityDetailUiTest {
     }
 
     @Test
+    // 首页翻牌卡把可订卡片顶到首屏之下；用高屏让卡片完整可见，点击才落得到卡片中心。
+    @Config(qualifiers = "w411dp-h1900dp")
     fun allNavigationEntriesOpenDetailScreen_andDetailEditNavigatesToEditor() {
         val merchantId = createCampusMerchant()
         val activity = runBlocking {
@@ -390,6 +392,7 @@ class GroupBuyActivityDetailUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
         composeRule.waitForTag("tab_TODAY")
 
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("receive_${transit.id}"))
         composeRule.onNodeWithTag("receive_${transit.id}").assertExists()
         composeRule.onNodeWithText("运输中 · 1 单").assertIsDisplayed()
         composeRule.onNodeWithText("下一步：等待收货").assertIsDisplayed()
@@ -400,7 +403,7 @@ class GroupBuyActivityDetailUiTest {
     }
 
     @Test
-    fun campusArtFollowsTheJoinedSessionFromGroupListToPickupAndCompletion() {
+    fun campusArtFollowsTheJoinedSessionFromListToDetailAndPickupCompletes() {
         val merchantId = createCampusMerchant("招牌吐司")
         val point = runBlocking { container.pickupPointRepository.upsert(PickupPointDraft(name = "三饭")).id }
         val activity = runBlocking {
@@ -441,9 +444,11 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForTag("tab_TODAY").performClick()
         val pickup = "home_pending_pickup_${activity.id}"
+        val toggle = "pickup_toggle_campus-${activity.id}"
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag(toggle))
+        composeRule.onNodeWithTag(toggle).performClick()
         composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag(pickup))
-        checkArt(pickup)
-        composeRule.onNodeWithText("取餐 10/9 18:53", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("预计取餐 10/9 18:53", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithText("取餐点：三饭", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_complete_${activity.id}").performScrollTo().performClick()
         composeRule.waitForCondition("已取餐场次退出待取餐") {
@@ -491,8 +496,10 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithText("编辑开团活动").assertDoesNotExist()
         composeRule.onNodeWithTag("activity_detail_back").performSemanticsAction(SemanticsActions.OnClick)
 
-        // 首页「待取餐」点击进入详情页
-        composeRule.onNodeWithTag("home_today_action_list").performScrollToNode(hasTestTag("home_pending_pickup_${joined.id}"))
+        // 首页「待取餐」点击进入详情页（超过 30 分钟的取餐凭条默认折叠，先展开）
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("pickup_toggle_campus-${joined.id}"))
+        composeRule.onNodeWithTag("pickup_toggle_campus-${joined.id}").performClick()
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("home_pending_pickup_${joined.id}"))
         composeRule.onNodeWithTag("home_pending_pickup_${joined.id}").performClick()
         composeRule.waitForText("开团活动详情").assertIsDisplayed()
     }

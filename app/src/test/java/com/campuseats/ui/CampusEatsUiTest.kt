@@ -439,10 +439,14 @@ class CampusEatsUiTest {
             slot = com.campuseats.storage.MealSlot.LUNCH,
             merchantId = "legacy-merchant",
         )
-        runBlocking { container.preferencesRepository.planMeal(oldPlan) }
+        runBlocking {
+            container.preferencesRepository.completeMealPlanningOnboarding()
+            container.preferencesRepository.planMeal(oldPlan)
+        }
 
         composeRule.setContent { CampusEatsApp(container = container) }
-        composeRule.waitForTag("eat_empty_guide")
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasTestTag("eat_empty_guide"))
+        composeRule.waitForTag("eat_empty_guide").assertIsDisplayed()
         composeRule.onNodeWithText("暂定", substring = true).assertDoesNotExist()
         composeRule.onNodeWithText("过去的安排", substring = true).assertDoesNotExist()
         assertThat(runBlocking { container.preferencesRepository.observeTentativeMeals().first() })
@@ -496,20 +500,16 @@ class CampusEatsUiTest {
         composeRule.onNodeWithTag("meal_tab_add").assertIsDisplayed()
         composeRule.onNodeWithTag("ledger_back").performClick()
 
-        // 商家 Tab：顶部收拢为单行紧凑搜索栏 + 更多菜单（含收藏截图导入），无账本切换栏（#258）
+        // 商家页保留搜索与新增入口，导入选项在下方独立验证。
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_more_menu_button").assertIsDisplayed().performClick()
-        composeRule.waitForTag("merchant_batch_add_entry").performClick()
-        composeRule.waitForTag("merchant_batch_add_favorites").assertIsDisplayed()
-        composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
-        composeRule.waitForTag("fab_create_merchant").assertIsDisplayed()
+        composeRule.onNodeWithTag("merchant_add").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_section_LEDGER").assertDoesNotExist()
 
         // 我的 Tab：用餐复盘卡片作为第二入口；只保留设置类入口，不再有商家管理
         composeRule.onNodeWithTag("tab_PROFILE").performClick()
         composeRule.onNodeWithTag("profile_merchants").assertDoesNotExist()
-        composeRule.onNodeWithTag("profile_meal_ledger").assertIsDisplayed()
+        composeRule.waitForTag("profile_meal_ledger").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("profile_backup").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("profile_notify").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("profile_byok").performScrollTo().assertIsDisplayed()
@@ -537,11 +537,10 @@ class CampusEatsUiTest {
         }
 
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
-        // #258：商家页将收藏截图导入与微信群列表截图导入收拢至批量添加面板，互不遮蔽。
-        composeRule.onNodeWithTag("merchant_more_menu_button").performClick()
-        composeRule.waitForTag("merchant_batch_add_entry").performClick()
-        composeRule.onNodeWithTag("merchant_batch_add_favorites").assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_batch_add_group_list").assertIsDisplayed()
+        composeRule.waitForTag("merchant_add").performClick()
+        composeRule.waitForText("新建商家").assertIsDisplayed()
+        composeRule.waitForText("导入收藏商家").assertIsDisplayed()
+        composeRule.waitForText("导入微信群列表").assertIsDisplayed()
     }
 
     private fun openFirstMerchantEditor() {
@@ -549,7 +548,8 @@ class CampusEatsUiTest {
         composeRule.waitForCondition("引导收起后再点击首位商家入口") {
             composeRule.onAllNodesWithTag("meal_planning_onboarding_skip").fetchSemanticsNodes().isEmpty()
         }
-        composeRule.onNodeWithText("添加第一家商家").performScrollTo().performClick()
+        composeRule.waitForTag("home_today_action_list").performScrollToNode(hasText("添加第一家商家"))
+        composeRule.waitForText("添加第一家商家").performScrollTo().performClick()
     }
 
     @Test

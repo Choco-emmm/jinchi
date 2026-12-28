@@ -2,6 +2,7 @@ package com.campuseats.ui.theme
 
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
+import com.campuseats.storage.MealSlot
 
 // P1「现烤吐司」原色。亮橙配可可色图标，正文和文字按钮使用深浅适配色。
 internal val ToastOrange = Color(0xFFFF592E)
@@ -76,3 +77,12 @@ val DarkChalkboardBg = Color(0xFF1C3D2D)
 val DarkChalkboardInk = Color(0xFFFFF8E2)
 val DarkChalkboardAccent = Color(0xFFFFCA39)
 val DarkChalkboardBorder = Color(0xFF59493F)
+
+internal fun mealPosterAccent(slot: MealSlot?, fallback: Color): Color = when (slot) {
+    MealSlot.BREAKFAST, MealSlot.BRUNCH -> Color(0xFFFFB538)
+    MealSlot.LUNCH -> Color(0xFF41B68B)
+    MealSlot.SNACK -> Color(0xFFDC83AB)
+    MealSlot.DINNER -> Color(0xFFF27E51)
+    MealSlot.LATE_NIGHT -> Color(0xFF8893ED)
+    null -> fallback
+}

@@ -22,6 +22,7 @@ import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.storage.MerchantDraft
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.PantryZoneHistory
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferencesRepository
 import com.campuseats.storage.db.CampusEatsDatabase
@@ -126,6 +127,9 @@ class OrderPantryImportUiTest {
 
     private fun allPantryItems() = runBlocking { database.pantryItemDao().getAll() }
 
+    // 弹窗要等温区历史首次就绪才渲染表单；直接挂弹窗的用例显式给一份空历史，避免按帧等异步 Flow。
+    private val zoneHistory = PantryZoneHistory(emptyList(), PantryStorageType.physicalZones.toSet())
+
     @Test
     fun importedOrderShowsLinkedBadge_andPantryItemsCarrySourceOrderId() {
         runBlocking {
@@ -178,7 +182,7 @@ class OrderPantryImportUiTest {
             androidx.compose.runtime.CompositionLocalProvider(
                 androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density, 1.5f),
             ) {
-                com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+                com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it }, zoneHistory = zoneHistory)
             }
         }
         composeRule.onNodeWithTag("pantry_import_minus_0").performScrollTo().performClick()
@@ -197,7 +201,7 @@ class OrderPantryImportUiTest {
         )
         var saved = emptyList<PantryItemDraft>()
         composeRule.setThemedContent {
-            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it }, zoneHistory = zoneHistory)
         }
         composeRule.onNodeWithTag("import_order_confirm").performClick()
         composeRule.waitForIdle()
@@ -215,7 +219,7 @@ class OrderPantryImportUiTest {
         )
         var saved = emptyList<PantryItemDraft>()
         composeRule.setThemedContent {
-            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it })
+            com.campuseats.ui.groupbuy.OrderPantryImportDialog(order, merchantId, "店", 20000, false, {}, { saved = it }, zoneHistory = zoneHistory)
         }
         composeRule.onNodeWithText("确认按件均摊").performScrollTo().performClick()
         composeRule.onNodeWithTag("import_order_confirm").performClick()
@@ -241,7 +245,7 @@ class OrderPantryImportUiTest {
         var saved = emptyList<PantryItemDraft>()
         composeRule.setThemedContent {
             com.campuseats.ui.groupbuy.OrderPantryImportDialog(
-                order, merchantId, "店", 20000, true, {}, { saved = it }, listOf(existing),
+                order, merchantId, "店", 20000, true, {}, { saved = it }, listOf(existing), zoneHistory = zoneHistory,
             )
         }
         composeRule.onNodeWithText("已入库 2 份", substring = true).assertIsDisplayed()

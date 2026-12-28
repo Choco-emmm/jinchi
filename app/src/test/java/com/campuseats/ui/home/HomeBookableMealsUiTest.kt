@@ -954,9 +954,10 @@ class HomeBookableMealsUiTest {
 
         composeRule.onNodeWithTag("home_pending_pickup").assertIsDisplayed()
         composeRule.onNodeWithTag("home_pending_pickup_campus-joined").assertIsDisplayed()
-        composeRule.onNodeWithText("一号食堂").assertIsDisplayed()
+        // 取餐凭条把商家与餐段合成一行（如「一号食堂 · 晚餐」），速记只显示内容不再带旧前缀。
+        composeRule.onNodeWithText("一号食堂", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("取餐点：三饭").assertIsDisplayed()
-        composeRule.onNodeWithText("取餐速记：少葱加香菜").assertIsDisplayed()
+        composeRule.onNodeWithText("少葱加香菜").assertIsDisplayed()
         composeRule.onAllNodesWithText("发货", substring = true).assertCountEquals(0)
         composeRule.onAllNodesWithText("快递", substring = true).assertCountEquals(0)
 

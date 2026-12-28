@@ -20,7 +20,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.MotionDurationScale
@@ -32,6 +31,7 @@ import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.storage.ExplorationLevel
 import com.campuseats.storage.MealSlot
+import com.campuseats.ui.theme.mealPosterAccent
 
 internal fun deckBackLayerCount(candidateCount: Int): Int {
     return when {
@@ -85,14 +85,7 @@ internal fun FoodPoster(
     onChoose: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val accent = when (slot) {
-        MealSlot.BREAKFAST, MealSlot.BRUNCH -> Color(0xFFFFB538)
-        MealSlot.LUNCH -> Color(0xFF41B68B)
-        MealSlot.SNACK -> Color(0xFFDC83AB)
-        MealSlot.DINNER -> Color(0xFFF27E51)
-        MealSlot.LATE_NIGHT -> Color(0xFF8893ED)
-        null -> colors.primary
-    }
+    val accent = mealPosterAccent(slot, colors.primary)
     // Compose's animation clock applies the system duration scale, including zero.
     // Only the artwork tilts. The live body and actions never leave the hit tree.
     val tilt = remember { Animatable(0f) }

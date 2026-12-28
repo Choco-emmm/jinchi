@@ -92,7 +92,7 @@ class WorkFavoriteStore(private val directory: File) {
         }
     }
 
-    suspend fun save(work: CatalogWork, now: Long = System.currentTimeMillis()): SavedPublicWork =
+    suspend fun save(work: CatalogWork, now: Long = com.campuseats.core.SystemClock().nowEpochMillis()): SavedPublicWork =
         checkNotNull(update(work.id) { it ?: work.summary(now) })
 
     /** 仅在调用方已确认该 ID 下架时使用，目录缺项或整个目录的 404 均不足以确认。 */

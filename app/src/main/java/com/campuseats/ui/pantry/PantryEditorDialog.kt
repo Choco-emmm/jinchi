@@ -100,7 +100,9 @@ fun PantryEditorDialog(
     var selectedZone by remember { mutableStateOf<PantryStorageType?>(null) }
     val history = if (existing == null && selectedZone == null) zoneHistory ?: rememberPantryHistory() else null
     val storageType = selectedZone ?: existing?.storageType ?: if (history == null) {
-        PantryStorageType.FRIDGE
+        // 温区历史首帧还没到：补货先沿用原批次温区，不要先闪成冷藏再跳回去。
+        restockSource?.storageType?.takeIf { it in PantryStorageType.physicalZones }
+            ?: PantryStorageType.FRIDGE
     } else {
         restockSource?.takeIf { it.merchantId == merchantId && it.itemName.trim() == itemName.trim() }
             ?.storageType?.takeIf(history::usable)

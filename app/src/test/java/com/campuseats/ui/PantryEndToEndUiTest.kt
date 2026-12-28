@@ -673,12 +673,14 @@ class PantryEndToEndUiTest {
         composeRule.onNodeWithTag("pantry_notice_log").assertIsDisplayed().performClick()
 
         composeRule.waitForTag("meal_item_chip_0").assertIsDisplayed().assertTextContains("手工饼干")
+        // 新记录默认收起商家区，展开后名称快照应已预填「家里寄来」。
+        composeRule.waitForTag("meal_merchant_toggle").performScrollTo().performClick()
         composeRule.waitForTag("meal_merchant_snapshot").assert(hasText("家里寄来"))
         composeRule.onNodeWithTag("meal_price_input").assert(hasText(""))
     }
 
     @Test
-    fun homeFlipPantryConsume_showsUndoAndLogDialog() {
+    fun homeFlipPantryPoster_chooseOnlyMarksTentativeAndNeverDeductsStock() {
         runBlocking {
             container.preferencesRepository.updatePoolPolicy(
                 RecommendationPoolPolicy.DEFAULT.copy(includePantryStock = true),
@@ -686,17 +688,23 @@ class PantryEndToEndUiTest {
         }
         composeRule.setContent { CampusEatsApp(container = container) }
 
-        composeRule.waitForTag("eat_pantry_card").performScrollTo()
-        composeRule.onNodeWithText("就吃这个").performScrollTo().performClick()
-        composeRule.waitForTag("pantry_eat_confirm").performClick()
-
-        composeRule.waitForTag("pantry_consume_notice").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_notice_undo").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_notice_log").assertIsDisplayed()
-        composeRule.onNodeWithTag("pantry_notice_undo").performClick()
-        composeRule.waitForCondition("home flip undo restored") {
-            currentEntity().quantity == 1
+        // 新版翻牌海报把囤货也做成一张牌：「就吃这个」只记「暂定」，不扣库存、不弹扣减撤回条。
+        composeRule.waitForTag("eat_recommendation_card")
+        fun onPantryPoster() = composeRule.onAllNodes(
+            hasTestTag("food_poster_body") and hasText(ITEM_NAME, substring = true),
+        ).fetchSemanticsNodes().isNotEmpty()
+        var flips = 0
+        while (!onPantryPoster() && flips < 4) {
+            composeRule.onNodeWithTag("eat_next_button").performClick()
+            composeRule.waitForIdle()
+            flips++
         }
+        assertThat(onPantryPoster()).isTrue()
+        composeRule.onNodeWithTag("eat_choose_button").performScrollTo().performClick()
+        composeRule.waitForTag("flip_tentative").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("暂定 · $ITEM_NAME", substring = true).assertExists()
+        composeRule.onNodeWithTag("pantry_consume_notice").assertDoesNotExist()
+        assertThat(currentEntity().quantity).isEqualTo(1)
     }
 
     @Test
@@ -709,7 +717,8 @@ class PantryEndToEndUiTest {
         composeRule.setContent { CampusEatsApp(container = container) }
 
         composeRule.waitForTag("meal_conditions_toggle").performScrollTo().performClick()
-        composeRule.waitForTag("meal_conditions_panel").performScrollTo().assertIsDisplayed()
+        // 调整条件面板本身就是底部弹层里的滚动容器，不能再对面板节点 performScrollTo。
+        composeRule.waitForTag("meal_conditions_panel").assertIsDisplayed()
         composeRule.waitForTag("meal_open_pool_rules").performScrollTo().performClick()
         composeRule.waitForTag("pool_rules_sheet").assertIsDisplayed()
     }

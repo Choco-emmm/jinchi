@@ -40,6 +40,7 @@ class UiResourceLifecycleRule : TestRule {
     override fun apply(base: Statement, description: Description): Statement =
         object : Statement() {
             override fun evaluate() {
+                com.campuseats.ui.eat.FlipSessionStore.process.clear()
                 try {
                     base.evaluate()
                 } finally {

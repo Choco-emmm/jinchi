@@ -31,7 +31,6 @@ import com.campuseats.ui.capture.MealL2AssistUi
 import com.campuseats.ui.capture.SmartCaptureHostState
 import com.campuseats.ui.eat.DailyRecommendationHost
 import com.campuseats.ui.pantry.PantryScreenshotImportDialog
-import com.campuseats.ui.visionDisabledMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
@@ -516,7 +515,7 @@ internal fun NavGraphBuilder.mealDestinations(
                                 onFailure = { error ->
                                     when (error) {
                                         is VisionEntryDisabledException ->
-                                            MealCaptureUiState.Disabled(visionDisabledMessage(error.reason))
+                                            MealCaptureUiState.Disabled(error.reason.disabledMessage)
                                         else -> MealCaptureUiState.Failed(error.message ?: "识别失败")
                                     }
                                 },
@@ -525,7 +524,7 @@ internal fun NavGraphBuilder.mealDestinations(
                         onFailure = { error ->
                             when (error) {
                                 is VisionEntryDisabledException ->
-                                    MealCaptureUiState.Disabled(visionDisabledMessage(error.reason))
+                                    MealCaptureUiState.Disabled(error.reason.disabledMessage)
                                 else -> MealCaptureUiState.Failed(error.message ?: "识别失败")
                             }
                         },

@@ -40,7 +40,8 @@ internal fun pickupReceipts(
     evidence: PickupEvidence = PickupEvidence(),
     pickupPointName: (String?) -> String? = { null },
 ): List<PickupReceipt> = buildList<PickupReceipt> {
-    fun distant(eta: Long?) = eta != null && eta - nowEpochMillis > 30 * 60_000L
+    // nowEpochMillis 为 0 表示调用方没给时钟（与首页其它「0 即未知」约定一致），无从判断远近，不做折叠。
+    fun distant(eta: Long?) = nowEpochMillis > 0L && eta != null && eta - nowEpochMillis > 30 * 60_000L
 
     for (entry in entries) {
         val activity = entry.activity

@@ -386,6 +386,8 @@ class EatAndMealRecordUiTest {
         composeRule.onNodeWithTag("meal_price_input").performScrollTo().performTextInput("12.5")
         composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("招牌菜A、甜品B")
         composeRule.onNodeWithTag("meal_coupon_input").performScrollTo().performTextInput("神券¥5")
+        // 评价区默认折叠，先展开再选心情。
+        composeRule.onNodeWithTag("meal_rating_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_sentiment_GOOD").performScrollTo().performClick()
         composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
 
@@ -438,6 +440,8 @@ class EatAndMealRecordUiTest {
             )
         }
 
+        // 新记录默认收起商家区，先点开「商家」再填名称快照。
+        composeRule.onNodeWithTag("meal_merchant_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("meal_merchant_snapshot").performScrollTo().performTextInput("校门口糖水铺")
         composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("绿豆沙")
         composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()

@@ -563,8 +563,8 @@ class RuleSyncTest {
 
         val result = results.single()
         assertThat(result.outcome).isEqualTo(BatchSubmitItemResult.Outcome.FAILED)
-        assertThat(result.message).contains("merchants[0].ruleNote")
-        assertThat(result.message).contains("contact_or_link")
+        assertThat(result.message).contains("「早茶」的发团规律说明")
+        assertThat(result.message).contains("包含疑似联系方式、群号或外链字样")
     }
 
     @Test

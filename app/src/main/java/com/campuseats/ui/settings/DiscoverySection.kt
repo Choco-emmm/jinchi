@@ -731,7 +731,7 @@ internal fun DiscoverLists(
                     if (remove) {
                         check(favorites.remove(work.id))
                     } else {
-                        favorites.save(work)
+                        favorites.save(work, container.clock.nowEpochMillis())
                     }
                     savedWorks = favorites.list()
                 }

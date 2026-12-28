@@ -35,6 +35,8 @@ private val baseline = listOf(
     )),
     required("menuItem/{itemId}", "itemId"),
     Destination("places"),
+    // 食堂作为「到店场所」的子形态，单独注册了新增食堂入口（不带参数）。
+    Destination("place/new-canteen"),
     Destination("place/new?parent={parentCanteenId}", mapOf("parentCanteenId" to Argument(hasDefault = true, value = ""))),
     required("place/{placeId}", "placeId"),
     required("place/{placeId}/edit", "placeId"),

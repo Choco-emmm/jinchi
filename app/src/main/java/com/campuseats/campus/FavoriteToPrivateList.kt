@@ -17,7 +17,7 @@ suspend fun CampusListDraftStore.addFavoriteToPrivateLists(
     favorite: FavoriteMenuItem,
     draftIds: Collection<String> = emptyList(),
     newListNames: Collection<String> = emptyList(),
-    nowEpochMillis: Long = System.currentTimeMillis(),
+    nowEpochMillis: Long = com.campuseats.core.SystemClock().nowEpochMillis(),
     owner: String? = null,
 ): Set<String> = favoriteAdditionLock.withLock {
     val recommendation = favorite.privateListRecommendation()
