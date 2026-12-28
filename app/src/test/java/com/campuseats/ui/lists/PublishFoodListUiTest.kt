@@ -90,9 +90,12 @@ class PublishFoodListUiTest {
     val rules = uiTestRuleChain(resources, compose, temp)
 
     private val servers = mutableListOf<ServerSocket>()
+    private val serverScopes = mutableListOf<CoroutineScope>()
 
     @After
     fun tearDown() {
+        serverScopes.forEach { it.cancel() }
+        serverScopes.clear()
         servers.forEach { it.close() }
         servers.clear()
     }
@@ -657,7 +660,7 @@ class PublishFoodListUiTest {
         val server = ServerSocket(0, 8, InetAddress.getByName("127.0.0.1"))
         servers += server
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        scopes += scope
+        serverScopes += scope
         scope.launch {
             while (!server.isClosed) {
                 try {
