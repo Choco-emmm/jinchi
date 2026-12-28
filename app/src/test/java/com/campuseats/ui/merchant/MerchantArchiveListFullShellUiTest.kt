@@ -17,6 +17,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToIndex
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -154,7 +155,7 @@ class MerchantArchiveListFullShellUiTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         // 返回后保留滚动位置。筛选行在 LazyColumn 顶部，可能尚未进入组合。
         composeRule.waitForTag("merchant_list").performScrollToIndex(0)
-        composeRule.waitForTag("merchant_filter_include_archived")
+        composeRule.waitForTag("merchant_filter_sheet_button")
 
         // 默认列表：归档商家被隐藏，也没有恢复入口。
         assertThat(
@@ -164,10 +165,9 @@ class MerchantArchiveListFullShellUiTest {
             composeRule.onAllNodesWithTag("merchant_restore_$targetId").fetchSemanticsNodes()
         ).isEmpty()
 
-        // 只切「含已归档」Chip，不输入任何搜索词。
-        composeRule.onNodeWithTag("merchant_filter_include_archived")
-            .performScrollTo()
-            .performClick()
+        // 只切筛选面板里的「含归档」，不输入任何搜索词。
+        composeRule.onNodeWithTag("merchant_filter_sheet_button").performClick()
+        composeRule.waitForText("含归档").performClick()
         composeRule.waitForIdle()
 
         composeRule.waitForTag("merchant_card_$targetId")
@@ -200,11 +200,10 @@ class MerchantArchiveListFullShellUiTest {
             .performSemanticsAction(SemanticsActions.OnClick)
         // 返回后保留滚动位置。筛选行在 LazyColumn 顶部，可能尚未进入组合。
         composeRule.waitForTag("merchant_list").performScrollToIndex(0)
-        composeRule.waitForTag("merchant_filter_include_archived")
+        composeRule.waitForTag("merchant_filter_sheet_button")
 
-        composeRule.onNodeWithTag("merchant_filter_include_archived")
-            .performScrollTo()
-            .performClick()
+        composeRule.onNodeWithTag("merchant_filter_sheet_button").performClick()
+        composeRule.waitForText("含归档").performClick()
         composeRule.waitForTag("merchant_card_$targetId")
 
         // 对照：Chip 打开后再输入商家名，归档商家仍可见、恢复入口仍在。
@@ -243,6 +242,7 @@ class MerchantArchiveListFullShellUiTest {
     }
 
     @Test
+    @Config(sdk = [35], qualifiers = "w411dp-h900dp")
     fun foodArtFromAliasFollowsMerchantThroughScrollAndDetail() {
         clock.advanceByMillis(60_000)
         val id = runBlocking {
@@ -260,11 +260,18 @@ class MerchantArchiveListFullShellUiTest {
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         val art = FoodArtTags.image("food_b03_bagel_plain")
+        composeRule.waitForTag("merchant_list")
+            .performScrollToNode(hasTestTag("merchant_card_$id"))
         composeRule.waitForTag("merchant_card_$id")
+        composeRule.waitForNode(hasTestTag(art), useUnmergedTree = true)
         composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("merchant_list").performScrollToIndex(22)
-        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsNotDisplayed()
-        composeRule.onNodeWithTag("merchant_list").performScrollToIndex(0)
+        // 小店排在列表靠前：滚到列表末尾后离屏，再滚回它仍显示同一张贝果插画。
+        composeRule.onNodeWithTag("merchant_list").performScrollToIndex(25)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag(art, useUnmergedTree = true).assertDoesNotExist()
+        composeRule.onNodeWithTag("merchant_list")
+            .performScrollToNode(hasTestTag("merchant_card_$id"))
+        composeRule.waitForNode(hasTestTag(art), useUnmergedTree = true)
         composeRule.onNodeWithTag(art, useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_card_$id").performClick()
         composeRule.waitForTag("merchant_detail_back")

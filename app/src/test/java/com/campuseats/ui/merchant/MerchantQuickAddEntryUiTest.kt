@@ -8,7 +8,6 @@ import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performClick
@@ -113,11 +112,8 @@ class MerchantQuickAddEntryUiTest {
         composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
 
         // 已有商家列表时「新增商家」入口仍可见可用：点击后打开同一建档表单。
-        val createEntryTag = if (
-            composeRule.onAllNodesWithTag("merchant_create_inline_action").fetchSemanticsNodes().isNotEmpty()
-        ) "merchant_create_inline_action" else "fab_create_merchant"
-        composeRule.onNodeWithTag(createEntryTag).assertIsDisplayed()
-        composeRule.onNodeWithTag(createEntryTag).performClick()
+        composeRule.onNodeWithTag("merchant_add").assertIsDisplayed().performClick()
+        composeRule.waitForTag("directory_action_0").assertTextEquals("新建商家").performClick()
         composeRule.waitForTag("merchant_name_input").assertIsDisplayed()
         composeRule.onNodeWithTag("merchant_name_input").performTextInput("新开店")
     }
@@ -134,7 +130,8 @@ class MerchantQuickAddEntryUiTest {
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
-        composeRule.waitForTag("merchant_create_inline_action").assertIsDisplayed().performClick()
+        composeRule.waitForTag("merchant_add").assertIsDisplayed().performClick()
+        composeRule.waitForTag("directory_action_0").performClick()
         composeRule.waitForTag("merchant_name_input").assertIsDisplayed()
     }
 
@@ -179,10 +176,8 @@ class MerchantQuickAddEntryUiTest {
 
         composeRule.waitForTag("tab_MERCHANTS").performClick()
         composeRule.waitForTag("merchant_card_$existingMerchantId").assertIsDisplayed()
-        val createEntryTag = if (
-            composeRule.onAllNodesWithTag("merchant_create_inline_action").fetchSemanticsNodes().isNotEmpty()
-        ) "merchant_create_inline_action" else "fab_create_merchant"
-        composeRule.onNodeWithTag(createEntryTag).performClick()
+        composeRule.onNodeWithTag("merchant_add").assertIsDisplayed().performClick()
+        composeRule.waitForTag("directory_action_0").performClick()
         composeRule.waitForTag("merchant_name_input").performTextInput("面包房")
 
         // 完整新建表单也展示疑似重复提示；直接保存必须先确认另建。

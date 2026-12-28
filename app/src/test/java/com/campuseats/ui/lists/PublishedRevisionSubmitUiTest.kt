@@ -207,6 +207,10 @@ class PublishedRevisionSubmitUiTest {
         compose.onNodeWithTag("revision_check_merchant:mod:e1").performClick()
         compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_submit"))
         compose.onNodeWithTag("revision_submit").performClick()
+        compose.waitUntil(10_000L) {
+            runBlocking { service.live.contentVersion == 4 && store.list().singleOrNull()?.baseVersion == 4 }
+        }
+        compose.waitForIdle()
         compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_banner"))
         compose.waitForTag("revision_banner").assertTextContains("其余 1 项改动保留在草稿中", substring = true)
         assertThat(service.live.contentVersion).isEqualTo(4)
@@ -217,6 +221,10 @@ class PublishedRevisionSubmitUiTest {
         // Second partial submission: submit remaining e1
         compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_submit"))
         compose.onNodeWithTag("revision_submit").performClick()
+        compose.waitUntil(10_000L) {
+            runBlocking { service.live.contentVersion == 5 && store.list().isEmpty() }
+        }
+        compose.waitForIdle()
         compose.onNodeWithTag("revision_submit_screen").performScrollToNode(hasTestTag("revision_banner"))
         compose.waitForTag("revision_banner").assertTextContains("草稿已清理", substring = true)
         assertThat(service.live.contentVersion).isEqualTo(5)

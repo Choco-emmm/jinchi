@@ -1,7 +1,9 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onAllNodesWithText
@@ -9,10 +11,12 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import com.campuseats.storage.SupplyMode
+import androidx.compose.ui.test.performSemanticsAction
 import com.campuseats.storage.MerchantFilter
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
+import com.campuseats.storage.OnSiteKind
+import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.TestFixtures
 import com.campuseats.testutil.setThemedContent
 import com.google.common.truth.Truth.assertThat
@@ -22,7 +26,7 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
-/** 商家列表的默认筛选隐藏已归档商家；「含已归档」可见并可当场恢复。 */
+/** 商家目录的默认筛选隐藏已归档商家；筛选面板里的「含归档」可见并可当场恢复。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w411dp-h1900dp")
 class MerchantArchiveFilterUiTest {
@@ -40,10 +44,10 @@ class MerchantArchiveFilterUiTest {
 
     @Test
     @Config(sdk = [35], qualifiers = "w320dp-h900dp")
-    fun onSiteFilterIsVisibleWithoutHorizontalScroll() {
+    fun onSiteModeTabIsReachableAndSelectableAtNarrowWidth() {
         val state = mutableStateOf(MerchantFilter())
         composeRule.setThemedContent {
-            MerchantListScreen(
+            MerchantDirectory(
                 merchants = emptyList(),
                 groups = emptyList(),
                 filter = state.value,
@@ -56,17 +60,20 @@ class MerchantArchiveFilterUiTest {
                 onDeleteGroup = {},
             )
         }
-        val first = composeRule.onAllNodesWithText("全部形态").onFirst()
-        val last = composeRule.onAllNodesWithText(SupplyMode.ON_SITE.displayName).onFirst()
-        assertThat(last.fetchSemanticsNode().boundsInRoot.top)
-            .isGreaterThan(first.fetchSemanticsNode().boundsInRoot.top)
-        last.assertIsDisplayed().performClick()
+        // 形态 tab 排成单行横向滚动：窄屏下最后的「实体店」也能滚到并选中。
+        composeRule.onNodeWithTag("merchant_mode_${SupplyMode.ON_SITE.code}")
+            .performScrollTo()
+            .performClick()
         assertThat(state.value.supplyMode).isEqualTo(SupplyMode.ON_SITE)
-        composeRule.onAllNodesWithText("全部类型").onFirst().assertIsDisplayed()
+        // 选中到店形态后，筛选面板里出现到店类型选项。
+        composeRule.onNodeWithTag("merchant_filter_sheet_button")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText(OnSiteKind.entries.first().displayName)).assertExists()
     }
 
     @Test
-    fun defaultFilterHidesArchived_andIncludeArchivedChipRevealsItForRestore() {
+    fun defaultFilterHidesArchived_andIncludeArchivedRevealsItForRestore() {
         val filterState = mutableStateOf(MerchantFilter())
         val restored = mutableListOf<String>()
 
@@ -75,7 +82,7 @@ class MerchantArchiveFilterUiTest {
             val visible: List<MerchantProfile> = listOf(archived, active).filter {
                 filter.includeArchived || !it.merchant.isArchived
             }
-            MerchantListScreen(
+            MerchantDirectory(
                 merchants = visible,
                 groups = emptyList(),
                 filter = filter,
@@ -98,7 +105,10 @@ class MerchantArchiveFilterUiTest {
             composeRule.onAllNodesWithTag("merchant_restore_m-archived").fetchSemanticsNodes()
         ).isEmpty()
 
-        composeRule.onNodeWithTag("merchant_filter_include_archived").performScrollTo().performClick()
+        composeRule.onNodeWithTag("merchant_filter_sheet_button")
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.waitForIdle()
+        composeRule.onNode(hasText("含归档")).performSemanticsAction(SemanticsActions.OnClick)
         composeRule.waitForIdle()
 
         assertThat(filterState.value.includeArchived).isTrue()

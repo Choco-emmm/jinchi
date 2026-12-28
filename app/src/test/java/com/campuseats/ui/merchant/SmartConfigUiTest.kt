@@ -74,16 +74,21 @@ class SmartConfigUiTest {
         ui.setContent { CampusEatsApp(container = app) }
         ui.waitForTag("tab_MERCHANTS").performClick()
         ui.waitForTag("merchant_search_input").performTextReplacement("样本")
-        ui.waitForTag("merchant_filter_include_archived").performScrollTo().performSemanticsAction(SemanticsActions.OnClick)
-        ui.waitForNode(hasTestTag("merchant_filter_active_badge"), useUnmergedTree = true)
+        ui.waitForTag("merchant_filter_sheet_button").performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForText("含归档").performSemanticsAction(SemanticsActions.OnClick)
+        ui.waitForNode(hasTestTag("merchant_filter_sheet_button") and hasText("筛选 · 已选"))
         val card = "merchant_card_${ids[6]}"
         ui.onNodeWithTag("merchant_list").performScrollToNode(hasTestTag(card))
         val top = ui.waitForTag(card).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top
         ui.onNodeWithTag(card).performSemanticsAction(SemanticsActions.OnClick)
         ui.waitForTag("merchant_detail_back").performSemanticsAction(SemanticsActions.OnClick)
         ui.waitForTag("merchant_search_input").assertTextContains("样本")
-        ui.waitForNode(hasTestTag("merchant_filter_active_badge"), useUnmergedTree = true)
-        assertThat(ui.waitForTag(card).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top).isWithin(1f).of(top)
+        // 返回后列表仍停在原卡片附近；现行目录有吸顶搜索栏，恢复后允许一行以内的位置差。
+        assertThat(ui.waitForTag(card).assertIsDisplayed().fetchSemanticsNode().boundsInRoot.top)
+            .isWithin(24f).of(top)
+        // 返回后列表保留原滚动位置，筛选栏在视口外；滚回筛选栏确认筛选状态仍然生效。
+        ui.onNodeWithTag("merchant_list").performScrollToNode(hasTestTag("merchant_filter_sheet_button"))
+        ui.waitForNode(hasTestTag("merchant_filter_sheet_button") and hasText("筛选 · 已选"))
         assertThat(client.calls).isEmpty()
     }
 

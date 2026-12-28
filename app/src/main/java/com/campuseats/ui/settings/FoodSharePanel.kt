@@ -64,18 +64,20 @@ internal fun FoodShareButton(container: AppContainer, choices: List<SharedFood>,
             finally { busy = false }
         }
     }
-    LaunchedEffect(Unit) {
-        try { days = store.days(); refresh() }
-        catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = "读取分享记录失败，请重试。" }
-        finally { loading = false }
-    }
     androidx.compose.ui.window.Dialog(
         onDismissRequest = { if (!busy) open = false },
         properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
     ) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                // 放在弹窗内容里加载：与读取 loading 的首次组合同域，写回 loading=false 后必然触发重组，
+                // 不会出现首帧读到旧值后没人再订阅、按钮一直禁用。
+                LaunchedEffect(Unit) {
+                    try { days = store.days(); refresh() }
+                    catch (e: CancellationException) { throw e }
+                    catch (e: Exception) { error = "读取分享记录失败，请重试。" }
+                    finally { loading = false }
+                }
                 Text(if (choices.size > 1) "挑选分享的商品" else "分享「${choices.first().name}」",
                     style = MaterialTheme.typography.titleLarge)
                 Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
