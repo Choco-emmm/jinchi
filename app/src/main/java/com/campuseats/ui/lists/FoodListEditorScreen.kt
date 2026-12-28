@@ -131,6 +131,7 @@ fun FoodListEditorScreen(
     var showScopeDialog by remember { mutableStateOf(false) }
     var showAddDialog by remember { mutableStateOf(false) }
     var showBatchDialog by remember { mutableStateOf(false) }
+    var showBatchOrganize by remember { mutableStateOf(false) }
     var showSectionsDialog by remember { mutableStateOf(false) }
     var showShareDialog by remember { mutableStateOf(false) }
     var showPreview by remember { mutableStateOf(false) }
@@ -228,7 +229,7 @@ fun FoodListEditorScreen(
                                 text = { Text("批量整理") },
                                 onClick = {
                                     showMoreMenu = false
-                                    showBatchDialog = true
+                                    showBatchOrganize = true
                                 },
                                 modifier = Modifier.testTag("food_list_editor_menu_batch"),
                             )
@@ -624,6 +625,14 @@ fun FoodListEditorScreen(
                 }
                 editingRecommendation = null
             },
+        )
+    }
+
+    if (showBatchOrganize) {
+        BatchOrganizeScreen(
+            draft = draft,
+            onApply = { transform -> controller.update(transform) },
+            onDismiss = { showBatchOrganize = false },
         )
     }
 
