@@ -199,10 +199,11 @@ private fun CampusPendingPickupRow(
 }
 
 @Composable
-private fun LegacyPendingPickupRow(
+internal fun LegacyPendingPickupRow(
     entry: PendingPickupEntry.LegacyOrderEntry,
     todayEpochDay: Long,
     pickupPointName: (String?) -> String?,
+    showPoint: Boolean = true,
     onClick: () -> Unit,
 ) {
     val activity = entry.activity
@@ -230,7 +231,7 @@ private fun LegacyPendingPickupRow(
     ) {
         ActivityFoodArt(activity, listOf(order))
         Column(Modifier.weight(1f)) {
-            PickupHeading(dayLabel, slotLabel, null, pickupLabel)
+            PickupHeading(dayLabel, slotLabel, null, if (showPoint) pickupLabel else null)
             Text(
                 text = entry.merchantName,
                 style = MaterialTheme.typography.bodyMedium,

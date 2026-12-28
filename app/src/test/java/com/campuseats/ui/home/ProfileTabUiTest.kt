@@ -1,6 +1,8 @@
 package com.campuseats.ui.home
 
 import android.content.Context
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.ui.unit.dp
 import androidx.datastore.core.DataStoreFactory
 import androidx.datastore.core.okio.OkioStorage
 import androidx.datastore.preferences.core.PreferencesSerializer
@@ -16,6 +18,7 @@ import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.UiResourceLifecycleRule
 import com.campuseats.testutil.uiTestRuleChain
+import com.campuseats.testutil.setThemedContent
 import com.campuseats.testutil.waitForCondition
 import com.campuseats.testutil.waitForTag
 import com.campuseats.testutil.waitForText
@@ -112,41 +115,154 @@ class ProfileTabUiTest {
         composeRule.onNodeWithTag("profile_stat_spent").assertDoesNotExist()
         composeRule.onNodeWithTag("profile_stat_shops").assertDoesNotExist()
 
-        // 快捷入口：复盘 / 偏好（居中）/ 取餐点。
+        // 快捷入口：用餐记录 / 偏好（居中）/ 取餐点。
+        composeRule.onNodeWithText("用餐记录").assertIsDisplayed()
         val ledger = composeRule.waitForTag("profile_meal_ledger").fetchSemanticsNode().boundsInRoot
         val taste = composeRule.waitForTag("taste_profile_entry").fetchSemanticsNode().boundsInRoot
         val pickup = composeRule.waitForTag("profile_pickup_points").fetchSemanticsNode().boundsInRoot
         assertThat(taste.center.x).isGreaterThan(ledger.center.x)
         assertThat(taste.center.x).isLessThan(pickup.center.x)
 
-        // 「我的清单」与「常用管理」分区。
-        composeRule.waitForText("我的食单").assertIsDisplayed()
-        composeRule.waitForText("常用管理").assertIsDisplayed()
+        // 空数据时手账卡正常展示空提示，作者账号不直接占主「我的」页。
+        composeRule.waitForTag("profile_diet_journal").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_journal_empty", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("author_account").assertDoesNotExist()
+
+        // 分区标题：食单 / 常用工具 / 通知与模型 / 数据与偏好 / 关于。
+        composeRule.waitForText("食单").performScrollTo().assertIsDisplayed()
+        composeRule.waitForText("我的食单").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("创作中心").assertDoesNotExist()
+        composeRule.waitForText("常用工具").performScrollTo().assertIsDisplayed()
+        composeRule.waitForText("通知与模型").performScrollTo().assertIsDisplayed()
+        composeRule.waitForText("数据与偏好").performScrollTo().assertIsDisplayed()
+        composeRule.waitForText("关于").performScrollTo().assertIsDisplayed()
 
         val entries = listOf(
             "profile_my_lists",
             "profile_creator",
-            "author_account",
+            "profile_meal_review",
+            "profile_meal_calendar",
             "profile_contact_extraction",
             "profile_contact_report",
-            "profile_privacy",
-            "profile_province",
-            "profile_pool_rules",
-            "profile_meal_planning",
             "profile_notify",
             "profile_byok",
             "profile_schedule_reminder",
+            "profile_edit",
+            "profile_hide_amounts",
+            "profile_pool_rules",
+            "profile_meal_planning",
+            "profile_province",
             "profile_copy_guide",
             "profile_backup",
             "profile_help",
+            "profile_privacy",
         )
         entries.forEach { tag ->
             composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
 
-        // 备份与同校清单用途表述清楚。
-        composeRule.onNodeWithText("已导入的食单与关注作者，可回到发现页继续浏览").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("备份本机资料、规则包，可清空数据").performScrollTo().assertIsDisplayed()
+        // 食单广场入口表述清楚。
+        composeRule.onNodeWithText("发现公开食单、已导入与关注作者").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("个人备份与恢复").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun foodListsSectionShowsMyListsFirstThenSquareWithoutCreatorCenterLabel() {
+        composeRule.setThemedContent {
+            ProfileTabBody(
+                contentPadding = PaddingValues(0.dp),
+                onOpenBackup = {},
+                onOpenNotifySettings = {},
+                onOpenByokSettings = {},
+            )
+        }
+
+        val section = composeRule.waitForText("食单").fetchSemanticsNode().boundsInRoot
+        val creator = composeRule.waitForTag("profile_creator").fetchSemanticsNode().boundsInRoot
+        val square = composeRule.waitForTag("profile_my_lists").fetchSemanticsNode().boundsInRoot
+
+        composeRule.onNodeWithText("我的食单").assertIsDisplayed()
+        composeRule.onNodeWithText("食单广场").assertIsDisplayed()
+        composeRule.onNodeWithText("创作中心").assertDoesNotExist()
+
+        // 「我的食单」在前，「食单广场」在后，两者都在「食单」分区下。
+        assertThat(creator.top).isGreaterThan(section.top)
+        assertThat(square.top).isGreaterThan(creator.bottom)
+    }
+
+    @Test
+    fun onboardingEntryAppearsWhenProvidedAndInvokesCallback() {
+        var onboardingClicks = 0
+        composeRule.setThemedContent {
+            ProfileTabBody(
+                contentPadding = PaddingValues(0.dp),
+                onOpenBackup = {},
+                onOpenNotifySettings = {},
+                onOpenByokSettings = {},
+                onOpenOnboarding = { onboardingClicks++ },
+            )
+        }
+
+        val tools = composeRule.waitForText("常用工具").performScrollTo().fetchSemanticsNode().boundsInRoot
+        composeRule.waitForTag("profile_onboarding").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("新手引导").assertIsDisplayed()
+        val onboarding = composeRule.onNodeWithTag("profile_onboarding").fetchSemanticsNode().boundsInRoot
+        assertThat(onboarding.top).isGreaterThan(tools.top)
+
+        composeRule.onNodeWithTag("profile_onboarding").performClick()
+        assertThat(onboardingClicks).isEqualTo(1)
+    }
+
+    @Test
+    fun onboardingEntryHiddenWhenCallbackNotProvided() {
+        composeRule.setThemedContent {
+            ProfileTabBody(
+                contentPadding = PaddingValues(0.dp),
+                onOpenBackup = {},
+                onOpenNotifySettings = {},
+                onOpenByokSettings = {},
+            )
+        }
+
+        composeRule.waitForTag("profile_greeting").assertIsDisplayed()
+        composeRule.onNodeWithTag("profile_onboarding").assertDoesNotExist()
+        composeRule.onNodeWithText("新手引导").assertDoesNotExist()
+    }
+
+    @Test
+    fun contactExtractionAndStopShareRequestsMoveToDataAndAboutSections() {
+        var extractionClicks = 0
+        var reportClicks = 0
+        composeRule.setThemedContent {
+            ProfileTabBody(
+                contentPadding = PaddingValues(0.dp),
+                onOpenBackup = {},
+                onOpenNotifySettings = {},
+                onOpenByokSettings = {},
+                onOpenContactExtraction = { extractionClicks++ },
+                onOpenContactReport = { reportClicks++ },
+            )
+        }
+
+        val tools = composeRule.waitForText("常用工具").fetchSemanticsNode().boundsInRoot
+        val dataPrefs = composeRule.waitForText("数据与偏好").fetchSemanticsNode().boundsInRoot
+        val about = composeRule.waitForText("关于").fetchSemanticsNode().boundsInRoot
+        val extraction = composeRule.waitForTag("profile_contact_extraction").fetchSemanticsNode().boundsInRoot
+        val report = composeRule.waitForTag("profile_contact_report").fetchSemanticsNode().boundsInRoot
+
+        // 从图文补充联系人归入「数据与偏好」，不再出现在「常用工具」。
+        assertThat(extraction.top).isGreaterThan(tools.top)
+        assertThat(extraction.top).isGreaterThan(dataPrefs.top)
+        // 商家停止分享请求归入「关于」，位于「数据与偏好」之后。
+        assertThat(report.top).isGreaterThan(dataPrefs.bottom)
+        assertThat(report.top).isGreaterThan(about.top)
+        assertThat(composeRule.onNodeWithTag("profile_privacy").fetchSemanticsNode().boundsInRoot.top)
+            .isGreaterThan(about.top)
+
+        composeRule.onNodeWithTag("profile_contact_extraction").performScrollTo().performClick()
+        composeRule.onNodeWithTag("profile_contact_report").performScrollTo().performClick()
+        assertThat(extractionClicks).isEqualTo(1)
+        assertThat(reportClicks).isEqualTo(1)
     }
 
     @Test

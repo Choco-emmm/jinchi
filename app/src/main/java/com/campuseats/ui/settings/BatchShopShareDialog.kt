@@ -1,13 +1,8 @@
 package com.campuseats.ui.settings
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.campuseats.campus.*
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.backup.RulePackChoice
@@ -20,6 +15,13 @@ import kotlinx.serialization.json.*
 internal fun BatchShopShareDialog(
     container: AppContainer, ids: List<String>, close: () -> Unit, onMessage: (String) -> Unit,
 ) {
+    key(ids.toList()) {
+        BatchPostcard(container, ids.toList(), close)
+    }
+}
+
+@Composable
+private fun BatchPostcard(container: AppContainer, ids: List<String>, close: () -> Unit) {
     val scope = rememberCoroutineScope()
     val store = container.privateShopStore
     val service = container.campusListService
@@ -27,14 +29,16 @@ internal fun BatchShopShareDialog(
     var sources by remember { mutableStateOf(emptyMap<String, List<CatalogImport>>()) }
     var originals by remember { mutableStateOf(emptyMap<String, CatalogImport>()) }
     var days by remember { mutableIntStateOf(7) }
-    var contacts by remember { mutableStateOf(false) }
+    var contacts by remember { mutableStateOf(emptySet<String>()) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var previous by remember { mutableStateOf(emptyList<PrivateShareRow>()) }
     suspend fun refresh() {
         previous = store.list().filter { it.code.startsWith("B") && it.expires > container.clock.nowEpochMillis() / 1000 }
     }
-    LaunchedEffect(ids) {
+    var loadAttempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(ids, loadAttempt) {
+        error = null
         try {
             val choices = container.backupService.rulePackCatalog().choices.associateBy { it.id }
             sources = container.database.catalogImportDao().all().groupBy { it.merchantId }
@@ -56,93 +60,123 @@ internal fun BatchShopShareDialog(
             finally { busy = false }
         }
     }
-    fun copy(text: String) {
-        container.copyShare(text)
-        close()
-    }
-    AlertDialog(
-        onDismissRequest = { if (!busy) close() },
-        title = { Text("分享所选 ${ids.size} 家") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (publicWork == null) {
-                    Text("匿名暂存，持码人可转发。我的配置包含基本资料、渠道、参考规则、规律和取餐点名称。")
-                    Text("公开原版随原作者更新。卸载可能失去撤销权限，撤销不会收回已导入的副本。")
-                    if (ids.size > 50) Text("私人分享一次最多 50 家，请减少勾选。")
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        listOf(1, 7, 30).forEach { value ->
-                            FilterChip(days == value, { days = value }, enabled = !busy,
-                                label = { Text(if (value == 1) "24 小时" else "$value 天") })
-                        }
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Checkbox(contacts, { contacts = it }, enabled = !busy)
-                        Text("附上所选商家的文字联系方式")
-                    }
-                } else Text("引用同一份公开食单的最新原版，保留署名。对方确认导入后可获取允许分享的联系方式。")
-                shops.forEach { shop ->
-                    HorizontalDivider()
-                    Text(shop.merchant.name, style = MaterialTheme.typography.titleMedium)
-                    val options = sources[shop.id].orEmpty()
-                    if (options.isNotEmpty()) {
-                        FilterChip(shop.id !in originals, { originals = originals - shop.id },
-                            label = { Text("我的配置") }, enabled = !busy)
-                        options.forEach { ref ->
-                            FilterChip(originals[shop.id] == ref, { originals = originals + (shop.id to ref) },
-                                label = { Text("公开原版 · ${ref.author}《${ref.name}》") }, enabled = !busy)
-                        }
-                    }
-                    if (shop.id !in originals) {
-                        if (shop.availablePoints.isNotEmpty()) Text(shop.availablePoints.joinToString("、"))
-                        if (contacts) shop.privateSnapshot(true).contacts.forEach {
-                            Text(listOf(it.wechatId, it.phone, it.joinInstructions).filter(String::isNotBlank).joinToString(" · "))
-                        }
-                    }
-                }
-                previous.forEach { row ->
-                    HorizontalDivider()
-                    Text(row.name + " · 有效至 " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.expires * 1000)))
-                    Row {
-                        TextButton(enabled = !busy, onClick = { act { copy("今吃食单【" + row.code + "】") } }) { Text("再次复制") }
-                        TextButton(enabled = !busy, onClick = { act { store.revoke(service, row); refresh() } }) { Text("撤销分享") }
-                    }
-                }
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val refs = originals
+    val optedIn = contacts
+    val duration = days
+    SharePostcardDialog(
+        selection = listOf(shops, refs, optedIn, duration), busy = busy, setBusy = { busy = it },
+        close = close, copy = { container.copyShare(it) },
+        ready = shops.isNotEmpty() && (ids.size <= 50 || publicWork != null),
+        generate = {
+            if (publicWork != null) {
+                val work = service.catalog().singleOrNull { it.id == publicWork }
+                    ?: throw CampusServiceError(404, "share_unavailable")
+                val keys = refs.values.map { it.entryId }.toSet()
+                if (!work.merchants.map { it.id }.containsAll(keys)) throw CampusServiceError(404, "share_unavailable")
+                service.shareSelection(store, work, keys, false)
+            } else {
+                val name = shops.first().merchant.name + if (shops.size > 1) "等 ${shops.size} 家" else ""
+                store.createBatch(service, batchPostcardEntries(shops, refs, optedIn), duration, name, ids)
             }
         },
-        confirmButton = {
-            Button(enabled = !busy && shops.isNotEmpty() && (ids.size <= 50 || publicWork != null), onClick = {
-                act {
-                    if (publicWork != null) {
-                        val work = service.catalog().singleOrNull { it.id == publicWork }
-                            ?: throw CampusServiceError(404, "share_unavailable")
-                        val keys = originals.values.map { it.entryId }.toSet()
-                        if (!work.merchants.map { it.id }.containsAll(keys)) throw CampusServiceError(404, "share_unavailable")
-                        copy(service.shareSelection(store, work, keys, false))
-                    } else {
-                        val entries = buildJsonArray {
-                            shops.forEach { local ->
-                                addJsonObject {
-                                    val ref = originals[local.id]
-                                    if (ref == null) put("merchant", Json.encodeToJsonElement(local.privateSnapshot(contacts)))
-                                    else {
-                                        putJsonObject("original") {
-                                            put("workId", ref.workId)
-                                            put("entryId", ref.entryId)
-                                        }
-                                        put("includeContacts", contacts)
-                                    }
-                                }
-                            }
-                        }
-                        val name = shops.first().merchant.name + "等 ${shops.size} 家"
-                        val text = store.createBatch(service, entries, days, name, shops.map { it.id })
-                        refresh()
-                        copy(text)
+    ) {
+        if (shops.isEmpty() && error != null) {
+            TextButton(onClick = { loadAttempt++ }) { Text("重新读取") }
+        }
+        if (shops.isNotEmpty()) {
+            val scopeLabel = when {
+                publicWork != null -> "最新公开原版"
+                refs.isEmpty() -> "我的配置"
+                refs.size == shops.size -> "多份公开原版"
+                else -> "我的配置与公开原版"
+            }
+            SharePostcardPreviewCard(
+                shops.singleOrNull()?.merchant?.name ?: "所选商家", scopeLabel,
+                count = shops.size, days = days.takeIf { publicWork == null },
+            )
+            if (publicWork == null) {
+                ShareDuration(days, !busy) { days = it }
+                if (ids.size > 50) Text("私人分享一次最多 50 家，请减少勾选。")
+                if (refs.size < shops.size) {
+                    val local = shops.filter { it.id !in refs }.map { it.privateSnapshot(false) }
+                    Text(listOfNotNull(
+                        "基本资料",
+                        "渠道".takeIf { local.any { it.channels.isNotEmpty() } },
+                        "参考规则".takeIf { local.any { it.groupTemplates.isNotEmpty() } },
+                        "规律".takeIf { local.any { it.bookingWindowRules.isNotEmpty() } },
+                        "取餐点".takeIf { local.any { it.pickupPoints.isNotEmpty() } },
+                    ).joinToString(" · "))
+                }
+                if (refs.isNotEmpty()) Text("公开原版随作者更新，不附联系方式。")
+            } else Text("导入后仅可获取原作者授权的联系方式。")
+        }
+        shops.forEach { shop ->
+            val options = sources[shop.id].orEmpty()
+            if (shops.size > 1) {
+                HorizontalDivider()
+                Text(shop.merchant.name, style = MaterialTheme.typography.titleMedium)
+            }
+            if (options.isNotEmpty()) {
+                TextButton(enabled = !busy, onClick = { originals = originals - shop.id }) {
+                    Text(if (shop.id in refs) "我的配置" else "已选 · 我的配置")
+                }
+                options.forEach { ref ->
+                    TextButton(enabled = !busy, onClick = {
+                        contacts = contacts - shop.id
+                        originals = originals + (shop.id to ref)
+                    }) {
+                        val prefix = if (refs[shop.id] == ref) "已选 · " else ""
+                        Text(prefix + "公开原版 · ${ref.author}《${ref.name}》")
                     }
                 }
-            }) { Text("生成并复制") }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("取消") } },
-    )
+            }
+            if (shop.id !in refs) {
+                if (shop.availablePoints.isNotEmpty()) Text(shop.availablePoints.joinToString("、"))
+                ShopContactChoice(shop, shop.id in contacts, !busy) { checked ->
+                    contacts = if (checked) contacts + shop.id else contacts - shop.id
+                }
+            }
+        }
+        if (previous.isNotEmpty()) Text("历史分享 · 与本次选择无关")
+        previous.forEach { row ->
+            HorizontalDivider()
+            Text(row.name + " · 有效至 " + java.text.DateFormat.getDateTimeInstance().format(java.util.Date(row.expires * 1000)))
+            TextButton(enabled = !busy, onClick = {
+                act {
+                    container.copyShare("今吃食单【" + row.code + "】")
+                    close()
+                }
+            }) { Text("再次复制旧口令") }
+            TextButton(enabled = !busy, onClick = { act { store.revoke(service, row); refresh() } }) { Text("撤销分享") }
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+internal fun ShopContactChoice(shop: RulePackChoice, checked: Boolean, enabled: Boolean, change: (Boolean) -> Unit) {
+    val lines = shop.privateSnapshot(true).contacts.map {
+        listOf(it.wechatId, it.phone, it.joinInstructions).filter(String::isNotBlank).joinToString(" · ")
+    }.filter(String::isNotBlank)
+    if (lines.isEmpty()) return
+    ShareCheck("附上${shop.merchant.name}的文字联系方式", checked, enabled, change)
+    if (checked) lines.forEach { Text(it) }
+}
+
+internal fun batchPostcardEntries(
+    shops: List<RulePackChoice>, originals: Map<String, CatalogImport>, contacts: Set<String>,
+) = buildJsonArray {
+    shops.forEach { shop ->
+        addJsonObject {
+            val ref = originals[shop.id]
+            if (ref == null) put("merchant", Json.encodeToJsonElement(shop.privateSnapshot(shop.id in contacts)))
+            else {
+                putJsonObject("original") {
+                    put("workId", ref.workId)
+                    put("entryId", ref.entryId)
+                }
+                put("includeContacts", false)
+            }
+        }
+    }
 }

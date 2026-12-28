@@ -37,7 +37,7 @@ class PrivacyDisclosureUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("profile_privacy").performClick()
+        composeRule.onNodeWithTag("profile_privacy").performScrollTo().performClick()
         composeRule.onNodeWithTag("privacy_dialog_title").assertIsDisplayed()
         composeRule.onNodeWithText("群通知").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("AI 外发").performScrollTo().assertIsDisplayed()
@@ -61,7 +61,7 @@ class PrivacyDisclosureUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("profile_privacy").performClick()
+        composeRule.onNodeWithTag("profile_privacy").performScrollTo().performClick()
         composeRule.onNodeWithTag("privacy_open_notify_settings").performClick()
 
         assertThat(openedNotifySettings).isTrue()

@@ -1,10 +1,13 @@
 package com.campuseats.ui.meal
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MealSlot
 import com.campuseats.testutil.setThemedContent
@@ -180,8 +183,10 @@ class MealReviewScreenUiTest {
         }
 
         composeRule.onNodeWithTag("review_spent_breakdown").assertIsDisplayed()
-        composeRule.onNodeWithText("支出构成：用餐 ¥33.80 · 跟团/囤货 ¥48.00").assertIsDisplayed()
+        composeRule.onNodeWithText("支出构成：用餐 ¥33.80 · 采购 ¥48.00").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("review_purchase_section"))
         composeRule.onNodeWithTag("review_purchase_section").assertIsDisplayed()
+        composeRule.onNode(hasScrollAction()).performScrollToNode(hasTestTag("review_purchase_pantry:p-1"))
         composeRule.onNodeWithTag("review_purchase_pantry:p-1").assertIsDisplayed().performClick()
         assertThat(clickedPantryId).isEqualTo("p-1")
     }

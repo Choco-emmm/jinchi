@@ -177,6 +177,7 @@ open class AppContainer(
     internal val shareInbox = com.campuseats.campus.ShareInbox()
     internal val privateShopStore = com.campuseats.campus.PrivateShopStore(privateSharesDir)
     val campusFollowStore = com.campuseats.campus.CampusFollowStore(campusFollowsDir)
+    val workFavoriteStore = com.campuseats.campus.WorkFavoriteStore(menuItemFavoritesDir.resolve("works"))
     val menuItemFavoriteStore = com.campuseats.campus.MenuItemFavoriteStore(menuItemFavoritesDir)
     val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
         com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)

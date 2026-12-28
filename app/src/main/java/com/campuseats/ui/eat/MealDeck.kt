@@ -192,3 +192,55 @@ private fun Recommendation.categories(): Set<String> = buildSet {
     val description = session?.summary?.takeIf { it.isNotBlank() } ?: merchantName
     foodTypes.findAll(description).forEach { add(it.value) }
 }
+
+// Keep the original weighted draw for the opening pool. Later arrivals form a FIFO
+// behind it, even when a subsequent emission reorders or re-scores the whole pool.
+internal class FlipQueue {
+    private var opening by mutableStateOf<List<Pair<String, String?>>?>(null)
+    private var tail by mutableStateOf(emptyList<Pair<String, String?>>())
+
+    fun clear() {
+        opening = null
+        tail = emptyList()
+    }
+
+    fun update(pool: List<Recommendation>) {
+        val keys = pool.mapTo(linkedSetOf()) { it.key }
+        val original = opening
+        if (original == null) {
+            if (keys.isNotEmpty()) opening = keys.toList()
+            return
+        }
+        opening = original.filter { it in keys }
+        val retained = tail.filter { it in keys }
+        keys.removeAll(original.toSet())
+        keys.removeAll(retained.toSet())
+        tail = retained + keys
+    }
+
+    fun choices(available: List<Recommendation>): List<Recommendation> {
+        val original = opening ?: return available
+        val byKey = available.associateBy { it.key }
+        return original.mapNotNull { byKey[it] }.ifEmpty {
+            tail.firstNotNullOfOrNull { byKey[it] }?.let { listOf(it) } ?: available
+        }
+    }
+}
+
+internal fun MealDeck.reconcile(pool: List<Recommendation>, valid: List<Recommendation>) {
+    queue.update(pool)
+    val byKey = pool.associateBy { it.key }
+    val all = valid.associateBy { it.key }
+    kept = kept.mapNotNull { all[it.key] }
+    seen.retainAll(byKey.keys)
+    val before = history.take(cursor.coerceIn(0, history.size)).count { it.key in byKey }
+    val atEnd = roundFinished && cursor >= history.size
+    history = history.mapNotNull { byKey[it.key] }
+    cursor = if (atEnd) history.size else minOf(before, history.lastIndex)
+}
+
+internal fun List<Recommendation>.eligibleFlipCards(nowEpochMillis: Long): List<Recommendation> =
+    filter { card ->
+        card.profile.merchant.stance != MerchantStance.AVOID &&
+            (card.session?.cutoff?.let { it > nowEpochMillis } ?: true)
+    }.distinctBy { it.key }

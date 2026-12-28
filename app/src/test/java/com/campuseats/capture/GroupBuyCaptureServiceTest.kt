@@ -789,4 +789,39 @@ class GroupBuyCaptureServiceTest {
         assertThat(leads).hasSize(1)
         assertThat(leads.first().rawText).doesNotContain("订单已提交")
     }
+
+    @Test
+    fun boundWatchSourceNeutralMessageWithSlot_preservesMerchantIdOnLead() = runTest {
+        val merchant = createMerchant("大麦三明治")
+        val watchSources = WatchSourceRepository(database, clock)
+        watchSources.save(
+            merchantId = merchant.merchant.id,
+            sourceName = "大麦三明治福利群",
+            sourceType = WatchSourceType.GROUP_CHAT,
+            triggerAtAll = true,
+        )
+        val watchedService = GroupBuyCaptureService(
+            merchants = merchants,
+            leadRepository = leadRepository,
+            groupBuyRepository = groupBuys,
+            clock = clock,
+            watchSources = watchSources,
+        )
+
+        // 已绑定群：有日期+餐段+菜单价格（hasBodyEvidence=true）但无具体时刻/开团词，
+        // 走 NEUTRAL -> persistLead 路径，仍应保留已绑定商家的 merchantId。
+        val outcome = watchedService.ingestNotification(
+            groupKey = "大麦三明治福利群",
+            messageId = "neutral-slot",
+            text = "@所有人 明天午餐菜单：鸡胸肉三明治 18元",
+            epochMillis = now,
+        )
+
+        assertThat(outcome).isInstanceOf(GroupBuyCaptureOutcome.LeadCreated::class.java)
+        val lead = (outcome as GroupBuyCaptureOutcome.LeadCreated).lead
+        assertThat(lead.merchantId).isEqualTo(merchant.merchant.id)
+        assertThat(lead.matchTier).isEqualTo(MerchantMatchTier.CHANNEL_BINDING)
+        assertThat(lead.candidateMerchantName).isEqualTo("大麦三明治")
+        assertThat(groupBuys.observeActivities().first()).isEmpty()
+    }
 }

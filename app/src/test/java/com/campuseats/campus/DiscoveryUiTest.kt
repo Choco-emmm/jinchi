@@ -130,6 +130,93 @@ class DiscoveryUiTest {
     }
 
     @Test
+    fun offlineFavoriteGoesIntoExistingAndNewPrivateLists() {
+        val container = newContainer(CampusListService { _, _, _ -> throw IOException("offline") })
+        val drafts = container.campusListDraftStore
+        val first = runBlocking {
+            container.menuItemFavoriteStore.add(
+                FavoriteMenuItem(work.id, work.name, "r", "ITEM", "米粉", author = "甲")
+            )
+            drafts.createPrivate("早餐", 42)
+        }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("catalog_retry")
+        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        click("saved_items")
+        click("add_favorite_work-1|r")
+        click("target_${first.id}")
+        compose.waitForTag("favorite_new_list").performScrollTo().performTextInput("夜宵")
+        click("favorite_add_confirm")
+        compose.waitForCondition("完成加入") {
+            compose.onAllNodesWithTag("favorite_add_confirm").fetchSemanticsNodes().isEmpty()
+        }
+        click("remove_favorite_work-1|r")
+        compose.waitForCondition("移出收藏") {
+            compose.onAllNodesWithTag("saved_items").fetchSemanticsNodes().isEmpty()
+        }
+        runBlocking {
+            val lists = drafts.list()
+            assertThat(lists.map { it.name }).containsExactly("早餐", "夜宵")
+            lists.forEach { assertThat(it.recommendations.single().name).isEqualTo("米粉") }
+            assertThat(container.menuItemFavoriteStore.list()).isEmpty()
+        }
+    }
+
+    @Test
+    fun offlineSavedWorksKeepSummaryAndAllowRemoval() {
+        val container = newContainer(CampusListService { _, _, _ -> throw IOException("offline") })
+        runBlocking { container.workFavoriteStore.save(work) }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("catalog_retry")
+        compose.waitForTag("saved_works").performScrollTo().performClick()
+        compose.waitForTag("saved_open_${work.id}").assertTextContains("食堂 · 甲 · 第2版")
+        compose.waitForTag("saved_remove_${work.id}").performScrollTo().performClick()
+        compose.waitForCondition("移出收藏") {
+            compose.onAllNodesWithTag("saved_works").fetchSemanticsNodes().isEmpty()
+        }
+        assertThat(runBlocking { container.workFavoriteStore.list() }).isEmpty()
+    }
+
+    @Test
+    fun saveWholeWorkThenReopenLatestAndRemoveWithoutFollowing() {
+        var latest = work
+        val container = newContainer(CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(latest))) }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                else -> error(path)
+            }
+        })
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        openGuideCard(work.id)
+        click("save_work")
+        compose.waitForTag("unsave_work")
+        latest = work.copy(contentVersion = work.contentVersion + 1, name = "新版合集")
+        click("campus_detail_back")
+        click("saved_works")
+        click("saved_open_${work.id}")
+        compose.waitForText("新版合集")
+        assertThat(runBlocking { container.workFavoriteStore.list() }.single().contentVersion)
+            .isEqualTo(latest.contentVersion)
+        click("unsave_work")
+        compose.waitForTag("save_work")
+        runBlocking {
+            assertThat(container.workFavoriteStore.list()).isEmpty()
+            assertThat(container.campusFollowStore.list()).isEmpty()
+        }
+    }
+
+    @Test
     fun publicShopClipboardSharesOnlyOneEntryAndPreviewDoesNotDeliverContacts() {
         val code = "P" + "a".repeat(22)
         var deliveries = 0
@@ -238,7 +325,7 @@ class DiscoveryUiTest {
         compose.waitForText("复制口令").performScrollTo().performClick()
         assertThat((container.externalLaunchPort as FakeExternalLaunchPort).clipboardCopies.single().text)
             .isEqualTo(shareMessage(code))
-        compose.waitForText("二维码").performScrollTo().performClick()
+        compose.waitForText("海报与二维码").performScrollTo().performClick()
         compose.waitForText("关闭").performClick()
         compose.waitForText("撤销").performScrollTo().performClick()
         compose.waitForText("取消").performClick()
@@ -1246,9 +1333,8 @@ class DiscoveryUiTest {
 
         offline = false
         compose.onNodeWithTag("tab_MERCHANTS").performClick()
-        // 同校清单入口迁到列表顶部可收起横幅/chip，不再走更多菜单。
+        // #589 合并为单行「食单」直达入口，点击即进入同校食单。
         compose.waitForTag("merchant_campus_expand").performClick()
-        compose.waitForTag("merchant_campus_open").performClick()
         compose.waitForText("大学").assertIsDisplayed()
     }
 

@@ -186,6 +186,7 @@ class GroupBuyUiTest {
         fun tap(tag: String) = composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed().performClick()
 
         // 形态切到校园团餐：线上团购不出现，两场校园团餐都在。
+        tap("group_filter_toggle")
         tap("filter_mode_CAMPUS_GROUP_MEAL")
         composeRule.waitForText("明日午餐团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("明日晚餐团").performScrollTo().assertIsDisplayed()
@@ -1577,8 +1578,8 @@ class GroupBuyUiTest {
         composeRule.onNodeWithText("无标签团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("饭团团").performScrollTo().assertIsDisplayed()
 
-        // 按形态筛选：先将外层列表滚回筛选栏（嵌套 horizontalScroll 内 performScrollTo 不会滚动外层 verticalScroll）。
-        composeRule.onNodeWithTag("group_filter_row").performScrollTo()
+        // 展开筛选后再切换类型。
+        composeRule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("filter_mode_CAMPUS_GROUP_MEAL").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("filter_mode_CAMPUS_GROUP_MEAL").assertIsSelected()
@@ -1813,6 +1814,7 @@ class GroupBuyUiTest {
         composeRule.onNodeWithTag("activity_search").performTextInput("面包")
 
         // 叠加形态筛选：关键词不被清空，校园团餐里只剩面包那条。
+        composeRule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("filter_mode_CAMPUS_GROUP_MEAL").performScrollTo().performClick()
         composeRule.waitForText("海盐面包").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("饭团双拼").assertDoesNotExist()

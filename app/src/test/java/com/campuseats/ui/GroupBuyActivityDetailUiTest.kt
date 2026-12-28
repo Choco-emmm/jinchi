@@ -750,10 +750,12 @@ class GroupBuyActivityDetailUiTest {
         composeRule.onNodeWithTag("detail_confirm_receipt").assertDoesNotExist()
         composeRule.waitForTag("detail_order_receipt_0").performScrollTo().performClick()
         composeRule.waitForTag("receipt_confirm").performClick()
-        composeRule.waitForText("已收货 · 撤销").performClick()
+        composeRule.waitForText("全麦贝果 ×2 · 已收 2").performScrollTo().assertIsDisplayed()
+        composeRule.waitForText("已收货 · 撤销").performScrollTo().performClick()
+        // 撤销异步写入后，订单行才会移除实收数量。
         composeRule.onNodeWithTag("detail_order_card_0").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("全麦贝果 ×2").assertIsDisplayed()
-        composeRule.onNodeWithText("实付 ¥24.00").assertIsDisplayed()
+        composeRule.waitForText("全麦贝果 ×2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("实付 ¥24.00").performScrollTo().assertIsDisplayed()
 
         // 点击订单截图缩略图打开全屏预览，关闭后不删图
         composeRule.onNodeWithTag("detail_order_0_photo_0").performScrollTo().performClick()

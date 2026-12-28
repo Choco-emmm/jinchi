@@ -43,42 +43,136 @@ data class Submission(
     val scopeTargets: List<CampusScopeTarget>? = null,
     val region: String? = null,
     val minScopeVersion: Int? = null,
+    /** 食单章节名称列表（C07）；与供给形态正交，旧内容缺省为空列表。 */
+    val sections: List<String> = emptyList(),
+    /** 公开条目顺序（`m:<merchantIndex>`、`r:<recId>`）；旧内容缺省为空列表。 */
+    val entryOrder: List<String> = emptyList(),
 )
 
 fun CampusListDraft.scope() = ListScope(scopeKind, school, campus, scopeTargets, region)
 
+internal fun CampusListDraft.orderedMerchantKeys(): List<String> {
+    if (entryOrder.isEmpty()) return merchants.keys.toList()
+    val ordered = entryOrder.asSequence()
+        .filter { it.startsWith("m:") }
+        .map { it.removePrefix("m:") }
+        .filter { it in merchants }
+        .distinct()
+        .toList()
+    return ordered + merchants.keys.filterNot { it in ordered }
+}
+
+private fun CampusListDraft.orderedRecommendations(): List<ListRecommendation> {
+    if (entryOrder.isEmpty()) return recommendations
+    val byId = recommendations.associateBy { it.id }
+    val ordered = entryOrder.asSequence()
+        .filter { it.startsWith("r:") }
+        .map { it.removePrefix("r:") }
+        .mapNotNull { byId[it] }
+        .distinctBy { it.id }
+        .toList()
+    val seen = ordered.mapTo(mutableSetOf()) { it.id }
+    return ordered + recommendations.filterNot { it.id in seen }
+}
+
+/** 仅公开本次投稿条目实际使用的章节，未分配、已删除和未选中的条目不能带出私人章节名。 */
+internal fun CampusListDraft.publicSectionNames(
+    merchantKeys: Collection<String>,
+    publicRecommendations: List<ListRecommendation>,
+): List<String> {
+    val used = buildSet {
+        merchantKeys.forEach { key -> merchantSections[key]?.trim()?.let { add(it) } }
+        publicRecommendations.forEach { rec -> recommendationSections[rec.id]?.trim()?.let { add(it) } }
+    }
+    return sections.map { it.trim() }.filter { it.isNotEmpty() && it in used }.distinct()
+}
+
 fun CampusListDraft.forReview(
     nickname: String,
     selectedContacts: Map<Int, Set<RulePackContact>> = emptyMap(),
-) = Submission(
-    school, campus, name, author.ifBlank { nickname }, note,
-    merchants.values.mapIndexed { index, merchant ->
-        val chosen = selectedContacts[index].orEmpty()
-        merchant.withPublicPlaceIds().copy(
-            // ADR-0032：新旧版本都不得再发布联系人二维码，只保留文字联系方式。
-            contacts = merchant.contacts.distinct()
-                .filter { it in chosen }
-                .map { it.copy(qrBase64 = "") },
-            channels = emptyList(),
-            messageAccess = merchant.messageAccess?.normalized(),
-            bookingWindowRules = merchant.bookingWindowRules.mapIndexed { i, rule -> rule.copy(id = "r$i") },
-            groupTemplates = merchant.groupTemplates.mapIndexed { i, template ->
-                template.copy(referenceName = "参考规则 ${i + 1}")
-            },
-        )
-    },
-    RULE_PACK_VERSION, AppVersion.current,
-    derivedFrom = sourceWorkId?.let { DerivedOrigin(it, sourceVersion, sourceAuthor.orEmpty(), sourceName.orEmpty()) },
-    entrySources = if (sourceEntryIds.isEmpty()) emptyList()
-    else merchants.keys.map { sourceEntryIds[it].orEmpty() },
-    themes = normalizeThemes(themes),
-    cover = cover,
-    recommendations = normalizeListRecommendations(recommendations).map { it.publicCopy() },
-    scopeKind = scopeKind.takeIf { it != SCOPE_SINGLE_CAMPUS },
-    scopeTargets = scopeTargets.takeIf { scopeKind == SCOPE_MULTI_CAMPUS },
-    region = region.takeIf { scopeKind == SCOPE_REGION && it.isNotBlank() },
-    minScopeVersion = scope().minScopeVersion,
-)
+): Submission {
+    val originalIndexByKey = merchants.keys.withIndex().associate { it.value to it.index }
+    val orderedKeys = orderedMerchantKeys()
+    val publicMerchantIndexByKey = orderedKeys.withIndex().associate { it.value to it.index }
+    val orderedRecs = normalizeListRecommendations(orderedRecommendations())
+    val normalizedSections = publicSectionNames(orderedKeys, orderedRecs)
+    val validSectionSet = normalizedSections.toSet()
+    val validRecIds = orderedRecs.mapTo(mutableSetOf()) { it.id }
+    val publicEntryOrder = if (entryOrder.isEmpty()) {
+        emptyList()
+    } else {
+        entryOrder.mapNotNull { token ->
+            when {
+                token.startsWith("m:") -> publicMerchantIndexByKey[token.removePrefix("m:")]?.let { "m:$it" }
+                token.startsWith("r:") -> token.removePrefix("r:").takeIf { it in validRecIds }?.let { "r:$it" }
+                else -> null
+            }
+        }.distinct()
+    }
+
+    return Submission(
+        school, campus, name, author.ifBlank { nickname }, note,
+        orderedKeys.map { localKey ->
+            val merchant = merchants.getValue(localKey)
+            val originalIndex = originalIndexByKey[localKey] ?: -1
+            val chosen = selectedContacts[originalIndex].orEmpty()
+            val section = merchantSections[localKey]?.trim()?.takeIf { it in validSectionSet }
+            merchant.withPublicPlaceIds().copy(
+                // ADR-0032：新旧版本都不得再发布联系人二维码，只保留文字联系方式。
+                contacts = merchant.contacts.distinct()
+                    .filter { it in chosen }
+                    .map { it.copy(qrBase64 = "") },
+                channels = emptyList(),
+                messageAccess = merchant.messageAccess?.normalized(),
+                bookingWindowRules = merchant.bookingWindowRules.mapIndexed { i, rule -> rule.copy(id = "r$i") },
+                groupTemplates = merchant.groupTemplates.mapIndexed { i, template ->
+                    template.copy(referenceName = "参考规则 ${i + 1}")
+                },
+                section = section,
+            )
+        },
+        RULE_PACK_VERSION, AppVersion.current,
+        derivedFrom = sourceWorkId?.let { DerivedOrigin(it, sourceVersion, sourceAuthor.orEmpty(), sourceName.orEmpty()) },
+        entrySources = if (sourceEntryIds.isEmpty()) emptyList()
+        else orderedKeys.map { sourceEntryIds[it].orEmpty() },
+        themes = normalizeThemes(themes),
+        cover = cover,
+        recommendations = orderedRecs.map { rec ->
+            val section = recommendationSections[rec.id]?.trim()?.takeIf { it in validSectionSet }
+            rec.publicCopy().copy(section = section)
+        },
+        scopeKind = scopeKind.takeIf { it != SCOPE_SINGLE_CAMPUS },
+        scopeTargets = scopeTargets.takeIf { scopeKind == SCOPE_MULTI_CAMPUS },
+        region = region.takeIf { scopeKind == SCOPE_REGION && it.isNotBlank() },
+        minScopeVersion = scope().minScopeVersion,
+        sections = normalizedSections,
+        entryOrder = publicEntryOrder,
+    )
+}
+
+/** 把公开版商家序号换成本机键，修订和另存副本共用。 */
+internal fun CampusListDraft.withOrganization(content: Submission, keys: List<String>): CampusListDraft {
+    val normalizedSections = content.sections.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+    val valid = normalizedSections.toSet()
+    val validRecIds = recommendations.mapTo(mutableSetOf()) { it.id }
+    return copy(
+        sections = normalizedSections,
+        merchantSections = keys.zip(content.merchants).mapNotNull { (key, merchant) ->
+            merchant.section?.trim()?.takeIf { it in valid }?.let { key to it }
+        }.toMap(),
+        recommendationSections = content.recommendations.mapNotNull { rec ->
+            rec.section?.trim()?.takeIf { it in valid && rec.id in validRecIds }?.let { rec.id to it }
+        }.toMap(),
+        entryOrder = content.entryOrder.mapNotNull { token ->
+            when {
+                token.startsWith("m:") -> token.removePrefix("m:").toIntOrNull()
+                    ?.let { keys.getOrNull(it) }?.let { "m:$it" }
+                token.startsWith("r:") -> token.takeIf { it.removePrefix("r:") in validRecIds }
+                else -> null
+            }
+        }.distinct(),
+    )
+}
 
 @Serializable
 data class AuthorWork(
@@ -95,7 +189,8 @@ data class AuthorWork(
         }.toMap()
         return CampusListDraft(
             UUID.randomUUID().toString(), content.name, content.author, content.note,
-            entryIds.zip(content.merchants).toMap(), content.school, content.campus, id, owner,
+            entryIds.zip(content.merchants).associate { (entryId, merchant) -> entryId to merchant.copy(section = null) },
+            content.school, content.campus, id, owner,
             contentVersion, entryIds.associateWith { it },
             sourceWorkId = content.derivedFrom?.workId,
             sourceAuthor = content.derivedFrom?.author,
@@ -104,12 +199,12 @@ data class AuthorWork(
             sourceEntryIds = sources,
             themes = content.themes,
             cover = content.cover,
-            recommendations = content.recommendations,
+            recommendations = content.recommendations.map { it.copy(section = null) },
             hasRevisionDetails = true,
             scopeKind = content.scopeKind ?: SCOPE_SINGLE_CAMPUS,
             scopeTargets = content.scopeTargets.orEmpty(),
             region = content.region.orEmpty(),
-        )
+        ).withOrganization(content, entryIds)
     }
 }
 
@@ -187,6 +282,13 @@ suspend fun AuthorAccount.version(owner: String, id: String, version: Int): Auth
         put("version", version)
     }))
 
+// 修订时显式发送空章节，区分删除最后一章与旧客户端省略字段。
+private fun Submission.toRevisionJson(): JsonObject = buildJsonObject {
+    wire.encodeToJsonElement(this@toRevisionJson).jsonObject.forEach { (key, value) -> put(key, value) }
+    put("sections", wire.encodeToJsonElement(sections))
+    put("entryOrder", wire.encodeToJsonElement(entryOrder))
+}
+
 suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content: Submission): AuthorWork {
     val textOnlyContent = content.copy(merchants = content.merchants.map { merchant ->
         merchant.withPublicPlaceIds().copy(contacts = merchant.contacts.map { it.copy(qrBase64 = "") })
@@ -195,7 +297,7 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
         draft.workId?.let { put("id", it) }
         if (draft.baseVersion > 0) {
             put("baseVersion", draft.baseVersion)
-            put("entryIds", wire.encodeToJsonElement(draft.merchants.keys.map { draft.entryIds[it] }))
+            put("entryIds", wire.encodeToJsonElement(draft.orderedMerchantKeys().map { draft.entryIds[it] }))
         }
         if (draft.hasRevisionDetails && draft.baseVersion > 0) {
             put("clearedFields", buildJsonArray {
@@ -204,7 +306,28 @@ suspend fun AuthorAccount.submit(owner: String, draft: CampusListDraft, content:
                 if (content.recommendations.isEmpty()) add("recommendations")
             })
         }
-        put("content", wire.encodeToJsonElement(textOnlyContent))
+        put("content", if (draft.hasRevisionDetails && draft.baseVersion > 0) textOnlyContent.toRevisionJson()
+            else wire.encodeToJsonElement(textOnlyContent))
+    }))
+}
+
+suspend fun AuthorAccount.submitPartial(owner: String, payload: PartialSubmissionPayload): AuthorWork {
+    val content = payload.submission
+    val textOnlyContent = content.copy(merchants = content.merchants.map { merchant ->
+        merchant.withPublicPlaceIds().copy(contacts = merchant.contacts.map { it.copy(qrBase64 = "") })
+    })
+    return wire.decodeFromJsonElement(post(owner, "works/submit", buildJsonObject {
+        put("id", payload.workId)
+        put("baseVersion", payload.baseVersion)
+        put("entryIds", wire.encodeToJsonElement(payload.entryIds))
+        if (payload.hasRevisionDetails && payload.baseVersion > 0) {
+            put("clearedFields", buildJsonArray {
+                if (content.themes.isEmpty()) add("themes")
+                if (content.cover == null) add("cover")
+                if (content.recommendations.isEmpty()) add("recommendations")
+            })
+        }
+        put("content", textOnlyContent.toRevisionJson())
     }))
 }
 

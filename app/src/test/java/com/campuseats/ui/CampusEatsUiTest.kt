@@ -19,6 +19,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onFirst
@@ -28,6 +29,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
@@ -178,20 +180,37 @@ class CampusEatsUiTest {
         composeRule.onNodeWithText("已导入").performClick()
         composeRule.onNodeWithText("创作中心").performClick()
         fun click(text: String) = composeRule.waitForText(text).performScrollTo().performClick()
+        fun openRulePack() {
+            composeRule.waitForTag("food_list_editor_share_publish").performClick()
+            composeRule.waitForTag("food_list_editor_open_export").performClick()
+            composeRule.waitForTag("publish_private_share_btn").performScrollTo().performClick()
+        }
         click("制作食单")
-        composeRule.waitForTag("pack_name").performScrollTo().performTextInput("早餐合集")
-        click("柳园早茶")
-        // 清单制作页商家默认折叠，先展开摘要行再编辑对外资料。
+        composeRule.waitForTag("food_list_editor_title").performClick()
+        composeRule.waitForTag("food_list_editor_title_input").performTextReplacement("早餐合集")
+        composeRule.waitForTag("food_list_editor_meta_confirm").performClick()
+        composeRule.waitForTag("food_list_editor_list")
+            .performScrollToNode(hasTestTag("food_list_editor_add_recommendation"))
+        composeRule.onNodeWithTag("food_list_editor_add_recommendation").performClick()
+        composeRule.waitForTag("add_recommendation_merchant_${local.merchant.id}").performClick()
+        composeRule.waitForTag("add_recommendation_confirm").performClick()
+
+        // 对外发团规则在分享页单独编辑，保存后回到食单编辑器，不触发分享。
+        openRulePack()
         composeRule.waitForTag("pack_merchant_summary_${local.merchant.id}").performScrollTo().performClick()
-        click("编辑对外资料")
-        composeRule.onNodeWithTag("pack_rule_note").performScrollTo().performTextReplacement("周三截单")
+        composeRule.waitForTag("pack_edit_${local.merchant.id}").performScrollTo().performClick()
+        composeRule.waitForTag("pack_rule_note").performScrollTo().performTextReplacement("周三截单")
         click("保存草稿")
-        composeRule.waitForText("本机草稿")
-        composeRule.waitForText("早餐合集").assertIsDisplayed()
-        composeRule.onNodeWithTag("campus_lists_back").performClick()
+        composeRule.waitForTag("food_list_editor_back").performClick()
+        composeRule.waitForText("早餐合集").performScrollTo().assertIsDisplayed()
+        val saved = runBlocking { container.campusListDraftStore.list() }.single()
+        assertThat(saved.merchants[local.merchant.id]?.ruleNote).isEqualTo("周三截单")
+
+        composeRule.waitForTag("campus_lists_back").performClick()
         composeRule.waitForTag("tab_PROFILE").performClick()
         composeRule.waitForTag("profile_creator").performScrollTo().performClick()
         click("早餐合集")
+        openRulePack()
         click("预览规则包")
         composeRule.waitForText("发团规律说明 周三截单").performScrollTo().assertIsDisplayed()
         assertThat(runBlocking { container.merchantRepository.getMerchant(local.merchant.id) }?.merchant?.ruleNote)

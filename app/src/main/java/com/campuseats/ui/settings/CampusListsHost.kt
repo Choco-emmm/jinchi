@@ -35,13 +35,16 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CatalogWork
+import com.campuseats.campus.PartialSubmitOutcome
 import com.campuseats.campus.adoptFeedback
 import com.campuseats.campus.DraftMergeSelection
 import com.campuseats.campus.DraftUpdatePreview
 import com.campuseats.campus.applyDraftMerge
 import com.campuseats.campus.buildDraftUpdatePreview
 import com.campuseats.campus.catalog
+import com.campuseats.campus.findRevisionDraft
 import com.campuseats.campus.select
+import com.campuseats.campus.submitPartialRevision
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.UserPreferences
@@ -54,6 +57,8 @@ import com.campuseats.ui.lists.DraftBackupDialog
 import com.campuseats.ui.lists.FoodListAutosaveController
 import com.campuseats.ui.lists.FoodListEditorScreen
 import com.campuseats.ui.lists.MyFoodListsScreen
+import com.campuseats.ui.lists.PublishFoodListScreen
+import com.campuseats.ui.lists.PublishedRevisionSubmitScreen
 import com.campuseats.ui.lists.mergeMyFoodLists
 import com.campuseats.ui.lists.newPrivateDraft
 import com.campuseats.ui.merchant.NotificationSourceWizardHost
@@ -104,6 +109,10 @@ internal fun CampusListsHost(
     var publicationRefresh by remember { mutableIntStateOf(0) }
     var catalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editing by remember { mutableStateOf<CampusListDraft?>(null) }
+    var publishingDraft by remember { mutableStateOf<CampusListDraft?>(null) }
+    var publishingShowStatus by remember { mutableStateOf(false) }
+    var editorTarget by remember { mutableStateOf<String?>(null) }
+    var publishingWork by remember { mutableStateOf<AuthorWork?>(null) }
     var exportDraft by remember { mutableStateOf<CampusListDraft?>(null) }
     var exportCatalog by remember { mutableStateOf<RulePackCatalog?>(null) }
     var editorSessionVersion by remember { mutableIntStateOf(0) }
@@ -247,7 +256,8 @@ internal fun CampusListsHost(
     }
 
     fun editPublishedWork(owner: String, work: AuthorWork) {
-        val existingRevision = drafts.firstOrNull { it.workId == work.id && it.owner == owner }
+        val existingRevision = findRevisionDraft(drafts, owner, work.id, work.contentVersion)
+            ?: drafts.firstOrNull { it.workId == work.id && it.owner == owner }
         edit(existingRevision ?: work.correction(owner))
     }
 
@@ -363,6 +373,167 @@ internal fun CampusListsHost(
         )
     }
 
+    val activePublishingDraft = publishingDraft
+    if (activePublishingDraft != null) {
+        val revisionBaseWork = publishingWork
+            ?: myPublishedWorks.firstOrNull { it.id == activePublishingDraft.workId }
+        val revisionOwner = author?.id ?: activePublishingDraft.owner
+        if (activePublishingDraft.isRevisionDraft && revisionBaseWork != null && revisionOwner != null && !publishingShowStatus) {
+            PublishedRevisionSubmitScreen(
+                baseWork = revisionBaseWork,
+                draft = activePublishingDraft,
+                nickname = author?.nickname?.ifBlank { activePublishingDraft.author }
+                    ?: activePublishingDraft.author,
+                onSubmit = { selection, _ ->
+                    val outcome = submitPartialRevision(
+                        authorAccount = container.authorAccount,
+                        draftStore = store,
+                        owner = revisionOwner,
+                        nickname = author?.nickname?.ifBlank { activePublishingDraft.author }
+                            ?: activePublishingDraft.author,
+                        baseWork = revisionBaseWork,
+                        draft = activePublishingDraft,
+                        selection = selection,
+                        ruleSyncService = container.campusRuleSyncService,
+                    )
+                    when (outcome) {
+                        is PartialSubmitOutcome.Published -> {
+                            myPublishedWorks = (myPublishedWorks.filterNot { it.id == outcome.updatedWork.id } + outcome.updatedWork)
+                            myWorksOwner = revisionOwner
+                            publishingWork = outcome.updatedWork
+                            val remaining = outcome.rebase.remainingDraft
+                            publishingDraft = remaining ?: outcome.updatedWork.correction(revisionOwner)
+                            if (remaining != null && editing?.id == remaining.id) {
+                                editing = remaining
+                                editorSessionVersion++
+                            }
+                            drafts = store.list()
+                            draftRefresh++
+                            syncRefresh++
+                            publicationRefresh++
+                        }
+                        is PartialSubmitOutcome.PendingReview -> {
+                            myPublishedWorks = (myPublishedWorks.filterNot { it.id == outcome.pendingWork.id } + outcome.pendingWork)
+                            myWorksOwner = revisionOwner
+                            publishingWork = outcome.pendingWork
+                            draftRefresh++
+                            syncRefresh++
+                            publicationRefresh++
+                        }
+                        is PartialSubmitOutcome.Conflict, is PartialSubmitOutcome.Failed -> Unit
+                    }
+                    outcome
+                },
+                onBack = {
+                    publishingDraft = null
+                    publishingWork = null
+                    publishingShowStatus = false
+                    draftRefresh++
+                    publicationRefresh++
+                },
+                onResumeEdit = {
+                    val resumeDraft = activePublishingDraft
+                    publishingDraft = null
+                    publishingWork = null
+                    publishingShowStatus = false
+                    edit(resumeDraft)
+                },
+                onViewStatus = { publishingShowStatus = true },
+            )
+            return
+        }
+        var pendingSyncCount by remember(activePublishingDraft.id) { mutableIntStateOf(0) }
+        LaunchedEffect(activePublishingDraft.workId, author?.id) {
+            val owner = author?.id ?: return@LaunchedEffect
+            val workId = activePublishingDraft.workId ?: return@LaunchedEffect
+            runCatchingUnlessCancelled {
+                container.campusRuleSyncService.pendingDiffs(owner)
+                    .firstOrNull { it.work.id == workId }?.fieldCount ?: 0
+            }.onSuccess { pendingSyncCount = it }
+        }
+        PublishFoodListScreen(
+            localPendingSyncCount = pendingSyncCount,
+            initialDraft = activePublishingDraft,
+            account = container.authorAccount,
+            initialWork = publishingWork
+                ?: myPublishedWorks.firstOrNull { it.id == activePublishingDraft.workId },
+            onBack = {
+                publishingDraft = null
+                publishingWork = null
+                draftRefresh++
+                publicationRefresh++
+            },
+            onUpdateDraft = { updated ->
+                store.save(updated)
+                publishingDraft = updated
+                if (editing?.id == updated.id) {
+                    editing = updated
+                    editorSessionVersion++
+                }
+                drafts = store.list()
+                draftRefresh++
+                syncRefresh++
+            },
+            onPrivateShare = { latest ->
+                publishingDraft = null
+                publishingWork = null
+                val existingCatalog = catalog
+                if (existingCatalog != null) {
+                    exportDraft = latest
+                    exportCatalog = latest.resume(existingCatalog)
+                } else {
+                    busy = true
+                    scope.launch {
+                        runCatchingUnlessCancelled { container.backupService.rulePackCatalog() }
+                            .onSuccess { loaded ->
+                                exportDraft = latest
+                                exportCatalog = latest.resume(loaded)
+                            }
+                            .onFailure { onMessage("无法读取商家，请重试") }
+                        busy = false
+                    }
+                }
+            },
+            onBackupExport = {
+                showDraftBackupDialog = true
+            },
+            onResumeEdit = { latest ->
+                publishingDraft = null
+                publishingWork = null
+                edit(latest)
+            },
+            onJumpToFix = { target, latest ->
+                publishingDraft = null
+                publishingWork = null
+                if (target == "diff:local_sync") {
+                    editing = null
+                    catalog = null
+                    scope.launch { myListsScrollState.scrollToItem(0) }
+                } else {
+                    editorTarget = target
+                    if (editing?.id == latest.id && catalog != null) editing = latest else edit(latest)
+                }
+            },
+            onWorkSubmitted = { owner, submittedDraft, submitted ->
+                runCatchingUnlessCancelled {
+                    container.campusRuleSyncService.recordSubmittedWork(owner, submittedDraft, submitted)
+                }
+                myPublishedWorks = (myPublishedWorks.filterNot { it.id == submitted.id } + submitted)
+                myWorksOwner = owner
+                publishingWork = submitted
+                draftRefresh++
+                syncRefresh++
+                publicationRefresh++
+            },
+            onWorkStatusLoaded = { owner, loadedWork ->
+                myPublishedWorks = (myPublishedWorks.filterNot { it.id == loadedWork.id } + loadedWork)
+                myWorksOwner = owner
+                publishingWork = loadedWork
+            },
+        )
+        return
+    }
+
     val activeEditingDraft = editing
     val activeEditorCatalog = catalog
     if (activeEditingDraft != null && activeEditorCatalog != null) {
@@ -376,6 +547,8 @@ internal fun CampusListsHost(
         }
         FoodListEditorScreen(
             controller = autosaveController,
+            initialFixTarget = editorTarget,
+            onFixTargetOpened = { editorTarget = null },
             catalog = activeEditorCatalog,
             onBack = {
                 editing = null
@@ -384,8 +557,9 @@ internal fun CampusListsHost(
                 syncRefresh++
             },
             onShareAndPublish = { latestDraft ->
-                exportDraft = latestDraft
-                exportCatalog = latestDraft.resume(activeEditorCatalog)
+                publishingShowStatus = false
+                publishingDraft = latestDraft
+                publishingWork = myPublishedWorks.firstOrNull { it.id == latestDraft.workId }
             },
             onOpenBackup = { showDraftBackupDialog = true },
             places = editorPlaces,
@@ -663,11 +837,7 @@ internal fun CampusListsHost(
                                 scope.launch {
                                     runCatchingUnlessCancelled {
                                         val now = container.clock.nowEpochMillis()
-                                        val created = store.createPrivate(name, now)
-                                        val owned = author?.id?.let { ownerId ->
-                                            created.copy(owner = ownerId).also { store.save(it) }
-                                        } ?: created
-                                        owned to store.list()
+                                        store.createPrivate(name, now, owner = author?.id) to store.list()
                                     }.onSuccess { (draft, updated) ->
                                         drafts = updated
                                         draftRefresh++
@@ -688,6 +858,16 @@ internal fun CampusListsHost(
                                 draft != null -> edit(draft)
                                 work != null -> author?.id?.let { owner -> editPublishedWork(owner, work) }
                             }
+                        },
+                        onOpenStatus = { item ->
+                            val work = item.work ?: return@MyFoodListsScreen
+                            val owner = author?.id
+                            val targetDraft = item.draft
+                                ?: owner?.let { drafts.firstOrNull { d -> d.workId == work.id && d.owner == it } }
+                                ?: work.correction(owner.orEmpty())
+                            publishingShowStatus = true
+                            publishingDraft = targetDraft
+                            publishingWork = work
                         },
                         onOpenMerge = { draft, work -> openMerge(draft, work) },
                         onOpenImported = { section = Section.IMPORTED },
@@ -717,6 +897,11 @@ internal fun CampusListsHost(
                                     PublicationSection(
                                         account = container.authorAccount,
                                         drafts = mine,
+                                        onFirstSubmission = { draft ->
+                                            publishingShowStatus = false
+                                            publishingDraft = draft
+                                            publishingWork = activeWorks.firstOrNull { it.id == draft.workId }
+                                        },
                                         onEdit = { edit(it) },
                                         onLogin = { login = true },
                                         refreshSignal = publicationRefresh,

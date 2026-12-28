@@ -14,7 +14,7 @@ fun buildCopiedDraft(delivery: CatalogDelivery): CampusListDraft {
     require(keys.distinct().size == keys.size)
     val merchants = delivery.entryIds.zip(delivery.content.merchants).associate { (entryId, merchant) ->
         "source:$entryId" to merchant.copy(
-            contacts = emptyList(), channels = emptyList(), messageAccess = merchant.messageAccess?.normalized(),
+            section = null, contacts = emptyList(), channels = emptyList(), messageAccess = merchant.messageAccess?.normalized(),
         )
     }
     return CampusListDraft(
@@ -33,6 +33,6 @@ fun buildCopiedDraft(delivery: CatalogDelivery): CampusListDraft {
         sourceBaseline = delivery,
         themes = delivery.content.themes,
         cover = delivery.content.cover,
-        recommendations = normalizeListRecommendations(delivery.content.recommendations),
-    )
+        recommendations = normalizeListRecommendations(delivery.content.recommendations).map { it.copy(section = null) },
+    ).withOrganization(delivery.content, keys)
 }

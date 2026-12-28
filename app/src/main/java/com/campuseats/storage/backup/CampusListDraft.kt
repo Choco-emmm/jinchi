@@ -46,10 +46,16 @@ data class CampusListDraft(
     val sortOrder: Int = 0,
     val createdAtEpochMillis: Long = 0L,
     val updatedAtEpochMillis: Long = 0L,
-    /** 预留给分区内容（C06/C07）往返；公开投影不带出。 */
+    /** 按作者指定的顺序保存章节名称。 */
     val sections: List<String> = emptyList(),
     val titleCustomized: Boolean = false,
     val coverCustomized: Boolean = false,
+    /** 本机商家 ID -> 章节名；未映射或章节已不存在时视为未分组。 */
+    val merchantSections: Map<String, String> = emptyMap(),
+    /** 独立推荐 ID -> 章节名；未映射或章节已不存在时视为未分组。 */
+    val recommendationSections: Map<String, String> = emptyMap(),
+    /** 条目展示顺序（稳定编码：`m:<localMerchantId>`、`r:<recId>`）；空列表按默认顺序。 */
+    val entryOrder: List<String> = emptyList(),
 ) {
     val isRevisionDraft: Boolean get() = workId != null
     val isDerivedCopy: Boolean get() = workId == null && sourceWorkId != null
@@ -147,11 +153,11 @@ class CampusListDraftStore(private val directory: File) {
     }
 
     /** 离线新建私人食单：只需名称；每次生成新 UUID，同名不会互相覆盖。新单排在最前。 */
-    suspend fun createPrivate(name: String, nowEpochMillis: Long): CampusListDraft = withContext(Dispatchers.IO) {
+    suspend fun createPrivate(name: String, nowEpochMillis: Long, owner: String? = null): CampusListDraft = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val existing = listLocked()
             val draft = CampusListDraft(
-                id = UUID.randomUUID().toString(), name = name.trim(), author = "", note = "",
+                id = UUID.randomUUID().toString(), name = name.trim(), owner = owner, author = "", note = "",
                 merchants = emptyMap(), createdAtEpochMillis = nowEpochMillis,
                 updatedAtEpochMillis = nowEpochMillis, titleCustomized = name.isNotBlank(),
             )
@@ -196,7 +202,14 @@ class CampusListDraftStore(private val directory: File) {
         var added = false
         mutate(draftId, nowEpochMillis) { d ->
             if (localMerchantId in d.merchants) null
-            else { added = true; d.copy(merchants = d.merchants + (localMerchantId to merchant)) }
+            else {
+                added = true
+                val key = "m:$localMerchantId"
+                d.copy(
+                    merchants = d.merchants + (localMerchantId to merchant),
+                    entryOrder = if (d.entryOrder.isEmpty()) d.entryOrder else (d.entryOrder + key).distinct(),
+                )
+            }
         }
         added
     }
@@ -209,6 +222,8 @@ class CampusListDraftStore(private val directory: File) {
                     merchants = d.merchants - localMerchantId,
                     entryIds = d.entryIds - localMerchantId,
                     sourceEntryIds = d.sourceEntryIds - localMerchantId,
+                    merchantSections = d.merchantSections - localMerchantId,
+                    entryOrder = d.entryOrder.filterNot { it == "m:$localMerchantId" },
                 )
             }
         }
@@ -218,13 +233,25 @@ class CampusListDraftStore(private val directory: File) {
         withContext(Dispatchers.IO) {
             mutate(draftId, nowEpochMillis) { d ->
                 if (d.recommendations.any { it.id == rec.id }) d
-                else d.copy(recommendations = d.recommendations + rec)
+                else {
+                    val key = "r:${rec.id}"
+                    d.copy(
+                        recommendations = d.recommendations + rec,
+                        entryOrder = if (d.entryOrder.isEmpty()) d.entryOrder else (d.entryOrder + key).distinct(),
+                    )
+                }
             }
         }
 
     suspend fun removeRecommendation(draftId: String, recId: String, nowEpochMillis: Long): CampusListDraft? =
         withContext(Dispatchers.IO) {
-            mutate(draftId, nowEpochMillis) { d -> d.copy(recommendations = d.recommendations.filterNot { it.id == recId }) }
+            mutate(draftId, nowEpochMillis) { d ->
+                d.copy(
+                    recommendations = d.recommendations.filterNot { it.id == recId },
+                    recommendationSections = d.recommendationSections - recId,
+                    entryOrder = d.entryOrder.filterNot { it == "r:$recId" },
+                )
+            }
         }
 
     private companion object {

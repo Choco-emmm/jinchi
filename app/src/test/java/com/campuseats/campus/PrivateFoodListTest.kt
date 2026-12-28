@@ -88,6 +88,40 @@ class PrivateFoodListTest {
         assertThat(base.copy(workId = "w", sourceWorkId = "s").isDerivedCopy).isFalse()
     }
 
+    @Test fun onlySectionsUsedBySubmittedEntriesArePublic() {
+        val draft = CampusListDraft(
+            id = "private-draft", name = "食单", author = "作者", note = "",
+            merchants = mapOf("local-shop" to shop),
+            recommendations = listOf(
+                ListRecommendation(id = "r1", name = "豆花"),
+                ListRecommendation(id = "invalid", name = " "),
+            ),
+            sections = listOf("甜品", "私密空章", "私密已删", "正餐", "私密无效"),
+            merchantSections = mapOf("local-shop" to "正餐", "removed" to "私密已删"),
+            recommendationSections = mapOf("r1" to "甜品", "invalid" to "私密无效"),
+        )
+        val submission = draft.forReview("昵称")
+        assertThat(submission.sections).containsExactly("甜品", "正餐").inOrder()
+        assertThat(submission.merchants.single().section).isEqualTo("正餐")
+        assertThat(submission.recommendations.single().section).isEqualTo("甜品")
+        assertThat(backupJson.encodeToString(submission)).doesNotContain("私密")
+
+        val work = AuthorWork("work", "published", "", 1, submission, listOf("entry"))
+        val local = work.correction("owner")
+        val emptyOnly = local.copy(sections = local.sections + "私密空章")
+        assertThat(computePartialRevisionDiff(work, emptyOnly).isEmpty).isTrue()
+        val revision = emptyOnly.copy(
+            recommendations = local.recommendations + ListRecommendation(id = "new", name = "未发布"),
+            merchantSections = mapOf("entry" to "新正餐"),
+            recommendationSections = local.recommendationSections + ("new" to "私密未选"),
+            sections = listOf("新正餐", "私密未选", "甜品", "私密空章"),
+        )
+        val selection = PartialSubmissionSelection(metadataFields = setOf(PartialMetadataField.ORGANIZATION))
+        val partial = buildPartialSubmission(work, revision, selection).submission
+        assertThat(partial.sections).containsExactly("新正餐", "甜品").inOrder()
+        assertThat(backupJson.encodeToString(partial)).doesNotContain("私密")
+    }
+
     @Test fun reviewProjectionDoesNotLeakPrivateMetadata() = runBlocking<Unit> {
         val s = store()
         val d = s.createPrivate("秘密清单名", 1)

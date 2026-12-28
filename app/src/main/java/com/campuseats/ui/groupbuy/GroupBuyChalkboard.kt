@@ -4,7 +4,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,13 +16,10 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -36,11 +32,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.campuseats.storage.ActivityListSegment
 import com.campuseats.storage.ActivityStage
 import com.campuseats.storage.ActivityStageRules
 import com.campuseats.storage.GroupBuyActivity
@@ -191,139 +185,6 @@ internal fun GroupBuyChalkboard(
 }
 
 /**
- * Q6 / Q16 单行筛选与视图切换条：
- * 将全部活动、类型切换、餐次/日期筛选与列表/团餐日历/团购日历收拢为一行文字控件，减少胶囊堆积。
- */
-@Composable
-internal fun GroupBuyFilterStrip(
-    segment: ActivityListSegment,
-    selectedMode: GroupBuyActivityMode?,
-    showModeFilter: Boolean,
-    showMealFilter: Boolean,
-    mealFilterText: String,
-    activeViewTag: String,
-    onSelectAllSegment: () -> Unit,
-    onSelectMode: (GroupBuyActivityMode?) -> Unit,
-    onOpenMealFilter: () -> Unit,
-    onSelectView: (String) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .horizontalScroll(rememberScrollState())
-            .testTag("group_filter_row"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (showModeFilter) {
-            InlineTextToggle(
-                label = "全部",
-                selected = selectedMode == null,
-                onClick = { onSelectMode(null) },
-                tag = "filter_mode_ALL",
-            )
-            GroupBuyActivityMode.entries.forEach { mode ->
-                InlineTextToggle(
-                    label = if (mode == GroupBuyActivityMode.CAMPUS_GROUP_MEAL) "团餐" else "团购",
-                    selected = selectedMode == mode,
-                    onClick = { onSelectMode(mode) },
-                    tag = "filter_mode_${mode.name}",
-                )
-            }
-        }
-        InlineTextToggle(
-            label = "全部活动",
-            selected = segment == ActivityListSegment.ALL,
-            onClick = onSelectAllSegment,
-            tag = "segment_ALL",
-        )
-        if (showMealFilter) {
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(6.dp))
-                    .clickable(onClick = onOpenMealFilter)
-                    .padding(horizontal = 2.dp, vertical = 5.dp)
-                    .testTag("group_meal_filter"),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    text = mealFilterText,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onSurface,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp),
-                )
-            }
-        }
-        Box(
-            modifier = Modifier
-                .width(1.dp)
-                .height(14.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
-        InlineTextToggle(
-            label = "列表",
-            selected = activeViewTag == "group_view_list",
-            onClick = { onSelectView("group_view_list") },
-            tag = "group_view_list",
-        )
-        InlineTextToggle(
-            label = "团餐日历",
-            selected = activeViewTag == "section_view_calendar",
-            onClick = { onSelectView("section_view_calendar") },
-            tag = "section_view_calendar",
-        )
-        InlineTextToggle(
-            label = "团购日历",
-            selected = activeViewTag == "group_view_calendar",
-            onClick = { onSelectView("group_view_calendar") },
-            tag = "group_view_calendar",
-        )
-    }
-}
-
-@Composable
-private fun InlineTextToggle(
-    label: String,
-    selected: Boolean,
-    onClick: () -> Unit,
-    tag: String,
-) {
-    val activeColor = MaterialTheme.colorScheme.primary
-    val inactiveColor = MaterialTheme.colorScheme.onSurfaceVariant
-    Column(
-        modifier = Modifier
-            .testTag(tag)
-            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
-            .padding(horizontal = 4.dp, vertical = 2.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-            color = if (selected) activeColor else inactiveColor,
-            maxLines = 1,
-        )
-        Spacer(Modifier.height(2.dp))
-        Box(
-            modifier = Modifier
-                .width(16.dp)
-                .height(2.dp)
-                .background(if (selected) activeColor else activeColor.copy(alpha = 0f)),
-        )
-    }
-}
-
-/**
  * 紧凑单行搜索栏：保留清晰可见入口，避免占满大块垂直高度挤走首屏活动。
  */
 @Composable
@@ -356,7 +217,7 @@ internal fun GroupBuyCompactSearchBar(
             Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                 if (value.isEmpty()) {
                     Text(
-                        text = "搜索商家 / 别名 / 群名 / 摘要",
+                        text = "搜商家、群名或活动",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

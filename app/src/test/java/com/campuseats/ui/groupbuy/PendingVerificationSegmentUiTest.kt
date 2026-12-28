@@ -125,7 +125,7 @@ class PendingVerificationSegmentUiTest {
         rule.onNodeWithTag("segment_JOINED").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("segment_HISTORY").performScrollTo().assertIsDisplayed()
-        // 「全部活动」保留在筛选菜单，不作为一级标签。
+        // 全部未归档活动与其他状态在同一行。
         rule.onNodeWithTag("segment_ALL").performScrollTo().assertIsDisplayed()
 
         // 待核实档数量后缀：uiautomator 可直接 dump 出「待核实 1」。

@@ -58,7 +58,7 @@ def snapshot(row):
     public = {key: content[key] for key in
               ("name", "author", "note", "schemaVersion", "senderAppVersion")}
     public["school"], public["campus"] = content.get("school", ""), content.get("campus", "")
-    for key in ("scopeKind", "scopeTargets", "region", "minScopeVersion"):
+    for key in ("scopeKind", "scopeTargets", "region", "minScopeVersion", "sections", "entryOrder"):
         if key in content:
             public[key] = content[key]
     if "derivedFrom" in content:
@@ -102,13 +102,15 @@ def _contact_states(db, row, ids, disabled):
 
 
 def _scope_recommendations(content, ids, available):
-    if not ids or len(ids) == len(available) or not content.get("recommendations"):
-        return
-    names = [item["name"] for item in available.values()]
-    chosen = {available[key]["name"] for key in ids if names.count(available[key]["name"]) == 1}
-    content["recommendations"] = [
-        rec for rec in content["recommendations"] if rec.get("merchantName") in chosen
-    ]
+    if ids and len(ids) < len(available) and content.get("recommendations"):
+        names = [item["name"] for item in available.values()]
+        chosen = {available[key]["name"] for key in ids if names.count(available[key]["name"]) == 1}
+        content["recommendations"] = [
+            rec for rec in content["recommendations"] if rec.get("merchantName") in chosen
+        ]
+    if "entryOrder" in content:
+        content["entryOrder"] = publication.remap_order(content["entryOrder"], available, ids,
+                                                          content.get("recommendations", []))
 
 
 def _public_works(db):
@@ -153,16 +155,45 @@ def _scoped_works(db, data):
     return works, upgrade
 
 
+_MAX_WORK_ID_LENGTH = 128
+
+_REMOVED_WORK_SQL = """
+    SELECT 1
+    FROM works AS w
+    JOIN releases AS r
+      ON r.work_id = w.id
+     AND r.version = w.version
+    WHERE w.id = ?
+      AND w.status = 'removed'
+      AND w.version > 0
+    LIMIT 1
+"""
+
+
+def removed_work_id(db, work_id):
+    """Return only a confirmed previously published and removed ID, otherwise None."""
+    if not isinstance(work_id, str):
+        return None
+    if not work_id.strip() or len(work_id) > _MAX_WORK_ID_LENGTH:
+        return None
+
+    row = db.execute(_REMOVED_WORK_SQL, (work_id,)).fetchone()
+    return work_id if row is not None else None
+
 def catalog(db, data):
     ranked = []
     scoped, upgrade = _scoped_works(db, data)
     for work in scoped:
         merchants = work["items"]
-        coverage = (sum(bool(m.get("pickupPoints") or m.get("groupTemplates") or m.get("bookingWindowRules"))
+        coverage = (sum(bool(m.get("pickupPoints") or m.get("groupTemplates")
+                            or m.get("bookingWindowRules") or m.get("campusDeliveryRules"))
                        for m in merchants) / len(merchants)) if merchants else 0.0
         rank = (work["updated"], bool(work["note"].strip()), coverage, work["id"])
         ranked.append((rank, work))
     result = {"works": [work for _, work in sorted(ranked, reverse=True)]}
+    removed = removed_work_id(db, data.get("checkWorkId"))
+    if removed is not None:
+        result["removedWorkId"] = removed
     if upgrade:
         result["upgradeRequired"] = True
         result["minScopeVersion"] = locations.SCOPE_VERSION
@@ -278,6 +309,9 @@ def aggregate(db, data):
     dishes = [dish for place in places for dish in place["dishes"]]
     dishes.sort(key=lambda d: -d["latestUpdated"])
     result = {"merchants": places, "dishes": dishes}
+    removed = removed_work_id(db, data.get("checkWorkId"))
+    if removed is not None:
+        result["removedWorkId"] = removed
     if upgrade:
         result["upgradeRequired"] = True
         result["minScopeVersion"] = locations.SCOPE_VERSION

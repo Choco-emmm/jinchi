@@ -26,7 +26,6 @@ import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.storage.backup.RULE_PACK_VERSION
 import com.campuseats.storage.backup.RulePackMerchant
 import com.campuseats.storage.backup.displayTitle
-import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.testutil.FakeExternalLaunchPort
 import com.campuseats.testutil.FakeSecretStore
@@ -45,7 +44,6 @@ import java.util.UUID
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
@@ -55,7 +53,6 @@ import kotlinx.serialization.json.encodeToJsonElement
 import kotlinx.serialization.json.put
 import okio.FileSystem
 import okio.Path.Companion.toOkioPath
-import org.junit.After
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -87,8 +84,6 @@ class MyFoodListsUiTest {
     private lateinit var draftsDir: File
     private lateinit var syncDir: File
     private var prefsCounter = 0
-    private val dbs = mutableListOf<CampusEatsDatabase>()
-    private val scopes = mutableListOf<CoroutineScope>()
     private val apiCalls = mutableListOf<String>()
 
     @Before
@@ -99,14 +94,6 @@ class MyFoodListsUiTest {
         apiCalls.clear()
     }
 
-    @After
-    fun tearDown() {
-        scopes.forEach { it.cancel() }
-        dbs.forEach { it.close() }
-        scopes.clear()
-        dbs.clear()
-    }
-
     private fun newContainer(
         works: List<AuthorWork> = emptyList(),
         token: String? = null,
@@ -114,8 +101,7 @@ class MyFoodListsUiTest {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        dbs += db
-        scopes += scope
+        resources.register(db, scope)
         val instancePrefsDir = temp.newFolder("c01_prefs_${prefsCounter++}")
         val dataStore = DataStoreFactory.create(
             storage = OkioStorage(

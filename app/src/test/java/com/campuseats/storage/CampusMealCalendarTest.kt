@@ -34,11 +34,26 @@ class CampusMealCalendarTest {
     )
 
     @Test
+    fun unhandledActivitiesUseBookingStageForCalendarStatus() {
+        val unknown = activity("unknown", 0, CampusMealSlot.LUNCH)
+        val open = unknown.copy(id = "open", openAtEpochMillis = 10, cutoffAtEpochMillis = 30)
+        val model = CampusMealCalendar.build(
+            listOf(open, unknown, open.copy(id = "later", openAtEpochMillis = 25), open.copy(id = "past", cutoffAtEpochMillis = 15)),
+            nowEpochMillis = 20,
+            zoneId = java.time.ZoneOffset.UTC,
+        )
+        assertThat(model.known.single().items.map { it.status }).containsExactly(
+            CampusCalendarStatus.BOOKABLE, CampusCalendarStatus.PENDING,
+            CampusCalendarStatus.UPCOMING, CampusCalendarStatus.CUTOFF,
+        ).inOrder()
+    }
+
+    @Test
     fun `same meal groups together with joined and other counts`() {
         val day = 100L
         val a = activity("a", day, CampusMealSlot.LUNCH, disposition = GroupBuyDisposition.JOINED)
         val b = activity("b", day, CampusMealSlot.LUNCH, disposition = GroupBuyDisposition.PENDING)
-        val model = CampusMealCalendar.build(listOf(a, b))
+        val model = CampusMealCalendar.build(listOf(a, b), nowEpochMillis = 0L)
 
         assertThat(model.known).hasSize(1)
         val group = model.known.single()
@@ -51,7 +66,7 @@ class CampusMealCalendarTest {
     fun `known date with null slot is grouped as slot pending`() {
         val day = 100L
         val a = activity("a", day, null)
-        val model = CampusMealCalendar.build(listOf(a))
+        val model = CampusMealCalendar.build(listOf(a), nowEpochMillis = 0L)
 
         assertThat(model.known).hasSize(1)
         assertThat(model.known.single().slot).isNull()
@@ -62,7 +77,7 @@ class CampusMealCalendarTest {
     fun `null date activities land in date pending bucket`() {
         val a = activity("a", null, CampusMealSlot.LUNCH)
         val b = activity("b", null, null)
-        val model = CampusMealCalendar.build(listOf(a, b))
+        val model = CampusMealCalendar.build(listOf(a, b), nowEpochMillis = 0L)
 
         assertThat(model.known).isEmpty()
         assertThat(model.datePending.sumOf { it.items.size }).isEqualTo(2)
@@ -72,7 +87,7 @@ class CampusMealCalendarTest {
     fun `online group buy and history are excluded`() {
         val online = activity("online", 100L, CampusMealSlot.LUNCH, mode = GroupBuyActivityMode.ONLINE_GROUP_BUY)
         val history = activity("history", 101L, CampusMealSlot.LUNCH, isClosed = true)
-        val model = CampusMealCalendar.build(listOf(online, history), isHistory = { it.isClosed })
+        val model = CampusMealCalendar.build(listOf(online, history), nowEpochMillis = 0L, isHistory = { it.isClosed })
 
         assertThat(model.totalCount).isEqualTo(0)
     }
@@ -90,7 +105,7 @@ class CampusMealCalendarTest {
         val d100 = activity("d100", 100L, CampusMealSlot.LUNCH)
         val d101 = activity("d101", 101L, CampusMealSlot.LUNCH)
         val pending = activity("pending", null, null)
-        val model = CampusMealCalendar.build(listOf(d100, d101, pending))
+        val model = CampusMealCalendar.build(listOf(d100, d101, pending), nowEpochMillis = 0L)
 
         val filtered = CampusMealCalendar.filterByDay(model, 100L)
         assertThat(filtered.known).hasSize(1)

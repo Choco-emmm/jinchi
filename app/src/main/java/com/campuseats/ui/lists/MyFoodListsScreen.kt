@@ -63,6 +63,7 @@ fun MyFoodListsScreen(
     onCreateQuickDraft: (String) -> Unit,
     onOpenFullEditor: () -> Unit,
     onOpenItem: (MyFoodListItem) -> Unit,
+    onOpenStatus: ((MyFoodListItem) -> Unit)? = null,
     onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
     onOpenImported: () -> Unit,
     onOpenPending: () -> Unit,
@@ -85,6 +86,10 @@ fun MyFoodListsScreen(
             onCreate = { name ->
                 quickCreateOpen = false
                 onCreateQuickDraft(name)
+            },
+            onSkipName = {
+                quickCreateOpen = false
+                onOpenFullEditor()
             },
         )
     }
@@ -112,7 +117,13 @@ fun MyFoodListsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = onSearchQueryChange,
-                    placeholder = { Text("搜食单、作者或店名") },
+                    placeholder = {
+                        Text(
+                            "搜食单、作者或店名",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -265,6 +276,7 @@ fun MyFoodListsScreen(
                     item = item,
                     busy = busy,
                     onClick = { onOpenItem(item) },
+                    onOpenStatus = onOpenStatus?.let { handler -> { handler(item) } },
                     onOpenMerge = onOpenMerge,
                 )
             }
@@ -283,6 +295,7 @@ private fun MyFoodListCard(
     item: MyFoodListItem,
     busy: Boolean,
     onClick: () -> Unit,
+    onOpenStatus: (() -> Unit)? = null,
     onOpenMerge: (CampusListDraft, CatalogWork) -> Unit,
 ) {
     JinchiCard(
@@ -345,6 +358,21 @@ private fun MyFoodListCard(
                     Text(item.actionLabel)
                 }
 
+                if (onOpenStatus != null && item.work != null) {
+                    val statusActionLabel = when (item.status) {
+                        MyFoodListStatus.PENDING_REVIEW -> "查看进度"
+                        MyFoodListStatus.NEEDS_CHANGES -> "退回原因"
+                        else -> "发布状态"
+                    }
+                    TextButton(
+                        onClick = onOpenStatus,
+                        enabled = !busy,
+                        modifier = Modifier.testTag("my_food_list_status_${item.key}"),
+                    ) {
+                        Text(statusActionLabel)
+                    }
+                }
+
                 val draft = item.draft
                 val sourceWork = item.sourceWork
                 if (item.hasSourceUpdate && draft != null && sourceWork != null && draft.sourceBaseline != null) {
@@ -395,6 +423,7 @@ private fun QuickCreateFoodListDialog(
     busy: Boolean,
     onDismiss: () -> Unit,
     onCreate: (String) -> Unit,
+    onSkipName: () -> Unit,
 ) {
     var name by remember { mutableStateOf("") }
     AlertDialog(
@@ -422,6 +451,14 @@ private fun QuickCreateFoodListDialog(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                TextButton(
+                    onClick = onSkipName,
+                    enabled = !busy,
+                    contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("my_food_lists_quick_create_skip"),
+                ) {
+                    Text("跳过名称直接写")
+                }
             }
         },
         confirmButton = {

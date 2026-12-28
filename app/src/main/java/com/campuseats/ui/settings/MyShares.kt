@@ -35,7 +35,7 @@ internal fun MyShares(
     var rows by remember { mutableStateOf<List<PrivateShareRow>?>(null) }
     var now by remember { mutableLongStateOf(container.clock.nowEpochMillis() / 1000) }
     var revoking by remember { mutableStateOf<PrivateShareRow?>(null) }
-    var show by remember { mutableStateOf<String?>(null) }
+    var show by remember { mutableStateOf<PrivateShareRow?>(null) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
@@ -74,19 +74,19 @@ internal fun MyShares(
                     }
                 }) { Text(count?.let { "已成功导入 · $it 台设备" } ?: "查看成功导入设备数") }
                 ShareState(container, row, message) { RenewShare(container, row, names, imports, message) }
+                TextButton(onClick = { show = row }) { Text("海报与二维码") }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = {
                         try { container.copyShare(row.code) }
                         catch (_: IllegalStateException) { message("无法复制，请出示二维码。") }
                     }) { Text("复制口令") }
-                    TextButton(onClick = { show = row.code }) { Text("二维码") }
                     TextButton(onClick = { revoking = row }) { Text("撤销") }
                 }
             }
         }
     }
     LaunchedEffect(store) { container.shareInbox.copiedEvents.collect { refresh++ } }
-    show?.let { SharePosterDialog(container, shareMessage(it)) { show = null } }
+    show?.let { ShareSuccessDialog(container, it.code, it.expires) { show = null } }
     revoking?.let { row ->
         AlertDialog(
             onDismissRequest = { if (!busy) revoking = null },

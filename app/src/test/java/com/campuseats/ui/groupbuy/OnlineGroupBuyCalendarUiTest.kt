@@ -130,6 +130,8 @@ class OnlineGroupBuyCalendarUiTest {
         rule.onNodeWithTag("online_cal_filter_RECEIPT").assertIsDisplayed()
         rule.onNodeWithTag("online_cal_filter_CUTOFF").assertIsDisplayed()
 
+        // 默认选中「今天」；切到「全部日期」后可见其他日期的开团分组。
+        rule.onNodeWithTag("online_cal_all_days").performClick()
         // 截单默认不高亮：开团分组仍在事件流中。
         rule.onNodeWithText("贝果团", useUnmergedTree = true).assertExists()
     }
@@ -137,6 +139,7 @@ class OnlineGroupBuyCalendarUiTest {
     @Test
     fun cutoffToggleRevealsCutoffEvent() {
         mount()
+        rule.onNodeWithTag("online_cal_all_days").performClick()
         rule.onNodeWithTag("online_cal_filter_CUTOFF").performClick()
         rule.waitForText("截单")
     }
@@ -153,6 +156,7 @@ class OnlineGroupBuyCalendarUiTest {
     @Test
     fun sameStoreSameDayGroupIsListedWithShipChip() {
         mount()
+        rule.onNodeWithTag("online_cal_all_days").performClick()
         // 发货日 20003 同店分组上架；条目明细由纯模型测试覆盖。
         rule.onNodeWithTag("online_cal_group_m1_${20_003L}").assertExists()
     }
@@ -160,6 +164,7 @@ class OnlineGroupBuyCalendarUiTest {
     @Test
     fun receiptGroupIsListedByDefault() {
         mount()
+        rule.onNodeWithTag("online_cal_all_days").performClick()
         // 到货默认开启；关闭到货后分组整体移除由纯模型筛选测试覆盖。
         rule.onNodeWithTag("online_cal_group_m1_${20_005L}").assertExists()
     }

@@ -33,6 +33,7 @@ data class CatalogEntry(
     val ruleNote: String? = null,
     val publicIntro: String? = null,
     val recommendedDish: RecommendedDish? = null,
+    val section: String? = null,
 )
 
 @Serializable
@@ -54,6 +55,8 @@ data class CatalogWork(
     /** 区域范围只用于发现，不承诺跨校区送达。 */
     val crossCampusDelivery: Boolean = true,
     val scopeNote: String? = null,
+    val sections: List<String> = emptyList(),
+    val entryOrder: List<String> = emptyList(),
 )
 
 /** Missing state on older servers means not delivered, including an empty contacts array. */
@@ -80,7 +83,7 @@ data class CatalogDelivery(
     fun pack() = with(content) {
         RulePack(RULE_PACK_TYPE, schemaVersion, updated * 1000, merchants, name, author, note,
             senderAppVersion, contentVersion, themes = themes, cover = cover,
-            recommendations = recommendations)
+            recommendations = recommendations, sections = sections, entryOrder = entryOrder)
     }
 }
 
@@ -103,7 +106,16 @@ suspend fun CampusListService.recordCatalogImport(workId: String, deviceToken: S
 }
 
 suspend fun CampusListService.catalog(): List<CatalogWork> =
-    catalogJson.decodeFromJsonElement<List<CatalogWork>>(post("catalog", buildJsonObject { put("scopeVersion", SCOPE_VERSION) }, null).getValue("works"))
+    readCatalog(null).works
+
+internal data class CatalogSnapshot(val works: List<CatalogWork>, val removedWorkId: String?)
+
+internal suspend fun CampusListService.readCatalog(checkWorkId: String?): CatalogSnapshot {
+    val response = post("catalog", buildJsonObject {
+        put("scopeVersion", SCOPE_VERSION)
+        if (checkWorkId != null) put("checkWorkId", checkWorkId)
+    }, null)
+    val works = catalogJson.decodeFromJsonElement<List<CatalogWork>>(response.getValue("works"))
         .map { work ->
             // Earlier servers sent the stable IDs only on the parallel merchants array.
             if (work.items.isEmpty()) return@map work
@@ -113,6 +125,9 @@ suspend fun CampusListService.catalog(): List<CatalogWork> =
                 item.copy(id = merchant.id)
             })
         }
+    val removed = response["removedWorkId"] as? JsonPrimitive
+    return CatalogSnapshot(works, removed?.takeIf { it.isString }?.content)
+}
 
 suspend fun CampusListService.select(work: CatalogWork, ids: List<String>, shareCode: String? = null): CatalogDelivery {
     if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)

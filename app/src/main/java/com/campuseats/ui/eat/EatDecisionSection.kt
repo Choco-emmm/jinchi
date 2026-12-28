@@ -72,6 +72,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.campuseats.R
+import com.campuseats.ui.meal.RecentMealsQuickActions
 import com.campuseats.core.Money
 import com.campuseats.recommend.Recommendation
 import com.campuseats.recommend.RecommendationFilters
@@ -79,6 +80,7 @@ import com.campuseats.recommend.RecommendationReason
 import com.campuseats.storage.CustomGroup
 import com.campuseats.storage.DishAlternative
 import com.campuseats.storage.MerchantProfile
+import com.campuseats.storage.MealSlot
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.PantryFreshness
@@ -93,6 +95,9 @@ import com.campuseats.ui.theme.tabularNumerals
 private const val VISIBLE_CARDS_PER_ROUND = 5
 
 class MealDeck {
+    internal var sessionKey: Pair<Long, MealSlot>? = null
+    internal var queue = FlipQueue()
+        private set
     internal var history by mutableStateOf(emptyList<Recommendation>())
     internal var aiOrder by mutableStateOf(emptyList<Pair<String, String?>>())
         private set
@@ -108,12 +113,32 @@ class MealDeck {
     internal var source by mutableStateOf<SupplyMode?>(null)
     internal var pantryOnly by mutableStateOf(false)
     internal var filters by mutableStateOf(RecommendationFilters())
+    // A user-selected scope takes precedence over defaults reapplied by a recreated home.
+    internal var chosenFilters by mutableStateOf<RecommendationFilters?>(null)
     internal var roundFinished by mutableStateOf(false)
         private set
     internal var roundsWithoutNewAlternatives by mutableIntStateOf(0)
         private set
     internal var guidanceDismissed by mutableStateOf(false)
     internal val seen = mutableSetOf<Pair<String, String?>>()
+
+    internal fun restoreFrom(previous: MealDeck) {
+        history = previous.history
+        cursor = previous.cursor
+        kept = previous.kept
+        preference = previous.preference
+        source = previous.source
+        pantryOnly = previous.pantryOnly
+        chosenFilters = previous.chosenFilters
+        filters = chosenFilters ?: previous.filters
+        roundFinished = previous.roundFinished
+        roundsWithoutNewAlternatives = previous.roundsWithoutNewAlternatives
+        guidanceDismissed = previous.guidanceDismissed
+        newAlternativeAdded = previous.newAlternativeAdded
+        seen.addAll(previous.seen)
+        applyAiOrder(previous.aiOrder, previous.aiReasons)
+        queue = previous.queue
+    }
 
     internal fun finishRound() {
         if (roundFinished) return
@@ -124,6 +149,7 @@ class MealDeck {
 
     internal fun startNextRound() {
         if (!roundFinished) return
+        queue.clear()
         history = emptyList()
         cursor = -1
         roundFinished = false
@@ -137,6 +163,7 @@ class MealDeck {
     internal fun recordNewAlternative() { newAlternativeAdded = true }
 
     internal fun reset() {
+        queue.clear()
         history = emptyList()
         cursor = -1
         roundFinished = false
@@ -205,17 +232,19 @@ fun EatDecisionSection(
     var pendingPantryEat by remember(state) { mutableStateOf<PantryItem?>(null) }
     var showDeckRules by remember(state) { mutableStateOf(false) }
     val hasPantry = recommendations.any { it.pantryItem != null }
-    val pool = recommendations.filter {
+    val eligibleCards = recommendations.eligibleFlipCards(nowEpochMillis)
+    val pool = eligibleCards.filter {
         val isPantry = it.pantryItem != null
         val allowedBySource = when {
             state.pantryOnly -> isPantry
             state.source == null -> true
             else -> !isPantry && it.profile.merchant.supplyMode == state.source
         }
-        it.profile.merchant.stance != MerchantStance.AVOID && allowedBySource
+        allowedBySource
     }
     val available = pool.filter { item -> history.none { it.key == item.key } }
-    val unseen = available.filter { it.key !in state.seen }
+    val pending = state.queue.choices(available)
+    val unseen = pending.filter { it.key !in state.seen }
     val shown = history.getOrNull(index)
     val live = pool.firstOrNull { it.key == shown?.key }
     val current = live ?: shown
@@ -255,7 +284,7 @@ fun EatDecisionSection(
             state.finishRound()
             return
         }
-        val choices = unseen.ifEmpty { available }
+        val choices = unseen.ifEmpty { pending }
         if (choices.isNotEmpty()) {
             val pick = drawChoice(choices, history)
             history += pick
@@ -268,7 +297,7 @@ fun EatDecisionSection(
     var appliedSource by remember(state) { mutableStateOf(state.source) }
     var appliedPantryOnly by remember(state) { mutableStateOf(state.pantryOnly) }
     var appliedFilters by remember(state) { mutableStateOf(filters) }
-    LaunchedEffect(state.preference, state.source, state.pantryOnly, filters) {
+    LaunchedEffect(state, state.preference, state.source, state.pantryOnly, filters) {
         val changed = appliedPreference != state.preference || appliedSource != state.source ||
             appliedPantryOnly != state.pantryOnly || appliedFilters != filters
         val onlyCanteenScopeChanged = appliedPreference == state.preference &&
@@ -286,9 +315,17 @@ fun EatDecisionSection(
         }
     }
     // 首次展示直接翻出第一张牌，不把用户自动抽出的牌计入「翻牌」动作；筛选/换组/再翻一组后同样自动露出。
-    LaunchedEffect(pool, history, state.roundFinished) {
+    // Home starts collection with an empty placeholder on every remount.
+    var receivedPool by remember(state, filters) { mutableStateOf(false) }
+    LaunchedEffect(state, recommendations, eligibleCards, pool, history, state.roundFinished, filters) {
+        if (state.sessionKey != null) {
+            if (recommendations.isEmpty() && !receivedPool) return@LaunchedEffect
+            receivedPool = true
+            state.reconcile(pool, eligibleCards)
+        }
         if (history.isEmpty() && !state.roundFinished && pool.isNotEmpty()) {
-            val choices = pool.filter { it.key !in state.seen }.ifEmpty { pool }
+            val candidates = state.queue.choices(pool)
+            val choices = candidates.filter { it.key !in state.seen }.ifEmpty { candidates }
             val pick = drawChoice(choices, emptyList())
             state.history = listOf(pick)
             state.seen += pick.key
@@ -296,8 +333,11 @@ fun EatDecisionSection(
         }
     }
     if (merchants.isEmpty() && recommendations.isEmpty() && history.isEmpty() && saved.isEmpty() && dishAlternatives.isEmpty()) {
-        EatEmptyCard("还没有常吃或团餐商家", "录入常点的外卖店或校园团餐，配置首选渠道入口。",
-            "添加第一家商家", onAddMerchant, Modifier.testTag("eat_empty_guide"))
+        Column {
+            RecentMealsQuickActions(merchants, state.sessionKey, dishAlternatives, onOpenMerchant)
+            EatEmptyCard("还没有常吃或团餐商家", "录入常点的外卖店或校园团餐，配置首选渠道入口。",
+                "添加第一家商家", onAddMerchant, Modifier.testTag("eat_empty_guide"))
+        }
         return
     }
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -605,7 +645,7 @@ fun EatDecisionSection(
                 ) {
                     if (index >= 0) {
                         Text(
-                            text = "${index + 1} / ${minOf(VISIBLE_CARDS_PER_ROUND, history.size + unseen.size)}",
+                            text = "${index + 1} / ${minOf(VISIBLE_CARDS_PER_ROUND, history.size + available.size)}",
                             style = MaterialTheme.typography.labelSmall.tabularNumerals(),
                             fontWeight = FontWeight.Bold,
                             color = MaterialTheme.colorScheme.onSecondary,
@@ -691,6 +731,8 @@ fun EatDecisionSection(
                 }
             }
         }
+
+        RecentMealsQuickActions(merchants, state.sessionKey, dishAlternatives, onOpenMerchant)
 
         if (comparing) {
             val valid = validMealAlternatives(saved, recommendations, nowEpochMillis)

@@ -72,6 +72,7 @@ class CampusMealCalendarUiTest {
                 merchantNames = emptyMap(),
                 todayEpochDay = today,
                 zoneId = zone,
+                nowEpochMillis = LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli(),
                 onOpenActivity = {},
                 onPickMeal = { picked.add(it) },
             )
@@ -92,7 +93,7 @@ class CampusMealCalendarUiTest {
         val a = activity("a", today, CampusMealSlot.LUNCH)
         mount(listOf(a))
 
-        // 浏览「明天」不触发翻牌回调；切回全部后本场仍在，再点「为这顿」才提交。
+        // 浏览「明天」不触发翻牌回调；切回全部后本场仍在，再点「去翻这顿」才提交。
         rule.onNodeWithTag("calendar_quick_明天").performClick()
         assertThat(picked).isEmpty()
         rule.onNodeWithTag("calendar_quick_all").performClick()
@@ -116,6 +117,8 @@ class CampusMealCalendarUiTest {
         val far = activity("far", today + 10, CampusMealSlot.DINNER)
         mount(listOf(far))
 
+        // 默认只展示「今天」，切到「全部」后超出可选窗口的场次才会出现并标注。
+        rule.onNodeWithTag("calendar_quick_all").performClick()
         rule.onNodeWithTag("calendar_out_of_range_far", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("calendar_pick_far", useUnmergedTree = true).assertDoesNotExist()
     }
@@ -129,5 +132,26 @@ class CampusMealCalendarUiTest {
         rule.onNodeWithTag("calendar_quick_今天").performClick()
         rule.onNodeWithTag("calendar_card_today").assertIsDisplayed()
         rule.onNodeWithTag("calendar_card_tomorrow").assertDoesNotExist()
+    }
+
+    @Test
+    fun weekAndMonthReplaceDaySelectionWithoutChangingMeal() {
+        // 12 月 24 日周四，28 日跨周，1 月 1 日跨月。
+        mount(listOf(
+            activity("today", today, CampusMealSlot.LUNCH),
+            activity("later", today + 4, CampusMealSlot.LUNCH),
+            activity("next", today + 8, CampusMealSlot.LUNCH),
+        ))
+        rule.onNodeWithTag("calendar_quick_明天").performClick()
+        rule.onNodeWithTag("calendar_empty").assertIsDisplayed()
+        rule.onNodeWithTag("calendar_mode_WEEK").performClick()
+        rule.onNodeWithTag("calendar_card_today").assertIsDisplayed()
+        rule.onNodeWithTag("calendar_card_later").assertDoesNotExist()
+        rule.onNodeWithTag("calendar_mode_MONTH").performClick()
+        rule.onNodeWithTag("calendar_card_later").assertExists()
+        rule.onNodeWithTag("calendar_card_next").assertDoesNotExist()
+        rule.onNodeWithTag("calendar_quick_all").performClick()
+        rule.onNodeWithTag("calendar_card_next").assertExists()
+        assertThat(picked).isEmpty()
     }
 }

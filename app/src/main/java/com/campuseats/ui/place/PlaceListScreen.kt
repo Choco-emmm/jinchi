@@ -1,45 +1,110 @@
 package com.campuseats.ui.place
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceKind
+import kotlinx.coroutines.launch
 
-/**
- * 场所列表（ADR-0029 / #559）：食堂 / 档口 / 餐厅 / 饮品店 / 通用场所统一列表，
- * 支持按场所类型筛选；跨校区同名场所由仓库层守卫，不在此合并。
- */
-@OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
+@Composable
+internal fun DirectoryTab(label: String, selected: Boolean, tag: String, onClick: () -> Unit) {
+    val ink = MaterialTheme.colorScheme.primary
+    Box(
+        Modifier.testTag(tag).selectable(selected, role = Role.Tab, onClick = onClick)
+            .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+            .drawBehind {
+                if (selected) drawLine(ink, Offset(0f, size.height - 1.dp.toPx()),
+                    Offset(size.width, size.height - 1.dp.toPx()), 2.dp.toPx())
+            }.padding(horizontal = 9.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(label, maxLines = 1, color = if (selected) ink else MaterialTheme.colorScheme.onSurfaceVariant,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal)
+    }
+}
+
+@Composable
+internal fun DirectoryHeader(
+    places: Boolean,
+    onSwitch: (() -> Unit)?,
+    onBack: (() -> Unit)?,
+    actions: List<Pair<String, () -> Unit>>,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        if (onBack != null) {
+            IconButton(onBack, Modifier.testTag(if (places) "place_list_back" else "merchant_back")) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回")
+            }
+        }
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup()) {
+            if (!places || onSwitch != null) {
+                DirectoryTab("商家", !places, "merchant_primary") { if (places) onSwitch?.invoke() }
+            }
+            DirectoryTab("场所", places, if (places) "place_list_title" else "merchant_open_places") {
+                if (!places) onSwitch?.invoke()
+            }
+        }
+        Box {
+            IconButton({ expanded = true }, Modifier.testTag(if (places) "place_list_add" else "merchant_add")) {
+                Icon(Icons.Default.Add, if (places) "添加场所" else "添加商家")
+            }
+            DropdownMenu(expanded, { expanded = false }) {
+                actions.forEachIndexed { index, (label, action) ->
+                    DropdownMenuItem(text = { Text(label) }, onClick = {
+                        expanded = false
+                        action()
+                    }, modifier = Modifier.testTag("directory_action_$index"))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+internal fun DirectorySearch(prefix: String, hint: String, query: String, change: (String) -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.background) {
+        OutlinedTextField(
+            value = query, onValueChange = { change(it.replace(Regex("[\\r\\n]+"), " ")) },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp).testTag("${prefix}_search_input"),
+            singleLine = true,
+            placeholder = { Text(hint, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+            leadingIcon = { Icon(Icons.Default.Search, null) },
+            trailingIcon = if (query.isEmpty()) null else {
+                { IconButton({ change("") }, Modifier.testTag("${prefix}_search_clear")) {
+                    Icon(Icons.Default.Close, "清空搜索")
+                } }
+            },
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun PlaceListScreen(
     places: List<Place>,
@@ -47,128 +112,60 @@ fun PlaceListScreen(
     onAddPlace: () -> Unit,
     onBack: (() -> Unit)? = null,
 ) {
-    var selectedKind by remember { mutableStateOf<PlaceKind?>(null) }
-    val filtered = remember(places, selectedKind) {
-        if (selectedKind == null) places else places.filter { it.kind == selectedKind }
+    var query by rememberSaveable { mutableStateOf("") }
+    var code by rememberSaveable { mutableStateOf<String?>(null) }
+    // 路由重新订阅数据时先发空列表，避免空布局把保存的索引截到顶部。
+    val restoredState = rememberLazyListState()
+    val state = if (places.isEmpty()) rememberLazyListState() else restoredState
+    val scope = rememberCoroutineScope()
+    val rows = remember(places) {
+        val byId = places.associateBy { it.id }
+        places.map { place ->
+            val parent = place.parentCanteenId?.let(byId::get)
+            val meta = listOfNotNull(place.kind.displayName, place.school ?: parent?.school,
+                place.campus ?: parent?.campus, parent?.name, place.floor ?: parent?.floor,
+                place.stallNumber, place.locationNote).filter(String::isNotBlank).joinToString(" · ")
+            place to meta
+        }
     }
-
-    Scaffold(
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            if (onBack != null) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = "场所（${places.size}）",
-                            style = MaterialTheme.typography.titleLarge,
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.testTag("place_list_title"),
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(onClick = onBack, modifier = Modifier.testTag("place_list_back")) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回")
-                        }
-                    },
-                )
-            }
-        },
-    ) { innerPadding ->
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(innerPadding)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack == null) {
-                Text(
-                    text = "场所（${places.size}）",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag("place_list_title"),
-                )
-            } else {
-                Text(
-                    text = "按场所整理食堂、档口与门店",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-            TextButton(onClick = onAddPlace, modifier = Modifier.testTag("place_list_add")) {
-                Text("新增场所")
+    val filtered = remember(rows, query, code) {
+        val term = query.trim()
+        rows.filter { (place, meta) ->
+            (code == null || place.kind.code == code) &&
+                (place.name.contains(term, true) || meta.contains(term, true) ||
+                    place.aliases.any { it.contains(term, true) })
+        }
+    }
+    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)
+        .testTag("place_list"), state = state) {
+        item("primary") {
+            DirectoryHeader(true, onBack, onBack, listOf("新增场所" to onAddPlace))
+        }
+        stickyHeader {
+            DirectorySearch("place", "搜索场所、校区或楼层", query) {
+                query = it
+                scope.launch { state.scrollToItem(0) }
             }
         }
-
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = selectedKind == null,
-                onClick = { selectedKind = null },
-                label = { Text("全部") },
-                modifier = Modifier.testTag("place_filter_ALL"),
-            )
-            PlaceKind.entries.forEach { kind ->
-                FilterChip(
-                    selected = selectedKind == kind,
-                    onClick = { selectedKind = kind },
-                    label = { Text(kind.displayName) },
-                    modifier = Modifier.testTag("place_filter_${kind.code}"),
-                )
-            }
-        }
-
-        if (filtered.isEmpty()) {
-            Card(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "还没有匹配的场所。",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(14.dp),
-                )
-            }
-        } else {
-            filtered.forEachIndexed { index, place ->
-                Card(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenPlace(place.id) }
-                        .testTag("place_list_entry_$index"),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp),
-                    ) {
-                        Text(
-                            text = place.name,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        val meta = listOfNotNull(place.kind.displayName, place.campus)
-                            .filter { it.isNotBlank() }
-                        if (meta.isNotEmpty()) {
-                            Text(
-                                text = meta.joinToString(" · "),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
+        item("kinds") {
+            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()) {
+                (listOf<PlaceKind?>(null) + PlaceKind.entries).forEach { kind ->
+                    val label = if (kind == PlaceKind.RESTAURANT) "餐厅" else kind?.displayName ?: "全部"
+                    DirectoryTab(label, code == kind?.code, "place_filter_${kind?.code ?: "ALL"}") {
+                        code = kind?.code
+                        scope.launch { state.scrollToItem(0) }
                     }
                 }
             }
         }
-    }
+        if (filtered.isEmpty()) item { Text("还没有匹配的场所。", Modifier.padding(14.dp)) }
+        itemsIndexed(filtered, key = { _, row -> "place:${row.first.id}" }) { index, (place, meta) ->
+            Column(Modifier.fillMaxWidth().clickable { onOpenPlace(place.id) }
+                .testTag("place_list_entry_$index").padding(10.dp)) {
+                Text(place.name, fontWeight = FontWeight.SemiBold)
+                Text(meta, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
     }
 }

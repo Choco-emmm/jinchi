@@ -1,7 +1,6 @@
 package com.campuseats.ui.merchant
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -89,7 +88,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.CustomGroup
-import com.campuseats.storage.displayTitle
 import com.campuseats.storage.GroupAssignMode
 import com.campuseats.storage.MealPlanningScene
 import com.campuseats.storage.MerchantFilter
@@ -98,10 +96,7 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
 import com.campuseats.storage.SupplyMode
-import com.campuseats.ui.components.AddChannelEntryButton
 import com.campuseats.ui.components.StancePill
-import com.campuseats.ui.components.StatusPill
-import com.campuseats.ui.components.SupplyModePill
 
 /** 商家列表排序方式：默认收藏置顶，可按常吃、最近使用、开团优先或名称排序。 */
 enum class MerchantSort(val label: String) {
@@ -261,7 +256,9 @@ fun MerchantListScreen(
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                    leadingIcon = if (useInlineCreateAction) null else {
+                        { Icon(Icons.Default.Search, contentDescription = null) }
+                    },
                     trailingIcon = if (filter.query.isNotEmpty()) {
                         {
                             IconButton(
@@ -303,6 +300,14 @@ fun MerchantListScreen(
                     }
                 }
 
+                if (!selectionMode) {
+                    IconButton(
+                        onClick = { selectionMode = true },
+                        modifier = Modifier.testTag("merchant_batch_select_menu"),
+                    ) {
+                        Icon(Icons.Default.Checklist, contentDescription = "多选")
+                    }
+                }
                 Box {
                     IconButton(
                         onClick = { showMoreMenu = true },
@@ -339,17 +344,6 @@ fun MerchantListScreen(
                             },
                             modifier = Modifier.testTag("merchant_manage_groups"),
                         )
-                        DropdownMenuItem(
-                            text = { Text("批量选择删除") },
-                            leadingIcon = {
-                                Icon(Icons.Default.Checklist, contentDescription = null)
-                            },
-                            onClick = {
-                                showMoreMenu = false
-                                selectionMode = true
-                            },
-                            modifier = Modifier.testTag("merchant_batch_select_menu"),
-                        )
                     }
                 }
             }
@@ -360,7 +354,7 @@ fun MerchantListScreen(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .padding(vertical = 4.dp)
                         .testTag("merchant_selection_bar"),
                 ) {
                     Row(
@@ -393,9 +387,14 @@ fun MerchantListScreen(
                                 }
                             },
                             enabled = visibleIds.isNotEmpty(),
+                            contentPadding = PaddingValues(0.dp),
                             modifier = Modifier.testTag("merchant_selection_select_all"),
                         ) {
-                            Text(if (allVisibleSelected) "取消全选" else "全选")
+                            if (useInlineCreateAction) {
+                                Icon(Icons.Default.Checklist, if (allVisibleSelected) "取消全选" else "全选")
+                            } else {
+                                Text(if (allVisibleSelected) "取消全选" else "全选")
+                            }
                         }
                         Box {
                             IconButton(
@@ -437,13 +436,6 @@ fun MerchantListScreen(
                                     },
                                     modifier = Modifier.testTag("merchant_batch_action_archive"),
                                 )
-                                if (shareSelected != null) DropdownMenuItem(
-                                    text = { Text("分享所选商家") },
-                                    onClick = {
-                                        showBatchActionsMenu = false
-                                        sharing = selectedIds.toList()
-                                    },
-                                )
                                 DropdownMenuItem(
                                     text = { Text("带入食单编辑器") },
                                     leadingIcon = { Icon(Icons.Default.Checklist, contentDescription = null) },
@@ -454,24 +446,35 @@ fun MerchantListScreen(
                                     },
                                     modifier = Modifier.testTag("merchant_batch_action_list"),
                                 )
+                                if (shareSelected != null) {
+                                    DropdownMenuItem(
+                                        text = { Text("删除") },
+                                        onClick = {
+                                            showBatchActionsMenu = false
+                                            showBatchDeleteConfirm = true
+                                        },
+                                        modifier = Modifier.testTag("merchant_selection_delete"),
+                                    )
+                                }
                             }
                         }
-                        Button(
-                            onClick = { showBatchDeleteConfirm = true },
-                            enabled = selectedIds.isNotEmpty(),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = MaterialTheme.colorScheme.error,
-                                contentColor = MaterialTheme.colorScheme.onError,
-                            ),
-                            modifier = Modifier.testTag("merchant_selection_delete"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(Modifier.width(4.dp))
-                            Text("删除")
+                        if (shareSelected != null) {
+                            Button(
+                                onClick = { sharing = selectedIds.toList() },
+                                enabled = selectedIds.isNotEmpty(),
+                                contentPadding = PaddingValues(horizontal = 10.dp),
+                                modifier = Modifier.testTag("merchant_selection_share"),
+                            ) {
+                                Text("分享")
+                            }
+                        } else {
+                            IconButton(
+                                onClick = { showBatchDeleteConfirm = true },
+                                enabled = selectedIds.isNotEmpty(),
+                                modifier = Modifier.testTag("merchant_selection_delete"),
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = "删除")
+                            }
                         }
                     }
                 }
@@ -517,7 +520,7 @@ fun MerchantListScreen(
             LazyColumn(
                 state = listState,
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
                     .fillMaxSize()
                     .testTag("merchant_list"),
@@ -578,9 +581,8 @@ fun MerchantListScreen(
                             }
                         }
 
-                        // 供给形态和实体店类型数量有限，窄屏换行，避免末项被截断。
-                        FlowRow(
-                            modifier = Modifier.fillMaxWidth(),
+                        Row(
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             FilterChip(
@@ -609,8 +611,8 @@ fun MerchantListScreen(
 
                         // 到店子类型（仅到店形态有意义）：食堂 / 普通餐厅 / 饮品店 / 通用实体店。
                         if (filter.supplyMode == SupplyMode.ON_SITE) {
-                            FlowRow(
-                                modifier = Modifier.fillMaxWidth(),
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 FilterChip(
@@ -1276,148 +1278,87 @@ private fun MerchantListCard(
     onEdit: () -> Unit,
     onRestore: () -> Unit,
 ) {
-    val shape = RoundedCornerShape(20.dp)
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-    } else {
-        MaterialTheme.colorScheme.surface
+    val merchant = profile.merchant
+    val summary = merchant.menuText?.lineSequence()?.firstOrNull { it.isNotBlank() }?.trim()
+        ?: listOfNotNull(merchant.canteen, merchant.floor).joinToString(" ").trim().ifEmpty { null }
+        ?: merchant.notes?.trim()?.takeIf { it.isNotEmpty() }
+        ?: merchant.campus?.takeIf { it.isNotBlank() }
+        ?: reasons.lastOrNull()?.label
+    val status = when {
+        merchant.isArchived -> "已归档"
+        merchant.stance == MerchantStance.AVOID -> "避雷"
+        merchant.stance == MerchantStance.FAVORITE -> "收藏"
+        else -> null
     }
-    val border = if (selected) {
-        BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-    } else {
-        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-    }
-    Card(
-        shape = shape,
-        colors = CardDefaults.cardColors(containerColor = containerColor),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = border,
+    Surface(
+        color = if (selected) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(shape)
-            .combinedClickable(
-                onClick = onClick,
-                onLongClick = onLongClick,
-            )
-            .testTag("merchant_card_${profile.merchant.id}"),
+            .combinedClickable(onClick = onClick, onLongClick = onLongClick)
+            .testTag("merchant_card_${merchant.id}"),
     ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        Row(
+            modifier = Modifier.padding(start = 8.dp, top = 6.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (selectionMode) {
-                    Checkbox(
-                        checked = selected,
-                        onCheckedChange = { onClick() },
-                        modifier = Modifier.testTag("merchant_select_checkbox_${profile.merchant.id}"),
+            MerchantArt(profile, 44.dp, artHistory, monogramFallback = true)
+            Column(Modifier.weight(1f).padding(start = 10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        merchant.name,
+                        modifier = Modifier.weight(1f, fill = false),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                }
-                MerchantArt(profile, 48.dp, artHistory)
-                Column(modifier = Modifier.weight(1f).padding(start = 8.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
+                    if (status != null) {
                         Text(
-                            text = profile.merchant.name,
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
+                            status,
+                            modifier = Modifier.padding(start = 4.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (merchant.stance == MerchantStance.AVOID) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
                         )
-                        if (profile.merchant.isArchived) {
-                            StatusPill(
-                                text = "已归档",
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-                                contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                    val summary = profile.merchant.notes?.takeIf { it.isNotBlank() }
-                        ?: profile.merchant.aliases.joinToString(" / ")
-                    if (summary.isNotBlank()) {
-                        Text(
-                            text = summary,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                    if (reasons.isNotEmpty()) {
-                        FlowRow(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            reasons.take(4).forEach { reason ->
-                                StatusPill(
-                                    text = reason.label,
-                                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                                    contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
                     }
                 }
-                if (selectionMode) {
-                    // 多选状态下隐藏单卡跳转 / 编辑按钮，避免误触外链。
-                } else if (profile.merchant.isArchived) {
-                    FilledTonalButton(
-                        onClick = onRestore,
-                        modifier = Modifier.testTag("merchant_restore_${profile.merchant.id}"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Unarchive,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("恢复")
-                    }
-                } else if (profile.channels.isEmpty()) {
-                    AddChannelEntryButton(onEdit = onEdit)
-                } else {
-                    FilledTonalButton(
-                        onClick = onLaunchPreferred,
-                        modifier = Modifier.testTag("launch_preferred_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-                            contentDescription = null,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        Text("直达入口")
-                    }
-                }
-            }
-
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                SupplyModePill(profile.merchant.supplyMode)
-                StancePill(profile.merchant.stance)
-                profile.groups.forEach { group ->
-                    StatusPill(
-                        text = "#${group.name}",
-                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                if (summary != null) {
+                    Text(
+                        summary,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
             }
-
-            profile.preferredChannel?.let { preferred ->
-                Text(
-                    text = "首选渠道：${preferred.displayTitle()}（共 ${profile.channels.size} 个入口）",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            when {
+                selectionMode -> Checkbox(
+                    checked = selected,
+                    onCheckedChange = { onClick() },
+                    modifier = Modifier.testTag("merchant_select_checkbox_${merchant.id}"),
                 )
+                merchant.isArchived -> IconButton(
+                    onClick = onRestore,
+                    modifier = Modifier.testTag("merchant_restore_${merchant.id}"),
+                ) {
+                    Icon(Icons.Default.Unarchive, contentDescription = "恢复${merchant.name}")
+                }
+                profile.channels.isEmpty() -> IconButton(
+                    onClick = onEdit,
+                    modifier = Modifier.testTag("merchant_add_channel_${merchant.id}"),
+                ) {
+                    Icon(Icons.Default.Add, contentDescription = "为${merchant.name}添加入口")
+                }
+                else -> IconButton(
+                    onClick = onLaunchPreferred,
+                    modifier = Modifier.testTag("launch_preferred_button"),
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = "直达${merchant.name}")
+                }
             }
         }
     }

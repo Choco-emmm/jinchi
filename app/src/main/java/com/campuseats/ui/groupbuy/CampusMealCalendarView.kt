@@ -13,7 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.FilterChip
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,7 +44,7 @@ import java.time.ZoneId
  * B18 校园团餐日历视图：本地活动按「用餐日 + 餐段」归场展示。
  *
  * 浏览（切换今天 / 明天 / 后天、周 / 月）只改内部状态，不会带回翻牌目标；
- * 只有点某场活动的「为这顿」才通过 [onPickMeal] 把日期与餐段交回宿主。
+ * 只有点某场活动的「去翻这顿」才通过 [onPickMeal] 把日期与餐段交回宿主。
  * 视图只读本地活动，不写入系统日历。
  */
 @Composable
@@ -56,19 +56,17 @@ internal fun CampusMealCalendarView(
     onOpenActivity: (GroupBuyActivity) -> Unit,
     onPickMeal: (HomeMeal) -> Unit,
     modifier: Modifier = Modifier,
+    nowEpochMillis: Long,
     isHistory: (GroupBuyActivity) -> Boolean = { it.isClosed },
 ) {
-    val model = remember(activities, isHistory) {
-        CampusMealCalendar.build(activities, isHistory = isHistory)
+    val model = remember(activities, nowEpochMillis, zoneId, isHistory) {
+        CampusMealCalendar.build(activities, nowEpochMillis, zoneId, isHistory)
     }
 
-    // 快捷定位偏移：0 今天、1 明天、2 后天；null 表示展示全部。
-    var quickOffset by rememberSaveable { mutableStateOf<Int?>(null) }
-    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.WEEK) }
-
-    val selectedDay = quickOffset?.let { todayEpochDay + it }
-    val visible = remember(model, selectedDay) {
-        CampusMealCalendar.filterByDay(model, selectedDay)
+    // 默认落在「今天」，用户仍可切到明天 / 本周 / 本月 / 全部查看其他日期。
+    var mode by rememberSaveable { mutableStateOf(CampusCalendarViewMode.TODAY) }
+    val visible = remember(model, mode, todayEpochDay) {
+        CampusMealCalendar.filterByRange(model, mode.range(todayEpochDay))
     }
 
     Column(
@@ -76,15 +74,13 @@ internal fun CampusMealCalendarView(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         CalendarQuickRow(
-            quickOffset = quickOffset,
-            onQuickChange = { quickOffset = it },
             mode = mode,
             onModeChange = { mode = it },
         )
 
         if (visible.totalCount == 0) {
             Text(
-                text = "当前范围暂无可订团餐",
+                text = "当前范围暂无团餐",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.testTag("calendar_empty"),
@@ -126,36 +122,31 @@ internal fun CampusMealCalendarView(
 
 @Composable
 private fun CalendarQuickRow(
-    quickOffset: Int?,
-    onQuickChange: (Int?) -> Unit,
     mode: CampusCalendarViewMode,
     onModeChange: (CampusCalendarViewMode) -> Unit,
 ) {
     FlowRow(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        val quickLabels = listOf(0 to "今天", 1 to "明天", 2 to "后天")
-        quickLabels.forEach { (offset, label) ->
-            FilterChip(
-                selected = quickOffset == offset,
-                onClick = { onQuickChange(if (quickOffset == offset) null else offset) },
-                label = { Text(label) },
-                modifier = Modifier.testTag("calendar_quick_$label"),
-            )
-        }
-        FilterChip(
-            selected = quickOffset == null,
-            onClick = { onQuickChange(null) },
-            label = { Text("全部") },
-            modifier = Modifier.testTag("calendar_quick_all"),
-        )
         CampusCalendarViewMode.entries.forEach { entry ->
-            FilterChip(
-                selected = mode == entry,
-                onClick = { onModeChange(entry) },
-                label = { Text(entry.label) },
-                modifier = Modifier.testTag("calendar_mode_${entry.name}"),
+            val tag = when (entry) {
+                CampusCalendarViewMode.ALL -> "calendar_quick_all"
+                CampusCalendarViewMode.WEEK, CampusCalendarViewMode.MONTH -> "calendar_mode_${entry.name}"
+                else -> "calendar_quick_${entry.label}"
+            }
+            val active = mode == entry
+            Text(
+                entry.label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.testTag(tag)
+                    .background(
+                        if (active) MaterialTheme.colorScheme.primary else androidx.compose.ui.graphics.Color.Transparent,
+                        RoundedCornerShape(8.dp),
+                    )
+                    .selectable(active, role = androidx.compose.ui.semantics.Role.Tab) { onModeChange(entry) }
+                    .padding(horizontal = 8.dp, vertical = 10.dp),
             )
         }
     }
@@ -253,7 +244,7 @@ private fun CalendarGroupCard(
                             enabled = canPick,
                             modifier = Modifier.testTag("calendar_pick_${activity.id}"),
                         ) {
-                            Text("为这顿")
+                            Text("去翻这顿")
                         }
                     }
                 }
@@ -274,7 +265,7 @@ private fun StatusDot(status: CampusCalendarStatus) {
 @Composable
 private fun statusColor(status: CampusCalendarStatus) = when (status) {
     CampusCalendarStatus.JOINED -> MaterialTheme.colorScheme.primary
-    CampusCalendarStatus.CLOSED -> MaterialTheme.colorScheme.onSurfaceVariant
+    CampusCalendarStatus.UPCOMING, CampusCalendarStatus.CUTOFF, CampusCalendarStatus.CLOSED -> MaterialTheme.colorScheme.onSurfaceVariant
     CampusCalendarStatus.PENDING -> MaterialTheme.colorScheme.tertiary
     CampusCalendarStatus.BOOKABLE -> MaterialTheme.colorScheme.secondary
 }

@@ -31,6 +31,46 @@ class CatalogTest(ServiceFixture):
         self.assertEqual(5, len(self.post("catalog")["works"]))
         self.assertEqual([], self.post("catalog", school="无")["works"])
 
+    def test_sections_and_mixed_order_survive_publication_selection_and_revision(self):
+        merchants = [dict(name=f"食堂{i}", supplyMode="DELIVERY", section="校内") for i in range(50)]
+        recs = [dict(id="tea", kind="PLACE", name="茶饮街", merchantName="食堂49", section="周边")]
+        order = ["r:tea"] + [f"m:{i}" for i in range(50)]
+        work = self.publish(merchants=merchants, recommendations=recs, sections=["周边", "校内"], entryOrder=order)
+        row = self.post("catalog")["works"][0]
+        self.assertEqual(["周边", "校内"], row["sections"])
+        self.assertEqual(order, row["entryOrder"])
+        self.assertEqual("校内", row["items"][49]["section"])
+        ids = work["entryIds"]
+        query = dict(id=work["id"], contentVersion=1, entryIds=[ids[49], ids[3]])
+        selected = self.post("catalog/select", **query)
+        delivered = self.post("catalog/deliver", **query, confirmToken=selected["confirmToken"])
+        for result in [selected, delivered]:
+            self.assertEqual(["r:tea", "m:1", "m:0"], result["content"]["entryOrder"])
+            self.assertEqual(recs, result["content"]["recommendations"])
+        old_client = dict(sample(), merchants=[dict(name="食堂49", supplyMode="DELIVERY")])
+        revised = self.post("works/submit", self.author, id=work["id"], baseVersion=1,
+                            content=old_client, entryIds=[ids[49]])
+        self.assertEqual("校内", revised["content"]["merchants"][0]["section"])
+        self.assertEqual(["r:tea", "m:0"], revised["content"]["entryOrder"])
+
+    def test_invalid_section_references_and_private_tokens_are_rejected(self):
+        for changes in [dict(sections=["晚餐", "晚餐"]), dict(entryOrder=["m:local-private-id"]),
+                        dict(entryOrder=["m:0", "m:0"]), dict(sections=["加微信12345678"]),
+                        dict(merchants=[dict(name="一饭", supplyMode="DELIVERY", section="不存在")])]:
+            self.post("works/submit", self.author, status=400, content=dict(sample(), **changes))
+
+    def test_catalog_only_confirms_exact_removed_public_id_on_request(self):
+        work = self.publish(merchants=[dict(name="餐厅", supplyMode="DELIVERY")])
+        query = dict(checkWorkId=work["id"], scopeVersion=1)
+        self.assertNotIn("removedWorkId", self.post("catalog", **query))
+        self.post("admin/review", "admin", id=work["id"], entryIds=work["entryIds"],
+                  action="remove", reason="已过期")
+        self.assertNotIn("removedWorkId", self.post("catalog"))
+        self.assertNotIn("removedWorkId", self.post("catalog", checkWorkId="other"))
+        result = self.post("catalog", **query)
+        self.assertEqual(result["removedWorkId"], work["id"])
+        self.assertEqual(result["works"], [])
+
     def test_selection_is_exact_and_revocable(self):
         merchants = [dict(name=f"食堂{i}", supplyMode="DELIVERY") for i in range(20)]
         work = self.publish(merchants=merchants)

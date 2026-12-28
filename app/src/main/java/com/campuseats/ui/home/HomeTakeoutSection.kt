@@ -9,16 +9,19 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,9 +32,13 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.campuseats.core.SystemClock
+import com.campuseats.storage.MealSlot
 import com.campuseats.takeout.TakeoutOrder
 import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
+import java.time.Instant
+import java.time.ZoneId
 
 /**
  * 首页外卖待办区块（B32/B34）。沿用既有「待取餐」卡片层级与比例，不另起版式；
@@ -47,6 +54,10 @@ fun HomeTakeoutSection(
     onConfirmOwnMeal: (String) -> Unit = {},
     onMarkOtherPerson: (String) -> Unit = {},
     onMarkDrink: (String) -> Unit = {},
+    onConfirmOwnMealSlot: ((TakeoutOrder, Long, MealSlot) -> Unit)? = null,
+    todayEpochDay: Long? = null,
+    nowEpochMillis: Long? = null,
+    zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
     if (orders.isEmpty()) return
 
@@ -69,6 +80,10 @@ fun HomeTakeoutSection(
                     onConfirmOwnMeal = onConfirmOwnMeal,
                     onMarkOtherPerson = onMarkOtherPerson,
                     onMarkDrink = onMarkDrink,
+                    onConfirmOwnMealSlot = onConfirmOwnMealSlot,
+                    todayEpochDay = todayEpochDay,
+                    nowEpochMillis = nowEpochMillis,
+                    zoneId = zoneId,
                 )
             }
             if (visible.size > 1) {
@@ -94,15 +109,19 @@ fun HomeTakeoutSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TakeoutOrderRow(
+internal fun TakeoutOrderRow(
     order: TakeoutOrder,
     onMarkedPickedUp: (String) -> Unit,
     onConfirmOwnMeal: (String) -> Unit,
     onMarkOtherPerson: (String) -> Unit,
     onMarkDrink: (String) -> Unit,
+    onConfirmOwnMealSlot: ((TakeoutOrder, Long, MealSlot) -> Unit)? = null,
+    todayEpochDay: Long? = null,
+    nowEpochMillis: Long? = null,
+    zoneId: ZoneId = ZoneId.systemDefault(),
 ) {
     val statusLabel = when (order.status) {
-        TakeoutOrderStatus.PENDING_DELIVERY -> "待送达"
+        TakeoutOrderStatus.PENDING_DELIVERY -> if (order.droppedAtEpochMillis != null) "待取餐" else "待送达"
         TakeoutOrderStatus.AWAITING_PICKUP -> "待取餐"
         TakeoutOrderStatus.PICKED_UP -> "已取餐"
         TakeoutOrderStatus.CANCELLED -> "已取消"
@@ -114,6 +133,7 @@ private fun TakeoutOrderRow(
         order.status == TakeoutOrderStatus.AWAITING_PICKUP
     val stackActionBelow = LocalDensity.current.fontScale >= 1.2f ||
         LocalConfiguration.current.screenWidthDp <= 360
+    var showMealPicker by rememberSaveable(order.id) { mutableStateOf(false) }
 
     @Composable
     fun InfoColumn(modifier: Modifier = Modifier) {
@@ -192,17 +212,104 @@ private fun TakeoutOrderRow(
                     }
                 }
                 if (!classified) {
-                    TonalAction("本人这餐") { onConfirmOwnMeal(order.id) }
+                    TonalAction(
+                        text = "本人这餐",
+                        modifier = Modifier.testTag("home_takeout_own_meal_${order.id}"),
+                    ) { showMealPicker = true }
                     TonalAction("他人的") { onMarkOtherPerson(order.id) }
                     TonalAction("饮料") { onMarkDrink(order.id) }
                 }
             }
         }
     }
+    if (showMealPicker) {
+        TakeoutMealPickerDialog(
+            order = order,
+            todayEpochDay = todayEpochDay,
+            nowEpochMillis = nowEpochMillis,
+            zoneId = zoneId,
+            onDismiss = { showMealPicker = false },
+            onConfirm = { day, slot ->
+                showMealPicker = false
+                if (onConfirmOwnMealSlot != null) {
+                    onConfirmOwnMealSlot(order, day, slot)
+                } else {
+                    onConfirmOwnMeal(order.id)
+                }
+            },
+        )
+    }
+}
+
+/**
+ * 「本人这餐」餐次选择弹窗：明确让用户选今天早 / 午 / 晚餐，并按本地时间预选最可能的一餐，
+ * 避免把订单静默记到翻牌卡上当前显示的明天早餐。
+ */
+@Composable
+internal fun TakeoutMealPickerDialog(
+    order: TakeoutOrder,
+    todayEpochDay: Long?,
+    nowEpochMillis: Long?,
+    zoneId: ZoneId,
+    onDismiss: () -> Unit,
+    onConfirm: (epochDay: Long, slot: MealSlot) -> Unit,
+) {
+    val effectiveNow = nowEpochMillis ?: SystemClock(zoneId).nowEpochMillis()
+    val effectiveDay = todayEpochDay
+        ?: Instant.ofEpochMilli(effectiveNow).atZone(zoneId).toLocalDate().toEpochDay()
+    val recommended = recommendedTakeoutMealSlot(effectiveNow, zoneId)
+    var selected by remember(order.id, effectiveDay) { mutableStateOf(recommended) }
+    val itemSummary = order.items.joinToString("、") { "${it.name}×${it.quantity}" }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        modifier = Modifier.testTag("takeout_meal_picker_dialog"),
+        title = { Text("这餐记到哪一顿？") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val summary = listOfNotNull(order.merchantName?.takeIf { it.isNotBlank() }, itemSummary.takeIf { it.isNotBlank() })
+                    .joinToString(" · ")
+                if (summary.isNotBlank()) {
+                    Text(summary, style = MaterialTheme.typography.bodySmall)
+                }
+                listOf(MealSlot.BREAKFAST, MealSlot.LUNCH, MealSlot.DINNER).forEach { slot ->
+                    FilterChip(
+                        selected = selected == slot,
+                        onClick = { selected = slot },
+                        label = { Text("今天${slot.displayName}") },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("takeout_meal_option_${slot.name}"),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(effectiveDay, selected) },
+                modifier = Modifier.testTag("takeout_meal_picker_confirm"),
+            ) { Text("确认") }
+        },
+        dismissButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("takeout_meal_picker_cancel"),
+            ) { Text("取消") }
+        },
+    )
+}
+
+/** 按本地时刻预选餐次：10:30 前早餐，10:30–15:29 午餐，15:30 起晚餐。 */
+internal fun recommendedTakeoutMealSlot(nowEpochMillis: Long, zoneId: ZoneId): MealSlot {
+    val secondsOfDay = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalTime().toSecondOfDay()
+    return when {
+        secondsOfDay < 10 * 3600 + 30 * 60 -> MealSlot.BREAKFAST
+        secondsOfDay < 15 * 3600 + 30 * 60 -> MealSlot.LUNCH
+        else -> MealSlot.DINNER
+    }
 }
 
 @Composable
-private fun TonalAction(text: String, onClick: () -> Unit) {
+private fun TonalAction(text: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Button(
         contentPadding = PaddingValues(horizontal = 10.dp),
         colors = ButtonDefaults.buttonColors(
@@ -210,6 +317,7 @@ private fun TonalAction(text: String, onClick: () -> Unit) {
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         ),
         onClick = onClick,
+        modifier = modifier,
     ) {
         Text(text, style = MaterialTheme.typography.labelMedium)
     }

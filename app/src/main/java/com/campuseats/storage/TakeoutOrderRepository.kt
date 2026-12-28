@@ -253,6 +253,12 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
         }
     }
 
+    private suspend fun recentActiveNonManual(
+        platform: ChannelPlatform,
+        now: Long,
+    ): List<TakeoutOrder> = dao.getAll().map { it.toDomain() }
+        .filter { it.isActive && it.platform == platform && !it.manual && withinWindow(it, now) }
+
     private suspend fun resolveMatch(
         signal: TakeoutParsedSignal,
         platform: ChannelPlatform,
@@ -270,6 +276,13 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
                     .filter { it.platform == platform && !it.manual && it.platformOrderId == null }
                 if (withoutOrderId.size == 1) {
                     return MatchOutcome.Found(withoutOrderId.single())
+                }
+            }
+            if (signal.kind != com.campuseats.takeout.TakeoutSignalKind.ORDER_ACCEPTED) {
+                val anonymous = recentActiveNonManual(platform, now)
+                    .filter { it.platformOrderId == null && it.merchantName == null }
+                if (anonymous.size == 1) {
+                    return MatchOutcome.Found(anonymous.single())
                 }
             }
             return MatchOutcome.None
@@ -291,6 +304,18 @@ private suspend fun markOther(orderId: String, role: TakeoutOrderRole): TakeoutO
             val nonManual = active.filterNot { it.manual }
             return when (nonManual.size) {
                 1 -> MatchOutcome.Found(nonManual.single())
+                0 -> {
+                    val anonymous = recentActiveNonManual(platform, now)
+                        .filter { it.platformOrderId == null && it.merchantName == null }
+                    if (anonymous.size == 1) MatchOutcome.Found(anonymous.single()) else MatchOutcome.None
+                }
+                else -> MatchOutcome.MultipleActive
+            }
+        }
+        if (signal.kind != com.campuseats.takeout.TakeoutSignalKind.ORDER_ACCEPTED) {
+            val active = recentActiveNonManual(platform, now)
+            return when (active.size) {
+                1 -> MatchOutcome.Found(active.single())
                 0 -> MatchOutcome.None
                 else -> MatchOutcome.MultipleActive
             }

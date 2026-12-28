@@ -135,6 +135,8 @@ internal fun DiscoverLists(
     }
     var works by remember { mutableStateOf(emptyList<CatalogWork>()) }
     var catalogStatus by remember { mutableStateOf(CatalogStatus.Loading) }
+    val favorites = container.workFavoriteStore
+    var savedWorks by remember(favorites) { mutableStateOf(emptyList<SavedPublicWork>()) }
     var current by remember { mutableStateOf<CatalogWork?>(null) }
     var opinionEntryCode by remember { mutableStateOf<String?>(null) }
     var opinions by remember { mutableStateOf<Pair<OpinionPreview, List<CurrentOpinion>>?>(null) }
@@ -229,6 +231,7 @@ internal fun DiscoverLists(
         error = null
         scope.launch {
             try {
+                savedWorks = favorites.list()
                 reloadPending()
                 follows = container.campusFollowStore.list()
                 works = container.campusListService.catalog()
@@ -721,6 +724,17 @@ internal fun DiscoverLists(
             follows = follows,
             selected = selected,
             busy = busy,
+            saved = savedWorks.firstOrNull { it.workId == work.id },
+            onSaveWork = { remove ->
+                runAction {
+                    if (remove) {
+                        check(favorites.remove(work.id))
+                    } else {
+                        favorites.save(work)
+                    }
+                    savedWorks = favorites.list()
+                }
+            },
             onBack = { current = null; error = null },
             onMessage = onMessage,
             onToggleMerchant = { id ->
@@ -751,8 +765,9 @@ internal fun DiscoverLists(
             onCopyDraft = {
                 runAction {
                     val delivery = container.campusListService.select(work, work.merchants.map { it.id })
-                    val draft = buildCopiedDraft(delivery)
-                    container.campusListDraftStore.save(draft)
+                    val draft = copyPublicWorkToPrivateDraft(
+                        delivery, container.campusListDraftStore, container.clock.nowEpochMillis(), activeAuthor?.id,
+                    )
                     onMessage("已复制为你的草稿，保留了原作者和出处")
                     onOpenDraft(draft)
                 }
@@ -808,6 +823,34 @@ internal fun DiscoverLists(
         error = null
         shared = shop
     }
+    SavedItemsSection(container, author?.id, onMessage)
+    SavedWorksSection(
+        savedWorks, busy,
+        onOpen = { id ->
+            runAction {
+                val published = refreshSavedPublicWork(id, favorites, container.campusListService)
+                savedWorks = favorites.list()
+                if (published == null) {
+                    if (savedWorks.any { it.workId == id && it.statusCode == SavedPublicWork.TAKEN_DOWN }) {
+                        works = works.filterNot { it.id == id }
+                        onMessage("这份食单已下架")
+                    } else {
+                        onMessage("暂时无法查看最新版本，已保留收藏")
+                    }
+                } else {
+                    works = works.map { if (it.id == id) published else it }
+                    selected = emptySet()
+                    current = published
+                }
+            }
+        },
+        onRemove = { id ->
+            runAction {
+                check(favorites.remove(id))
+                savedWorks = favorites.list()
+            }
+        },
+    )
     var mode by remember { mutableStateOf(DiscoveryMode.LISTS) }
     val campusWorks = works.filter { it.matchesCampus(school, campus) }
     val matches = campusWorks.filter { w ->
@@ -1167,6 +1210,8 @@ private fun GuideCover(work: CatalogWork) {
 
 @Composable
 private fun GuideDetailPane(
+    saved: SavedPublicWork?,
+    onSaveWork: (Boolean) -> Unit,
     container: AppContainer,
     work: CatalogWork,
     follows: List<FollowedList>,
@@ -1227,6 +1272,11 @@ private fun GuideDetailPane(
             Text(work.name, modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
             if (work.merchants.isNotEmpty()) ShareSelectionButton(container, work, selected, onMessage)
         }
+        TextButton(
+            enabled = !busy,
+            onClick = { onSaveWork(saved != null) },
+            modifier = Modifier.testTag(if (saved == null) "save_work" else "unsave_work"),
+        ) { Text(if (saved == null) "收藏整份食单" else "移出整份收藏") }
         Text(
             buildString {
                 append(work.author)

@@ -1,6 +1,7 @@
 package com.campuseats.storage.backup
 
 import androidx.room.withTransaction
+import com.campuseats.campus.CampusDeliveryRule
 import com.campuseats.parser.LocalKeywordCategory
 import com.campuseats.parser.TriggerAttachmentKind
 import com.campuseats.parser.WatchSourceType
@@ -65,6 +66,8 @@ data class ListRecommendation(
     /** 仅本机草稿用于回链菜单单品/场所，公开分享时清空，不携带个人数据。 */
     val sourceMenuItemId: String? = null,
     val sourcePlaceId: String? = null,
+    /** 所属章节名（可选）；与供给形态正交，旧内容缺省为 null。 */
+    val section: String? = null,
 ) {
     fun normalized(): ListRecommendation? {
         val cleanedName = name.trim()
@@ -77,6 +80,7 @@ data class ListRecommendation(
             priceText = priceText.trim(),
             reason = reason.trim().take(RecommendedDish.MAX_REASON),
             coverIllustration = coverIllustration?.trim()?.takeIf { it.isNotEmpty() },
+            section = section?.trim()?.takeIf { it.isNotEmpty() },
         )
     }
 
@@ -153,6 +157,9 @@ data class RulePack(
     val cover: ListCover? = null,
     /** 食单推荐的具体单品或场所（#565）；旧清单缺省为空列表，仅使用商家/场所条目推荐。 */
     val recommendations: List<ListRecommendation> = emptyList(),
+    /** 食单章节名称列表（C07）；与供给形态正交，旧清单缺省为空列表。 */
+    val sections: List<String> = emptyList(),
+    val entryOrder: List<String> = emptyList(),
 ) {
     fun encode(): String = backupJson.encodeToString(this)
 }
@@ -256,10 +263,14 @@ data class RulePackMerchant(
     val floor: String? = null,
     /** 具名档口（如 泰岛蛋）；可选，旧清单缺字段为 null。 */
     val stall: String? = null,
+    /** 场所/档口位置说明（如 扶梯上来左手边）；无需档口编号。旧清单缺字段为 null。 */
+    val location: String? = null,
     val ruleNote: String? = null,
     val bookingWindowRules: List<BookingWindowRule> = emptyList(),
     val groupTemplates: List<GroupRuleTemplate> = emptyList(),
     val pickupPoints: List<String> = emptyList(),
+    /** 显式配置的分校区配送规则（F18）；绝不从 REGION 或食单展示范围反推。旧清单缺字段为空列表。 */
+    val campusDeliveryRules: List<CampusDeliveryRule> = emptyList(),
     val contacts: List<RulePackContact> = emptyList(),
     /** 可选；旧清单缺少该字段时为 null，正常导入且不展示。 */
     val messageAccess: MessageAccessAdvice? = null,
@@ -275,6 +286,8 @@ data class RulePackMerchant(
     val parentCanteenId: String? = null,
     /** 本条清单下的推荐菜（公开单品推荐）；旧清单缺字段为 null。 */
     val recommendedDish: RecommendedDish? = null,
+    /** 所属章节名（可选）；与供给形态正交，旧清单缺字段为 null。 */
+    val section: String? = null,
 ) {
     val isPlaceEntry: Boolean get() = entryKind == ENTRY_KIND_PLACE
 }
@@ -399,13 +412,17 @@ data class RulePackCatalog(
         themes: List<String> = emptyList(),
         cover: ListCover? = null,
         recommendations: List<ListRecommendation> = emptyList(),
+        sections: List<String> = emptyList(),
     ): RulePack {
         val merchants = selectedMerchants(merchantIds, pickupPoints, edits, contacts, extraContacts).values.toList()
         val normalizedRecommendations = normalizeListRecommendations(recommendations)
+        val used = (merchants.mapNotNull { it.section } + normalizedRecommendations.mapNotNull { it.section }).toSet()
+        val normalizedSections = sections.map { it.trim() }.filter { it.isNotEmpty() && it in used }.distinct()
         require(merchants.isNotEmpty() || normalizedRecommendations.isNotEmpty()) { "请先选择商家或推荐单品/场所" }
         return RulePack(
             type = RULE_PACK_TYPE, schemaVersion = RULE_PACK_VERSION,
-            updatedAtEpochMillis = updatedAtEpochMillis, merchants = merchants,
+            updatedAtEpochMillis = updatedAtEpochMillis,
+            merchants = merchants.map { m -> m.copy(section = m.section?.takeIf { it in normalizedSections }) },
             name = name.trim().ifBlank { null },
             author = author.trim().ifBlank { null },
             note = note.trim().ifBlank { null },
@@ -413,7 +430,10 @@ data class RulePackCatalog(
             contentVersion = 1,
             themes = normalizeThemes(themes),
             cover = cover,
-            recommendations = normalizedRecommendations.map { it.publicCopy() },
+            recommendations = normalizedRecommendations.map { rec ->
+                rec.publicCopy().copy(section = rec.section?.takeIf { it in normalizedSections })
+            },
+            sections = normalizedSections,
         )
     }
 }
@@ -446,6 +466,7 @@ internal suspend fun CampusEatsDatabase.readRulePackCatalog(now: Long, currentVe
                 placeKind = domain.kind.code,
                 parentCanteenId = domain.parentCanteenId?.let(::publicPlaceId),
                 floor = domain.floor,
+                location = domain.locationNote,
             ),
         )
     }
