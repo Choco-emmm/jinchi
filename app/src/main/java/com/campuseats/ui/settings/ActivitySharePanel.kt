@@ -70,45 +70,36 @@ internal fun ActivityShareButton(
         catch (e: Exception) { error = "读取历史分享失败。" }
         finally { busy = false }
     }
-    AlertDialog(
-        onDismissRequest = { if (!busy) open = false },
-        title = { Text("分享本场开团") },
-        text = {
-            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                ActivityFacts(snapshot, container.clock.zoneId())
-                if (snapshot.closed) Text("已截单")
-                Text("匿名暂存这次快照，不同步后续群消息。持码人可转发，撤销无法收回已保存的副本。")
-                OutlinedTextField(summary, { summary = it.take(240) }, enabled = !busy, singleLine = true,
-                    label = { Text("公开说明（可选）") }, supportingText = { Text("请勿填写群名、聊天原文、联系人或订单信息。") })
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf(1, 7, 30).forEach { n ->
-                        FilterChip(days == n, { days = n }, enabled = !busy,
-                            label = { Text(if (n == 1) "24 小时" else "$n 天") })
-                    }
-                }
-                if (rows.isNotEmpty()) Text("这家店的开团分享")
-                rows.forEach { row ->
-                    TextButton(enabled = !busy, onClick = { launchAction { store.revoke(container.campusListService, row); load() } }) {
-                        Text("撤销 " + displayTime(row.created * 1000, container.clock.zoneId()) + " 的分享")
-                    }
-                }
-                Text("口令可转发，卸载今吃后可能无法提前撤销。")
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    val draft = snapshot.copy(summary = summary.trim())
+    SharePostcardDialog(
+        selection = listOf(activity.id, draft, days), busy = busy, setBusy = { busy = it },
+        close = { open = false }, copy = { container.copyShare(it) },
+        generate = {
+            store.shareActivity(container.campusListService, draft, days, activity.merchantId, activity.id)
+        },
+    ) {
+        SharePostcardPreviewCard(
+            snapshot.merchant, "本场开团快照 · ${snapshot.mode.displayName}", days = days,
+        )
+        ShareDuration(days, !busy) { days = it }
+        val facts = listOfNotNull(
+            snapshot.mealDay?.let { LocalDate.ofEpochDay(it).toString() },
+            snapshot.slot?.displayName,
+            if (snapshot.closed) "已截单" else snapshot.cutoff?.let { displayTime(it, container.clock.zoneId()) + " 截单" },
+        )
+        if (facts.isNotEmpty()) Text(facts.joinToString(" · "))
+        if (snapshot.points.isNotEmpty()) Text("取餐点 · " + snapshot.points.joinToString("、"))
+        OutlinedTextField(summary, { summary = it.take(240) }, enabled = !busy, maxLines = 4,
+            label = { Text("公开说明（可选）") },
+            supportingText = { Text("请勿填写群名、聊天原文、联系人或订单信息。") })
+        if (rows.isNotEmpty()) Text("这家店的开团分享")
+        rows.forEach { row ->
+            TextButton(enabled = !busy, onClick = { launchAction { store.revoke(container.campusListService, row); load() } }) {
+                Text("撤销 " + displayTime(row.created * 1000, container.clock.zoneId()) + " 的分享")
             }
-        },
-        confirmButton = {
-            Button(enabled = !busy, onClick = {
-                launchAction {
-                    val text = store.shareActivity(container.campusListService, snapshot.copy(summary = summary.trim()),
-                        days, activity.merchantId, activity.id)
-                    load()
-                    container.copyShare(text)
-                    open = false
-                }
-            }) { Text("生成并复制") }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = { open = false }) { Text("取消") } },
-    )
+        }
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
 }
 
 @Composable

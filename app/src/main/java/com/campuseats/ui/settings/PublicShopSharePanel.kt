@@ -48,55 +48,33 @@ private fun PublicShareDialog(
     onMessage: (String) -> Unit, close: () -> Unit,
 ) {
     var whole by remember(selected) { mutableStateOf(selected.isEmpty()) }
-    val scope = rememberCoroutineScope()
     var busy by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    AlertDialog(
-        onDismissRequest = { if (!busy) close() },
-        title = { Text("分享「${entry?.name ?: work.name}」") },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("${work.author} · ${work.name} · 第 ${work.contentVersion} 版")
-                if (entry == null && selected.isNotEmpty()) {
-                    FilterChip(!whole, { whole = false }, label = { Text("只分享勾选的 ${selected.size} 家") }, enabled = !busy)
-                    FilterChip(whole, { whole = true }, label = { Text("分享整份食单") }, enabled = !busy)
-                }
-                Text(when {
-                    entry != null -> "只分享这一家，商家移除后失效。"
-                    whole -> "分享整份食单，包括作者以后新增的店。"
-                    else -> "只分享已选商家。作者新增的店不会自动加入。"
-                })
-                Text("口令指向最新公开版，食单下架后失效。卸载今吃后可能无法撤销。")
-                Text("口令不含联系方式，对方确认导入后才可获取允许分享的字段。")
-                error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
-            }
+    val keys = if (whole) emptySet() else selected.toSet()
+    val shareWhole = whole
+    SharePostcardDialog(
+        selection = listOf(work, entry, keys, whole), busy = busy, setBusy = { busy = it }, close = close,
+        label = "复制口令", tag = "copy_public_code", copy = { container.copyShare(it) },
+        generate = {
+            val service = container.campusListService
+            if (entry != null) service.shareShop(container.privateShopStore, work, entry)
+            else service.shareSelection(container.privateShopStore, work, keys, shareWhole)
         },
-        confirmButton = {
-            Button(enabled = !busy, modifier = Modifier.testTag("copy_public_code"), onClick = {
-                if (busy) return@Button
-                busy = true
-                scope.launch {
-                    try {
-                        val service = container.campusListService
-                        val text = if (entry != null) service.shareShop(container.privateShopStore, work, entry)
-                            else service.shareSelection(container.privateShopStore, work, if (whole) emptySet() else selected, whole)
-                        try {
-                            container.copyShare(text)
-                        } catch (e: IllegalStateException) {
-                            error = "复制失败，请重试。"
-                            return@launch
-                        }
-                        close()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        error = shareFailure(e)
-                    } finally { busy = false }
-                }
-            }) { Text(if (busy) "正在生成…" else "复制口令") }
-        },
-        dismissButton = { TextButton(enabled = !busy, onClick = close) { Text("取消") } },
-    )
+    ) {
+        SharePostcardPreviewCard(
+            target = entry?.name ?: work.name,
+            scope = when {
+                entry != null -> "仅此店 · 最新公开版"
+                whole -> "整份食单 · 含后续新增"
+                else -> "仅已选商家 · 最新公开版"
+            },
+            count = if (entry != null) 0 else if (whole) work.merchants.size else keys.size,
+            publicValidity = if (entry != null) "商家移除、食单下架或撤销后失效" else "食单下架或撤销后失效",
+        )
+        if (entry == null && selected.isNotEmpty()) {
+            ShareCheck("分享整份食单", whole, !busy) { whole = it }
+        }
+        Text("${work.author} · 导入后仅可获取作者授权的联系方式。")
+    }
 }
 
 @Composable
