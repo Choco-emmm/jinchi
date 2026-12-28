@@ -51,8 +51,13 @@ fun PlaceEditorScreen(
     onBack: () -> Unit,
     onSave: (PlaceDraft) -> Unit,
     onAddMenuItem: ((PlaceDraft) -> Unit)? = null,
+    startAsCanteen: Boolean = false,
 ) {
-    val initialKind = existing?.kind ?: if (initialParentCanteenId.isNullOrBlank()) PlaceKind.GENERIC else PlaceKind.STALL
+    val initialKind = existing?.kind ?: when {
+        !initialParentCanteenId.isNullOrBlank() -> PlaceKind.STALL
+        startAsCanteen -> PlaceKind.CANTEEN
+        else -> PlaceKind.GENERIC
+    }
     var name by rememberSaveable(existing?.id, initialParentCanteenId) { mutableStateOf(existing?.name ?: "") }
     var kind by rememberSaveable(existing?.id, initialParentCanteenId) {
         mutableStateOf(initialKind)

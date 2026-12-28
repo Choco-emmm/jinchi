@@ -46,53 +46,56 @@ internal fun NavGraphBuilder.placeDestinations(
         )
     }
 
-    composable(
-        AppRoutes.PLACE_NEW,
-        arguments = listOf(
-            navArgument("parentCanteenId") {
-                NavType.StringType
-                defaultValue = ""
-            },
-        ),
-    ) { entry ->
-        val parentId = entry.arguments?.getString("parentCanteenId")?.takeIf { it.isNotBlank() }
-        val canteens by remember { container.placeRepository.observeCanteens() }
-            .collectAsState(initial = emptyList())
-        PlaceEditorScreen(
-            existing = null,
-            initialParentCanteenId = parentId,
-            canteens = canteens,
-            onBack = { navController.popBackStack() },
-            onSave = { draft ->
-                scope.launch {
-                    runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = draft.kind == PlaceKind.STALL) }
-                        .onSuccess { saved ->
-                            navController.popBackStack()
-                            if (saved.second != null && draft.kind == PlaceKind.STALL) {
-                                showMessage("已保存档口“${saved.first.name}”及关联商家")
-                            } else {
-                                showMessage("已保存场所“${saved.first.name}”")
+    listOf(AppRoutes.NEW_CANTEEN, AppRoutes.PLACE_NEW).forEach { route ->
+        composable(
+            route,
+            arguments = if (route == AppRoutes.NEW_CANTEEN) emptyList() else listOf(
+                navArgument("parentCanteenId") {
+                    NavType.StringType
+                    defaultValue = ""
+                },
+            ),
+        ) { entry ->
+            val parentId = entry.arguments?.getString("parentCanteenId")?.takeIf { it.isNotBlank() }
+            val canteens by remember { container.placeRepository.observeCanteens() }
+                .collectAsState(initial = emptyList())
+            PlaceEditorScreen(
+                existing = null,
+                startAsCanteen = route == AppRoutes.NEW_CANTEEN,
+                initialParentCanteenId = parentId,
+                canteens = canteens,
+                onBack = { navController.popBackStack() },
+                onSave = { draft ->
+                    scope.launch {
+                        runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = draft.kind == PlaceKind.STALL) }
+                            .onSuccess { saved ->
+                                navController.popBackStack()
+                                if (saved.second != null && draft.kind == PlaceKind.STALL) {
+                                    showMessage("已保存档口“${saved.first.name}”及关联商家")
+                                } else {
+                                    showMessage("已保存场所“${saved.first.name}”")
+                                }
                             }
-                        }
-                        .onFailure { showMessage(it.message ?: "保存场所失败") }
-                }
-            },
-            onAddMenuItem = { draft ->
-                scope.launch {
-                    runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = true) }
-                        .onSuccess { (saved, profile) ->
-                            navController.popBackStack()
-                            val merchantId = profile?.merchant?.id ?: saved.merchantId
-                            if (merchantId != null) {
-                                navController.navigate(AppRoutes.merchantDetail(merchantId))
-                            } else {
-                                showMessage("已保存档口“${saved.name}”")
+                            .onFailure { showMessage(it.message ?: "保存场所失败") }
+                    }
+                },
+                onAddMenuItem = { draft ->
+                    scope.launch {
+                        runCatching { savePlaceWithLinkedMerchant(container, draft, ensureMerchant = true) }
+                            .onSuccess { (saved, profile) ->
+                                navController.popBackStack()
+                                val merchantId = profile?.merchant?.id ?: saved.merchantId
+                                if (merchantId != null) {
+                                    navController.navigate(AppRoutes.merchantDetail(merchantId))
+                                } else {
+                                    showMessage("已保存档口“${saved.name}”")
+                                }
                             }
-                        }
-                        .onFailure { showMessage(it.message ?: "保存场所失败") }
-                }
-            },
-        )
+                            .onFailure { showMessage(it.message ?: "保存场所失败") }
+                    }
+                },
+            )
+        }
     }
 
     composable(AppRoutes.PLACE_DETAIL, arguments = listOf(navArgument("placeId") { NavType.StringType })) { entry ->

@@ -119,6 +119,7 @@ object AppRoutes {
     const val CANTEEN_PICKER = "canteen/{merchantId}"
     const val PLACE_DETAIL = "place/{placeId}"
     const val PLACE_LIST = "places"
+    const val NEW_CANTEEN = "place/new-canteen"
     const val PLACE_NEW = "place/new?parent={parentCanteenId}"
     const val PLACE_EDIT = "place/{placeId}/edit"
     const val DISH_DETAIL = "dish/{dishName}?merchantId={merchantId}"

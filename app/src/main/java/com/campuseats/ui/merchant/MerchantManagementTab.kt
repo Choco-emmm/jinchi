@@ -46,7 +46,6 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -120,7 +119,8 @@ fun MerchantManagementTab(
     onBack: (() -> Unit)? = null,
     onOpenSmart: (String) -> Unit = onOpenDetail,
     onMessage: (String) -> Unit = {},
-    placesContent: (@Composable (onSwitchToMerchants: () -> Unit) -> Unit)? = null,
+    placesContent: (@Composable (onMerchants: () -> Unit, onLists: () -> Unit) -> Unit)? = null,
+    squareContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
 ) {
     // 筛选控件与列表内容都从同一份 filter 派生。
     // 列表不再靠「换 Flow 实例」驱动，而是在同一帧内由 allMerchants + filter 同步推导，
@@ -355,6 +355,7 @@ fun MerchantManagementTab(
         },
         enabledScenes = prefs?.mealPlanning?.enabledScenes ?: MealPlanningScene.entries.toSet(),
         placesContent = placesContent,
+        squareContent = squareContent,
     )
 
     activeBatchTargets?.let { targets ->
@@ -413,9 +414,11 @@ internal fun MerchantDirectory(
     sort: MerchantSort = MerchantSort.FAVORITE_FIRST,
     onSortChange: (MerchantSort) -> Unit = {},
     enabledScenes: Set<MealPlanningScene> = MealPlanningScene.entries.toSet(),
-    placesContent: (@Composable (onSwitchToMerchants: () -> Unit) -> Unit)? = null,
+    placesContent: (@Composable (onMerchants: () -> Unit, onLists: () -> Unit) -> Unit)? = null,
+    squareContent: (@Composable (onBack: () -> Unit) -> Unit)? = null,
 ) {
     var activeSubTab by rememberSaveable { mutableStateOf(0) }
+    val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     var showGroupDialog by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -458,11 +461,24 @@ internal fun MerchantDirectory(
             onOpenPlaces()
         }
     }
-    // 原地切到「场所」：直接铺满 placesContent（PlaceListScreen 自带 DirectoryHeader 与 LazyColumn），
-    // 不再包一层 LazyColumn，避免嵌套滚动和重复标题。
-    val inlinePlaces = placesContent
-    if (inlinePlaces != null && activeSubTab == 1) {
-        inlinePlaces { activeSubTab = 0 }
+    val openSquare: () -> Unit = {
+        if (squareContent == null) onOpenCampusLists() else activeSubTab = 2
+    }
+    val showMerchants: () -> Unit = { activeSubTab = 0 }
+    BackHandler(enabled = activeSubTab != 0, onBack = showMerchants)
+    if (activeSubTab == 1 && placesContent != null) {
+        pages.SaveableStateProvider("canteens") { placesContent(showMerchants, openSquare) }
+        return
+    }
+    if (activeSubTab == 2 && squareContent != null) {
+        pages.SaveableStateProvider("square") {
+            Column(Modifier.fillMaxSize()) {
+                Box(Modifier.padding(horizontal = 12.dp)) {
+                    DirectoryHeader(false, showMerchants, null, emptyList(), openSquare, switchToPlaces)
+                }
+                squareContent(showMerchants)
+            }
+        }
         return
     }
     var previousFilter by remember { mutableStateOf(filter) }
@@ -475,7 +491,7 @@ internal fun MerchantDirectory(
         add("新建商家" to onCreateMerchant)
         if (favoritesImportEnabled && !visionEntriesHidden) add("导入收藏商家" to onImportFavorites)
         if (groupBuyEnabled && !visionEntriesHidden) add("导入微信群列表" to onImportGroupList)
-        add("从食单导入" to onOpenCampusLists)
+        add("管理地点" to onOpenPlaces)
         add("从文件批量导入" to onImportRulePack)
         add("管理分组" to { showGroupDialog = true })
     }
@@ -618,14 +634,14 @@ internal fun MerchantDirectory(
             contentPadding = PaddingValues(horizontal = 12.dp),
         ) {
             if (!selectionMode) {
-                item("primary") { DirectoryHeader(false, switchToPlaces, onBack, actions) }
+                item("primary") { DirectoryHeader(false, switchToPlaces, onBack, actions, openSquare) }
                 stickyHeader {
                     DirectorySearch("merchant", "搜索商家、商品或群名", filter.query) {
                         onFilterChange(filter.copy(query = it))
                     }
                 }
                 item("merchant_filter_header") {
-                    MerchantControls(filter, onFilterChange, groups, sort, onSortChange, onOpenCampusLists)
+                    MerchantControls(filter, onFilterChange, groups, sort, onSortChange)
                     val ready = merchants.filter { it.merchant.id in smartIds }
                     if (ready.isNotEmpty()) {
                         val readyIds = ready.map { it.merchant.id }
@@ -905,7 +921,6 @@ private fun MerchantControls(
     groups: List<CustomGroup>,
     sort: MerchantSort,
     sortBy: (MerchantSort) -> Unit,
-    openLists: () -> Unit,
 ) {
     var sorting by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
@@ -928,26 +943,6 @@ private fun MerchantControls(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        // 食单广场是公共清单直达入口，不参与商家筛选；用 tonal 按钮 + 分隔线与右侧筛选控件区分。
-        FilledTonalButton(
-            onClick = openLists,
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
-            modifier = Modifier.testTag("merchant_campus_expand"),
-        ) {
-            Icon(
-                Icons.Default.FolderOpen,
-                contentDescription = null,
-                modifier = Modifier.size(16.dp),
-            )
-            Spacer(Modifier.width(4.dp))
-            Text("食单广场", maxLines = 1, style = MaterialTheme.typography.labelLarge)
-        }
-        Box(
-            Modifier
-                .height(24.dp)
-                .width(1.dp)
-                .background(MaterialTheme.colorScheme.outlineVariant),
-        )
         Box {
             FilterChip(
                 selected = sorting,

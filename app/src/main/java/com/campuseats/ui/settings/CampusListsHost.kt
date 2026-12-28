@@ -91,6 +91,7 @@ internal fun CampusListsHost(
     startSection: String = "",
     onOpenBackup: () -> Unit = {},
     onStartFlipping: () -> Unit = onBack,
+    embedded: Boolean = false,
 ) {
     val store = container.campusListDraftStore
     val scope = rememberCoroutineScope()
@@ -734,8 +735,10 @@ internal fun CampusListsHost(
     }
 
     Scaffold(
+        contentWindowInsets = if (embedded) androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)
+            else androidx.compose.material3.ScaffoldDefaults.contentWindowInsets,
         topBar = {
-            TopAppBar(
+            if (!embedded) TopAppBar(
                 title = { Text("食单") },
                 navigationIcon = {
                     IconButton(onClick = onBack, modifier = Modifier.testTag("campus_lists_back")) {

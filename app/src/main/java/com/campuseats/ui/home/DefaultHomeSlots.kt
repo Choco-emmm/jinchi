@@ -951,14 +951,28 @@ internal fun rememberDefaultHomeSlots(
                 onEditMerchant = { id -> navController.navigate(AppRoutes.merchantEdit(id)) },
                 onCreateMerchant = { navController.navigate(AppRoutes.newMerchant(SupplyMode.DELIVERY)) },
                 onOpenPlaces = { navController.navigate(AppRoutes.PLACE_LIST) },
-                placesContent = { onSwitchToMerchants ->
+                placesContent = { onSwitchToMerchants, onLists ->
                     val places by remember { container.placeRepository.observePlaces() }
                         .collectAsState(initial = emptyList())
                     PlaceListScreen(
                         places = places,
                         onOpenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
-                        onAddPlace = { navController.navigate(AppRoutes.placeNew()) },
+                        onAddPlace = { navController.navigate(AppRoutes.NEW_CANTEEN) },
                         onSwitchToMerchants = onSwitchToMerchants,
+                        onOpenLists = onLists,
+                        onManagePlaces = { navController.navigate(AppRoutes.PLACE_LIST) },
+                    )
+                },
+                squareContent = { onBack ->
+                    com.campuseats.ui.settings.CampusListsHost(
+                        container = container,
+                        startInCreator = false,
+                        embedded = true,
+                        onMerchant = { navController.navigate(AppRoutes.merchantDetail(it)) },
+                        onUpdate = { navController.navigate(AppRoutes.UPDATE) },
+                        onBack = onBack,
+                        onMessage = showMessage,
+                        onOpenBackup = { navController.navigate(AppRoutes.BACKUP) },
                     )
                 },
                 onCreateGroup = { groupName ->

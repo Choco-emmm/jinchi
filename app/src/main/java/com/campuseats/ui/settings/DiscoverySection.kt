@@ -145,7 +145,7 @@ internal fun DiscoverLists(
     var batch by remember { mutableStateOf<PendingReview.Private?>(null) }
     var shared by remember { mutableStateOf<PublicShop?>(null) }
     var selected by remember { mutableStateOf(emptySet<String>()) }
-    var query by remember { mutableStateOf("") }
+    var query by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf("") }
     var pending by remember { mutableStateOf(emptyList<PendingListImports.Entry>()) }
     var active by remember { mutableStateOf<PendingListImports.Entry?>(null) }
     var upgrade by remember { mutableStateOf<RulePackUpgradeRequired?>(null) }
@@ -712,6 +712,7 @@ internal fun DiscoverLists(
     }
 
     current?.let { work ->
+        androidx.activity.compose.BackHandler(enabled = !busy) { current = null; error = null }
         val activeAuthor = author
         val ownWork = if (activeAuthor != null && myWorksOwner == activeAuthor.id) {
             myWorks.firstOrNull {
