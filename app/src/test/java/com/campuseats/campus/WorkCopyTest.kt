@@ -38,7 +38,7 @@ class WorkCopyTest {
         assertThat(UUID.fromString(draft.id).toString()).isEqualTo(draft.id)
         assertThat(draft.isPrivateList).isTrue()
         assertThat(draft.workId).isNull()
-        assertThat(draft.owner).isEqualTo("")
+        assertThat(draft.owner).isNull()
         assertThat(draft.author).isEmpty()
         assertThat(draft.merchants).isEmpty()
         val saved = reopen().list().single()
@@ -50,6 +50,16 @@ class WorkCopyTest {
         assertThat(review.entryOrder).isEqualTo(source.content.entryOrder)
         assertThat(review.recommendations).containsExactly(item)
         assertThat(review.derivedFrom).isEqualTo(DerivedOrigin("original", 3, "小王", "午餐"))
+    }
+
+    @Test fun previewCopyRetainsComparisonWithoutCredentials() = runBlocking {
+        val preview = source.copy(confirmToken = "preview-token", shareCode = "link")
+        val draft = copyPublicWorkToPrivateDraft(preview, reopen(), owner = "reader")
+        assertThat(draft.owner).isEqualTo("reader")
+        val baseline = checkNotNull(reopen().list().single().sourceBaseline)
+        assertThat(baseline.confirmToken).isEmpty()
+        assertThat(baseline.shareCode).isNull()
+        assertThat(baseline.contentVersion).isEqualTo(source.contentVersion)
     }
 
     @Test fun mixedCopyKeepsPublicOrderWithoutDeliveryOrLocalBindings() = runBlocking {

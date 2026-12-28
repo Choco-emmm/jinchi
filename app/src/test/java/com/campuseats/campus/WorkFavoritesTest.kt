@@ -81,6 +81,31 @@ class WorkFavoritesTest {
         assertThat(store.get(work.id)).isEqualTo(saved)
     }
 
+    @Test fun onlyMatchingExplicitRemovalRetiresSavedWork() = runBlocking {
+        val store = WorkFavoriteStore(folder.root)
+        val saved = store.save(work)
+        var removed = "another-work"
+        var calls = 0
+        val service = CampusListService { path, body, _ ->
+            check(path == "catalog")
+            check(body["checkWorkId"] == kotlinx.serialization.json.JsonPrimitive(work.id))
+            calls++
+            buildJsonObject {
+                put("works", kotlinx.serialization.json.JsonArray(emptyList()))
+                put("removedWorkId", kotlinx.serialization.json.JsonPrimitive(removed))
+            }
+        }
+        assertThat(refreshSavedPublicWork(work.id, store, service)).isNull()
+        assertThat(store.get(work.id)).isEqualTo(saved)
+        removed = work.id
+        assertThat(refreshSavedPublicWork(work.id, store, service)).isNull()
+        assertThat(store.get(work.id)).isEqualTo(
+            SavedPublicWork(work.id, work.name, work.author, SavedPublicWork.TAKEN_DOWN)
+        )
+        assertThat(refreshSavedPublicWork(work.id, store, service)).isNull()
+        assertThat(calls).isEqualTo(2)
+    }
+
     @Test fun confirmedRemovalLocksIdentityAndLeavesItemFavoriteAlone() = withCatalog { service ->
         val store = WorkFavoriteStore(folder.root)
         val items = MenuItemFavoriteStore(folder.root)

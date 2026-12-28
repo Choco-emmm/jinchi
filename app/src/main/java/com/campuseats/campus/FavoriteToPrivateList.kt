@@ -18,14 +18,18 @@ suspend fun CampusListDraftStore.addFavoriteToPrivateLists(
     draftIds: Collection<String> = emptyList(),
     newListNames: Collection<String> = emptyList(),
     nowEpochMillis: Long = System.currentTimeMillis(),
+    owner: String? = null,
 ): Set<String> = favoriteAdditionLock.withLock {
     val recommendation = favorite.privateListRecommendation()
     val existing = list().associateBy { it.id }
     val targets = draftIds.toMutableSet()
-    require(targets.all { existing[it]?.isPrivateList == true }) { "请选择已有的私人食单" }
+    require(targets.all { id ->
+        val draft = existing[id]
+        draft != null && draft.isPrivateList && (draft.owner == null || draft.owner == owner)
+    }) { "请选择已有的私人食单" }
     val added = mutableSetOf<String>()
     for (name in newListNames) {
-        targets.add(createPrivate(name, nowEpochMillis).id)
+        targets.add(createPrivate(name, nowEpochMillis, owner).id)
     }
     for (id in targets) {
         if (existing[id]?.recommendations?.any { it.id == recommendation.id } == true) continue

@@ -153,11 +153,11 @@ class CampusListDraftStore(private val directory: File) {
     }
 
     /** 离线新建私人食单：只需名称；每次生成新 UUID，同名不会互相覆盖。新单排在最前。 */
-    suspend fun createPrivate(name: String, nowEpochMillis: Long): CampusListDraft = withContext(Dispatchers.IO) {
+    suspend fun createPrivate(name: String, nowEpochMillis: Long, owner: String? = null): CampusListDraft = withContext(Dispatchers.IO) {
         synchronized(lock) {
             val existing = listLocked()
             val draft = CampusListDraft(
-                id = UUID.randomUUID().toString(), name = name.trim(), author = "", note = "",
+                id = UUID.randomUUID().toString(), name = name.trim(), owner = owner, author = "", note = "",
                 merchants = emptyMap(), createdAtEpochMillis = nowEpochMillis,
                 updatedAtEpochMillis = nowEpochMillis, titleCustomized = name.isNotBlank(),
             )

@@ -21,6 +21,18 @@ class FavoriteToPrivateListTest {
     )
 
     @Test
+    fun privateOwnerIsPreservedAndOtherAccountsCannotAdd() = runBlocking {
+        val store = reopen()
+        val id = store.addFavoriteToPrivateLists(item, newListNames = listOf("午餐"), owner = "one").single()
+        assertThat(store.list().single().owner).isEqualTo("one")
+        val failed = runCatching {
+            store.addFavoriteToPrivateLists(item, listOf(id), listOf("晚餐"), owner = "two")
+        }
+        assertThat(failed.exceptionOrNull()).isInstanceOf(IllegalArgumentException::class.java)
+        assertThat(store.list()).hasSize(1)
+    }
+
+    @Test
     fun existingAndNewListsShareOnlyThePublicSnapshot() = runBlocking<Unit> {
         val store = reopen()
         val first = store.createPrivate("私人甲", 1)

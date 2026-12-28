@@ -122,7 +122,7 @@ suspend fun refreshSavedPublicWork(
 ): CatalogWork? {
     if (store.get(workId)?.statusCode != SavedPublicWork.ACTIVE) return null
     val published = try {
-        service.catalog().filter { it.id == workId }.maxByOrNull { it.contentVersion }
+        service.readCatalog(workId)
     } catch (_: IOException) {
         null
     } catch (_: IllegalArgumentException) {
@@ -130,6 +130,12 @@ suspend fun refreshSavedPublicWork(
     } catch (_: NoSuchElementException) {
         null
     } ?: return null
-    val saved = store.applyPublished(published)
-    return published.takeIf { saved?.contentVersion == it.contentVersion }
+    val latest = published.works.filter { it.id == workId }.maxByOrNull { it.contentVersion }
+    if (published.removedWorkId == workId) {
+        if (latest == null) store.markTakenDown(workId)
+        return null
+    }
+    if (latest == null) return null
+    val saved = store.applyPublished(latest)
+    return latest.takeIf { saved?.contentVersion == it.contentVersion }
 }

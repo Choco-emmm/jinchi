@@ -106,7 +106,16 @@ suspend fun CampusListService.recordCatalogImport(workId: String, deviceToken: S
 }
 
 suspend fun CampusListService.catalog(): List<CatalogWork> =
-    catalogJson.decodeFromJsonElement<List<CatalogWork>>(post("catalog", buildJsonObject { put("scopeVersion", SCOPE_VERSION) }, null).getValue("works"))
+    readCatalog(null).works
+
+internal data class CatalogSnapshot(val works: List<CatalogWork>, val removedWorkId: String?)
+
+internal suspend fun CampusListService.readCatalog(checkWorkId: String?): CatalogSnapshot {
+    val response = post("catalog", buildJsonObject {
+        put("scopeVersion", SCOPE_VERSION)
+        if (checkWorkId != null) put("checkWorkId", checkWorkId)
+    }, null)
+    val works = catalogJson.decodeFromJsonElement<List<CatalogWork>>(response.getValue("works"))
         .map { work ->
             // Earlier servers sent the stable IDs only on the parallel merchants array.
             if (work.items.isEmpty()) return@map work
@@ -116,6 +125,9 @@ suspend fun CampusListService.catalog(): List<CatalogWork> =
                 item.copy(id = merchant.id)
             })
         }
+    val removed = response["removedWorkId"] as? JsonPrimitive
+    return CatalogSnapshot(works, removed?.takeIf { it.isString }?.content)
+}
 
 suspend fun CampusListService.select(work: CatalogWork, ids: List<String>, shareCode: String? = null): CatalogDelivery {
     if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)

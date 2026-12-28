@@ -837,11 +837,7 @@ internal fun CampusListsHost(
                                 scope.launch {
                                     runCatchingUnlessCancelled {
                                         val now = container.clock.nowEpochMillis()
-                                        val created = store.createPrivate(name, now)
-                                        val owned = author?.id?.let { ownerId ->
-                                            created.copy(owner = ownerId).also { store.save(it) }
-                                        } ?: created
-                                        owned to store.list()
+                                        store.createPrivate(name, now, owner = author?.id) to store.list()
                                     }.onSuccess { (draft, updated) ->
                                         drafts = updated
                                         draftRefresh++

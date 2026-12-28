@@ -8,14 +8,17 @@ suspend fun copyPublicWorkToPrivateDraft(
     delivery: CatalogDelivery,
     store: CampusListDraftStore,
     nowEpochMillis: Long = System.currentTimeMillis(),
+    owner: String? = null,
 ): CampusListDraft {
     val content = delivery.content
     val copied = buildCopiedDraft(delivery)
     val draft = copied.copy(
         workId = null,
-        owner = "",
-        // 原响应可能带有确认令牌、回执或已交付的联系人，也不作为后续合并基线。
-        sourceBaseline = null,
+        owner = owner,
+        // 仅保留公开预览的比对数据。已交付的内容不能作为副本基线。
+        sourceBaseline = delivery.takeIf {
+            it.importReceipt.isBlank() && it.content.merchants.all { shop -> shop.contacts.isEmpty() }
+        }?.comparisonSnapshot(),
         merchants = copied.merchants.mapValues { (_, merchant) ->
             // buildCopiedDraft 已清除 contacts 和 channels。
             merchant.copy(groupTemplates = emptyList(), messageAccess = null)
@@ -33,3 +36,19 @@ suspend fun copyPublicWorkToPrivateDraft(
     store.save(draft)
     return draft
 }
+
+internal fun CatalogDelivery.comparisonSnapshot(keepPublicRules: Boolean = false): CatalogDelivery = copy(
+    confirmToken = "",
+    importReceipt = "",
+    shareCode = null,
+    contactStates = emptyMap(),
+    content = content.copy(
+        merchants = content.merchants.map {
+            it.copy(contacts = emptyList(), channels = emptyList(),
+                groupTemplates = if (keepPublicRules) it.groupTemplates else emptyList(),
+                messageAccess = if (keepPublicRules) it.messageAccess else null,
+            )
+        },
+        recommendations = content.recommendations.map { it.publicCopy() },
+    ),
+)

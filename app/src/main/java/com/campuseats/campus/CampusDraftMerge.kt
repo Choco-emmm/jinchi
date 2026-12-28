@@ -227,7 +227,7 @@ internal fun applyDraftMerge(
         merchants = merchants, sourceEntryIds = sourceIds, entryIds = entryIds,
         sourceVersion = latest.contentVersion,
         sourceName = latest.content.name, sourceAuthor = latest.content.author,
-        sourceBaseline = latest,
+        sourceBaseline = latest.comparisonSnapshot(keepPublicRules = true),
     )
     return DraftMergeResult(
         draft = nextDraft, added = addedNames, updated = updatedNames, removed = removedNames,
