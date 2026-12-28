@@ -90,7 +90,8 @@ internal fun OnlineGroupBuyCalendarView(
     }
 
     var enabledTypes by rememberSaveable { mutableStateOf(OnlineGroupBuyCalendar.DEFAULT_ENABLED_TYPES) }
-    var selectedDay by rememberSaveable { mutableStateOf<Long?>(null) }
+    // 默认选中「今天」，保留「全部日期」入口查看所有日程。
+    var selectedDay by rememberSaveable { mutableStateOf<Long?>(todayEpochDay) }
     var mode by rememberSaveable { mutableStateOf(OnlineCalendarViewMode.MONTH) }
     var expandedKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -130,6 +131,7 @@ internal fun OnlineGroupBuyCalendarView(
             selectedDay = selectedDay,
             mode = mode,
             onSelectDay = { selectedDay = it },
+            onShowAllDays = { selectedDay = null },
             onModeChange = { mode = it },
             onPrevious = {
                 val anchor = LocalDate.ofEpochDay(selectedDay ?: todayEpochDay)
@@ -172,6 +174,7 @@ private fun CalendarGrid(
     selectedDay: Long?,
     mode: OnlineCalendarViewMode,
     onSelectDay: (Long) -> Unit,
+    onShowAllDays: () -> Unit,
     onModeChange: (OnlineCalendarViewMode) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
@@ -216,6 +219,12 @@ private fun CalendarGrid(
                     modifier = Modifier.testTag("online_cal_mode_${entry.name}"),
                 )
             }
+            FilterChip(
+                selected = selectedDay == null,
+                onClick = onShowAllDays,
+                label = { Text("全部日期") },
+                modifier = Modifier.testTag("online_cal_all_days"),
+            )
         }
 
         // 在窄屏上让星期和日期同步滚动，避免相邻日期的点击区域重叠。

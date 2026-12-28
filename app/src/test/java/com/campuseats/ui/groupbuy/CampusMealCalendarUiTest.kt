@@ -117,6 +117,8 @@ class CampusMealCalendarUiTest {
         val far = activity("far", today + 10, CampusMealSlot.DINNER)
         mount(listOf(far))
 
+        // 默认只展示「今天」，切到「全部」后超出可选窗口的场次才会出现并标注。
+        rule.onNodeWithTag("calendar_quick_all").performClick()
         rule.onNodeWithTag("calendar_out_of_range_far", useUnmergedTree = true).assertIsDisplayed()
         rule.onNodeWithTag("calendar_pick_far", useUnmergedTree = true).assertDoesNotExist()
     }
