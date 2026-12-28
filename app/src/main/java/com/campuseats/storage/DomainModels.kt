@@ -418,6 +418,8 @@ data class MerchantDraft(
     val channels: List<ChannelEntryDraft>,
     /** 一次录入的商家 ↔ 档口挂靠方案；null 表示不改动既有场所挂靠。 */
     val placeProposal: MerchantPlaceProposal? = null,
+    /** 仅在到店表单明确选中餐厅或饮品店时同步地点，导入和旧商家不按名称推断。 */
+    val linkStorefront: Boolean = false,
 )
 
 /**

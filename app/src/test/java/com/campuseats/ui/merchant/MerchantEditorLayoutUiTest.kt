@@ -31,6 +31,26 @@ class MerchantEditorLayoutUiTest {
     val composeRule = createComposeRule()
 
     @Test
+    fun onlyChosenStorefrontIsSubmitted() {
+        var saved: MerchantDraft? = null
+        composeRule.setThemedContent {
+            MerchantEditorScreen(
+                existingProfile = null, initialSupplyMode = SupplyMode.ON_SITE,
+                groups = emptyList(), onBack = {}, onCreateGroupInline = { _, _ -> },
+                onSave = { saved = it },
+            )
+        }
+        composeRule.onNodeWithTag("merchant_name_input").performTextInput("茶屋")
+        composeRule.onNodeWithText("食堂档口").performScrollTo().performClick()
+        composeRule.onNodeWithText("所属食堂").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("饮品店").performScrollTo().performClick()
+        composeRule.onNodeWithText("所属食堂").assertDoesNotExist()
+        composeRule.onNodeWithTag("save_merchant_button").performClick()
+        assertThat(saved?.linkStorefront).isTrue()
+        assertThat(saved?.placeProposal).isNull()
+    }
+
+    @Test
     fun groupedForm_fixedBottomSaveButton_privateNotesSeparatedFromExternalProfile() {
         var saved: MerchantDraft? = null
 

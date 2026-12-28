@@ -1333,9 +1333,14 @@ class DiscoveryUiTest {
 
         offline = false
         compose.onNodeWithTag("tab_MERCHANTS").performClick()
-        // #589 合并为单行「食单」直达入口，点击即进入同校食单。
+        compose.waitForTag("merchant_open_places").performClick()
+        compose.waitForTag("place_list_title").assertTextEquals("食堂")
         compose.waitForTag("merchant_campus_expand").performClick()
         compose.waitForText("大学").assertIsDisplayed()
+        compose.waitForTag("merchant_campus_expand").assertIsSelected()
+        compose.waitForTag("tab_MERCHANTS").assertIsDisplayed()
+        compose.waitForTag("merchant_primary").performClick()
+        compose.waitForTag("merchant_search_input").assertIsDisplayed()
     }
 
     @Test

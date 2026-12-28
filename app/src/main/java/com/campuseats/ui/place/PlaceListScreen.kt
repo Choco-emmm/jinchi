@@ -54,7 +54,10 @@ internal fun DirectoryHeader(
     onSwitch: (() -> Unit)?,
     onBack: (() -> Unit)?,
     actions: List<Pair<String, () -> Unit>>,
+    onOpenLists: (() -> Unit)? = null,
+    onOpenCanteens: (() -> Unit)? = null,
 ) {
+    val inSquare = onOpenCanteens != null
     var expanded by remember { mutableStateOf(false) }
     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         if (onBack != null) {
@@ -64,13 +67,18 @@ internal fun DirectoryHeader(
         }
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).selectableGroup()) {
             if (!places || onSwitch != null) {
-                DirectoryTab("商家", !places, "merchant_primary") { if (places) onSwitch?.invoke() }
+                DirectoryTab(if (onOpenLists == null) "商家" else "我的商家", !places && !inSquare, "merchant_primary") { if (places || inSquare) onSwitch?.invoke() }
             }
-            DirectoryTab("场所", places, if (places) "place_list_title" else "merchant_open_places") {
-                if (!places) onSwitch?.invoke()
+            DirectoryTab(if (onOpenLists == null) "场所" else "食堂", places, if (places) "place_list_title" else "merchant_open_places") {
+                if (inSquare) onOpenCanteens?.invoke() else if (!places) onSwitch?.invoke()
+            }
+            if (onOpenLists != null) {
+                DirectoryTab("食单广场", inSquare, "merchant_campus_expand") {
+                    if (!inSquare) onOpenLists()
+                }
             }
         }
-        Box {
+        if (inSquare) Spacer(Modifier.size(48.dp)) else Box {
             IconButton({ expanded = true }, Modifier.testTag(if (places) "place_list_add" else "merchant_add")) {
                 Icon(Icons.Default.Add, if (places) "添加场所" else "添加商家")
             }
@@ -111,16 +119,20 @@ fun PlaceListScreen(
     onOpenPlace: (String) -> Unit,
     onAddPlace: () -> Unit,
     onBack: (() -> Unit)? = null,
+    onSwitchToMerchants: (() -> Unit)? = null,
+    onOpenLists: (() -> Unit)? = null,
+    onManagePlaces: (() -> Unit)? = null,
 ) {
+    val canteensOnly = onSwitchToMerchants != null
     var query by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf<String?>(null) }
     // 路由重新订阅数据时先发空列表，避免空布局把保存的索引截到顶部。
     val restoredState = rememberLazyListState()
     val state = if (places.isEmpty()) rememberLazyListState() else restoredState
     val scope = rememberCoroutineScope()
-    val rows = remember(places) {
+    val rows = remember(places, canteensOnly) {
         val byId = places.associateBy { it.id }
-        places.map { place ->
+        places.filter { !canteensOnly || it.isCanteen || it.isStall }.map { place ->
             val parent = place.parentCanteenId?.let(byId::get)
             val meta = listOfNotNull(place.kind.displayName, place.school ?: parent?.school,
                 place.campus ?: parent?.campus, parent?.name, place.floor ?: parent?.floor,
@@ -136,20 +148,30 @@ fun PlaceListScreen(
                     place.aliases.any { it.contains(term, true) })
         }
     }
-    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)
-        .testTag("place_list"), state = state) {
+    // 商家页内的场所列表与商家列表共用宿主边距，独立页面才需要系统安全区。
+    val insets = if (onSwitchToMerchants == null) Modifier.safeDrawingPadding() else Modifier
+    LazyColumn(
+        modifier = insets.fillMaxSize().testTag("place_list"),
+        state = state,
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
         item("primary") {
-            DirectoryHeader(true, onBack, onBack, listOf("新增场所" to onAddPlace))
+            val actions = buildList {
+                add((if (canteensOnly) "新增食堂" else "新增场所") to onAddPlace)
+                if (onManagePlaces != null) add("管理地点" to onManagePlaces)
+            }
+            DirectoryHeader(true, onSwitchToMerchants ?: onBack, onBack, actions, onOpenLists)
         }
         stickyHeader {
-            DirectorySearch("place", "搜索场所、校区或楼层", query) {
+            DirectorySearch("place", if (canteensOnly) "搜索食堂、档口、校区或楼层" else "搜索场所、校区或楼层", query) {
                 query = it
                 scope.launch { state.scrollToItem(0) }
             }
         }
         item("kinds") {
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).selectableGroup()) {
-                (listOf<PlaceKind?>(null) + PlaceKind.entries).forEach { kind ->
+                val kinds = if (canteensOnly) listOf(PlaceKind.CANTEEN, PlaceKind.STALL) else PlaceKind.entries
+                (listOf<PlaceKind?>(null) + kinds).forEach { kind ->
                     val label = if (kind == PlaceKind.RESTAURANT) "餐厅" else kind?.displayName ?: "全部"
                     DirectoryTab(label, code == kind?.code, "place_filter_${kind?.code ?: "ALL"}") {
                         code = kind?.code
@@ -158,7 +180,17 @@ fun PlaceListScreen(
                 }
             }
         }
-        if (filtered.isEmpty()) item { Text("还没有匹配的场所。", Modifier.padding(14.dp)) }
+        if (filtered.isEmpty()) item {
+            if (canteensOnly && rows.isEmpty()) {
+                Column(Modifier.padding(14.dp)) {
+                    Text("还没有食堂", style = MaterialTheme.typography.titleMedium)
+                    Text("先添加常去的食堂，就能按楼层挑档口、选菜。")
+                    TextButton(onClick = onAddPlace) { Text("添加食堂") }
+                }
+            } else {
+                Text(if (canteensOnly) "没有匹配的食堂或档口" else "还没有匹配的场所。", Modifier.padding(14.dp))
+            }
+        }
         itemsIndexed(filtered, key = { _, row -> "place:${row.first.id}" }) { index, (place, meta) ->
             Column(Modifier.fillMaxWidth().clickable { onOpenPlace(place.id) }
                 .testTag("place_list_entry_$index").padding(10.dp)) {

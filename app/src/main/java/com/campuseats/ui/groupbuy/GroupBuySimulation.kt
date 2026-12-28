@@ -57,7 +57,6 @@ import com.campuseats.foodart.FoodArtInput
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.components.JinchiBowl
 import com.campuseats.ui.theme.ToastCocoa
-import com.campuseats.ui.theme.ToastGold
 import com.campuseats.ui.theme.ToastOrange
 
 internal enum class SimulationStep {
@@ -75,19 +74,17 @@ internal data class SimulatedGroupBuySample(
     val pickupTimeText: String,
     val pickupPoints: List<String>,
     val summary: String,
-    val referenceNote: String,
 )
 
 internal val DefaultGroupBuySimulationSample = SimulatedGroupBuySample(
     merchantName = "老王黄焖鸡",
-    groupName = "三饭老王黄焖鸡 ② 群（示例）",
+    groupName = "三饭老王黄焖鸡 ② 群",
     mealLabel = "今天午餐",
     rawMessage = "@所有人 中午黄焖鸡开团啦！广工三饭南门或北门取餐，11:30 截单，预计 12:15 送到，微辣或不辣备注一下。",
     cutoffText = "11:30 截单",
     pickupTimeText = "预计 12:15 到餐",
     pickupPoints = listOf("广工三饭南门", "广工三饭北门"),
     summary = "黄焖鸡饭 · 微辣 / 不辣可选",
-    referenceNote = "示例菜品与时间仅作流程演示，不代表实际通知内容。",
 )
 
 /**
@@ -152,7 +149,7 @@ internal class GroupBuySimulationState(
 /**
  * 全屏模拟开团体验弹窗（纯内存）。
  *
- * 从示例群消息看提取结果 → 模拟记录跟团与取餐点 → 查看取餐凭条并模拟已取餐。
+ * 从示例群消息看提取结果 → 模拟记录跟团与取餐点 → 查看取餐凭条并确认取餐。
  * 每一步都明确标注示例，随时可立即退出，零数据库写入、零提醒调度、零外跳微信。
  */
 @Composable
@@ -187,8 +184,7 @@ internal fun GroupBuySimulationScreen(
     onExit: () -> Unit,
 ) {
     val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
-    val bannerBg = if (isDark) MaterialTheme.colorScheme.secondaryContainer else ToastGold
-    val bannerInk = if (isDark) MaterialTheme.colorScheme.onSecondaryContainer else ToastCocoa
+    val stepNumber = state.step.ordinal + 1
     val primaryBg = if (isDark) MaterialTheme.colorScheme.primary else ToastOrange
     val primaryInk = if (isDark) MaterialTheme.colorScheme.onPrimary else ToastCocoa
     val ticketHeaderBg = MaterialTheme.colorScheme.secondary
@@ -226,7 +222,8 @@ internal fun GroupBuySimulationScreen(
                         Spacer(Modifier.width(4.dp))
                     }
                     Text(
-                        text = "模拟开团体验",
+                        text = "模拟开团 · $stepNumber/3",
+                        modifier = Modifier.testTag("sim_banner"),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Black,
                         maxLines = 1,
@@ -237,7 +234,7 @@ internal fun GroupBuySimulationScreen(
                     onClick = onExit,
                     modifier = Modifier.heightIn(min = 48.dp).testTag("sim_exit"),
                 ) {
-                    Text("退出示例", fontWeight = FontWeight.Bold)
+                    Text("退出", fontWeight = FontWeight.Bold)
                 }
             }
         },
@@ -250,36 +247,6 @@ internal fun GroupBuySimulationScreen(
                 .padding(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            // 每一步常驻醒目的示例标记，防止与真实数据混淆
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = bannerBg,
-                border = BorderStroke(1.dp, bannerInk.copy(alpha = 0.25f)),
-                modifier = Modifier.fillMaxWidth().testTag("sim_banner"),
-            ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                ) {
-                    val stepNumber = when (state.step) {
-                        SimulationStep.MESSAGE -> "1/3"
-                        SimulationStep.FOLLOW -> "2/3"
-                        SimulationStep.PICKUP -> "3/3"
-                    }
-                    Text(
-                        text = "示例体验 · 第 $stepNumber 步",
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Black,
-                        color = bannerInk,
-                    )
-                    Text(
-                        text = "仅在内存中演示，不会写入真实记录或设置提醒。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = bannerInk,
-                    )
-                }
-            }
-
             when (state.step) {
                 SimulationStep.MESSAGE -> SimulationMessageStep(
                     sample = state.sample,
@@ -325,14 +292,14 @@ private fun SimulationMessageStep(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "从示例群消息提取开团",
+            text = "群里开团了",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Black,
         )
 
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "示例微信群 · ${sample.groupName}",
+                text = sample.groupName,
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -351,7 +318,7 @@ private fun SimulationMessageStep(
 
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text(
-                text = "今吃整理出的信息",
+                text = "开团信息",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
             )
@@ -388,12 +355,6 @@ private fun SimulationMessageStep(
                 label = "可选取餐点",
                 value = sample.pickupPoints.joinToString(" / "),
             )
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-            Text(
-                text = sample.referenceNote,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
 
         Button(
@@ -401,7 +362,7 @@ private fun SimulationMessageStep(
             colors = ButtonDefaults.buttonColors(containerColor = primaryBg, contentColor = primaryInk),
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("sim_next_follow"),
         ) {
-            Text("体验记跟团", fontWeight = FontWeight.Black)
+            Text("记跟团", fontWeight = FontWeight.Black)
         }
     }
 }
@@ -420,12 +381,12 @@ private fun SimulationFollowStep(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = "模拟记录已下单",
+            text = "在哪儿取餐？",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Black,
         )
         Text(
-            text = "假设你已在微信群里接龙下单，现在回到今吃顺手记一下取餐点。",
+            text = "在群里接龙后，回来记下取餐点。",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -437,7 +398,7 @@ private fun SimulationFollowStep(
                 fontWeight = FontWeight.Bold,
             )
             Text(
-                text = "选择模拟取餐点",
+                text = "取餐点",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp),
@@ -470,18 +431,12 @@ private fun SimulationFollowStep(
             }
         }
 
-        Text(
-            text = "点击后仅更新本页示例状态，不会唤起微信、不会发消息，也不会生成真实订单。",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-
         Button(
             onClick = onConfirmFollow,
             colors = ButtonDefaults.buttonColors(containerColor = primaryBg, contentColor = primaryInk),
             modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("sim_confirm_follow"),
         ) {
-            Text("模拟我已下单", fontWeight = FontWeight.Black)
+            Text("我已下单", fontWeight = FontWeight.Black)
         }
     }
 }
@@ -505,7 +460,7 @@ private fun SimulationPickupStep(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         Text(
-            text = if (pickedUp) "模拟取餐完成" else "查看模拟取餐凭条",
+            text = "取餐凭条",
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Black,
         )
@@ -526,7 +481,8 @@ private fun SimulationPickupStep(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (pickedUp) "已取餐 · 示例演示" else "已到餐 · 示例演示",
+                        text = if (pickedUp) "已取餐" else "已到餐",
+                        modifier = if (pickedUp) Modifier.testTag("sim_completed_state") else Modifier,
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Bold,
                         color = ticketHeaderInk,
@@ -585,32 +541,6 @@ private fun SimulationPickupStep(
                         text = "${sample.mealLabel} · ${sample.summary}",
                         style = MaterialTheme.typography.bodyMedium,
                     )
-                    if (pickedUp) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.testTag("sim_completed_state"),
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.CheckCircle,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.secondary,
-                                modifier = Modifier.size(18.dp),
-                            )
-                            Text(
-                                text = "已完成本次示例体验，真实数据没有任何改动。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        }
-                    } else {
-                        Text(
-                            text = "真实收到群内到餐提醒后，在今日页就能直接点我拿到了。",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                 }
             }
         }
@@ -621,7 +551,7 @@ private fun SimulationPickupStep(
                 colors = ButtonDefaults.buttonColors(containerColor = primaryBg, contentColor = primaryInk),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("sim_confirm_pickup"),
             ) {
-                Text("模拟已取餐", fontWeight = FontWeight.Black)
+                Text("我拿到了", fontWeight = FontWeight.Black)
             }
         } else {
             Button(
@@ -629,7 +559,7 @@ private fun SimulationPickupStep(
                 colors = ButtonDefaults.buttonColors(containerColor = primaryBg, contentColor = primaryInk),
                 modifier = Modifier.fillMaxWidth().heightIn(min = 50.dp).testTag("sim_finish_exit"),
             ) {
-                Text("返回真实页面", fontWeight = FontWeight.Black)
+                Text("完成", fontWeight = FontWeight.Black)
             }
             OutlinedButton(
                 onClick = onRestart,

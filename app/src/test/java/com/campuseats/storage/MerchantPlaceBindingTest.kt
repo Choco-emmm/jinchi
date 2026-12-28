@@ -43,6 +43,37 @@ class MerchantPlaceBindingTest {
         places.upsert(PlaceDraft(name = name, kind = PlaceKind.CANTEEN, school = "广东工业大学", campus = "大学城校区"))
 
     @Test
+    fun explicitStorefrontCreatesOneLinkedPlaceAndKeepsSameNameShopsDistinct() = runTest {
+        val draft = MerchantDraft(name = "茶屋", supplyMode = SupplyMode.ON_SITE, channels = emptyList(),
+            venueKind = OnSiteKind.DRINK_SHOP, linkStorefront = true)
+        val shop = merchants.createMerchant(draft).merchant
+        val id = requireNotNull(shop.placeId)
+        val linked = requireNotNull(places.getPlace(id))
+        assertThat(linked.kind).isEqualTo(PlaceKind.DRINK_SHOP)
+        assertThat(linked.merchantId).isEqualTo(shop.id)
+        val edited = merchants.updateMerchant(draft.copy(id = shop.id, name = "新茶屋")).merchant
+        assertThat(edited.placeId).isEqualTo(id)
+        assertThat(places.getPlace(id)?.name).isEqualTo("新茶屋")
+        assertThat(merchants.createMerchant(draft).merchant.placeId).isNotEqualTo(id)
+        assertThat(merchants.createMerchant(draft.copy(linkStorefront = false)).merchant.placeId).isNull()
+        assertThat(places.allPlaces()).hasSize(2)
+    }
+
+    @Test
+    fun selectingExistingRestaurantPreservesItsLocationAndRejectsSecondOwner() = runTest {
+        val place = places.upsert(PlaceDraft(name = "一店", kind = PlaceKind.RESTAURANT, floor = "一楼"))
+        val draft = MerchantDraft(name = "餐馆", supplyMode = SupplyMode.ON_SITE, channels = emptyList(),
+            venueKind = OnSiteKind.RESTAURANT, placeId = place.id, linkStorefront = true)
+        val shop = merchants.createMerchant(draft).merchant
+        assertThat(shop.placeId).isEqualTo(place.id)
+        assertThat(runCatching { merchants.createMerchant(draft) }.isFailure).isTrue()
+        merchants.updateMerchant(draft.copy(id = shop.id, name = "新餐馆"))
+        assertThat(places.allPlaces().single().name).isEqualTo("一店")
+        assertThat(places.allPlaces().single().floor).isEqualTo("一楼")
+        assertThat(places.getPlace(place.id)?.merchantId).isEqualTo(shop.id)
+    }
+
+    @Test
     fun createMerchant_withProposal_createsStallAndLinksBothWays() = runTest {
         val canteen = canteen("三饭")
 

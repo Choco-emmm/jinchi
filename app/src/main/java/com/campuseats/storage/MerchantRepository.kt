@@ -44,6 +44,35 @@ class MerchantRepository(
         }
     }
 
+    /** 与商家在同一事务内写入。只复用指定 ID，不按店名抢占另一家店的位置。 */
+    private suspend fun bindStorefront(shop: MerchantEntity, previous: MerchantEntity?): MerchantEntity {
+        require(shop.supplyMode == SupplyMode.ON_SITE)
+        val kind = when (shop.venueKind) {
+            OnSiteKind.RESTAURANT -> PlaceKind.RESTAURANT
+            OnSiteKind.DRINK_SHOP -> PlaceKind.DRINK_SHOP
+            else -> error("请选择餐厅或饮品店")
+        }
+        val dao = database.placeDao()
+        val now = clock.nowEpochMillis()
+        require(previous?.placeId == null || shop.placeId == previous.placeId) { "请先解除原地点关联" }
+        val place = shop.placeId?.let { id ->
+            val old = requireNotNull(dao.getById(id)) { "该地点已删除" }
+            require(old.kind == kind && (old.merchantId == null || old.merchantId == shop.id)) {
+                "该地点已变更，请重新选择"
+            }
+            old.copy(
+                name = if (previous?.placeId == id && previous.name == old.name) shop.name else old.name,
+                merchantId = shop.id, updatedAtEpochMillis = now,
+            ).also { dao.update(it) }
+        } ?: PlaceEntity(
+            id = UUID.randomUUID().toString(), name = shop.name, kind = kind,
+            school = shop.school, campus = shop.campus, floor = shop.floor,
+            parentCanteenId = null, merchantId = shop.id,
+            createdAtEpochMillis = now, updatedAtEpochMillis = now,
+        ).also { dao.insert(it) }
+        return shop.copy(placeId = place.id)
+    }
+
     /**
      * 一次调用完成「建 / 挂档口场所 + 商家 placeId 指向该档口 + 档口 merchantId 指向商家」。
      * 复用已有档口时旧挂靠商家解绑；搬迁时旧档口保留但 merchantId 置空，旧用餐记录快照不变。
@@ -339,7 +368,11 @@ class MerchantRepository(
         }
 
         database.withTransaction {
-            merchantDao.updateMerchant(updatedEntity)
+            val linked = if (draft.linkStorefront) {
+                require(draft.placeProposal == null)
+                bindStorefront(updatedEntity, existing.merchant)
+            } else updatedEntity
+            merchantDao.updateMerchant(linked)
             merchantDao.deleteChannelsForMerchant(merchantId)
             merchantDao.insertChannels(channelEntities)
             merchantDao.deleteGroupCrossRefsForMerchant(merchantId)
@@ -669,7 +702,11 @@ class MerchantRepository(
         }
 
         database.withTransaction {
-            upsertMerchantEntity(merchantEntity)
+            val linked = if (draft.linkStorefront) {
+                require(draft.placeProposal == null)
+                bindStorefront(merchantEntity, merchantDao.getMerchantWithRelations(merchantId)?.merchant)
+            } else merchantEntity
+            upsertMerchantEntity(linked)
             merchantDao.deleteChannelsForMerchant(merchantId)
             merchantDao.insertChannels(channelEntities)
             merchantDao.deleteGroupCrossRefsForMerchant(merchantId)

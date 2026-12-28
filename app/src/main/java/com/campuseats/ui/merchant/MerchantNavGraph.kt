@@ -263,7 +263,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
     ) { backStackEntry ->
         val groups = currentGroups()
         val existingMerchants = currentActiveMerchants()
-        val canteens by remember { container.placeRepository.observeCanteens() }
+        val places by remember { container.placeRepository.observePlaces() }
             .collectAsState(initial = emptyList())
         val initialModeName = backStackEntry.arguments?.getString("supplyMode")
         val initialMode = SupplyMode.fromCode(initialModeName ?: SupplyMode.DELIVERY.code)
@@ -273,7 +273,8 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             initialSupplyMode = initialMode,
             groups = groups,
             existingMerchants = existingMerchants,
-            canteens = canteens,
+            canteens = places.filter { it.isCanteen },
+            storefronts = places.filter { it.merchantId == null },
             onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
             visionDecision = currentVisionDecision(),
             onOpenAiSettings = { navController.navigate(AppRoutes.BYOK_SETTINGS) },
@@ -725,7 +726,7 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
         }.collectAsState(initial = null)
-        val canteens by remember { container.placeRepository.observeCanteens() }
+        val places by remember { container.placeRepository.observePlaces() }
             .collectAsState(initial = emptyList())
         val linkedPlace by produceState<Place?>(initialValue = null, profile?.merchant?.placeId) {
             val placeId = profile?.merchant?.placeId
@@ -738,7 +739,8 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 initialSupplyMode = profile!!.merchant.supplyMode,
                 groups = groups,
                 existingMerchants = existingMerchants,
-                canteens = canteens,
+                canteens = places.filter { it.isCanteen },
+                storefronts = places.filter { it.merchantId == null },
                 linkedPlace = linkedPlace,
                 onViewExistingMerchant = { id -> navController.navigate(AppRoutes.merchantDetail(id)) },
                 visionDecision = currentVisionDecision(),

@@ -173,9 +173,7 @@ class CampusEatsUiTest {
         }
         composeRule.setContent { CampusEatsApp(container) }
         composeRule.waitForTag("tab_MERCHANTS").performClick()
-        // #488 起同校清单入口收进筛选行的展开 chip，再从清单横幅进入。
         composeRule.waitForTag("merchant_campus_expand").performClick()
-        composeRule.waitForTag("merchant_campus_open").performClick()
         composeRule.waitForText("发现").assertIsDisplayed()
         composeRule.onNodeWithText("已导入").performClick()
         composeRule.onNodeWithText("创作中心").performClick()
@@ -206,7 +204,7 @@ class CampusEatsUiTest {
         val saved = runBlocking { container.campusListDraftStore.list() }.single()
         assertThat(saved.merchants[local.merchant.id]?.ruleNote).isEqualTo("周三截单")
 
-        composeRule.waitForTag("campus_lists_back").performClick()
+        composeRule.waitForTag("merchant_primary").performClick()
         composeRule.waitForTag("tab_PROFILE").performClick()
         composeRule.waitForTag("profile_creator").performScrollTo().performClick()
         click("早餐合集")

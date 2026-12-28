@@ -42,9 +42,9 @@ class MerchantPlaceTabsUiTest {
     private fun render(
         dark: Boolean,
         inlinePlaces: Boolean = false,
+        places: List<Place> = samplePlaces(),
         onOpenPlaces: () -> Unit = {},
     ) {
-        val places = samplePlaces()
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
                 MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
@@ -65,12 +65,13 @@ class MerchantPlaceTabsUiTest {
                                     onOpenDetail = {}, onLaunchPreferred = {}, onEditMerchant = {},
                                     onCreateGroup = {}, onDeleteGroup = {},
                                     placesContent = if (inlinePlaces) {
-                                        { onSwitchToMerchants ->
+                                        { onSwitchToMerchants, openLists ->
                                             PlaceListScreen(
                                                 places = places,
                                                 onOpenPlace = { page = "editPlace" },
                                                 onAddPlace = { page = "newPlace" },
-                                                onBack = onSwitchToMerchants,
+                                                onSwitchToMerchants = onSwitchToMerchants,
+                                                onOpenLists = openLists,
                                             )
                                         }
                                     } else {
@@ -118,7 +119,7 @@ class MerchantPlaceTabsUiTest {
 
     @Test fun dark_singleLineSearchAndFilterRowSurviveSwitch() {
         render(true)
-        val buttons = listOf("merchant_sort_button", "merchant_campus_expand", "merchant_favorite_only")
+        val buttons = listOf("merchant_sort_button", "merchant_filter_sheet_button", "merchant_favorite_only")
         val centers = buttons.map { id ->
             tag(id).performScrollTo().assertIsDisplayed().fetchSemanticsNode().boundsInRoot.center.y
         }
@@ -160,6 +161,15 @@ class MerchantPlaceTabsUiTest {
         tag("merchant_primary").assertIsSelected()
         tag("merchant_search_input").assertIsDisplayed()
 
+        fun bounds(id: String) = tag(id).fetchSemanticsNode().boundsInRoot
+        val merchantTab = bounds("merchant_primary")
+        tag("merchant_primary").assertTextEquals("我的商家")
+        tag("merchant_open_places").assertTextEquals("食堂")
+        val square = bounds("merchant_campus_expand")
+        val placeTab = bounds("merchant_open_places")
+        val search = bounds("merchant_search_input")
+        val add = bounds("merchant_add")
+
         tag("merchant_open_places").performClick()
         tag("place_list_title").assertIsSelected()
         tag("place_list_add").assertIsDisplayed()
@@ -168,12 +178,39 @@ class MerchantPlaceTabsUiTest {
         tag("merchant_search_input").assertDoesNotExist()
         assertEquals(0, openPlacesCalls)
 
-        // 场所页 URL 自带的 DirectoryHeader 点击「商家」即原地切回，不触发 onOpenPlaces。
+        tag("place_list_back").assertDoesNotExist()
+        tag("place_filter_RESTAURANT").assertDoesNotExist()
+        tag("place_list_title").assertTextEquals("食堂")
+        assertEquals(square, bounds("merchant_campus_expand"))
+        assertEquals(merchantTab, bounds("merchant_primary"))
+        assertEquals(placeTab, bounds("place_list_title"))
+        assertEquals(search, bounds("place_search_input"))
+        assertEquals(add, bounds("place_list_add"))
+
+        // 切回商家时也保持原位。
         tag("merchant_primary").performClick()
         tag("merchant_primary").assertIsSelected()
         tag("merchant_search_input").assertIsDisplayed()
         tag("place_list_title").assertDoesNotExist()
+        assertEquals(placeTab, bounds("merchant_open_places"))
+        assertEquals(search, bounds("merchant_search_input"))
         assertEquals(0, openPlacesCalls)
+    }
+
+    @Test fun canteensKeepTheirOwnSearchAndExcludeOrdinaryShops() {
+        render(false, inlinePlaces = true, places = listOf(
+            samplePlaces().first().copy(name = "茶屋", kind = PlaceKind.DRINK_SHOP),
+            samplePlaces()[1].copy(name = "三饭", kind = PlaceKind.CANTEEN),
+        ))
+        tag("merchant_search_input").performTextReplacement("面馆")
+        tag("merchant_open_places").performClick()
+        compose.onNodeWithText("茶屋").assertDoesNotExist()
+        tag("place_search_input").performTextReplacement("三饭")
+        tag("merchant_primary").performClick()
+        tag("merchant_search_input").assertTextContains("面馆")
+        tag("merchant_open_places").performClick()
+        tag("place_search_input").assertTextContains("三饭")
+        tag("place_list_entry_0").assertExists()
     }
 
     @Test fun fallbackWithoutPlacesContentCallsOnOpenPlaces() {
@@ -182,6 +219,7 @@ class MerchantPlaceTabsUiTest {
         tag("merchant_open_places").performClick()
         assertEquals(1, openPlacesCalls)
         tag("place_list_title").assertIsSelected()
+        tag("place_list_back").assertIsDisplayed()
     }
 
     @Test fun campusExpandIsFoodListSquareAndSortFilterControlsWork() {

@@ -71,6 +71,7 @@ import com.campuseats.storage.MerchantPlaceProposal
 import com.campuseats.storage.MerchantPrefill
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.Place
+import com.campuseats.storage.PlaceKind
 import com.campuseats.storage.MerchantSchedule
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.OnSiteKind
@@ -113,6 +114,7 @@ fun MerchantEditorScreen(
     onViewExistingMerchant: ((String) -> Unit)? = null,
     /** #560 可挂靠的食堂清单（稳定 ID）；到店形态用于选择所属食堂。 */
     canteens: List<Place> = emptyList(),
+    storefronts: List<Place> = emptyList(),
     /** #560 当前商家已挂靠的档口场所；编辑时回显，复用已有档口时复用其 ID。 */
     linkedPlace: Place? = null,
 ) {
@@ -197,19 +199,21 @@ fun MerchantEditorScreen(
         mutableStateOf(existingMerchant?.stall ?: "")
     }
     // #560 挂靠档口：所属食堂（稳定 ID）、档口号、档口名、楼层、位置说明。
-    var linkedCanteenId by remember(existingMerchantId) {
+    var storefrontId by remember(existingMerchantId) { mutableStateOf<String?>(null) }
+    var choseStorefront by remember(existingMerchantId) { mutableStateOf(false) }
+    var linkedCanteenId by remember(existingMerchantId, linkedPlace?.id) {
         mutableStateOf(linkedPlace?.parentCanteenId)
     }
-    var linkedStallName by remember(existingMerchantId) {
+    var linkedStallName by remember(existingMerchantId, linkedPlace?.id) {
         mutableStateOf(linkedPlace?.name ?: existingMerchant?.stall ?: "")
     }
-    var linkedFloor by remember(existingMerchantId) {
+    var linkedFloor by remember(existingMerchantId, linkedPlace?.id) {
         mutableStateOf(linkedPlace?.floor ?: existingMerchant?.floor ?: "")
     }
-    var linkedStallNumber by remember(existingMerchantId) {
+    var linkedStallNumber by remember(existingMerchantId, linkedPlace?.id) {
         mutableStateOf(linkedPlace?.stallNumber ?: "")
     }
-    var linkedLocationNote by remember(existingMerchantId) {
+    var linkedLocationNote by remember(existingMerchantId, linkedPlace?.id) {
         mutableStateOf(linkedPlace?.locationNote ?: "")
     }
     var aliasInput by remember { mutableStateOf("") }
@@ -290,7 +294,7 @@ fun MerchantEditorScreen(
         val effectiveVenueKind = when {
             supplyMode != SupplyMode.ON_SITE -> null
             !linkedCanteenId.isNullOrBlank() -> OnSiteKind.CANTEEN
-            else -> existingMerchant?.venueKind ?: venueKind
+            else -> venueKind
         }
         onSave(
             MerchantDraft(
@@ -312,11 +316,16 @@ fun MerchantEditorScreen(
                 canteen = canteen.trim().takeIf { it.isNotEmpty() },
                 floor = floor.trim().takeIf { it.isNotEmpty() },
                 stall = stall.trim().takeIf { it.isNotEmpty() },
+                placeId = storefrontId.takeIf { supplyMode == SupplyMode.ON_SITE && choseStorefront },
+                linkStorefront = supplyMode == SupplyMode.ON_SITE &&
+                    (effectiveVenueKind == OnSiteKind.RESTAURANT || effectiveVenueKind == OnSiteKind.DRINK_SHOP) &&
+                    (choseStorefront || (existingMerchantId != null && linkedPlace?.merchantId == existingMerchantId &&
+                        linkedPlace.kind == effectiveVenueKind.storefrontKind())),
                 placeProposal = if (supplyMode == SupplyMode.ON_SITE) {
                     linkedCanteenId?.takeIf { it.isNotBlank() }?.let { canteenId ->
                         MerchantPlaceProposal(
                             canteenPlaceId = canteenId,
-                            existingPlaceId = linkedPlace?.id,
+                            existingPlaceId = linkedPlace?.takeIf { it.isStall }?.id,
                             stallName = linkedStallName.trim().takeIf { it.isNotEmpty() },
                             floor = linkedFloor.trim().takeIf { it.isNotEmpty() },
                             stallNumber = linkedStallNumber.trim().takeIf { it.isNotEmpty() },
@@ -717,70 +726,113 @@ fun MerchantEditorScreen(
             }
 
             if (supplyMode == SupplyMode.ON_SITE) {
-                EditorFormCard("档口位置（选填）") {
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("所属食堂", style = MaterialTheme.typography.labelMedium)
-                        if (canteens.isEmpty()) {
-                            Text(
-                                "还没有可归属的食堂，可先新增一个食堂。",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        } else {
+                if (existingMerchant?.placeId == null) {
+                    EditorFormCard("门店类型") {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(
+                                OnSiteKind.GENERIC to "未分类",
+                                OnSiteKind.RESTAURANT to "餐厅",
+                                OnSiteKind.DRINK_SHOP to "饮品店",
+                                OnSiteKind.CANTEEN to "食堂档口",
+                            ).forEach { (kind, title) ->
+                                FilterChip(
+                                    selected = venueKind == kind,
+                                    onClick = {
+                                        if (venueKind != kind) storefrontId = null
+                                        venueKind = kind
+                                        if (kind != OnSiteKind.CANTEEN) linkedCanteenId = null
+                                        choseStorefront = kind.storefrontKind() != null
+                                    },
+                                    label = { Text(title) },
+                                )
+                            }
+                        }
+                        val matches = storefronts.filter { it.kind == venueKind.storefrontKind() }
+                        if (matches.isNotEmpty()) {
+                            Text("关联已有地点（选填）", style = MaterialTheme.typography.labelMedium)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                canteens.forEach { canteen ->
+                                matches.forEach { place ->
                                     FilterChip(
-                                        selected = linkedCanteenId == canteen.id,
-                                        onClick = { linkedCanteenId = canteen.id },
-                                        label = { Text(canteen.name) },
-                                        modifier = Modifier.testTag("merchant_linked_canteen_${canteen.id}"),
+                                        selected = storefrontId == place.id,
+                                        onClick = {
+                                            storefrontId = place.id.takeUnless { it == storefrontId }
+                                            choseStorefront = true
+                                        },
+                                        label = { Text(listOfNotNull(place.name, place.campus, place.floor).joinToString(" · ")) },
                                     )
                                 }
                             }
                         }
                     }
-                    OutlinedTextField(
-                        value = linkedStallName,
-                        onValueChange = { linkedStallName = it },
-                        label = { Text("档口名（选填）") },
-                        placeholder = { Text("例如 泰岛蛋；只填档口号时自动生成展示名") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("merchant_linked_stall_name"),
-                    )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                } else if (linkedPlace != null && !linkedPlace.isStall) {
+                    Text("已关联 · " + linkedPlace.name)
+                }
+                if (venueKind == OnSiteKind.CANTEEN && existingMerchant?.placeId == null || linkedPlace?.isStall == true) {
+                    EditorFormCard("档口位置（选填）") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("所属食堂", style = MaterialTheme.typography.labelMedium)
+                            if (canteens.isEmpty()) {
+                                Text(
+                                    "还没有可归属的食堂，可先新增一个食堂。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            } else {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    canteens.forEach { canteen ->
+                                        FilterChip(
+                                            selected = linkedCanteenId == canteen.id,
+                                            onClick = { linkedCanteenId = canteen.id },
+                                            label = { Text(canteen.name) },
+                                            modifier = Modifier.testTag("merchant_linked_canteen_${canteen.id}"),
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         OutlinedTextField(
-                            value = linkedFloor,
-                            onValueChange = { linkedFloor = it },
-                            label = { Text("楼层（选填）") },
-                            placeholder = { Text("如：二楼") },
+                            value = linkedStallName,
+                            onValueChange = { linkedStallName = it },
+                            label = { Text("档口名（选填）") },
+                            placeholder = { Text("例如 泰岛蛋；只填档口号时自动生成展示名") },
                             singleLine = true,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("merchant_linked_floor"),
+                                .fillMaxWidth()
+                                .testTag("merchant_linked_stall_name"),
                         )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = linkedFloor,
+                                onValueChange = { linkedFloor = it },
+                                label = { Text("楼层（选填）") },
+                                placeholder = { Text("如：二楼") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("merchant_linked_floor"),
+                            )
+                            OutlinedTextField(
+                                value = linkedStallNumber,
+                                onValueChange = { linkedStallNumber = it },
+                                label = { Text("档口号（选填）") },
+                                placeholder = { Text("例如 12、A03") },
+                                singleLine = true,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("merchant_linked_stall_number"),
+                            )
+                        }
                         OutlinedTextField(
-                            value = linkedStallNumber,
-                            onValueChange = { linkedStallNumber = it },
-                            label = { Text("档口号（选填）") },
-                            placeholder = { Text("例如 12、A03") },
+                            value = linkedLocationNote,
+                            onValueChange = { linkedLocationNote = it },
+                            label = { Text("位置说明（选填）") },
+                            placeholder = { Text("上扶梯左手边") },
                             singleLine = true,
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("merchant_linked_stall_number"),
+                                .fillMaxWidth()
+                                .testTag("merchant_linked_location_note"),
                         )
                     }
-                    OutlinedTextField(
-                        value = linkedLocationNote,
-                        onValueChange = { linkedLocationNote = it },
-                        label = { Text("位置说明（选填）") },
-                        placeholder = { Text("上扶梯左手边") },
-                        singleLine = true,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("merchant_linked_location_note"),
-                    )
                 }
             }
 
@@ -1165,4 +1217,10 @@ private fun channelHint(platform: ChannelPlatform): String = when (platform) {
             "${PlatformSchemes.WECHAT_MINI_PROGRAM_TOKEN_PREFIX}... 或小程序名"
     ChannelPlatform.WEIDIAN -> "https://weidian.com/?userid=..."
     ChannelPlatform.CUSTOM_LINK -> "任意外链或备注文字"
+}
+
+private fun OnSiteKind.storefrontKind(): PlaceKind? = when (this) {
+    OnSiteKind.RESTAURANT -> PlaceKind.RESTAURANT
+    OnSiteKind.DRINK_SHOP -> PlaceKind.DRINK_SHOP
+    else -> null
 }
