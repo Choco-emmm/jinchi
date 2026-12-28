@@ -812,7 +812,6 @@ internal fun rememberDefaultHomeSlots(
                 },
                 onReviewSession = { id -> navController.navigate(AppRoutes.groupActivityDetail(id)) },
                 pickupLocations = pickupLocations,
-                onReviewSession = { id -> navController.navigate(AppRoutes.groupActivityDetail(id)) },
                 onSession = { id ->
                     scope.launch {
                         val activity = container.groupBuyRepository.getActivity(id)
