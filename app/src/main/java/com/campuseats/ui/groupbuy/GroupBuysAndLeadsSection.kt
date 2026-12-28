@@ -1341,10 +1341,8 @@ private fun LeadInboxSection(
 ) {
     if (leads.isEmpty()) return
     // 默认折叠为一行摘要条；进入「待核实」分段时自动展开，用户仍可手动展开 / 收起。
-    var expanded by rememberSaveable { mutableStateOf(autoExpand) }
-    LaunchedEffect(autoExpand) {
-        if (autoExpand) expanded = true
-    }
+    // 以 autoExpand 作为状态键：跨入待核实会重置为展开，同一分段内手动收起不会被覆盖。
+    var expanded by rememberSaveable(autoExpand) { mutableStateOf(autoExpand) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
