@@ -567,6 +567,7 @@ class GroupSourceUiTest {
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 别名勾选默认关闭：绑定商家后不把候选名写进别名
@@ -596,6 +597,7 @@ class GroupSourceUiTest {
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 显式勾选「把候选名记为商家别名」后才写入
@@ -641,6 +643,7 @@ class GroupSourceUiTest {
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 别名勾选默认关闭：绑定商家 / 来源不会把客服名写成别名。
@@ -683,6 +686,7 @@ class GroupSourceUiTest {
         composeRule.waitForTag("tab_TODAY")
         composeRule.onNodeWithTag("tab_GROUP_BUYS").performClick()
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.waitForTag("lead_convert_0").performScrollTo().performClick()
 
         // 显式勾选确认后，客服名才作为别名写入。

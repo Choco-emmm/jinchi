@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -16,7 +15,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -33,18 +31,15 @@ import com.campuseats.storage.CampusCalendarGroup
 import com.campuseats.storage.CampusCalendarStatus
 import com.campuseats.storage.CampusCalendarViewMode
 import com.campuseats.storage.CampusMealCalendar
-import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.HomeGroupSummary
-import com.campuseats.storage.MealSlot
-import com.campuseats.ui.home.HomeMeal
 import java.time.ZoneId
 
 /**
  * B18 校园团餐日历视图：本地活动按「用餐日 + 餐段」归场展示。
  *
- * 浏览（切换今天 / 明天 / 后天、周 / 月）只改内部状态，不会带回翻牌目标；
- * 只有点某场活动的「去翻这顿」才通过 [onPickMeal] 把日期与餐段交回宿主。
+ * 日历只做浏览（切换今天 / 明天 / 后天、周 / 月 / 全部），点卡片通过 [onOpenActivity] 进活动详情，
+ * 不在这里改首页翻牌目标。
  * 视图只读本地活动，不写入系统日历。
  */
 @Composable
@@ -54,7 +49,6 @@ internal fun CampusMealCalendarView(
     todayEpochDay: Long,
     zoneId: ZoneId,
     onOpenActivity: (GroupBuyActivity) -> Unit,
-    onPickMeal: (HomeMeal) -> Unit,
     modifier: Modifier = Modifier,
     nowEpochMillis: Long,
     isHistory: (GroupBuyActivity) -> Boolean = { it.isClosed },
@@ -93,7 +87,6 @@ internal fun CampusMealCalendarView(
                 todayEpochDay = todayEpochDay,
                 zoneId = zoneId,
                 onOpenActivity = onOpenActivity,
-                onPickMeal = onPickMeal,
             )
         }
 
@@ -111,8 +104,6 @@ internal fun CampusMealCalendarView(
                     todayEpochDay = todayEpochDay,
                     zoneId = zoneId,
                     onOpenActivity = onOpenActivity,
-                    onPickMeal = onPickMeal,
-                    datePending = true,
                 )
             }
         }
@@ -159,14 +150,11 @@ private fun CalendarGroupCard(
     todayEpochDay: Long,
     zoneId: ZoneId,
     onOpenActivity: (GroupBuyActivity) -> Unit,
-    onPickMeal: (HomeMeal) -> Unit,
-    datePending: Boolean = false,
 ) {
     val day = group.dayEpochDay
     val slot = group.slot
     val dayLabel = day?.let { HomeGroupSummary.mealDayLabel(it, todayEpochDay) } ?: "日期待定"
     val slotLabel = slot?.displayName ?: "餐次待定"
-    val withinWindow = day != null && CampusMealCalendar.isWithinPicker(day, todayEpochDay)
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
@@ -225,28 +213,6 @@ private fun CalendarGroupCard(
                             overflow = TextOverflow.Ellipsis,
                         )
                     }
-
-                    val canPick = !datePending && day != null && slot != null && withinWindow
-                    if (!withinWindow && day != null) {
-                        Text(
-                            text = "超出可选范围",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.testTag("calendar_out_of_range_${activity.id}"),
-                        )
-                    } else {
-                        TextButton(
-                            onClick = {
-                                if (day != null && slot != null) {
-                                    onPickMeal(HomeMeal(day, slot.toMealSlot()))
-                                }
-                            },
-                            enabled = canPick,
-                            modifier = Modifier.testTag("calendar_pick_${activity.id}"),
-                        ) {
-                            Text("去翻这顿")
-                        }
-                    }
                 }
             }
         }
@@ -268,10 +234,4 @@ private fun statusColor(status: CampusCalendarStatus) = when (status) {
     CampusCalendarStatus.UPCOMING, CampusCalendarStatus.CUTOFF, CampusCalendarStatus.CLOSED -> MaterialTheme.colorScheme.onSurfaceVariant
     CampusCalendarStatus.PENDING -> MaterialTheme.colorScheme.tertiary
     CampusCalendarStatus.BOOKABLE -> MaterialTheme.colorScheme.secondary
-}
-
-private fun CampusMealSlot.toMealSlot(): MealSlot = when (this) {
-    CampusMealSlot.BREAKFAST -> MealSlot.BREAKFAST
-    CampusMealSlot.LUNCH -> MealSlot.LUNCH
-    CampusMealSlot.DINNER -> MealSlot.DINNER
 }

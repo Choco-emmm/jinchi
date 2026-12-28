@@ -75,6 +75,7 @@ class MuteUnboundGroupUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_mute_group_0").performScrollTo().performClick()
         assertThat(muted).isEqualTo("夜宵拼团群")
     }
@@ -106,6 +107,7 @@ class MuteUnboundGroupUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_denoise_hint_0").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_mute_hint_0").performClick()
         assertThat(muted).isEqualTo("夜宵拼团群")
@@ -136,6 +138,7 @@ class MuteUnboundGroupUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_denoise_hint_0").assertDoesNotExist()
     }
 

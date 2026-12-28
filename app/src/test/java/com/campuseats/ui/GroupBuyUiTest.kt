@@ -272,6 +272,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithText("未匹配到商家").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForText("绑定到哪个商家？").assertIsDisplayed()
@@ -317,6 +318,7 @@ class GroupBuyUiTest {
 
         // 默认不勾别名：确认后回调 rememberAlias = false
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForTag("lead_alias_checkbox").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
@@ -358,6 +360,7 @@ class GroupBuyUiTest {
 
         // 显式勾选后确认：回调 rememberAlias = true
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_alias_checkbox").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
@@ -397,6 +400,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithText("2 个候选场次").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -450,6 +454,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lead_slot_date_0_1").performScrollTo().performClick()
@@ -494,6 +499,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lead_slot_date_0_unknown").performScrollTo().performClick()

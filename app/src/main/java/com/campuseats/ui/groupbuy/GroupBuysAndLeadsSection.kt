@@ -332,7 +332,6 @@ fun GroupBuysAndLeadsSection(
         if (leads.isNotEmpty()) {
             LeadInboxSection(
                 leads = leads,
-                autoExpand = segment == ActivityListSegment.PENDING_VERIFICATION,
                 activities = activities,
                 merchants = merchants,
                 zoneId = zoneId,
@@ -701,7 +700,6 @@ fun GroupBuysAndLeadsSection(
                         todayEpochDay = orderConfig.todayEpochDay.toLong(),
                         zoneId = zoneId,
                         onOpenActivity = activityActions.onOpenActivity,
-                        onPickMeal = { meal -> activityActions.onPickCampusMeal(meal.day, meal.slot) },
                     )
                 } else {
                     OnlineGroupBuyCalendarView(
@@ -1309,14 +1307,13 @@ private fun SectionHeader(title: String, subtitle: String, modifier: Modifier = 
 }
 
 /**
- * 待核实 · 新消息收件箱：捕获线索两级分组中的「新消息」。支持多选批量丢弃，
- * 单条核实 / 转化 / 改绑沿用既有线索卡片交互。
+ * 新消息收件箱：捕获线索两级分组中的「新消息」。默认折叠为一行摘要，支持手动展开 / 收起并记住选择；
+ * 支持多选批量丢弃，单条核实 / 转化 / 改绑沿用既有线索卡片交互。
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun LeadInboxSection(
     leads: List<CaptureLead>,
-    autoExpand: Boolean = false,
     activities: List<GroupBuyActivity>,
     merchants: List<MerchantProfile>,
     zoneId: ZoneId,
@@ -1340,9 +1337,8 @@ private fun LeadInboxSection(
     onOpenKeywordLexicon: () -> Unit,
 ) {
     if (leads.isEmpty()) return
-    // 默认折叠为一行摘要条；进入「待核实」分段时自动展开，用户仍可手动展开 / 收起。
-    // 以 autoExpand 作为状态键：跨入待核实会重置为展开，同一分段内手动收起不会被覆盖。
-    var expanded by rememberSaveable(autoExpand) { mutableStateOf(autoExpand) }
+    // 默认折叠为一行摘要条，并记住用户手动展开 / 收起的选择；切换分段不会重置。
+    var expanded by rememberSaveable { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -1353,12 +1349,12 @@ private fun LeadInboxSection(
         if (expanded) {
             SectionHeader(
                 title = "新消息",
-                subtitle = "待核实 ${leads.size} 条",
+                subtitle = "${leads.size} 条",
                 modifier = Modifier.weight(1f),
             )
         } else {
             Text(
-                text = "新消息 · 待核实 ${leads.size} 条",
+                text = "新消息 ${leads.size} 条",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,

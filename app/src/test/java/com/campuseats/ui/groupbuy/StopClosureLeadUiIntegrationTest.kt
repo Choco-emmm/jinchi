@@ -150,6 +150,7 @@ class StopClosureLeadUiIntegrationTest {
             )
         }
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
     }
 
     @Test

@@ -90,8 +90,8 @@ internal fun OnlineGroupBuyCalendarView(
     }
 
     var enabledTypes by rememberSaveable { mutableStateOf(OnlineGroupBuyCalendar.DEFAULT_ENABLED_TYPES) }
-    // 默认选中「今天」，保留「全部日期」入口查看所有日程。
-    var selectedDay by rememberSaveable { mutableStateOf<Long?>(todayEpochDay) }
+    // 默认选中「今天」，下方日程列表只展示选中那一天的安排。
+    var selectedDay by rememberSaveable { mutableStateOf(todayEpochDay) }
     var mode by rememberSaveable { mutableStateOf(OnlineCalendarViewMode.MONTH) }
     var expandedKeys by rememberSaveable { mutableStateOf<Set<String>>(emptySet()) }
 
@@ -131,10 +131,9 @@ internal fun OnlineGroupBuyCalendarView(
             selectedDay = selectedDay,
             mode = mode,
             onSelectDay = { selectedDay = it },
-            onShowAllDays = { selectedDay = null },
             onModeChange = { mode = it },
             onPrevious = {
-                val anchor = LocalDate.ofEpochDay(selectedDay ?: todayEpochDay)
+                val anchor = LocalDate.ofEpochDay(selectedDay)
                 selectedDay = if (mode == OnlineCalendarViewMode.WEEK) {
                     anchor.minusWeeks(1).toEpochDay()
                 } else {
@@ -142,7 +141,7 @@ internal fun OnlineGroupBuyCalendarView(
                 }
             },
             onNext = {
-                val anchor = LocalDate.ofEpochDay(selectedDay ?: todayEpochDay)
+                val anchor = LocalDate.ofEpochDay(selectedDay)
                 selectedDay = if (mode == OnlineCalendarViewMode.WEEK) {
                     anchor.plusWeeks(1).toEpochDay()
                 } else {
@@ -171,15 +170,14 @@ internal fun OnlineGroupBuyCalendarView(
 private fun CalendarGrid(
     eventsByDay: Map<Long, List<OnlineCalendarEvent>>,
     todayEpochDay: Long,
-    selectedDay: Long?,
+    selectedDay: Long,
     mode: OnlineCalendarViewMode,
     onSelectDay: (Long) -> Unit,
-    onShowAllDays: () -> Unit,
     onModeChange: (OnlineCalendarViewMode) -> Unit,
     onPrevious: () -> Unit,
     onNext: () -> Unit,
 ) {
-    val anchor = LocalDate.ofEpochDay(selectedDay ?: todayEpochDay)
+    val anchor = LocalDate.ofEpochDay(selectedDay)
     val days = remember(anchor, mode) {
         if (mode == OnlineCalendarViewMode.WEEK) {
             val monday = anchor.minusDays(anchor.dayOfWeek.value - 1L)
@@ -219,12 +217,6 @@ private fun CalendarGrid(
                     modifier = Modifier.testTag("online_cal_mode_${entry.name}"),
                 )
             }
-            FilterChip(
-                selected = selectedDay == null,
-                onClick = onShowAllDays,
-                label = { Text("全部日期") },
-                modifier = Modifier.testTag("online_cal_all_days"),
-            )
         }
 
         // 在窄屏上让星期和日期同步滚动，避免相邻日期的点击区域重叠。
@@ -324,18 +316,14 @@ private fun CalendarGrid(
 @Composable
 private fun ScheduleList(
     model: OnlineCalendarModel,
-    selectedDay: Long?,
+    selectedDay: Long,
     todayEpochDay: Long,
     zoneId: ZoneId,
     expandedKeys: Set<String>,
     onToggleExpand: (String) -> Unit,
     onOpenActivity: (String) -> Unit,
 ) {
-    val visibleGroups = if (selectedDay != null) {
-        model.known.filter { it.dayEpochDay == selectedDay }
-    } else {
-        model.known
-    }
+    val visibleGroups = model.known.filter { it.dayEpochDay == selectedDay }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (visibleGroups.isEmpty() && model.pendingTime.isEmpty() && model.shipPending.isEmpty()) {

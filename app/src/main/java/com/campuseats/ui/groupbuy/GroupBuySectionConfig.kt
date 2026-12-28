@@ -13,7 +13,6 @@ import com.campuseats.storage.GroupBuyDisposition
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.LeadSlotSelection
-import com.campuseats.storage.MealSlot
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PickupPoint
 import com.campuseats.storage.SupplyMode
@@ -66,7 +65,6 @@ data class GroupBuyActivityActions(
     val upgradeHintForActivity: (GroupBuyActivity) -> IrregularSourceUpgradeHint? = { null },
     val onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
     val onDismissUpgradeHint: (String) -> Unit = {},
-    val onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
 )
 
 /**

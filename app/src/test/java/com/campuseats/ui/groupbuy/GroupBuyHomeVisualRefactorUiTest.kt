@@ -171,7 +171,6 @@ class GroupBuyHomeVisualRefactorUiTest {
         viewportHeightDp: Int = 712,
         includeQuickCapture: Boolean = false,
         onOpenActivity: (GroupBuyActivity) -> Unit = {},
-        onPickCampusMeal: (Long, com.campuseats.storage.MealSlot) -> Unit = { _, _ -> },
     ) {
         rule.setContent {
             rootView = LocalView.current
@@ -211,7 +210,6 @@ class GroupBuyHomeVisualRefactorUiTest {
                                 onCreateActivity = {},
                                 onSetDisposition = { _, _ -> },
                                 onDeleteActivity = {},
-                                onPickCampusMeal = onPickCampusMeal,
                             )
                         }
                     }
@@ -335,7 +333,6 @@ class GroupBuyHomeVisualRefactorUiTest {
 
     @Test
     fun headerCountMatchesFilteredList_andMealFilterDoesNotMixOnline() {
-        var picks = 0
         val merchants = listOf(
             profile("m1", "老王黄焖鸡", SupplyMode.CAMPUS_GROUP_MEAL),
             profile("m2", "一饭小厨", SupplyMode.CAMPUS_GROUP_MEAL),
@@ -348,7 +345,6 @@ class GroupBuyHomeVisualRefactorUiTest {
                 onlineActivity("a3", "m3", "全麦吐司", 240),
             ),
             merchants = merchants,
-            onPickCampusMeal = { _, _ -> picks++ },
         )
 
         rule.onNodeWithText("共 3 场").assertIsDisplayed()
@@ -363,11 +359,11 @@ class GroupBuyHomeVisualRefactorUiTest {
         rule.onNodeWithText("全麦吐司").assertDoesNotExist()
         rule.onNodeWithText("显示 1 / 共 3 场").assertIsDisplayed()
 
-        // 切换列表 / 日历不修改今日选餐
+        // 切换列表 / 日历只是浏览，两个视图都能正常往返。
         rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
         rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()
         rule.onNodeWithTag("group_view_list").performScrollTo().performClick()
-        assertThat(picks).isEqualTo(0)
+        rule.onNodeWithText("午餐黄焖鸡").assertIsDisplayed()
     }
 
     private fun visualMerchants() = listOf(

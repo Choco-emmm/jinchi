@@ -149,6 +149,7 @@ class MerchantPickerUiTest {
             )
         }
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
 
         // 有候选店名但未绑定：按钮必须是「绑定商家」，不能误导为可直接转活动。
         composeRule.onNodeWithText("绑定商家").performScrollTo().assertIsDisplayed()

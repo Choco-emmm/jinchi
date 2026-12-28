@@ -93,7 +93,6 @@ fun GroupBuysAndLeadsSection(
     upgradeHintForActivity: (GroupBuyActivity) -> IrregularSourceUpgradeHint? = { null },
     onUpgradeSourceToAiHosted: (WatchSource) -> Unit = {},
     onDismissUpgradeHint: (String) -> Unit = {},
-    onPickCampusMeal: (Long, MealSlot) -> Unit = { _, _ -> },
     alternativeActivityIds: Set<String> = emptySet(),
     dismissedActivityIds: Set<String> = emptySet(),
     onAddAlternative: (GroupBuyActivity) -> Unit = {},
@@ -156,7 +155,6 @@ fun GroupBuysAndLeadsSection(
             upgradeHintForActivity = upgradeHintForActivity,
             onUpgradeSourceToAiHosted = onUpgradeSourceToAiHosted,
             onDismissUpgradeHint = onDismissUpgradeHint,
-            onPickCampusMeal = onPickCampusMeal,
         ),
         orderConfig = GroupBuyOrderAndPickupConfig(
             ordersByActivity = ordersByActivity,

@@ -11,13 +11,11 @@ import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
-import com.campuseats.storage.MealSlot
 import com.campuseats.storage.Merchant
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.SupplyMode
 import com.campuseats.testutil.setScrollableThemedContent
-import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -37,10 +35,6 @@ class CampusMealCalendarSectionUiTest {
     private val zone: ZoneId = ZoneId.of("Asia/Shanghai")
     private val today = LocalDate.now(zone).toEpochDay()
 
-    private var pickedDay: Long? = null
-    private var pickedSlot: MealSlot? = null
-    private var picks = 0
-
     private fun merchantProfile(): MerchantProfile {
         val merchant = Merchant(
             id = "m1",
@@ -58,7 +52,7 @@ class CampusMealCalendarSectionUiTest {
     }
 
     @Test
-    fun calendarToggle_browseDoesNotPick_pickReturnsDayAndSlot() {
+    fun calendarToggle_switchesViewsAndKeepsMonthNavigation() {
         val activity = GroupBuyActivity(
             id = "a1",
             merchantId = "m1",
@@ -96,11 +90,6 @@ class CampusMealCalendarSectionUiTest {
                 onFollow = { _, _ -> },
                 onSetReminder = { _, _, _ -> },
                 onLaunchChannel = {},
-                onPickCampusMeal = { day, slot ->
-                    pickedDay = day
-                    pickedSlot = slot
-                    picks++
-                },
             )
         }
 
@@ -108,10 +97,10 @@ class CampusMealCalendarSectionUiTest {
         rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
         rule.onNodeWithTag("calendar_quick_今天").performScrollTo().assertIsDisplayed()
 
-        // 浏览快捷日（明天 / 全部）只改内部过滤，不回写翻牌目标。
+        // 浏览快捷日（明天 / 全部）只改内部过滤，卡片不提供「去翻这顿」。
         rule.onNodeWithTag("calendar_quick_明天").performScrollTo().performClick()
-        assertThat(picks).isEqualTo(0)
         rule.onNodeWithTag("calendar_quick_all").performScrollTo().performClick()
+        rule.onNodeWithText("去翻这顿").assertDoesNotExist()
 
         // 校园、线上和列表互斥，首次翻月直接跳到下一个月，离开再回来仍保留。
         rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()
@@ -128,14 +117,5 @@ class CampusMealCalendarSectionUiTest {
         rule.onNodeWithText(monthLabel).performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("section_view_calendar").performScrollTo().performClick()
         rule.onNodeWithTag("online_cal_next").assertDoesNotExist()
-        assertThat(picks).isEqualTo(0)
-
-        // 只有点「去翻这顿」才把日期与餐段交回宿主。
-        rule.onNodeWithTag("calendar_pick_a1", useUnmergedTree = true)
-            .performScrollTo()
-            .performClick()
-        assertThat(picks).isEqualTo(1)
-        assertThat(pickedDay).isEqualTo(today)
-        assertThat(pickedSlot).isEqualTo(MealSlot.LUNCH)
     }
 }

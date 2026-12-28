@@ -1,8 +1,6 @@
 package com.campuseats.ui.groupbuy
 
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.assertIsEnabled
-import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
@@ -12,10 +10,7 @@ import com.campuseats.storage.CampusMealSlot
 import com.campuseats.storage.GroupBuyActivity
 import com.campuseats.storage.GroupBuyActivityMode
 import com.campuseats.storage.GroupBuyDisposition
-import com.campuseats.storage.MealSlot
 import com.campuseats.testutil.setScrollableThemedContent
-import com.campuseats.ui.home.HomeMeal
-import com.google.common.truth.Truth.assertThat
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -24,7 +19,7 @@ import org.robolectric.annotation.Config
 import java.time.LocalDate
 import java.time.ZoneId
 
-/** B18（issue #512）校园日历视图 UI 验收：分组、数量、待定、超范围、翻牌回调。 */
+/** B18（issue #512）校园日历视图 UI 验收：分组、数量、待定、浏览切换；卡片只做展示，不再有「去翻这顿」。 */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class CampusMealCalendarUiTest {
@@ -62,10 +57,7 @@ class CampusMealCalendarUiTest {
         mealSlot = slot,
     )
 
-    private val picked = mutableListOf<HomeMeal>()
-
     private fun mount(activities: List<GroupBuyActivity>) {
-        picked.clear()
         rule.setScrollableThemedContent {
             CampusMealCalendarView(
                 activities = activities,
@@ -74,7 +66,6 @@ class CampusMealCalendarUiTest {
                 zoneId = zone,
                 nowEpochMillis = LocalDate.ofEpochDay(today).atStartOfDay(zone).toInstant().toEpochMilli(),
                 onOpenActivity = {},
-                onPickMeal = { picked.add(it) },
             )
         }
     }
@@ -89,37 +80,42 @@ class CampusMealCalendarUiTest {
     }
 
     @Test
-    fun `browsing chips do not commit target, pick button returns day and slot`() {
+    fun `browsing chips switch visible days and cards have no pick button`() {
         val a = activity("a", today, CampusMealSlot.LUNCH)
         mount(listOf(a))
 
-        // 浏览「明天」不触发翻牌回调；切回全部后本场仍在，再点「去翻这顿」才提交。
+        // 日历只做浏览：切「明天」看空态，切「全部」回到今天场次。
         rule.onNodeWithTag("calendar_quick_明天").performClick()
-        assertThat(picked).isEmpty()
+        rule.onNodeWithTag("calendar_empty").assertIsDisplayed()
         rule.onNodeWithTag("calendar_quick_all").performClick()
+        rule.onNodeWithTag("calendar_card_a").assertExists()
 
-        rule.onNodeWithTag("calendar_pick_a", useUnmergedTree = true).performClick()
-        assertThat(picked).containsExactly(HomeMeal(today, MealSlot.LUNCH))
+        // 卡片不再提供「去翻这顿」按钮，也不展示「超出可选范围」提示。
+        rule.onNodeWithText("去翻这顿").assertDoesNotExist()
+        rule.onNodeWithTag("calendar_pick_a", useUnmergedTree = true).assertDoesNotExist()
+        rule.onNodeWithText("超出可选范围").assertDoesNotExist()
     }
 
     @Test
-    fun `date pending activities are grouped separately and cannot be picked`() {
+    fun `date pending activities are grouped separately without pick button`() {
         val pending = activity("pending", null, CampusMealSlot.LUNCH)
         mount(listOf(pending))
 
         rule.onNodeWithTag("calendar_date_pending_header").assertIsDisplayed()
-        rule.onNodeWithTag("calendar_pick_pending").assertIsNotEnabled()
-        assertThat(picked).isEmpty()
+        rule.onNodeWithTag("calendar_card_pending").assertExists()
+        rule.onNodeWithTag("calendar_pick_pending").assertDoesNotExist()
     }
 
     @Test
-    fun `out of range day is labeled and pick button disabled`() {
+    fun `far day card renders without out-of-range hint or pick button`() {
         val far = activity("far", today + 10, CampusMealSlot.DINNER)
         mount(listOf(far))
 
-        // 默认只展示「今天」，切到「全部」后超出可选窗口的场次才会出现并标注。
+        // 默认只展示「今天」，切到「全部」后远期场次仍可见，但不再标注超范围。
         rule.onNodeWithTag("calendar_quick_all").performClick()
-        rule.onNodeWithTag("calendar_out_of_range_far", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("calendar_card_far").assertExists()
+        rule.onNodeWithText("超出可选范围").assertDoesNotExist()
+        rule.onNodeWithTag("calendar_out_of_range_far", useUnmergedTree = true).assertDoesNotExist()
         rule.onNodeWithTag("calendar_pick_far", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -152,6 +148,5 @@ class CampusMealCalendarUiTest {
         rule.onNodeWithTag("calendar_card_next").assertDoesNotExist()
         rule.onNodeWithTag("calendar_quick_all").performClick()
         rule.onNodeWithTag("calendar_card_next").assertExists()
-        assertThat(picked).isEmpty()
     }
 }

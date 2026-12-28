@@ -246,6 +246,9 @@ class B17GroupListUiTest {
             initialSegment = com.campuseats.storage.ActivityListSegment.PENDING_VERIFICATION,
         )
 
+        // 新消息收件箱默认折叠为一行摘要（进入待核实不自动展开），手动展开后才露出线索卡片。
+        rule.onNodeWithText("新消息 2 条").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         rule.onNodeWithText("新消息").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("待补资料").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("待核实活动").performScrollTo().assertIsDisplayed()

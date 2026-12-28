@@ -89,6 +89,7 @@ class GroupBuyLeadL2UiTest {
             }
         }
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
     }
 
     @Test
@@ -190,6 +191,7 @@ class GroupBuyLeadL2UiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onAllNodesWithText("取餐 11:45", substring = true)
             .onFirst()
             .performScrollTo()
@@ -228,6 +230,7 @@ class GroupBuyLeadL2UiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         // 归一化日期 / 餐段 / 时刻主标签与原文片段同时可见，可回溯来源分句。
         composeRule.onAllNodesWithText("午餐", substring = true).onFirst()
             .performScrollTo().assertIsDisplayed()
@@ -265,6 +268,7 @@ class GroupBuyLeadL2UiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
         composeRule.waitForTag("lead_slot_pickup_0").assertIsDisplayed()
     }
@@ -312,6 +316,7 @@ class GroupBuyLeadL2UiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
+        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_merchant_picker_row_m-2").performClick()
 

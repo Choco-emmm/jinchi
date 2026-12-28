@@ -30,8 +30,8 @@ import java.time.ZoneId
 
 /**
  * 开团与线索收件箱 + 统一日历 UX 验收：
- * 新消息默认折叠为一行并可展开 / 自动展开；日历内「团餐 / 线上团购」统一分段切换；
- * 两个日历默认都落在「今天」。
+ * 新消息默认折叠为一行摘要、手动展开 / 收起并记住选择，切到待核实不自动展开；
+ * 日历内「团餐 / 线上团购」统一分段切换；两个日历默认都落在「今天」，线上日历不再有「全部日期」。
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
@@ -137,7 +137,7 @@ class GroupBuyInboxAndCalendarUxTest {
         mountSection(leads = listOf(lead("l-1", "双拼 13.8 元 18:00"), lead("l-2", "贝果 9.9 元")))
 
         // 默认折叠：一行摘要 + 「展开查看」，线索卡片不渲染。
-        rule.onNodeWithText("新消息 · 待核实 2 条").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("新消息 2 条").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().assert(hasText("展开查看"))
         rule.onNodeWithTag("lead_card_0").assertDoesNotExist()
         rule.onNodeWithTag("lead_card_1").assertDoesNotExist()
@@ -152,33 +152,44 @@ class GroupBuyInboxAndCalendarUxTest {
         // 再次点击收起，回到一行摘要。
         rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         rule.onNodeWithTag("lead_card_0").assertDoesNotExist()
-        rule.onNodeWithText("新消息 · 待核实 2 条").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("新消息 2 条").performScrollTo().assertIsDisplayed()
     }
 
     @Test
-    fun leadInbox_autoExpandsOnPendingVerification_andAllowsManualCollapse() {
+    fun leadInbox_doesNotAutoExpandOnPendingVerification_andRemembersManualChoice() {
         mountSection(leads = listOf(lead("l-1", "双拼 13.8 元 18:00")))
 
-        // 从可订中切到待核实分段：自动展开。
+        // 从可订中切到待核实分段：不自动展开，仍是一行摘要。
+        rule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
+        rule.onNodeWithTag("lead_card_0").assertDoesNotExist()
+        rule.onNodeWithText("新消息 1 条").performScrollTo().assertIsDisplayed()
+
+        // 手动展开后记住选择：切走再切回待核实，仍保持展开。
+        rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
+        rule.onNodeWithTag("lead_card_0").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("segment_BOOKABLE").performScrollTo().performClick()
         rule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
         rule.onNodeWithTag("lead_card_0").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().assert(hasText("收起"))
 
-        // 待核实分段下仍允许手动收起。
+        // 手动收起后同样记住：切走再切回仍为折叠摘要。
         rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
         rule.onNodeWithTag("lead_card_0").assertDoesNotExist()
-        rule.onNodeWithText("新消息 · 待核实 1 条").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("segment_BOOKABLE").performScrollTo().performClick()
+        rule.onNodeWithTag("segment_PENDING_VERIFICATION").performScrollTo().performClick()
+        rule.onNodeWithText("新消息 1 条").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("lead_card_0").assertDoesNotExist()
     }
 
     @Test
-    fun leadInbox_initialPendingVerificationSegment_startsExpanded() {
+    fun leadInbox_initialPendingVerificationSegment_startsCollapsed() {
         mountSection(
             leads = listOf(lead("l-1", "双拼 13.8 元 18:00")),
             initialSegment = ActivityListSegment.PENDING_VERIFICATION,
         )
 
-        rule.onNodeWithTag("lead_card_0").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().assert(hasText("收起"))
+        rule.onNodeWithTag("lead_card_0").assertDoesNotExist()
+        rule.onNodeWithText("新消息 1 条").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("lead_inbox_toggle").performScrollTo().assert(hasText("展开查看"))
     }
 
     @Test
@@ -210,14 +221,15 @@ class GroupBuyInboxAndCalendarUxTest {
         rule.onNodeWithTag("group_view_calendar").performScrollTo().performClick()
         rule.onNodeWithTag("group_view_calendar").assertIsSelected()
         rule.onNodeWithTag("section_view_calendar").assertIsNotSelected()
-        rule.onNodeWithTag("online_cal_all_days").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithTag("online_cal_mode_MONTH").performScrollTo().assertIsDisplayed()
         rule.onNodeWithTag("calendar_quick_今天").assertDoesNotExist()
+        rule.onNodeWithText("全部日期").assertDoesNotExist()
 
         // 切回团餐：分段互斥，内容回到校园日历。
         rule.onNodeWithTag("section_view_calendar").performScrollTo().performClick()
         rule.onNodeWithTag("section_view_calendar").assertIsSelected()
         rule.onNodeWithTag("calendar_quick_今天").performScrollTo().assertIsDisplayed()
-        rule.onNodeWithTag("online_cal_all_days").assertDoesNotExist()
+        rule.onNodeWithTag("online_cal_mode_MONTH").assertDoesNotExist()
 
         // 「返回列表」仍回到列表视图。
         rule.onNodeWithTag("group_view_list").performScrollTo().performClick()
@@ -236,7 +248,6 @@ class GroupBuyInboxAndCalendarUxTest {
                 todayEpochDay = today,
                 zoneId = zone,
                 onOpenActivity = {},
-                onPickMeal = {},
                 nowEpochMillis = millis(today),
             )
         }
@@ -252,7 +263,7 @@ class GroupBuyInboxAndCalendarUxTest {
     }
 
     @Test
-    fun onlineCalendar_defaultsToToday_andAllDaysChipRevealsOtherDays() {
+    fun onlineCalendar_defaultsToToday_andHasNoAllDaysChip() {
         rule.setScrollableThemedContent {
             OnlineGroupBuyCalendarView(
                 activities = listOf(
@@ -270,17 +281,18 @@ class GroupBuyInboxAndCalendarUxTest {
             )
         }
 
-        // 首次打开选中今天，事件流只展示今天的门店。
+        // 首次打开选中今天，事件流只展示今天的门店；「全部日期」入口已删除。
         rule.onNodeWithTag("online_day_$today").assertIsSelected()
         rule.onNodeWithText("今日贝果店").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("明日吐司店").assertDoesNotExist()
-        rule.onNodeWithTag("online_cal_all_days").performScrollTo().assertIsNotSelected()
+        rule.onNodeWithTag("online_cal_all_days").assertDoesNotExist()
+        rule.onNodeWithText("全部日期").assertDoesNotExist()
 
-        // 「全部日期」仍可恢复查看所有日期。
-        rule.onNodeWithTag("online_cal_all_days").performScrollTo().performClick()
-        rule.onNodeWithTag("online_cal_all_days").assertIsSelected()
+        // 点明天才切到明日日程。
+        rule.onNodeWithTag("online_day_${today + 1}").performScrollTo().performClick()
+        rule.onNodeWithTag("online_day_${today + 1}").assertIsSelected()
         rule.onNodeWithTag("online_day_$today").assertIsNotSelected()
-        rule.onNodeWithText("今日贝果店").performScrollTo().assertIsDisplayed()
         rule.onNodeWithText("明日吐司店").performScrollTo().assertIsDisplayed()
+        rule.onNodeWithText("今日贝果店").assertDoesNotExist()
     }
 }
