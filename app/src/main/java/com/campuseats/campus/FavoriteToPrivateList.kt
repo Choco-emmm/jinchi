@@ -32,7 +32,13 @@ suspend fun CampusListDraftStore.addFavoriteToPrivateLists(
         targets.add(createPrivate(name, nowEpochMillis, owner).id)
     }
     for (id in targets) {
-        if (existing[id]?.recommendations?.any { it.id == recommendation.id } == true) continue
+        val draft = existing[id]
+        // 整份复制保留原条目 ID，单独加入则使用含来源的 ID。不要覆盖副本上的本机编辑。
+        if (draft != null && draft.recommendations.any {
+                it.id == recommendation.id ||
+                    (draft.sourceWorkId == favorite.workId && it.id == favorite.recommendationId)
+            }
+        ) continue
         if (addManualRecommendation(id, recommendation, nowEpochMillis) != null) added.add(id)
     }
     added

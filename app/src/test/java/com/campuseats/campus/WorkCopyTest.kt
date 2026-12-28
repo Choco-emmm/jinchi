@@ -52,6 +52,22 @@ class WorkCopyTest {
         assertThat(review.derivedFrom).isEqualTo(DerivedOrigin("original", 3, "小王", "午餐"))
     }
 
+    @Test fun addingOriginalFavoriteToEditedCopySkipsOnlyThatCopy() = runBlocking {
+        val store = reopen()
+        val draft = copyPublicWorkToPrivateDraft(source, store)
+        val edited = draft.copy(recommendations = draft.recommendations.map { it.copy(name = "我的茶") })
+        store.save(edited)
+        val other = store.createPrivate("夜宵", 1)
+        val favorite = FavoriteMenuItem(source.id, source.content.name, item.id, item.kind, item.name)
+        val added = store.addFavoriteToPrivateLists(favorite, listOf(draft.id, other.id))
+        assertThat(added).containsExactly(other.id)
+        val lists = reopen().list().associateBy { it.id }
+        assertThat(lists.getValue(draft.id)).isEqualTo(edited)
+        assertThat(lists.getValue(other.id).recommendations.single().name).isEqualTo(item.name)
+        val differentSource = favorite.copy(workId = "other")
+        assertThat(store.addFavoriteToPrivateLists(differentSource, listOf(draft.id))).containsExactly(draft.id)
+    }
+
     @Test fun previewCopyRetainsComparisonWithoutCredentials() = runBlocking {
         val preview = source.copy(confirmToken = "preview-token", shareCode = "link")
         val draft = copyPublicWorkToPrivateDraft(preview, reopen(), owner = "reader")
