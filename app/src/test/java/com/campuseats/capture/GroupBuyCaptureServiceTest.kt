@@ -808,11 +808,12 @@ class GroupBuyCaptureServiceTest {
             watchSources = watchSources,
         )
 
-        // 已绑定群：@所有人 + 具体取餐时刻，但无开团词，走 NEUTRAL 留线索路径。
+        // 已绑定群：有日期+餐段+菜单价格（hasBodyEvidence=true）但无具体时刻/开团词，
+        // 走 NEUTRAL -> persistLead 路径，仍应保留已绑定商家的 merchantId。
         val outcome = watchedService.ingestNotification(
             groupKey = "大麦三明治福利群",
             messageId = "neutral-slot",
-            text = "@所有人 明天 11:40 自取",
+            text = "@所有人 明天午餐菜单：鸡胸肉三明治 18元",
             epochMillis = now,
         )
 

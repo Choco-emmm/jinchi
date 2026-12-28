@@ -58,6 +58,7 @@ class FlipFilterSheetUiTest {
         }
         val reported = mutableListOf<RecommendationFilters>()
         var filters by mutableStateOf(RecommendationFilters())
+        val sessions = FlipSessionStore()
         compose.setContent {
             CampusEatsTheme {
                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -82,7 +83,7 @@ class FlipFilterSheetUiTest {
                         mealSlot = MealSlot.LUNCH,
                         nowEpochMillis = 8_640_000_000L,
                         zone = ZoneOffset.UTC,
-                        sessionStore = FlipSessionStore(),
+                        sessionStore = sessions,
                     )
                 }
             }
@@ -106,7 +107,7 @@ class FlipFilterSheetUiTest {
         compose.waitForIdle()
 
         compose.runOnIdle {
-            assertThat(reported).isNotEmpty()
+            assertThat(reported.map { it.groupId }).contains("g-lunch")
             assertThat(reported.last().groupId).isEqualTo("g-lunch")
             assertThat(deck.filters.groupId).isEqualTo("g-lunch")
         }

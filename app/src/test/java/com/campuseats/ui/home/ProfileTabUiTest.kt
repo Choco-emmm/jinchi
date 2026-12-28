@@ -161,8 +161,8 @@ class ProfileTabUiTest {
             composeRule.onNodeWithTag(tag).performScrollTo().assertIsDisplayed()
         }
 
-        // 已导入食单与备份入口表述清楚。
-        composeRule.onNodeWithText("已导入的食单与关注作者，可回到发现页继续浏览").performScrollTo().assertIsDisplayed()
+        // 食单广场入口表述清楚。
+        composeRule.onNodeWithText("发现公开食单、已导入与关注作者").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("个人备份与恢复").performScrollTo().assertIsDisplayed()
     }
 
