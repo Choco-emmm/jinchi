@@ -1,17 +1,24 @@
 package com.campuseats.ui.merchant
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.campuseats.core.AppContainer
 import com.campuseats.foodart.FoodArtInput
+import com.campuseats.foodart.FoodArtSource
 import com.campuseats.foodart.resolveFoodArt
 import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.MealRecord
@@ -19,6 +26,7 @@ import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.ui.components.FoodArtImage
 import com.campuseats.ui.components.FoodArtPicker
+import com.campuseats.ui.components.LocalFoodArt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
@@ -78,7 +86,13 @@ internal fun merchantArtHistory(
 }
 
 @Composable
-internal fun MerchantArt(profile: MerchantProfile, size: Dp, history: List<String>, editable: Boolean = false) {
+internal fun MerchantArt(
+    profile: MerchantProfile,
+    size: Dp,
+    history: List<String>,
+    editable: Boolean = false,
+    monogramFallback: Boolean = false,
+) {
     val merchant = profile.merchant
     val input = FoodArtInput(
         merchantId = merchant.id,
@@ -94,6 +108,17 @@ internal fun MerchantArt(profile: MerchantProfile, size: Dp, history: List<Strin
         ) {
             FoodArtImage(input, Modifier.size(size))
             FoodArtPicker(input)
+        }
+    } else if (monogramFallback && LocalFoodArt.current.resolve(input).source == FoodArtSource.FALLBACK) {
+        val name = merchant.name.trim().ifEmpty { "店" }
+        Surface(
+            modifier = Modifier.size(size).clearAndSetSemantics {},
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.secondaryContainer,
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(name.substring(0, name.offsetByCodePoints(0, 1)), style = MaterialTheme.typography.titleMedium)
+            }
         }
     } else {
         FoodArtImage(input, Modifier.size(size))
