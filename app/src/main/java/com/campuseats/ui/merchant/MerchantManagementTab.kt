@@ -2,6 +2,7 @@ package com.campuseats.ui.merchant
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -17,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -30,6 +32,7 @@ import androidx.compose.material.icons.filled.Checklist
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Unarchive
@@ -43,6 +46,7 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -66,8 +70,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -118,6 +120,7 @@ fun MerchantManagementTab(
     onBack: (() -> Unit)? = null,
     onOpenSmart: (String) -> Unit = onOpenDetail,
     onMessage: (String) -> Unit = {},
+    placesContent: (@Composable (onSwitchToMerchants: () -> Unit) -> Unit)? = null,
 ) {
     // 筛选控件与列表内容都从同一份 filter 派生。
     // 列表不再靠「换 Flow 实例」驱动，而是在同一帧内由 allMerchants + filter 同步推导，
@@ -351,6 +354,7 @@ fun MerchantManagementTab(
             scope.launch { container.preferencesRepository.setMerchantSortName(newSort.name) }
         },
         enabledScenes = prefs?.mealPlanning?.enabledScenes ?: MealPlanningScene.entries.toSet(),
+        placesContent = placesContent,
     )
 
     activeBatchTargets?.let { targets ->
@@ -409,7 +413,9 @@ internal fun MerchantDirectory(
     sort: MerchantSort = MerchantSort.FAVORITE_FIRST,
     onSortChange: (MerchantSort) -> Unit = {},
     enabledScenes: Set<MealPlanningScene> = MealPlanningScene.entries.toSet(),
+    placesContent: (@Composable (onSwitchToMerchants: () -> Unit) -> Unit)? = null,
 ) {
+    var activeSubTab by rememberSaveable { mutableStateOf(0) }
     var showGroupDialog by remember { mutableStateOf(false) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -443,6 +449,21 @@ internal fun MerchantDirectory(
 
     BackHandler(enabled = selectionMode) {
         exitSelectionMode()
+    }
+    val switchToPlaces: () -> Unit = {
+        if (placesContent != null) {
+            exitSelectionMode()
+            activeSubTab = 1
+        } else {
+            onOpenPlaces()
+        }
+    }
+    // 原地切到「场所」：直接铺满 placesContent（PlaceListScreen 自带 DirectoryHeader 与 LazyColumn），
+    // 不再包一层 LazyColumn，避免嵌套滚动和重复标题。
+    val inlinePlaces = placesContent
+    if (inlinePlaces != null && activeSubTab == 1) {
+        inlinePlaces { activeSubTab = 0 }
+        return
     }
     var previousFilter by remember { mutableStateOf(filter) }
     LaunchedEffect(filter) {
@@ -597,7 +618,7 @@ internal fun MerchantDirectory(
             contentPadding = PaddingValues(horizontal = 12.dp),
         ) {
             if (!selectionMode) {
-                item("primary") { DirectoryHeader(false, onOpenPlaces, onBack, actions) }
+                item("primary") { DirectoryHeader(false, switchToPlaces, onBack, actions) }
                 stickyHeader {
                     DirectorySearch("merchant", "搜索商家、商品或群名", filter.query) {
                         onFilterChange(filter.copy(query = it))
@@ -876,6 +897,7 @@ internal fun MerchantDirectory(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MerchantControls(
     filter: MerchantFilter,
@@ -898,11 +920,48 @@ private fun MerchantControls(
             }
         }
     }
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).testTag("merchant_filter_header")) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .testTag("merchant_filter_header"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        // 食单广场是公共清单直达入口，不参与商家筛选；用 tonal 按钮 + 分隔线与右侧筛选控件区分。
+        FilledTonalButton(
+            onClick = openLists,
+            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 0.dp),
+            modifier = Modifier.testTag("merchant_campus_expand"),
+        ) {
+            Icon(
+                Icons.Default.FolderOpen,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+            )
+            Spacer(Modifier.width(4.dp))
+            Text("食单广场", maxLines = 1, style = MaterialTheme.typography.labelLarge)
+        }
+        Box(
+            Modifier
+                .height(24.dp)
+                .width(1.dp)
+                .background(MaterialTheme.colorScheme.outlineVariant),
+        )
         Box {
-            TextButton({ sorting = true }, Modifier.testTag("merchant_sort_button")) {
-                Text("排序 · ${sort.label}", maxLines = 1)
-            }
+            FilterChip(
+                selected = sorting,
+                onClick = { sorting = true },
+                label = { Text("排序 · ${sort.label}", maxLines = 1) },
+                trailingIcon = {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                modifier = Modifier.testTag("merchant_sort_button"),
+            )
             DropdownMenu(sorting, { sorting = false }) {
                 MerchantSort.entries.forEach { option ->
                     DropdownMenuItem({ Text(option.label) }, {
@@ -912,18 +971,28 @@ private fun MerchantControls(
                 }
             }
         }
-        TextButton(openLists, Modifier.testTag("merchant_campus_expand")) { Text("食单") }
-        TextButton({
-            change(filter.copy(stance = if (favorite) null else MerchantStance.FAVORITE))
-        }, Modifier.testTag("merchant_favorite_only").semantics { selected = favorite }) {
-            Text(if (favorite) "✓ 只看收藏" else "只看收藏")
-        }
+        FilterChip(
+            selected = favorite,
+            onClick = { change(filter.copy(stance = if (favorite) null else MerchantStance.FAVORITE)) },
+            label = { Text(if (favorite) "✓ 只看收藏" else "只看收藏", maxLines = 1) },
+            modifier = Modifier.testTag("merchant_favorite_only"),
+        )
         Box {
             val active = filter.groupId != null || filter.includeArchived || filter.venueKind != null ||
                 (filter.stance != null && !favorite)
-            TextButton({ filtering = true }, Modifier.testTag("merchant_filter_sheet_button")) {
-                Text(if (active) "筛选 · 已选" else "筛选")
-            }
+            FilterChip(
+                selected = active || filtering,
+                onClick = { filtering = true },
+                label = { Text(if (active) "筛选 · 已选" else "筛选", maxLines = 1) },
+                trailingIcon = {
+                    Icon(
+                        Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                },
+                modifier = Modifier.testTag("merchant_filter_sheet_button"),
+            )
             DropdownMenu(filtering, { filtering = false }) {
                 @Composable
                 fun option(label: String, checked: Boolean, next: MerchantFilter) {

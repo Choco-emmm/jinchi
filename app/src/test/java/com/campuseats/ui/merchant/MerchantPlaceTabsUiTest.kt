@@ -12,10 +12,12 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import com.campuseats.storage.MerchantFilter
+import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.Place
 import com.campuseats.storage.PlaceKind
 import com.campuseats.ui.place.PlaceListScreen
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -29,14 +31,20 @@ class MerchantPlaceTabsUiTest {
 
     private fun tag(value: String) = compose.onNodeWithTag(value)
 
-    private fun render(dark: Boolean) {
-        val places = List(40) { index ->
-            Place(
-                id = "p$index", name = "同名", kind = PlaceKind.STALL,
-                campus = if (index % 2 == 0) "东区" else "西区", floor = "${index + 1}楼",
-                createdAtEpochMillis = 0L, updatedAtEpochMillis = 0L,
-            )
-        }
+    private fun samplePlaces(): List<Place> = List(40) { index ->
+        Place(
+            id = "p$index", name = "同名", kind = PlaceKind.STALL,
+            campus = if (index % 2 == 0) "东区" else "西区", floor = "${index + 1}楼",
+            createdAtEpochMillis = 0L, updatedAtEpochMillis = 0L,
+        )
+    }
+
+    private fun render(
+        dark: Boolean,
+        inlinePlaces: Boolean = false,
+        onOpenPlaces: () -> Unit = {},
+    ) {
+        val places = samplePlaces()
         compose.setContent {
             CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
                 MaterialTheme(colorScheme = if (dark) darkColorScheme() else lightColorScheme()) {
@@ -50,9 +58,24 @@ class MerchantPlaceTabsUiTest {
                                     merchants = emptyList(), groups = emptyList(),
                                     filter = filter, onFilterChange = { filter = it },
                                     onCreateMerchant = { page = "newMerchant" },
-                                    onOpenPlaces = { page = "places" },
+                                    onOpenPlaces = {
+                                        onOpenPlaces()
+                                        if (!inlinePlaces) page = "places"
+                                    },
                                     onOpenDetail = {}, onLaunchPreferred = {}, onEditMerchant = {},
                                     onCreateGroup = {}, onDeleteGroup = {},
+                                    placesContent = if (inlinePlaces) {
+                                        { onSwitchToMerchants ->
+                                            PlaceListScreen(
+                                                places = places,
+                                                onOpenPlace = { page = "editPlace" },
+                                                onAddPlace = { page = "newPlace" },
+                                                onBack = onSwitchToMerchants,
+                                            )
+                                        }
+                                    } else {
+                                        null
+                                    },
                                 )
                                 "places" -> {
                                     var loaded by remember { mutableStateOf(false) }
@@ -129,5 +152,90 @@ class MerchantPlaceTabsUiTest {
         tag("place_search_input").assertTextContains("东区")
         tag("place_list").performScrollToIndex(0)
         tag("place_filter_STALL").assertIsSelected()
+    }
+
+    @Test fun inPlaceTabsSwitchBetweenMerchantsAndPlacesWithoutOpenPlacesFallback() {
+        var openPlacesCalls = 0
+        render(dark = false, inlinePlaces = true, onOpenPlaces = { openPlacesCalls++ })
+        tag("merchant_primary").assertIsSelected()
+        tag("merchant_search_input").assertIsDisplayed()
+
+        tag("merchant_open_places").performClick()
+        tag("place_list_title").assertIsSelected()
+        tag("place_list_add").assertIsDisplayed()
+        tag("place_search_input").assertIsDisplayed()
+        tag("place_list_entry_0").assertIsDisplayed()
+        tag("merchant_search_input").assertDoesNotExist()
+        assertEquals(0, openPlacesCalls)
+
+        // 场所页 URL 自带的 DirectoryHeader 点击「商家」即原地切回，不触发 onOpenPlaces。
+        tag("merchant_primary").performClick()
+        tag("merchant_primary").assertIsSelected()
+        tag("merchant_search_input").assertIsDisplayed()
+        tag("place_list_title").assertDoesNotExist()
+        assertEquals(0, openPlacesCalls)
+    }
+
+    @Test fun fallbackWithoutPlacesContentCallsOnOpenPlaces() {
+        var openPlacesCalls = 0
+        render(dark = false, onOpenPlaces = { openPlacesCalls++ })
+        tag("merchant_open_places").performClick()
+        assertEquals(1, openPlacesCalls)
+        tag("place_list_title").assertIsSelected()
+    }
+
+    @Test fun campusExpandIsFoodListSquareAndSortFilterControlsWork() {
+        var openListsCalls = 0
+        var latestSort: MerchantSort? = null
+        var latestFilter: MerchantFilter? = null
+        compose.setContent {
+            CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1.4f)) {
+                MaterialTheme(colorScheme = darkColorScheme()) {
+                    var filter by remember { mutableStateOf(MerchantFilter()) }
+                    var sort by remember { mutableStateOf(MerchantSort.FAVORITE_FIRST) }
+                    Box(Modifier.width(320.dp)) {
+                        MerchantDirectory(
+                            merchants = emptyList(), groups = emptyList(),
+                            filter = filter,
+                            onFilterChange = {
+                                filter = it
+                                latestFilter = it
+                            },
+                            onCreateMerchant = {},
+                            onOpenDetail = {}, onLaunchPreferred = {}, onEditMerchant = {},
+                            onCreateGroup = {}, onDeleteGroup = {},
+                            onOpenCampusLists = { openListsCalls++ },
+                            sort = sort,
+                            onSortChange = {
+                                sort = it
+                                latestSort = it
+                            },
+                        )
+                    }
+                }
+            }
+        }
+
+        tag("merchant_campus_expand")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .assertTextEquals("食单广场")
+            .performClick()
+        assertEquals(1, openListsCalls)
+
+        tag("merchant_sort_button").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("按名称排序").performClick()
+        compose.waitForIdle()
+        assertEquals(MerchantSort.NAME_ASC, latestSort)
+
+        tag("merchant_favorite_only").performScrollTo().assertIsDisplayed().performClick()
+        compose.waitForIdle()
+        tag("merchant_favorite_only").assertIsSelected()
+        assertEquals(MerchantStance.FAVORITE, latestFilter?.stance)
+
+        tag("merchant_filter_sheet_button").performScrollTo().assertIsDisplayed().performClick()
+        compose.onNodeWithText("含归档").performClick()
+        compose.waitForIdle()
+        assertTrue(latestFilter?.includeArchived == true)
     }
 }
