@@ -70,7 +70,7 @@ class MerchantPlaceTabsUiTest {
                                                 places = places,
                                                 onOpenPlace = { page = "editPlace" },
                                                 onAddPlace = { page = "newPlace" },
-                                                onBack = onSwitchToMerchants,
+                                                onSwitchToMerchants = onSwitchToMerchants,
                                             )
                                         }
                                     } else {
@@ -160,6 +160,12 @@ class MerchantPlaceTabsUiTest {
         tag("merchant_primary").assertIsSelected()
         tag("merchant_search_input").assertIsDisplayed()
 
+        fun bounds(id: String) = tag(id).fetchSemanticsNode().boundsInRoot
+        val merchantTab = bounds("merchant_primary")
+        val placeTab = bounds("merchant_open_places")
+        val search = bounds("merchant_search_input")
+        val add = bounds("merchant_add")
+
         tag("merchant_open_places").performClick()
         tag("place_list_title").assertIsSelected()
         tag("place_list_add").assertIsDisplayed()
@@ -168,11 +174,19 @@ class MerchantPlaceTabsUiTest {
         tag("merchant_search_input").assertDoesNotExist()
         assertEquals(0, openPlacesCalls)
 
-        // 场所页 URL 自带的 DirectoryHeader 点击「商家」即原地切回，不触发 onOpenPlaces。
+        tag("place_list_back").assertDoesNotExist()
+        assertEquals(merchantTab, bounds("merchant_primary"))
+        assertEquals(placeTab, bounds("place_list_title"))
+        assertEquals(search, bounds("place_search_input"))
+        assertEquals(add, bounds("place_list_add"))
+
+        // 切回商家时也保持原位。
         tag("merchant_primary").performClick()
         tag("merchant_primary").assertIsSelected()
         tag("merchant_search_input").assertIsDisplayed()
         tag("place_list_title").assertDoesNotExist()
+        assertEquals(placeTab, bounds("merchant_open_places"))
+        assertEquals(search, bounds("merchant_search_input"))
         assertEquals(0, openPlacesCalls)
     }
 
@@ -182,6 +196,7 @@ class MerchantPlaceTabsUiTest {
         tag("merchant_open_places").performClick()
         assertEquals(1, openPlacesCalls)
         tag("place_list_title").assertIsSelected()
+        tag("place_list_back").assertIsDisplayed()
     }
 
     @Test fun campusExpandIsFoodListSquareAndSortFilterControlsWork() {

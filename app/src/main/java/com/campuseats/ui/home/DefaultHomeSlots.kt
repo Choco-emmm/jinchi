@@ -958,7 +958,7 @@ internal fun rememberDefaultHomeSlots(
                         places = places,
                         onOpenPlace = { id -> navController.navigate(AppRoutes.placeDetail(id)) },
                         onAddPlace = { navController.navigate(AppRoutes.placeNew()) },
-                        onBack = onSwitchToMerchants,
+                        onSwitchToMerchants = onSwitchToMerchants,
                     )
                 },
                 onCreateGroup = { groupName ->

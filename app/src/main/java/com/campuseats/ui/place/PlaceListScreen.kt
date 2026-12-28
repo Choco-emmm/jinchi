@@ -111,6 +111,7 @@ fun PlaceListScreen(
     onOpenPlace: (String) -> Unit,
     onAddPlace: () -> Unit,
     onBack: (() -> Unit)? = null,
+    onSwitchToMerchants: (() -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var code by rememberSaveable { mutableStateOf<String?>(null) }
@@ -136,10 +137,15 @@ fun PlaceListScreen(
                     place.aliases.any { it.contains(term, true) })
         }
     }
-    LazyColumn(Modifier.fillMaxSize().safeDrawingPadding().padding(horizontal = 12.dp)
-        .testTag("place_list"), state = state) {
+    // 商家页内的场所列表与商家列表共用宿主边距，独立页面才需要系统安全区。
+    val insets = if (onSwitchToMerchants == null) Modifier.safeDrawingPadding() else Modifier
+    LazyColumn(
+        modifier = insets.fillMaxSize().testTag("place_list"),
+        state = state,
+        contentPadding = PaddingValues(horizontal = 12.dp),
+    ) {
         item("primary") {
-            DirectoryHeader(true, onBack, onBack, listOf("新增场所" to onAddPlace))
+            DirectoryHeader(true, onSwitchToMerchants ?: onBack, onBack, listOf("新增场所" to onAddPlace))
         }
         stickyHeader {
             DirectorySearch("place", "搜索场所、校区或楼层", query) {
