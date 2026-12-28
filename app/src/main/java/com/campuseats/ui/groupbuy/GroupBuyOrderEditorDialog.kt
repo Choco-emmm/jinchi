@@ -40,6 +40,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -49,10 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.campuseats.CampusEatsApplication
 import com.campuseats.capture.MealPhotoPort
 import com.campuseats.core.Money
 import com.campuseats.core.VisionDecision
@@ -68,6 +71,9 @@ import com.campuseats.storage.GroupBuyOrder
 import com.campuseats.storage.GroupBuyOrderDraft
 import com.campuseats.storage.GroupBuyOrderItem
 import com.campuseats.storage.MAX_ORDER_IMAGES
+import com.campuseats.storage.OrderQuantityHistory
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import java.time.Instant
 import java.time.LocalDate
@@ -79,6 +85,7 @@ private data class ItemRow(
     val name: String = "",
     val quantity: String = "1",
     val price: String = "",
+    val quantityExplicit: Boolean = false,
 ) {
     fun toItem(): GroupBuyOrderItem = GroupBuyOrderItem(
         name = name.trim(),
@@ -109,12 +116,31 @@ fun GroupBuyOrderEditorDialog(
     onDismiss: () -> Unit,
     onSave: (GroupBuyOrderDraft) -> Unit,
     onDelete: ((GroupBuyOrder) -> Unit)? = null,
+    quantityHistory: OrderQuantityHistory? = null,
+    merchantId: String? = null,
 ) {
     val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
 
-    var rows by remember(existing?.id) {
+    val app = LocalContext.current.applicationContext as? CampusEatsApplication
+    val history = if (existing != null || (activityId.isBlank() && merchantId.isNullOrBlank())) {
+        null
+    } else quantityHistory ?: app?.let { application ->
+        remember(application) {
+            val container = application.container
+            combine(
+                container.groupBuyOrderRepository.observeOrders(),
+                container.groupBuyRepository.observeActivities(),
+            ) { orders, activities ->
+                OrderQuantityHistory(orders, activities.associate { activity -> activity.id to activity.merchantId })
+            }.catch {
+                emit(OrderQuantityHistory(emptyList(), emptyMap()))
+            }
+        }.collectAsState(initial = null).value
+    }
+
+    var rows by remember(activityId, existing?.id) {
         mutableStateOf(
-            existing?.items?.map { ItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents)) }
+            existing?.items?.map { ItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents), quantityExplicit = true) }
                 ?.ifEmpty { listOf(ItemRow()) }
                 ?: listOf(ItemRow())
         )
@@ -155,7 +181,7 @@ fun GroupBuyOrderEditorDialog(
     fun applyPrefill(prefill: OrderPrefill) {
         if (prefill.items.isNotEmpty()) {
             rows = prefill.items.map {
-                ItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents))
+                ItemRow(it.name, it.quantity.toString(), Money.formatYuanPlain(it.unitPriceCents), quantityExplicit = true)
             }
         }
         prefill.totalPaidCents?.let { totalText = Money.formatYuanPlain(it) }
@@ -225,7 +251,15 @@ fun GroupBuyOrderEditorDialog(
     val effectiveEtaStart = if (etaManual) etaStartEpochDay else autoEta?.startEpochDay
     val effectiveEtaEnd = if (etaManual) etaEndEpochDay else autoEta?.endEpochDay
 
-    val autoTotalCents = rows.sumOf { it.toItem().subtotalCents }
+    // 手填和截图识别的数量保存在原行，历史建议只用于展示和确认。
+    val resolvedRows = remember(rows, history, activityId, merchantId) {
+        rows.map { row ->
+            if (row.quantityExplicit) row else row.copy(
+                quantity = history?.quantity(activityId, row.name, merchantId)?.toString() ?: "1",
+            )
+        }
+    }
+    val autoTotalCents = resolvedRows.sumOf { it.toItem().subtotalCents }
 
     if (showVisionGuide) {
         val reason = (visionDecision as? VisionDecision.EntryDisabled)?.reason
@@ -344,11 +378,10 @@ fun GroupBuyOrderEditorDialog(
                 }
 
                 Text("商品明细", style = MaterialTheme.typography.labelMedium)
-                rows.forEachIndexed { index, row ->
-                    Row(
+                resolvedRows.forEachIndexed { index, row ->
+                    Column(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         OutlinedTextField(
                             value = row.name,
@@ -358,19 +391,19 @@ fun GroupBuyOrderEditorDialog(
                             label = { Text("品名", style = MaterialTheme.typography.labelSmall) },
                             singleLine = true,
                             modifier = Modifier
-                                .weight(1.4f)
+                                .fillMaxWidth()
                                 .testTag("order_item_name_$index"),
                         )
                         OutlinedTextField(
                             value = row.quantity,
                             onValueChange = { value ->
-                                rows = rows.toMutableList().also { it[index] = it[index].copy(quantity = value) }
+                                rows = rows.toMutableList().also { it[index] = it[index].copy(quantity = value, quantityExplicit = true) }
                             },
                             label = { Text("数量", style = MaterialTheme.typography.labelSmall) },
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                             modifier = Modifier
-                                .weight(0.7f)
+                                .fillMaxWidth()
                                 .testTag("order_item_qty_$index"),
                         )
                         OutlinedTextField(
@@ -382,7 +415,7 @@ fun GroupBuyOrderEditorDialog(
                             singleLine = true,
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             modifier = Modifier
-                                .weight(0.9f)
+                                .fillMaxWidth()
                                 .testTag("order_item_price_$index"),
                         )
                         if (rows.size > 1) {
@@ -555,7 +588,7 @@ fun GroupBuyOrderEditorDialog(
         confirmButton = {
             TextButton(
                 onClick = {
-                    val items = rows.map { it.toItem() }.filter { it.name.isNotEmpty() }
+                    val items = resolvedRows.map { it.toItem() }.filter { it.name.isNotEmpty() }
                     if (items.isEmpty()) {
                         error = "请至少填写一个商品品名"
                         return@TextButton

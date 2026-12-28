@@ -1,7 +1,5 @@
 package com.campuseats.ui.pantry
 
-import com.campuseats.ui.components.foodArtInput
-import com.campuseats.ui.components.FoodArtPicker
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -19,25 +17,55 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.campuseats.CampusEatsApplication
 import com.campuseats.core.Money
 import com.campuseats.storage.MerchantProfile
 import com.campuseats.storage.PantryItem
 import com.campuseats.storage.PantryItemDraft
 import com.campuseats.storage.PantryStorageType
+import com.campuseats.storage.PantryZoneHistory
 import com.campuseats.storage.SupplyMode
 import com.campuseats.storage.expiryFromProducedOn
 import com.campuseats.storage.roundedUnitPriceCents
+import com.campuseats.ui.components.FoodArtPicker
 import com.campuseats.ui.components.MerchantSelectorField
+import com.campuseats.ui.components.foodArtInput
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.take
 import kotlinx.coroutines.launch
+
+@Composable
+internal fun rememberPantryHistory(
+    importItems: List<PantryItem>? = null,
+): PantryZoneHistory? {
+    val app = LocalContext.current.applicationContext as? CampusEatsApplication
+        ?: return PantryZoneHistory(importItems.orEmpty(), PantryStorageType.physicalZones.toSet())
+    val importing = importItems != null
+    return remember(app, importing) {
+        val container = app.container
+        val history = combine(
+            container.pantryRepository.observeAll(),
+            container.pantrySpaceInflightService.observeSnapshot(),
+        ) { items, snapshot ->
+            PantryZoneHistory.from(items, snapshot.zones)
+        }.catch {
+            emit(PantryZoneHistory(emptyList(), PantryStorageType.physicalZones.toSet()))
+        }
+        if (importing) history.take(1) else history
+    }.collectAsState(initial = null).value
+}
 
 /**
  * 批次入库 / 再次入库表单：生产日期与到期日解耦，可只记生产日期，
@@ -59,6 +87,7 @@ fun PantryEditorDialog(
     onQuickCreateMerchant: (suspend (String, SupplyMode) -> String?)? = null,
     restockSource: PantryItem? = null,
     onDelete: (suspend () -> Unit)? = null,
+    zoneHistory: PantryZoneHistory? = null,
 ) {
     val preset = existing ?: restockSource
     val isRestock = restockSource != null && existing == null
@@ -68,7 +97,16 @@ fun PantryEditorDialog(
     var quantityText by remember { mutableStateOf(existing?.quantity?.toString() ?: "1") }
     var purchasedQuantityText by remember { mutableStateOf(existing?.purchasedQuantity?.toString().orEmpty()) }
     var unit by remember { mutableStateOf(existing?.unit ?: restockSource?.unit ?: "份") }
-    var storageType by remember { mutableStateOf(existing?.storageType ?: restockSource?.storageType ?: PantryStorageType.FRIDGE) }
+    var selectedZone by remember { mutableStateOf<PantryStorageType?>(null) }
+    val history = if (existing == null && selectedZone == null) zoneHistory ?: rememberPantryHistory() else null
+    val storageType = selectedZone ?: existing?.storageType ?: if (history == null) {
+        PantryStorageType.FRIDGE
+    } else {
+        restockSource?.takeIf { it.merchantId == merchantId && it.itemName.trim() == itemName.trim() }
+            ?.storageType?.takeIf(history::usable)
+            ?: history.zone(merchantId, itemName, sourceLabel)
+            ?: history.defaultZone(PantryStorageType.FRIDGE)
+    }
     var producedOn by remember { mutableStateOf(existing?.producedOnEpochDay) }
     var expiresOn by remember { mutableStateOf(existing?.expiresOnEpochDay) }
     var shelfLifeText by remember { mutableStateOf("") }
@@ -307,7 +345,7 @@ fun PantryEditorDialog(
                     PantryStorageType.entries.forEach { option ->
                         FilterChip(
                             selected = storageType == option,
-                            onClick = { storageType = option },
+                            onClick = { selectedZone = option },
                             label = { Text(option.displayName) },
                             modifier = Modifier.testTag("pantry_storage_${option.name}"),
                         )
