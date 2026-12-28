@@ -21,7 +21,7 @@ class FavoriteToPrivateListTest {
     )
 
     @Test
-    fun existingAndNewListsShareOnlyThePublicSnapshot() = runBlocking {
+    fun existingAndNewListsShareOnlyThePublicSnapshot() = runBlocking<Unit> {
         val store = reopen()
         val first = store.createPrivate("私人甲", 1)
         val ids = store.addFavoriteToPrivateLists(item, listOf(first.id, first.id), listOf("私人乙"), 2)
@@ -85,7 +85,7 @@ class FavoriteToPrivateListTest {
     }
 
     @Test
-    fun unfavoriteLocalRemovalAndListDeletionLeaveOtherCopyIntact() = runBlocking {
+    fun unfavoriteLocalRemovalAndListDeletionLeaveOtherCopyIntact() = runBlocking<Unit> {
         val favorites = MenuItemFavoriteStore(folder.newFolder("favorites"))
         val store = reopen()
         val first = store.createPrivate("甲", 1).id

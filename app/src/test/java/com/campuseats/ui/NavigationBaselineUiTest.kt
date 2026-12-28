@@ -257,6 +257,9 @@ class NavigationBaselineUiTest {
         composeRule.waitForTag("topbar_meal_ledger").performClick()
         composeRule.waitForTag("meal_tab_add").performClick()
         composeRule.waitForTag("meal_merchant_picker_skip").assertIsDisplayed().performClick()
+        // #587 记一餐新建时默认折叠商家栏，先点「展开」再填快照店名。
+        composeRule.waitForNode(hasText("商家", substring = true) and hasText("展开", substring = true))
+            .performScrollTo().performClick()
         composeRule.waitForTag("meal_merchant_snapshot").performScrollTo().performTextInput("校门口糖水铺")
         composeRule.onNodeWithTag("meal_items_input").performScrollTo().performTextInput("绿豆沙")
         composeRule.onNodeWithTag("save_meal_button").performScrollTo().performClick()
