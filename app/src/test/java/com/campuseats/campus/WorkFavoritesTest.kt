@@ -2,9 +2,7 @@ package com.campuseats.campus
 
 import com.campuseats.update.AppVersion
 import com.google.common.truth.Truth.assertThat
-import com.sun.net.httpserver.HttpServer
 import java.io.IOException
-import java.net.InetSocketAddress
 import java.util.concurrent.atomic.AtomicInteger
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -46,20 +44,13 @@ class WorkFavoritesTest {
     @Volatile private var response = "{}"
 
     private fun withCatalog(test: suspend (CampusListService) -> Unit) {
-        val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)
-        server.createContext("/v1/catalog") { exchange ->
+        val service = CampusListService { path, _, _ ->
+            check(path == "catalog") { "Unexpected path: $path" }
             requests.incrementAndGet()
-            exchange.requestBody.use { it.readBytes() }
-            val bytes = response.toByteArray()
-            exchange.sendResponseHeaders(status, bytes.size.toLong())
-            exchange.responseBody.use { it.write(bytes) }
+            if (status != 200) throw CampusServiceError(status, "server_error")
+            Json.parseToJsonElement(response).jsonObject
         }
-        server.start()
-        try {
-            runBlocking { test(HttpCampusListService("http://127.0.0.1:${server.address.port}/v1")) }
-        } finally {
-            server.stop(0)
-        }
+        runBlocking { test(service) }
     }
 
     @Test fun refreshUsesOnlyPublishedVersionAndPreservesSaveTime() = withCatalog { service ->

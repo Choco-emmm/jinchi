@@ -6,6 +6,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.testutil.FakeClock
 import com.campuseats.takeout.TakeoutApplyResult
+import com.campuseats.takeout.TakeoutNotificationParser
 import com.campuseats.takeout.TakeoutOrderItem
 import com.campuseats.takeout.TakeoutOrderRole
 import com.campuseats.takeout.TakeoutOrderStatus
