@@ -180,6 +180,20 @@ open class AppContainer(
     val workFavoriteStore = com.campuseats.campus.WorkFavoriteStore(menuItemFavoritesDir.resolve("works"))
     val menuItemFavoriteStore = com.campuseats.campus.MenuItemFavoriteStore(menuItemFavoritesDir)
     val savedEntryFavoriteStore = com.campuseats.campus.SavedEntryFavoriteStore(menuItemFavoritesDir.resolve("saved-entries"))
+    val legacyGroupMigrator: com.campuseats.campus.LegacyGroupMigrator by lazy {
+        com.campuseats.campus.LegacyGroupMigrator(
+            database = database,
+            draftStore = campusListDraftStore,
+            preferencesRepository = preferencesRepository,
+            markerDir = campusDraftsDir.resolve("legacy-group-migration"),
+        )
+    }
+    val legacyFavoriteMigrator: com.campuseats.campus.LegacyFavoriteMigrator by lazy {
+        com.campuseats.campus.LegacyFavoriteMigrator(
+            database = database,
+            savedEntryFavoriteStore = savedEntryFavoriteStore,
+        )
+    }
     val campusCatalogUpdateService: com.campuseats.campus.CampusCatalogUpdateService by lazy {
         com.campuseats.campus.CampusCatalogUpdateService(database, backupService, campusFollowStore, clock)
     }
@@ -421,6 +435,7 @@ open class AppContainer(
             policyFlow = preferencesRepository.observePoolPolicy(),
             pantryStockFlow = pantryRepository.observeStock(),
             placeFlow = placeRepository.observePlaces(),
+            savedEntryFavoriteStore = savedEntryFavoriteStore,
         )
     }
 

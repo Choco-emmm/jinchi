@@ -238,6 +238,8 @@ private fun CampusEatsContent(
 
         LaunchedEffect(Unit) {
             runCatching { container.preferencesRepository.migrateLegacyDeliveryBlockKeywords() }
+            runCatching { container.legacyGroupMigrator.migrate() }
+            runCatching { container.legacyFavoriteMigrator.migrate() }
             if (openedRulePackUri == null && container.pendingListImports.readyFile() != null) {
                 navController.currentBackStackEntryFlow.first()
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main.immediate) {
