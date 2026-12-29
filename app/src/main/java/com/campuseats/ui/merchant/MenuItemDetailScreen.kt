@@ -67,6 +67,7 @@ fun MenuItemDetailScreen(
     onSaveEdit: (MenuItemDraft) -> Unit = {},
     mealHistory: List<MenuItemMealHistoryEntry> = emptyList(),
     launcher: com.campuseats.core.ExternalLaunchPort? = null,
+    favoriteEntry: @Composable () -> Unit = {},
     shareAction: @Composable () -> Unit = {},
 ) {
     var showEdit by remember(entry.item.id) { mutableStateOf(false) }
@@ -106,6 +107,7 @@ fun MenuItemDetailScreen(
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
+            favoriteEntry()
             Card(
                 shape = RoundedCornerShape(16.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),

@@ -68,6 +68,7 @@ fun PlaceDetailScreen(
     onOpenMerchant: (String) -> Unit = {},
     menuItems: List<MenuItem> = emptyList(),
     onOpenMenuItem: (String) -> Unit = {},
+    favoriteEntry: @Composable () -> Unit = {},
 ) {
     Column(
         modifier = Modifier
@@ -79,6 +80,7 @@ fun PlaceDetailScreen(
     ) {
         PlaceHeader(place = place, parentName = parentName, onEdit = onEdit, onOpenMerchant = onOpenMerchant)
 
+        favoriteEntry()
         if (place.isCanteen) {
             CanteenStallsSection(
                 stalls = stalls,

@@ -27,10 +27,6 @@ import androidx.navigation.compose.composable
 import androidx.navigation.navArgument
 import com.campuseats.capture.FavoritesImportAnalysis
 import com.campuseats.capture.SharedChannelCandidate
-import com.campuseats.campus.SavedEntryFavorite
-import com.campuseats.campus.SavedEntryFavoriteStore
-import com.campuseats.campus.SavedEntryKey
-import com.campuseats.campus.SavedEntryKind
 import com.campuseats.campus.messageAdviceSources
 import com.campuseats.core.AppContainer
 import com.campuseats.ui.lists.MerchantJoinFoodListSheet
@@ -344,14 +340,6 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val profile by remember(merchantId) {
             container.merchantRepository.observeMerchant(merchantId)
         }.collectAsState(initial = null)
-        var merchantFavorite by remember(merchantId) { mutableStateOf(false) }
-        LaunchedEffect(merchantId) {
-            merchantFavorite = runCatching {
-                container.savedEntryFavoriteStore.isFavorite(
-                    SavedEntryKey(SavedEntryKind.MERCHANT, "local", merchantId),
-                )
-            }.getOrDefault(false)
-        }
         val pantryForMerchant by remember(merchantId) {
             container.pantryRepository.observeForMerchant(merchantId)
         }.collectAsState(initial = emptyList())
@@ -405,30 +393,16 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
             hasContacts = contactsForMerchant.isNotEmpty(),
             onBack = { navController.popBackStack() },
             onEdit = { navController.navigate(AppRoutes.merchantEdit(merchantId)) },
-            isFavorite = merchantFavorite,
-            onToggleFavorite = {
-                scope.launch {
-                    val key = SavedEntryKey(SavedEntryKind.MERCHANT, "local", merchantId)
-                    val name = profile?.merchant?.name ?: "商家"
-                    if (merchantFavorite) {
-                        container.savedEntryFavoriteStore.remove(key)
-                        merchantFavorite = false
-                        showMessage("已取消收藏「$name」")
-                    } else {
-                        container.savedEntryFavoriteStore.add(
-                            SavedEntryFavorite(key = key, name = name, sourceName = "本机商家"),
-                        )
-                        merchantFavorite = true
-                        showMessage("已收藏「$name」")
-                    }
-                }
+            membershipEntry = { detail, editing ->
+                com.campuseats.ui.lists.MerchantFoodListMemberships(
+                    container, merchantId, detail.merchant.name, editing,
+                )
             },
             joinFoodListSheet = { dismiss ->
                 MerchantJoinFoodListSheet(
                     container = container,
                     merchantId = merchantId,
                     merchantName = profile?.merchant?.name.orEmpty(),
-                    supplyMode = profile?.merchant?.supplyMode?.code.orEmpty(),
                     onDismiss = dismiss,
                     onMessage = showMessage,
                 )
@@ -516,6 +490,11 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
                 MerchantFeedbackSection(importedCatalogForMerchant, container.campusListService, showMessage)
             },
             messageAdviceSources = importedCatalogForMerchant.messageAdviceSources(),
+            favoriteEntry = { detail, organize ->
+                com.campuseats.ui.settings.FavoriteActions(
+                    container, com.campuseats.ui.settings.localFavorite("merchant", merchantId, detail.merchant.name), showMessage, onOrganize = organize,
+                )
+            },
             takeoutEntry = { detail ->
                 MerchantTakeoutEntry(
                     profile = detail,
@@ -995,6 +974,15 @@ onShareableSaved: (String?) -> Unit = { msg -> if (!msg.isNullOrBlank()) showMes
         val current = state
         if (current != null) {
             MenuItemDetailScreen(
+                favoriteEntry = {
+                    com.campuseats.ui.settings.FavoriteActions(
+                        container,
+                        com.campuseats.ui.settings.localFavorite(
+                            "item", itemId, current.entry.item.name, current.merchantName.orEmpty(), current.placeName.orEmpty(),
+                        ),
+                        showMessage,
+                    )
+                },
                 shareAction = {
                     val item = current.entry.item
                     val shop = currentActiveMerchants().firstOrNull { it.merchant.id == item.merchantId }?.merchant

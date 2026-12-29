@@ -145,11 +145,19 @@ class DiscoveryUiTest {
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         compose.waitForTag("catalog_retry")
-        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        fun click(tag: String) {
+            compose.waitForTag(tag).performScrollTo().assertIsDisplayed().assertIsEnabled()
+                .performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick)
+        }
         click("home_my_lists")
         click("saved_items")
         click("add_favorite_work-1|r")
         click("target_${first.id}")
+        compose.waitForCondition("加入已有食单后关闭面板") {
+            compose.onAllNodesWithTag("favorite_create_new").fetchSemanticsNodes().isEmpty()
+        }
+        click("add_favorite_work-1|r")
+        click("favorite_create_new")
         compose.waitForTag("favorite_new_list").performScrollTo().performTextInput("夜宵")
         click("favorite_add_confirm")
         compose.waitForCondition("完成加入") {
@@ -201,7 +209,15 @@ class DiscoveryUiTest {
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
         fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        openSchoolCampus()
         openGuideCard(work.id)
+        click("campus_rec_flip_open")
+        compose.waitForText("今日开团情况未知").assertIsDisplayed()
+        click("campus_rec_flip_choose")
+        click("campus_rec_flip_close")
+        click("campus_rec_flip_open")
+        compose.waitForTag("campus_rec_flip_choose").assertIsDisplayed()
+        click("campus_rec_flip_close")
         click("save_work")
         compose.waitForTag("unsave_work")
         latest = work.copy(contentVersion = work.contentVersion + 1, name = "新版合集")
@@ -252,6 +268,7 @@ class DiscoveryUiTest {
             CampusListsHost(container = container, startInCreator = false,
                 onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
+        openSchoolCampus()
         openGuideCard(work.id)
         compose.waitForTag("share_entry_e1").performScrollTo().performClick()
         compose.waitForTag("copy_public_code").performClick()
@@ -994,6 +1011,9 @@ class DiscoveryUiTest {
         compose.onNodeWithText("夜宵").assertDoesNotExist()
         openSchoolCampus()
 
+        assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() }).isNull()
+        compose.waitForTag("food_home_location").performClick()
+        compose.waitForTag("browse_save").performScrollTo().performClick()
         compose.waitForCondition("校区偏好已保存") {
             val saved = runBlocking { container.preferencesRepository.observePreferredCampus().first() }
             saved?.school == "大学" && saved.campus == "东区"
@@ -1029,6 +1049,10 @@ class DiscoveryUiTest {
         compose.onNodeWithText("午餐9 · 第2版").performScrollTo().performClick()
         assertThat(openedMerchants).containsExactly(targetLocalId)
 
+        val followed = runBlocking { container.campusFollowStore.get(work.id) }
+        assertThat(followed?.scope?.kind).isEqualTo(FollowScopeKind.SELECTED_ENTRIES)
+        assertThat(followed?.scope?.entryIds).containsExactly("e1", "e9", "e17")
+
         // Reopen without touching prefs: saved school and campus load directly.
         hostKey.value = 1
         compose.waitForText("大学 · 东区").assertIsDisplayed()
@@ -1037,6 +1061,112 @@ class DiscoveryUiTest {
         requests.filter { it.first == "catalog/select" }.forEach { (_, body) ->
             assertThat(body.keys).containsExactly("id", "contentVersion", "entryIds")
         }
+    }
+
+    @Test
+    fun readingLinksChapterAuthorAndExplicitAlternativeWithoutImport() {
+        val guide = work.copy(
+            authorKey = "public-a", sections = listOf("早饭", "夜宵"),
+            items = entries.mapIndexed { index, entry ->
+                CatalogEntry(id = entry.id, name = entry.name, section = if (index < 10) "早饭" else "夜宵")
+            },
+        )
+        val sibling = guide.copy(id = "more", name = "第二份")
+        val container = newContainer(CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(guide))) }
+                "catalog/author" -> buildJsonObject {
+                    put("profile", buildJsonObject { put("nickname", "小橘") })
+                    put("works", Json.encodeToJsonElement(listOf(guide, sibling)))
+                }
+                else -> error(path)
+            }
+        })
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false, onMerchant = {},
+                onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        fun click(tag: String) = compose.waitForTag(tag).performScrollTo().performClick()
+        openSchoolCampus()
+        openGuideCard(guide.id)
+        compose.waitForText("章节目录").performScrollTo().performClick()
+        click("reader_chapter_夜宵")
+        compose.waitForTag("reader_chapter_return").performScrollTo().performClick()
+        click("reader_author")
+        click("public_author_work_more")
+        compose.waitForText("第二份").assertIsDisplayed()
+        click("campus_detail_back")
+        click("public_author_back")
+        click("campus_rec_flip_open")
+        click("reader_add_alternative")
+        compose.waitForCondition("显式加入备选") {
+            runBlocking { container.preferencesRepository.observeDishAlternatives().first().size == 1 }
+        }
+        assertThat(runBlocking { container.database.catalogImportDao().all() }).isEmpty()
+    }
+
+    @Test
+    fun searchExpandsOnlyOnRequestAndReturnsToTheSameQuery() {
+        val container = newContainer(CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work, otherWork))) }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                else -> error(path)
+            }
+        })
+        runBlocking { container.preferencesRepository.setPreferredCampus("大学", "东区") }
+        compose.setThemedContent {
+            CampusListsHost(container = container, startInCreator = false,
+                onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("campus_guide_card_work-1")
+        compose.waitForTag("campus_discovery_search").performTextInput("烧烤摊")
+        compose.waitForText("其他地点有 1 份相关食单").performScrollTo().performClick()
+        compose.onNodeWithTag("campus_guide_card_work-2").assertDoesNotExist()
+        compose.waitForText(SelectedCampus("学院", "西区").displayName).performScrollTo().performClick()
+        compose.waitForTag("discovery_mode_MERCHANTS").performClick()
+        compose.waitForText("烧烤摊 · 《夜宵》").performScrollTo().performClick()
+        compose.waitForTag("campus_detail_back").performScrollTo().performClick()
+        compose.waitForTag("campus_discovery_search").assertTextContains("烧烤摊")
+        compose.waitForText("烧烤摊 · 《夜宵》").assertExists()
+        assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() })
+            .isEqualTo(SelectedCampus("大学", "东区"))
+    }
+
+    @Test
+    fun browsingAnotherCampusIsTemporaryEvenAfterSearchAndDetail() {
+        val container = newContainer(CampusListService { path, _, _ ->
+            when (path) {
+                "catalog" -> buildJsonObject { put("works", Json.encodeToJsonElement(listOf(work, otherWork))) }
+                "catalog/notices" -> buildJsonObject { put("notices", buildJsonArray {}) }
+                else -> error(path)
+            }
+        })
+        runBlocking { container.preferencesRepository.setPreferredCampus("大学", "东区") }
+        val instance = mutableStateOf(0)
+        compose.setThemedContent {
+            androidx.compose.runtime.key(instance.value) {
+                CampusListsHost(container = container, startInCreator = false,
+                    onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+            }
+        }
+        compose.waitForTag("campus_guide_card_work-1")
+        compose.waitForTag("food_home_location").performClick()
+        compose.waitForTag("location_anywhere").performClick()
+        compose.onNodeWithTag("campus_guide_card_work-1").assertDoesNotExist()
+        compose.onNodeWithTag("campus_guide_card_work-2").assertDoesNotExist()
+        compose.waitForTag("food_home_location").performClick()
+        compose.waitForTag("campus_school_学院").performClick()
+        compose.waitForTag("campus_campus_西区").performClick()
+        compose.onNodeWithTag("campus_discovery_search").performTextInput("夜宵")
+        openGuideCard("work-2")
+        compose.waitForTag("campus_detail_back").performClick()
+        compose.waitForTag("campus_guide_card_work-2")
+        instance.value++
+        compose.waitForTag("campus_guide_card_work-1")
+        compose.onNodeWithTag("campus_guide_card_work-2").assertDoesNotExist()
+        assertThat(runBlocking { container.preferencesRepository.observePreferredCampus().first() })
+            .isEqualTo(SelectedCampus("大学", "东区"))
     }
 
     @Test
@@ -1052,6 +1182,9 @@ class DiscoveryUiTest {
             CampusListsHost(container = container, startInCreator = false, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
         }
 
+        compose.waitForTag("food_home_location").performClick()
+        compose.waitForTag("campus_school_学院").performClick()
+        compose.waitForTag("campus_campus_西区").performClick()
         compose.onNodeWithTag("campus_discovery_search").performTextInput("不存在的清单")
         compose.waitForText("没有找到匹配的食单，换个词试试，或看看其他地区。").assertIsDisplayed()
         // 搜索无结果只给搜索类提示，不引导换词，也不出现网络/未连接误报。
@@ -1216,7 +1349,7 @@ class DiscoveryUiTest {
         val dish = RecommendedDish("打抛饭", reason = "甲推荐")
         val first = work.copy(
             merchants = listOf(CatalogMerchant("e1", "泰岛蛋")),
-            items = listOf(CatalogEntry("e1", "泰岛蛋", recommendedDish = dish)),
+            items = listOf(CatalogEntry("e1", "泰岛蛋", placeId = "shared-site", recommendedDish = dish)),
         )
         val second = first.copy(id = "w2", author = "乙", items = listOf(
             first.items.single().copy(recommendedDish = dish.copy(reason = "乙推荐")),
@@ -1271,7 +1404,7 @@ class DiscoveryUiTest {
     @Test
     fun aggregationModesShowAggregatedMerchantAndDishCardsWithoutContacts() {
         fun entry(id: String, name: String, ruleNote: String, dish: RecommendedDish) = CatalogEntry(
-            id = id, name = name, ruleNote = ruleNote, recommendedDish = dish,
+            id = id, name = name, placeId = "shared-site", ruleNote = ruleNote, recommendedDish = dish,
         )
         fun aggWork(id: String, author: String, entries: List<CatalogEntry>) = CatalogWork(
             id = id, school = "大学", campus = "东区", name = author + "合集", author = author,
@@ -1392,12 +1525,17 @@ class DiscoveryUiTest {
             )
         }
 
-        compose.waitForTag("food_home_location").assertIsDisplayed()
+        compose.waitForTag("food_home_location").assertIsDisplayed().performClick()
+        compose.waitForTag("campus_school_学院").performClick()
+        compose.waitForTag("campus_campus_西区").performClick()
         openGuideCard("work-2")
         compose.waitForText("夜宵").assertIsDisplayed()
         compose.onNodeWithText("编辑我的食单").assertDoesNotExist()
         compose.onNodeWithTag("campus_detail_back").performClick()
 
+        compose.waitForTag("food_home_location").performClick()
+        compose.waitForTag("location_anywhere").performClick()
+        openSchoolCampus()
         openGuideCard("work-1")
         compose.waitForTag("campus_detail_edit_own_work").assertIsDisplayed().performClick()
         compose.waitForTag("food_list_editor_screen").assertIsDisplayed()

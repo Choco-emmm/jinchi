@@ -292,8 +292,16 @@ fun MerchantManagementTab(
         }
     }
 
+    val imports by remember(container) { container.database.catalogImportDao().observe() }.collectAsState(emptyList())
+    var source by rememberSaveable { mutableStateOf<String?>(null) }
+    val listNames = imports.associate { it.workId to it.name }
+    val activeSource = source?.takeIf { it in listNames }
+    val importedIds = imports.filter { it.workId == activeSource }.mapTo(mutableSetOf()) { it.merchantId }
     MerchantDirectory(
-        merchants = filteredMerchants,
+        merchants = if (activeSource == null) filteredMerchants else filteredMerchants.filter { it.merchant.id in importedIds },
+        sourceNames = listNames,
+        activeSource = activeSource,
+        selectSource = { source = it },
         artHistory = rememberMerchantArtHistory(container),
         smartIds = eligible,
         onOpenSmart = onOpenSmart,
@@ -437,6 +445,9 @@ internal fun MerchantDirectory(
     onWriteList: (() -> Unit)? = null,
     preferredSchool: String? = null,
     preferredCampus: String? = null,
+    sourceNames: Map<String, String> = emptyMap(),
+    activeSource: String? = null,
+    selectSource: (String?) -> Unit = {},
 ) {
     var activeSubTab by rememberSaveable { mutableStateOf(0) }
     val pages = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
@@ -710,7 +721,7 @@ internal fun MerchantDirectory(
                     }
                 }
                 item("merchant_filter_header") {
-                    MerchantControls(filter, onFilterChange, groups, sort, onSortChange)
+                    MerchantControls(filter, onFilterChange, groups, sort, onSortChange, sourceNames, activeSource, selectSource)
                     val ready = merchants.filter { it.merchant.id in smartIds }
                     if (ready.isNotEmpty()) {
                         val readyIds = ready.map { it.merchant.id }
@@ -993,6 +1004,9 @@ private fun MerchantControls(
     groups: List<CustomGroup>,
     sort: MerchantSort,
     sortBy: (MerchantSort) -> Unit,
+    sourceNames: Map<String, String>,
+    activeSource: String?,
+    selectSource: (String?) -> Unit,
 ) {
     var sorting by remember { mutableStateOf(false) }
     var filtering by remember { mutableStateOf(false) }
@@ -1017,7 +1031,7 @@ private fun MerchantControls(
     val ink = PosterPalette.ink
     val muted = PosterPalette.muted
     val orange = PosterPalette.merchantAction
-    val active = filter.groupId != null || filter.includeArchived || filter.venueKind != null ||
+    val active = activeSource != null || filter.groupId != null || filter.includeArchived || filter.venueKind != null ||
         (filter.stance != null && !favorite)
     Row(
         modifier = Modifier
@@ -1106,7 +1120,24 @@ private fun MerchantControls(
                         change(next)
                     })
                 }
-                option("重置筛选", false, MerchantFilter(query = filter.query))
+                DropdownMenuItem({ Text("重置筛选") }, {
+                    filtering = false
+                    selectSource(null)
+                    change(MerchantFilter(query = filter.query))
+                })
+                if (sourceNames.isNotEmpty()) {
+                    Text("来自食单", Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelSmall)
+                    sourceNames.forEach { (id, name) ->
+                        DropdownMenuItem(
+                            text = { Text(if (activeSource == id) "✓ $name" else name) },
+                            onClick = {
+                                filtering = false
+                                selectSource(if (activeSource == id) null else id)
+                            },
+                            modifier = Modifier.testTag("merchant_source_$id"),
+                        )
+                    }
+                }
                 if (filter.supplyMode == SupplyMode.ON_SITE) {
                     OnSiteKind.entries.forEach { kind ->
                         val checked = filter.venueKind == kind

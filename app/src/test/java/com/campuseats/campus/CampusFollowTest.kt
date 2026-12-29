@@ -96,6 +96,30 @@ class CampusFollowTest {
     )
 
     @Test
+    fun scopedPreviewNeverIncludesOtherShopsAndRetainsUnselectedChanges(): Unit = runBlocking {
+        val dir = tempFolder.newFolder()
+        val app = newContainer(dir)
+        val a = oldMerchant("甲")
+        val b = oldMerchant("乙")
+        val base = delivery(1, listOf("a" to a, "b" to b))
+        val updated = delivery(2, listOf("a" to a, "b" to b.copy(ruleNote = "仅乙变化")))
+        val old = work(1, listOf("a" to "甲", "b" to "乙"))
+        val latest = old.copy(contentVersion = 2)
+        val followed = app.campusFollowStore.follow(
+            old, base, 1L, FollowMode.FOLLOW_ONLY, FollowScope(FollowScopeKind.SELECTED_ENTRIES, listOf("a")),
+        )
+        val preview = app.campusCatalogUpdateService.preview(followed, latest, updated)
+        assertThat(preview.latest.entryIds).containsExactly("a")
+        assertThat(preview.hasChanges).isFalse()
+        val next = delivery(3, listOf("a" to a.copy(ruleNote = "改了"), "c" to oldMerchant("丙")))
+        val partial = adoptedBaseline(base, next, emptySet(), emptySet(), mapOf("a" to setOf(ShareableField.RULE_NOTE)))
+        val diff = buildCatalogUpdatePreview(latest.copy(contentVersion = 3), partial, next)
+        assertThat(diff.added.map { it.first }).containsExactly("c")
+        assertThat(diff.removed.map { it.entryId }).containsExactly("b")
+        assertThat(diff.updated).isEmpty()
+    }
+
+    @Test
     fun timeOnlyPreviewKeepsDeliveredContactsAndBothBaselinesAcrossReopen(): Unit = runBlocking {
         val dir = tempFolder.newFolder()
         val app = newContainer(dir, persistent = true)
@@ -378,6 +402,17 @@ class CampusFollowTest {
         val after = container.merchantRepository.getMerchant(localId)!!.merchant
         assertThat(after.ruleNote).isEqualTo("第9版规则")
         assertThat(after.bookingWindowRules.single().cutoffMinuteOfDay).isEqualTo(11 * 60)
+
+        val partial = container.campusFollowStore.get("work-updates")!!
+        val pending = container.campusCatalogUpdateService.preview(partial, work9, v9)
+        assertThat(pending.updated.single().cleanChanges.map { it.field }).containsExactly(ShareableField.BOOKING_WINDOWS)
+        val second = container.campusCatalogUpdateService.apply(
+            work9, v9, CatalogUpdateSelection(updatedFields = mapOf("e1" to setOf(ShareableField.BOOKING_WINDOWS))),
+        )
+        assertThat(second.result.updated).containsExactly("老张轻食")
+        assertThat(second.followed.pendingChanges).isFalse()
+        assertThat(container.merchantRepository.getMerchant(localId)!!.merchant.bookingWindowRules.single().cutoffMinuteOfDay)
+            .isEqualTo(10 * 60)
 
         // New follow at v10: local window manually changed, attempting to adopt the author's window is a conflict.
         val followed10 = container.campusFollowStore.get("work-updates")!!

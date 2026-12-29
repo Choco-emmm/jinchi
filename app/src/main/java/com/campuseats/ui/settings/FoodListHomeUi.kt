@@ -16,6 +16,12 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import com.campuseats.campus.SavedHomeLocation
+import com.campuseats.campus.REGION_GZ_UNIVERSITY_TOWN
+import com.campuseats.storage.backup.ENTRY_KIND_PLACE
+import com.campuseats.campus.browseChoices
+import com.campuseats.campus.discoveryTopics
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -105,8 +111,14 @@ internal fun FoodListPrototypeHome(
     mode: DiscoveryMode,
     onModeChange: (DiscoveryMode) -> Unit,
     schoolOptions: List<String>,
-    campusOptions: List<String>,
     onPickLocation: (String?, String?) -> Unit,
+    currentLocation: SavedHomeLocation,
+    homeLocation: SavedHomeLocation?,
+    regions: List<SavedHomeLocation.Region>,
+    onBrowse: (SavedHomeLocation) -> Unit,
+    onSaveLocation: () -> Unit,
+    openSource: (CatalogRecommendation) -> Unit,
+    searchResults: @Composable () -> Unit,
     selectedCategory: String?,
     onCategoryChange: (String?) -> Unit,
     follows: List<com.campuseats.campus.FollowedList>,
@@ -136,7 +148,10 @@ internal fun FoodListPrototypeHome(
     val line = if (dark) PosterPalette.darkLine else HomeLine
     var showLocation by remember { mutableStateOf(false) }
     val isCampus = !school.isNullOrBlank()
+    fun regionLabel(region: SavedHomeLocation.Region) =
+        if (region.region == REGION_GZ_UNIVERSITY_TOWN) "广州大学城" else region.region
     val locationLabel = when {
+        currentLocation is SavedHomeLocation.Region -> regionLabel(currentLocation)
         school.isNullOrBlank() -> "不限地点"
         campus.isNullOrBlank() -> school
         else -> "$school · $campus"
@@ -148,21 +163,44 @@ internal fun FoodListPrototypeHome(
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
             containerColor = cream,
         ) {
-            FoodListLocationPicker(
-                school = school,
-                campus = campus,
-                schoolOptions = schoolOptions,
-                campusOptions = campusOptions,
-                ink = ink,
-                muted = muted,
-                line = line,
-                onPick = { nextSchool, nextCampus ->
-                    onPickLocation(nextSchool, nextCampus)
-                    if (nextSchool == null || nextCampus != null || campusOptionsFor(nextSchool, works).isEmpty()) {
-                        showLocation = false
+            Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                var pickingSchool by remember { mutableStateOf(school) }
+                val options = pickingSchool?.let { campusOptionsFor(it, works) }.orEmpty()
+                FoodListLocationPicker(
+                    school = pickingSchool,
+                    campus = if (pickingSchool == school) campus else null,
+                    schoolOptions = schoolOptions,
+                    campusOptions = options,
+                    ink = ink, muted = muted, line = line,
+                    onPick = { nextSchool, nextCampus ->
+                        if (nextSchool != null && nextCampus == null && campusOptionsFor(nextSchool, works).isNotEmpty()) {
+                            pickingSchool = nextSchool
+                        } else {
+                            onPickLocation(nextSchool, nextCampus)
+                            showLocation = false
+                        }
+                    },
+                )
+                regions.forEach { region ->
+                    TextButton({ onBrowse(region); showLocation = false }, Modifier.padding(horizontal = 12.dp)) {
+                        Text(regionLabel(region))
                     }
-                },
-            )
+                }
+                if (homeLocation != null && currentLocation != homeLocation) {
+                    Row(Modifier.padding(horizontal = 12.dp)) {
+                        if (homeLocation != SavedHomeLocation.Unset) {
+                            TextButton({ onBrowse(homeLocation); showLocation = false }, Modifier.testTag("browse_home")) {
+                                Text("回常用")
+                            }
+                        }
+                        if (currentLocation != SavedHomeLocation.Unset) {
+                            TextButton({ onSaveLocation(); showLocation = false }, Modifier.testTag("browse_save")) {
+                                Text("将$locationLabel 设为常用")
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -273,6 +311,7 @@ internal fun FoodListPrototypeHome(
         } else {
             FoodListCategories(
                 isCampus = isCampus,
+                hasGroup = campusWorks.any { "团餐" in it.discoveryTopics() },
                 selectedCategory = selectedCategory,
                 onCategoryChange = onCategoryChange,
                 ink = ink,
@@ -318,20 +357,26 @@ internal fun FoodListPrototypeHome(
                 }
             }
             CatalogStatus.Loaded -> {
+                if (query.isNotBlank()) searchResults()
                 if (works.isEmpty()) {
                     EmptyHomeState(ink = ink, muted = muted, onOpenDraft = onOpenDraft, onOpenMyLists = onOpenMyLists)
-                } else if (mode == DiscoveryMode.MERCHANTS) {
-                    if (aggregation.merchants.isEmpty()) {
+                } else if (query.isNotBlank() && mode != DiscoveryMode.LISTS) {
+                    // 上方已经按实际命中对象展示结果。
+                } else if (mode == DiscoveryMode.MERCHANTS || mode == DiscoveryMode.PLACES) {
+                    val entries = aggregation.merchants.filter {
+                        (it.entryKind == ENTRY_KIND_PLACE) == (mode == DiscoveryMode.PLACES)
+                    }
+                    if (entries.isEmpty()) {
                         Text("该校区暂无同学推荐的商家，可切换地点或调整关键词后再试。", color = muted)
                     } else {
-                        aggregation.merchants.forEach { AggregatedPlaceCard(it, container) }
+                        entries.forEach { AggregatedPlaceCard(it, container, openSource) }
                     }
                 } else if (mode == DiscoveryMode.DISHES) {
                     if (aggregation.dishes.isEmpty()) {
                         Text("该校区暂无同学推荐的美食，可切换地点或调整关键词后再试。", color = muted)
                     } else {
                         aggregation.dishes.forEach { dish ->
-                            AggregatedDishCard(dish, container, onFollowDish)
+                            AggregatedDishCard(dish, container, openSource, onFollowDish)
                         }
                     }
                 } else {
@@ -350,6 +395,7 @@ internal fun FoodListPrototypeHome(
                         onBulkWorksChange = onBulkWorksChange,
                         onOpenBulkPreview = onOpenBulkPreview,
                         onOpenWork = onOpenWork,
+                        onBrowseNearby = { showLocation = true },
                         onOpenMyLists = onOpenMyLists,
                         onModeChange = onModeChange,
                         onMessage = onMessage,
@@ -395,21 +441,9 @@ private fun FoodListResultHeader(
                 color = muted,
             )
         }
-        if (query.isNotBlank()) {
-            Text(
-                "搜索「$query」",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
-                color = ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f),
-            )
-        } else {
-            Spacer(Modifier.weight(1f))
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            listOf(DiscoveryMode.MERCHANTS, DiscoveryMode.DISHES).forEach { option ->
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            val options = if (query.isBlank()) DiscoveryMode.entries.drop(1) else DiscoveryMode.entries
+            options.forEach { option ->
                 val selected = mode == option
                 Surface(
                     shape = RoundedCornerShape(999.dp),
@@ -421,8 +455,8 @@ private fun FoodListResultHeader(
                         .testTag("discovery_mode_${option.name}"),
                 ) {
                     Text(
-                        text = if (option == DiscoveryMode.MERCHANTS) "找商家" else "找美食",
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        text = if (option == DiscoveryMode.LISTS) "全部" else option.label,
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 5.dp),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.ExtraBold,
                         color = if (selected) HomeInk else muted,
@@ -487,7 +521,7 @@ private fun FoodListLocationPicker(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("不限地点", Modifier.weight(1f), fontWeight = FontWeight.Bold, color = HomeInk)
-                Text("看全部公开食单", style = MaterialTheme.typography.labelMedium, color = HomeMuted)
+                Text("只看不限地点的食单", style = MaterialTheme.typography.labelMedium, color = HomeMuted)
             }
         }
         if (schoolOptions.isNotEmpty()) {
@@ -542,11 +576,13 @@ private fun FoodListLocationPicker(
 }
 
 private fun campusOptionsFor(school: String, works: List<CatalogWork>): List<String> =
-    works.filter { it.school == school }.map { it.campus }.filter { it.isNotBlank() }.distinct()
+    browseChoices(works).filterIsInstance<SavedHomeLocation.Campus>()
+        .filter { it.selection.school == school }.mapNotNull { it.selection.campus }.distinct()
 
 @Composable
 private fun FoodListCategories(
     isCampus: Boolean,
+    hasGroup: Boolean,
     selectedCategory: String?,
     onCategoryChange: (String?) -> Unit,
     ink: Color,
@@ -554,11 +590,17 @@ private fun FoodListCategories(
     paper: Color,
     line: Color,
 ) {
-    val categories = listOf(
+    val categories = if (isCampus) listOf(
         HomeCategory("团餐", R.drawable.food_r03_thai_basil_rice, PosterPalette.categoryGroup),
         HomeCategory("食堂", R.drawable.food_g02_bowl, PosterPalette.categoryCanteen),
         HomeCategory("外卖", R.drawable.food_w02_sandwich, PosterPalette.categoryTakeout),
         HomeCategory("周边", R.drawable.food_d01_boba, PosterPalette.categoryNearby),
+    ) else listOf(
+        HomeCategory("到店", R.drawable.food_c04_dumpling_boiled, PosterPalette.categoryGroup),
+        HomeCategory("外卖", R.drawable.food_w02_sandwich, PosterPalette.categoryTakeout),
+        if (hasGroup) HomeCategory("团餐", R.drawable.food_r03_thai_basil_rice, PosterPalette.categoryCanteen)
+        else HomeCategory("烘焙", R.drawable.food_b10_croissant, PosterPalette.categoryCanteen),
+        HomeCategory("更多", null, PosterPalette.categoryNearby),
     )
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -622,6 +664,7 @@ private fun FoodListFeed(
     bulkWorks: Set<String>,
     onBulkWorksChange: (Set<String>) -> Unit,
     onOpenBulkPreview: (List<CatalogWork>) -> Unit,
+    onBrowseNearby: () -> Unit,
     onOpenWork: (CatalogWork) -> Unit,
     onOpenMyLists: () -> Unit,
     onModeChange: (DiscoveryMode) -> Unit,
@@ -633,7 +676,11 @@ private fun FoodListFeed(
     dark: Boolean,
 ) {
     val visible = if (selectedCategory == null) matches else matches.filter { work ->
-        workHomeCategories(work).any { category ->
+        if (selectedCategory == "更多") {
+            val primary = if (campusWorks.any { "团餐" in it.discoveryTopics() }) "团餐" else "烘焙"
+            return@filter work.discoveryTopics().any { it !in setOf("到店", "外卖", primary) }
+        }
+        selectedCategory in work.discoveryTopics() || workHomeCategories(work).any { category ->
             when (selectedCategory) {
                 "团餐" -> category == "校园团餐" || category == "线上团购" || category == "团餐"
                 "食堂" -> category == "食堂"
@@ -668,7 +715,7 @@ private fun FoodListFeed(
         }
     }
 
-    if (query.isNotBlank()) {
+    if (query.isNotBlank() || bulkMode) {
         if (visible.isEmpty()) {
             Text(
                 "没有找到匹配的食单，换个词试试，或看看其他地区。",
@@ -677,7 +724,7 @@ private fun FoodListFeed(
             )
             return
         }
-        SectionTitle("搜索结果", ink = ink, muted = muted, action = "我的食单 >", onAction = onOpenMyLists)
+        SectionTitle(if (bulkMode) "选择食单" else "搜索结果", ink = ink, muted = muted, action = "我的食单 >", onAction = onOpenMyLists)
         WorkGrid(
             works = visible,
             follows = follows,
@@ -759,13 +806,14 @@ private fun FoodListFeed(
 
     if (visible.isEmpty()) {
         Text("这里暂时没有匹配结果，换个地点或关键词试试。", style = MaterialTheme.typography.bodyMedium, color = muted)
+        TextButton(onBrowseNearby) { Text("看看其他地点") }
     } else if (school == null && works.isNotEmpty()) {
         // 通用版底部留一个逛逛入口，不影响上方主推荐。
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = paper,
             border = BorderStroke(1.dp, line),
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().clickable(onClick = onBrowseNearby),
         ) {
             Row(
                 modifier = Modifier.padding(14.dp),

@@ -1,5 +1,9 @@
 package com.campuseats.ui.lists
 
+import com.campuseats.campus.FavoriteMenuItem
+import com.campuseats.campus.containsFavorite
+import com.campuseats.campus.privateListRecommendation
+import com.campuseats.storage.MealRecord
 import com.campuseats.storage.MenuItem
 import com.campuseats.storage.MerchantStance
 import com.campuseats.storage.Place
@@ -17,16 +21,18 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * 「添加推荐」页面的四个数据来源（C03 · #645）。
+ * 「添加推荐」页面的数据来源（C03 / C24）。
  *
- * 收藏 / 常吃等来源扩展归 C24，不在此处引入。
+ * 收藏与最近吃过复用商家、场所及单品的勾选状态。
  * 编码为显式稳定字符串常量，不使用 `::class.simpleName`。
  */
 enum class AddRecommendationSource(val code: String, val label: String) {
     MERCHANTS("MERCHANTS", "商家"),
     PLACES("PLACES", "场所与档口"),
     MENU_ITEMS("MENU_ITEMS", "现有单品"),
-    MANUAL("MANUAL", "手写未建档");
+    MANUAL("MANUAL", "手写未建档"),
+    FAVORITES("FAVORITES", "我的收藏"),
+    RECENT("RECENT", "最近吃过");
 
     companion object {
         fun fromCode(raw: String?): AddRecommendationSource =
@@ -91,14 +97,17 @@ data class AddRecommendationState(
     val selectedMenuItemIds: Set<String> = emptySet(),
     val manualEntries: List<ManualRecommendationEntry> = emptyList(),
     val selectedManualEntryIds: Set<String> = emptySet(),
+    val favorites: List<FavoriteMenuItem> = emptyList(),
+    val records: List<MealRecord> = emptyList(),
+    val selectedFavoriteIds: Set<String> = emptySet(),
 ) {
     private val existingPlaceIds: Set<String> by lazy {
         buildSet {
             existingDraft.merchants.values.forEach { merchant ->
-                merchant.placeId?.takeIf { it.isNotBlank() }?.let(::add)
+                if (merchant.isPlaceEntry) merchant.placeId?.takeIf { it.isNotBlank() }?.let(::add)
             }
             existingDraft.recommendations.forEach { rec ->
-                rec.sourcePlaceId?.takeIf { it.isNotBlank() }?.let(::add)
+                if (rec.kind == ListRecommendation.KIND_PLACE) rec.sourcePlaceId?.takeIf { it.isNotBlank() }?.let(::add)
             }
         }
     }
@@ -184,7 +193,12 @@ data class AddRecommendationState(
         item.placeId?.let { placeById[it]?.name }.orEmpty()
 
     fun isMerchantInDraft(choice: RulePackChoice): Boolean =
-        choice.id in existingMerchantPlaceKeys
+        choice.id in existingMerchantPlaceKeys || choice.id in savedMerchantIds
+
+    private val savedMerchantIds by lazy {
+        favorites.filter { it.workId == "local:merchant" && existingDraft.containsFavorite(it) }
+            .mapTo(mutableSetOf()) { it.recommendationId }
+    }
 
     fun isPlaceInDraft(place: Place): Boolean =
         place.id in existingMerchantPlaceKeys ||
@@ -207,7 +221,7 @@ data class AddRecommendationState(
         val placeCount = places.count { it.id in selectedPlaceIds && !isPlaceInDraft(it) }
         val itemCount = menuItems.count { it.id in selectedMenuItemIds && !isMenuItemInDraft(it) }
         val manualCount = manualEntries.count { it.id in selectedManualEntryIds && !isManualEntryInDraft(it) }
-        return merchantCount + placeCount + itemCount + manualCount
+        return merchantCount + placeCount + itemCount + manualCount + selectedFavoriteIds.size
     }
 
     private fun visibleOrSelectedMerchantChoices(): List<RulePackChoice> =
@@ -271,6 +285,7 @@ data class AddRecommendationState(
 
     /** 「全选当前结果」：仅勾选当前来源 + 当前筛选下可见且尚未在食单中的条目。 */
     fun selectAllVisible(): AddRecommendationState = when (activeSource) {
+        AddRecommendationSource.FAVORITES, AddRecommendationSource.RECENT -> setPersonalSelection(true)
         AddRecommendationSource.MERCHANTS -> {
             val ids = visibleMerchants().filterNot(::isMerchantInDraft).map { it.id }
             copy(selectedMerchantIds = selectedMerchantIds + ids)
@@ -291,6 +306,7 @@ data class AddRecommendationState(
 
     /** 「取消当前选择」：仅取消当前来源 + 当前筛选下可见条目的勾选，不影响其他来源或被筛选隐藏的已选项。 */
     fun clearVisibleSelection(): AddRecommendationState = when (activeSource) {
+        AddRecommendationSource.FAVORITES, AddRecommendationSource.RECENT -> setPersonalSelection(false)
         AddRecommendationSource.MERCHANTS -> {
             val ids = visibleMerchants().map { it.id }.toSet()
             copy(selectedMerchantIds = selectedMerchantIds - ids)
@@ -389,6 +405,17 @@ data class AddRecommendationState(
                     }
                 }
             }
+
+        // 仅独立的公开快照走此分支。本机收藏已合入相应的商家、场所、单品集合。
+        if (selectedFavoriteIds.isNotEmpty()) {
+            favorites.forEach { favorite ->
+                val rec = favorite.privateListRecommendation()
+                if (rec.id in selectedFavoriteIds && !draft.containsFavorite(favorite) && existingRecIds.add(rec.id)) {
+                    nextRecs += rec
+                    addedCount++
+                }
+            }
+        }
 
         return AddRecommendationResult(
             updatedDraft = draft.copy(

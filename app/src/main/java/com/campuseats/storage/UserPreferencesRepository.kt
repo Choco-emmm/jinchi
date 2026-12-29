@@ -193,6 +193,7 @@ class UserPreferencesRepository(
     private val dataStore: DataStore<Preferences>,
     private val clock: Clock = SystemClock(),
 ) : LocalKeywordStore, PersonalPreferencesBackupStore {
+    internal val browseLocations = com.campuseats.campus.BrowseLocationStore(dataStore)
     private val foodArtKey = stringPreferencesKey("food_art_choices")
 
     private fun decodeFoodArtChoices(encoded: String?): List<FoodArtChoice> =
@@ -797,16 +798,10 @@ class UserPreferencesRepository(
 
     /** 手动选择学校 / 校区；传 null 或空学校清空，校区为空表示该校不区分校区。 */
     suspend fun setPreferredCampus(school: String?, campus: String?) {
-        dataStore.edit { prefs ->
-            if (school.isNullOrBlank()) {
-                prefs.remove(KEY_PREFERRED_SCHOOL)
-                prefs.remove(KEY_PREFERRED_CAMPUS)
-            } else {
-                prefs[KEY_PREFERRED_SCHOOL] = school.trim()
-                if (campus.isNullOrBlank()) prefs.remove(KEY_PREFERRED_CAMPUS)
-                else prefs[KEY_PREFERRED_CAMPUS] = campus.trim()
-            }
-        }
+        browseLocations.updateHomeLocation(
+            if (school.isNullOrBlank()) com.campuseats.campus.SavedHomeLocation.Unset
+            else com.campuseats.campus.SavedHomeLocation.Campus(SelectedCampus(school, campus)),
+        )
     }
 
     /** 观察当前选定的学校 / 校区；未选择时为 null，读取侧不猜测。 */
@@ -1876,6 +1871,8 @@ class UserPreferencesRepository(
             "onboarding_draft_json",
             "preferred_school",
             "preferred_campus",
+            "home_location_kind",
+            "home_location_region",
             "startup_pending",
             "pantry_grid",
             "merchant_sort",

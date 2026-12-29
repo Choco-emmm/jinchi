@@ -34,6 +34,9 @@ data class CatalogEntry(
     val publicIntro: String? = null,
     val recommendedDish: RecommendedDish? = null,
     val section: String? = null,
+    val bookingWindowRules: List<com.campuseats.storage.BookingWindowRule> = emptyList(),
+    val pickupPoints: List<String> = emptyList(),
+    val campusDeliveryRules: List<CampusDeliveryRule> = emptyList(),
 )
 
 @Serializable
@@ -57,6 +60,7 @@ data class CatalogWork(
     val scopeNote: String? = null,
     val sections: List<String> = emptyList(),
     val entryOrder: List<String> = emptyList(),
+    val authorKey: String? = null,
 )
 
 /** Missing state on older servers means not delivered, including an empty contacts array. */
@@ -115,7 +119,13 @@ internal suspend fun CampusListService.readCatalog(checkWorkId: String?): Catalo
         put("scopeVersion", SCOPE_VERSION)
         if (checkWorkId != null) put("checkWorkId", checkWorkId)
     }, null)
-    val works = catalogJson.decodeFromJsonElement<List<CatalogWork>>(response.getValue("works"))
+    val works = decodePublicWorks(response)
+    val removed = response["removedWorkId"] as? JsonPrimitive
+    return CatalogSnapshot(works, removed?.takeIf { it.isString }?.content)
+}
+
+internal fun decodePublicWorks(response: JsonObject): List<CatalogWork> =
+    catalogJson.decodeFromJsonElement<List<CatalogWork>>(response.getValue("works"))
         .map { work ->
             // Earlier servers sent the stable IDs only on the parallel merchants array.
             if (work.items.isEmpty()) return@map work
@@ -125,9 +135,6 @@ internal suspend fun CampusListService.readCatalog(checkWorkId: String?): Catalo
                 item.copy(id = merchant.id)
             })
         }
-    val removed = response["removedWorkId"] as? JsonPrimitive
-    return CatalogSnapshot(works, removed?.takeIf { it.isString }?.content)
-}
 
 suspend fun CampusListService.select(work: CatalogWork, ids: List<String>, shareCode: String? = null): CatalogDelivery {
     if (work.schemaVersion != RULE_PACK_VERSION) throw RulePackFileError(BAD_VERSION)

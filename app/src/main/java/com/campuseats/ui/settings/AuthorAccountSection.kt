@@ -25,6 +25,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.campuseats.campus.CampusServiceError
+import com.campuseats.campus.PublicAuthorInfo
+import com.campuseats.campus.publicAuthorInfo
+import kotlinx.serialization.json.buildJsonObject
 import com.campuseats.core.AppContainer
 import com.campuseats.ui.home.ProfileEntryCard
 import kotlinx.coroutines.CancellationException
@@ -58,6 +61,7 @@ fun AuthorAccountSection(
                 "unconfigured" -> "尚未配置食单服务，可继续以访客身份使用。"
                 "invalid_email" -> "请检查邮箱地址。"
                 "invalid_code" -> "验证码错误或已过期，请重试或重新发送。"
+                "invalid_profile" -> "请缩短简介或地点，去掉联系方式和特殊符号。"
                 "invalid_nickname" -> "请用 1 到 24 个字，避免邮箱、连续长数字或特殊符号。"
                 "wait" -> "请在上次发送 1 分钟后重试。"
                 "login_required" -> "登录已失效，请重新登录。"
@@ -163,6 +167,29 @@ fun AuthorAccountSection(
                         onClick = { scope.launch { runAction("昵称已保存") { account.rename(active.id, nickname) } } },
                         enabled = !busy && nickname.isNotBlank() && nickname.trim() != active.nickname,
                     ) { Text("保存昵称") }
+                    var info by remember(active.id) { mutableStateOf<PublicAuthorInfo?>(null) }
+                    if (info == null) {
+                        TextButton(enabled = !busy, onClick = {
+                            scope.launch { runAction("") {
+                                info = account.post(active.id, "auth/profile", buildJsonObject {}).publicAuthorInfo()
+                            } }
+                        }) { Text("编辑公开简介与地点") }
+                    }
+                    info?.let { profile ->
+                        Text("以下内容将在作者主页公开，均可留空。", style = MaterialTheme.typography.bodySmall)
+                        OutlinedTextField(profile.bio, { info = profile.copy(bio = it.take(100)) },
+                            label = { Text("简介") }, enabled = !busy, singleLine = true)
+                        OutlinedTextField(profile.school, { info = profile.copy(school = it.take(40)) },
+                            label = { Text("学校") }, enabled = !busy, singleLine = true)
+                        OutlinedTextField(profile.campus, { info = profile.copy(campus = it.take(40)) },
+                            label = { Text("校区") }, enabled = !busy, singleLine = true)
+                        Button(enabled = !busy, onClick = {
+                            scope.launch { runAction("公开资料已保存") {
+                                account.post(active.id, "auth/profile", profile.fields())
+                                info = null
+                            } }
+                        }) { Text("保存公开资料") }
+                    }
                     TextButton(
                         onClick = { scope.launch { runAction("已退出登录") { account.logout() } } },
                         enabled = !busy,

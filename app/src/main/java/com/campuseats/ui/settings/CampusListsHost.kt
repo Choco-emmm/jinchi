@@ -6,7 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -19,6 +19,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -38,7 +39,7 @@ import com.campuseats.campus.CatalogWork
 import com.campuseats.campus.FavoriteMenuItem
 import com.campuseats.campus.PartialSubmitOutcome
 import com.campuseats.campus.SavedPublicWork
-import com.campuseats.campus.refreshSavedPublicWork
+import com.campuseats.storage.backup.ListRecommendation
 import com.campuseats.campus.adoptFeedback
 import com.campuseats.campus.DraftMergeSelection
 import com.campuseats.campus.DraftUpdatePreview
@@ -106,6 +107,7 @@ internal fun CampusListsHost(
         else -> if (startInCreator) Section.CREATOR else Section.DISCOVER
     }
     var section by rememberSaveable { mutableStateOf(initialSection) }
+    var savedToOpen by remember { mutableStateOf<String?>(null) }
     var myListsSearchQuery by rememberSaveable { mutableStateOf("") }
     val myListsScrollState = rememberScrollState()
     var drafts by remember { mutableStateOf(emptyList<CampusListDraft>()) }
@@ -136,7 +138,6 @@ internal fun CampusListsHost(
     var pendingResume by remember { mutableStateOf<com.campuseats.storage.backup.PendingListImports.Entry?>(null) }
     var showDraftBackupDialog by remember { mutableStateOf(false) }
     var mySavedWorks by remember { mutableStateOf(emptyList<SavedPublicWork>()) }
-    var openSavedWorkId by remember { mutableStateOf<String?>(null) }
     var myFavorites by remember { mutableStateOf(emptyList<FavoriteMenuItem>()) }
     var myImportedCount by remember { mutableIntStateOf(0) }
     var myPendingCount by remember { mutableIntStateOf(0) }
@@ -278,12 +279,18 @@ internal fun CampusListsHost(
         }
     }
 
+    val favoriteRevision by container.menuItemFavoriteStore.updates.collectAsState()
+    LaunchedEffect(section, favoriteRevision) {
+        if (section == Section.CREATOR) {
+            runCatchingUnlessCancelled { container.menuItemFavoriteStore.list() }
+                .onSuccess { myFavorites = it }
+        }
+    }
+
     LaunchedEffect(section, draftRefresh, publicationRefresh, syncRefresh) {
         if (section == Section.CREATOR || embedded) {
             runCatchingUnlessCancelled { container.workFavoriteStore.list() }
                 .onSuccess { mySavedWorks = it }
-            runCatchingUnlessCancelled { container.menuItemFavoriteStore.list() }
-                .onSuccess { myFavorites = it }
             runCatchingUnlessCancelled { container.database.catalogImportDao().all().size }
                 .onSuccess { myImportedCount = it }
             runCatchingUnlessCancelled { container.pendingListImports.entries().size }
@@ -577,6 +584,7 @@ internal fun CampusListsHost(
         }
         FoodListEditorScreen(
             controller = autosaveController,
+            recommendationContainer = container,
             initialFixTarget = editorTarget,
             onFixTargetOpened = { editorTarget = null },
             catalog = activeEditorCatalog,
@@ -667,6 +675,26 @@ internal fun CampusListsHost(
                 hasGroupBuyMerchants = successState.hasGroupBuyMerchants,
             )
         }
+        var flipping by remember(successState) { mutableStateOf(false) }
+        if (flipping && successState.items.isNotEmpty()) {
+            val deck = remember(successState) { successState.items.distinctBy { it.localId }.shuffled() }
+            var index by remember { mutableStateOf(0) }
+            val item = deck[index]
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { flipping = false },
+                title = { Text(item.name) },
+                text = { Text("来自《${successState.listName}》 · 本次导入 ${deck.size} 家") },
+                confirmButton = {
+                    androidx.compose.material3.Button(onClick = { flipping = false; onMerchant(item.localId) }) {
+                        Text("查看商家")
+                    }
+                },
+                dismissButton = {
+                    if (deck.size > 1) TextButton(onClick = { index = (index + 1) % deck.size }) { Text("再翻一张") }
+                    else TextButton(onClick = { flipping = false }) { Text("返回") }
+                },
+            )
+        }
         CatalogImportSuccessGuide(
             state = successState,
             goal = goal,
@@ -687,8 +715,7 @@ internal fun CampusListsHost(
             },
             onOpenMerchant = onMerchant,
             onStartFlipping = {
-                importSuccessJson = null
-                onStartFlipping()
+                if (successState.items.isNotEmpty()) flipping = true else onStartFlipping()
             },
             onBrowseList = {
                 importSuccessJson = null
@@ -786,32 +813,37 @@ internal fun CampusListsHost(
                 }
             }
             when (section) {
-                Section.DISCOVER -> Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(if (embedded) 0.dp else 16.dp),
-                    verticalArrangement = Arrangement.spacedBy(if (embedded) 0.dp else 12.dp),
-                ) {
-                    DiscoverLists(
-                        container, onUpdate, onMessage,
-                        receiveFromInbox = startSection == "receive" || resumeCode,
-                        onOpenDraft = { draft ->
-                            section = Section.CREATOR
-                            edit(draft)
-                        },
-                        onEditWork = { owner, work ->
-                            section = Section.CREATOR
-                            editPublishedWork(owner, work)
-                        },
-                        onImported = { section = Section.IMPORTED },
-                        onImportSuccess = { state ->
-                            importSuccessJson = Json.encodeToString(state)
-                            section = Section.IMPORTED
-                        },
-                        pendingResume = pendingResume,
-                        onResumeConsumed = { pendingResume = null },
-                        onOpenMyLists = { section = Section.CREATOR },
-                        openWorkId = openSavedWorkId,
-                        onOpenWorkConsumed = { openSavedWorkId = null },
-                    )
+                Section.DISCOVER -> {
+                    val readerScroll = rememberScrollState()
+                    Column(
+                        Modifier.verticalScroll(readerScroll).padding(if (embedded) 0.dp else 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (embedded) 0.dp else 12.dp),
+                    ) {
+                        DiscoverLists(
+                            container, onUpdate, onMessage,
+                            onOpenMyLists = { section = Section.CREATOR },
+                            savedToOpen = savedToOpen,
+                            onSavedConsumed = { savedToOpen = null },
+                            readerScroll = readerScroll,
+                            onCreateList = { section = Section.CREATOR; edit(null) },
+                            receiveFromInbox = startSection == "receive" || resumeCode,
+                            onOpenDraft = { draft ->
+                                section = Section.CREATOR
+                                edit(draft)
+                            },
+                            onEditWork = { owner, work ->
+                                section = Section.CREATOR
+                                editPublishedWork(owner, work)
+                            },
+                            onImported = { section = Section.IMPORTED },
+                            onImportSuccess = { state ->
+                                importSuccessJson = Json.encodeToString(state)
+                                section = Section.IMPORTED
+                            },
+                            pendingResume = pendingResume,
+                            onResumeConsumed = { pendingResume = null },
+                        )
+                    }
                 }
                 Section.IMPORTED -> Column(
                     Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
@@ -874,37 +906,40 @@ internal fun CampusListsHost(
                             onBack
                         },
                         savedWorks = mySavedWorks,
-                        favoritePlaces = myFavorites.count { it.kind != com.campuseats.storage.backup.ListRecommendation.KIND_ITEM },
-                        favoriteItems = myFavorites.count { it.kind == com.campuseats.storage.backup.ListRecommendation.KIND_ITEM },
+                        favoritePlaces = myFavorites.count { it.kind != ListRecommendation.KIND_ITEM },
+                        favoriteItems = myFavorites.count { it.kind == ListRecommendation.KIND_ITEM },
                         importedCount = myImportedCount,
                         pendingCount = myPendingCount,
                         favoritesContent = {
-                            SavedItemsSection(container, author?.id, onMessage, embedded = true)
+                            var dishesOnly by rememberSaveable { mutableStateOf<Boolean?>(null) }
+                            val shown = myFavorites.filter { star ->
+                                val isDish = star.kind == ListRecommendation.KIND_ITEM
+                                (dishesOnly == null || dishesOnly == isDish) &&
+                                    star.name.contains(myListsSearchQuery.trim(), ignoreCase = true)
+                            }
+                            Row {
+                                listOf(false, true).forEach { dishes ->
+                                    val label = if (dishes) "单品" else "商家"
+                                    TextButton(onClick = { dishesOnly = if (dishesOnly == dishes) null else dishes }) {
+                                        Text(if (dishesOnly == dishes) "✓ $label" else label)
+                                    }
+                                }
+                            }
+                            if (shown.isEmpty()) Text(if (myFavorites.isEmpty()) "还没有收藏的商家或单品" else "暂无匹配的收藏")
+                            SavedItemsRows(container, author?.id, shown, onMessage) { draftRefresh++ }
                         },
                         onRemoveSavedWork = { id ->
                             scope.launch {
-                                runCatchingUnlessCancelled { container.workFavoriteStore.remove(id) }
-                                    .onSuccess { mySavedWorks = container.workFavoriteStore.list() }
+                                runCatchingUnlessCancelled {
+                                    check(container.workFavoriteStore.remove(id))
+                                    container.workFavoriteStore.list()
+                                }.onSuccess { mySavedWorks = it }
+                                    .onFailure { onMessage("未能移出收藏，请重试") }
                             }
                         },
                         onOpenSavedWork = { id ->
-                            scope.launch {
-                                runCatchingUnlessCancelled {
-                                    refreshSavedPublicWork(id, container.workFavoriteStore, container.campusListService)
-                                }.onSuccess { published ->
-                                    mySavedWorks = container.workFavoriteStore.list()
-                                    if (published == null) {
-                                        onMessage("暂时无法查看最新版本，已保留收藏")
-                                    } else {
-                                        catalogWorks = catalogWorks.map { if (it.id == id) published else it }
-                                        openSavedWorkId = id
-                                        section = Section.DISCOVER
-                                        onMessage("已打开《${published.name}》")
-                                    }
-                                }.onFailure {
-                                    onMessage("暂时无法查看最新版本，已保留收藏")
-                                }
-                            }
+                            savedToOpen = id
+                            section = Section.DISCOVER
                         },
                         onCreateQuickDraft = { name ->
                             if (!busy) {

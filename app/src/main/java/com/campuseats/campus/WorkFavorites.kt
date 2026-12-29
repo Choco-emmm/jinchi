@@ -33,7 +33,7 @@ data class SavedPublicWork(
 
 private fun CatalogWork.summary(now: Long) = SavedPublicWork(
     id, name, author, SavedPublicWork.ACTIVE,
-    school, campus, effectiveScopeKind(), region, contentVersion, merchants.size, now,
+    school, campus, effectiveScopeKind(), region, contentVersion, merchants.size + recommendations.size, now,
 )
 
 class WorkFavoriteStore(private val directory: File) {

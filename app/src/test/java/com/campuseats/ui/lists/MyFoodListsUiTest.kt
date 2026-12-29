@@ -9,7 +9,6 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
-import androidx.compose.ui.test.performScrollToIndex
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTextReplacement
 import androidx.datastore.core.DataStoreFactory
@@ -18,6 +17,7 @@ import androidx.datastore.preferences.core.PreferencesSerializer
 import androidx.test.core.app.ApplicationProvider
 import com.campuseats.campus.AuthorWork
 import com.campuseats.campus.CampusListService
+import com.campuseats.campus.FavoriteMenuItem
 import com.campuseats.campus.Submission
 import com.campuseats.core.AppContainer
 import com.campuseats.storage.UserPreferencesRepository
@@ -164,6 +164,29 @@ class MyFoodListsUiTest {
     )
 
     @Test
+    fun myFavoritesBannerFiltersIndividualStarsByKindAndQuery() {
+        val container = newContainer()
+        runBlocking {
+            container.menuItemFavoriteStore.add(FavoriteMenuItem("guide", "早餐", "a", "MERCHANT", "云杉面包房"))
+            container.menuItemFavoriteStore.add(FavoriteMenuItem("guide", "早餐", "b", "ITEM", "黑麦贝果"))
+        }
+        compose.setThemedContent {
+            CampusListsHost(container, startInCreator = true, onMerchant = {}, onUpdate = {}, onBack = {}, onMessage = {})
+        }
+        compose.waitForTag("saved_items").performClick()
+        compose.waitForText("云杉面包房").assertIsDisplayed()
+        compose.waitForText("黑麦贝果").assertIsDisplayed()
+        compose.onNodeWithText("单品").performClick()
+        compose.onNodeWithText("云杉面包房").assertDoesNotExist()
+        compose.onNodeWithText("黑麦贝果").assertIsDisplayed()
+        compose.onNodeWithTag("my_food_lists_search").performTextInput("面包房")
+        compose.waitForText("暂无匹配的收藏").assertIsDisplayed()
+        compose.onNodeWithText("商家").performClick()
+        compose.waitForText("云杉面包房").assertIsDisplayed()
+        compose.onNodeWithText("黑麦贝果").assertDoesNotExist()
+    }
+
+    @Test
     fun emptyStateOffersStartWritingCtaAndCreatesPrivateDraftOffline() {
         val container = newContainer()
         compose.setContent { CampusEatsApp(container) }
@@ -179,7 +202,7 @@ class MyFoodListsUiTest {
         compose.onNodeWithTag("my_food_lists_quick_create_confirm").performClick()
 
         compose.waitForText("深夜糖水清单").assertIsDisplayed()
-        compose.onNodeWithText("私人").assertIsDisplayed()
+        compose.onNodeWithText("私人").assertDoesNotExist()
 
         val saved = runBlocking { container.campusListDraftStore.list() }
         assertThat(saved).hasSize(1)
@@ -400,7 +423,7 @@ class MyFoodListsUiTest {
         }
 
         compose.waitForText("跨重启食单").assertIsDisplayed()
-        compose.onNodeWithText("私人").assertIsDisplayed()
+        compose.onNodeWithText("私人").assertDoesNotExist()
         compose.onNodeWithText("跨重启食单").performClick()
         compose.waitForTag("food_list_editor_title").performClick()
         compose.waitForTag("food_list_editor_title_input").performTextReplacement("跨重启食单已更新")
@@ -411,5 +434,6 @@ class MyFoodListsUiTest {
         val persisted = runBlocking { restartedContainer.campusListDraftStore.list() }
         assertThat(persisted.single().name).isEqualTo("跨重启食单已更新")
         assertThat(persisted.single().id).isEqualTo(draft.id)
+        assertThat(persisted.single().isPrivateList).isTrue()
     }
 }

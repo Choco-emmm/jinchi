@@ -43,6 +43,8 @@ data class FlipCandidate(
 )
 
 class MenuItemFavoriteStore(private val directory: File) {
+    internal val updates = kotlinx.coroutines.flow.MutableStateFlow(0L)
+    internal val notice = kotlinx.coroutines.flow.MutableStateFlow<String?>(null)
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
 
     private fun fileFor(workId: String, recommendationId: String): File {
@@ -74,18 +76,19 @@ class MenuItemFavoriteStore(private val directory: File) {
         } finally {
             temp.delete()
         }
+        updates.value++
         item
     }
 
     suspend fun remove(workId: String, recommendationId: String): Boolean =
         withContext(Dispatchers.IO) {
             val file = fileFor(workId, recommendationId)
-            !file.exists() || file.delete()
+            (!file.exists() || file.delete()).also { if (it) updates.value++ }
         }
 
     suspend fun toggle(item: FavoriteMenuItem): Boolean = withContext(Dispatchers.IO) {
         if (isFavorite(item.workId, item.recommendationId)) {
-            remove(item.workId, item.recommendationId)
+            check(remove(item.workId, item.recommendationId))
             false
         } else {
             add(item)

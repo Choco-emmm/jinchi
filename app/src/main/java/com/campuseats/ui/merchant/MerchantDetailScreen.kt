@@ -32,8 +32,6 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Link
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material.icons.filled.Unarchive
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -147,6 +145,7 @@ fun MerchantDetailScreen(
     onUpdateDefaultPickupPoints: (List<String>) -> Unit = {},
     onLaunchChannel: (ChannelEntry) -> Unit,
     onLaunchNoteUrl: (String) -> Unit,
+    favoriteEntry: @Composable (MerchantProfile, () -> Unit) -> Unit = { _, _ -> },
     takeoutEntry: @Composable (MerchantProfile) -> Unit = {},
     contacts: @Composable () -> Unit = {},
     feedback: @Composable () -> Unit = {},
@@ -221,9 +220,7 @@ fun MerchantDetailScreen(
     /** B08：联系人分区是否有本机维护或确认导入资料；为空隐藏。 */
     hasContacts: Boolean = false,
     shareAction: @Composable () -> Unit = {},
-    isFavorite: Boolean = false,
-    onToggleFavorite: (() -> Unit)? = null,
-    onJoinFoodList: (() -> Unit)? = null,
+    membershipEntry: @Composable (MerchantProfile, Boolean) -> Unit = { _, _ -> },
     joinFoodListSheet: @Composable (onDismiss: () -> Unit) -> Unit = {},
 ) {
     var showJoinSheet by remember { mutableStateOf(false) }
@@ -288,15 +285,8 @@ fun MerchantDetailScreen(
                 },
                 actions = {
                     if (profile != null) {
-                        IconButton(
-                            onClick = { onToggleFavorite?.invoke() },
-                            modifier = Modifier.testTag("detail_favorite_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (isFavorite) Icons.Default.Star else Icons.Default.StarBorder,
-                                contentDescription = if (isFavorite) "取消收藏商家" else "收藏商家",
-                                tint = if (isFavorite) PosterPalette.favorite else MaterialTheme.colorScheme.onSurface,
-                            )
+                        Box(Modifier.testTag("detail_favorite_button")) {
+                            favoriteEntry(profile) { showJoinSheet = true }
                         }
                         shareAction()
                         // 低频管理（归档 / 恢复、删除）收进顶栏更多菜单，不随记录区块被推走。
@@ -432,7 +422,7 @@ fun MerchantDetailScreen(
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .clickable {
-                        if (onJoinFoodList != null) onJoinFoodList() else showJoinSheet = true
+                        showJoinSheet = true
                     }
                     .testTag("merchant_join_food_list")
                     .padding(horizontal = 4.dp, vertical = 8.dp),
@@ -447,6 +437,7 @@ fun MerchantDetailScreen(
                 Spacer(Modifier.weight(1f))
                 Text("＋", color = PosterPalette.merchantAction, fontWeight = FontWeight.Bold)
             }
+            membershipEntry(profile, showJoinSheet)
             DetailSectionHeader("概览", "detail_overview_section")
             // Profile overview card
             Card(

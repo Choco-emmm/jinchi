@@ -243,9 +243,6 @@ fun MyFoodListsScreen(
                 } else {
                     Text("还没有收藏的商家或单品", color = muted, style = MaterialTheme.typography.bodySmall)
                 }
-                if (savedWorks.isNotEmpty()) {
-                    Text("收藏的食单", fontWeight = FontWeight.Bold, color = ink)
-                }
             }
         }
 
@@ -569,7 +566,7 @@ private fun MyFoodListGridCard(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f),
             )
-            StatusPill(status = item.status)
+            if (item.status != MyFoodListStatus.PRIVATE) StatusPill(status = item.status)
         }
         item.statusNote?.let { note ->
             Text(
@@ -626,7 +623,8 @@ private fun SavedWorkGridCard(
     muted: Color,
     dark: Boolean,
 ) {
-    val dummy = remember(work.workId) {
+    val gone = work.statusCode == SavedPublicWork.TAKEN_DOWN
+    val dummy = remember(work) {
         CatalogWork(
             id = work.workId,
             school = work.school.orEmpty(),
@@ -647,20 +645,22 @@ private fun SavedWorkGridCard(
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(12.dp))
-            .clickable(onClick = onOpen)
+            .clickable(enabled = !gone, onClick = onOpen)
             .testTag("saved_open_${work.workId}"),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         FoodListCoverCard(
             title = work.name,
             authorLabel = work.author,
-            itemCountLabel = "${work.entryCount ?: 0} 家店",
+            itemCountLabel = if (gone) "" else work.entryCount?.let { "$it 条推荐" }.orEmpty(),
             themeCode = themeCode,
             drawables = drawables,
             compact = true,
         )
         Text(
-            "${work.school.orEmpty()} · ${work.author} · 第${work.contentVersion ?: 1}版",
+            if (gone) "${work.author} · 已下架" else listOfNotNull(
+                work.school?.takeIf { it.isNotBlank() }, work.author, work.contentVersion?.let { "第${it}版" },
+            ).joinToString(" · "),
             style = MaterialTheme.typography.labelSmall,
             color = muted,
             maxLines = 1,

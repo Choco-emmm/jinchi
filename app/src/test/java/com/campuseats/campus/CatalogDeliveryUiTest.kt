@@ -21,10 +21,8 @@ import com.google.common.truth.Truth.assertThat
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.*
-import org.junit.After
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
@@ -52,22 +50,10 @@ class CatalogDeliveryUiTest {
         schemaVersion = RULE_PACK_VERSION, senderAppVersion = AppVersion.current, merchants = entries,
     )
 
-    private val dbs = mutableListOf<com.campuseats.storage.db.CampusEatsDatabase>()
-    private val scopes = mutableListOf<CoroutineScope>()
-
-    @After
-    fun closeExtras() {
-        scopes.forEach { it.cancel() }
-        dbs.forEach { it.close() }
-        scopes.clear()
-        dbs.clear()
-    }
-
     private fun newContainer(service: CampusListService): AppContainer {
         val db = TestFixtures.newInMemoryDb(context)
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-        dbs += db
-        scopes += scope
+        resources.register(db, scope)
         return AppContainer(
             clock = FakeClock(1_760_000_000_000L),
             database = db,
@@ -306,7 +292,7 @@ class CatalogDeliveryUiTest {
 
     @Test
     fun importedListsShowsDisabledContactNoticeWithoutTouchingLocalContactsOrBindings() {
-        val noticeBodies = mutableListOf<JsonObject>()
+        val noticeBodies = java.util.concurrent.CopyOnWriteArrayList<JsonObject>()
         val service = CampusListService { path, body, token ->
             assertThat(token).isNull()
             when (path) {
@@ -360,7 +346,9 @@ class CatalogDeliveryUiTest {
             .containsExactly("local_keep")
         compose.onNodeWithText("查看本机商家").performScrollTo().performClick()
         assertThat(opened).containsExactly(localId)
+        val beforeRefresh = noticeBodies.size
         compose.onNodeWithText("刷新已导入与停用提醒").performScrollTo().performClick()
+        compose.waitForCondition("刷新已重新请求停用提醒") { noticeBodies.size > beforeRefresh }
         compose.waitForText("联系方式停用提醒")
         assertThat(noticeBodies.size).isAtLeast(2)
     }

@@ -21,7 +21,7 @@ class CatalogAggregationTest {
         publicIntro: String? = null,
         dish: RecommendedDish? = null,
         entryKind: String = ENTRY_KIND_MERCHANT,
-        placeId: String? = null,
+        placeId: String? = "shared-site",
         stall: String? = null,
         canteen: String? = null,
         supplyMode: String = "CAMPUS_GROUP_MEAL",
@@ -113,6 +113,24 @@ class CatalogAggregationTest {
         // 菜品视角仍保留甲的单品观点。
         assertThat(place.dishGroups.single().authorCount).isEqualTo(1)
         assertThat(place.dishGroups.single().recommenders.single().author).isEqualTo("甲")
+    }
+
+    @Test fun sameNameMissingIdentityOrDifferentSitesStaySeparate() {
+        val works = listOf(null, null, "east", "west").mapIndexed { index, place ->
+            work("w$index", "甲", 100L, listOf(entry("e1", "茶铺", placeId = place)))
+        }
+        assertThat(aggregateCatalog(works).merchants).hasSize(4)
+    }
+
+    @Test fun copiedReasonsDoNotCountTwiceAndNamesDoNotIdentifyAuthors() {
+        val original = work("w1", "小明", 100, listOf(entry("e1", "茶铺", ruleNote = "好喝", dish = dish())))
+            .copy(authorKey = "a")
+        val copy = original.copy(id = "w2", authorKey = "b", derivedFrom = DerivedOrigin("w1", 1, "小明", "茶铺"))
+        val copied = aggregateCatalog(listOf(original, copy))
+        assertThat(copied.merchants.single().authorCount).isEqualTo(1)
+        assertThat(copied.dishes.single().authorCount).isEqualTo(1)
+        val other = copy.copy(derivedFrom = null)
+        assertThat(aggregateCatalog(listOf(original, other)).merchants.single().authorCount).isEqualTo(2)
     }
 
     @Test fun sameNameDifferentCampusStaySeparate() {
