@@ -38,6 +38,7 @@ import com.campuseats.campus.BatchSubmitItemResult
 import com.campuseats.campus.CampusRuleSyncService
 import com.campuseats.campus.StagedWorkReview
 import com.campuseats.campus.SyncSelectionKey
+import com.campuseats.campus.ShareableField
 import com.campuseats.campus.WorkSyncDiff
 import com.campuseats.storage.backup.RulePackContact
 import kotlinx.coroutines.CancellationException
@@ -70,16 +71,9 @@ internal fun PendingRuleSyncSection(
         try {
             val diffs = syncService.pendingDiffs(owner)
             val staged = syncService.stagedWorkReviews(owner)
+            if (pendingDiffs != diffs) selected = emptySet()
             pendingDiffs = diffs
             stagedReviews = staged
-            val validKeys = diffs.flatMap { workDiff ->
-                workDiff.merchants.flatMap { merchantDiff ->
-                    merchantDiff.fields.map { fieldDiff ->
-                        SyncSelectionKey(workDiff.work.id, merchantDiff.entryId, fieldDiff.field)
-                    }
-                }
-            }.toSet()
-            selected = selected intersect validKeys
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
@@ -100,7 +94,7 @@ internal fun PendingRuleSyncSection(
     if (pendingDiffs.isNotEmpty()) {
         val totalFields = pendingDiffs.sumOf { it.fieldCount }
         Text(
-            "涉及 ${pendingDiffs.size} 份作品，共 $totalFields 项有效变化。勾选后加入草稿，再批量核对并明确提交。",
+            "本机商家待更新 · ${pendingDiffs.size} 份食单 · $totalFields 项。仅修改勾选的草稿，不会自动发布。",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
@@ -109,7 +103,8 @@ internal fun PendingRuleSyncSection(
             val work = workDiff.work
             val workKeys = remember(workDiff) {
                 workDiff.merchants.flatMap { m ->
-                    m.fields.map { f -> SyncSelectionKey(work.id, m.entryId, f.field) }
+                    m.fields.filter { it.conflict == null && it.field != ShareableField.CONTACTS }
+                        .map { f -> SyncSelectionKey(work.id, m.entryId, f.field) }
                 }.toSet()
             }
             val allWorkSelected = workKeys.isNotEmpty() && selected.containsAll(workKeys)
@@ -130,18 +125,19 @@ internal fun PendingRuleSyncSection(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text("${work.content.name} · $statusLabel", style = MaterialTheme.typography.titleSmall)
+                    Text(work.content.campus.ifBlank { "未指定校区" })
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         TextButton(
-                            enabled = !busy,
+                            enabled = !busy && workKeys.isNotEmpty(),
                             onClick = {
                                 selected = if (allWorkSelected) selected - workKeys else selected + workKeys
                             },
                             modifier = Modifier.testTag("sync_work_toggle_${work.id}"),
                         ) {
-                            Text(if (allWorkSelected) "取消全选" else "全选本作品")
+                            Text(if (allWorkSelected) "取消全选" else "全选普通字段")
                         }
                         TextButton(
-                            enabled = !busy,
+                            enabled = !busy && workKeys.isNotEmpty(),
                             onClick = {
                                 busy = true
                                 scope.launch {
@@ -160,7 +156,7 @@ internal fun PendingRuleSyncSection(
                                 }
                             },
                             modifier = Modifier.testTag("sync_work_skip_${work.id}"),
-                        ) { Text("跳过本作品") }
+                        ) { Text("跳过普通字段") }
                     }
 
                     workDiff.merchants.forEachIndexed { mIdx, merchantDiff ->
@@ -174,7 +170,7 @@ internal fun PendingRuleSyncSection(
                                     .fillMaxWidth()
                                     .toggleable(
                                         value = checked,
-                                        enabled = !busy,
+                                        enabled = !busy && fieldDiff.conflict == null,
                                         role = Role.Checkbox,
                                     ) { isChecked ->
                                         selected = if (isChecked) selected + key else selected - key
@@ -184,14 +180,15 @@ internal fun PendingRuleSyncSection(
                                 verticalAlignment = Alignment.Top,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Checkbox(checked = checked, onCheckedChange = null)
+                                Checkbox(checked = checked, onCheckedChange = null, enabled = !busy && fieldDiff.conflict == null)
                                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                                    val title = if (fieldDiff.stagedInDraft) {
-                                        "${fieldDiff.field.label} · 已加入草稿"
-                                    } else {
-                                        fieldDiff.field.label
+                                    Text(fieldDiff.field.label, style = MaterialTheme.typography.bodyMedium)
+                                    fieldDiff.conflict?.let {
+                                        Text("$it，请到草稿核对", color = MaterialTheme.colorScheme.error)
                                     }
-                                    Text(title, style = MaterialTheme.typography.bodyMedium)
+                                    if (fieldDiff.field == ShareableField.CONTACTS) {
+                                        Text("仅在获授权后单独勾选，确认将以下联系方式加入草稿")
+                                    }
                                     Text(
                                         "原值：${fieldDiff.originalValue}",
                                         style = MaterialTheme.typography.bodySmall,
@@ -218,7 +215,7 @@ internal fun PendingRuleSyncSection(
                     busy = true
                     scope.launch {
                         try {
-                            val drafts = syncService.stageIntoDrafts(owner, chosen)
+                            val drafts = syncService.stageIntoDrafts(owner, chosen, pendingDiffs)
                             selected = emptySet()
                             localRefresh++
                             onDraftsChanged()
@@ -226,7 +223,8 @@ internal fun PendingRuleSyncSection(
                         } catch (e: CancellationException) {
                             throw e
                         } catch (_: Exception) {
-                            onMessage("加入草稿失败，请重试")
+                            localRefresh++
+                            onMessage("未能加入草稿，请重新核对最新修改")
                         } finally {
                             busy = false
                         }
@@ -234,6 +232,12 @@ internal fun PendingRuleSyncSection(
                 },
                 modifier = Modifier.testTag("sync_stage_drafts"),
             ) { Text("加入草稿") }
+
+            TextButton(
+                enabled = !busy && selected.isNotEmpty(),
+                onClick = { selected = emptySet() },
+                modifier = Modifier.testTag("sync_cancel_selection"),
+            ) { Text("取消选择") }
 
             OutlinedButton(
                 enabled = !busy && selected.isNotEmpty(),
