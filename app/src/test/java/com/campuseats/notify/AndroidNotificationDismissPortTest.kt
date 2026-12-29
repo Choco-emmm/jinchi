@@ -35,13 +35,16 @@ class AndroidNotificationDismissPortTest {
     }
 
     @Test
-    fun boundListenerMatchingNotification_isDismissed() {
+    fun boundListenerMatchingNotification_onlyRequestsDismissal() {
         service.onListenerConnected()
         val shadow = Shadows.shadowOf(service)
         val key = shadow.addActiveNotification("com.example.chat", 7, Notification())
         val request = NotificationDismissRequest("com.example.chat", key, service.activeNotifications.single().tag, 7)
 
-        assertThat(port.dismiss(request)).isEqualTo(DismissOutcome.DISMISSED)
+        val attempt = port.dismissTracked(request)
+        assertThat(attempt.outcome).isEqualTo(DismissOutcome.REQUESTED)
+        assertThat(attempt.status).isEqualTo(DismissStatus.REQUESTED)
+        assertThat(attempt.instanceId).isNotNull()
     }
 
     @Test

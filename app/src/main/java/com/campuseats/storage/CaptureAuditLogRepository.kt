@@ -1,6 +1,8 @@
 package com.campuseats.storage
 
 import com.campuseats.core.Clock
+import com.campuseats.notify.DismissAttempt
+import com.campuseats.notify.DismissStatus
 import com.campuseats.parser.Redactor
 import com.campuseats.storage.db.CampusEatsDatabase
 import com.campuseats.storage.db.CaptureAuditLogEntity
@@ -25,6 +27,8 @@ data class CaptureAuditLog(
     val hitKeyword: String? = null,
     val hitOrigin: String? = null,
     val createdAtEpochMillis: Long,
+    val dismissStatus: String? = null,
+    val notificationInstanceId: String? = null,
 )
 
 /**
@@ -51,6 +55,7 @@ class CaptureAuditLogRepository(
         rows.filter { it.outcome != LEGACY_REJECTED_OUTCOME }.map { it.toDomain() }
     }
 
+    @Suppress("UNUSED_PARAMETER") // 兼容旧调用的 cleaned 参数，只有确认状态能标记已收起。
     suspend fun record(
         sourceName: String?,
         channelId: String?,
@@ -63,6 +68,9 @@ class CaptureAuditLogRepository(
         rejectReason: String? = null,
         hitKeyword: String? = null,
         hitOrigin: String? = null,
+        dismissAttempt: DismissAttempt? = null,
+        dismissStatus: String? = dismissAttempt?.status?.name,
+        notificationInstanceId: String? = dismissAttempt?.instanceId,
     ): CaptureAuditLog {
         val now = clock.nowEpochMillis()
         val entity = CaptureAuditLogEntity(
@@ -76,7 +84,9 @@ class CaptureAuditLogRepository(
                 ?.let { Redactor.redact(it).redactedText.trim() }
                 ?.take(BODY_PREVIEW_MAX_LENGTH),
             outcome = outcome,
-            cleaned = cleaned,
+            cleaned = dismissStatus == DismissStatus.CONFIRMED.name,
+            dismissStatus = dismissStatus,
+            notificationInstanceId = notificationInstanceId,
             leadId = leadId,
             activityId = activityId,
             rejectReason = rejectReason,
@@ -85,8 +95,15 @@ class CaptureAuditLogRepository(
             createdAtEpochMillis = now,
         )
         dao.upsert(entity)
+        dismissAttempt?.afterRecord?.invoke()
         pruneExpired()
         return entity.toDomain()
+    }
+
+    suspend fun expireDismissRequests(before: Long) = dao.expireDismissRequests(before)
+
+    suspend fun updateDismissStatusByInstance(instanceId: String, status: DismissStatus) {
+        dao.updateDismissStatusByInstance(instanceId, status.name, status == DismissStatus.CONFIRMED)
     }
 
     /** 删除早于 7 天保留窗口的审计记录。 */
@@ -114,7 +131,9 @@ class CaptureAuditLogRepository(
         title = title,
         bodyPreview = bodyPreview,
         outcome = outcome,
-        cleaned = cleaned,
+        cleaned = cleaned && dismissStatus == DismissStatus.CONFIRMED.name,
+        dismissStatus = dismissStatus,
+        notificationInstanceId = notificationInstanceId,
         leadId = leadId,
         activityId = activityId,
         rejectReason = rejectReason,

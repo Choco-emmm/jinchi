@@ -21,37 +21,38 @@ internal class NotificationCollapseCoordinator(
         request: NotificationDismissRequest,
         isFolded: Boolean,
         isGroupSummary: Boolean,
-    ): Pair<Boolean, String?> {
+    ): Pair<DismissAttempt?, String?> {
         if (request.packageName != NotificationChannelPolicy.WECHAT_PACKAGE || isFolded || isGroupSummary ||
             outcome == null || outcome == GroupBuyCaptureOutcome.Ignored ||
             outcome == GroupBuyCaptureOutcome.FulfillmentIgnored
-        ) return false to null
+        ) return null to null
 
         val result = try {
-            val prefs = preferences?.observePreferences()?.first() ?: return false to null
+            val prefs = preferences?.observePreferences()?.first() ?: return null to null
             val hosting = prefs.toNotificationPolicy().hosting
             if (!hosting.enabled || hosting.paused ||
                 hosting.modeFor(sourceKey) != NotificationGroupMode.AUTO_COLLAPSE
-            ) return false to null
+            ) return null to null
 
-            val bound = watchSources?.resolveBound(sourceKey) as? BoundSourceMatch.Bound ?: return false to null
+            val bound = watchSources?.resolveBound(sourceKey) as? BoundSourceMatch.Bound ?: return null to null
             val source = bound.source
-            if (!source.enabled || source.sourceType != WatchSourceType.GROUP_CHAT) return false to null
+            if (!source.enabled || source.sourceType != WatchSourceType.GROUP_CHAT) return null to null
             if (source.parseMode.usesAi) {
-                if (!prefs.aiGroupMessageEnabled) return false to null
-                if (source.parseMode == ParseMode.AI_HOSTED && !prefs.aiHostingEnabled) return false to null
+                if (!prefs.aiGroupMessageEnabled) return null to null
+                if (source.parseMode == ParseMode.AI_HOSTED && !prefs.aiHostingEnabled) return null to null
             }
 
-            dismissPort.dismiss(request)
+            dismissPort.dismissTracked(request)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (_: Exception) {
-            DismissOutcome.UNAVAILABLE
+            DismissAttempt(DismissOutcome.UNAVAILABLE)
         }
-        return when (result) {
-            DismissOutcome.DISMISSED -> true to "已收起同一条通知"
-            DismissOutcome.NOT_PRESENT -> false to "通知已替换或不存在，保留原通知"
-            DismissOutcome.UNAVAILABLE -> false to "收起端口不可用，保留原通知"
+        return result to when (result.outcome) {
+            DismissOutcome.REQUESTED -> null
+            DismissOutcome.DISMISSED -> "已收起同一条通知"
+            DismissOutcome.NOT_PRESENT -> "通知已替换或不存在，保留原通知"
+            DismissOutcome.UNAVAILABLE -> "收起端口不可用，保留原通知"
         }
     }
 }
