@@ -158,7 +158,7 @@ class GroupBuyUiTest {
 
     @Test
     @Config(qualifiers = "w320dp-h640dp")
-    fun campusMealPickerDistinguishesDayAndSlotAndHidesForOnline() {
+    fun campusMealPickerFiltersByDayAndSlotAndAllowsSwitchToOnline() {
         val campus = profile("campus", "小饭堂")
         val online = profile("online", "面包", SupplyMode.ONLINE_BAKERY)
         val tomorrow = today.plusDays(1).toEpochDay()
@@ -178,6 +178,7 @@ class GroupBuyUiTest {
                 GroupBuysAndLeadsSection(
                     activities = listOf(lunch, dinner, other), leads = emptyList(), merchants = listOf(campus, online),
                     zoneId = zone, nowEpochMillis = now, onConvertLead = { _, _, _, _, _, _ -> },
+                    todayEpochDay = today.toEpochDay().toInt(),
                     onDiscardLead = {}, onOpenActivity = {}, onCreateActivity = {},
                     onSetDisposition = { _, _ -> }, onDeleteActivity = {},
                 )
@@ -193,7 +194,7 @@ class GroupBuyUiTest {
         composeRule.onNodeWithText("线上面包").assertDoesNotExist()
 
         // 打开共享餐次面板：只渲染真实可用日期，点餐段才提交。
-        tap("group_meal_filter")
+        tap("group_date")
         composeRule.onNodeWithTag("group_meal_date_0").assertIsDisplayed()
         composeRule.onNodeWithTag("group_meal_slot_lunch").assertIsDisplayed()
         composeRule.onNodeWithTag("group_meal_slot_dinner").assertIsDisplayed()
@@ -204,14 +205,13 @@ class GroupBuyUiTest {
         composeRule.onNodeWithText("明日晚餐团").assertDoesNotExist()
 
         // 全部餐段清除团餐筛选：两场校园团餐回到列表，不影响翻牌目标。
-        tap("group_meal_filter")
+        tap("group_date")
         composeRule.onNodeWithTag("group_meal_all").performClick()
         composeRule.onNodeWithText("明日午餐团").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("明日晚餐团").performScrollTo().assertIsDisplayed()
 
-        // 线上团购隐藏餐段入口。
         tap("filter_mode_ONLINE_GROUP_BUY")
-        composeRule.onNodeWithTag("group_meal_filter").assertDoesNotExist()
+        composeRule.onNodeWithTag("group_date").assertIsDisplayed()
         composeRule.onNodeWithText("线上面包").performScrollTo().assertIsDisplayed()
     }
 
@@ -244,24 +244,26 @@ class GroupBuyUiTest {
             .assertIsDisplayed()
 
         composeRule.onNodeWithTag("quick_record_order").assertIsDisplayed()
-        composeRule.onAllNodesWithTag("create_group_activity_button").assertCountEquals(0)
+        composeRule.onNodeWithTag("group_more_menu").assertIsDisplayed()
     }
 
     @Test
     fun leadWithoutMerchantBindsPickedMerchantBeforeConverting() {
         val merchant = profile("m-a", "甜品商家A")
         val target = lead("l-1", merchantId = null, candidateName = null, slots = listOf(LeadSlot(today.toEpochDay(), pickupMinuteOfDay = 18 * 60)))
+        var currentLead by mutableStateOf(target)
         var converted: Pair<String?, List<LeadSlotSelection>>? = null
 
         composeRule.setContent {
             Column(Modifier.verticalScroll(rememberScrollState())) {
                 GroupBuysAndLeadsSection(
                     activities = emptyList(),
-                    leads = listOf(target),
+                    leads = listOf(currentLead),
                     merchants = listOf(merchant),
                     zoneId = zone,
                     nowEpochMillis = now,
                     onConvertLead = { _, merchantId, selections, _, _, _ -> converted = merchantId to selections },
+                    onRebindLead = { row, id, _, _ -> currentLead = row.copy(merchantId = id) },
                     onDiscardLead = {},
                     onOpenActivity = {},
                     onCreateActivity = {},
@@ -272,11 +274,16 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithText("未匹配到商家").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("未匹配商家 · 换商家 ›").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForText("绑定到哪个商家？").assertIsDisplayed()
         composeRule.onNodeWithTag("lead_merchant_picker_row_m-a").performClick()
+        composeRule.waitForText("甜品商家A · 换商家 ›").performScrollTo().assertIsDisplayed()
+        assertThat(converted).isNull()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
+        composeRule.waitForText("晚餐").performClick()
+        composeRule.onNodeWithText("加入开团列表").performClick()
+        assertThat(converted?.second?.single()?.slot?.mealSlot).isEqualTo(CampusMealSlot.DINNER)
 
         assertThat(converted?.first).isEqualTo("m-a")
         assertThat(converted?.second).hasSize(1)
@@ -318,8 +325,7 @@ class GroupBuyUiTest {
 
         // 默认不勾别名：确认后回调 rememberAlias = false
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForTag("lead_alias_checkbox").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
         assertThat(capturedAlias).isFalse()
@@ -360,8 +366,7 @@ class GroupBuyUiTest {
 
         // 显式勾选后确认：回调 rememberAlias = true
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_alias_checkbox").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
         assertThat(capturedAlias).isTrue()
@@ -400,9 +405,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithText("2 个候选场次").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.waitForText("批量转为开团活动").assertExists()
         // 默认只勾第一场，避免一次误触把整周的场次都建出来
@@ -454,8 +457,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lead_slot_date_0_1").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_slot_meal_0_LUNCH").performScrollTo().performClick()
@@ -499,8 +501,7 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("segment_PENDING_VERIFICATION").performClick()
-        composeRule.onNodeWithTag("lead_inbox_toggle").performScrollTo().performClick()
-        composeRule.onNodeWithTag("lead_batch_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("lead_convert_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("lead_slot_date_0_unknown").performScrollTo().performClick()
         composeRule.onNodeWithTag("lead_batch_confirm").performClick()
@@ -511,7 +512,7 @@ class GroupBuyUiTest {
     }
 
     @Test
-    fun activityCardShowsCountdownAndReportsDispositionAndDelete() {
+    fun activityCardShowsCutoffTimeAndReportsDispositionAndDelete() {
         val merchant = profile("m-a", "甜品商家A")
         val urgent = activity("a-1", merchant.merchant.id, cutoffAt = now + 12 * 60_000L)
         var pickedDisposition: Pair<GroupBuyActivity, GroupBuyDisposition>? = null
@@ -536,20 +537,18 @@ class GroupBuyUiTest {
         }
 
         composeRule.onNodeWithTag("activity_card_0").performScrollTo().assertIsDisplayed()
-        // 临近截单活动同时出现在开团黑板与列表卡片中，校验卡片本身内容
-        composeRule.onAllNodesWithText("甜品商家A").assertCountEquals(2)
-        // U08 紧凑团餐卡片显示餐段标签而非完整活动形态文案
-        composeRule.onNodeWithTag("activity_meal_a-1", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithText("12 分钟后截单").assertIsDisplayed()
+        composeRule.onAllNodesWithText("甜品商家A").assertCountEquals(1)
+        composeRule.onNodeWithTag("activity_pickup_label_a-1", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithText("17:05").assertIsDisplayed()
         composeRule.onNodeWithText("双拼 13.8 元").assertIsDisplayed()
-        // 待开团预告：主操作为「关注」，跳过为次要操作，删除收进「更多」菜单。
-        composeRule.onNodeWithTag("card_main_preview_follow_a-1").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("skip_activity_a-1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("card_main_preview_reminder_a-1").assert(hasText("关注"))
+        composeRule.onNodeWithTag("activity_overflow_a-1").performScrollTo().performClick()
+        composeRule.onNodeWithText("跳过").performClick()
         assertThat(pickedDisposition?.first?.id).isEqualTo("a-1")
         assertThat(pickedDisposition?.second).isEqualTo(GroupBuyDisposition.SKIPPED)
 
         composeRule.onNodeWithTag("activity_overflow_a-1").performScrollTo().performClick()
-        composeRule.onNodeWithTag("delete_activity_a-1").performClick()
+        composeRule.onNodeWithText("删除活动").performClick()
         assertThat(deleted?.id).isEqualTo("a-1")
     }
 
@@ -655,7 +654,7 @@ class GroupBuyUiTest {
     }
 
     @Test
-    fun activityCardShowsTimeSourceBadgeAndUnmatchedPickupRaw() {
+    fun activityCardShowsRawPickupPointInSessionLabel() {
         val merchant = profile("m-a", "甜品商家A")
         val target = GroupBuyActivity(
             activityMode = GroupBuyActivityMode.CAMPUS_GROUP_MEAL,
@@ -695,8 +694,8 @@ class GroupBuyUiTest {
             }
         }
 
-        // U08 紧凑列表卡片不再展示「AI 识别」徽标，仍保留未匹配取餐点提示
-        composeRule.onNodeWithText("未匹配：七饭天台").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("activity_pickup_label_a-raw", useUnmergedTree = true)
+            .performScrollTo().assertIsDisplayed().assert(hasText("七饭天台", substring = true))
     }
 
     @Test
@@ -745,7 +744,7 @@ class GroupBuyUiTest {
     }
 
     @Test
-    fun onlineCardShowsShippingBranchAndNoCampusCountdown() {
+    fun onlineCardShowsModeAndNoCampusCountdown() {
         val merchant = profile("m-online", "线上吐司", SupplyMode.ONLINE_BAKERY)
         val online = activity(
             id = "a-online",
@@ -772,7 +771,7 @@ class GroupBuyUiTest {
             }
         }
 
-        composeRule.onNodeWithText("线上团购·自提").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("线上团购").performScrollTo().assertIsDisplayed()
         assertThat(
             composeRule.onAllNodesWithText("分钟后截单", substring = true).fetchSemanticsNodes()
         ).isEmpty()
@@ -896,7 +895,7 @@ class GroupBuyUiTest {
     }
 
     @Test
-    fun joinedActivityShowsCompactCardAndSavesNewOrderInDetail() {
+    fun joinedActivityShowsCompactSummaryAndOpensDetail() {
         val merchant = profile("m-a", "甜品商家A")
         val joined = activity(
             "a-1",
@@ -939,10 +938,9 @@ class GroupBuyUiTest {
             }
         }
 
-        composeRule.onNodeWithTag("joined_compact_summary_${joined.id}", useUnmergedTree = true)
-            .performScrollTo()
-            .assertIsDisplayed()
-        composeRule.onNodeWithText("已跟团 · 1 笔 2 件 ¥36.00 · 待发货", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("segment_JOINED").performScrollTo().performClick()
+        composeRule.onNodeWithText("已跟团 · 1 笔 2 件 ¥36.00 · 待发货", substring = true)
+            .performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("备注：切半", substring = true).assertIsDisplayed()
         composeRule.onNodeWithText("跟团订单（1）").assertDoesNotExist()
         composeRule.onNodeWithTag("add_order_${joined.id}").assertDoesNotExist()
@@ -1664,11 +1662,12 @@ class GroupBuyUiTest {
         composeRule.onNodeWithText("截单团").assertDoesNotExist()
         composeRule.onNodeWithText("结束团").assertDoesNotExist()
 
-        // 切全部：已截单折叠为分区头，展开后才看到截单团。
-        composeRule.onNodeWithTag("segment_ALL").performScrollTo().performClick()
-        composeRule.waitForText("已截单（1）").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithText("截单团").assertDoesNotExist()
-        composeRule.onNodeWithTag("cutoff_section").performScrollTo().performClick()
+        composeRule.onNodeWithText("今日已截单 1 场").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("groupbuy_edit_rule_a-cut").assertDoesNotExist()
+        composeRule.onNodeWithTag("groupbuy_today_cutoff_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithText("截单 15:53").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("groupbuy_edit_rule_a-cut").assert(hasText("看本场"))
+        composeRule.onNodeWithTag("segment_JOINED").performScrollTo().performClick()
         composeRule.waitForText("截单团").performScrollTo().assertIsDisplayed()
 
         // 切历史：看到已结束的场。
@@ -1740,6 +1739,8 @@ class GroupBuyUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("activity_search").assertDoesNotExist()
+        composeRule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         val search = composeRule.onNodeWithTag("activity_search")
 
         // 商家名命中（首尾空白归一）：只留甜品屋那条。
@@ -1817,10 +1818,10 @@ class GroupBuyUiTest {
             }
         }
 
+        composeRule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("activity_search").performTextInput("面包")
 
         // 叠加形态筛选：关键词不被清空，校园团餐里只剩面包那条。
-        composeRule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("filter_mode_CAMPUS_GROUP_MEAL").performScrollTo().performClick()
         composeRule.waitForText("海盐面包").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("饭团双拼").assertDoesNotExist()
@@ -1888,6 +1889,7 @@ class GroupBuyUiTest {
                 )
             }
         }
+        composeRule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
         composeRule.onNodeWithTag("activity_search").performTextInput("寿司")
         composeRule.onNodeWithText("当前筛选条件下没有开团活动。").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithText("海盐面包").assertDoesNotExist()

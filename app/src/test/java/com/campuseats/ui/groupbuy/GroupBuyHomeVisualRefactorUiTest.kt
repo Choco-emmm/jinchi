@@ -52,8 +52,8 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * U08 (#575) 开团首页视觉重构行为与布局测试：
- * - 黑板仅在临近截单活动时出现，无紧急活动时直接读列表；
+ * 开团首页暖纸布局：
+ * - 临近截单时间直接显示在活动卡片内；
  * - 正常字号、活动充足时首屏至少可见三场完整活动；
  * - 筛选按需展开，日历与列表独立；
  * - 数量与所见筛选一致，校园餐次筛选不混入线上团购，切换日历不修改今日选餐。
@@ -169,7 +169,6 @@ class GroupBuyHomeVisualRefactorUiTest {
         fontScale: Float = 1f,
         widthDp: Int = 360,
         viewportHeightDp: Int = 712,
-        includeQuickCapture: Boolean = false,
         dismissed: Set<String> = emptySet(),
         onOpenActivity: (GroupBuyActivity) -> Unit = {},
     ) {
@@ -190,28 +189,30 @@ class GroupBuyHomeVisualRefactorUiTest {
                                 .verticalScroll(rememberScrollState())
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                         ) {
-                            if (includeQuickCapture) {
-                                GroupQuickCaptureBar(
-                                    onCreateActivity = {},
-                                    leadCount = 0,
-                                    onPickScreenshot = {},
-                                )
-                            }
                             GroupBuysAndLeadsSection(
                                 activities = activities,
                                 leads = emptyList(),
                                 merchants = merchants,
                                 zoneId = zone,
                                 nowEpochMillis = now,
-                                todayEpochDay = today.toEpochDay().toInt(),
-                                pickupPointName = { id -> pickupPoints.firstOrNull { it.id == id }?.name },
-                                onConvertLead = { _, _, _, _, _, _ -> },
-                                onDiscardLead = {},
-                                dismissedActivityIds = dismissed,
-                                onOpenActivity = onOpenActivity,
+                                leadConfig = GroupBuyLeadSectionConfig(
+                                    onConvertLead = { _, _, _, _, _, _ -> },
+                                    onDiscardLead = {},
+                                ),
+                                activityActions = GroupBuyActivityActions(
+                                    onOpenActivity = onOpenActivity,
+                                    onCreateActivity = {},
+                                    onSetDisposition = { _, _ -> },
+                                    onDeleteActivity = {},
+                                ),
+                                orderConfig = GroupBuyOrderAndPickupConfig(
+                                    todayEpochDay = today.toEpochDay().toInt(),
+                                    pickupPointName = { id -> pickupPoints.firstOrNull { it.id == id }?.name },
+                                ),
+                                mealCandidateConfig = GroupBuyMealCandidateConfig(dismissedActivityIds = dismissed),
+                                emptyStateConfig = GroupBuyEmptyStateConfig(),
+                                onPickScreenshot = {},
                                 onCreateActivity = {},
-                                onSetDisposition = { _, _ -> },
-                                onDeleteActivity = {},
                             )
                         }
                     }
@@ -233,7 +234,7 @@ class GroupBuyHomeVisualRefactorUiTest {
     }
 
     @Test
-    fun chalkboard_shownWhenNearCutoff() {
+    fun nearCutoffTimeAppearsOnClickableActivityCard() {
         val merchants = listOf(
             profile("m1", "老王黄焖鸡", SupplyMode.CAMPUS_GROUP_MEAL),
             profile("m2", "一饭小厨", SupplyMode.CAMPUS_GROUP_MEAL),
@@ -249,24 +250,25 @@ class GroupBuyHomeVisualRefactorUiTest {
             onOpenActivity = { opened += it.id },
         )
 
-        rule.onNodeWithText("今天午餐 · 还有 15 分钟截单", useUnmergedTree = true).assertIsDisplayed()
+        rule.onNodeWithTag("group_chalkboard").assertDoesNotExist()
         rule.onNodeWithText("11:30", useUnmergedTree = true).assertIsDisplayed()
-        val board = rule.onNodeWithTag("group_chalkboard")
-        assertThat(board.getBoundsInRoot().top.value)
+        val card = rule.onNodeWithTag("activity_card_0").assertIsDisplayed()
+        assertThat(card.getBoundsInRoot().top.value)
             .isAtLeast(rule.onNodeWithTag("group_filter_toggle").getBoundsInRoot().bottom.value)
-        board.assertIsDisplayed().performClick()
+        card.performClick()
         assertThat(opened).containsExactly("a-urgent")
     }
 
     @Test
-    fun chalkboard_doesNotResurfaceDismissedMeals() {
+    fun dismissedMealsStayOutOfActiveList() {
         mount(visualUrgentActivities(), visualMerchants(), dismissed = setOf("a1"))
-        rule.onNodeWithTag("group_chalkboard").assertDoesNotExist()
+        rule.onNodeWithTag("meal_dismissed_section").assertIsDisplayed()
+        rule.onNodeWithTag("record_order_a1").assertDoesNotExist()
         rule.onNodeWithText("一饭小厨").assertIsDisplayed()
     }
 
     @Test
-    fun chalkboard_hiddenWhenNoUrgentActivity() {
+    fun actionAndFilterControlsEachFitOneRow() {
         val merchants = listOf(profile("m2", "一饭小厨", SupplyMode.CAMPUS_GROUP_MEAL))
         mount(
             activities = listOf(
@@ -274,7 +276,12 @@ class GroupBuyHomeVisualRefactorUiTest {
             ),
             merchants = merchants,
         )
-        rule.onNodeWithTag("group_chalkboard").assertDoesNotExist()
+        fun assertSingleRow(vararg tags: String) {
+            val bounds = tags.map { rule.onNodeWithTag(it).assertIsDisplayed().getBoundsInRoot() }
+            assertThat(bounds.maxOf { it.top.value }).isLessThan(bounds.minOf { it.bottom.value })
+        }
+        assertSingleRow("group_capture_pick", "create_group_activity_button", "quick_record_order", "group_more_menu")
+        assertSingleRow("group_filter_toggle", "group_date", "group_calendar_open")
     }
 
     @Test
@@ -295,7 +302,6 @@ class GroupBuyHomeVisualRefactorUiTest {
         mount(
             activities = activities,
             merchants = merchants,
-            includeQuickCapture = true,
             viewportHeightDp = 712,
         )
 
@@ -313,6 +319,24 @@ class GroupBuyHomeVisualRefactorUiTest {
     }
 
     @Test
+    fun twoDigitPendingCountKeepsFourEqualTabsAtNormalFont() {
+        mount(
+            activities = List(10) { index ->
+                onlineActivity("pending-$index", "m1", "待核实活动 $index")
+                    .copy(bookingState = BookingState.UNCERTAIN_INTENT)
+            },
+            merchants = listOf(profile("m1", "线上面包房", SupplyMode.ONLINE_BAKERY)),
+        )
+
+        rule.onNodeWithText("10", useUnmergedTree = true).assertIsDisplayed()
+        val widths = listOf("BOOKABLE", "JOINED", "PENDING_VERIFICATION", "HISTORY").map {
+            val bounds = rule.onNodeWithTag("segment_$it").assertIsDisplayed().getBoundsInRoot()
+            bounds.right.value - bounds.left.value
+        }
+        assertThat(widths.max() - widths.min()).isAtMost(1f)
+    }
+
+    @Test
     fun filtersCollapseWithSummaryAndCalendarKeepsListState() {
         val merchants = listOf(
             profile("m1", "老王黄焖鸡", SupplyMode.CAMPUS_GROUP_MEAL),
@@ -327,7 +351,11 @@ class GroupBuyHomeVisualRefactorUiTest {
         )
 
         fun tap(tag: String) = rule.onNodeWithTag(tag).performScrollTo().performClick()
-        rule.onNodeWithTag("segment_ALL").assertIsDisplayed()
+        listOf("BOOKABLE", "JOINED", "PENDING_VERIFICATION", "HISTORY").forEach {
+            rule.onNodeWithTag("segment_$it").assertIsDisplayed()
+        }
+        rule.onNodeWithTag("segment_ALL").assertDoesNotExist()
+        rule.onNodeWithTag("activity_search").assertDoesNotExist()
         rule.onNodeWithTag("group_filter_row").assertDoesNotExist()
         tap("group_filter_toggle")
         tap("filter_mode_CAMPUS_GROUP_MEAL")
@@ -336,7 +364,7 @@ class GroupBuyHomeVisualRefactorUiTest {
         rule.onNodeWithTag("group_filter_summary").assertIsDisplayed()
         rule.onNodeWithText("全麦吐司").assertDoesNotExist()
         tap("group_calendar_open")
-        rule.onNodeWithTag("segment_ALL").assertDoesNotExist()
+        rule.onNodeWithTag("segment_BOOKABLE").assertDoesNotExist()
         rule.onNodeWithTag("group_filter_summary").assertDoesNotExist()
         tap("group_view_list")
         rule.onNodeWithTag("group_filter_summary").assertIsDisplayed()
@@ -346,7 +374,7 @@ class GroupBuyHomeVisualRefactorUiTest {
     }
 
     @Test
-    fun headerCountMatchesFilteredList_andMealFilterDoesNotMixOnline() {
+    fun mealFilterExcludesOnlineAndSurvivesCalendarRoundTrip() {
         val merchants = listOf(
             profile("m1", "老王黄焖鸡", SupplyMode.CAMPUS_GROUP_MEAL),
             profile("m2", "一饭小厨", SupplyMode.CAMPUS_GROUP_MEAL),
@@ -361,17 +389,14 @@ class GroupBuyHomeVisualRefactorUiTest {
             merchants = merchants,
         )
 
-        rule.onNodeWithText("共 3 场").assertIsDisplayed()
-
-        // 切到校园餐次筛选，不混入线上团购，计数与所见一致
-        rule.onNodeWithTag("group_filter_toggle").performScrollTo().performClick()
-        rule.onNodeWithTag("group_meal_filter").performScrollTo().performClick()
+        rule.onNodeWithTag("activity_card_2").assertIsDisplayed()
+        rule.onNodeWithTag("group_date").performScrollTo().performClick()
         rule.onNodeWithTag("group_meal_slot_lunch").performClick()
 
         rule.onNodeWithText("午餐黄焖鸡").assertIsDisplayed()
         rule.onNodeWithText("晚餐双拼").assertDoesNotExist()
         rule.onNodeWithText("全麦吐司").assertDoesNotExist()
-        rule.onNodeWithText("显示 1 / 共 3 场").assertIsDisplayed()
+        rule.onNodeWithTag("activity_card_1").assertDoesNotExist()
 
         // 切换列表 / 日历只是浏览，两个视图都能正常往返。
         rule.onNodeWithTag("group_calendar_open").performScrollTo().performClick()
@@ -395,15 +420,15 @@ class GroupBuyHomeVisualRefactorUiTest {
     )
 
     @Test
-    fun visualProof_lightChalkboard() {
-        mount(visualUrgentActivities(), visualMerchants(), dark = false, includeQuickCapture = true)
-        capture("light-360-chalkboard")
+    fun visualProof_lightNearCutoff() {
+        mount(visualUrgentActivities(), visualMerchants(), dark = false)
+        capture("light-360-near-cutoff")
     }
 
     @Test
-    fun visualProof_darkChalkboard() {
-        mount(visualUrgentActivities(), visualMerchants(), dark = true, includeQuickCapture = true)
-        capture("dark-360-chalkboard")
+    fun visualProof_darkNearCutoff() {
+        mount(visualUrgentActivities(), visualMerchants(), dark = true)
+        capture("dark-360-near-cutoff")
     }
 
     @Test
@@ -412,7 +437,6 @@ class GroupBuyHomeVisualRefactorUiTest {
             visualUrgentActivities().map { it.copy(cutoffAtEpochMillis = now + 120 * 60_000L) },
             visualMerchants(),
             dark = false,
-            includeQuickCapture = true,
         )
         capture("light-360-list")
     }
@@ -425,7 +449,6 @@ class GroupBuyHomeVisualRefactorUiTest {
             dark = false,
             fontScale = 1.4f,
             widthDp = 320,
-            includeQuickCapture = true,
         )
         capture("narrow-large-320-14x")
     }
