@@ -58,8 +58,9 @@ fun SpaceInflightOverviewBar(
     onSetNote: (PantryStorageType, String?) -> Unit,
     modifier: Modifier = Modifier,
     testTag: String = "space_overview_bar",
+    initiallyExpanded: Boolean = false,
 ) {
-    var expanded by rememberSaveable { mutableStateOf(false) }
+    var expanded by rememberSaveable { mutableStateOf(initiallyExpanded) }
     val totalStock = snapshot.zones.sumOf { it.currentItemCount }
 
     Card(

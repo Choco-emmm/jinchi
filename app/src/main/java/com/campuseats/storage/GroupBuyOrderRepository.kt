@@ -108,10 +108,56 @@ class GroupBuyOrderRepository(
         entity.toDomain()
     }
 
-    /**
-     * 记录本次实收数量（按商品行与 [items] 对齐）。实收量逐行累计、夹取在购买量之内；
-     * 短于商品行的清单只补前列，后列保留既有实收。整单撤销收货走 [setReceived]。
-     */
+    suspend fun linkWish(item: TrackedItem, entry: InflightOrderEntry, tracked: TrackedItemRepository) =
+        database.withTransaction {
+            val current = requireNotNull(getOrder(entry.orderId)) { "订单已删除" }
+            require(current == entry.order && activityDao.getById(current.activityId)?.merchantId == item.merchantId &&
+                current.items.any { it.name.trim() == item.itemName.trim() } &&
+                tracked.trackedItems().any { it == item }) { "订单或想买条目已变化，请重新选择" }
+            tracked.setLinkedOrder(item.id, current.id)
+        }
+
+    suspend fun saveWishOrder(item: TrackedItem, activityId: String, count: Int, tracked: TrackedItemRepository) =
+        database.withTransaction {
+            val activity = requireNotNull(activityDao.getById(activityId))
+            require(activity.merchantId == item.merchantId && activity.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY)
+            require(count > 0 && tracked.trackedItems().any { it == item }) { "想买条目已变化，请重新选择" }
+            val saved = upsert(GroupBuyOrderDraft(activityId = activityId,
+                items = listOf(GroupBuyOrderItem(item.itemName, count))))
+            tracked.setLinkedOrder(item.id, saved.id)
+        }
+
+    /** 同一事务核对收货快照、累计实收并写入本次入库量。 */
+    suspend fun receiveIntoPantry(
+        entry: InflightOrderEntry,
+        counts: List<Int>,
+        pantry: PantryRepository,
+    ) = database.withTransaction {
+        val order = requireNotNull(getOrder(entry.orderId)) { "订单已删除" }
+        val activity = activityDao.getById(order.activityId)
+        val lines = order.inflightLines(pantry.itemsForOrder(order.id))
+        require(order == entry.order && lines == entry.lines &&
+            activity?.merchantId == entry.merchantId && activity?.activityMode == GroupBuyActivityMode.ONLINE_GROUP_BUY
+        ) { "订单或入库数量已变化，请重新打开" }
+        require(counts.size == lines.size && counts.any { it > 0 })
+        val drafts = lines.mapIndexedNotNull { index, line ->
+            val count = counts[index]
+            require(count in 0..(if (entry.awaitingImport) line.awaitingImport else line.remaining))
+            if (count == 0) return@mapIndexedNotNull null
+            PantryItemDraft(
+                merchantId = entry.merchantId, itemName = line.name, quantity = count, unit = "份",
+                storageType = PantryStorageType.UNSET,
+                referencePriceCents = order.items[index].unitPriceCents.takeIf { it > 0 },
+            )
+        }
+        if (!entry.awaitingImport) recordReceipt(order.id, counts)
+        val updated = requireNotNull(getOrder(order.id))
+        val received = updated.items.map { item ->
+            if (updated.receivedCount == 0 && updated.isReceived) item.copy(receivedQuantity = item.quantity) else item
+        }
+        pantry.importOrderItems(order.id, drafts, received)
+    }
+
     suspend fun recordReceipt(orderId: String, receivedQuantities: List<Int>) {
         database.withTransaction {
             val order = requireNotNull(orderDao.getById(orderId)) { "订单已删除" }

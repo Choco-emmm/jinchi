@@ -116,6 +116,34 @@ class PantryConsumeGroupUiTest {
         composeRule.onNodeWithTag("pantry_consume_fresh").assertIsEnabled()
     }
 
+    @Test
+    fun expiredOnlyGroupConsume_opensAdjustDialogWithDiscardReasonAndAllowsZero() {
+        val a = pantryItem("a", "过期贝果", quantity = 2, expiresOn = today - 2, createdAt = 100L)
+        val b = pantryItem("b", "过期贝果", quantity = 1, expiresOn = today - 1, createdAt = 200L)
+        var groupCalled = false
+        var saved: Triple<PantryItem, Int, PantryConsumeReason>? = null
+
+        mount(
+            stock = listOf(a, b),
+            onConsumeGroup = {
+                groupCalled = true
+                PantryConsumeGroupSnapshot("g-1", emptyList(), 1L)
+            },
+            onAdjustStock = { item, qty, reason -> saved = Triple(item, qty, reason) },
+        )
+
+        composeRule.onNodeWithTag("pantry_group_consume_a").performClick()
+
+        assertThat(groupCalled).isFalse()
+        composeRule.onNodeWithTag("pantry_adjust_title").assertIsDisplayed()
+        composeRule.onNode(hasText("过期丢弃")).assertIsDisplayed()
+        composeRule.onNodeWithTag("pantry_adjust_save").performClick()
+
+        assertThat(saved!!.first.id).isEqualTo("a")
+        assertThat(saved!!.second).isEqualTo(0)
+        assertThat(saved!!.third).isEqualTo(PantryConsumeReason.DISCARDED)
+    }
+
     private fun mount(
         stock: List<PantryItem>,
         onConsumeGroup: suspend (List<PantryItem>) -> PantryConsumeGroupSnapshot? = { null },

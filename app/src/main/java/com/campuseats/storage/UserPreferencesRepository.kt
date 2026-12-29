@@ -493,6 +493,15 @@ class UserPreferencesRepository(
         dataStore.edit { it[dismissedAdvice] = it[dismissedAdvice].orEmpty() + id }
     }
 
+    fun observePantryHistoryGroupMode(): Flow<String> = dataStore.data.map {
+        if (it[KEY_PANTRY_HISTORY_GROUP_MODE] == "MERCHANT") "MERCHANT" else "FOOD"
+    }
+
+    suspend fun setPantryHistoryGroupMode(mode: String) {
+        require(mode == "FOOD" || mode == "MERCHANT")
+        dataStore.edit { it[KEY_PANTRY_HISTORY_GROUP_MODE] = mode }
+    }
+
     fun observePantryGrid(): Flow<Boolean> = dataStore.data.map { it[KEY_PANTRY_GRID] ?: true }
 
     suspend fun setPantryGrid(enabled: Boolean) {
@@ -1845,6 +1854,7 @@ class UserPreferencesRepository(
         private val KEY_MEAL_DECISION_TIMES = stringSetPreferencesKey("meal_decision_times")
         private val KEY_MEAL_CANTEEN_SCOPES = stringSetPreferencesKey("meal_canteen_scopes")
         private val KEY_MEAL_PREFERRED_SOURCES = stringSetPreferencesKey("meal_preferred_sources")
+        private val KEY_PANTRY_HISTORY_GROUP_MODE = stringPreferencesKey("pantry_history_group_mode")
         private val KEY_PANTRY_GRID = booleanPreferencesKey("pantry_grid")
         private val KEY_MERCHANT_SORT = stringPreferencesKey("merchant_sort")
         private val KEY_STARTUP_PENDING = booleanPreferencesKey("startup_pending")
@@ -1884,6 +1894,7 @@ class UserPreferencesRepository(
             "home_location_region",
             "startup_pending",
             "pantry_grid",
+            KEY_PANTRY_HISTORY_GROUP_MODE.name,
             "merchant_sort",
             "meal_alternatives",
             "meal_dish_alternatives",

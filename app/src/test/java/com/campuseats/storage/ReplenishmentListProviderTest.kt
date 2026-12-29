@@ -264,4 +264,30 @@ class ReplenishmentListProviderTest {
 
         assertThat(provider.aggregate(items, emptyList(), profiles, orders)).isEmpty()
     }
+
+    @Test
+    fun aggregate_includeAll_exposesStockQuantityAndIsolatesSameNameMerchant() {
+        val profiles = listOf(
+            TestFixtures.merchantProfile(id = "m-1", name = "山野面包房", channels = emptyList()),
+            TestFixtures.merchantProfile(id = "m-2", name = "麦田贝果", channels = emptyList()),
+        )
+        val items = listOf(
+            trackedItem("t-1", "m-1", "蓝莓贝果", TrackedItemTag.STAPLE),
+            trackedItem("t-2", "m-2", "蓝莓贝果", TrackedItemTag.WANT_TO_TRY, linkedOrderId = "o-2"),
+        )
+        val stock = listOf(stockItem("m-1", "蓝莓贝果"))
+        val orders = listOf(inflight("o-2", "m-2", listOf("蓝莓贝果")))
+
+        val entries = provider.aggregate(items, stock, profiles, orders, includeAll = true)
+        val m1 = entries.single { it.tracked.merchantId == "m-1" }
+        val m2 = entries.single { it.tracked.merchantId == "m-2" }
+
+        assertThat(m1.stockQuantity).isEqualTo(2)
+        assertThat(m1.hasInTransitCandidate).isFalse()
+        assertThat(m1.inTransit).isFalse()
+
+        assertThat(m2.stockQuantity).isEqualTo(0)
+        assertThat(m2.hasInTransitCandidate).isTrue()
+        assertThat(m2.inTransit).isTrue()
+    }
 }

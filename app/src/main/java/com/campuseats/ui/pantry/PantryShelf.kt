@@ -8,6 +8,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.GridView
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.ExpandMore
@@ -42,7 +44,7 @@ internal fun PantryShelfFilters(
     val compact = LocalDensity.current.fontScale > 1.15f
     val inset = PaddingValues(horizontal = if (compact) 3.dp else 10.dp)
     val arrow = Modifier.size(if (compact) 16.dp else 20.dp)
-    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Box {
             var open by remember { mutableStateOf(false) }
             TextButton({ open = true }, Modifier.testTag("pantry_sort_menu"), contentPadding = inset) {
@@ -75,7 +77,8 @@ internal fun PantryShelfFilters(
                 }
             }
         }
-        TextButton({ onGridChange(!grid) }) { Text(if (grid) "列表" else "网格") }
+        TextButton({ onGridChange(!grid) }) { Icon(if (grid) Icons.Default.List else Icons.Default.GridView, null, Modifier.size(16.dp))
+            Text(if (grid) "列表" else "食品架") }
     }
 }
 
@@ -91,6 +94,30 @@ internal fun PantryShelfItem(
     val colors = MaterialTheme.colorScheme
     val freshness = item.freshness(today)
     val quantity = "${group.totalQuantity} ${item.unit}"
+    if (!grid) {
+        Column(Modifier.fillMaxWidth().testTag(if (multiple) "pantry_group_expand_$id" else "pantry_card_$id")) {
+            Row(Modifier.fillMaxWidth().clickable(onClick = onOpen), verticalAlignment = Alignment.CenterVertically) {
+                FoodArtImage(item.foodArtInput(), Modifier.size(50.dp))
+                Column(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    Text(group.itemName, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(source, style = MaterialTheme.typography.bodySmall, maxLines = 1)
+                    Text(expiry + if (multiple) " · ${group.batchCount} 批 ›" else "",
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(
+                    onClick = onConsume,
+                    enabled = group.totalQuantity > 0,
+                    modifier = Modifier.testTag(if (multiple) "pantry_group_consume_$id" else "pantry_consume_$id"),
+                ) {
+                    Icon(Icons.Default.Remove, "消耗一份")
+                }
+                Text(quantity, Modifier.clickable(onClick = onAdjust).testTag("pantry_adjust_$id"))
+                IconButton(onOpen) { Icon(Icons.Default.Add, "编辑批次") }
+            }
+            Dash()
+        }
+        return
+    }
     Column(
         Modifier.fillMaxWidth()
             .testTag(if (multiple) "pantry_group_expand_$id" else "pantry_card_$id")
@@ -121,42 +148,17 @@ internal fun PantryShelfItem(
             group.itemName, Modifier.padding(top = 7.dp), style = MaterialTheme.typography.titleMedium, color = colors.onSurface,
             fontWeight = FontWeight.Bold, maxLines = if (grid) 1 else 2, overflow = TextOverflow.Ellipsis,
         )
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(item.storageType.displayName, style = MaterialTheme.typography.labelMedium, color = colors.onSurfaceVariant)
+        val urgent = freshness == PantryFreshness.EXPIRED || freshness == PantryFreshness.EXPIRING
+        Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                source.substringAfter(" · ", ""),
-                Modifier.weight(1f).then(if (item.merchantId == null) Modifier.testTag(FoodArtTags.merchant(id)) else Modifier),
-                style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                color = colors.onSurfaceVariant,
+                source.substringAfter(" · "),
+                Modifier.weight(1f).testTag(FoodArtTags.merchant(id))
+                    .let { if (item.merchantId != null) it.clickable(onClick = onOpenMerchant) else it },
+                style = MaterialTheme.typography.bodySmall, maxLines = 1, color = colors.onSurfaceVariant,
             )
-            if (item.merchantId != null) {
-                Icon(
-                    Icons.Default.ChevronRight, "查看商家 · ${source.substringAfter(" · ")}",
-                    Modifier.testTag(FoodArtTags.merchant(id)).clickable(onClick = onOpenMerchant)
-                        .padding(horizontal = 6.dp).size(20.dp),
-                    tint = colors.onSurfaceVariant,
-                )
-            }
+            Text(expiry, style = MaterialTheme.typography.bodySmall, color = if (urgent) colors.error else colors.onSurfaceVariant)
         }
-        if (grid) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-                val urgent = freshness == PantryFreshness.EXPIRED || freshness == PantryFreshness.EXPIRING
-                if (urgent) Text(freshness.displayName, style = MaterialTheme.typography.labelMedium, color = colors.error)
-                Text(expiry, style = MaterialTheme.typography.bodySmall, color = if (urgent) colors.error else colors.onSurfaceVariant)
-            }
-            val price = when {
-                group.batches.none { it.referencePriceCents != null } -> ""
-                group.batches.all { it.referencePriceCents == item.referencePriceCents } -> "参考价 ${item.referencePriceText}"
-                else -> "分批查看参考价 ›"
-            }
-            Text(price, style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        } else {
-            Text("共 $quantity · ${group.batchCount} 批 · $expiry", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
-        }
-        Canvas(Modifier.fillMaxWidth().padding(top = 6.dp).height(1.dp)) {
-            drawLine(colors.outlineVariant, Offset.Zero, Offset(size.width, 0f), 1.dp.toPx(),
-                pathEffect = PathEffect.dashPathEffect(floatArrayOf(3.dp.toPx(), 3.dp.toPx())))
-        }
+        Dash()
         val quantityLabel: @Composable (Modifier) -> Unit = { modifier ->
             Box(
                 modifier.heightIn(min = 44.dp)
@@ -175,7 +177,7 @@ internal fun PantryShelfItem(
         ) {
             IconButton(
                 onClick = onConsume, enabled = group.totalQuantity > 0,
-                modifier = Modifier.testTag(if (multiple) "pantry_group_consume_$id" else "pantry_consume_$id"),
+                modifier = Modifier.background(pale, RoundedCornerShape(8.dp)).testTag(if (multiple) "pantry_group_consume_$id" else "pantry_consume_$id"),
             ) {
                 Icon(Icons.Default.Remove, if (multiple) "优先消耗最早到期的一份" else "消耗一份", tint = colors.onSurface)
             }
